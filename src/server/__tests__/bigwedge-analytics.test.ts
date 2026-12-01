@@ -53,9 +53,16 @@ beforeEach(() => {
 
 describe("the month asked for", () => {
   it("is the 1st to the LAST day — end_date is inclusive", () => {
-    expect(monthRange(2026, 8)).toEqual({ from: "2026-08-01", to: "2026-08-31" });
-    expect(monthRange(2026, 2)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
-    expect(monthRange(2026, 12)).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+    // Pinned "now": unpinned, this went red on 1 Dec 2026, when December became the current month.
+    const now = new Date("2027-03-15T12:00:00Z");
+    expect(monthRange(2026, 8, now)).toEqual({ from: "2026-08-01", to: "2026-08-31" });
+    expect(monthRange(2026, 2, now)).toEqual({ from: "2026-02-01", to: "2026-02-28" });
+    expect(monthRange(2026, 12, now)).toEqual({ from: "2026-12-01", to: "2026-12-31" });
+  });
+
+  it("stops at today while the month is still going", () => {
+    expect(monthRange(2026, 12, new Date("2026-12-01T09:00:00Z"))).toEqual({ from: "2026-12-01", to: "2026-12-01" });
+    expect(monthRange(2026, 12, new Date("2026-12-31T09:00:00Z"))).toEqual({ from: "2026-12-01", to: "2026-12-31" });
   });
 
   it("is sent as start_date / end_date — the params the report actually honours", async () => {

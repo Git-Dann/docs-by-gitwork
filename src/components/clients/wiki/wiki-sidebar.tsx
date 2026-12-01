@@ -203,7 +203,13 @@ export function WikiSidebar({
       if (addBtnRef.current?.contains(t) || addPanelRef.current?.contains(t)) return;
       setAddOpen(false);
     }
-    const onScroll = () => setAddOpen(false);
+    // Close when the PAGE scrolls (the menu is fixed and would float off its button), but not
+    // when the menu itself scrolls: this listener captures every scroll, the menu's included,
+    // so without the check a long list closed the moment you tried to scroll it.
+    const onScroll = (event: Event) => {
+      if (addPanelRef.current?.contains(event.target as Node)) return;
+      setAddOpen(false);
+    };
     document.addEventListener("mousedown", handleClick);
     window.addEventListener("scroll", onScroll, true);
     return () => {
@@ -473,7 +479,7 @@ export function WikiSidebar({
                     maxHeight: addPos.maxH,
                     ...(addPos.up ? { bottom: addPos.bottom } : { top: addPos.top }),
                   }}
-                  className="z-[100] overflow-auto rounded-[10px] border border-[rgba(0,0,0,0.10)] bg-[var(--surface-0)] py-1.5 shadow-[0_12px_32px_-4px_rgba(0,0,0,0.24)]"
+                  className="z-[100] overflow-y-auto overscroll-contain rounded-[10px] border border-[rgba(0,0,0,0.10)] bg-[var(--surface-0)] py-1.5 shadow-[0_12px_32px_-4px_rgba(0,0,0,0.24)]"
                 >
                   {groupAddable(addableSections).map((g) => (
                     <div key={g.id ?? "other"} className="py-1 first:pt-0">
