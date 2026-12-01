@@ -1304,6 +1304,17 @@ export function DesignSystemViewer({
       {systemDownloading ? "Packaging…" : "↓ Download design system"}
     </button>
   ) : undefined;
+  // DESIGN.md beside it: the brand's rules for whoever (or whatever) builds with it.
+  const designMdBtn = downloadable ? (
+    <button
+      type="button"
+      onClick={() => void import("@/lib/design-system-zip").then((m) => m.downloadDesignMd(tokens))}
+      className="inline-flex items-center gap-1.5 rounded-[7px] border border-[var(--border-2)] px-3 py-1.5 text-[11px] font-semibold text-[var(--text-1)] transition hover:bg-[var(--surface-1)]"
+      title="DESIGN.md: the golden rules for people and AI assistants building in this brand"
+    >
+      ↓ DESIGN.md
+    </button>
+  ) : null;
 
   const fontPackStatus = (
     <button
@@ -1417,7 +1428,14 @@ export function DesignSystemViewer({
 
   return (
     <div className="flex flex-col gap-4">
-      <GuidelinesHeader tokens={tokens} showFoundryBranding={showFoundryBranding} action={systemDownloadBtn} />
+      <GuidelinesHeader tokens={tokens} showFoundryBranding={showFoundryBranding} action={
+          systemDownloadBtn ? (
+            <span className="inline-flex flex-wrap items-center gap-2">
+              {designMdBtn}
+              {systemDownloadBtn}
+            </span>
+          ) : undefined
+        } />
       <Hero tokens={tokens} gradientCss={gradientCss} clientLogoUrl={clientLogoUrl} intro={content.intro} />
       {/* Jump nav — sticks under the page band while you scroll. Near-opaque
           surface + elevation shadow so it stays legible over the colour swatches. */}
