@@ -11,6 +11,7 @@ import {
   PlusIcon,
   SparklesIcon,
   TrashIcon,
+  Squares2X2Icon,
   UserPlusIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
@@ -713,7 +714,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-[6px] px-3 py-1.5 text-xs font-semibold transition",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition",
         active
           ? "bg-[var(--brand-700)] text-white"
           : "text-[var(--text-3)] hover:bg-[var(--surface-1)]",
@@ -1278,16 +1279,20 @@ export function ClientManagement() {
               {" // PORTAL"}
             </span>
             {canManageClients ? (
-              <div className="flex items-center gap-2">
+              // Icon-only below sm: three labelled buttons plus the label don't fit a phone's
+              // header, and the card clips what doesn't fit.
+              <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
                 {isSuperAdmin ? (
                   <Button
                     type="button"
                     variant="secondary"
                     size="xs"
                     onClick={() => setShowAddLead(true)}
+                    aria-label="Add lead"
+                    title="Add lead"
                   >
                     <UserPlusIcon className="h-3.5 w-3.5" />
-                    Add lead
+                    <span className="hidden sm:inline">Add lead</span>
                   </Button>
                 ) : null}
                 {/* The portfolio board — every client on one page. Lives under Portal
@@ -1296,27 +1301,32 @@ export function ClientManagement() {
                 <Link
                   href="/app/portal/summary"
                   className="app-button app-button-secondary app-button-xs"
+                  aria-label="Summary board"
+                  title="Summary board"
                 >
-                  Summary board
+                  <Squares2X2Icon className="h-3.5 w-3.5 sm:hidden" />
+                  <span className="hidden sm:inline">Summary board</span>
                 </Link>
                 <Button
                   type="button"
                   variant="primary"
                   size="xs"
                   onClick={() => setShowCreate(true)}
+                  aria-label="Add client"
+                  title="Add client"
                 >
                   <PlusIcon className="h-3.5 w-3.5" />
-                  Add client
+                  <span className="hidden sm:inline">Add client</span>
                 </Button>
               </div>
             ) : null}
           </div>
 
           <div className="widget-body--compact">
-            <div className="flex flex-wrap items-center gap-4">
+            <div className="flex items-center gap-4">
               {/* Search — fixed width so it doesn't shift when the stats
                   block (active-tab only) appears/disappears between tabs. */}
-              <label className="relative w-full sm:w-80">
+              <label className="relative min-w-0 flex-1 sm:w-80 sm:flex-none">
                 <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-3)]" />
                 <input
                   value={search}
@@ -1331,7 +1341,7 @@ export function ClientManagement() {
                   constant height when toggling between tabs. The "suggested" figure that used
                   to sit here is now the Suggested tab's own badge. */}
               {!isPending && !error && tab !== "onboarding" && (
-                <div className="flex items-center gap-5 ml-auto">
+                <div className="ml-auto flex shrink-0 items-center gap-5">
                   <div className="text-center">
                     <p
                       className="text-2xl leading-none tracking-tight text-[var(--text-1)]"
@@ -1347,7 +1357,7 @@ export function ClientManagement() {
             </div>
 
             {/* Tab strip */}
-            <div className="mt-4 flex items-center gap-1 border-t border-[var(--border-3)] pt-3">
+            <div className="-mx-1 mt-4 flex items-center gap-1 overflow-x-auto border-t border-[var(--border-3)] px-1 pt-3 [scrollbar-width:none]">
               <TabButton
                 active={tab === "active"}
                 onClick={() => setTab("active")}
@@ -1408,7 +1418,7 @@ export function ClientManagement() {
                     type="button"
                     variant="secondary"
                     size="xs"
-                    className="ml-auto"
+                    className="ml-auto shrink-0"
                     onClick={() => setShowNewLink(true)}
                   >
                     <LinkIcon className="h-3.5 w-3.5" />
