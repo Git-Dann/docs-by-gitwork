@@ -714,7 +714,7 @@ function TabButton({
       type="button"
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-3 py-1.5 text-xs font-semibold transition",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1.5 text-xs font-semibold transition sm:px-3",
         active
           ? "bg-[var(--brand-700)] text-white"
           : "text-[var(--text-3)] hover:bg-[var(--surface-1)]",
@@ -1357,75 +1357,78 @@ export function ClientManagement() {
             </div>
 
             {/* Tab strip */}
-            <div className="-mx-1 mt-4 flex items-center gap-1 overflow-x-auto border-t border-[var(--border-3)] px-1 pt-3 [scrollbar-width:none]">
-              <TabButton
-                active={tab === "active"}
-                onClick={() => setTab("active")}
-                label="Active"
-                count={activeCount}
-              />
-              {/* Suggested sits beside Active because it is the same fetch, split by source. */}
-              {suggestedCount > 0 || tab === "suggested" ? (
+            {/* The divider sits outside the scroller so the phone's edge fade doesn't fade it too. */}
+            <div className="mt-4 border-t border-[var(--border-3)] pt-3">
+              <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)]">
                 <TabButton
-                  active={tab === "suggested"}
-                  onClick={() => setTab("suggested")}
-                  label="Suggested"
-                  count={suggestedCount}
+                  active={tab === "active"}
+                  onClick={() => setTab("active")}
+                  label="Active"
+                  count={activeCount}
                 />
-              ) : null}
-              {isSuperAdmin ? (
-                <TabButton
-                  active={tab === "leads"}
-                  onClick={() => setTab("leads")}
-                  label="Leads"
-                  count={leadsCount}
-                />
-              ) : null}
-              <TabButton
-                active={tab === "inactive"}
-                onClick={() => setTab("inactive")}
-                label="Inactive"
-                count={inactiveCount}
-              />
-              <TabButton
-                active={tab === "pending"}
-                onClick={() => setTab("pending")}
-                label="Pending review"
-                count={pendingCount}
-                highlight={pendingCount > 0}
-              />
-              {/* Onboarding (mint links + review submissions) is a client-management
-                  action — hidden from restricted developers. */}
-              {canManageClients ? (
-                <>
-                  {/* Deleted — shown only when there is something in it (or you're on it),
-                      so an empty bin doesn't take a slot in the strip. */}
-                  {deletedCount > 0 || tab === "deleted" ? (
-                    <TabButton
-                      active={tab === "deleted"}
-                      onClick={() => setTab("deleted")}
-                      label="Deleted"
-                      count={deletedCount}
-                    />
-                  ) : null}
+                {/* Suggested sits beside Active because it is the same fetch, split by source. */}
+                {suggestedCount > 0 || tab === "suggested" ? (
                   <TabButton
-                    active={tab === "onboarding"}
-                    onClick={() => setTab("onboarding")}
-                    label="Onboarding links"
-                    count={openOnboardingCount}
+                    active={tab === "suggested"}
+                    onClick={() => setTab("suggested")}
+                    label="Suggested"
+                    count={suggestedCount}
                   />
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="xs"
-                    className="ml-auto shrink-0"
-                    onClick={() => setShowNewLink(true)}
-                  >
-                    <LinkIcon className="h-3.5 w-3.5" />
-                    Onboarding
-                  </Button>
-                </>
-              ) : null}
+                ) : null}
+                {isSuperAdmin ? (
+                  <TabButton
+                    active={tab === "leads"}
+                    onClick={() => setTab("leads")}
+                    label="Leads"
+                    count={leadsCount}
+                  />
+                ) : null}
+                <TabButton
+                  active={tab === "inactive"}
+                  onClick={() => setTab("inactive")}
+                  label="Inactive"
+                  count={inactiveCount}
+                />
+                <TabButton
+                  active={tab === "pending"}
+                  onClick={() => setTab("pending")}
+                  label="Pending review"
+                  count={pendingCount}
+                  highlight={pendingCount > 0}
+                />
+                {/* Onboarding (mint links + review submissions) is a client-management
+                    action — hidden from restricted developers. */}
+                {canManageClients ? (
+                  <>
+                    {/* Deleted — shown only when there is something in it (or you're on it),
+                        so an empty bin doesn't take a slot in the strip. */}
+                    {deletedCount > 0 || tab === "deleted" ? (
+                      <TabButton
+                        active={tab === "deleted"}
+                        onClick={() => setTab("deleted")}
+                        label="Deleted"
+                        count={deletedCount}
+                      />
+                    ) : null}
+                    <TabButton
+                      active={tab === "onboarding"}
+                      onClick={() => setTab("onboarding")}
+                      label="Onboarding links"
+                      count={openOnboardingCount}
+                    />
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="xs"
+                      className="ml-auto shrink-0"
+                      onClick={() => setShowNewLink(true)}
+                    >
+                      <LinkIcon className="h-3.5 w-3.5" />
+                      Onboarding
+                    </Button>
+                  </>
+                ) : null}
+              </div>
             </div>
           </div>
         </section>
