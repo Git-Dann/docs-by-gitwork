@@ -932,3 +932,7 @@ be resolved by reading. Do not renumber either one.
 - **§173** — Dispatch sees your calendar, checks its links, and remembers you
 - **§174** — Dispatch talks in your timezone
 - **§175** — No empty panel: Dispatch loads properly, and a stale tab says so
+
+### December 2026 — [`docs/history/2026-12-december.md`](docs/history/2026-12-december.md)
+
+- **§176** — A client's DESIGN.md: the brand's rules for people and LLMs

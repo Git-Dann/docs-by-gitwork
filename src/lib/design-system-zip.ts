@@ -1,3 +1,4 @@
+import { buildDesignMd } from "@/lib/design-system/design-md";
 import type { DesignTokens } from "@/types/design-tokens";
 import { zipSync, strToU8 } from "fflate";
 
@@ -376,6 +377,7 @@ function slugify(name: string): string {
  * The whole design system, one organised folder:
  *   <slug>-design-system/
  *     README.md
+ *     DESIGN.md  the strict rule set for people + LLMs (src/lib/design-system/design-md.ts)
  *     tokens/    tokens.json · tokens.css · colours.json
  *     fonts/     *.woff2 · fonts.css · tailwind.js
  *     logos/     logo files + LOGO-USAGE.md
@@ -424,6 +426,10 @@ export async function buildDesignSystemPack(
   };
   put("tokens/colours.json", strToU8(JSON.stringify(colours, null, 2)));
 
+  // The rule set for people and LLMs building in the brand's name — at the root, where a
+  // repo or an assistant's project instructions expect it.
+  put("DESIGN.md", strToU8(buildDesignMd(tokens)));
+
   // Brand guidelines PDF, when provided.
   if (opts?.guidelinesPdf) put("brand-guidelines.pdf", opts.guidelinesPdf);
 
@@ -436,6 +442,7 @@ export async function buildDesignSystemPack(
         "Everything needed to build on-brand, organised in one folder.",
         "",
         "## Contents",
+        "- `DESIGN.md` — the golden rules, written for people and AI assistants: put it at the root of any repo that builds in this brand",
         "- `tokens/tokens.json` — every design token (colours, type, spacing, radius, shadows)",
         "- `tokens/tokens.css` — the complete `:root {}` custom properties, ready to paste",
         "- `tokens/colours.json` — the colour palette on its own",
@@ -458,8 +465,8 @@ export async function buildDesignSystemPack(
 
 // ── download trigger ──────────────────────────────────────────────────────────
 
-export function triggerDownload(data: Uint8Array, filename: string): void {
-  const blob = new Blob([data.buffer as ArrayBuffer], { type: "application/zip" });
+export function triggerDownload(data: Uint8Array, filename: string, type = "application/zip"): void {
+  const blob = new Blob([data.buffer as ArrayBuffer], { type });
   const url = URL.createObjectURL(blob);
   const a = document.createElement("a");
   a.href = url;
@@ -468,4 +475,9 @@ export function triggerDownload(data: Uint8Array, filename: string): void {
   a.click();
   document.body.removeChild(a);
   URL.revokeObjectURL(url);
+}
+
+/** Download a client's DESIGN.md on its own. */
+export function downloadDesignMd(tokens: DesignTokens): void {
+  triggerDownload(strToU8(buildDesignMd(tokens)), "DESIGN.md", "text/markdown;charset=utf-8");
 }

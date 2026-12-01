@@ -17,6 +17,7 @@ import {
   CheckIcon,
   ArrowTopRightOnSquareIcon,
   ArrowDownTrayIcon,
+  DocumentTextIcon,
   GlobeAltIcon,
   CubeTransparentIcon,
   BookOpenIcon,
@@ -156,6 +157,7 @@ export function DesignSystemWorkspace({
   const [copiedCss, setCopiedCss] = useState(false);
   const [copiedLink, setCopiedLink] = useState(false);
   const [copiedWiki, setCopiedWiki] = useState(false);
+  const [copiedDesignMd, setCopiedDesignMd] = useState(false);
   // Tokens is always the default view; Guidelines only when the client opts in.
   const [view, setView] = useState<"tokens" | "guidelines">("tokens");
   const [pdfBusy, setPdfBusy] = useState(false);
@@ -404,6 +406,20 @@ export function DesignSystemWorkspace({
               {systemBusy ? "Packaging…" : "Download"}
             </button>
 
+            {/* DESIGN.md — the rule set to hand an LLM or drop at a repo's root. */}
+            <button
+              type="button"
+              onClick={() => {
+                if (!tokens) return;
+                void import("@/lib/design-system-zip").then((m) => m.downloadDesignMd(tokens));
+              }}
+              className={chipBtn}
+              title="Download DESIGN.md: the brand's golden rules for people and AI assistants"
+            >
+              <DocumentTextIcon className="h-4 w-4" />
+              DESIGN.md
+            </button>
+
             {/* Maintenance — Copy CSS / Update / Logos */}
             <Menu as="div" className="relative">
               <MenuButton className={`${chipBtn} px-2`} aria-label="Manage design system">
@@ -417,6 +433,18 @@ export function DesignSystemWorkspace({
                     className={menuItem}
                   >
                     {copiedCss ? "Copied ✓" : "Copy CSS variables"}
+                  </button>
+                </MenuItem>
+                <MenuItem>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      if (!tokens) return;
+                      void import("@/lib/design-system/design-md").then((m) => copy(m.buildDesignMd(tokens), setCopiedDesignMd));
+                    }}
+                    className={menuItem}
+                  >
+                    {copiedDesignMd ? "Copied ✓" : "Copy DESIGN.md"}
                   </button>
                 </MenuItem>
                 <MenuItem>
