@@ -940,3 +940,4 @@ be resolved by reading. Do not renumber either one.
 - **§178** — The client moves a release's dates on their Board Timeline
 - **§179** — A release can be hidden from the Board Timeline
 - **§180** — Pages: free-text pages in a client's wiki
+- **§183** — The Timeline popover: no Cancel, and Hide off the edge

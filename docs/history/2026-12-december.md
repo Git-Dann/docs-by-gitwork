@@ -153,3 +153,14 @@ ask. **The team and the client both write them**, any number per wiki, in a WYSI
 Tests: `src/server/__tests__/wiki-text-pages.test.ts` (scope, team-only 404, 403 on the client
 setting `teamOnly`, the 409 stale save, soft delete + restore, the hourly cap) plus the section
 wiring, visibility, dashboard and page-actions tests.
+
+## 183. The Timeline popover: no Cancel, and Hide off the edge
+
+Feedback on the release dates popover (§178, §179): "Hide" sat flush against the panel's left edge
+as a borderless text button, and Cancel added nothing, since clicking outside the popover or Esc
+already closes it.
+
+- **Cancel is gone.** The row is now Hide on the left and **Save dates** on the right.
+- **Hide is an outlined secondary button with an eye-slash icon**, so its edge lines up with the
+  fields above it instead of the text running to the panel's edge. "Show on timeline" uses the same
+  button when the release is already hidden.
