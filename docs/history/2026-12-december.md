@@ -310,6 +310,14 @@ Changelog, so those had to be clicked in.
 
 Tests: `src/server/mcp/__tests__/wiki-section-tools.test.ts`.
 
+## 189. Launchpad can be removed from a wiki again
+
+"Can't delete launchpad": an added Launchpad had no delete control in the wiki sidebar. Its delete
+handler and the `confirmDeletePage` guard both knew about it, but it was missing from the
+`deletableSections` list that decides whether a row shows the trash icon, so there was no way to
+remove it from the UI. It's in the list now, with a wiring test for it. Removing it keeps the
+client's answers, as before.
+
 ## 191. Resolved incidents are a short history, not a wall of cards
 
 Feedback on a client's Monitors section: every resolved incident was a full card, with "Not
