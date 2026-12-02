@@ -14,6 +14,7 @@
  * (409) when the page changed since, so nobody silently overwrites the other's words.
  */
 
+import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import type { WikiTextPage, WikiTextPagesSection } from "@/types/wiki-text-pages";
@@ -50,7 +51,7 @@ const SELECT = {
   updatedByName: true,
   createdAt: true,
   updatedAt: true,
-} as const;
+} as const satisfies Prisma.WikiTextPageSelect;
 
 type Row = { id: string; title: string; content: string; orderKey: number; teamOnly: boolean; createdByName: string | null; updatedByName: string | null; createdAt: Date; updatedAt: Date };
 

@@ -36,6 +36,8 @@ const INLINE: InlineRenderOptions = {
     "rounded bg-[var(--surface-1)] px-1 py-px text-[12px] font-mono text-[var(--brand-700)]",
   strongClassName: "font-semibold",
   underscoreItalic: false,
+  // The Page editor (§180) escapes text that would read as Markdown; draw the character, not `\`.
+  backslashEscapes: true,
 };
 
 function inline(text: string, key: string): ReactNode[] {

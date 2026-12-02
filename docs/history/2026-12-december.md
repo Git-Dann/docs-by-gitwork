@@ -98,3 +98,58 @@ lost.
 - **Fixed while here:** `releaseUpdateSchema` had no `changelogVersion`, so zod stripped it and the
   Timeline popover's "Changelog version" field (§162) has never saved for the team. It's in the
   schema now, with a test.
+
+---
+
+## 180. Pages: free-text pages in a client's wiki
+
+A home for anything that doesn't fit another section: FAQs, descriptions, sources of truth, who to
+ask. **The team and the client both write them**, any number per wiki, in a WYSIWYG editor.
+
+- **Model:** `WikiTextPage` (title, Markdown `content`, `orderKey`, `teamOnly`, who created and
+  last saved it, soft `archivedAt`) and `ClientWiki.pagesEnabled`. Additive. The section id is
+  `pages`; on the DTO it is `freePages`, because `WikiDTO.pages` is already the wiki's doc pages.
+  The six existing doc pages (IA, Dev guide, …) are **not** converted: Dan chose "new Pages only for
+  now".
+- **Stored as Markdown**, so the client's wiki, search, the MCP and Dispatch read a Page like any
+  other wiki page. `src/lib/wiki-pages/markdown-page.ts` is the editor seam (TipTap 3.29.2 +
+  prosemirror-markdown), the wiki's sibling of Docs' `markdown-doc.ts`, under the same rule: ⚠️ **the
+  editor may express only what `renderWikiMarkdown` draws.** So: headings 1–3, bold/italic/code/links,
+  nested bullet and numbered lists, quotes (one `> ` line per paragraph), code blocks, rules and
+  tables (one paragraph per cell; the first row is always the header). No strikethrough,
+  underline or images, because the renderer has none. A page written by hand or through the MCP
+  round-trips unchanged (`src/lib/__tests__/wiki-page-markdown.test.ts`).
+- **Fixed in the renderer:** a `\|` inside a table cell now stays in the cell (GFM's escape). The
+  renderer used to split on it, so a cell containing a pipe broke its row.
+- **The wiki renderer reads backslash escapes** (`renderInline`'s new `backslashEscapes`, on for the
+  wiki only). The editor escapes text that would otherwise read as Markdown (`2 \* 3`, `\[draft\]`,
+  a line starting `- `), and without this the client saw the backslashes. Found by checking the
+  editor in `/demo/wiki`. ⚠️ Docs' serializer (`src/lib/sections/markdown-doc.ts`) escapes the same
+  way and its renderer doesn't read escapes, so the same stray backslash is likely there too: not
+  changed here.
+- A table's blank body rows aren't saved (the editor inserts a table with a spare one).
+- **Who may do what.** The team on the internal wiki (`/api/clients/[slug]/wiki/text-pages/**`,
+  DEVELOPER+ in client scope; switching the section on or off and restoring are "manage"). The
+  client on their link (`/api/wiki/[token]/text-pages/**`, `resolveTextPagesWriter`): a signed-in
+  wiki user writes as the client, staff as the team, anyone else gets a 401. A per-section link
+  only works if it's this section's. Every query is scoped to the wiki in its WHERE.
+- **Team-only pages:** only the team can set it. The client's copy never carries one (`forPublic`
+  and `listTextPages("client")`), and opening, saving or deleting one is a 404 to them. The client's
+  schemas reject the field outright.
+- **Two people on one page:** a save carries the `updatedAt` it was made from and lands only if
+  that's still current (checked in the same `updateMany`). Otherwise it's a 409 that says so, rather
+  than overwriting the other person's words.
+- **Deleting is soft.** A client's delete (or new page) tells the client's team, grouped per client.
+  The team's Pages view has a "Deleted pages" list with Restore. A client's writes are capped at 240
+  an hour per wiki; a wiki holds up to 100 pages.
+- **Visible to the client once switched on, even empty:** they write here too, so an empty section
+  is an invitation, not a broken link (unlike the read-only sections' "enabled AND content" rule).
+- **Also fixed:** the per-section share route kept its own copy of the shareable sections (13 of
+  them), so the Access toggle for Comparisons, Board, Updates, Metrics and the rest 400'd. It now
+  validates against `SHAREABLE_SECTIONS` in `server/wiki.ts`, and the wiring test pins that.
+- The MCP can switch the section on (`enable_wiki_section` → `pages`). **Not yet:** the MCP and
+  Dispatch don't read or write Pages' content.
+
+Tests: `src/server/__tests__/wiki-text-pages.test.ts` (scope, team-only 404, 403 on the client
+setting `teamOnly`, the 409 stale save, soft delete + restore, the hourly cap) plus the section
+wiring, visibility, dashboard and page-actions tests.

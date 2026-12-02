@@ -170,7 +170,7 @@ function LinkBar({ editor, close }: { editor: Editor; close: () => void }) {
         value={href}
         placeholder="https://…"
         aria-label="Link address"
-        autoFocus // eslint-disable-line jsx-a11y/no-autofocus
+        autoFocus
         onChange={(e) => {
           setHref(e.target.value);
           setError(null);

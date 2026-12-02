@@ -162,6 +162,8 @@ const serializer: MarkdownSerializer = new MarkdownSerializer(
       node.forEach((row, _o, r) => {
         const cells: string[] = [];
         row.forEach((cell) => cells.push(cellText(state, cell)));
+        // A body row left blank (the editor inserts tables with a spare one) isn't saved.
+        if (r > 0 && cells.every((c) => c.trim() === "")) return;
         state.write(`| ${cells.join(" | ")} |`);
         state.ensureNewLine();
         // A pipe table needs a header row: the first row is it, whatever it was in the editor.

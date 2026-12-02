@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 import { createElement } from "react";
-import { markdownToPage, pageToMarkdown, roundTripPage } from "../wiki-pages/markdown-page";
+import { markdownToPage, pageSchema, pageToMarkdown, roundTripPage } from "../wiki-pages/markdown-page";
 import { WikiMarkdown } from "../wiki-markdown";
 
 const html = (md: string) => renderToStaticMarkup(createElement(WikiMarkdown, { content: md }));
@@ -57,6 +57,10 @@ describe("the editor only writes what the renderer draws", () => {
     expect(html(roundTripPage("| a | b |\n|---|---|\n| 1 | 2 |"))).toContain("<th");
   });
 
+  it("a blank body row isn't saved; a blank header cell is kept", () => {
+    expect(roundTripPage("| a |   |\n|---|---|\n| 1 | 2 |\n|   |   |")).toBe("| a |   |\n|---|---|\n| 1 | 2 |");
+  });
+
   it("raw HTML stays text, never markup", () => {
     const md = roundTripPage("<script>alert(1)</script>");
     expect(html(md)).not.toContain("<script>");
@@ -66,3 +70,26 @@ describe("the editor only writes what the renderer draws", () => {
     expect(roundTripPage("![logo](https://x.y/a.png)")).toContain("logo");
   });
 });
+
+describe("text that looks like Markdown is drawn as typed, with no stray backslash", () => {
+  // The serializer escapes it (`2 \* 3`) so it can't turn into italics or a list; the wiki
+  // renderer must read the escape the way CommonMark does, or the client sees `\*`.
+  it.each([
+    "2 * 3 = 6",
+    "[draft] notes",
+    "- not a list",
+    "# not a heading",
+    "1. not a list",
+    "use `code` here",
+    "C:\\path\\to",
+  ])("%s", (typed) => {
+    const doc = pageSchema.node("doc", null, [pageSchema.node("paragraph", null, [pageSchema.text(typed)])]);
+    const md = pageToMarkdown(doc);
+    const text = html(md).replace(/<[^>]+>/g, "").replace(/&gt;/g, ">");
+    expect(text).toBe(typed);
+    expect(html(md)).toMatch(/^<div><p /);
+    // And it reopens as the same text.
+    expect(markdownToPage(md).textContent).toBe(typed);
+  });
+});
+
