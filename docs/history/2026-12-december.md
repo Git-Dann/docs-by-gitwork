@@ -367,3 +367,18 @@ unchanged. The demo client gains five older resolved incidents so the history sh
 Tests: `src/lib/__tests__/monitor-incidents.test.ts` (the split, order and cap) and
 `src/components/clients/wiki/__tests__/monitor-incident-list.test.tsx` (renders the real list: one
 card, five rows without controls, Show all, the history-only case).
+
+## 192. The wiki team shows the same photos as Portal, and the status dot is a dot
+
+Two things on Campfire, from one screenshot.
+
+- **"Missing images."** The wiki masthead's team row read a developer's photo from their Staff
+  record only, while Portal's Developers card prefers the photo on their own account
+  (`placementAvatarUrl`), so Abdullah showed as a photo in Portal and as "AF" in the wiki.
+  `loadWikiTeam` now uses the same rule. Those account photos are `/api/avatars/<userId>`, which
+  the share link rewrites to `/api/wiki/<token>/avatars/<userId>`; that route only serves a placed
+  developer whose Staff photo was that path, so it now also accepts the developer who *is* that
+  user (`candidate: { OR: [{ avatarUrl }, { member: { userId } }] }`). A test pins the where.
+- **"A god-awful white pill."** On Portal's Developers card, the green dot's white backing was an
+  inline span, so it took the line height of the text (10×23px) and drew a tall white pill beside
+  the photo. The wrapper and backing are now flex with no line box: a 10×10 ring.

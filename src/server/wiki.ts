@@ -108,6 +108,7 @@ export { countCourseRequests, type CourseRequestCounts } from "@/lib/course-requ
 import { countCourseRequests, type CourseRequestCounts } from "@/lib/course-request-counts";
 import { EMPTY_UPDATES_SUMMARY, type WikiUpdatesSummary } from "@/lib/wiki-updates";
 import { loadWikiUpdatesSummary } from "@/server/wiki-updates";
+import { placementAvatarUrl } from "@/lib/client-developers";
 
 export interface CourseRequestRecord {
   id: string;
@@ -716,7 +717,20 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
   const placements = await prisma.placement.findMany({
     where: { clientId, endDate: null, candidate: { devGroup: { not: "PRO_BONO" } } },
     orderBy: { startDate: "asc" },
-    select: { candidate: { select: { id: true, name: true, avatarUrl: true, wikiBio: true } } },
+    select: {
+      candidate: {
+        select: {
+          id: true,
+          name: true,
+          avatarUrl: true,
+          wikiBio: true,
+          // Their own account photo comes first, as on Portal's Developers card (§192): a
+          // developer who set a photo on their account but not on their Staff record showed
+          // as initials here and as a photo there.
+          member: { select: { user: { select: { avatarUrl: true } } } },
+        },
+      },
+    },
   });
   const seen = new Set<string>();
   const team: WikiTeamMember[] = [];
@@ -724,7 +738,12 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
     const c = p.candidate;
     if (!c || seen.has(c.id)) continue;
     seen.add(c.id);
-    team.push({ name: c.name, initials: initialsOf(c.name), avatarUrl: c.avatarUrl, bio: c.wikiBio ?? null });
+    team.push({
+      name: c.name,
+      initials: initialsOf(c.name),
+      avatarUrl: placementAvatarUrl(c.member?.user.avatarUrl ?? null, c.avatarUrl),
+      bio: c.wikiBio ?? null,
+    });
   }
   return team;
 }
