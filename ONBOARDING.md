@@ -218,6 +218,13 @@ npm run audit:clipping -- --self-test
   `MODULE_PATHS` in **`src/server/auth/module-gate.ts`** is the source of truth for which is
   canonical, and for which permission gates each route.
 
+  **Docs holds three editors, not one** (§194): **Blocks** (`/app/docs/[id]`, the section builder),
+  **Press** (`/app/docs/press/[id]`, Word-compatible `.docx`) and **Grid** (`/app/docs/grid/[id]`,
+  spreadsheets). They share one library and one permission — but only Blocks stores its content as
+  `DocumentSection` rows; Press and Grid keep a file on the `Document` itself and save through
+  `/api/documents/[id]/file`. If you are writing something that walks a document's sections, decide
+  what it should do with the two that have none.
+
   **The sidebar is not the full list of surfaces.** It holds the products (Foundry HQ ·
   Pulse · Staff · Docs · Portal · Care · Monitors · Backstage) plus Handbook, and everything else has an
   entry point instead — Studio and the labs in **Settings → Labs**, Analytics, Starters and Money

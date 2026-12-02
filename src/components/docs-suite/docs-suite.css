@@ -1,0 +1,154 @@
+/*
+ * Foundry skin for the Press and Grid editors.
+ *
+ * Both packages ship their chrome CSS as a SEPARATE entry the host is expected to import —
+ * `@casualoffice/docs/styles.css` and `@casualoffice/sheets/styles` — and neither JS entry pulls
+ * it in. Until this file existed nothing imported either, so both editors rendered with no chrome
+ * styling at all. The imports live in the two wrapper components (not here) so they stay inside
+ * the dynamic chunk and no other Docs route pays for them.
+ *
+ * WHY A TOKEN REMAP RATHER THAN A FORK
+ * Press is fully tokenised: its chrome reads `--color-*` custom properties off `.ep-root`. So the
+ * whole skin is a variable remap onto Foundry's own tokens — about sixty declarations against
+ * 264,663 lines of upstream, and it survives an upstream upgrade because it never targets an
+ * upstream class name or specificity. That was the argument for wrapping rather than vendoring in
+ * the first place; this is where it pays off.
+ *
+ * DARK MODE
+ * The selectors are doubled (`.ep-root.ep-root`) so this wins on specificity rather than on
+ * bundler ordering, which nothing guarantees. That deliberately also outranks the package's own
+ * `[data-theme=dark] .ep-root` dark palette — which is the outcome we want: every value below
+ * resolves through a Foundry token, and Foundry's tokens already flip under
+ * `[data-theme="dark"]` on <html>. So the editor follows the Foundry theme switch and uses
+ * Foundry's dark values, not a second dark palette sitting beside them. `color-scheme: dark` is
+ * left to the package's rule, so native controls inside the editor still darken.
+ *
+ * Grid (Univer) is NOT token-driven — its CSS is Tailwind-compiled with literal colours and a
+ * `.univer-dark` class — so there is no equivalent remap for the grid itself. It takes its
+ * light/dark cue from the `appearance` prop instead (see grid-editor.tsx), and what this file
+ * styles is the frame around it.
+ */
+
+/* ------------------------------------------------------------------ *
+ * Press — chrome tokens
+ * ------------------------------------------------------------------ */
+
+.ep-root.ep-root {
+  /* Surfaces: toolbar/rails sit on Foundry's raised surfaces, the canvas behind the page uses
+     the app canvas so the paper reads as paper against it. */
+  --color-bg: var(--surface-canvas);
+  --color-surface: var(--surface-0);
+  --color-surface-alt: var(--surface-1);
+  --color-surface-raised: var(--surface-0);
+  --color-surface-strip: var(--surface-1);
+  --color-toolbar-pill: var(--surface-2);
+
+  /* Text */
+  --color-text: var(--text-1);
+  --color-text-secondary: var(--text-2);
+  --color-text-muted: var(--text-3);
+  --color-text-disabled: var(--text-4);
+  --color-text-on-accent: #ffffff;
+
+  /* Lines */
+  --color-border: var(--border-2);
+  --color-border-strong: var(--border-1);
+  --color-divider: var(--border-3);
+
+  /* Accent — Gitwork blue, the same ramp the rest of the app uses. */
+  --color-accent: var(--brand-500);
+  --color-accent-hover: var(--brand-600);
+  --color-accent-active: var(--brand-700);
+  --color-accent-bright: var(--brand-400);
+  --color-accent-soft: var(--surface-brand-soft);
+  --color-accent-fg: #ffffff;
+
+  /* Interaction */
+  --color-hover: var(--surface-1);
+  --color-pressed: var(--surface-2);
+  --color-selected: var(--surface-brand-soft);
+  --color-selected-strong: var(--surface-brand-strong);
+  --color-focus-ring: var(--brand-focus-ring);
+
+  /* Signal colours. These are deliberately NOT neutralised — unlike the proposal-document remap,
+     where a red cross in a printed document is noise, a failed save in an editor must look wrong. */
+  --color-danger: var(--danger-500);
+  --color-danger-soft: var(--danger-50);
+  --color-success: var(--success-500);
+  --color-success-soft: var(--success-50);
+  --color-warning: var(--warning-500);
+  --color-warning-soft: var(--warning-50);
+  --color-info: var(--brand-500);
+  --color-info-soft: var(--surface-brand-soft);
+
+  /* Type. The package's own stylesheet @imports Inter, JetBrains Mono and Manrope from Google
+     Fonts; Foundry already self-hosts the first two, so pointing these at Foundry's stacks means
+     the editor uses the copies already loaded rather than a second, network-fetched set.
+     Spelled out rather than written `var(--font-sans)`: a custom property that references itself
+     is a cycle, so `--font-sans: var(--font-sans)` here would resolve to nothing at all. */
+  --font-sans: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono Variable", "JetBrains Mono", "SF Mono", Menlo, Consolas, monospace;
+  --font-display: "Inter Variable", "Inter", ui-sans-serif, system-ui, -apple-system, sans-serif;
+
+  /* Radius — Foundry is squarer than the package's default. */
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius: 8px;
+  --radius-lg: 10px;
+  --radius-xl: 12px;
+}
+
+/*
+ * The page itself.
+ *
+ * `index.css`, which holds the paper and ProseMirror rules, is NOT in the package's `exports` map
+ * — only `./styles.css` is — so it cannot be imported by subpath at all. These are the rules that
+ * matter, restated against Foundry's tokens, which is where they belong anyway: the paper is the
+ * part of this editor that should look like a Foundry document.
+ */
+
+.ep-root.ep-root .prosemirror-editor-wrapper {
+  min-height: 100%;
+}
+
+.ep-root.ep-root .prosemirror-editor {
+  width: var(--page-width, 8.5in);
+}
+
+.ep-root.ep-root .prosemirror-editor .ProseMirror {
+  position: relative;
+  box-sizing: border-box;
+  width: var(--page-width, 8.5in);
+  min-height: var(--page-height, 11in);
+  padding: var(--margin-top, 72px) var(--margin-right, 72px) var(--margin-bottom, 72px)
+    var(--margin-left, 72px);
+  /* Paper stays white in both themes — a .docx is a print artefact, and inverting it would
+     misrepresent what the file looks like when it is sent or printed. The Blocks preview makes
+     the same choice. */
+  background: #ffffff;
+  color: #000000;
+  border: 1px solid var(--border-2);
+  border-radius: 2px;
+  box-shadow: 0 1px 2px rgb(0 0 0 / 0.06), 0 8px 24px rgb(0 0 0 / 0.08);
+  outline: none;
+  font-family: Calibri, Arial, sans-serif;
+  font-size: 11pt;
+  white-space: pre-wrap;
+  word-wrap: break-word;
+  tab-size: 48;
+  -moz-tab-size: 48;
+}
+
+/* ------------------------------------------------------------------ *
+ * Grid — the frame around the grid
+ * ------------------------------------------------------------------ */
+
+.foundry-grid {
+  background: var(--surface-canvas);
+}
+
+/* Univer draws its own 1px outlines; this keeps the editor from butting straight against the
+   app chrome without touching anything inside it. */
+.foundry-grid > * {
+  border-top: 1px solid var(--border-3);
+}
