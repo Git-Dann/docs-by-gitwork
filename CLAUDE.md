@@ -942,3 +942,4 @@ be resolved by reading. Do not renumber either one.
 - **§180** — Pages: free-text pages in a client's wiki
 - **§181** — Docs no longer shows stray backslashes, or italics inside a word
 - **§182** — Dispatch and the MCP read Pages
+- **§183** — The Timeline popover: no Cancel, and Hide off the edge

@@ -202,3 +202,14 @@ about a client read them too.
 
 Tests: `src/server/dispatch/assistant/__tests__/text-pages.test.ts` (search and open, scoping, the
 team-only note, not found); the MCP catalogue parity test covers the new tool.
+
+## 183. The Timeline popover: no Cancel, and Hide off the edge
+
+Feedback on the release dates popover (§178, §179): "Hide" sat flush against the panel's left edge
+as a borderless text button, and Cancel added nothing, since clicking outside the popover or Esc
+already closes it.
+
+- **Cancel is gone.** The row is now Hide on the left and **Save dates** on the right.
+- **Hide is an outlined secondary button with an eye-slash icon**, so its edge lines up with the
+  fields above it instead of the text running to the panel's edge. "Show on timeline" uses the same
+  button when the release is already hidden.
