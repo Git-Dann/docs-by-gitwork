@@ -235,6 +235,14 @@ and saves it unchanged, it's laid out as topics and questions) and
 `src/lib/__tests__/faq-accordion.test.ts` (what counts as a question, where an answer ends, code
 blocks and H1/H4 left alone, the template's questions fold).
 
+## 185. `/clients/<slug>` forwards to Portal
+
+Someone typed `foundry.gitwork.co.uk/clients/campfire` and got a 404. That path never existed: client
+pages are `/app/portal/<slug>`, and the legacy `/app/clients/<slug>` already forwards there (§4).
+Nothing in the codebase builds the bare `/clients/` link, so it was a guess, but an easy one.
+`next.config.ts` now sends `/clients` and `/clients/*` to `/app/portal` and `/app/portal/*` (307,
+not 308, so browsers don't cache it and the path stays free). The target is still behind sign-in.
+
 ## 186. The MCP can run the task board
 
 Asked for "MCP tools for everything we need in tasks: categories, dates, assignees, adding,
