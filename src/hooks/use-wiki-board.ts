@@ -317,11 +317,14 @@ export async function deleteKeyDateApi(target: BoardTarget, id: string): Promise
   await apiFetch(`${keyDatesUrl(target)}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-/** The client moves a release's dates from their Timeline (§178). The team uses /api/releases/[id]. */
+/**
+ * The client moves a release's dates from their Timeline (§178), or hides it (§179). The team uses
+ * /api/releases/[id].
+ */
 export async function updateBoardReleaseDatesApi(
   token: string,
   releaseId: string,
-  dates: { startDate: string | null; endDate: string | null },
+  dates: { startDate?: string | null; endDate?: string | null; hidden?: boolean },
 ): Promise<void> {
   await apiFetch(`/api/wiki/${encodeURIComponent(token)}/board/releases/${encodeURIComponent(releaseId)}`, {
     method: "PATCH",

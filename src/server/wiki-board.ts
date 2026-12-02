@@ -254,14 +254,14 @@ async function cardContext(
   columns: CardContext["columns"],
   rows: TaskRow[],
 ): Promise<
-  CardContext & { releases: Array<{ id: string; label: string; startDate: Date | null; endDate: Date | null; changelogVersion: string | null }> }
+  CardContext & { releases: Array<{ id: string; label: string; startDate: Date | null; endDate: Date | null; changelogVersion: string | null; hidden: boolean }> }
 > {
   const ids = rows.map((r) => r.id);
   const cardIds = rows.filter((r) => isProductCard(r)).map((r) => r.id);
   const [releaseRows, feedbackRows, linked, descriptions, images] = await Promise.all([
     prisma.clientRelease.findMany({
       where: { clientId },
-      select: { id: true, version: true, name: true, startDate: true, endDate: true, orderKey: true, changelogVersion: true, client: { select: { releasesUseChangelog: true } } },
+      select: { id: true, version: true, name: true, startDate: true, endDate: true, orderKey: true, changelogVersion: true, timelineHiddenAt: true, client: { select: { releasesUseChangelog: true } } },
     }),
     ids.length
       ? prisma.taskClientFeedback.findMany({
@@ -295,6 +295,7 @@ async function cardContext(
     startDate: r.startDate,
     endDate: r.endDate,
     changelogVersion: r.changelogVersion,
+    hidden: Boolean(r.timelineHiddenAt),
   }));
   const feedback = new Map<string, Array<{ kind: string; createdAt: Date }>>();
   for (const f of feedbackRows) {
@@ -368,6 +369,7 @@ async function boardCards(clientId: string) {
       startDate: r.startDate?.toISOString() ?? null,
       endDate: r.endDate?.toISOString() ?? null,
       changelogVersion: r.changelogVersion,
+      hidden: r.hidden,
     })),
   };
 }

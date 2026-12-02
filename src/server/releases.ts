@@ -76,7 +76,7 @@ export async function createRelease(
 async function findOwnRelease(user: EffectiveUser, id: string) {
   const existing = await prisma.clientRelease.findFirst({
     where: { id, workspaceId: user.workspaceId },
-    select: { clientId: true },
+    select: { clientId: true, timelineHiddenAt: true },
   });
   if (!existing) throw new ForbiddenError("Release not found");
   await assertClientInScope(user, existing.clientId);
@@ -95,6 +95,7 @@ export async function updateRelease(
     orderKey?: number;
     projectId?: string | null;
     changelogVersion?: string | null;
+    timelineHidden?: boolean;
   },
 ): Promise<ReleaseDTO> {
   const own = await findOwnRelease(user, id);
@@ -106,6 +107,8 @@ export async function updateRelease(
   if (input.docUrl !== undefined) data.docUrl = safeReleaseDocUrl(input.docUrl);
   if (input.orderKey !== undefined) data.orderKey = input.orderKey;
   if (input.changelogVersion !== undefined) data.changelogVersion = input.changelogVersion?.trim() || null;
+  // Kept when it's already hidden, so hiding twice doesn't move the date it was hidden (§179).
+  if (input.timelineHidden !== undefined) data.timelineHiddenAt = input.timelineHidden ? (own.timelineHiddenAt ?? new Date()) : null;
   if (input.projectId !== undefined) {
     if (input.projectId) await assertProjectInClient(user.workspaceId, own.clientId, input.projectId);
     data.projectId = input.projectId || null;

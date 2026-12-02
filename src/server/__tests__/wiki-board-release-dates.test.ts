@@ -57,7 +57,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 import { updateReleaseDatesForBoard } from "../wiki-board-release-dates";
 import type { BoardWriter } from "../wiki-board";
-import { boardReleaseDatesSchema } from "../validators";
+import { boardReleaseDatesSchema, releaseUpdateSchema } from "../validators";
 import { dispatchNotification } from "@/server/notifications";
 
 const clientA: BoardWriter = { wikiId: "wiki-a", clientId: "client-a", clientSlug: "a", name: "Luke M.", wikiUserId: "wu-1", userId: null };
@@ -78,6 +78,7 @@ beforeEach(() => {
     changelogVersion: null,
     startDate: day("2026-11-02"),
     endDate: day("2026-11-16"),
+    timelineHiddenAt: null,
     client: { slug: "big-wedge", releasesUseChangelog: false },
   });
   vi.mocked(dispatchNotification).mockClear();
@@ -86,7 +87,7 @@ beforeEach(() => {
 describe("updateReleaseDatesForBoard", () => {
   it("moves the dates, under the board's lock, and pays into the date quota", async () => {
     const out = await updateReleaseDatesForBoard(clientA, "rel-1", { startDate: "2026-12-01", endDate: "2026-12-14" });
-    expect(out).toEqual({ id: "rel-1", startDate: "2026-12-01", endDate: "2026-12-14" });
+    expect(out).toEqual({ id: "rel-1", startDate: "2026-12-01", endDate: "2026-12-14", hidden: false });
     expect(db.releases[0].startDate).toEqual(day("2026-12-01"));
     expect(db.locks).toEqual(["board-write:wiki-a"]);
     expect(db.hits).toHaveLength(1);
@@ -124,9 +125,49 @@ describe("updateReleaseDatesForBoard", () => {
   });
 });
 
+describe("hiding a release from the timeline (§179)", () => {
+  it("hides it, keeps its dates, and tells the team", async () => {
+    const out = await updateReleaseDatesForBoard(clientA, "rel-1", { hidden: true });
+    expect(out).toMatchObject({ hidden: true, startDate: "2026-11-02", endDate: "2026-11-16" });
+    expect(db.releases[0].timelineHiddenAt).toBeInstanceOf(Date);
+    expect(db.hits).toHaveLength(1);
+    expect(dispatchNotification).toHaveBeenCalledTimes(1);
+    expect(dispatchNotification).toHaveBeenCalledWith(expect.objectContaining({ title: "Luke M. hid v2.0.4 · Q4: Refinement Session from the timeline" }));
+  });
+
+  it("hiding twice keeps when it was first hidden, and tells nobody the second time", async () => {
+    await updateReleaseDatesForBoard(clientA, "rel-1", { hidden: true });
+    const first = db.releases[0].timelineHiddenAt;
+    vi.mocked(dispatchNotification).mockClear();
+    await updateReleaseDatesForBoard(clientA, "rel-1", { hidden: true });
+    expect(db.releases[0].timelineHiddenAt).toBe(first);
+    expect(dispatchNotification).not.toHaveBeenCalled();
+  });
+
+  it("puts it back", async () => {
+    await updateReleaseDatesForBoard(clientA, "rel-1", { hidden: true });
+    const out = await updateReleaseDatesForBoard(clientA, "rel-1", { hidden: false });
+    expect(out.hidden).toBe(false);
+    expect(db.releases[0].timelineHiddenAt).toBeNull();
+  });
+
+  it("⚠️ another client can't hide it", async () => {
+    await expect(updateReleaseDatesForBoard(clientB, "rel-1", { hidden: true })).rejects.toMatchObject({ status: 404 });
+    expect(db.releases[0].timelineHiddenAt).toBeNull();
+  });
+});
+
+describe("releaseUpdateSchema (the team's route)", () => {
+  it("keeps the changelog version and the hidden switch, which it used to strip", () => {
+    const parsed = releaseUpdateSchema.parse({ changelogVersion: "2.0.4", timelineHidden: true });
+    expect(parsed).toEqual({ changelogVersion: "2.0.4", timelineHidden: true });
+  });
+});
+
 describe("boardReleaseDatesSchema", () => {
   it("takes the dates and nothing else: the version and changelog number are the team's", () => {
     expect(boardReleaseDatesSchema.safeParse({ startDate: "2026-12-01", endDate: null }).success).toBe(true);
+    expect(boardReleaseDatesSchema.safeParse({ hidden: true }).success).toBe(true);
     expect(boardReleaseDatesSchema.safeParse({ startDate: "2026-12-01", changelogVersion: "9.9" }).success).toBe(false);
     expect(boardReleaseDatesSchema.safeParse({ version: "v9" }).success).toBe(false);
   });

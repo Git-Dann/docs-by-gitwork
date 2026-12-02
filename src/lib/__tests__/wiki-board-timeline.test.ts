@@ -217,8 +217,35 @@ describe("completed and behind schedule", () => {
   });
 
   it("counts completed and behind releases among the cards in view", () => {
-    expect(timelineCounts(cards, releases, today)).toEqual({ completed: 1, behind: 1, approved: 0 });
-    expect(timelineCounts([card("n1", "now")], releases, today)).toEqual({ completed: 0, behind: 0, approved: 0 });
+    expect(timelineCounts(cards, releases, today)).toEqual({ completed: 1, behind: 1, approved: 0, hidden: 0 });
+    expect(timelineCounts([card("n1", "now")], releases, today)).toEqual({ completed: 0, behind: 0, approved: 0, hidden: 0 });
+  });
+});
+
+describe("hidden releases (§179)", () => {
+  const today = day("2026-11-25");
+  const releases = [
+    { ...rel("old", "2026-08-01", "2026-09-01", 2, 0), hidden: true },
+    rel("now", "2026-11-01", "2026-12-20", 1, 0),
+  ];
+  const cards = [card("o1", "old"), card("o2", "old"), card("n1", "now"), card("loose", null)];
+  const ids = (g: ReturnType<typeof timelineGroups>) => g.map((x) => `${x.release?.id ?? "none"}:${x.cards.map((c) => c.id).join(",")}`);
+
+  it("a hidden release is off the timeline with its cards, unless Show hidden is ticked", () => {
+    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, onlyBehind: false }))).toEqual(["now:n1", "none:loose"]);
+    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, onlyBehind: false, showHidden: true }))).toEqual([
+      "old:o1,o2",
+      "now:n1",
+      "none:loose",
+    ]);
+  });
+
+  it("a hidden release counts as hidden, not as behind schedule", () => {
+    expect(timelineCounts(cards, releases, today)).toEqual({ completed: 0, behind: 0, approved: 0, hidden: 1 });
+  });
+
+  it("Behind only doesn't bring a hidden release back", () => {
+    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, onlyBehind: true }))).toEqual([]);
   });
 });
 

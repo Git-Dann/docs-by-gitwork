@@ -401,6 +401,26 @@ export function WikiBoardSectionView({
                   : undefined
             }
             datesOnly={audience === "client"}
+            onSetHidden={
+              // Hide a release to keep the timeline clean (§179): whoever may move its dates.
+              audience === "team" && target.mode === "internal"
+                ? async (r, hidden) => {
+                    await apiFetch(`/api/releases/${encodeURIComponent(r.id)}`, {
+                      method: "PATCH",
+                      headers: { "Content-Type": "application/json" },
+                      body: JSON.stringify({ timelineHidden: hidden }),
+                    });
+                    toast.success(hidden ? "Hidden from the timeline" : "Back on the timeline", r.label);
+                    refresh();
+                  }
+                : audience === "client" && target.mode === "public"
+                  ? async (r, hidden) => {
+                      await updateBoardReleaseDatesApi(target.token, r.id, { hidden });
+                      toast.success(hidden ? "Hidden from the timeline" : "Back on the timeline", hidden ? "Its cards are still on the Board. Tick Show hidden to see it." : r.label);
+                      refresh();
+                    }
+                  : undefined
+            }
           />
         ) : null}
         {view === "schedule" ? (
