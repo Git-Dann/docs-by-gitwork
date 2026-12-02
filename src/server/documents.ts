@@ -9,6 +9,7 @@ import { DocumentType, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { planChildWrites } from "@/server/documents/child-writes";
 import { planSectionWrites } from "@/server/documents/section-writes";
 import type { proposalUpdateSchema } from "@/server/validators";
 import { docsWorkspaceId } from "@/server/documents-scope";
@@ -262,36 +263,63 @@ export async function updateDocument(
     }
 
     if (payload.costLineItems && showCosts) {
-      await tx.costLineItem.deleteMany({ where: { documentId: id } });
-      await tx.costLineItem.createMany({
-        data: payload.costLineItems.map((item, index) => ({
-          id: item.id,
-          documentId: id,
-          category: item.category,
-          itemName: item.itemName,
-          description: item.description,
-          quantity: new Prisma.Decimal(item.quantity),
-          unitCost: new Prisma.Decimal(item.unitCost),
-          subtotal: new Prisma.Decimal(item.subtotal ?? item.quantity * item.unitCost),
-          costKind: item.costKind,
-          sortOrder: item.sortOrder ?? index,
-        })),
-      });
+      const existingIds = (
+        await tx.costLineItem.findMany({ where: { documentId: id }, select: { id: true } })
+      ).map((row) => row.id);
+      const plan = planChildWrites(existingIds, payload.costLineItems, (item, index) => ({
+        category: item.category,
+        itemName: item.itemName,
+        description: item.description,
+        quantity: new Prisma.Decimal(item.quantity),
+        unitCost: new Prisma.Decimal(item.unitCost),
+        subtotal: new Prisma.Decimal(item.subtotal ?? item.quantity * item.unitCost),
+        costKind: item.costKind,
+        sortOrder: item.sortOrder ?? index,
+      }));
+
+      for (const { id: rowId, fields } of plan.updates) {
+        await tx.costLineItem.update({ where: { id: rowId }, data: fields });
+      }
+      if (plan.creates.length) {
+        await tx.costLineItem.createMany({
+          data: plan.creates.map((fields) => ({ documentId: id, ...fields })),
+        });
+      }
+      if (plan.deleteIds.length) {
+        await tx.costLineItem.deleteMany({ where: { id: { in: plan.deleteIds } } });
+      }
     }
 
     if (payload.timelinePhases) {
-      await tx.timelinePhase.deleteMany({ where: { documentId: id } });
-      await tx.timelinePhase.createMany({
-        data: payload.timelinePhases.map((phase, index) => ({
-          documentId: id,
-          name: phase.name,
-          duration: phase.duration,
-          summary: phase.summary,
-          deliverables: phase.deliverables as unknown as Prisma.InputJsonValue,
-          sortOrder: phase.sortOrder ?? index,
-          viewMode: phase.viewMode,
-        })),
-      });
+      // ⚠️ Reconciled, NOT deleted-and-recreated — and that is a correctness fix, not a
+      // performance one. A payment-schedule row inside the costing block stores
+      // `timelinePhaseId`, and `cost-breakdown-table` resolves it with
+      // `phases.find(p => p.id === row.timelinePhaseId)`. Recreating the phases minted new
+      // cuids, so every autosave silently broke that link: the row kept a stale id that
+      // matched nothing, and the payment schedule lost its phase.
+      const existingIds = (
+        await tx.timelinePhase.findMany({ where: { documentId: id }, select: { id: true } })
+      ).map((row) => row.id);
+      const plan = planChildWrites(existingIds, payload.timelinePhases, (phase, index) => ({
+        name: phase.name,
+        duration: phase.duration,
+        summary: phase.summary,
+        deliverables: phase.deliverables as unknown as Prisma.InputJsonValue,
+        sortOrder: phase.sortOrder ?? index,
+        viewMode: phase.viewMode,
+      }));
+
+      for (const { id: rowId, fields } of plan.updates) {
+        await tx.timelinePhase.update({ where: { id: rowId }, data: fields });
+      }
+      if (plan.creates.length) {
+        await tx.timelinePhase.createMany({
+          data: plan.creates.map((fields) => ({ documentId: id, ...fields })),
+        });
+      }
+      if (plan.deleteIds.length) {
+        await tx.timelinePhase.deleteMany({ where: { id: { in: plan.deleteIds } } });
+      }
     }
 
     if (payload.links) {
