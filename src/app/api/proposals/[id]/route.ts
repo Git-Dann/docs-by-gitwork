@@ -1,11 +1,9 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
-import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { loadDocumentForViewer } from "@/server/documents-load";
 import { updateDocument } from "@/server/documents";
 import { proposalUpdateSchema } from "@/server/validators";
-import { docsWorkspaceId } from "@/server/documents-scope";
-import { allowedDocTypesForUser, canViewCosts, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -15,27 +13,14 @@ export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const user = await getEffectiveUserOrNull(request);
-    const workspaceId = await docsWorkspaceId(user);
 
-    // Type-agnostic: any document type (proposal, contract, handover, report, brief, blank)
-    // is fetched by id — the editor at /app/docs/[id] is generic. id is a unique cuid.
-    const document = await prisma.document.findFirst({
-      where: { id, workspaceId },
-      include: proposalInclude,
-    });
+    // Shared with the server-rendered editor page, so "which documents may this user see" has
+    // exactly one implementation. Null covers both not-found and not-allowed: a developer must
+    // not be able to infer that an admin document exists from the status code.
+    const proposal = await loadDocumentForViewer(user, id);
+    if (!proposal) return apiError("Document not found", 404);
 
-    if (!document) {
-      return apiError("Document not found", 404);
-    }
-
-    // Type gate: a developer must never open an admin doc type. 404 (not 403) so the doc's
-    // existence isn't leaked.
-    if (user && !allowedDocTypesForUser(user).includes(document.documentType)) {
-      return apiError("Document not found", 404);
-    }
-    // Field gate: blank costs/margins for users without docs.viewCosts (API-key → full).
-    const showCosts = user ? canViewCosts(user) : true;
-    return apiOk({ proposal: serializeProposal(document, { canViewCosts: showCosts }) });
+    return apiOk({ proposal });
   } catch (error) {
     return fromError(error);
   }

@@ -186,6 +186,52 @@ export function FormTextArea({
   );
 }
 
+/**
+ * The select every block options panel should use.
+ *
+ * `_shared` had `FormInput` and `FormTextArea` but no select, so twelve blocks each hand-rolled
+ * one — and they drifted exactly as you would expect: some `app-select w-full`, some
+ * `app-select-compact`, some with the chevron padding `audit:ui` requires and some without. A
+ * missing primitive is why the copies exist, so the fix is the primitive, not twelve edits that
+ * leave the next block to hand-roll a thirteenth.
+ *
+ * Generic over the value so a block's own union (`"default" | "banner"`) survives: `onChange`
+ * hands back that union, not `string`, which removes the `as HeadingSectionData["style"]` cast
+ * every one of those call sites was carrying.
+ */
+export function FormSelect<T extends string>({
+  label,
+  value,
+  onChange,
+  options,
+  hint,
+}: {
+  label: string;
+  value: T;
+  onChange: (value: T) => void;
+  options: ReadonlyArray<{ value: T; label: string }>;
+  /** One line under the control. For consequences, not a restatement of the label. */
+  hint?: string;
+}) {
+  return (
+    <label className="block space-y-1.5">
+      <span className="text-sm font-medium text-[var(--text-2)]">{label}</span>
+      <select
+        value={value}
+        onChange={(event) => onChange(event.target.value as T)}
+        className="app-select w-full"
+      >
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
+      </select>
+      {hint ? <span className="block text-xs leading-5 text-[var(--text-4)]">{hint}</span> : null}
+    </label>
+  );
+}
+
 export function EditorHint({ message }: { message: string }) {
   return (
     <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-3 text-sm leading-6 text-[var(--text-3)]">

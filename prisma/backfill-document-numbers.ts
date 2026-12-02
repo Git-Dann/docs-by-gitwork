@@ -31,6 +31,8 @@ const TYPE_PREFIX: Record<DocumentType, string> = {
   REPORT: "RPT",
   BRIEF: "BRIEF",
   DECK: "DECK",
+  PRESS: "PRESS",
+  GRID: "GRID",
   OTHER: "DOC",
 };
 

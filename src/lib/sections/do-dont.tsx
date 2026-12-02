@@ -9,7 +9,7 @@
 import { CheckIcon, XMarkIcon } from "@heroicons/react/24/solid";
 import { ShieldCheckIcon } from "@heroicons/react/24/outline";
 import { defineSection } from "@/lib/sections/types";
-import { asTrimmedText, SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm, asTrimmedText } from "@/lib/sections/_shared";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
 import { InlineStringList } from "@/lib/sections/inline-text";
 import type { DoDontSectionData } from "@/types/proposal";
@@ -36,29 +36,19 @@ export const doDontSection = defineSection<DoDontSectionData>({
     const style = data.style ?? "panels";
     return (
       <SimpleForm>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-          <select
-            value={style}
-            onChange={(e) => onChange({ ...data, style: e.target.value as DoDontSectionData["style"] })}
-            className="app-select w-full"
-          >
-            <option value="panels">Tick / cross panels</option>
-            <option value="ledger">Ledger (two ruled columns)</option>
-          </select>
-        </label>
+        <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "panels", label: "Tick / cross panels" }, { value: "ledger", label: "Ledger (two ruled columns)" }]}
+        />
         {style === "panels" ? (
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">&ldquo;Don&rsquo;t&rdquo; panel style</span>
-            <select
-              value={data.dontStyle ?? "dark"}
-              onChange={(e) => onChange({ ...data, dontStyle: e.target.value as DoDontSectionData["dontStyle"] })}
-              className="app-select w-full"
-            >
-              <option value="dark">Dark (navy)</option>
-              <option value="light">Light</option>
-            </select>
-          </label>
+          <FormSelect
+          label="&ldquo;Don&rsquo;t&rdquo; panel style"
+          value={data.dontStyle ?? "dark"}
+          onChange={(dontStyle) => onChange({ ...data, dontStyle })}
+          options={[{ value: "dark", label: "Dark (navy)" }, { value: "light", label: "Light" }]}
+        />
         ) : null}
         <p className="text-xs leading-5 text-[var(--text-4)]">
           {style === "ledger"

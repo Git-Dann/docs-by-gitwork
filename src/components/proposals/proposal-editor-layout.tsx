@@ -24,6 +24,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowUturnLeftIcon,
   ArrowUturnRightIcon,
+  DocumentDuplicateIcon,
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -46,7 +47,6 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { DatePicker } from "@/components/ui/date-picker";
 import { ActivityFeed } from "@/components/proposals/activity-feed";
 import { DocumentAnalyticsPanel } from "@/components/proposals/document-analytics-panel";
 import { ProposalPreview } from "@/components/proposals/proposal-preview";
@@ -68,22 +68,19 @@ import { SECTION_REGISTRY } from "@/lib/sections/registry";
 import { resolveInsertIndex } from "@/lib/proposal-insert-position";
 import { Button } from "@/components/ui/button";
 import { buttonStyles } from "@/components/ui/button-styles";
-import { StatusBadge } from "@/components/status-badge";
 import { slugifyClientName } from "@/lib/clients";
 import { useDuplicateProposal, useProposal, useUpdateProposal } from "@/hooks/use-proposals";
 import { useDeleteSnippet, useSnippets } from "@/hooks/use-snippets";
 import { usePermissions } from "@/hooks/use-permissions";
-import { cn, formatCurrency, formatDate, statusLabel } from "@/lib/format";
+import { cn, statusLabel } from "@/lib/format";
 import { DocumentFormatBar } from "@/components/proposals/document-format-bar";
+import { LabelEditor, OverviewCanvas } from "@/components/proposals/document-overview-canvas";
 import { FormatTargetProvider } from "@/lib/sections/format-target";
-import type { ReadinessFinding } from "@/lib/sections/document-readiness";
-import { documentReadiness, readinessSummary } from "@/lib/sections/document-readiness";
 import { resolveProposalStatus } from "@/lib/proposal-workflow";
 import { approvalTrackApplies } from "@/lib/templates";
 import { createTemplateFromDocument } from "@/lib/api";
 import { DEFAULT_DOC_THEME } from "@/types/proposal";
 import type {
-  DocumentType,
   ProposalDocument,
   ProposalSection,
   SectionKey,
@@ -97,6 +94,9 @@ import {
 } from "@/lib/docuseal-sections-hash";
 
 export { computeSectionsHash };
+
+// Canvas mode is a PER-USER working preference, not document content — one key for every doc.
+const CANVAS_MODE_KEY = "foundry.docs.canvasMode";
 
 // localStorage key scoped to the document so different docs don't clobber each other.
 function docusealBaselineKey(proposalId: string) {
@@ -245,11 +245,24 @@ const approvalOptions = [
   },
 ] as const;
 
-export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
+export function ProposalEditorLayout({
+  proposalId,
+  initialProposal,
+}: {
+  proposalId: string;
+  /**
+   * The document, already loaded by the server component. Seeds the query cache so the first
+   * client render has content instead of a spinner — see the note on the page.
+   *
+   * Optional and nullable on purpose: the editor is also mounted from places that have no server
+   * load to hand it, and a null simply falls back to fetching on mount.
+   */
+  initialProposal?: ProposalDocument | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { data, isPending, error } = useProposal(proposalId);
+  const { data, isPending, error } = useProposal(proposalId, initialProposal ?? undefined);
   const { error: toastError, success: toastSuccess } = useToast();
   const requestsQuery = useSignatureRequests(proposalId);
   const activeSignatureReq = findActiveRequest(requestsQuery.data);
@@ -350,6 +363,38 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
   const docSettingsRef = useRef<HTMLDivElement>(null);
 
   const baselineRef = useRef("");
+  // Canvas mode — "flow" (continuous) or "paged" (real A4 sheets).
+  //
+  // Defaults to FLOW, and that default is the performance fix. `PagedDocument` works by rendering
+  // every block a SECOND time into a hidden off-screen measurer, reading `offsetHeight` off each
+  // one, and greedily packing A4 pages. That means a 38-block document mounts ~4,400 DOM elements
+  // instead of ~2,200, and every keystroke schedules a pass that forces a synchronous layout of
+  // the whole hidden tree. (The `samePagination` guard stops the re-RENDER; it does not stop the
+  // measurement.) None of that cost buys anything while you are writing a paragraph — page
+  // boundaries matter for print, PDF and the share view, all of which still render paged.
+  //
+  // Kept as a toggle rather than removed, because seeing where a page breaks while you write is a
+  // real need when you are laying out a contract; it is just not the right DEFAULT.
+  const [canvasMode, setCanvasMode] = useState<"flow" | "paged">("flow");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(CANVAS_MODE_KEY) === "paged") setCanvasMode("paged");
+    } catch {
+      // Private mode / blocked storage — the default is correct, so there is nothing to recover.
+    }
+  }, []);
+  const toggleCanvasMode = useCallback(() => {
+    setCanvasMode((current) => {
+      const next = current === "paged" ? "flow" : "paged";
+      try {
+        localStorage.setItem(CANVAS_MODE_KEY, next);
+      } catch {
+        // Preference just won't persist; the editor still works.
+      }
+      return next;
+    });
+  }, []);
+
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Undo / redo history (Phase 2b) ──────────────────────────────────────────
@@ -1903,6 +1948,21 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
               >
                 <ArrowUturnRightIcon className="h-4 w-4" />
               </button>
+              <span className="mx-1 h-5 w-px bg-[var(--border-2)]" aria-hidden />
+              <button
+                type="button"
+                onClick={toggleCanvasMode}
+                title={
+                  canvasMode === "paged"
+                    ? "Showing real A4 pages — slower on a long document. Switch to continuous."
+                    : "Showing continuous flow. Switch to real A4 pages to see where they break."
+                }
+                aria-label="Canvas mode"
+                aria-pressed={canvasMode === "paged"}
+                className={canvasMode === "paged" ? TOOL_ICON_BTN_ON : TOOL_ICON_BTN}
+              >
+                <DocumentDuplicateIcon className="h-4 w-4" />
+              </button>
             </span>
 
 
@@ -2024,7 +2084,7 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
                     onInsertAfter={onCanvasInsertAfter}
                     onSectionChange={handleSectionDataChange}
                     onSectionMetaChange={handleSectionMetaChange}
-                    pageMode="paged"
+                    pageMode={canvasMode}
                   />
                 </div>
               </div>
@@ -2567,78 +2627,9 @@ function GrabberHandle() {
   );
 }
 
-// The overview is no longer proposal-only — Docs builds SOWs, agreements, reports, briefs, etc.
-// This noun genericises the commercial/scope figure labels so an SLA reads "AGREEMENT VALUE" and a
-// report reads "REPORT COVERAGE" rather than always saying "PROPOSAL".
-const DOC_TYPE_NOUN: Record<DocumentType, string> = {
-  PROPOSAL: "PROPOSAL",
-  SLA: "AGREEMENT",
-  SOW: "STATEMENT",
-  MSA: "AGREEMENT",
-  NDA: "AGREEMENT",
-  CO: "CHANGE ORDER",
-  DSA: "AGREEMENT",
-  HANDOVER: "HANDOVER",
-  REPORT: "REPORT",
-  BRIEF: "BRIEF",
-  DECK: "DECK",
-  OTHER: "DOCUMENT",
-};
 
-type OverviewCardDef = {
-  name: string;
-  rightSlot: string;
-  figure: string;
-  figureLabel: string;
-  figureLong?: boolean;
-  rows: Array<{ label: string; value: ReactNode }>;
-};
 
-// Friendly plural labels for the document's building blocks. Drives the generic CONTENT card so
-// any doc type — including structured contracts like the SLA (service tiers, response targets,
-// escalation, credits) that carry no costing/timeline/scope — gets a summary that reflects its
-// actual template instead of collapsing to a lone stakeholders card. Grouped, so prose + intro
-// read as one "Written sections" line and both table types read as "Tables".
-const SECTION_BLOCK_LABEL: Partial<Record<SectionKey, string>> = {
-  introduction: "Written sections",
-  prose: "Written sections",
-  product_overview: "Written sections",
-  callout: "Callouts",
-  checklist: "Checklists",
-  breakdown: "Breakdowns",
-  data_table: "Tables",
-  comparison_table: "Tables",
-  faq: "FAQs",
-  kpi_strip: "KPI strips",
-  parties: "Parties",
-  service_tiers: "Service tiers",
-  response_times: "Response targets",
-  escalation: "Escalation paths",
-  exclusions: "Exclusions",
-  penalties: "Credits / penalties",
-  pricing_tiers: "Pricing tiers",
-  term: "Terms",
-  signatures: "Signature blocks",
-  objectives: "Objectives",
-  touchpoints: "Scope items",
-  image: "Images",
-  video_embed: "Videos",
-  supporting_links_assets: "Links & assets",
-  code_snippet: "Code snippets",
-  heading: "Headings",
-};
 
-// Count the items within a section (tiers, priorities, rows, parties…), falling back to 1 for a
-// plain prose/heading block. Lets the CONTENT card surface "Response targets 4" rather than "1".
-function sectionBlockItemCount(section: ProposalSection): number {
-  const data = section.data as unknown as Record<string, unknown> | undefined;
-  if (!data) return 1;
-  for (const key of ["items", "tiers", "priorities", "levels", "rows", "parties", "blocks", "faqs", "questions"]) {
-    const value = data[key];
-    if (Array.isArray(value)) return value.filter(Boolean).length || 1;
-  }
-  return 1;
-}
 
 /**
  * Document details — the document's own settings, not a report about it.
@@ -2653,282 +2644,6 @@ function sectionBlockItemCount(section: ProposalSection): number {
  * facts are grouped separately and explicitly labelled as such, so nothing looks like an input
  * that silently discards what you type.
  */
-function OverviewCanvas({
-  proposal,
-  sections,
-  onProposalChange,
-}: {
-  proposal: ProposalDocument;
-  sections: ProposalSection[];
-  onProposalChange: (next: ProposalDocument) => void;
-}) {
-  const set = (patch: Partial<ProposalDocument>) => onProposalChange({ ...proposal, ...patch });
-
-  const findings = documentReadiness({
-    clientName: proposal.clientName,
-    expiresAt: proposal.expiresAt,
-    metadata: proposal.metadata,
-    sections,
-  });
-  const { blockers, warnings, ready } = readinessSummary(findings);
-
-  return (
-    <div className="space-y-5">
-      {/* 02 // READINESS — the question this page should answer: is it ready to send, and if
-          not, what is missing? Every row is actionable and names the block it lives in. This
-          replaced a card that counted sections, which the outline already shows. */}
-      <section className="widget-card overflow-hidden">
-        <div className="widget-header">
-          <span className="widget-header-label">02 {"// "}READINESS</span>
-          <span className={cn("widget-header-right", ready ? "text-[var(--success-500)]" : undefined)}>
-            {ready ? "READY TO SEND" : `${blockers} BLOCKER${blockers === 1 ? "" : "S"} · ${warnings} TO CHECK`}
-          </span>
-        </div>
-
-        {findings.length === 0 ? (
-          <p className="p-4 text-sm text-[var(--text-3)]">
-            Nothing outstanding — no unfilled placeholders, no empty blocks, client and author
-            named, expiry set.
-          </p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-3)]">
-            {findings.map((finding: ReadinessFinding) => (
-              <li key={finding.id} className="flex items-start gap-3 px-4 py-2.5">
-                <span
-                  aria-hidden="true"
-                  className={cn(
-                    "mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full",
-                    finding.severity === "blocker"
-                      ? "bg-[var(--danger-500)]"
-                      : "bg-[var(--warning-500)]",
-                  )}
-                />
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-[var(--text-1)]">
-                    {finding.label}
-                  </span>
-                  <span className="mt-0.5 block text-xs text-[var(--text-3)]">{finding.detail}</span>
-                </span>
-                <span className="ml-auto shrink-0 font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">
-                  {finding.severity === "blocker" ? "Blocker" : "Check"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </section>
-
-      <section className="widget-card overflow-hidden">
-        <div className="widget-header">
-          <span className="widget-header-label">03 {"// "}DOCUMENT</span>
-          <span className="widget-header-right">SETTINGS</span>
-        </div>
-
-        <div className="grid gap-4 p-4 sm:grid-cols-2">
-          <Field label="Title" hint="Shown on the cover and in the Docs list.">
-            <input
-              className="app-input"
-              value={proposal.title}
-              onChange={(event) => set({ title: event.target.value })}
-            />
-          </Field>
-
-          <Field
-            label="Client"
-            hint={
-              proposal.clientId
-                ? "Linked to a Portal client."
-                : "No Portal record linked — this is a prospect."
-            }
-          >
-            <input
-              className="app-input"
-              value={proposal.clientName ?? ""}
-              placeholder="Client name"
-              onChange={(event) => set({ clientName: event.target.value || null })}
-            />
-          </Field>
-
-          <Field label="Product / project" hint="Optional. Sits under the title on the cover.">
-            <input
-              className="app-input"
-              value={proposal.productName ?? ""}
-              onChange={(event) => set({ productName: event.target.value || null })}
-            />
-          </Field>
-
-          <Field
-            label="Prepared by"
-            hint="The author named on the cover. Older documents still say “Foundry Owner”."
-          >
-            <input
-              className="app-input"
-              value={proposal.metadata.owner ?? ""}
-              placeholder="Name"
-              onChange={(event) =>
-                set({ metadata: { ...proposal.metadata, owner: event.target.value } })
-              }
-            />
-          </Field>
-
-          <Field label="Version" hint="Free text — e.g. v1.0, Rev B.">
-            <input
-              className="app-input"
-              value={proposal.version ?? ""}
-              onChange={(event) => set({ version: event.target.value })}
-            />
-          </Field>
-
-          <Field label="Status">
-            <select
-              className="app-select app-select-chevron pr-9"
-              value={proposal.status}
-              onChange={(event) => set({ status: event.target.value as ProposalDocument["status"] })}
-            >
-              {DOC_STATUSES.map((status) => (
-                <option key={status} value={status}>
-                  {statusLabel(status)}
-                </option>
-              ))}
-            </select>
-          </Field>
-
-          <Field label="Expires" hint="Leave empty for no expiry.">
-            <DatePicker
-              value={proposal.expiresAt ? proposal.expiresAt.slice(0, 10) : ""}
-              onChange={(next) => set({ expiresAt: next ? new Date(next).toISOString() : null })}
-            />
-          </Field>
-
-          <Field label="Labels" hint="Internal only — never shown to the client.">
-            <LabelEditor labels={proposal.labels ?? []} onChange={(labels) => set({ labels })} />
-          </Field>
-
-          <div className="sm:col-span-2">
-            <Field label="Summary" hint="Used in the Docs list and by AI when drafting.">
-              <textarea
-                className="app-input min-h-[76px] resize-y px-3 py-2"
-                value={proposal.summary ?? ""}
-                onChange={(event) => set({ summary: event.target.value })}
-              />
-            </Field>
-          </div>
-        </div>
-
-        {/* Read-only facts, grouped and LABELLED read-only. `documentNumber` in particular is not
-            on `proposalUpdateSchema`, so rendering it as an input would silently discard every
-            keystroke — the exact defect the old theme toggle shipped with. */}
-        <div className="border-t border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-          <p className="app-eyebrow mb-2">Read-only</p>
-          <dl className="grid gap-x-6 gap-y-1.5 text-xs sm:grid-cols-3">
-            <ReadOnly label="Number" value={proposal.documentNumber ?? "—"} />
-            <ReadOnly label="Type" value={proposal.documentType} />
-            <ReadOnly label="Blocks" value={String(sections.length)} />
-          </dl>
-        </div>
-      </section>
-    </div>
-  );
-}
-
-/** One labelled control. Label above, control full width — never crammed side by side. */
-function Field({
-  label,
-  hint,
-  children,
-}: {
-  label: string;
-  hint?: string;
-  children: React.ReactNode;
-}) {
-  return (
-    <label className="block min-w-0">
-      <span className="app-eyebrow">{label}</span>
-      <span className="mt-1.5 block">{children}</span>
-      {hint ? <span className="mt-1 block text-[11px] text-[var(--text-4)]">{hint}</span> : null}
-    </label>
-  );
-}
-
-function ReadOnly({ label, value }: { label: string; value: string }) {
-  return (
-    <div className="flex items-baseline justify-between gap-3 sm:block">
-      <dt className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">
-        {label}
-      </dt>
-      <dd className="font-mono text-xs text-[var(--text-2)]">{value}</dd>
-    </div>
-  );
-}
-
-const DOC_STATUSES = [
-  "DRAFT",
-  "PRODUCT_SIGN_OFF",
-  "TECH_SIGN_OFF",
-  "IN_REVIEW",
-  "APPROVED",
-  "SENT",
-  "ACCEPTED",
-  "DECLINED",
-  "ARCHIVED",
-] as const;
-
-
-function OverviewWidget({
-  number,
-  name,
-  rightSlot,
-  figure,
-  figureLabel,
-  figureLong,
-  children,
-}: {
-  number: string;
-  name: string;
-  rightSlot?: string;
-  figure: string;
-  figureLabel: string;
-  figureLong?: boolean;
-  children: ReactNode;
-}) {
-  return (
-    <section className="widget-card overflow-hidden">
-      <div className="widget-header">
-        <span className="widget-header-label">{number} {"// "}{name}</span>
-        {rightSlot ? <span className="widget-header-right">{rightSlot}</span> : null}
-      </div>
-      <div className="widget-body">
-        <p
-          className={cn(
-            "font-[family-name:var(--font-display)] font-normal leading-[1.05] tracking-[-1px] text-[var(--text-1)]",
-            figureLong ? "text-[28px]" : "text-[44px]",
-          )}
-          style={{ overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}
-          title={figure}
-        >
-          {figure}
-        </p>
-        <p className="widget-data-label mt-2">{figureLabel}</p>
-        <div className="mt-4 space-y-2 border-t border-[var(--border-3)] pt-4">{children}</div>
-      </div>
-    </section>
-  );
-}
-
-function OverviewStatRow({
-  label,
-  value,
-}: {
-  label: string;
-  value: ReactNode;
-}) {
-  return (
-    <div className="flex items-center justify-between gap-3 text-sm">
-      <span className="text-[var(--text-3)]">{label}</span>
-      <span className="text-right font-medium text-[var(--text-1)]">{value}</span>
-    </div>
-  );
-}
 
 function serializeDraft(draft: ProposalDocument) {
   return {
@@ -2965,84 +2680,4 @@ function serializeDraft(draft: ProposalDocument) {
       sortOrder: index,
     })),
   };
-}
-
-/**
- * Compact label editor — chips for each existing label + an inline input that adds a new label
- * on Enter. Lives in the editor header so the operator can tag a document without leaving the
- * canvas. Labels are persisted via the same draft → autosave pipeline as everything else.
- */
-function LabelEditor({
-  labels,
-  onChange,
-}: {
-  labels: string[];
-  onChange: (next: string[]) => void;
-}) {
-  const [adding, setAdding] = useState(false);
-  const [draft, setDraft] = useState("");
-
-  function commit() {
-    const value = draft.trim();
-    if (!value) {
-      setAdding(false);
-      setDraft("");
-      return;
-    }
-    if (labels.includes(value)) {
-      setDraft("");
-      return;
-    }
-    onChange([...labels, value]);
-    setDraft("");
-  }
-
-  return (
-    <div className="mt-2 flex flex-wrap items-center gap-1.5">
-      {labels.map((label) => (
-        <span
-          key={label}
-          className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--brand-200)] px-2 py-0.5 text-[11px] font-medium text-[var(--brand-700)]"
-        >
-          {label}
-          <button
-            type="button"
-            onClick={() => onChange(labels.filter((entry) => entry !== label))}
-            className="text-[var(--brand-700)] hover:text-[var(--brand-800)]"
-            aria-label={`Remove ${label} label`}
-          >
-            ×
-          </button>
-        </span>
-      ))}
-      {adding ? (
-        <input
-          autoFocus
-          value={draft}
-          onChange={(e) => setDraft(e.target.value)}
-          onBlur={commit}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") {
-              e.preventDefault();
-              commit();
-            } else if (e.key === "Escape") {
-              setAdding(false);
-              setDraft("");
-            }
-          }}
-          maxLength={40}
-          placeholder="New label"
-          className="h-6 w-32 rounded-[4px] border border-[var(--border-2)] bg-white px-2 text-[11px] focus:border-[var(--brand-500)] focus:outline-none"
-        />
-      ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="inline-flex items-center rounded-[4px] border border-dashed border-[var(--border-2)] px-2 py-0.5 text-[10px] font-medium text-[var(--text-4)] hover:border-[var(--brand-500)] hover:text-[var(--brand-700)]"
-        >
-          + label
-        </button>
-      )}
-    </div>
-  );
 }

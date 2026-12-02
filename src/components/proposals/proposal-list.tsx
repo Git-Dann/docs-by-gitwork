@@ -90,8 +90,8 @@ function DocLink({
   );
 }
 import { StatusBadge } from "@/components/status-badge";
+import { DocsProductsStrip } from "@/components/docs-suite/products-strip";
 import { TemplateGallery } from "@/components/proposals/template-gallery";
-import { CreateDocumentWizardModal } from "@/components/proposals/create-document-wizard-modal";
 import type { DocumentType } from "@/types/proposal";
 
 const statusOptions = [
@@ -126,6 +126,8 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Status Report",
   BRIEF: "Brief",
   DECK: "Deck",
+  PRESS: "Press",
+  GRID: "Grid",
   OTHER: "Document",
 };
 const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
@@ -140,6 +142,8 @@ const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Status Report",
   BRIEF: "Untitled Brief",
   DECK: "Untitled Deck",
+  PRESS: "Untitled document",
+  GRID: "Untitled spreadsheet",
   OTHER: "Untitled Document",
 };
 const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
@@ -154,6 +158,8 @@ const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Acme — June Status Report",
   BRIEF: "Acme — Kickoff Brief",
   DECK: "Acme — Pitch Deck",
+  PRESS: "Acme — Scope notes",
+  GRID: "Acme — Budget",
   OTHER: "Acme — Briefing Note",
 };
 
@@ -229,7 +235,6 @@ export function ProposalList() {
   // Collections rail scope — the primary left-rail selector. `all`/`favorites` exclude archived;
   // `archived` shows only archived. Drives the card grid, table, and grouped views alike.
   const [scope, setScope] = useState<"all" | "favorites" | "archived">("all");
-  const [showWizardModal, setShowWizardModal] = useState(false);
   // Doc-type filter (rail's TYPE list). Scopes the visible set to one document type.
   const [docTypeFilter, setDocTypeFilter] = useState<DocumentType | "ALL">(
     typeParam && typeParam !== "ALL" ? (typeParam as DocumentType) : "ALL",
@@ -525,6 +530,10 @@ export function ProposalList() {
             {liveCount} DOCS · {favoriteCount} FAV · {archivedCount} ARCHIVED
           </span>
         </div>
+
+        {/* The suite's three products, above the library: Blocks (structured), Press (.docx),
+            Grid (.xlsx). They are different jobs, not different skins of one editor. */}
+        <DocsProductsStrip />
 
         {/* Toolbar — search · filters · view toggle · actions. The collections rail below owns
             scope + type; this row stays for search, sort/status refine, view mode, and create. */}
@@ -1423,6 +1432,8 @@ const RAIL_TYPE_LABEL: Record<DocumentType, string> = {
   REPORT: "Status Reports",
   BRIEF: "Briefs",
   DECK: "Decks",
+  PRESS: "Press",
+  GRID: "Grid",
   OTHER: "Blank Docs",
 };
 

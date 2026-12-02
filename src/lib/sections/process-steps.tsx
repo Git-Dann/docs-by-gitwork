@@ -3,7 +3,7 @@
 import { ArrowLongRightIcon } from "@heroicons/react/24/outline";
 import { renderLines } from "@/lib/markdown";
 import { defineSection } from "@/lib/sections/types";
-import { SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm } from "@/lib/sections/_shared";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
 import { InlineAddButton, InlineRemoveButton } from "@/lib/sections/inline-text";
 import { romanNumeral } from "@/lib/sections/variant-helpers";
@@ -38,31 +38,21 @@ export const processStepsSection = defineSection<ProcessStepsSectionData>({
     const style = data.style ?? "pills";
     return (
       <SimpleForm>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-          <select
-            value={style}
-            onChange={(e) => onChange({ ...data, style: e.target.value as ProcessStepsSectionData["style"] })}
-            className="app-select w-full"
-          >
-            <option value="pills">Connected pills</option>
-            <option value="stepped">Stepped rows (i. ii. iii.)</option>
-          </select>
-        </label>
+        <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "pills", label: "Connected pills" }, { value: "stepped", label: "Stepped rows (i. ii. iii.)" }]}
+        />
 
         {style === "pills" ? (
           <>
-            <label className="block space-y-1.5">
-              <span className="text-sm font-medium text-[var(--text-2)]">Layout</span>
-              <select
-                value={data.layout ?? "row"}
-                onChange={(e) => onChange({ ...data, layout: e.target.value as ProcessStepsSectionData["layout"] })}
-                className="app-select w-full"
-              >
-                <option value="row">Flowing row of pills</option>
-                <option value="stack">Vertical stack</option>
-              </select>
-            </label>
+            <FormSelect
+          label="Layout"
+          value={data.layout ?? "row"}
+          onChange={(layout) => onChange({ ...data, layout })}
+          options={[{ value: "row", label: "Flowing row of pills" }, { value: "stack", label: "Vertical stack" }]}
+        />
             <label className="flex items-center gap-2 text-sm text-[var(--text-2)]">
               <input
                 type="checkbox"

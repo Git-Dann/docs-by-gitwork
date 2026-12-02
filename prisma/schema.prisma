@@ -20,6 +20,8 @@ enum DocumentType {
   REPORT // Status report / recurring progress update
   BRIEF // Meeting notes / short brief — context, decisions, actions
   DECK // Slide deck, authored in Deck (/deck) — content lives in Document.deckDoc
+  PRESS // Word-compatible document (.docx) — the file itself lives in Document.pressDoc
+  GRID // Spreadsheet — the workbook snapshot lives in Document.gridDoc
   OTHER // Blank / freeform document
 }
 
@@ -654,6 +656,14 @@ model Document {
   // ~17KB for a 6-slide deck without images; embedded images make it much larger,
   // so move this to object storage if decks routinely carry photography.
   deckDoc           Json?
+  // PRESS: the .docx itself. Bytes, not Json — a Word file is binary, and base64 in a Json
+  // column would cost a third more storage for nothing. Same `bytea` choice as Expense
+  // .receiptImage, with the same caveat: fine while volume is low, move to object storage if
+  // documents routinely run large.
+  pressDoc          Bytes?
+  // GRID: the Univer workbook snapshot, which is already JSON — so this follows `deckDoc`
+  // exactly rather than inventing a second pattern for the same problem.
+  gridDoc           Json?
   // ── Sharing (Sprint 1) ──────────────────────────────────────────────
   shareToken        String?            @unique // Random URL-safe token for /docs/[token]
   isShared          Boolean            @default(false)

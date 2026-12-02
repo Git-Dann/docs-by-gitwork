@@ -1,0 +1,113 @@
+"use client";
+
+/**
+ * Press — Word-compatible documents (.docx), inside Foundry.
+ *
+ * Wraps `@casualoffice/docs` (Apache-2.0 / MIT, ProseMirror-based). Foundry is already on
+ * ProseMirror via TipTap, and this package's peer range is satisfied by the versions we ship, so
+ * it shares the same document engine as the block editor's rich text rather than adding a second.
+ *
+ * ⚠️ `ssr: false` and a dynamic import are REQUIRED, not stylistic:
+ *   · The editor touches `window`/`document` at module scope (it is a browser editor), so it
+ *     cannot be server-rendered at all.
+ *   · The package is ~11.7 MB unpacked. `/app/docs/[id]` is already 441 kB of First Load JS;
+ *     a static import would put this in a shared chunk and make every Docs page pay for it.
+ *     Dynamic keeps it on the route that actually opens a .docx.
+ */
+
+import dynamic from "next/dynamic";
+import { useCallback, useEffect, useRef, useState } from "react";
+
+const DocxEditor = dynamic(
+  () => import("@casualoffice/docs").then((m) => ({ default: m.DocxEditor })),
+  {
+    ssr: false,
+    loading: () => (
+      <div className="flex h-full items-center justify-center p-10">
+        <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-4)]">
+          Loading Press…
+        </p>
+      </div>
+    ),
+  },
+);
+
+export function PressEditor({
+  documentId,
+  author,
+}: {
+  /**
+   * The Foundry document this edits. Omitted for the scratch editor at `/app/docs/press`, which
+   * opens blank and saves through the editor's own download — useful for a quick look at a
+   * client's file without filling the library with it.
+   */
+  documentId?: string;
+  /** Shown on comments and tracked changes. */
+  author?: string;
+}) {
+  const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Held in a ref so the save callback can stay referentially stable — the editor registers it
+  // once, and a changing identity is how a stale closure gets captured (see the editor-staleness
+  // note in the Blocks editor for the version of this that shipped broken).
+  const idRef = useRef(documentId);
+  idRef.current = documentId;
+
+  useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
+    void (async () => {
+      const response = await fetch(`/api/documents/${documentId}/file`);
+      if (!response.ok || cancelled) return;
+      // A brand-new Press document has no bytes yet and answers with JSON `{ press: null }`
+      // rather than a .docx, which is a blank document, not a failure.
+      const type = response.headers.get("content-type") ?? "";
+      if (type.includes("application/json")) return;
+      const bytes = await response.arrayBuffer();
+      if (!cancelled) setBuffer(bytes);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
+
+  const handleSave = useCallback(async (next: ArrayBuffer) => {
+    const id = idRef.current;
+    // No document behind this editor — let the package do its own blob download.
+    if (!id) return;
+    setStatus("saving");
+    try {
+      const response = await fetch(`/api/documents/${id}/file`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: next,
+      });
+      setStatus(response.ok ? "saved" : "error");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+
+  // File → New replaces the loaded document with a blank one. Without this the menu item is
+  // inert, because the editor asks the host to do it rather than doing it itself.
+  const handleNew = useCallback(() => setBuffer(null), []);
+
+  return (
+    <div className="relative h-full min-h-0 w-full">
+      {documentId && status !== "idle" ? (
+        <span
+          role="status"
+          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
+        >
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
+        </span>
+      ) : null}
+      <DocxEditor
+        documentBuffer={buffer}
+        author={author}
+        onSave={documentId ? handleSave : undefined}
+        onNew={handleNew}
+      />
+    </div>
+  );
+}

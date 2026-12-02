@@ -41,6 +41,8 @@ export const TEMPLATES_BY_TYPE: Record<DocumentType, SectionBlueprint[]> = {
   REPORT: reportSectionBlueprints,
   BRIEF: briefSectionBlueprints,
   DECK: deckSectionBlueprints,
+  PRESS: [],
+  GRID: [],
   OTHER: otherSectionBlueprints,
 };
 
@@ -70,6 +72,8 @@ export const DOC_TYPE_CONFIG: Record<DocumentType, { usesApprovalTrack: boolean;
   BRIEF: { usesApprovalTrack: false, adminOnly: false },
   // A deck has no sections and no sign-off track — its content is the slides.
   DECK: { usesApprovalTrack: false, adminOnly: false },
+  PRESS: { usesApprovalTrack: false, adminOnly: false },
+  GRID: { usesApprovalTrack: false, adminOnly: false },
   OTHER: { usesApprovalTrack: false, adminOnly: false },
 };
 
@@ -117,6 +121,8 @@ export const TEMPLATE_SLUG_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "default-report",
   BRIEF: "default-brief",
   DECK: "default-deck",
+  PRESS: "default-press",
+  GRID: "default-grid",
   OTHER: "default-other",
 };
 
@@ -132,6 +138,8 @@ export const TEMPLATE_NAME_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Status report — default",
   BRIEF: "Brief / meeting notes — default",
   DECK: "Deck — slides",
+  PRESS: "Press — document",
+  GRID: "Grid — spreadsheet",
   OTHER: "Blank document",
 };
 
@@ -149,5 +157,7 @@ export const TEMPLATE_DESCRIPTION_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "A recurring status report — progress, metrics and what's next.",
   BRIEF: "A short brief or meeting notes — context, decisions and next steps.",
   DECK: "A slide deck, authored in Deck. Pick a starting template when you create it.",
+  PRESS: "A Word-compatible document (.docx), edited in Press.",
+  GRID: "A spreadsheet (.xlsx), edited in Grid.",
   OTHER: "A blank document — a clean page with just the essentials.",
 };

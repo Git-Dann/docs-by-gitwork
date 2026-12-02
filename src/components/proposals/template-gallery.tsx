@@ -78,6 +78,8 @@ const CHIP_LABEL: Record<DocumentType | "ALL", string> = {
   REPORT: "Report",
   BRIEF: "Brief",
   DECK: "Deck",
+  PRESS: "Press",
+  GRID: "Grid",
   OTHER: "Blank",
   SLA: "SLA",
   SOW: "SOW",

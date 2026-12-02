@@ -21,6 +21,8 @@ export type DocumentType =
   | "REPORT"
   | "BRIEF"
   | "DECK"
+  | "PRESS"
+  | "GRID"
   | "OTHER";
 
 export type SectionKey =

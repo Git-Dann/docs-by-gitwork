@@ -1,0 +1,50 @@
+/**
+ * Loading one document for a viewer, with every gate applied — in ONE place.
+ *
+ * Shared by the editor's API route and the server-rendered editor page. The page needs it because
+ * `/app/docs/[id]` used to render a shell and nothing else: the document was fetched client-side,
+ * so first paint waited on 441 kB of JS to download, parse and run before the request was even
+ * made. Two copies of "which documents may this user see" is the kind of duplication that ends
+ * with one of them quietly missing a gate, and a leak here would be invisible — both copies would
+ * still render a document.
+ *
+ * ⚠️ This lives in its OWN module rather than in `server/proposals.ts`, and that is load-bearing.
+ * It imports `auth/effective-user`, which pulls in next-auth and therefore `next/server`.
+ * `proposals.ts` is imported by a great deal of otherwise dependency-light code, including pure
+ * unit tests that run in a node environment with no Next runtime — putting this there broke 4
+ * unrelated test files instantly. Keep the heavy imports behind this boundary.
+ */
+
+import { prisma } from "@/lib/prisma";
+import {
+  allowedDocTypesForUser,
+  canViewCosts,
+  type EffectiveUser,
+} from "@/server/auth/effective-user";
+import { docsWorkspaceId } from "@/server/documents-scope";
+import { proposalInclude, serializeProposal } from "@/server/proposals";
+import type { ProposalDocument } from "@/types/proposal";
+
+/**
+ * Returns null for "not found" AND for "not allowed" deliberately — a developer must not be able
+ * to tell that an admin document exists from the status code it produces.
+ */
+export async function loadDocumentForViewer(
+  user: EffectiveUser | null,
+  id: string,
+): Promise<ProposalDocument | null> {
+  const workspaceId = await docsWorkspaceId(user);
+
+  // Type-agnostic: any document type is fetched by id — the editor is generic. id is a cuid.
+  const document = await prisma.document.findFirst({
+    where: { id, workspaceId },
+    include: proposalInclude,
+  });
+  if (!document) return null;
+
+  // Type gate: a developer must never open an admin doc type.
+  if (user && !allowedDocTypesForUser(user).includes(document.documentType)) return null;
+
+  // Field gate: blank costs/margins without docs.viewCosts (an API-key caller gets full).
+  return serializeProposal(document, { canViewCosts: user ? canViewCosts(user) : true });
+}
