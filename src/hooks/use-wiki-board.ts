@@ -317,6 +317,19 @@ export async function deleteKeyDateApi(target: BoardTarget, id: string): Promise
   await apiFetch(`${keyDatesUrl(target)}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
+/** The client moves a release's dates from their Timeline (§178). The team uses /api/releases/[id]. */
+export async function updateBoardReleaseDatesApi(
+  token: string,
+  releaseId: string,
+  dates: { startDate: string | null; endDate: string | null },
+): Promise<void> {
+  await apiFetch(`/api/wiki/${encodeURIComponent(token)}/board/releases/${encodeURIComponent(releaseId)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(dates),
+  });
+}
+
 /** The team puts back a card deleted from the board. */
 export async function restoreBoardCardApi(slug: string, taskId: string): Promise<WikiBoardCard> {
   const res = await apiFetch<{ card: WikiBoardCard }>(
