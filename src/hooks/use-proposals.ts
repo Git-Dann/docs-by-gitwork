@@ -83,11 +83,20 @@ export function useProposalList(
   });
 }
 
-export function useProposal(id: string) {
+export function useProposal(id: string, initialProposal?: ProposalDocument) {
   return useQuery({
     queryKey: ["proposal", id],
     queryFn: () => getProposal(id),
     enabled: Boolean(id),
+    // Seeded by the server-rendered editor page so first paint has the document rather than a
+    // spinner. `initialDataUpdatedAt: 0` marks the seed as already stale, so React Query still
+    // refetches once on mount — the server copy is correct at request time, but the editor is
+    // long-lived and must not sit on a snapshot taken before someone else's save.
+    // The query's shape is `{ proposal }`, matching the route — so the seed is wrapped to match
+    // rather than the caller having to know that.
+    ...(initialProposal
+      ? { initialData: { proposal: initialProposal }, initialDataUpdatedAt: 0 }
+      : {}),
   });
 }
 

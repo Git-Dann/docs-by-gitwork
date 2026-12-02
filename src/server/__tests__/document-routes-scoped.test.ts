@@ -18,6 +18,11 @@ const SCOPED_BY = [
   "requireDocumentInWorkspace(", // the guard every sub-route uses
   "docsWorkspaceId(", // routes that filter their own query by workspace
   "updateDocument(", // delegates to updateDocument, which scopes itself
+  // Delegates to `server/documents-load.ts`, which resolves `docsWorkspaceId(user)` and filters
+  // the query by it — plus the document-type and cost-field gates. Listed here rather than the
+  // check being loosened: the point of this test is that a handler must NAME how it is scoped,
+  // and a shared loader is a better answer than an inline query, not an exemption from one.
+  "loadDocumentForViewer(",
 ];
 
 function routes(dir: string): string[] {

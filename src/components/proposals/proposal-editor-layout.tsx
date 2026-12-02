@@ -249,11 +249,24 @@ const approvalOptions = [
   },
 ] as const;
 
-export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
+export function ProposalEditorLayout({
+  proposalId,
+  initialProposal,
+}: {
+  proposalId: string;
+  /**
+   * The document, already loaded by the server component. Seeds the query cache so the first
+   * client render has content instead of a spinner — see the note on the page.
+   *
+   * Optional and nullable on purpose: the editor is also mounted from places that have no server
+   * load to hand it, and a null simply falls back to fetching on mount.
+   */
+  initialProposal?: ProposalDocument | null;
+}) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { data, isPending, error } = useProposal(proposalId);
+  const { data, isPending, error } = useProposal(proposalId, initialProposal ?? undefined);
   const { error: toastError, success: toastSuccess } = useToast();
   const requestsQuery = useSignatureRequests(proposalId);
   const activeSignatureReq = findActiveRequest(requestsQuery.data);
