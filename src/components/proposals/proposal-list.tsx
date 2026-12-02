@@ -91,7 +91,6 @@ function DocLink({
 }
 import { StatusBadge } from "@/components/status-badge";
 import { TemplateGallery } from "@/components/proposals/template-gallery";
-import { CreateDocumentWizardModal } from "@/components/proposals/create-document-wizard-modal";
 import type { DocumentType } from "@/types/proposal";
 
 const statusOptions = [
@@ -229,7 +228,6 @@ export function ProposalList() {
   // Collections rail scope — the primary left-rail selector. `all`/`favorites` exclude archived;
   // `archived` shows only archived. Drives the card grid, table, and grouped views alike.
   const [scope, setScope] = useState<"all" | "favorites" | "archived">("all");
-  const [showWizardModal, setShowWizardModal] = useState(false);
   // Doc-type filter (rail's TYPE list). Scopes the visible set to one document type.
   const [docTypeFilter, setDocTypeFilter] = useState<DocumentType | "ALL">(
     typeParam && typeParam !== "ALL" ? (typeParam as DocumentType) : "ALL",
