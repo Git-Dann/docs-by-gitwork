@@ -25,6 +25,7 @@ const SCOPED_BY = [
   "resolveInternalChangelog(", // src/server/wiki-changelog-access.ts
   "resolveInternalSheets(", // src/server/wiki-sheets-access.ts
   "resolveInternalBoardWriter(", // src/server/wiki-board-access.ts (slug looked up in user.workspaceId)
+  "resolveInternalTextPagesWriter(", // src/server/wiki-text-pages-access.ts (slug looked up in user.workspaceId)
   "resolveInternalLaunchpadTarget(", // src/server/launchpad-access.ts (takes the request)
   "WikiLink(user,", // src/server/wiki-links.ts (scopes to user.workspaceId)
   "WikiLinks(user,",

@@ -54,6 +54,7 @@ export const SECTION_GROUP = {
   changelog: "product",
   documents: "product",
 
+  pages: "docs",
   "design-system": "docs",
   "code-handover": "docs",
   ia: "docs",
@@ -105,6 +106,7 @@ export const SECTION_BLURB: Record<GroupedWikiSection, string> = {
   monitors: "Uptime checks",
   changelog: "Release notes",
   documents: "Files and links",
+  pages: "FAQs, notes and sources of truth",
   "design-system": "Colours, type and components",
   "code-handover": "Code versions and handover",
   ia: "Information architecture",

@@ -24,6 +24,7 @@ const SECTION_LABELS: Record<string, string> = {
   costs: "Running costs",
   estimates: "Estimates",
   comparisons: "Comparisons",
+  pages: "Pages",
   board: "Board",
   roundup: "RoundUp",
   updates: "Updates",

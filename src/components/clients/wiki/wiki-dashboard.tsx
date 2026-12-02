@@ -81,6 +81,7 @@ const SECTION_META: Record<
   costs: { label: "Running costs", icon: BanknotesIcon },
   estimates: { label: "Estimates", icon: CalculatorIcon },
   comparisons: { label: "Comparisons", icon: TableCellsIcon },
+  pages: { label: "Pages", icon: DocumentTextIcon },
   board: { label: "Board", icon: RectangleStackIcon },
   roundup: { label: "RoundUp", icon: NewspaperIcon },
   updates: { label: "Updates", icon: EnvelopeOpenIcon },
@@ -632,6 +633,24 @@ export function WikiDashboard({
                 </p>
               );
             })()}
+          </div>
+        );
+      }
+      case "pages": {
+        // A real case, not the markdown-doc default (§180): how many pages, and the first few
+        // by name, so the card says what's written down here.
+        const pages = wiki.freePages.pages;
+        if (pages.length === 0) {
+          return <p className="text-[13px] text-[var(--text-4)]">No pages yet.</p>;
+        }
+        const names = pages.map((p) => p.title);
+        return (
+          <div className="space-y-1.5">
+            <Metric value={String(pages.length)} label={pages.length === 1 ? "Page" : "Pages"} />
+            <p className="truncate text-[12px] text-[var(--text-4)]" title={names.join(" · ")}>
+              {names.slice(0, 3).join(" · ")}
+              {names.length > 3 ? ` +${names.length - 3}` : ""}
+            </p>
           </div>
         );
       }

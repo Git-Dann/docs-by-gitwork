@@ -36,6 +36,8 @@ const INLINE: InlineRenderOptions = {
     "rounded bg-[var(--surface-1)] px-1 py-px text-[12px] font-mono text-[var(--brand-700)]",
   strongClassName: "font-semibold",
   underscoreItalic: false,
+  // The Page editor (§180) escapes text that would read as Markdown; draw the character, not `\`.
+  backslashEscapes: true,
 };
 
 function inline(text: string, key: string): ReactNode[] {
@@ -45,12 +47,13 @@ function inline(text: string, key: string): ReactNode[] {
 const TABLE_ROW = /^\|.+\|$/;
 const TABLE_SEPARATOR = /^\|\s*[-:]+\s*(\|\s*[-:]+\s*)*\|$/;
 
+/** A row's cells. `\|` is a pipe inside a cell, as in GFM, not a column break (§180). */
 function splitCells(line: string): string[] {
   return line
     .trim()
-    .split("|")
+    .split(/(?<!\\)\|/)
     .slice(1, -1)
-    .map((cell) => cell.trim());
+    .map((cell) => cell.trim().replace(/\\\|/g, "|"));
 }
 
 function renderList(list: ListTree, key: string, depth: number): ReactNode {

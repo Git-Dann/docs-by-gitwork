@@ -19,6 +19,7 @@ import { WIKI_PAGE_TITLES } from "@/lib/wiki-page-meta";
 import dynamic from "next/dynamic";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { BoardCards } from "./board-cards";
+import { WikiTextPagesSection } from "./wiki-text-pages-section";
 import { PublicCourseRequests } from "./public-course-requests";
 
 // Each section's code loads when it's opened, as on the team's wiki (CLAUDE.md §140).
@@ -213,6 +214,9 @@ export function WikiPublicView({
     }
     if (activeSection === "board") {
       return <BoardCards target={{ mode: "public", token }} audience="client" />;
+    }
+    if (activeSection === "pages") {
+      return <WikiTextPagesSection section={wiki.freePages} target={{ mode: "public", token }} audience="client" />;
     }
     if (activeSection === "comparisons") {
       return (

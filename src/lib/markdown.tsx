@@ -56,7 +56,18 @@ export interface InlineRenderOptions {
   strongClassName?: string;
   /** `false` leaves `_x_` as literal text. Default true. */
   underscoreItalic?: boolean;
+  /**
+   * `true` reads a backslash before ASCII punctuation as CommonMark does: `\*` is a literal `*`,
+   * not the start of italics, and the backslash isn't drawn. The wiki turns it on because its Page
+   * editor (§180) writes escapes for text that would otherwise read as Markdown (`2 \* 3`,
+   * `\[draft\]`). Off by default, so no other surface changes.
+   */
+  backslashEscapes?: boolean;
 }
+
+const ESCAPE_SOURCE = "(\\\\[!-/:-@\\[-`{-~])";
+const INLINE_WITH_ESCAPES_RE = new RegExp(`${ESCAPE_SOURCE}|${INLINE_RE.source}`);
+const ESCAPED_CHAR_RE = /\\([!-/:-@[-`{-~])/g;
 
 const DEFAULT_LINK_CLASS = "font-medium text-[var(--brand-700)] underline underline-offset-2";
 const DEFAULT_CODE_CLASS =
@@ -73,12 +84,16 @@ export function renderInline(
     codeClassName = DEFAULT_CODE_CLASS,
     strongClassName = DEFAULT_STRONG_CLASS,
     underscoreItalic = true,
+    backslashEscapes = false,
   } = options;
+  const re = backslashEscapes ? INLINE_WITH_ESCAPES_RE : INLINE_RE;
+  // Inside a mark's text, an escape is still just the character it escapes.
+  const lit = (s: string) => (backslashEscapes ? s.replace(ESCAPED_CHAR_RE, "$1") : s);
   const out: ReactNode[] = [];
   let rest = text;
   let i = 0;
   while (rest.length) {
-    const m = rest.match(INLINE_RE);
+    const m = rest.match(re);
     if (!m || m.index === undefined) {
       out.push(rest);
       break;
@@ -86,6 +101,11 @@ export function renderInline(
     if (m.index > 0) out.push(rest.slice(0, m.index));
     const token = m[0];
     const key = `${keyPrefix}-${i++}`;
+    if (backslashEscapes && token.length === 2 && token[0] === "\\") {
+      out.push(token[1]);
+      rest = rest.slice(m.index + 2);
+      continue;
+    }
     if (!underscoreItalic && token.startsWith("_")) {
       // Not a mark on this surface: emit the underscore as text and re-scan from the next
       // character, so a later real token (`**x**`, a link) on the same line still renders.
@@ -105,7 +125,7 @@ export function renderInline(
             rel="noopener noreferrer nofollow"
             className={linkClassName}
           >
-            {lm[1]}
+            {lit(lm[1])}
           </a>
         ) : (
           lm?.[1] ?? token
@@ -128,17 +148,17 @@ export function renderInline(
       // client's proposal.
       out.push(
         <strong key={key} className={strongClassName}>
-          <em>{token.slice(3, -3)}</em>
+          <em>{lit(token.slice(3, -3))}</em>
         </strong>,
       );
     } else if (token.startsWith("**")) {
       out.push(
         <strong key={key} className={strongClassName}>
-          {token.slice(2, -2)}
+          {lit(token.slice(2, -2))}
         </strong>,
       );
     } else if (token.startsWith("*")) {
-      out.push(<em key={key}>{token.slice(1, -1)}</em>);
+      out.push(<em key={key}>{lit(token.slice(1, -1))}</em>);
     } else if (token.startsWith("_")) {
       out.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else if (token.startsWith("`")) {

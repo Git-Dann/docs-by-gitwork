@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { setWikiShare, setWikiSectionShare } from "@/server/wiki";
+import { SHAREABLE_SECTIONS, setWikiShare, setWikiSectionShare } from "@/server/wiki";
 import { prisma } from "@/lib/prisma";
 import { z } from "zod";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
@@ -9,23 +9,9 @@ import { assertClientWriter } from "@/server/client-write-access";
 // `section` present → per-page share; absent → whole-wiki share.
 const bodySchema = z.object({
   enabled: z.boolean(),
-  section: z
-    .enum([
-      "timeline",
-      "monitors",
-      "documents",
-      "code-handover",
-      "design-system",
-      "ia",
-      "dev-guide",
-      "api-docs",
-      "architecture",
-      "runbook",
-      "data-model",
-      "changelog",
-      "course-requests",
-    ])
-    .optional(),
+  // The one list of shareable sections lives in server/wiki.ts. This route kept its own copy,
+  // which fell behind: Comparisons, Board, Updates and the rest 400'd here (fixed with §180).
+  section: z.enum(SHAREABLE_SECTIONS).optional(),
 });
 
 export async function PATCH(

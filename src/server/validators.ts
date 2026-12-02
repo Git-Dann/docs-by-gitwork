@@ -2786,3 +2786,26 @@ export const needsYouHoldSchema = z.discriminatedUnion("action", [
     .strict(),
   z.object({ action: z.literal("clear"), itemKey: z.string().trim().min(3).max(300) }).strict(),
 ]);
+
+// ── Wiki Pages (src/server/wiki-text-pages.ts, CLAUDE.md §180) ─────────────
+const textPageTitle = z.string().trim().min(1, "Give the page a title.").max(120);
+const textPageContent = z.string().max(200_000, "That page is too long to save in one go. Split it into two pages.");
+/** The client's fields: never `teamOnly`, which is the team's (strict, so sending it is a 400). */
+export const textPageCreateSchema = z.object({ title: textPageTitle, content: textPageContent.optional() }).strict();
+export const textPagePatchSchema = z
+  .object({ title: textPageTitle.optional(), content: textPageContent.optional(), baseUpdatedAt: z.string().datetime().optional() })
+  .strict()
+  .refine((b) => b.title !== undefined || b.content !== undefined, "Nothing to change");
+/** The team's fields: the same, plus who sees the page. */
+export const teamTextPageCreateSchema = z
+  .object({ title: textPageTitle, content: textPageContent.optional(), teamOnly: z.boolean().optional() })
+  .strict();
+export const teamTextPagePatchSchema = z
+  .object({
+    title: textPageTitle.optional(),
+    content: textPageContent.optional(),
+    teamOnly: z.boolean().optional(),
+    baseUpdatedAt: z.string().datetime().optional(),
+  })
+  .strict()
+  .refine((b) => b.title !== undefined || b.content !== undefined || b.teamOnly !== undefined, "Nothing to change");

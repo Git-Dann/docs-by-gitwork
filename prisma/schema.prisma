@@ -1651,6 +1651,9 @@ model ClientWiki {
   /// Pro, the client vs competitors). Client-facing, so off until someone turns it on.
   comparisonsEnabled  Boolean                @default(false)
   comparisons         WikiComparison[]
+  /// Free-text Pages (§180): FAQs, sources of truth, descriptions. Flag-driven like comparisons.
+  pagesEnabled        Boolean                @default(false)
+  textPages           WikiTextPage[]
   /// Retired Nov 2026 (CLAUDE.md §127): Sheets is no longer a section; its rows became Board
   /// cards. Kept, unread, until the data is moved: dropping a column blocks every deploy (§2).
   sheetsEnabled       Boolean                @default(false)
@@ -6176,6 +6179,30 @@ model WikiComparison {
 
   @@index([wikiId])
   @@map("WikiComparison")
+}
+
+/// A free-text page in a client's wiki (CLAUDE.md §180): FAQs, sources of truth, descriptions.
+/// Any number per wiki, written in a WYSIWYG editor by the team and by the client's signed-in wiki
+/// users. Stored as Markdown and drawn by renderWikiMarkdown, so the editor may only express what
+/// that renderer draws (src/lib/wiki-pages/markdown-page.ts).
+model WikiTextPage {
+  id            String     @id @default(cuid())
+  wikiId        String
+  wiki          ClientWiki @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  title         String
+  content       String     @default("") @db.Text
+  orderKey      Int        @default(0)
+  /// The team's own page: never on the client's copy, and the client can't open or change it.
+  teamOnly      Boolean    @default(false)
+  createdByName String?
+  updatedByName String?
+  /// Soft delete: the team can put a page back.
+  archivedAt    DateTime?
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+
+  @@index([wikiId])
+  @@map("WikiTextPage")
 }
 
 /// A client-editable spreadsheet in the wiki (CLAUDE.md §73). Columns are JSON (typed,

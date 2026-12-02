@@ -59,6 +59,7 @@ const SECTION_ICON: Record<WikiSection, IconType> = {
   costs: BanknotesIcon,
   estimates: CalculatorIcon,
   comparisons: TableCellsIcon,
+  pages: DocumentTextIcon,
   board: RectangleStackIcon,
   roundup: NewspaperIcon,
   updates: EnvelopeOpenIcon,
