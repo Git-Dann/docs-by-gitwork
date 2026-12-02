@@ -39,6 +39,8 @@ const DOC_TYPE_EYEBROW: Record<DocumentType, string> = {
   REPORT: "STATUS REPORT",
   BRIEF: "BRIEF",
   DECK: "DECK",
+  PRESS: "DOCUMENT",
+  GRID: "SPREADSHEET",
   OTHER: "DOCUMENT",
 };
 

@@ -411,6 +411,8 @@ const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   REPORT: "Report",
   BRIEF: "Brief",
   DECK: "Deck",
+  PRESS: "Document",
+  GRID: "Spreadsheet",
   OTHER: "Document",
 };
 

@@ -126,6 +126,8 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Status Report",
   BRIEF: "Brief",
   DECK: "Deck",
+  PRESS: "Press",
+  GRID: "Grid",
   OTHER: "Document",
 };
 const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
@@ -140,6 +142,8 @@ const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Status Report",
   BRIEF: "Untitled Brief",
   DECK: "Untitled Deck",
+  PRESS: "Untitled document",
+  GRID: "Untitled spreadsheet",
   OTHER: "Untitled Document",
 };
 const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
@@ -154,6 +158,8 @@ const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
   REPORT: "Acme — June Status Report",
   BRIEF: "Acme — Kickoff Brief",
   DECK: "Acme — Pitch Deck",
+  PRESS: "Acme — Scope notes",
+  GRID: "Acme — Budget",
   OTHER: "Acme — Briefing Note",
 };
 
@@ -1426,6 +1432,8 @@ const RAIL_TYPE_LABEL: Record<DocumentType, string> = {
   REPORT: "Status Reports",
   BRIEF: "Briefs",
   DECK: "Decks",
+  PRESS: "Press",
+  GRID: "Grid",
   OTHER: "Blank Docs",
 };
 

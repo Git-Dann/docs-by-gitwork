@@ -38,6 +38,8 @@ const DOC_TYPE_BADGE: Record<RelationDocument["documentType"], string> = {
   REPORT: "RPT",
   BRIEF: "BRIEF",
   DECK: "DECK",
+  PRESS: "PRESS",
+  GRID: "GRID",
   OTHER: "DOC",
 };
 

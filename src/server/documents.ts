@@ -36,6 +36,8 @@ const TYPE_PREFIX: Record<DocumentType, string> = {
   REPORT: "RPT",
   BRIEF: "BRIEF",
   DECK: "DECK",
+  PRESS: "PRESS",
+  GRID: "GRID",
   OTHER: "DOC",
 };
 
@@ -52,6 +54,8 @@ export const DOCUMENT_TYPE_LABEL: Record<DocumentType, string> = {
   REPORT: "Status Report",
   BRIEF: "Brief",
   DECK: "Deck",
+  PRESS: "Document",
+  GRID: "Spreadsheet",
   OTHER: "Document",
 };
 
@@ -68,6 +72,8 @@ export const DOCUMENT_TYPE_SHORT: Record<DocumentType, string> = {
   REPORT: "STATUS REPORT",
   BRIEF: "BRIEF",
   DECK: "DECK",
+  PRESS: "PRESS",
+  GRID: "GRID",
   OTHER: "DOCUMENT",
 };
 
