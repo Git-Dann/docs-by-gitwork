@@ -107,7 +107,12 @@ import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
 import { MONITOR_ENVIRONMENT_VALUES } from "@/lib/monitor-environment";
 import { buildMonitorTools } from "./monitor-tools";
-import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests } from "@/server/wiki";
+import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests, addChangelogEntry, setWikiIntakeEnabled } from "@/server/wiki";
+import { setLaunchpadEnabled } from "@/server/launchpad";
+import { setWikiUpdatesEnabled } from "@/server/wiki-updates";
+import { setWikiDocumentsEnabled } from "@/server/wiki-documents";
+import { setWikiMonitorsEnabled } from "@/server/wiki-monitors";
+import { setWikiCodeHandoverEnabled } from "@/server/wiki-code";
 import {
   assignedClientIds,
   listTasks,
@@ -1041,6 +1046,14 @@ const WIKI_SECTION_TOGGLES = {
   meetings: setWikiMeetingsEnabled,
   platforms: setWikiPlatformsEnabled,
   metrics: (clientId: string, enabled: boolean) => setWikiMetricsConfig(clientId, { enabled }),
+  // §188: the rest of what "+ Add new" switches on. `requests` and `resources` are the names the
+  // sidebar uses (the sections are `intake` and `documents` in the code).
+  launchpad: setLaunchpadEnabled,
+  requests: setWikiIntakeEnabled,
+  updates: setWikiUpdatesEnabled,
+  resources: setWikiDocumentsEnabled,
+  monitors: setWikiMonitorsEnabled,
+  "code-handover": setWikiCodeHandoverEnabled,
 } as const satisfies Record<string, (clientId: string, enabled: boolean) => Promise<void>>;
 
 const TOGGLEABLE_WIKI_SECTIONS = Object.keys(WIKI_SECTION_TOGGLES) as [
@@ -1051,6 +1064,16 @@ const enableWikiSectionToolSchema = z.object({
   client: z.string().min(1),
   section: z.enum(TOGGLEABLE_WIKI_SECTIONS),
   enabled: z.boolean(),
+});
+
+const addChangelogEntryToolSchema = z.object({
+  client: z.string().min(1),
+  platform: z.enum(["IOS", "ANDROID", "FIRESTICK", "WEB", "ALL"]),
+  version: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(20_000).optional(),
+  releasedAt: z.string().datetime({ offset: true }).or(z.string().date()).optional(),
+  status: z.enum(["PENDING", "APPROVED"]).optional(),
 });
 
 const TOOLS: ToolDef[] = [
@@ -2046,8 +2069,9 @@ const TOOLS: ToolDef[] = [
       "Switch one of a client's optional wiki sections on or off — whether it appears on their wiki " +
       "(and on a shared client link). Sections: " +
       TOGGLEABLE_WIKI_SECTIONS.join(", ") +
-      ". Turning one off keeps its content, so turning it back on restores it. Requires the 'Manage " +
-      "clients' permission.",
+      ". Turning one off keeps its content, so turning it back on restores it. The Changelog has no " +
+      "switch: it appears once it has an entry (add_changelog_entry). Requires the 'Manage clients' " +
+      "permission.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2067,6 +2091,41 @@ const TOOLS: ToolDef[] = [
         { section: parsed.section, enabled: parsed.enabled },
         `${resolved.name} — ${parsed.section} is now ${parsed.enabled ? "on" : "off"}.`,
       );
+    },
+  },
+  {
+    name: "add_changelog_entry",
+    description:
+      "Add a release note to a client's Changelog (the wiki section appears once it has one). " +
+      "Platform is IOS, ANDROID, FIRESTICK, WEB or ALL. Status PENDING (the default) asks the client " +
+      "to approve it and posts to their Slack, as the app does; APPROVED records it as already " +
+      "signed off. Developer rank or above, for a client you can see.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (see list_clients)." },
+        platform: { type: "string", enum: ["IOS", "ANDROID", "FIRESTICK", "WEB", "ALL"] },
+        version: { type: "string", description: "e.g. 2.4.0" },
+        title: { type: "string", description: "One line: what shipped." },
+        body: { type: "string", description: "Markdown release notes (optional)." },
+        releasedAt: { type: "string", description: "ISO date it went live (optional)." },
+        status: { type: "string", enum: ["PENDING", "APPROVED"], description: "Default PENDING." },
+      },
+      required: ["client", "platform", "version", "title"],
+    },
+    handler: async (user, args) => {
+      if (!isAtLeast(user.role, "DEVELOPER")) throw new ForbiddenError("You don't have permission to add to a changelog.");
+      const parsed = addChangelogEntryToolSchema.parse(args);
+      const resolved = await resolveClient(user, parsed.client);
+      const entry = await addChangelogEntry(resolved.id, {
+        platform: parsed.platform,
+        version: parsed.version,
+        title: parsed.title,
+        body: parsed.body,
+        releasedAt: parsed.releasedAt,
+        status: parsed.status,
+      });
+      return textResult(entry, `${resolved.name} — ${entry.version} "${entry.title}" added to the Changelog (${entry.status === "PENDING" ? "waiting for the client's approval" : "approved"}).`);
     },
   },
   {

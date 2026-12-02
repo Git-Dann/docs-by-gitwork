@@ -236,7 +236,7 @@ describe("enable_wiki_section", () => {
 
   it("refuses a section it does not know, and a caller without 'Manage clients'", async () => {
     await expect(
-      call("enable_wiki_section", { client: "northwind", section: "pages", enabled: true }),
+      call("enable_wiki_section", { client: "northwind", section: "nope", enabled: true }),
     ).rejects.toThrow();
     await expect(
       call("enable_wiki_section", { client: "northwind", section: "comparisons", enabled: true }, developer),

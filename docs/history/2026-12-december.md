@@ -257,3 +257,23 @@ it's now the default everywhere the chart is used (`initialScale = "week"`).
   the boundary between two. The other zooms keep it where it was.
 - **It opens on this week's Monday**, so the days already done this week are on screen.
   Everything else is a scroll away, and Fit still shows the whole project.
+
+## 188. The MCP switches on the rest of a client's wiki, and adds to the Changelog
+
+Asked while setting up Campfire's wiki: "add launchpad, requests and changelog toggles to the MCP
+too". `enable_wiki_section` could switch on Meetings and Pages but not Launchpad, Requests or the
+Changelog, so those had to be clicked in.
+
+- **`enable_wiki_section`** now also takes `launchpad`, `requests` (the `intake` section),
+  `updates`, `resources` (the `documents` section), `monitors` and `code-handover`, each through the
+  same server function as the app's own toggle. That is everything "+ Add new" switches on.
+- **The Changelog has no switch**: it appears once it has an entry. So there's a new tool,
+  **`add_changelog_entry`** (platform, version, title, optional notes, release date and status),
+  through the app's own `addChangelogEntry`. A pending entry asks the client to approve it and posts
+  to their Slack, exactly as the app does. Same rank rule as the route: Developer or above, for a
+  client you can see.
+- Fixed while here: a test claimed `enable_wiki_section` refuses `pages`. It has accepted `pages`
+  since §182, and the test passed only because the unmocked toggle threw. It now uses a section that
+  doesn't exist.
+
+Tests: `src/server/mcp/__tests__/wiki-section-tools.test.ts`.

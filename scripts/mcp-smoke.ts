@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 61 tools", tools.length === 61, `got ${tools.length}`);
+    check("returns 62 tools", tools.length === 62, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -96,6 +96,7 @@ console.log("tools/list");
       "set_comparison_cells",
       "delete_comparison",
       "enable_wiki_section",
+      "add_changelog_entry",
       "list_wiki",
       "get_wiki_page",
       "get_text_page",
