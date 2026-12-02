@@ -110,6 +110,24 @@ export function sortIncidents<T extends { resolvedAt: string | null; startedAt: 
   });
 }
 
+/** How many resolved incidents show before "Show all" (§191). */
+export const RESOLVED_INCIDENTS_SHOWN = 5;
+
+/**
+ * Open incidents stay as full cards; resolved ones become a short history (§191), newest
+ * first, with only the latest `cap` shown until someone asks for all of them.
+ */
+export function splitIncidents<T extends { resolvedAt: string | null; startedAt: string }>(
+  list: T[],
+  cap: number = RESOLVED_INCIDENTS_SHOWN,
+): { open: T[]; resolved: T[]; shown: T[]; more: number } {
+  const sorted = sortIncidents(list);
+  const open = sorted.filter((i) => !i.resolvedAt);
+  const resolved = sorted.filter((i) => i.resolvedAt);
+  const shown = resolved.slice(0, Math.max(0, cap));
+  return { open, resolved, shown, more: resolved.length - shown.length };
+}
+
 /** How long the incident has run (to now while open), e.g. "42 min". */
 export function incidentLength(i: { startedAt: string; resolvedAt: string | null }, now: Date): string {
   const end = i.resolvedAt ? new Date(i.resolvedAt).getTime() : now.getTime();

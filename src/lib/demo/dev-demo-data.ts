@@ -1322,6 +1322,18 @@ const demoWiki: WikiDTO = {
           { id: "u5", status: "resolved", message: "API is responding again after 29 min.", isPublic: true, automatic: true, authorName: null, createdAt: atDays(-5.98) },
         ],
       },
+      // Older, resolved: these show as the short history under the open card (§191).
+      ...[9, 14, 21, 30, 44].map((ago, n) => ({
+        id: `inc-old-${n}`, monitorId: n % 2 ? "mon2" : "mon3", monitorName: n % 2 ? "API" : "Web app",
+        kind: (n % 2 ? "down" : "flaky") as "down" | "flaky",
+        title: n % 2 ? "API is down" : "Web app is unstable",
+        startedAt: atDays(-ago), resolvedAt: atDays(-ago + 0.004 * (n + 1)), acknowledgedAt: null, acknowledgedByName: null,
+        status: "resolved" as const,
+        updates: [
+          { id: `uo${n}a`, status: "investigating" as const, message: `Detected automatically: ${n % 2 ? "API stopped responding" : "Web app is failing some of its checks"}.`, isPublic: true, automatic: true, authorName: null, createdAt: atDays(-ago) },
+          { id: `uo${n}b`, status: "resolved" as const, message: `${n % 2 ? "API" : "Web app"} is responding again.`, isPublic: true, automatic: true, authorName: null, createdAt: atDays(-ago + 0.004 * (n + 1)) },
+        ],
+      })),
     ],
   },
   team: [

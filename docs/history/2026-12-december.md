@@ -309,3 +309,28 @@ Changelog, so those had to be clicked in.
   doesn't exist.
 
 Tests: `src/server/mcp/__tests__/wiki-section-tools.test.ts`.
+
+## 191. Resolved incidents are a short history, not a wall of cards
+
+Feedback on a client's Monitors section: every resolved incident was a full card, with "Not
+acknowledged", a "Post update" button and its whole update log, so two short outages from November
+took up most of the page. "When resolved, shorten or move… a small timeline, but this is too much."
+
+`IncidentList` (`src/components/clients/wiki/monitor-incidents.tsx`, used by a client's Monitors
+manager and by their status board) now splits the list with `splitIncidents`
+(`src/lib/monitor-incidents.ts`):
+
+- **Open incidents** keep the full card, first, under "Incidents · N open": acknowledge, post an
+  update, the update log.
+- **Resolved incidents** are one line each on a thin rail: a green dot, the title, the day and how
+  long it lasted, newest first. No acknowledge or "Post update", because it's over. The row is a
+  native `<details>`, so its update log is one click away.
+- **Only the latest five** resolved show; "Show all N" reveals the rest. With nothing open, the
+  section leads with the quiet "Recent incidents" list alone.
+
+The all-clients boards (`/app/monitors`, the Gitwork wiki) already list open incidents only and are
+unchanged. The demo client gains five older resolved incidents so the history shows there.
+
+Tests: `src/lib/__tests__/monitor-incidents.test.ts` (the split, order and cap) and
+`src/components/clients/wiki/__tests__/monitor-incident-list.test.tsx` (renders the real list: one
+card, five rows without controls, Show all, the history-only case).
