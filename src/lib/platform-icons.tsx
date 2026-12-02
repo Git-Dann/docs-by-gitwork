@@ -82,7 +82,7 @@ export type PlatformMarkInfo =
   | { kind: "generic"; icon: ComponentType<{ className?: string }>; label: string; tone: MarkTone };
 
 /**
- * A generic mark's colour, by what the platform is (§192): a web app reads blue, an API violet,
+ * A generic mark's colour, by what the platform is (§190): a web app reads blue, an API violet,
  * a mobile app green, and so on, so a grid of them can be told apart at a glance. Brand marks keep
  * their official colour. Each tone is a tint plus a mid-strength ink, chosen to read on both the
  * light and the dark surfaces, since the neutral scale isn't remapped in dark mode.

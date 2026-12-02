@@ -17,7 +17,7 @@ export interface WikiPlatform {
   renewsOn: string | null;
   renewalNote: string | null;
   /**
-   * Whether Gitwork holds sign-in details for it (§192). A yes/no only, read from a COUNT of
+   * Whether Gitwork holds sign-in details for it (§190). A yes/no only, read from a COUNT of
    * its logins: the logins themselves are never loaded for the wiki.
    */
   hasLogins: boolean;

@@ -1362,7 +1362,7 @@ function TeamAvatar({
     );
   }
   return (
-    // Opaque (§192): the same blue as the old 22% tint over the navy, but solid, because the
+    // Opaque (§190): the same blue as the old 22% tint over the navy, but solid, because the
     // stack overlaps and a see-through disc showed the photo beside it through the initials.
     <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#192E57] text-[11px] font-semibold text-[#BFDBFE] ring-2 ring-[#0F172A]">
       {initials}

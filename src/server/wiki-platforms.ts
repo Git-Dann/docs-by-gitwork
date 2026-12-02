@@ -32,7 +32,7 @@ export async function loadWikiPlatforms(clientId: string): Promise<WikiPlatforms
       links: true,
       renewsOn: true,
       renewalNote: true,
-      // A count, not the rows: the wiki shows a padlock where we hold a login (§192), and
+      // A count, not the rows: the wiki shows a padlock where we hold a login (§190), and
       // a number is all it needs to know.
       _count: { select: { logins: true } },
     },
