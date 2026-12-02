@@ -5198,6 +5198,9 @@ model ClientRelease {
   /// The changelog version this release ships as ("2.0.4"): shown instead of `version` when the
   /// client's `releasesUseChangelog` is on (§162).
   changelogVersion String?
+  /// Hidden from the Board Timeline (§179), by the client or the team, to keep it clean. Its cards
+  /// stay on the Board; "Show hidden" on the Timeline brings it back.
+  timelineHiddenAt DateTime?
   /// The Project this release belongs to (loose id, same client, checked in code). §150.
   projectId   String?
   createdAt   DateTime        @default(now())

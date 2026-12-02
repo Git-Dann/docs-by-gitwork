@@ -75,3 +75,26 @@ so a slipped release sat red on the client's link until someone at Gitwork moved
 Tests: `src/server/__tests__/wiki-board-release-dates.test.ts` (scope, quota, lock, notification,
 schema). The cross-client case was checked by removing `clientId` from the WHERE: it failed, then
 passed once restored.
+
+---
+
+## 179. A release can be hidden from the Board Timeline
+
+Luke (Big Wedge) wanted to remove old releases from the Timeline. Deleting a release is the team's
+call and loses its history, so he can **hide** it instead: the Timeline stays clean and nothing is
+lost.
+
+- **`ClientRelease.timelineHiddenAt`** (additive). A hidden release, and its cards, are off the
+  Timeline for everyone looking at the client's Board, the team included. The cards stay on the
+  Board, the Table and the Schedule.
+- **"Show hidden (n)"** appears beside Show approved and Show completed whenever something is
+  hidden, and brings those releases back (dimmed, with an eye-slash). A hidden release doesn't count
+  towards "behind schedule" or "completed".
+- **Hide and Show on timeline** sit in the release's calendar popover (§178), so whoever can move a
+  release's dates can hide it: the client on their link (`PATCH /api/wiki/[token]/board/releases/
+  [releaseId]` with `{ hidden }`), the team through `/api/releases/[id]` with `{ timelineHidden }`.
+  Hiding twice keeps the first time it was hidden. A client hiding or showing one tells the team,
+  grouped per release.
+- **Fixed while here:** `releaseUpdateSchema` had no `changelogVersion`, so zod stripped it and the
+  Timeline popover's "Changelog version" field (§162) has never saved for the team. It's in the
+  schema now, with a test.

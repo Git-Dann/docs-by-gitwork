@@ -217,6 +217,8 @@ export interface TimelineFilter {
   showApproved?: boolean;
   /** Only what's late: behind releases, and late cards. */
   onlyBehind: boolean;
+  /** Show releases someone hid from the timeline (§179). Off by default. */
+  showHidden?: boolean;
 }
 
 /**
@@ -239,6 +241,8 @@ export function timelineGroups(
   for (const c of cards) {
     const r = c.release ? known.get(c.release.id) : undefined;
     if (filter) {
+      // A hidden release takes its cards off the timeline with it; they stay on the Board.
+      if (r?.hidden && !filter.showHidden) continue;
       const state = r ? releaseState(r, filter.today, approved.get(r.id) ?? 0) : null;
       if (filter.onlyBehind && !(cardBehind(c, r ?? null, filter.today) || (state === "behind" && c.status !== "DONE" && c.signOff !== "approved"))) continue;
       if (!filter.showCompleted && (r ? state === "complete" : c.status === "DONE")) continue;
@@ -262,16 +266,22 @@ export function timelineCounts(
   cards: readonly WikiBoardCard[],
   releases: readonly WikiBoardRelease[],
   today: number,
-): { completed: number; behind: number; approved: number } {
+): { completed: number; behind: number; approved: number; hidden: number } {
   const inView = new Set(cards.map((c) => c.release?.id).filter(Boolean) as string[]);
   const approvedOpen = approvedOpenByRelease(cards);
   let completed = 0;
   let behind = 0;
+  let hidden = 0;
   for (const r of releases) {
     if (!inView.has(r.id)) continue;
+    // A hidden release is out of the way: it counts as hidden, not as late or complete (§179).
+    if (r.hidden) {
+      hidden++;
+      continue;
+    }
     const st = releaseState(r, today, approvedOpen.get(r.id) ?? 0);
     if (st === "complete") completed++;
     else if (st === "behind") behind++;
   }
-  return { completed, behind, approved: cards.filter((c) => c.signOff === "approved").length };
+  return { completed, behind, approved: cards.filter((c) => c.signOff === "approved").length, hidden };
 }
