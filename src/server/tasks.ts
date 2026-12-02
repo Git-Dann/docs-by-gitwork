@@ -471,7 +471,10 @@ export async function listTasks(
     status?: TaskStatus;
     assigneeId?: string;
     sourceMeetingId?: string;
+    /** Only archived tasks (the Archived tab). Default: only active ones. */
     archived?: boolean;
+    /** Active AND archived together (the MCP's `includeArchived`). Wins over `archived`. */
+    includeArchived?: boolean;
     includeSubtasks?: boolean;
     limit?: number;
     doneWithinDays?: number;
@@ -485,8 +488,9 @@ export async function listTasks(
   } = {},
 ): Promise<TaskDTO[]> {
   const where = await clientScopeWhere(user);
-  // Active views exclude archived; the Archived tab passes archived:true for only-archived.
-  where.archivedAt = opts.archived ? { not: null } : null;
+  // Active views exclude archived; the Archived tab passes archived:true for only-archived;
+  // includeArchived drops the filter so both come back (§177).
+  if (!opts.includeArchived) where.archivedAt = opts.archived ? { not: null } : null;
   // Blocked-only (the wiki "Action needed" surface): tasks flagged blocked, any status.
   if (opts.blocked) where.blockedReason = { not: null };
   if (opts.clientId) {

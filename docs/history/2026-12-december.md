@@ -29,3 +29,21 @@ This must be the golden rule set that they can use for their llms and building."
 - Tests: `design-md.test.ts` (values quoted, rules phrased as constraints, low-confidence groups
   flagged, a `|` in a value can't break a table row, empty groups omitted with no `undefined`,
   deterministic, and the ZIP carries it).
+
+---
+
+## 177. The MCP's `list_tasks` includes archived tasks, rather than returning only them
+
+Found while filling in Campfire's wiki: `list_tasks(client: "campfire", includeArchived: true)`
+returned **0 tasks** on a client with a full board. The tool says it "returns active tasks by
+default; pass includeArchived to include archived", but the handler passed the flag through as
+`listTasks({ archived: true })`, which is the Archived tab's **only-archived** filter. So asking
+for more got you less, and a client with nothing archived looked empty.
+
+- **`listTasks` takes `includeArchived`** (`src/server/tasks.ts`), which drops the `archivedAt`
+  filter so active and archived come back together. `archived: true` still means archived only,
+  so the board's Archived tab and `GET /api/tasks?archived=true` are unchanged.
+- **The MCP handler passes `includeArchived`** (`src/server/mcp/handler.ts`), matching its
+  description.
+- Test: `list-tasks-archived.test.ts` covers all three: the default (active only), `archived`
+  (archived only) and `includeArchived` (both, and it wins over `archived`).

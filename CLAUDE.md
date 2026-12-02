@@ -936,3 +936,4 @@ be resolved by reading. Do not renumber either one.
 ### December 2026 — [`docs/history/2026-12-december.md`](docs/history/2026-12-december.md)
 
 - **§176** — A client's DESIGN.md: the brand's rules for people and LLMs
+- **§177** — The MCP's `list_tasks` includes archived tasks, rather than returning only them
