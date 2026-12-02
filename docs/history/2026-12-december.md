@@ -213,3 +213,24 @@ already closes it.
 - **Hide is an outlined secondary button with an eye-slash icon**, so its edge lines up with the
   fields above it instead of the text running to the panel's edge. "Show on timeline" uses the same
   button when the release is already hidden.
+
+## 184. Pages: New FAQ, and questions that fold open
+
+Asked after Pages shipped (§180): "How do I add an FAQ?" There was no FAQ type, and there still
+isn't: an FAQ is a Page laid out as questions and answers. **New FAQ** (beside New page, and
+"Start an FAQ" on an empty Pages) creates a page called "FAQs" from `FAQ_TEMPLATE`
+(`src/lib/wiki-pages/faq-template.ts`): a topic as an H2, each question an H3, the answer under it.
+The two example questions explain how to use the page, so they're written over rather than kept.
+Both the team and the client have it.
+
+**Questions fold open.** On a Page's read view, an H2 or H3 heading that ends in "?" becomes an
+accordion row (a native `<details>`, closed to start), and its answer is everything under it down to
+the next heading of the same or a higher level (`splitQuestions` in
+`src/lib/wiki-pages/faq-accordion.ts`). It's a reading of the text, not a setting, so an FAQ
+written by hand, from the template or through the MCP folds the same way. Headings without a "?",
+and anything in a code block, render exactly as before. The stored Markdown is unchanged.
+
+Tests: `src/lib/__tests__/faq-template.test.ts` (the server accepts the template, the editor opens
+and saves it unchanged, it's laid out as topics and questions) and
+`src/lib/__tests__/faq-accordion.test.ts` (what counts as a question, where an answer ends, code
+blocks and H1/H4 left alone, the template's questions fold).

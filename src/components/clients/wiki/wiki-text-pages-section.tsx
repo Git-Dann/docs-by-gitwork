@@ -16,7 +16,7 @@
  */
 
 import { useEffect, useMemo, useState } from "react";
-import { ArrowUturnLeftIcon, DocumentTextIcon, LockClosedIcon, PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowUturnLeftIcon, DocumentTextIcon, LockClosedIcon, PencilSquareIcon, PlusIcon, QuestionMarkCircleIcon, TrashIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn, formatRelative } from "@/lib/format";
 import { apiFetch } from "@/lib/api";
@@ -24,6 +24,8 @@ import { WikiMarkdown } from "@/lib/wiki-markdown";
 import { useToast } from "@/components/ui/toast";
 import { WikiPageActions } from "./wiki-page-header";
 import { WikiTextPageEditor } from "./wiki-text-page-editor";
+import { FAQ_TEMPLATE } from "@/lib/wiki-pages/faq-template";
+import { plainQuestion, splitQuestions } from "@/lib/wiki-pages/faq-accordion";
 import type { WikiTextPage, WikiTextPagesSection } from "@/types/wiki-text-pages";
 
 export type TextPagesTarget = { mode: "public"; token: string } | { mode: "internal"; slug: string };
@@ -66,10 +68,10 @@ export function WikiTextPagesSection({
   };
   const place = (page: WikiTextPage) => setPages((prev) => (prev.some((p) => p.id === page.id) ? prev.map((p) => (p.id === page.id ? page : p)) : [...prev, page]));
 
-  async function addPage() {
+  async function addPage(start: { title: string; content: string } = { title: "Untitled page", content: "" }) {
     setBusy(true);
     try {
-      const { page } = await apiFetch<{ page: WikiTextPage }>(baseUrl(target), send("POST", { title: "Untitled page", content: "" }));
+      const { page } = await apiFetch<{ page: WikiTextPage }>(baseUrl(target), send("POST", start));
       place(page);
       setOpenId(page.id);
       setEditing(true);
@@ -103,6 +105,17 @@ export function WikiTextPagesSection({
       <WikiPageActions>
         <button
           type="button"
+          className="app-button app-button-secondary app-button-sm inline-flex items-center gap-1.5"
+          onClick={() => void addPage(FAQ_TEMPLATE)}
+          disabled={busy}
+          title="A page laid out as questions and answers, with an example to write over"
+          data-text-pages-add-faq
+        >
+          <QuestionMarkCircleIcon className="h-4 w-4" />
+          New FAQ
+        </button>
+        <button
+          type="button"
           className="app-button app-button-primary app-button-sm inline-flex items-center gap-1.5"
           onClick={() => void addPage()}
           disabled={busy}
@@ -120,9 +133,14 @@ export function WikiTextPagesSection({
           <p className="max-w-sm text-[13px] text-[var(--text-3)]">
             Write anything that doesn&rsquo;t fit elsewhere: FAQs, sources of truth, how things work, who to ask.
           </p>
-          <button type="button" className="app-button app-button-secondary app-button-sm mt-2" onClick={() => void addPage()} disabled={busy}>
-            Write the first page
-          </button>
+          <div className="mt-2 flex flex-wrap justify-center gap-2">
+            <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => void addPage()} disabled={busy}>
+              Write the first page
+            </button>
+            <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => void addPage(FAQ_TEMPLATE)} disabled={busy}>
+              Start an FAQ
+            </button>
+          </div>
         </div>
       ) : (
         <div className="grid gap-4 md:grid-cols-[220px_minmax(0,1fr)]">
@@ -207,7 +225,7 @@ export function WikiTextPagesSection({
                   </button>
                 </header>
                 {open.content.trim() ? (
-                  <WikiMarkdown content={open.content} className="min-w-0 break-words" />
+                  <PageBody content={open.content} />
                 ) : (
                   <p className="py-6 text-[13px] italic text-[var(--text-4)]">This page is empty. Choose Edit to write it.</p>
                 )}
@@ -381,5 +399,41 @@ function DeletedPages({ slug, onRestored }: { slug: string; onRestored: (page: W
         </ul>
       )}
     </details>
+  );
+}
+
+/**
+ * A page as it reads (§184): Markdown as usual, except that a question heading (an H2 or H3
+ * ending in "?") folds open to show its answer. Closed by default, so an FAQ reads as a list of
+ * questions; each row is a native <details>, so it works with the keyboard and without script.
+ */
+function PageBody({ content }: { content: string }) {
+  const chunks = useMemo(() => splitQuestions(content), [content]);
+  return (
+    <div className="min-w-0 space-y-4 break-words">
+      {chunks.map((chunk, i) =>
+        chunk.kind === "text" ? (
+          <WikiMarkdown key={i} content={chunk.markdown} className="min-w-0 break-words" />
+        ) : (
+          <div key={i} className="divide-y divide-[var(--border-1)] border-y border-[var(--border-1)]" data-text-page-faq>
+            {chunk.items.map((item, j) => (
+              <details key={j} className="group">
+                <summary className="flex cursor-pointer list-none items-start gap-3 py-3 text-[15px] font-semibold text-[var(--text-1)] hover:text-[var(--accent)] [&::-webkit-details-marker]:hidden">
+                  <span className="min-w-0 flex-1">{plainQuestion(item.question)}</span>
+                  <ChevronDownIcon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-3)] transition-transform group-open:rotate-180" />
+                </summary>
+                <div className="pb-4 pr-7">
+                  {item.answer ? (
+                    <WikiMarkdown content={item.answer} className="min-w-0 break-words" />
+                  ) : (
+                    <p className="text-[13px] italic text-[var(--text-4)]">No answer yet.</p>
+                  )}
+                </div>
+              </details>
+            ))}
+          </div>
+        ),
+      )}
+    </div>
   );
 }
