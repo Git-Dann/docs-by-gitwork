@@ -436,10 +436,11 @@ export type MilestoneDTO = {
 };
 
 /** Gantt zoom levels. */
-export type GanttScale = "fit" | "month" | "quarter" | "half" | "year";
+export type GanttScale = "fit" | "week" | "month" | "quarter" | "half" | "year";
 
 export const GANTT_SCALE_LABELS: Record<GanttScale, string> = {
   fit: "Fit",
+  week: "Week",
   month: "Month",
   quarter: "Quarter",
   half: "6 months",
