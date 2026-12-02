@@ -164,6 +164,7 @@ const WIKI_SECTION_LABEL: Record<string, string> = {
   meetings: "Meetings",
   platforms: "Platforms",
   comparisons: "Comparisons",
+  pages: "Pages",
 };
 
 export interface WikiCardData {

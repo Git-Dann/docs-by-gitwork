@@ -58,6 +58,7 @@ import {
   setWikiComparisonsEnabled,
   updateWikiComparison,
 } from "@/server/wiki-comparisons";
+import { setWikiTextPagesEnabled } from "@/server/wiki-text-pages";
 import {
   COMPARISON_LIMITS,
   addColumns as addComparisonColumns,
@@ -1025,6 +1026,7 @@ function projectComparison(table: WikiComparison) {
 /** The wiki sections that can be switched on and off, and the server function for each. */
 const WIKI_SECTION_TOGGLES = {
   comparisons: setWikiComparisonsEnabled,
+  pages: setWikiTextPagesEnabled,
   board: setWikiBoardEnabled,
   insights: setWikiInsightsEnabled,
   costs: setWikiCostsEnabled,

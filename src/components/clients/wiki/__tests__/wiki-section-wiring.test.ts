@@ -68,10 +68,11 @@ const SECTIONS = [
   { id: "comparisons", label: "Comparisons" },
   { id: "board", label: "Board" },
   { id: "updates", label: "Updates" },
+  { id: "pages", label: "Pages" },
 ] as const;
 
 /** Sections the CLIENT can write to — they have a token route, under the hardened posture. */
-const CLIENT_WRITABLE = new Set<string>(["board"]);
+const CLIENT_WRITABLE = new Set<string>(["board", "pages"]);
 /**
  * Read-only sections whose page loads on its own (§140) through a token GET route, with the
  * Board's read posture: Updates (§147). No write method, ever.
@@ -119,6 +120,13 @@ describe.each(SECTIONS)("$label — the twelve parallel allow-lists", ({ id, lab
 
   it("is in SHAREABLE_SECTIONS, else setWikiSectionShare throws 'not shareable'", () => {
     expect(declBlock(read("server/wiki.ts"), "const SHAREABLE_SECTIONS = [")).toContain(`"${id}",`);
+  });
+
+  it("the share route takes its sections from SHAREABLE_SECTIONS, not a copy that falls behind", () => {
+    // Its own z.enum once listed 13 sections; every toggle for the rest 400'd (§180).
+    const route = read("app/api/clients/[slug]/wiki/share/route.ts");
+    expect(route).toContain("z.enum(SHAREABLE_SECTIONS)");
+    expect(route).not.toMatch(/\.enum\(\[/);
   });
 
   it("is in SHARE_SECTION_LABELS, else the share toggle is filtered out of Access", () => {
@@ -268,6 +276,10 @@ describe("wiki-client-visibility.ts — each availableSections predicate has its
   it("platforms — enabled AND at least one platform", () => {
     expect(available).toContain("wiki.clientPlatforms.enabled");
     expect(available).toContain("wiki.clientPlatforms.platforms.length > 0");
+  });
+
+  it("pages — enabled is enough: the client writes here too, so empty is an invitation (§180)", () => {
+    expect(available).toContain('wiki.freePages?.enabled ? (["pages"] as const)');
   });
 
   it("support — enabled AND a LINKED Care record, not merely the flag", () => {

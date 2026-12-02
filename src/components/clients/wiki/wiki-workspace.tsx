@@ -79,6 +79,7 @@ import {
   useSetWikiCostsEnabled,
   useSetWikiEstimatesEnabled,
   useSetWikiComparisonsEnabled,
+  useSetWikiTextPagesEnabled,
   useSetWikiRoundupEnabled,
   useSetWikiUpdatesEnabled,
   useSetWikiSupportEnabled,
@@ -105,6 +106,7 @@ const WikiInsightsSectionView = dynamic(() => import("@/components/clients/insig
 const WikiDeliverySection = dynamic(() => import("@/components/clients/wiki/wiki-delivery-section").then((m) => m.WikiDeliverySection), { loading: SectionLoading });
 const WikiCostsSection = dynamic(() => import("./wiki-costs-section").then((m) => m.WikiCostsSection), { loading: SectionLoading });
 const WikiEstimatesSection = dynamic(() => import("./wiki-estimates-section").then((m) => m.WikiEstimatesSection), { loading: SectionLoading });
+const WikiTextPagesSection = dynamic(() => import("./wiki-text-pages-section").then((m) => m.WikiTextPagesSection), { loading: SectionLoading });
 const WikiComparisonsSectionView = dynamic(() => import("./wiki-comparisons-section").then((m) => m.WikiComparisonsSectionView), { loading: SectionLoading });
 const BoardCards = dynamic(() => import("./board-cards").then((m) => m.BoardCards), { loading: SectionLoading });
 const WikiRoundupSection = dynamic(() => import("./wiki-roundup-section").then((m) => m.WikiRoundupSection), { loading: SectionLoading });
@@ -161,6 +163,7 @@ const SECTION_WIDGET_LABELS: Partial<Record<WikiSection, string>> = {
   costs: "RUNNING COSTS",
   estimates: "ESTIMATES",
   comparisons: "COMPARISONS",
+  pages: "PAGES",
   board: "BOARD",
   roundup: "ROUNDUP",
   updates: "UPDATES",
@@ -864,7 +867,7 @@ const ALL_PLATFORM_OPTIONS = [
 
 /** Every valid section id — used to validate a section restored from the URL hash. */
 const ALL_WIKI_SECTIONS: WikiSection[] = [
-  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "estimates", "comparisons", "board", "roundup", "updates", "delivery", "support", "metrics", "meetings", "platforms", "code-handover",
+  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "estimates", "comparisons", "pages", "board", "roundup", "updates", "delivery", "support", "metrics", "meetings", "platforms", "code-handover",
   "design-system", "ia", "dev-guide", "api-docs", "architecture", "runbook",
   "data-model", "changelog", "course-requests", "golf-data", "settings",
 ];
@@ -967,6 +970,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const setCostsEnabled = useSetWikiCostsEnabled(slug);
   const setEstimatesEnabled = useSetWikiEstimatesEnabled(slug);
   const setComparisonsEnabled = useSetWikiComparisonsEnabled(slug);
+  const setTextPagesEnabled = useSetWikiTextPagesEnabled(slug);
   const setBoardEnabled = useSetWikiBoardEnabled(slug);
   const setDashboardDefault = useSetWikiDashboardDefault(slug);
   const { canManageClients } = usePermissions();
@@ -1026,6 +1030,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const costsOn = wiki.costs.enabled;
   const estimatesOn = wiki.estimates.enabled;
   const comparisonsOn = wiki.comparisons.enabled;
+  const pagesOn = wiki.freePages.enabled;
   const boardOn = wiki.board.enabled;
   const roundupOn = wiki.roundupEnabled ?? false;
   const updatesOn = wiki.updates?.enabled ?? false;
@@ -1050,6 +1055,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(costsOn ? (["costs"] as const) : []),
     ...(estimatesOn ? (["estimates"] as const) : []),
     ...(comparisonsOn ? (["comparisons"] as const) : []),
+    ...(pagesOn ? (["pages"] as const) : []),
     ...(boardOn ? (["board"] as const) : []),
     ...(roundupOn ? (["roundup"] as const) : []),
     ...(updatesOn ? (["updates"] as const) : []),
@@ -1081,6 +1087,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(costsOn ? [] : [{ section: "costs" as WikiSection, label: "Running costs" }]),
     ...(estimatesOn ? [] : [{ section: "estimates" as WikiSection, label: "Estimates" }]),
     ...(comparisonsOn ? [] : [{ section: "comparisons" as WikiSection, label: "Comparisons" }]),
+    ...(pagesOn ? [] : [{ section: "pages" as WikiSection, label: "Pages" }]),
     ...(boardOn ? [] : [{ section: "board" as WikiSection, label: "Board" }]),
     ...(roundupOn ? [] : [{ section: "roundup" as WikiSection, label: "RoundUp" }]),
     ...(updatesOn ? [] : [{ section: "updates" as WikiSection, label: "Updates" }]),
@@ -1162,6 +1169,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (section === "estimates") {
       await setEstimatesEnabled.mutateAsync(true);
       setActiveSection("estimates");
+      return;
+    }
+    if (section === "pages") {
+      await setTextPagesEnabled.mutateAsync(true);
+      setActiveSection("pages");
       return;
     }
     if (section === "comparisons") {
@@ -1269,6 +1281,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       setActiveSection(availableSections.find((s) => s !== "estimates") ?? "dashboard");
       return;
     }
+    if (section === "pages") {
+      await setTextPagesEnabled.mutateAsync(false);
+      setActiveSection(availableSections.find((s) => s !== "pages") ?? "dashboard");
+      return;
+    }
     if (section === "comparisons") {
       await setComparisonsEnabled.mutateAsync(false);
       setActiveSection(availableSections.find((s) => s !== "comparisons") ?? "dashboard");
@@ -1338,6 +1355,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       section !== "costs" &&
       section !== "estimates" &&
       section !== "comparisons" &&
+      section !== "pages" &&
       section !== "board" &&
       section !== "roundup" &&
       section !== "updates" &&
@@ -1362,6 +1380,8 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 ? " The estimates are kept, so re-adding it brings every one back."
                 : section === "comparisons"
                 ? " The tables are kept, so re-adding it brings every one back."
+                : section === "pages"
+                ? " The client can no longer read or edit them. Every page is kept, so re-adding it brings them back."
                 : section === "board"
                 ? " Every card and all the client's feedback are kept; they just can't see the board while it's off."
                 : section === "metrics"
@@ -1619,6 +1639,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (activeSection === "board") {
       return (
         <BoardCards target={{ mode: "internal", slug }} audience="team" clientName={clientName} />
+      );
+    }
+    if (activeSection === "pages") {
+      return (
+        <WikiTextPagesSection section={wiki!.freePages} target={{ mode: "internal", slug }} audience="team" />
       );
     }
     if (activeSection === "comparisons") {
@@ -2098,6 +2123,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 s === "costs" ||
                 s === "estimates" ||
                 s === "comparisons" ||
+                s === "pages" ||
                 s === "board" ||
                 s === "roundup" ||
                 s === "updates" ||

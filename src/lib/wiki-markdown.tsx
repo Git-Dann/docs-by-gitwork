@@ -45,12 +45,13 @@ function inline(text: string, key: string): ReactNode[] {
 const TABLE_ROW = /^\|.+\|$/;
 const TABLE_SEPARATOR = /^\|\s*[-:]+\s*(\|\s*[-:]+\s*)*\|$/;
 
+/** A row's cells. `\|` is a pipe inside a cell, as in GFM, not a column break (§180). */
 function splitCells(line: string): string[] {
   return line
     .trim()
-    .split("|")
+    .split(/(?<!\\)\|/)
     .slice(1, -1)
-    .map((cell) => cell.trim());
+    .map((cell) => cell.trim().replace(/\\\|/g, "|"));
 }
 
 function renderList(list: ListTree, key: string, depth: number): ReactNode {

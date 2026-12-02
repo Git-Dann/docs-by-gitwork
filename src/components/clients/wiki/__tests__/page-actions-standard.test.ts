@@ -15,6 +15,7 @@ describe("wiki page actions sit in the header", () => {
     ["src/components/clients/wiki/golf-data-console.tsx", "Refresh"],
     ["src/components/clients/insights/insights-section.tsx", "New chart"],
     ["src/components/clients/wiki/wiki-comparisons-section.tsx", "New table"],
+    ["src/components/clients/wiki/wiki-text-pages-section.tsx", "New page"],
     ["src/components/clients/design-system/design-system-workspace.tsx", "Download"],
   ])("%s puts %s in WikiPageActions", (file, label) => {
     const src = read(file);

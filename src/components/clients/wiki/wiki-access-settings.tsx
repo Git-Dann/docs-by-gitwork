@@ -80,6 +80,7 @@ const SHARE_SECTION_LABELS: Partial<Record<WikiSection, string>> = {
   costs: "Running costs",
   estimates: "Estimates",
   comparisons: "Comparisons",
+  pages: "Pages",
   board: "Board",
   roundup: "RoundUp",
   updates: "Updates",
