@@ -57,10 +57,13 @@ export interface InlineRenderOptions {
   /** `false` leaves `_x_` as literal text. Default true. */
   underscoreItalic?: boolean;
   /**
-   * `true` reads a backslash before ASCII punctuation as CommonMark does: `\*` is a literal `*`,
-   * not the start of italics, and the backslash isn't drawn. The wiki turns it on because its Page
-   * editor (§180) writes escapes for text that would otherwise read as Markdown (`2 \* 3`,
-   * `\[draft\]`). Off by default, so no other surface changes.
+   * Read a backslash before ASCII punctuation as CommonMark does: `\*` is a literal `*`, not the
+   * start of italics, and the backslash isn't drawn. **On by default (§181).** Both editors that
+   * write this Markdown (Docs' rich text field and the wiki's Pages, §180) serialize with
+   * prosemirror-markdown, which escapes typed text that would otherwise read as Markdown
+   * (`2 \* 3`, `\[draft\]`, a line starting `\- `), and parse it back with markdown-it, which
+   * reads those escapes. With this off the renderer disagreed with the editor and the client saw
+   * the backslashes. `false` exists only for a caller drawing text that isn't Markdown.
    */
   backslashEscapes?: boolean;
 }
@@ -68,6 +71,7 @@ export interface InlineRenderOptions {
 const ESCAPE_SOURCE = "(\\\\[!-/:-@\\[-`{-~])";
 const INLINE_WITH_ESCAPES_RE = new RegExp(`${ESCAPE_SOURCE}|${INLINE_RE.source}`);
 const ESCAPED_CHAR_RE = /\\([!-/:-@[-`{-~])/g;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 const DEFAULT_LINK_CLASS = "font-medium text-[var(--brand-700)] underline underline-offset-2";
 const DEFAULT_CODE_CLASS =
@@ -84,7 +88,7 @@ export function renderInline(
     codeClassName = DEFAULT_CODE_CLASS,
     strongClassName = DEFAULT_STRONG_CLASS,
     underscoreItalic = true,
-    backslashEscapes = false,
+    backslashEscapes = true,
   } = options;
   const re = backslashEscapes ? INLINE_WITH_ESCAPES_RE : INLINE_RE;
   // Inside a mark's text, an escape is still just the character it escapes.
@@ -106,7 +110,11 @@ export function renderInline(
       rest = rest.slice(m.index + 2);
       continue;
     }
-    if (!underscoreItalic && token.startsWith("_")) {
+    // `_x_` is italic only at a word's edge, as in CommonMark (and in the editor, which parses it
+    // that way): typed `MY_VAR_NAME` is an identifier, not MY<em>VAR</em>NAME (§181).
+    const at = text.length - rest.length + m.index;
+    const intraword = WORD_CHAR.test(text[at - 1] ?? "") || WORD_CHAR.test(text[at + token.length] ?? "");
+    if (token.startsWith("_") && (!underscoreItalic || intraword)) {
       // Not a mark on this surface: emit the underscore as text and re-scan from the next
       // character, so a later real token (`**x**`, a link) on the same line still renders.
       out.push("_");

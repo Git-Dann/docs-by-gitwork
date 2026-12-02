@@ -1,6 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { MARKDOWN_CORPUS } from "@/lib/__tests__/markdown-corpus";
-import { renderLines } from "@/lib/markdown";
+import { createElement, Fragment } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { Markdown, renderLines } from "@/lib/markdown";
+import { markdownToHtml } from "@/server/document-to-html";
 import { docSchema, docToMarkdown, markdownToDoc, roundTripMarkdown } from "@/lib/sections/markdown-doc";
 
 /**
@@ -258,5 +261,48 @@ describe("the client renderer understands everything the editor can write", () =
   it("agrees on bold-italic, the case that actually shipped broken", () => {
     expect(roundTripMarkdown("***Critical***")).toBe("***Critical***");
     expect(text("***Critical***")).not.toContain("*");
+  });
+});
+
+/**
+ * §181: the editor escapes typed text that would otherwise read as Markdown (`2 \* 3`), and
+ * markdown-it reads that escape on the way back in. Every renderer of the stored text has to read
+ * it the same way, or the client's document shows the backslash.
+ */
+describe("text that looks like Markdown is drawn as typed, with no stray backslash", () => {
+  const typed = ["2 * 3 = 6", "[draft] notes", "- not a list", "# not a heading", "1. not a list", "use `code` here", "a_b_c"];
+  const stored = (t: string) =>
+    docToMarkdown(docSchema.node("doc", null, [docSchema.node("paragraph", null, [docSchema.text(t)])]));
+  const text = (html: string) => html.replace(/<[^>]+>/g, "").replace(/&gt;/g, ">").replace(/&amp;/g, "&");
+
+  it.each(typed)("%s — the document preview", (t) => {
+    expect(text(renderToStaticMarkup(createElement(Markdown, null, stored(t))))).toBe(t);
+  });
+
+  it.each(typed)("%s — a text field", (t) => {
+    expect(text(renderToStaticMarkup(createElement(Fragment, null, renderLines(stored(t), "k"))))).toBe(t);
+  });
+
+  it.each(typed)("%s — the HTML export (Drive copy)", (t) => {
+    expect(text(markdownToHtml(stored(t)))).toBe(t);
+  });
+
+  it.each(typed)("%s — and the editor reopens it as typed", (t) => {
+    expect(markdownToDoc(stored(t)).textContent).toBe(t);
+  });
+
+  it("`_x_` at a word's edge is still italic; inside a word it is text", () => {
+    const html = renderToStaticMarkup(createElement(Markdown, null, "an _emphasised_ word and MY_VAR_NAME"));
+    expect(html).toContain("<em>emphasised</em>");
+    expect(html).toContain("MY_VAR_NAME");
+    expect(markdownToHtml("an _emphasised_ word and MY_VAR_NAME")).toContain("<em>emphasised</em>");
+    expect(markdownToHtml("an _emphasised_ word and MY_VAR_NAME")).toContain("MY_VAR_NAME");
+  });
+
+  it("a code span keeps its backslashes, and real marks still render", () => {
+    const html = renderToStaticMarkup(createElement(Markdown, null, "`C:\\*` and **bold** and *it*"));
+    expect(html).toContain("C:\\*");
+    expect(html).toContain("<strong");
+    expect(html).toContain("<em>it</em>");
   });
 });

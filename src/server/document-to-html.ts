@@ -47,8 +47,13 @@ function escapeAttr(value: string): string {
 
 // ── Minimal Markdown → HTML (mirrors src/lib/markdown.tsx's safe subset) ─────
 
-// Precedence: link → bold → italic (*) → italic (_) → inline code.
-const INLINE_RE = /(\[[^\]]+\]\([^)\s]+\))|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(`[^`\n]+`)/;
+// Precedence: escape → link → bold → italic (*) → italic (_) → inline code.
+// A backslash before ASCII punctuation is that character, as in CommonMark and in the editor that
+// wrote it (§181): `2 \* 3` is "2 * 3", not a stray backslash in the client's Drive copy.
+const INLINE_RE = /(\\[!-/:-@[-`{-~])|(\[[^\]]+\]\([^)\s]+\))|(\*\*[^*\n]+\*\*)|(\*[^*\n]+\*)|(_[^_\n]+_)|(`[^`\n]+`)/;
+const ESCAPED_CHAR_RE = /\\([!-/:-@[-`{-~])/g;
+const lit = (s: string) => escapeHtml(s.replace(ESCAPED_CHAR_RE, "$1"));
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 function renderInline(text: string): string {
   let out = "";
@@ -61,16 +66,25 @@ function renderInline(text: string): string {
     }
     if (m.index > 0) out += escapeHtml(rest.slice(0, m.index));
     const token = m[0];
-    if (token.startsWith("[")) {
+    // `_x_` is italic only at a word's edge (CommonMark, and the editor): `MY_VAR_NAME` stays text.
+    const at = text.length - rest.length + m.index;
+    if (token.startsWith("_") && (WORD_CHAR.test(text[at - 1] ?? "") || WORD_CHAR.test(text[at + token.length] ?? ""))) {
+      out += "_";
+      rest = rest.slice(m.index + 1);
+      continue;
+    }
+    if (token.length === 2 && token[0] === "\\") {
+      out += escapeHtml(token[1]);
+    } else if (token.startsWith("[")) {
       const lm = /^\[([^\]]+)\]\(([^)\s]+)\)$/.exec(token);
       const href = lm ? safeUrl(lm[2]) : null;
-      out += lm && href ? `<a href="${escapeAttr(href)}">${escapeHtml(lm[1])}</a>` : escapeHtml(lm?.[1] ?? token);
+      out += lm && href ? `<a href="${escapeAttr(href)}">${lit(lm[1])}</a>` : lit(lm?.[1] ?? token);
     } else if (token.startsWith("**")) {
-      out += `<strong>${escapeHtml(token.slice(2, -2))}</strong>`;
+      out += `<strong>${lit(token.slice(2, -2))}</strong>`;
     } else if (token.startsWith("*")) {
-      out += `<em>${escapeHtml(token.slice(1, -1))}</em>`;
+      out += `<em>${lit(token.slice(1, -1))}</em>`;
     } else if (token.startsWith("_")) {
-      out += `<em>${escapeHtml(token.slice(1, -1))}</em>`;
+      out += `<em>${lit(token.slice(1, -1))}</em>`;
     } else if (token.startsWith("`")) {
       out += `<code>${escapeHtml(token.slice(1, -1))}</code>`;
     }

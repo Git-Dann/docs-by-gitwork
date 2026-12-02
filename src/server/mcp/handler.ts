@@ -537,6 +537,10 @@ const setRunningCostsSettingsSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
   enabled: z.boolean().optional(),
 });
+const getTextPageSchema = z.object({
+  client: z.string().min(1),
+  page: z.string().min(1).max(200),
+});
 const getWikiPageSchema = z.object({
   client: z.string().min(1),
   type: z.enum(WIKI_PAGE_TYPE_VALUES),
@@ -2070,7 +2074,8 @@ const TOOLS: ToolDef[] = [
     description:
       "Overview of a client's wiki — which pages exist (type, title, last updated) and which of the " +
       "11 page types are still empty, plus counts for the other sections (changelog, monitors, " +
-      "documents, requests, team). Use this to see what's there before upsert_wiki_page / get_wiki_page. " +
+      "documents, requests, team), and its free-text Pages (FAQs, sources of truth; read one with " +
+      "get_text_page). Use this to see what's there before upsert_wiki_page / get_wiki_page. " +
       "Resolve the client by slug, name, or cuid.",
     inputSchema: {
       type: "object",
@@ -2100,6 +2105,19 @@ const TOOLS: ToolDef[] = [
         shareEnabled: wiki.shareEnabled,
         pages,
         emptyPageTypes: WIKI_PAGE_TYPE_VALUES.filter((t) => !present.has(t)),
+        // Pages (§180): free-text pages the team and the client write. A team-only page is never on
+        // the client's wiki; say so, so it isn't quoted to them.
+        freePages: {
+          enabled: wiki.freePages.enabled,
+          pages: wiki.freePages.pages.map((p) => ({
+            id: p.id,
+            title: p.title,
+            teamOnly: p.teamOnly,
+            updatedAt: p.updatedAt,
+            updatedBy: p.updatedByName,
+            preview: p.content.slice(0, 200) + (p.content.length > 200 ? "…" : ""),
+          })),
+        },
         sections: {
           changelog: wiki.changelog.length,
           courseRequests: wiki.courseRequests.length,
@@ -2149,6 +2167,42 @@ const TOOLS: ToolDef[] = [
         );
       }
       return textResult(page, `${resolved.name} — ${parsed.type}: "${page.title}".`);
+    },
+  },
+  {
+    name: "get_text_page",
+    description:
+      "Read one of a client wiki's free-text Pages (FAQs, descriptions, sources of truth — written " +
+      "by the team and the client) as markdown. Pass the page's id or its title (from list_wiki). " +
+      "A page marked teamOnly is never shown to the client: don't quote it to them. Resolve the " +
+      "client by slug, name, or cuid.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (see list_clients)." },
+        page: { type: "string", description: "The page's id, or its title (case-insensitive)." },
+      },
+      required: ["client", "page"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = getTextPageSchema.parse(args);
+      const resolved = await resolveClient(user, parsed.client);
+      const { listTextPages } = await import("@/server/wiki-text-pages");
+      const wiki = await prisma.clientWiki.findUnique({ where: { clientId: resolved.id }, select: { id: true } });
+      const pages = wiki ? await listTextPages(wiki.id, "team") : [];
+      const want = parsed.page.trim().toLowerCase();
+      const page = pages.find((p) => p.id === parsed.page.trim()) ?? pages.find((p) => p.title.trim().toLowerCase() === want);
+      if (!page) {
+        return textResult(
+          { exists: false, pages: pages.map((p) => ({ id: p.id, title: p.title })) },
+          `${resolved.name} has no Page "${parsed.page}".${pages.length ? ` Its pages: ${pages.map((p) => p.title).join(", ")}.` : " It has no Pages yet."}`,
+        );
+      }
+      return textResult(
+        page,
+        `${resolved.name} — Page "${page.title}"${page.teamOnly ? " (team only: not on the client's wiki)" : ""}.`,
+      );
     },
   },
   {
