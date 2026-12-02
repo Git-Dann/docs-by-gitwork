@@ -949,3 +949,4 @@ be resolved by reading. Do not renumber either one.
 - **§187** — The timeline opens on Week, with a column per day
 - **§188** — The MCP switches on the rest of a client's wiki, and adds to the Changelog
 - **§189** — Launchpad can be removed from a wiki again
+- **§190** — Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars

@@ -317,3 +317,28 @@ handler and the `confirmDeletePage` guard both knew about it, but it was missing
 `deletableSections` list that decides whether a row shows the trash icon, so there was no way to
 remove it from the UI. It's in the list now, with a wiring test for it. Removing it keeps the
 client's answers, as before.
+
+## 190. Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
+
+Three bits of feedback on Campfire's wiki.
+
+- **"Add some colour and iconography to platform cards, same as Portal."** Each wiki Platforms card
+  now leads with the same `PlatformMark` Portal uses: the brand's own logo where the URL is a known
+  service (GitHub, Vercel, the App Store…), otherwise an icon for the type. The mark is read from the
+  live URL, else staging, else the repository, so a repo-only platform shows GitHub. Generic marks
+  now have a colour by type (`MarkTone` in `src/lib/platform-icons.tsx`): web app blue, API/backend
+  violet, mobile green, admin amber, analytics teal, Fire TV/Amazon orange. Portal and the design
+  cards get the same colours, since it's one component.
+- **"These don't look like house pop-ups."** The platform details dialog had the fixed 80vh height
+  meant for dialogs whose content changes while open, so a platform with one link floated in an
+  empty box above a redundant Close button. It now sizes to its content (capped at 85vh, scrolls
+  beyond), drops the footer (✕, Esc and a click outside close it), and opens on the platform's mark
+  and name under a `01 // PLATFORM` header.
+- **Opacity.** The wiki masthead's team stack drew initials on a 22% blue tint, so where the discs
+  overlap, the photo beside one showed through it. The same blue is now a solid fill (`#192E57`),
+  and the "+N" disc likewise.
+- **A padlock where we hold the logins.** A card shows a padlock, and its dialog says "Gitwork holds
+  the sign-in details", when the platform has at least one login in Portal. The wiki loader reads
+  `_count: { logins }` and nothing else from them, so the page learns a yes/no and never a username
+  or password (the §77 rule that logins stay in Portal stands; the test that pins the select now
+  also pins the count).
