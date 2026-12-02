@@ -4,7 +4,7 @@
  * Platforms — the client's platforms from Portal, as links, with what renews when.
  *
  * Links only: logins and internal notes are never loaded into the wiki DTO
- * (src/server/wiki-platforms.ts). A padlock says where we hold a login, from a count (§190). Edited in Portal → client → 10 // PLATFORMS; this page
+ * (src/server/wiki-platforms.ts). A padlock says where we hold a login, from a count (§192). Edited in Portal → client → 10 // PLATFORMS; this page
  * only reads. Clicking a card opens its details — every link written out in full with a
  * copy button, and what renews when.
  */
@@ -112,7 +112,7 @@ function PlatformCard({ p, now, onOpen }: { p: WikiPlatform; now: Date; onOpen: 
       }}
     >
       <div className="flex items-start gap-3">
-        {/* The same mark Portal shows (§190): the brand's own, or a type icon in its colour. */}
+        {/* The same mark Portal shows (§192): the brand's own, or a type icon in its colour. */}
         <PlatformMark url={markUrl(p)} platformType={p.platformType} />
         <button
           type="button"
@@ -191,13 +191,13 @@ function CopyButton({ value, label }: { value: string; label: string }) {
 }
 
 /**
- * A platform's details: every link in full with copy, and its renewal (§190). Sized to what's in
+ * A platform's details: every link in full with copy, and its renewal (§192). Sized to what's in
  * it, not the fixed 80vh of a dialog whose content changes while it's open: nothing here changes,
  * and the fixed height left a short platform floating in an empty box. Long lists scroll. No
  * footer Close: the ✕, Esc and a click outside all close it.
  */
 /**
- * A padlock where Gitwork holds sign-in details for the platform (§190). It says only that we
+ * A padlock where Gitwork holds sign-in details for the platform (§192). It says only that we
  * have them; the logins stay in Portal and never reach this page.
  */
 function LoginsLock() {

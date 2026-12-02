@@ -286,7 +286,7 @@ The sidebar uses different labels from the URL routes — mapping below.
 | `/embed/pulse` | Embeddable scanner widget. **External contract** — allow-listed for gitwork.co.uk in `next.config.ts` and the only route exempt from the baseline security headers. Do not touch without checking the live embed |
 | `/api-docs` | REST API reference. Linked in-app from Settings → Developer |
 | `/context` | AI context page — noindex, no inbound links, and self-reports "May 2026". Stale; either refresh or drop it |
-| `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
+| `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` · `/connect/[token]` (a client connecting their Jira, §192) | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
 | `/demo/**` | 16 white-labelled sales demos. Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
 | `/edge` | Corsair Xeneon kiosk board. Session-gated, chrome-free, dark-forced. Entry point now lives in **Settings → Labs** (§4a) rather than a top-level route, per the rule below |
 | `/guidelines` | The Gitwork brand guidelines as a 16:9 deck (§91). Session-gated like `/deck`, forced light, reached from Settings → Labs |
@@ -952,3 +952,4 @@ be resolved by reading. Do not renumber either one.
 - **§190** — Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
 - **§191** — Resolved incidents are a short history, not a wall of cards
 - **§192** — The wiki team shows the same photos as Portal, and the status dot is a dot
+- **§193** — Integrations, starting with a client's own Jira (phase 1: the live mirror)

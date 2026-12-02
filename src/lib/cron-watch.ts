@@ -20,6 +20,7 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   jobs: 10 * MIN,
   "wiki-monitors": 10 * MIN,
   "wedge-keepwarm": 30 * MIN,
+  "integrations-sync": 30 * MIN,
   "pulse-reconcile": 60 * MIN,
   "pulse-run-monitors": 3 * HOUR,
   "wedge-course-feed": 3 * HOUR,

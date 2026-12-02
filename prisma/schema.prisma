@@ -1305,6 +1305,8 @@ model WorkspaceClient {
   resumeAt                 DateTime?
   pauseNote                String?
   touchpoints              ClientTouchpoint[]
+  /// Connections to the client's own tools (Jira first). docs/jira-sync-plan.md, CLAUDE.md §192.
+  integrationConnections   IntegrationConnection[]
 
   @@unique([workspaceId, slug])
   @@index([workspaceId, name])
@@ -6745,4 +6747,91 @@ model DispatchAction {
 
   @@index([conversationId])
   @@index([workspaceId, userId, status])
+}
+
+// ── Integrations (docs/jira-sync-plan.md, CLAUDE.md §192) ──────────────────────────────────────
+// A connection between one client and one of THEIR tools (a Jira project first). Generic on
+// purpose: the next provider is a new adapter in src/server/integrations/, not new tables.
+// Additive only, and no @unique (CLAUDE.md §2): one-per-thing is enforced in code.
+
+enum IntegrationProvider {
+  JIRA
+}
+
+enum IntegrationStatus {
+  /// Made by a Gitwork admin; the connect link has not been completed yet.
+  PENDING
+  /// Approved and a project chosen: syncing.
+  CONNECTED
+  /// Access was refused or a refresh token was lost: someone must connect again.
+  NEEDS_RECONNECT
+  /// Switched off by a Gitwork admin. Links are kept so a reconnect does not duplicate tasks.
+  DISCONNECTED
+}
+
+model IntegrationConnection {
+  id                  String              @id @default(cuid())
+  workspaceId         String
+  clientId            String
+  client              WorkspaceClient     @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  provider            IntegrationProvider
+  status              IntegrationStatus   @default(PENDING)
+  /// The client's connect link: SHA-256 of the token in /connect/[token]. Cleared once used.
+  connectTokenHash    String?
+  connectExpiresAt    DateTime?
+  /// OAuth `state` for the approval round trip (SHA-256), short-lived.
+  oauthStateHash      String?
+  oauthStateExpiresAt DateTime?
+  /// Encrypted JSON (src/lib/encryption.ts): { accessToken, refreshToken, expiresAt }.
+  credentials         String?             @db.Text
+  /// The provider's site (Jira: cloudId, https://acme.atlassian.net, its name).
+  siteId              String?
+  siteUrl             String?
+  siteName            String?
+  /// Sites the approval granted, kept until a project is chosen: [{ id, url, name }].
+  pendingSites        Json?
+  /// The provider's container we sync (Jira: project key and name).
+  scopeKey            String?
+  scopeName           String?
+  /// Who approved it on the client's side (display name only).
+  connectedByName     String?
+  connectedAt         DateTime?
+  /// Per-client mapping (statuses, priorities). Null = the adapter's defaults.
+  config              Json?
+  lastSyncedAt        DateTime?
+  lastSyncStats       Json?
+  lastSyncError       String?             @db.Text
+  /// A sync holds this until it finishes (or it lapses), so two never overlap.
+  syncLockedUntil     DateTime?
+  createdById         String?
+  createdAt           DateTime            @default(now())
+  updatedAt           DateTime            @updatedAt
+  links               IntegrationLink[]
+
+  @@index([workspaceId, clientId])
+  @@index([connectTokenHash])
+  @@index([oauthStateHash])
+  @@index([provider, status])
+}
+
+/// One Foundry record linked to one record in the client's tool, with the values both sides last
+/// agreed on (`base`): the three-way compare that makes "the client wins" work per field.
+model IntegrationLink {
+  id                String                @id @default(cuid())
+  connectionId      String
+  connection        IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  /// "TASK" for now; releases, comments and epics follow.
+  entityType        String
+  localId           String
+  externalId        String
+  /// Human key (Jira: "ABC-123"). Changes if the issue moves project; externalId does not.
+  externalKey       String?
+  base              Json?
+  externalUpdatedAt DateTime?
+  createdAt         DateTime              @default(now())
+  updatedAt         DateTime              @updatedAt
+
+  @@index([connectionId, entityType, externalId])
+  @@index([connectionId, entityType, localId])
+  @@index([localId])
 }

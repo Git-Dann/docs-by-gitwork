@@ -5970,3 +5970,29 @@ export async function archiveClientProject(slug: string, id: string): Promise<{ 
 export async function getMoneyProjects(): Promise<{ projects: import("@/types/projects").ProjectBudgetRow[] }> {
   return apiFetch("/api/money/projects");
 }
+
+// ── Integrations (CLAUDE.md §192) ────────────────────────────────────────────────────────────────
+
+export async function getClientIntegrations(
+  slug: string,
+): Promise<{ connections: import("@/types/integrations").IntegrationConnectionDTO[]; jiraConfigured: boolean }> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations`);
+}
+
+export async function createJiraConnectLink(
+  slug: string,
+): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO; connectUrl: string }> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ provider: "JIRA" }),
+  });
+}
+
+export async function syncClientIntegration(slug: string, id: string): Promise<{ status: "synced"; stats: import("@/types/integrations").IntegrationSyncStats }> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations/${encodeURIComponent(id)}/sync`, { method: "POST" });
+}
+
+export async function disconnectClientIntegration(slug: string, id: string): Promise<{ ok: true }> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations/${encodeURIComponent(id)}`, { method: "DELETE" });
+}

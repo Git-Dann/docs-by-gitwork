@@ -1,6 +1,7 @@
 # Jira two-way sync: design plan
 
-> Status: **plan, nothing built yet** (30 Nov 2026). Workstream: `Integrations {{Feat}}` (CLAUDE.md §32).
+> Status: **phase 1 built** (2 Dec 2026, CLAUDE.md §192): the Atlassian app, connect link and live
+> Jira → Foundry mirror. Write-back (phase 2) and timelines (phase 3) are next. Workstream: `Integrations {{Feat}}` (CLAUDE.md §32).
 > Jira is the first app; the connection layer is shaped so Linear, ClickUp and others can follow.
 
 ## 1. What we're building

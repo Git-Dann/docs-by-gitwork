@@ -30,7 +30,7 @@ const IDENTITY =
 
 /** Answers WHAT they may do. */
 const AUTHORITY =
-  /\b(assertCan|assertAtLeast\w+|assertSuperAdmin\w*|assertInternal|assertCanApprove\w+|assertCanPublish\w+|requireTeamAdmin|requirePlatformAdmin|requireSupport\w+|requireDocumentInWorkspace|requireRowOf\w+|assertClient\w+|requireClientIdForSlug|requireWorkspaceClientInWorkspace|requireScanAccess|assertPulseScanAccess|assertMonitorWriter|resolveInternal\w+|resolveBoardWriter|resolveLaunchpadWriter|resolveCourseRequestAccess|resolveChangelogApprover|resolveWikiAccessUser|resolveWikiDriveAccess|requireForgeImporter|assertEntryInWiki|assertCron|assertMcpEnabled|can[A-Z]\w+|profileAccess)\s*\(/;
+  /\b(assertCan|assertAtLeast\w+|assertSuperAdmin\w*|assertInternal|assertCanApprove\w+|assertCanPublish\w+|requireTeamAdmin|requirePlatformAdmin|requireSupport\w+|requireDocumentInWorkspace|requireRowOf\w+|assertClient\w+|requireClientIdForSlug|requireWorkspaceClientInWorkspace|requireScanAccess|assertPulseScanAccess|assertMonitorWriter|resolveInternal\w+|resolveBoardWriter|resolveLaunchpadWriter|resolveCourseRequestAccess|resolveChangelogApprover|resolveWikiAccessUser|resolveWikiDriveAccess|requireForgeImporter|requireIntegrationAdmin|assertEntryInWiki|assertCron|assertMcpEnabled|can[A-Z]\w+|profileAccess)\s*\(/;
 
 /**
  * Narrows to a workspace or a client. Necessary, never sufficient — listed only so the
@@ -198,6 +198,18 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     api: "/api/webhooks/slack",
     why: "Inbound from Slack. verifySlackSignature checks the HMAC over the raw bytes first, which is the only auth this path has (§36).",
     proof: /verifySlackSignature/,
+  },
+  {
+    prefix: "integration-connect/",
+    api: "/api/integration-connect",
+    why: "A client's connect link for their own tool (§192). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
+    proof: /\btoken\b/,
+  },
+  {
+    prefix: "integrations/jira/callback/",
+    api: "/api/integrations/jira/callback",
+    why: "Atlassian's OAuth redirect back (§192). It acts only when the one-use, 15-minute state (stored hashed) belongs to the same connection as the connect-link cookie this browser was given when the approval started.",
+    proof: /completeJiraApproval/,
   },
   {
     prefix: "support/webhook/",

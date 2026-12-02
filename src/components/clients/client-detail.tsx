@@ -93,6 +93,7 @@ import { ClientDevelopersCard } from "@/components/clients/client-developers-car
 import { ClientLifecycleCard } from "@/components/clients/client-lifecycle";
 import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
+import { ClientIntegrationsCard } from "@/components/integrations/client-integrations-card";
 import { ClientPulseCard } from "@/components/clients/client-portal-cards";
 import { fetchSlackChannels, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
 import { TASK_STATUS_LABELS, type TaskDTO } from "@/types/tasks";
@@ -274,7 +275,9 @@ export function ClientDetail({ slug }: { slug: string }) {
   const slackActivity = useClientSlackActivity(slug);
   const retrySlackDigest = useRetryClientSlackDigest(slug);
   const setStatus = useSetClientStatus(slug);
-  const { canViewPulse, canManageClients } = usePermissions();
+  const { canViewPulse, canManageClients, isAdminOrAbove } = usePermissions();
+  // Connecting a client's tools writes to their whole board: Admin+ (the API enforces it too).
+  const canManageIntegrations = canManageClients && isAdminOrAbove;
   // Pause (→ INACTIVE) modal state.
   const [pausing, setPausing] = useState(false);
   const [resumeAtInput, setResumeAtInput] = useState("");
@@ -347,6 +350,8 @@ export function ClientDetail({ slug }: { slug: string }) {
       case "timeline":
       case "projects":
         return !isSuggested;
+      case "integrations":
+        return !isSuggested && canManageIntegrations;
       default:
         return true;
     }
@@ -1051,6 +1056,13 @@ export function ClientDetail({ slug }: { slug: string }) {
       {!isSuggested ? (
         <div className="motion-rise" style={rise()}>
           <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
+        </div>
+      ) : null}
+
+      {/* ── INTEGRATIONS ── the client's own tools (Jira first), CLAUDE.md §192. Admins only. */}
+      {!isSuggested && canManageIntegrations ? (
+        <div className="motion-rise" style={rise()}>
+          <ClientIntegrationsCard number={num.integrations} slug={slug} />
         </div>
       ) : null}
 
