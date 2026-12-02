@@ -11,7 +11,7 @@
  */
 
 import { PlusIcon, TrashIcon, ChartBarIcon, CheckIcon, StarIcon } from "@heroicons/react/24/outline";
-import { SimpleForm, FormInput } from "@/lib/sections/_shared";
+import { FormInput, FormSelect, SimpleForm } from "@/lib/sections/_shared";
 import { ItemCard, EditorSectionHeader, makeMover } from "@/components/proposals/editor-primitives";
 import { MarkdownField } from "@/components/proposals/markdown-field";
 import { defineSection } from "@/lib/sections/types";
@@ -86,17 +86,12 @@ export const pricingTiersSection = defineSection<PricingTiersSectionData>({
 
     return (
       <SimpleForm>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-          <select
-            value={style}
-            onChange={(e) => onChange({ ...data, style: e.target.value as PricingTiersSectionData["style"] })}
-            className="app-select w-full"
-          >
-            <option value="cards">Comparison cards</option>
-            <option value="recommended">Recommended tier (dark face)</option>
-          </select>
-        </label>
+        <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "cards", label: "Comparison cards" }, { value: "recommended", label: "Recommended tier (dark face)" }]}
+        />
 
         <MarkdownField
           label="Intro (optional)"

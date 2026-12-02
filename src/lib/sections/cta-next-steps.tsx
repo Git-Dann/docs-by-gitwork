@@ -10,7 +10,7 @@ import { ArrowRightCircleIcon, ArrowRightIcon } from "@heroicons/react/24/outlin
 import { CTAEditor } from "@/components/proposals/cta-editor";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { defineSection } from "@/lib/sections/types";
-import { asTrimmedText, FormInput, SimpleForm } from "@/lib/sections/_shared";
+import { FormInput, FormSelect, SimpleForm, asTrimmedText } from "@/lib/sections/_shared";
 import { ItemCard, EditorSectionHeader, EmptyHint, makeMover } from "@/components/proposals/editor-primitives";
 import { MarkdownField } from "@/components/proposals/markdown-field";
 import { Markdown, safeUrl } from "@/lib/markdown";
@@ -36,17 +36,12 @@ export const ctaNextStepsSection = defineSection<CtaSectionData>({
     return (
       <div className="space-y-3">
         <SimpleForm>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-            <select
-              value={style}
-              onChange={(e) => onChange({ ...data, style: e.target.value as CtaSectionData["style"] })}
-              className="app-select w-full"
-            >
-              <option value="default">Action buttons</option>
-              <option value="contact">Contact card + accent button</option>
-            </select>
-          </label>
+          <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "default", label: "Action buttons" }, { value: "contact", label: "Contact card + accent button" }]}
+        />
 
           <FormInput
             label="Section headline"

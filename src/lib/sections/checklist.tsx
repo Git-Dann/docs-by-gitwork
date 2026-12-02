@@ -7,7 +7,7 @@
  */
 
 import { CheckCircleIcon, XCircleIcon, ClipboardDocumentCheckIcon } from "@heroicons/react/24/outline";
-import { asTrimmedText, SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm, asTrimmedText } from "@/lib/sections/_shared";
 import { defineSection } from "@/lib/sections/types";
 import { InlineStringList } from "@/lib/sections/inline-text";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
@@ -50,17 +50,12 @@ export const checklistSection = defineSection<ChecklistSectionData>({
           ))}
         </div>
       </label>
-      <label className="block space-y-1.5">
-        <span className="text-sm font-medium text-[var(--text-2)]">Marker</span>
-        <select
+      <FormSelect
+          label="Marker"
           value={data.marker ?? "icon"}
-          onChange={(e) => onChange({ ...data, marker: e.target.value as ChecklistSectionData["marker"] })}
-          className="app-select w-full"
-        >
-          <option value="icon">Tick / cross icons</option>
-          <option value="arrow">Accent arrows (ruled rows)</option>
-        </select>
-      </label>
+          onChange={(marker) => onChange({ ...data, marker })}
+          options={[{ value: "icon", label: "Tick / cross icons" }, { value: "arrow", label: "Accent arrows (ruled rows)" }]}
+        />
       <label className="block space-y-1.5">
         <span className="text-sm font-medium text-[var(--text-2)]">Columns</span>
         <select

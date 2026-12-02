@@ -2,7 +2,7 @@
 
 import { Squares2X2Icon } from "@heroicons/react/24/outline";
 import { defineSection } from "@/lib/sections/types";
-import { SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm } from "@/lib/sections/_shared";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
 import { InlineAddButton, InlineRemoveButton } from "@/lib/sections/inline-text";
 import type { PrinciplesGridSectionData } from "@/types/proposal";
@@ -39,18 +39,12 @@ export const principlesGridSection = defineSection<PrinciplesGridSectionData>({
     const footerOn = Boolean(data.footer);
     return (
       <SimpleForm>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-          <select
-            value={style}
-            onChange={(e) => onChange({ ...data, style: e.target.value as PrinciplesGridSectionData["style"] })}
-            className="app-select w-full"
-          >
-            <option value="light">Light</option>
-            <option value="dark">Navy</option>
-            <option value="cards">Cards (labelled)</option>
-          </select>
-        </label>
+        <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "light", label: "Light" }, { value: "dark", label: "Navy" }, { value: "cards", label: "Cards (labelled)" }]}
+        />
         <label className="block space-y-1.5">
           <span className="text-sm font-medium text-[var(--text-2)]">Columns</span>
           <select

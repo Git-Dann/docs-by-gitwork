@@ -2,7 +2,7 @@
 
 import { HashtagIcon } from "@heroicons/react/24/outline";
 import { defineSection } from "@/lib/sections/types";
-import { SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm } from "@/lib/sections/_shared";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
 import { hasAccentTail, parseAccentSegments } from "@/lib/sections/variant-helpers";
 import type { HeadingSectionData } from "@/types/proposal";
@@ -59,17 +59,12 @@ export const headingSection = defineSection<HeadingSectionData>({
     const style = data.style ?? "default";
     return (
       <SimpleForm>
-        <label className="block space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-          <select
-            value={style}
-            onChange={(event) => onChange({ ...data, style: event.target.value as HeadingSectionData["style"] })}
-            className="app-select w-full"
-          >
-            <option value="default">Plain heading</option>
-            <option value="banner">Navy banner</option>
-          </select>
-        </label>
+        <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "default", label: "Plain heading" }, { value: "banner", label: "Navy banner" }]}
+        />
 
         {style === "default" ? (
           <label className="block space-y-1.5">

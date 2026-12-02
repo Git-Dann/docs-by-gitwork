@@ -3,7 +3,7 @@
 import type { CSSProperties } from "react";
 import { DocumentTextIcon } from "@heroicons/react/24/outline";
 import { defineSection } from "@/lib/sections/types";
-import { SimpleForm } from "@/lib/sections/_shared";
+import { FormSelect, SimpleForm } from "@/lib/sections/_shared";
 import { Markdown, renderInline } from "@/lib/markdown";
 import { RichTextField } from "@/lib/sections/rich-text-lazy";
 import type { ProseSectionData } from "@/types/proposal";
@@ -109,19 +109,12 @@ export const proseSection = defineSection<ProseSectionData>({
       // @container so the field grid keys off the ~280–360px rail, never the viewport.
       <div className="@container">
         <SimpleForm>
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Style</span>
-            <select
-              value={style}
-              onChange={(event) =>
-                onChange({ ...data, style: event.target.value as ProseStyle })
-              }
-              className="app-select w-full"
-            >
-              <option value="prose">Prose — paragraphs</option>
-              <option value="clauses">Clauses — numbered 1.1, 1.2 …</option>
-            </select>
-          </label>
+          <FormSelect
+          label="Style"
+          value={style}
+          onChange={(style) => onChange({ ...data, style })}
+          options={[{ value: "prose", label: "Prose — paragraphs" }, { value: "clauses", label: "Clauses — numbered 1.1, 1.2 …" }]}
+        />
 
           {style === "clauses" ? (
             <label className="block space-y-1.5">

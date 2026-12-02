@@ -22,7 +22,7 @@
  */
 
 import { CodeBracketSquareIcon } from "@heroicons/react/24/outline";
-import { SimpleForm, FormInput, FormTextArea } from "@/lib/sections/_shared";
+import { FormInput, FormSelect, FormTextArea, SimpleForm } from "@/lib/sections/_shared";
 import { CopyCodeButton } from "@/lib/sections/copy-code-button";
 import { defineSection } from "@/lib/sections/types";
 import { renderInline } from "@/lib/markdown";
@@ -61,20 +61,12 @@ export const codeSnippetSection = defineSection<CodeSnippetSectionData>({
     <SimpleForm>
       <div className="@container">
         <div className="grid gap-2 @[26rem]:grid-cols-2">
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Language</span>
-            <select
-              className="app-select app-select-chevron pr-9"
-              value={data.language ?? "JSON"}
-              onChange={(event) => onChange({ ...data, language: event.target.value })}
-            >
-              {CODE_LANGUAGES.map((language) => (
-                <option key={language} value={language}>
-                  {language}
-                </option>
-              ))}
-            </select>
-          </label>
+          <FormSelect
+            label="Language"
+            value={data.language ?? "JSON"}
+            onChange={(language) => onChange({ ...data, language })}
+            options={CODE_LANGUAGES.map((language) => ({ value: language, label: language }))}
+          />
           <FormInput
             label="Filename (optional)"
             value={data.filename ?? ""}
