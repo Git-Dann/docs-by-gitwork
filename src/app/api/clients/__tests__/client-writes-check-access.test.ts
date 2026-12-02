@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  */
 const ROOT = join(process.cwd(), "src/app/api/clients/[slug]");
 const GUARDS =
-  /assertClientWriter\(|assertClientAccessBySlug\(|assertClientInScope\(|assertMonitorWriter\(|resolveInternal\w*\(|requireForgeImporter\(|assertCan\(|assertAtLeastAdmin\(|assertSuperAdmin\(|requireTeamAdmin\(|canManageClients\(/;
+  /assertClientWriter\(|assertClientAccessBySlug\(|assertClientInScope\(|assertMonitorWriter\(|resolveInternal\w*\(|requireForgeImporter\(|requireIntegrationAdmin\(|assertCan\(|assertAtLeastAdmin\(|assertSuperAdmin\(|requireTeamAdmin\(|canManageClients\(/;
 
 function routes(dir: string, out: string[] = []): string[] {
   for (const e of readdirSync(dir)) {

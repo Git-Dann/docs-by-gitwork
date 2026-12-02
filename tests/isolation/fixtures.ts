@@ -10,6 +10,7 @@
  * failure names the row it touched. Rows are created directly with Prisma: running
  * `runFirstBootSetup` would seed Gitwork's real content and take minutes.
  */
+import { createHash } from "node:crypto";
 import type { PrismaClient, Prisma } from "@prisma/client";
 
 export type Side = "a" | "b";
@@ -78,6 +79,9 @@ export type SideIds = {
   leadAction: string;
   project: string;
   weeklyUpdate: string;
+  integrationConnection: string;
+  /** A live connect link (§193): base64url so it passes the token shape check. */
+  integrationToken: string;
   codeModule: string;
   codeVersion: string;
   codeVariant: string;
@@ -148,6 +152,8 @@ export function idsFor(side: Side): SideIds {
     leadAction: id(side, "lead-action"),
     project: id(side, "project"),
     weeklyUpdate: id(side, "weekly-update"),
+    integrationConnection: id(side, "integration"),
+    integrationToken: `iso-${side}-integration-connect-token-${"0".repeat(13)}`,
     codeModule: id(side, "code-module"),
     codeVersion: id(side, "code-version"),
     codeVariant: id(side, "code-variant"),
@@ -317,6 +323,19 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.notification.create({ data: { id: i.notification, workspaceId: i.workspace, userId: i.user, event: "iso", title: m(side, "notification"), groupKey: `iso-${side}` } });
   await db.leadAction.create({ data: { id: i.leadAction, workspaceId: i.workspace, clientId: i.client, title: m(side, "lead-action") } });
   await db.project.create({ data: { id: i.project, workspaceId: i.workspace, clientId: i.client, name: m(side, "project"), status: "ACTIVE", startDate: now } });
+  // A client's Jira connection, part-way through its connect link (§193).
+  await db.integrationConnection.create({
+    data: {
+      id: i.integrationConnection,
+      workspaceId: i.workspace,
+      clientId: i.client,
+      provider: "JIRA",
+      status: "PENDING",
+      scopeName: m(side, "integration"),
+      connectTokenHash: createHash("sha256").update(i.integrationToken).digest("hex"),
+      connectExpiresAt: new Date(now.getTime() + 86_400_000),
+    },
+  });
   await db.wikiWeeklyUpdate.create({ data: { id: i.weeklyUpdate, wikiId: i.wiki, weekStart: new Date("2026-11-16T00:00:00Z"), subject: m(side, "weekly-update"), body: m(side, "weekly-update-body") } });
   // Code Handover (§153): a module with a Master version, a variant and a history entry.
   await db.wikiCodeModule.create({ data: { id: i.codeModule, wikiId: i.wiki, name: m(side, "code-module") } });
@@ -408,6 +427,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.teamMessage.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.leadAction.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.project.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.integrationConnection.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.wikiWeeklyUpdate.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.wikiCodeModule.findMany({
       where: { wikiId: i.wiki },

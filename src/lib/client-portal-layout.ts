@@ -18,6 +18,7 @@ export const PORTAL_SECTIONS = [
   "developers",
   "timeline",
   "projects",
+  "integrations",
   "meetings",
   "designs",
   "documents",

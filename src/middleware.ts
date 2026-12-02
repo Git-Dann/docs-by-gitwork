@@ -122,6 +122,12 @@ const PUBLIC_API_PATHS = [
   // `Authorization: Bearer ${CRON_SECRET}` header (checked in the handler), so
   // it must bypass the workspace API_KEY gate. Invoked by the VPS system crontab.
   "/api/cron",
+  // A client's connect link for their own tool (CLAUDE.md §193): the token in
+  // /api/integration-connect/[token] is its own auth, like /api/onboarding.
+  "/api/integration-connect",
+  // Atlassian's OAuth redirect back to us. The one-use `state` (hashed, 15 minutes) plus the
+  // connect-link cookie set when the approval started are its auth (src/server/integrations/).
+  "/api/integrations/jira/callback",
 ];
 
 function isPublicApiPath(pathname: string): boolean {
