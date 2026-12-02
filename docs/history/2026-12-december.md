@@ -548,8 +548,11 @@ line, so the override is scoped under `@univerjs/core`.
 
 The Press and Grid editors have not been used by a person end to end — the save path has route
 tests and the skin is browser-verified, but nobody has yet typed into one, closed the tab and
-reopened it. `press-editor.tsx` uses `CompressionStream`/`DecompressionStream`, which Next flags
-as unsupported in the Edge Runtime; it is a client component behind `ssr: false` and no edge route
-imports it, so the warning is noise, but it will keep appearing in build logs.
+reopened it. Two build warnings come from the Press package and neither is
+actionable here: a `Critical dependency: require function is used in a way in which dependencies
+cannot be statically extracted`, which is upstream's own dynamic `require`; and, on builds before
+`main` was merged in, an Edge Runtime complaint about `CompressionStream`/`DecompressionStream`.
+The second no longer appears — the component is behind `ssr: false` and no edge route imports it —
+so treat it as resolved rather than expected.
 
 PRs #965, #966.
