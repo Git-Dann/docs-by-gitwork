@@ -945,3 +945,4 @@ be resolved by reading. Do not renumber either one.
 - **§183** — The Timeline popover: no Cancel, and Hide off the edge
 - **§184** — Pages: New FAQ, and questions that fold open
 - **§185** — `/clients/<slug>` forwards to Portal
+- **§187** — The timeline opens on Week, with a column per day
