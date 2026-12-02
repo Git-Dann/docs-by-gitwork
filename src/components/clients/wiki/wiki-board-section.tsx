@@ -58,6 +58,7 @@ import {
 import {
   moveBoardCardApi,
   restoreBoardCardApi,
+  updateBoardReleaseDatesApi,
   useBoardRefresh,
   useSetWikiBoardShowAllTasks,
   type BoardTarget, fetchDoneLane } from "@/hooks/use-wiki-board";
@@ -378,7 +379,9 @@ export function WikiBoardSectionView({
             readOnly={readOnly}
             onOpen={setOpenId}
             onEditDates={
-              // The team, on its own wiki, can move a release's dates (the releases route checks access).
+              // The team, on its own wiki, moves a release's dates and its changelog number (the
+              // releases route checks access). The client, on their link, moves the dates only
+              // (§178): Big Wedge plan their own releases.
               audience === "team" && target.mode === "internal"
                 ? async (r, dates) => {
                     await apiFetch(`/api/releases/${encodeURIComponent(r.id)}`, {
@@ -389,8 +392,15 @@ export function WikiBoardSectionView({
                     toast.success("Dates saved", r.label);
                     refresh();
                   }
-                : undefined
+                : audience === "client" && target.mode === "public"
+                  ? async (r, dates) => {
+                      await updateBoardReleaseDatesApi(target.token, r.id, { startDate: dates.startDate, endDate: dates.endDate });
+                      toast.success("Dates saved", `${r.label}. Gitwork has been told.`);
+                      refresh();
+                    }
+                  : undefined
             }
+            datesOnly={audience === "client"}
           />
         ) : null}
         {view === "schedule" ? (

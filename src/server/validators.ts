@@ -2739,6 +2739,13 @@ const keyDateFields = {
   note: z.string().trim().max(KEY_DATE_LIMITS.note).nullish(),
 };
 export const boardKeyDateCreateSchema = z.object(keyDateFields).strict();
+/** The client moves a release's dates from their Board Timeline (§178): the dates only, nothing else. */
+const boardDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.").refine(isRealDay, "Pick a real date.");
+export const boardReleaseDatesSchema = z
+  .object({ startDate: boardDay.nullable().optional(), endDate: boardDay.nullable().optional() })
+  .strict()
+  .refine((b) => b.startDate !== undefined || b.endDate !== undefined, "Nothing to change")
+  .refine((b) => !b.startDate || !b.endDate || b.endDate >= b.startDate, { message: "The end date is before the start.", path: ["endDate"] });
 export const boardKeyDatePatchSchema = z
   .object({ title: keyDateFields.title.optional(), date: keyDateFields.date.optional(), note: keyDateFields.note })
   .strict()
