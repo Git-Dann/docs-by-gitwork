@@ -177,7 +177,7 @@ const TOOLS: Tool[] = [
   {
     name: "list_wiki",
     blurb:
-      "Overview of a client's wiki — which pages exist, which of the 11 page types are still empty, and section counts (changelog, monitors, docs, requests, team).",
+      "Overview of a client's wiki — which pages exist, which of the 11 page types are still empty, section counts (changelog, monitors, docs, requests, team), and its free-text Pages.",
     examples: ["What's on Big Wedge's wiki?", "Which wiki pages does Speakify still need?"],
   },
   {
@@ -185,6 +185,12 @@ const TOOLS: Tool[] = [
     blurb:
       "Read the full content of one wiki page (runbook, architecture, API docs, app-store listing, etc.).",
     examples: ["Show me Big Wedge's runbook.", "Read Speakify's architecture page."],
+  },
+  {
+    name: "get_text_page",
+    blurb:
+      "Read one of a client wiki's free-text Pages (FAQs, descriptions, sources of truth), by id or title. Says when a page is team-only.",
+    examples: ["What does Big Wedge's FAQ page say?", "Read Campfire's Sources of truth page."],
   },
   {
     name: "upsert_wiki_page",

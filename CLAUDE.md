@@ -940,3 +940,5 @@ be resolved by reading. Do not renumber either one.
 - **§178** — The client moves a release's dates on their Board Timeline
 - **§179** — A release can be hidden from the Board Timeline
 - **§180** — Pages: free-text pages in a client's wiki
+- **§181** — Docs no longer shows stray backslashes, or italics inside a word
+- **§182** — Dispatch and the MCP read Pages

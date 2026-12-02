@@ -147,9 +147,58 @@ ask. **The team and the client both write them**, any number per wiki, in a WYSI
 - **Also fixed:** the per-section share route kept its own copy of the shareable sections (13 of
   them), so the Access toggle for Comparisons, Board, Updates, Metrics and the rest 400'd. It now
   validates against `SHAREABLE_SECTIONS` in `server/wiki.ts`, and the wiring test pins that.
-- The MCP can switch the section on (`enable_wiki_section` → `pages`). **Not yet:** the MCP and
-  Dispatch don't read or write Pages' content.
+- The MCP can switch the section on (`enable_wiki_section` → `pages`). Dispatch and the MCP read
+  Pages from §182.
 
 Tests: `src/server/__tests__/wiki-text-pages.test.ts` (scope, team-only 404, 403 on the client
 setting `teamOnly`, the 409 stale save, soft delete + restore, the hourly cap) plus the section
 wiring, visibility, dashboard and page-actions tests.
+
+---
+
+## 181. Docs no longer shows stray backslashes, or italics inside a word
+
+Found while building Pages (§180): typed text that *looks* like Markdown came out wrong on the
+client's document.
+
+- **The backslashes.** Docs' rich text field serializes with prosemirror-markdown, which escapes
+  typed text that would otherwise read as Markdown: `2 * 3` is stored as `2 \* 3`, `[draft]` as
+  `\[draft\]`, a line starting `- ` as `\- …`, a backtick as `` \` ``. The editor reads those escapes
+  back (markdown-it), but the renderers didn't, so the preview, the share page, every text field and
+  the Drive copy showed `2 \* 3`. `renderInline` (`src/lib/markdown.tsx`) now reads a backslash
+  before ASCII punctuation as that character, as CommonMark does. **It's the default**, so every
+  surface drawing this Markdown agrees with the editor that wrote it. The HTML export
+  (`src/server/document-to-html.ts`), which keeps its own copy of the inline rules, does the same.
+  A code span keeps its backslashes.
+- **Italics inside a word.** The renderers drew `MY_VAR_NAME` as MY*VAR*NAME. The editor never
+  writes `_` for italics, and CommonMark only reads `_x_` as emphasis at a word's edge, so now the
+  renderers do too: `an _emphasised_ word` is still italic, an identifier is text. (The wiki already
+  left `_` alone entirely.)
+- Nothing stored changes. A hand-written `\*` now shows as `*`, which is what the editor already
+  showed when the page was opened. Checked first: no starter prompt contains a backslash before
+  punctuation.
+
+Tests: `src/lib/__tests__/markdown-doc.test.ts` puts typed text through the editor's serializer and
+then the document preview, a text field and the HTML export, and checks each shows exactly what was
+typed and reopens unchanged.
+
+---
+
+## 182. Dispatch and the MCP read Pages
+
+Pages (§180) are where FAQs and sources of truth now live, so the assistants that answer questions
+about a client read them too.
+
+- **Dispatch.** `search_project` searches the client's live Pages (title and text) alongside tasks,
+  meetings, wiki pages and documents. `get_wiki_page` opens a Page by the id it returned, falling
+  back from the doc pages. Every query is scoped to the asker's client and leaves deleted pages
+  out. A team-only Page is labelled as such in both, with a note not to quote it to the client.
+- **The MCP.** `list_wiki` lists the Pages (id, title, team-only, last updated and by whom, a
+  preview), and a new read-only **`get_text_page`** returns one as Markdown, by id or by title. If
+  no page matches, it says which pages exist. Added to the Settings catalogue and `mcp-smoke.ts` (61
+  tools).
+- Read only, as asked: neither can write a Page. The MCP can still switch the section on
+  (`enable_wiki_section` → `pages`).
+
+Tests: `src/server/dispatch/assistant/__tests__/text-pages.test.ts` (search and open, scoping, the
+team-only note, not found); the MCP catalogue parity test covers the new tool.
