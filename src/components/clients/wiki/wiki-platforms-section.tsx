@@ -4,7 +4,7 @@
  * Platforms — the client's platforms from Portal, as links, with what renews when.
  *
  * Links only: logins and internal notes are never loaded into the wiki DTO
- * (src/server/wiki-platforms.ts). Edited in Portal → client → 10 // PLATFORMS; this page
+ * (src/server/wiki-platforms.ts). A padlock says where we hold a login, from a count (§190). Edited in Portal → client → 10 // PLATFORMS; this page
  * only reads. Clicking a card opens its details — every link written out in full with a
  * copy button, and what renews when.
  */
@@ -15,8 +15,10 @@ import {
   CheckIcon,
   ChevronRightIcon,
   ClipboardDocumentIcon,
+  LockClosedIcon,
 } from "@heroicons/react/24/outline";
 import { Modal } from "@/components/ui/modal";
+import { PlatformMark } from "@/lib/platform-icons";
 import { MONO, SERIF } from "@/components/analytics/analytics-widgets";
 import {
   renewalPhrase,
@@ -89,6 +91,11 @@ export function platformLinks(p: WikiPlatform): { href: string; label: string }[
   ].filter((x): x is { href: string; label: string } => Boolean(x));
 }
 
+/** The URL a platform's mark is read from: the live site, else staging, else the repository. */
+function markUrl(p: WikiPlatform): string | null {
+  return p.url || p.stagingUrl || p.repoUrl || null;
+}
+
 function PlatformCard({ p, now, onOpen }: { p: WikiPlatform; now: Date; onOpen: () => void }) {
   const links = platformLinks(p);
   const renewal = upcomingRenewals([p], now, 1)[0] ?? null;
@@ -104,19 +111,22 @@ function PlatformCard({ p, now, onOpen }: { p: WikiPlatform; now: Date; onOpen: 
         onOpen();
       }}
     >
-      <div className="flex items-start justify-between gap-2">
+      <div className="flex items-start gap-3">
+        {/* The same mark Portal shows (§190): the brand's own, or a type icon in its colour. */}
+        <PlatformMark url={markUrl(p)} platformType={p.platformType} />
         <button
           type="button"
           onClick={onOpen}
-          className="min-w-0 break-words text-left text-[17px] leading-snug text-[var(--text-1)] hover:text-[var(--brand-700)]"
+          className="min-w-0 flex-1 break-words pt-1 text-left text-[17px] leading-snug text-[var(--text-1)] hover:text-[var(--brand-700)]"
           style={{ fontFamily: SERIF, fontWeight: 600 }}
           aria-label={`${p.name} — details`}
         >
           {p.name}
         </button>
+        {p.hasLogins ? <LoginsLock /> : null}
         {p.platformType ? (
           <span
-            className="shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]"
+            className="mt-1.5 shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]"
             style={{ fontFamily: MONO }}
           >
             {p.platformType}
@@ -180,28 +190,53 @@ function CopyButton({ value, label }: { value: string; label: string }) {
   );
 }
 
-/** A platform's details: every link in full with copy, and its renewal. Fixed height (§46). */
+/**
+ * A platform's details: every link in full with copy, and its renewal (§190). Sized to what's in
+ * it, not the fixed 80vh of a dialog whose content changes while it's open: nothing here changes,
+ * and the fixed height left a short platform floating in an empty box. Long lists scroll. No
+ * footer Close: the ✕, Esc and a click outside all close it.
+ */
+/**
+ * A padlock where Gitwork holds sign-in details for the platform (§190). It says only that we
+ * have them; the logins stay in Portal and never reach this page.
+ */
+function LoginsLock() {
+  return (
+    <span
+      className="mt-1 inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] text-[var(--text-3)]"
+      title="Gitwork holds the sign-in details"
+      aria-label="Gitwork holds the sign-in details"
+      role="img"
+    >
+      <LockClosedIcon className="h-3.5 w-3.5" aria-hidden />
+    </span>
+  );
+}
+
 function PlatformDetails({ p, now, onClose }: { p: WikiPlatform; now: Date; onClose: () => void }) {
   const links = platformLinks(p);
   const renewal = p.renewsOn ? (upcomingRenewals([p], now, 1)[0] ?? null) : null;
   return (
-    <Modal open onClose={onClose} title="PLATFORM" panelClassName="app-dialog-fixed w-full max-w-lg">
+    <Modal open onClose={onClose} title="01 // PLATFORM" panelClassName="flex max-h-[85vh] w-full max-w-lg flex-col">
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-        <div className="flex items-start justify-between gap-3">
-          <h3
-            className="min-w-0 break-words text-[22px] leading-snug text-[var(--text-1)]"
-            style={{ fontFamily: SERIF, fontWeight: 600 }}
-          >
-            {p.name}
-          </h3>
-          {p.platformType ? (
-            <span
-              className="mt-1 shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]"
-              style={{ fontFamily: MONO }}
+        <div className="flex items-center gap-3">
+          <PlatformMark url={markUrl(p)} platformType={p.platformType} size="lg" />
+          <div className="min-w-0 flex-1">
+            <h3
+              className="break-words text-[22px] leading-snug text-[var(--text-1)]"
+              style={{ fontFamily: SERIF, fontWeight: 600 }}
             >
-              {p.platformType}
-            </span>
-          ) : null}
+              {p.name}
+            </h3>
+            {p.platformType ? (
+              <span
+                className="mt-1 inline-block rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]"
+                style={{ fontFamily: MONO }}
+              >
+                {p.platformType}
+              </span>
+            ) : null}
+          </div>
         </div>
 
         <div>
@@ -241,6 +276,15 @@ function PlatformDetails({ p, now, onClose }: { p: WikiPlatform; now: Date; onCl
           )}
         </div>
 
+        {p.hasLogins ? (
+          <div className="flex items-center gap-2.5 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-1)] px-3 py-2.5">
+            <LockClosedIcon className="h-4 w-4 shrink-0 text-[var(--text-3)]" aria-hidden />
+            <p className="text-[13px] text-[var(--text-2)]">
+              Gitwork holds the sign-in details. Ask us if you need them.
+            </p>
+          </div>
+        ) : null}
+
         {p.renewsOn ? (
           <div>
             <p className="mb-2 text-[10px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
@@ -256,11 +300,6 @@ function PlatformDetails({ p, now, onClose }: { p: WikiPlatform; now: Date; onCl
             </p>
           </div>
         ) : null}
-      </div>
-      <div className="flex shrink-0 justify-end border-t border-[var(--border-1)] px-5 py-3">
-        <button type="button" onClick={onClose} className="app-button app-button-utility app-button-xs">
-          Close
-        </button>
       </div>
     </Modal>
   );

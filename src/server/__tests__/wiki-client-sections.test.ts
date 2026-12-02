@@ -128,6 +128,8 @@ describe("Platforms", () => {
     for (const field of ["logins", "credentials", "usernameCipher", "passwordCipher", "notes"]) {
       expect(args.select, field).not.toHaveProperty(field);
     }
+    // The padlock reads a count of logins, never the logins.
+    expect(args.select._count).toEqual({ select: { logins: true } });
   });
 });
 
