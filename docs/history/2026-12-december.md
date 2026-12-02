@@ -426,3 +426,133 @@ Tests: `three-way.test.ts`, `jira-map.test.ts` (status/priority mapping, hostile
 `integrations-jira-sync.test.ts` (create, take, keep, clash comment, recreate, lock, sub-tasks, a
 bad issue). The route-authorization and client-writes tests now know `requireIntegrationAdmin` and
 the two public paths.
+
+---
+
+## §194 — Docs: the audit fixes, and three editors behind one library
+
+Dan asked for an audit of Docs before pointing developers at it: *"it still feels a little
+convoluted and slow, the UI doesn't seem user friendly and I am not sure the technology we are
+using to render the docs is as good as it could be."* What follows is what the audit measured,
+the five things that came out of it, and the suite that replaced the third concern.
+
+### What the audit found
+
+Measured, not estimated: 33,403 lines of Docs; an editor layout of 3,048 lines holding 31
+`useState`; a 441 kB First Load against a 106 kB median route; roughly 2,193 DOM elements doubled
+to ~4,386; no SSR on the document page at all; 13 dead symbols; and costs, phases and links all
+delete-and-recreated on every save.
+
+### The five fixes
+
+**Continuous flow while you edit.** `paged-document.tsx` measures and packs — it renders every
+block twice, once into a hidden measurer and once onto the real page, which is where the doubled
+element count came from. Pagination is right for preview and print, where a page break is the
+point, and wrong while someone is typing. The editing canvas now flows.
+
+**The document page server-renders.** `/app/docs/[id]` had no SSR: the document arrived on a
+client fetch after hydration, so the first paint was an empty editor. `loadDocumentForViewer` is
+now one access gate shared by the API route and the page. It lives in its own module,
+`src/server/documents-load.ts`, rather than in `proposals.ts` — importing `auth/effective-user`
+into `proposals.ts` pulls `next-auth` → `next/server`, which has no node-env equivalent, and broke
+four unrelated test files.
+
+**`FormSelect`.** The primitive that did not exist, so twelve blocks had each hand-rolled the same
+select, each with its own `as HeadingSectionData["style"]`-shaped cast. It is generic, so every
+block keeps its own union and every cast is gone.
+
+**Autosave was quietly breaking payment schedules.** Timeline phases were deleted and recreated on
+each save, minting fresh cuids, so any `timelinePhaseId` held by a payment-schedule row pointed at
+a phase that no longer existed. Nothing failed loudly; the link just stopped resolving.
+`planChildWrites` (`src/server/documents/child-writes.ts`) diffs by id instead.
+
+**Dead code and the layout.** 13 dead symbols removed and the 3,048-line layout split.
+
+### Blocks / Press / Grid
+
+The third concern — the rendering technology — was not answered by rewriting the block editor.
+Dan's steer was to bring in a suite: *"get all the products into Foundry. THEN you can edit and
+refactor any code."*
+
+The research is worth recording because it rules things out. Casual Office is one maintainer and
+25 repos, of which only Docs and Sheets are released; Slides is a private pnpm monorepo with no
+SDK, so it can only be iframed. Univer is the real engine underneath Sheets — 32.4k stars,
+company-backed — **but its file conversion is a paid Pro feature** ($99/mo or $1,000/yr), which is
+precisely the gap the Apache/MIT parsers in CasualOffice fill. ONLYOFFICE is AGPL-3.0. Vendoring
+was measured and rejected: `CasualOffice/docs` is 156 MB / 264,663 lines and `sheets` is 12 MB /
+120,972 lines, and forking sheets still leaves Univer as an npm dependency.
+
+So: wrap, don't fork. **Blocks** is the existing section builder, **Press** is Word-compatible
+`.docx`, **Grid** is spreadsheets. Press and Grid are real `DocumentType`s on the `DECK`
+precedent — a document whose content is a file rather than sections. The document's own type
+decides the substrate: `PRESS` writes `pressDoc` (`Bytes`, because a `.docx` is binary and base64
+in a `Json` column costs a third more storage for nothing — the same call as
+`Expense.receiptImage`), `GRID` writes `gridDoc` (`Json`, following `deckDoc` exactly rather than
+inventing a second pattern), and neither can write the other's column. Reads are gated by
+`requireDocumentInWorkspace`, writes by `canManageDocs`; caps are 25 MB for Press and 8 MB for Grid.
+
+Both editors are `next/dynamic` with `ssr: false`, and that is a requirement rather than a
+preference: they touch `window` at module scope, and they are ~11.7 MB and ~67 MB unpacked. The
+runtime cost stayed where it belongs — `/app/docs/[id]` moved 441 → 447 kB and the new routes are
+~297 kB each. The build cost is real and worth stating: 48 direct dependencies, ~307 MB of
+`node_modules` (about 11%), and three packaging workarounds in `next.config.ts`, which gained the
+project's only `webpack` hook (async WebAssembly, a `.wasm` alias, and a stub for
+`@univerjs/docs-mention-ui`).
+
+### The skin, and the stylesheets nobody imported
+
+Both packages ship their chrome CSS as a **separate entry the host is expected to import** —
+`@casualoffice/docs/styles.css` and `@casualoffice/sheets/styles` — and neither JS entry pulls it
+in. Nothing imported either, so for its first days in `main` the suite rendered with no chrome
+styling at all. Both are now imported in the wrapper components, beside the dynamic import, so
+they stay in the route's own chunk.
+
+The Foundry skin is a token remap, not a fork. Press's chrome reads `--color-*` custom properties
+off its `.ep-root` element, so about sixty declarations in
+`src/components/docs-suite/docs-suite.css` point those at Foundry's own tokens — and nothing
+targets an upstream class name, so an upstream upgrade cannot break it. The selectors are doubled
+(`.ep-root.ep-root`) to win on specificity rather than on bundler ordering, which nothing
+guarantees; that deliberately outranks the package's own `[data-theme=dark] .ep-root` palette,
+which is the outcome we want, because every value resolves through a Foundry token and Foundry's
+tokens already flip under `[data-theme="dark"]`. The editor follows the §152 theme switch and uses
+Foundry's dark values rather than a second dark palette beside them.
+
+Two things the remap cannot do. `index.css`, which holds the paper and ProseMirror rules, is not
+in the package's `exports` map, so it cannot be imported by subpath at all — those rules are
+restated against Foundry's tokens, which is where they belong anyway, since the paper is the part
+that should look like a Foundry document. And **Grid is not token-driven**: Univer's stylesheets
+are Tailwind-compiled with literal colours and a `.univer-dark` class, so there is no equivalent
+remap for the grid itself. It takes light/dark from the supported `appearance` prop, fed from
+`useTheme().resolved`, and what the stylesheet dresses is the frame around it.
+
+Verified by driving a real browser against the built CSS: in light the chrome resolves to
+`#fff` / `#0f172a` / `#2563eb`, in dark to `#161617` / `#f5f5f6` / `#6ba0ff` — Foundry's tokens in
+both — while the paper stays white at 816px, because a `.docx` is a print artefact and inverting
+it would misrepresent what the file looks like when it is sent.
+
+### Dependencies
+
+Bringing the suite in floated `@tiptap/core` off the version the repo's exact-pinned extensions
+were built against, so the table-command type augmentation stopped applying and the wiki text-page
+editor lost `insertTable` / `addRowAfter` / `addColumnAfter` / `deleteRow` / `deleteColumn`.
+Pinning back to 3.29.2 fixes the types and reintroduces GHSA-j95f-988m-3j2f (high, quadratic ReDoS
+in markdown attribute parsing, `>=3.7.0 <3.30.5`). 3.30.5 is the first patched release, but
+`@tiptap/react` floats its menu extensions, so a 3.30.5 set re-deduped `@tiptap/core` to 3.35.1 and
+went invalid again. **The whole family is pinned exactly at 3.35.1** — one consistent, patched set.
+
+Every remaining high then traced to one root: `nanoid@5.1.11` under `@univerjs/core`
+(GHSA-28wg-ghj8-5hjv). A global override is not available, because postcss needs the nanoid 3
+line, so the override is scoped under `@univerjs/core`.
+
+### Still open
+
+The Press and Grid editors have not been used by a person end to end — the save path has route
+tests and the skin is browser-verified, but nobody has yet typed into one, closed the tab and
+reopened it. Two build warnings come from the Press package and neither is
+actionable here: a `Critical dependency: require function is used in a way in which dependencies
+cannot be statically extracted`, which is upstream's own dynamic `require`; and, on builds before
+`main` was merged in, an Edge Runtime complaint about `CompressionStream`/`DecompressionStream`.
+The second no longer appears — the component is behind `ssr: false` and no edge route imports it —
+so treat it as resolved rather than expected.
+
+PRs #965, #966.

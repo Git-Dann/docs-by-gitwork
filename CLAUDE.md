@@ -255,7 +255,7 @@ The sidebar uses different labels from the URL routes — mapping below.
 | **Provenance** (lab) | `/app/provenance` | `src/server/provenance/` | Attestation layer — strikes a **Countermark** from a completed Pulse scan: a frozen, digest-and-seal-verified certificate of what a piece of software was found to be, what could **not** be established, and how long the mark is valid for. Public certificate at `/countermark/[token]` (no auth, noindex). **No sidebar item** — entry point is Settings → Labs (§4a) while it's an experiment. Gated by the **admin-only `provenance` feature perm** (default-off, NOT a module id — see §38); issuing/revoking is the separate high-risk `provenance.issue`. See §38 + `docs/provenance.md` |
 | **Staff** (was Code) | `/app/staff` · Developers `/app/staff/developers` · Hiring `/app/staff/hiring/**` (legacy `/app/code`, `/app/codeclear/**` redirect) | `src/server/codeclear*.ts` | People, developers, and Hiring (overview, pipeline, DevSignal). See §87.1 for the path map. ⚠️ `/app/staff/hiring/devsignal` must stay ahead of `/app/staff` in `MODULE_PATHS`, or admin-only DevSignal regates onto the staff-inherited `codeclear` module |
 | **Studio** | `/app/studio` | — (client-side only, no `/api/studio`) | Brand asset studio — design on-brand social assets and App Store / Play Store screenshots, then batch-export at the exact size each platform needs. ~30 components under `src/components/studio/` (`studio-root.tsx` entry, plus `templates/`, `screenshots/`, `costing/`, `brand.tsx`, `export.ts`). Also now hosts the **Demo builder** (`demo-builder.tsx`), moved out of Settings in July 2026 — this is the `Demo {{Feat}}` workstream in §32. Module permission id `studio`. **No sidebar item since Aug 2026** — reached from **Settings → Labs**, which is Super-Admin-gated, so this narrows it from the `studio` module perm (§4a) |
-| **Docs** | `/app/docs` | `src/server/proposals.ts` · `documents.ts` · `document-analytics.ts` | Document builder (proposals + SLA/SOW/MSA/NDA/CO/DSA) — registry-driven sections, costing, timeline, markdown rich text, split-screen live preview, tokenised public share (`/docs/[token]`), e-sign, comments, versions, AI authoring, **link tracking + analytics** (`/app/docs/analytics`). `/app/proposals/*` are redirect stubs (see §16) |
+| **Docs** | `/app/docs` · Press `/app/docs/press(/[id])` · Grid `/app/docs/grid(/[id])` | `src/server/proposals.ts` · `documents.ts` · `document-analytics.ts` · `documents-load.ts` · `documents/child-writes.ts` | Three editors behind one library (§194). **Blocks** — the registry-driven section builder (proposals + SLA/SOW/MSA/NDA/CO/DSA): costing, timeline, markdown rich text, split-screen live preview, tokenised public share (`/docs/[token]`), e-sign, comments, versions, AI authoring, **link tracking + analytics** (`/app/docs/analytics`). **Press** — Word-compatible `.docx`, and **Grid** — spreadsheets; both are `DocumentType`s whose content is a file rather than sections, on the `DECK` precedent, and both save through `/api/documents/[id]/file`. `/app/proposals/*` are redirect stubs (see §16) |
 | **Portal** | `/app/portal` (legacy `/app/clients`) | `src/server/clients.ts` · `meetings.ts` | Client management + detail pages, incl. **Scribe** AI meeting notes per-client (no sidebar item — see §14). `/app/clients(/[slug])` are redirect stubs — they were a live, degraded second copy missing the tasks/wiki/design-system children |
 | **Care** | `/app/care` (legacy `/app/support` → redirect stub) | `src/server/support.ts` | Client support ops: one UI since Nov 2026 (§42.16, §149). Every `/app/support/**` path is a redirect stub. Conversations · Reports · Automation · Channels & settings per client. Operator runbook: `docs/care.md` |
 | **Analytics** | `/app/analytics` | `src/server/analytics/` | Delivery, output & AI usage. Super Admin — gated by the page itself (`notFound()` on a live DB role read), not by `MODULE_PATHS`. **No sidebar item since Aug 2026** — a mono `· ANALYTICS` link in the HQ context strip |
@@ -336,6 +336,7 @@ src/
       pulse/                      ← Pulse pages
       codeclear/                  ← CodeClear pages
       proposals/                  ← Docs / Proposal builder pages
+      docs/press/ · docs/grid/    ← Press (.docx) + Grid (spreadsheet) editors (§194)
       clients/                    ← Portal / Client pages
       care/                       ← Care pages (support/ is redirect stubs only, §149)
       study/                      ← Study pages
@@ -349,6 +350,7 @@ src/
       support/clients/            ← Care client/ticket/conversation CRUD
       codeclear/candidates/       ← CodeClear candidate CRUD + GitHub analysis
       proposals/                  ← Proposal CRUD + costing/timeline/export
+      documents/[id]/file/        ← GET/PUT the Press bytes or Grid snapshot (§194)
       proof/                      ← Proof document CRUD + analyse
       clients/                    ← Client CRUD
       rate-card/                  ← Rate card CRUD
@@ -414,6 +416,8 @@ src/
     study/                        ← Study UI (list, wizard, detail, report)
     care/                         ← Care UI (home, cockpit, reports, automation, connectors)
     proposals/                    ← Proposal builder (20+ components)
+    docs-suite/                   ← Press + Grid wrappers, the products strip, and
+                                    docs-suite.css — the Foundry skin for both (§194)
     codeclear/                    ← CodeClear UI
     clients/                      ← Client UI
     proof/                        ← Proof workspace
@@ -477,7 +481,7 @@ Core domains:
 | Domain | Key models |
 |---|---|
 | Platform | `User`, `Workspace`, `WorkspaceMember`, `WorkspaceClient` |
-| Proposals/Docs | `Document`, `DocumentSection`, `DocumentTemplate`, `Asset`, `CTA`, `Link`, `TimelinePhase`, `CostLineItem`, `Export` |
+| Proposals/Docs | `Document`, `DocumentSection`, `DocumentTemplate`, `Asset`, `CTA`, `Link`, `TimelinePhase`, `CostLineItem`, `Export`. `DocumentType` carries `PRESS` and `GRID` alongside `DECK`; their content lives on `Document.pressDoc` (`Bytes` — the .docx itself) and `Document.gridDoc` (`Json` — the workbook snapshot), not in `DocumentSection` (§194) |
 | Docs sharing/tracking | `DocumentView` (+ `visitorId`/`sessionId`/geo/device/`durationMs`), `DocumentViewEvent` (per-section dwell), `DocumentComment`, `DocumentVersion`, `EditorPresence`, `DocumentAiSession`, `SignatureRequest`/`SignatureSigner`/`SignatureEvent`. `Document` carries `shareToken`/`isShared`/`sharedAt`/`firstViewedAt`/`acceptedAt`/`declinedAt`; `DocumentStatus` adds `ACCEPTED`/`DECLINED` |
 | Proof | `ProofDocument` |
 | Clients | `WorkspaceClient`, `ActivityLog` |
@@ -953,3 +957,4 @@ be resolved by reading. Do not renumber either one.
 - **§191** — Resolved incidents are a short history, not a wall of cards
 - **§192** — The wiki team shows the same photos as Portal, and the status dot is a dot
 - **§193** — Integrations, starting with a client's own Jira (phase 1: the live mirror)
+- **§194** — Docs: the audit fixes, and three editors behind one library (Blocks · Press · Grid)

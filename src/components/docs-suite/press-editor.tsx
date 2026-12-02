@@ -17,6 +17,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+// The package's chrome CSS is a separate entry that neither JS entry imports — until this line
+// existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
+// dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
+import "@casualoffice/docs/styles.css";
+// Foundry's skin: the token remap that turns the above into Foundry's colours, type and radii.
+import "./docs-suite.css";
 
 const DocxEditor = dynamic(
   () => import("@casualoffice/docs").then((m) => ({ default: m.DocxEditor })),
@@ -97,7 +103,7 @@ export function PressEditor({
       {documentId && status !== "idle" ? (
         <span
           role="status"
-          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
+          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
         >
           {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
         </span>

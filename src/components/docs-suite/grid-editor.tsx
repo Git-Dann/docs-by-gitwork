@@ -16,6 +16,12 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+import { useTheme } from "@/components/providers/theme-provider";
+// Univer's CSS is a separate entry the host imports (it is six `@univerjs/*` stylesheets behind
+// one re-export) and nothing imported it, so the grid rendered unstyled. Imported here, beside
+// the dynamic import, so it stays in this route's chunk.
+import "@casualoffice/sheets/styles";
+import "./docs-suite.css";
 
 const CasualSheets = dynamic(
   () => import("@casualoffice/sheets").then((m) => ({ default: m.CasualSheets })),
@@ -59,6 +65,11 @@ export function GridEditor({
     documentId ? null : blankWorkbook(),
   );
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Univer is not token-driven — its stylesheets are Tailwind-compiled with literal colours and a
+  // `.univer-dark` class — so there is no CSS remap to write for the grid itself, the way there is
+  // for Press. `appearance` is the supported hook, and `resolved` is the theme Foundry actually
+  // applied (it already accounts for `system` and for forced-light routes).
+  const { resolved } = useTheme();
   const idRef = useRef(documentId);
   idRef.current = documentId;
 
@@ -107,16 +118,20 @@ export function GridEditor({
   }
 
   return (
-    <div className="relative h-full min-h-0 w-full">
+    <div className="foundry-grid relative h-full min-h-0 w-full">
       {documentId && status !== "idle" ? (
         <span
           role="status"
-          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
+          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
         >
           {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
         </span>
       ) : null}
-      <CasualSheets initialData={initial as never} onChange={handleChange as never} />
+      <CasualSheets
+        initialData={initial as never}
+        onChange={handleChange as never}
+        appearance={resolved}
+      />
     </div>
   );
 }
