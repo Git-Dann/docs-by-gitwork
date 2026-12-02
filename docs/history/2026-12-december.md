@@ -243,6 +243,38 @@ Nothing in the codebase builds the bare `/clients/` link, so it was a guess, but
 `next.config.ts` now sends `/clients` and `/clients/*` to `/app/portal` and `/app/portal/*` (307,
 not 308, so browsers don't cache it and the path stays free). The target is still behind sign-in.
 
+## 186. The MCP can run the task board
+
+Asked for "MCP tools for everything we need in tasks: categories, dates, assignees, adding,
+editing, deleting". The MCP could already list, open, create, update and comment on tasks, and
+list and create releases. What the app does that it couldn't is now there, in `handler.ts`, each
+calling the same server function as the app's own route (so the same client scope, re-checked on
+every call, §110):
+
+- **Categories** (the Timeline's CATEGORIES rows; `FeatureBlock` in the schema):
+  `list_task_categories`, `create_task_category`, `update_task_category` (rename, description,
+  dates, colour; `''` clears) and `delete_task_category` (its tasks stay, uncategorised). They
+  take the category's name or id. `create_task` and `update_task` gain `category` by name too, so
+  nobody has to look up a cuid. A name that matches nothing, or two categories, is an error that
+  lists them, never a guess.
+- **Tasks:** `delete_task` (for good; the description points at `archived` instead),
+  `move_task` (to a status or one of the client's own board columns by name, top or bottom; the
+  column decides the status, and a column that disagrees with the status passed is refused), and
+  `bulk_update_tasks` (status, priority, assignees, due date, category, release or archive across
+  up to 200 tasks; a category or release across two clients is refused before anything is
+  written).
+- **`update_task`** gains `archived`, `blockedReason`, `label` and `project` (name or id), and
+  `''` now clears the due date, label, project and block. **`create_task`** gains `parentTaskId`
+  (a subtask, which inherits the parent's assignees), `label` and `project`.
+- **Releases:** `update_release` (version, name, dates, and `hidden` for the Board Timeline,
+  §179) and `delete_release` (its tasks stay, out of any release).
+
+Left out on purpose: editing or deleting a comment (the app can't either), attachments (binary
+over MCP), and changing a board's columns (a board-settings change, not a task one).
+
+The catalogue (`mcp-tools-catalog.tsx`) and `scripts/mcp-smoke.ts` list the nine new tools (70
+in all). Tests: `src/server/mcp/__tests__/task-tools.test.ts`.
+
 ## 187. The timeline opens on Week, with a column per day
 
 Asked: "I would also like the default to be Week, a new one where we can see the days." The

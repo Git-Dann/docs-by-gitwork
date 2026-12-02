@@ -279,19 +279,21 @@ const TOOLS: Tool[] = [
   {
     name: "create_task",
     blurb:
-      "Create a task on a client's board. Defaults to BACKLOG / MEDIUM priority. Resolves client by slug, name, or cuid.",
+      "Create a task on a client's board, with any of its fields: status, priority, assignees, due date, category, release, project, label, or as a subtask of another task. Defaults to BACKLOG / MEDIUM priority.",
     examples: [
       "Create a task on Big Wedge: 'review onboarding copy', priority high.",
-      "Add a TODO to Speakify called 'audit the analytics pipeline'.",
+      "Add a TODO to Speakify called 'audit the analytics pipeline' in the Build category, due Friday.",
+      "Add a subtask 'write the copy' under the onboarding task.",
     ],
   },
   {
     name: "update_task",
     blurb:
-      "Update any field of an existing task — status, priority, assignees, due date, etc. Respects client scoping.",
+      "Update any field of an existing task: status, priority, assignees, due date, category, release, project, label, blocked, archived. '' clears a field. Respects client scoping.",
     examples: [
       "Mark task abc123 as done.",
-      "Bump the priority of the onboarding-copy task to HIGH.",
+      "Assign the onboarding task to Harry and move its due date to 12 December.",
+      "Archive the old analytics task.",
     ],
   },
   {
@@ -361,6 +363,51 @@ const TOOLS: Tool[] = [
     blurb:
       "Add a note or comment to a task's thread (you can @mention teammates).",
     examples: ["Comment on task abc123: 'blocked on design sign-off'.", "Leave a note on the analytics task @Harry to review."],
+  },
+  {
+    name: "delete_task",
+    blurb: "Delete a task for good, with its subtasks and comments. To keep it but take it off the board, archive it instead.",
+    examples: ["Delete the duplicate 'audit analytics' task."],
+  },
+  {
+    name: "move_task",
+    blurb: "Move a task to a status or to one of the client's own board columns (like 'QA'), at the top or bottom.",
+    examples: ["Move the onboarding task into QA.", "Put task abc123 at the bottom of In review."],
+  },
+  {
+    name: "bulk_update_tasks",
+    blurb: "Make the same change to many tasks at once: status, priority, assignees, due date, category, release, or archive.",
+    examples: ["Move every Build task that's done into release v2.1.0.", "Archive these six tasks."],
+  },
+  {
+    name: "list_task_categories",
+    blurb: "List a client's task categories: the rows of their Timeline, with dates, task counts and progress.",
+    examples: ["What categories does Campfire's timeline have?"],
+  },
+  {
+    name: "create_task_category",
+    blurb: "Add a task category (a Timeline row) to a client, with optional start and end dates.",
+    examples: ["Add a 'Launch' category to Campfire, 5 to 19 January."],
+  },
+  {
+    name: "update_task_category",
+    blurb: "Rename a task category or change its description, dates or colour.",
+    examples: ["Rename Campfire's 'Build' category to 'Build: phase 1' and end it on 20 December."],
+  },
+  {
+    name: "delete_task_category",
+    blurb: "Delete a task category. Its tasks are kept, uncategorised.",
+    examples: ["Delete the empty 'Misc' category on Campfire."],
+  },
+  {
+    name: "update_release",
+    blurb: "Change a release's version, name or dates, or hide it from the Board Timeline.",
+    examples: ["Move v2.1.0 to start on 12 January.", "Hide v1.9.0 from Big Wedge's timeline."],
+  },
+  {
+    name: "delete_release",
+    blurb: "Delete a release. Its tasks are kept, out of any release.",
+    examples: ["Delete the duplicate v2.0.1 release."],
   },
   {
     name: "find_meetings",
