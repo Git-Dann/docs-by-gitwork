@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { incidentChangeFor, publicIncident, sortIncidents, type IncidentDTO } from "../monitor-incidents";
+import { incidentChangeFor, publicIncident, sortIncidents, splitIncidents, RESOLVED_INCIDENTS_SHOWN, type IncidentDTO } from "../monitor-incidents";
 
 const since = new Date("2026-10-30T10:00:00Z");
 
@@ -54,5 +54,32 @@ describe("order", () => {
       { id: "d", startedAt: "2026-10-04T00:00:00Z", resolvedAt: null },
     ];
     expect(sortIncidents(list).map((x) => x.id)).toEqual(["d", "b", "c", "a"]);
+  });
+});
+
+describe("resolved incidents become a short history (§191)", () => {
+  const at = (day: number, resolved: boolean) => ({
+    id: `d${day}${resolved ? "r" : "o"}`,
+    startedAt: `2026-11-${String(day).padStart(2, "0")}T12:00:00.000Z`,
+    resolvedAt: resolved ? `2026-11-${String(day).padStart(2, "0")}T12:30:00.000Z` : null,
+  });
+
+  it("keeps open ones apart, newest first, and resolved newest first", () => {
+    const { open, resolved } = splitIncidents([at(4, true), at(20, false), at(12, true), at(18, false)]);
+    expect(open.map((i) => i.id)).toEqual(["d20o", "d18o"]);
+    expect(resolved.map((i) => i.id)).toEqual(["d12r", "d4r"]);
+  });
+
+  it("shows only the latest few resolved, and says how many more", () => {
+    const list = Array.from({ length: 8 }, (_, n) => at(n + 1, true));
+    const { shown, more } = splitIncidents(list);
+    expect(shown).toHaveLength(RESOLVED_INCIDENTS_SHOWN);
+    expect(shown[0].id).toBe("d8r");
+    expect(more).toBe(8 - RESOLVED_INCIDENTS_SHOWN);
+    expect(splitIncidents(list, Infinity).more).toBe(0);
+  });
+
+  it("is empty when there's nothing", () => {
+    expect(splitIncidents([])).toEqual({ open: [], resolved: [], shown: [], more: 0 });
   });
 });

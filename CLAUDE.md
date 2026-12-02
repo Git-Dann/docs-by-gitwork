@@ -950,4 +950,5 @@ be resolved by reading. Do not renumber either one.
 - **§188** — The MCP switches on the rest of a client's wiki, and adds to the Changelog
 - **§189** — Launchpad can be removed from a wiki again
 - **§190** — Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
+- **§191** — Resolved incidents are a short history, not a wall of cards
 - **§192** — The wiki team shows the same photos as Portal, and the status dot is a dot

@@ -4,17 +4,21 @@
  * Monitor incidents — one per outage (src/lib/monitor-incidents.ts). Three places use this:
  * the client's status board (read-only, public updates only), a client's Monitors manager, and
  * the Gitwork all-clients board, where the team acknowledges and posts updates.
+ *
+ * In a client's list, only open incidents get a full card. Resolved ones are a short history
+ * (§191): one line each, newest first, the latest few shown, and the updates a click away.
  */
 
 import { useState } from "react";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { CheckIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { apiFetch } from "@/lib/api";
 import {
   INCIDENT_STATUSES,
   INCIDENT_STATUS_LABEL,
   MAX_UPDATE_LENGTH,
   incidentLength,
+  splitIncidents,
   type IncidentDTO,
   type IncidentStatus,
 } from "@/lib/monitor-incidents";
@@ -23,6 +27,29 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
 
 function when(iso: string): string {
   return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+}
+
+function day(iso: string): string {
+  return new Date(iso).toLocaleString("en-GB", { day: "numeric", month: "short" });
+}
+
+/** An incident's updates, newest first, on a rail. */
+function UpdateTimeline({ incident, team }: { incident: IncidentDTO; team: boolean }) {
+  if (incident.updates.length === 0) return null;
+  return (
+    <ol className="mt-3 space-y-2 border-l-2 border-[var(--border-2)] pl-3">
+      {[...incident.updates].reverse().map((u) => (
+        <li key={u.id}>
+          <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+            {INCIDENT_STATUS_LABEL[u.status]} · {when(u.createdAt)}
+            {u.automatic ? " · automatic" : u.authorName ? ` · ${u.authorName}` : ""}
+            {team && !u.isPublic ? " · team only" : ""}
+          </p>
+          <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] text-[var(--text-2)]">{u.message}</p>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 function useIncidentAction(slug: string) {
@@ -196,20 +223,36 @@ export function IncidentCard({
 
       {composing ? <UpdateForm incident={incident} slug={slug} onDone={() => setComposing(false)} /> : null}
 
-      {incident.updates.length > 0 ? (
-        <ol className="mt-3 space-y-2 border-l-2 border-[var(--border-2)] pl-3">
-          {[...incident.updates].reverse().map((u) => (
-            <li key={u.id}>
-              <p className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                {INCIDENT_STATUS_LABEL[u.status]} · {when(u.createdAt)}
-                {u.automatic ? " · automatic" : u.authorName ? ` · ${u.authorName}` : ""}
-                {team && !u.isPublic ? " · team only" : ""}
-              </p>
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-[13px] text-[var(--text-2)]">{u.message}</p>
-            </li>
-          ))}
-        </ol>
-      ) : null}
+      <UpdateTimeline incident={incident} team={team} />
+    </li>
+  );
+}
+
+/**
+ * A resolved incident as one line: a green dot on the history rail, the title, the day and how
+ * long it lasted. No acknowledge or "Post update": it's over. Opening the row shows its updates.
+ */
+function ResolvedIncidentRow({ incident, team }: { incident: IncidentDTO; team: boolean }) {
+  const lasted = incidentLength(incident, new Date());
+  return (
+    <li className="relative pl-4" data-incident-resolved>
+      <span
+        aria-hidden
+        className="absolute left-[-4.5px] top-[12px] h-2 w-2 rounded-full ring-2 ring-[var(--surface-0)]"
+        style={{ background: "var(--success-500)" }}
+      />
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center gap-2 rounded-[6px] py-1.5 pr-1 text-[13px] [&::-webkit-details-marker]:hidden">
+          <span className="min-w-0 flex-1 truncate text-[var(--text-2)] group-hover:text-[var(--text-1)]">{incident.title}</span>
+          <span className="shrink-0 text-[11px] tabular-nums text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+            {day(incident.startedAt)} · {lasted}
+          </span>
+          <ChevronRightIcon aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-4)] transition-transform group-open:rotate-90" />
+        </summary>
+        <div className="pb-2">
+          <UpdateTimeline incident={incident} team={team} />
+        </div>
+      </details>
     </li>
   );
 }
@@ -226,17 +269,45 @@ export function IncidentList({
   audience: "team" | "client";
   title?: string;
 }) {
+  const [showAll, setShowAll] = useState(false);
   if (incidents.length === 0) return null;
+  const { open, resolved, shown, more } = splitIncidents(incidents, showAll ? Infinity : undefined);
+  const label = "mb-2 text-[11px] uppercase tracking-[0.1em] text-[var(--text-4)]";
   return (
-    <div>
-      <p className="mb-2 text-[11px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-        {title}
-      </p>
-      <ul className="space-y-2">
-        {incidents.map((i) => (
-          <IncidentCard key={i.id} incident={i} slug={slug} audience={audience} />
-        ))}
-      </ul>
+    <div className="space-y-4">
+      {open.length > 0 ? (
+        <div>
+          <p className={label} style={{ fontFamily: MONO }}>
+            {title} · {open.length} open
+          </p>
+          <ul className="space-y-2">
+            {open.map((i) => (
+              <IncidentCard key={i.id} incident={i} slug={slug} audience={audience} />
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      {resolved.length > 0 ? (
+        <div data-incident-history>
+          <p className={label} style={{ fontFamily: MONO }}>
+            {open.length > 0 ? "Resolved" : "Recent incidents"} · {resolved.length}
+          </p>
+          <ul className="ml-1 border-l border-[var(--border-2)]">
+            {shown.map((i) => (
+              <ResolvedIncidentRow key={i.id} incident={i} team={audience === "team"} />
+            ))}
+          </ul>
+          {more > 0 || showAll ? (
+            <button
+              type="button"
+              onClick={() => setShowAll((v) => !v)}
+              className="mt-1.5 pl-5 text-[12px] font-medium text-[var(--text-3)] hover:text-[var(--text-1)]"
+            >
+              {showAll ? "Show fewer" : `Show all ${resolved.length}`}
+            </button>
+          ) : null}
+        </div>
+      ) : null}
     </div>
   );
 }
