@@ -1317,7 +1317,7 @@ function TeamStack({ label, members }: { label: string; members: WikiDTO["team"]
           <AvatarWithTooltip key={i} member={m} />
         ))}
         {members.length > 6 && (
-          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-white/10 text-[11px] font-semibold text-white/80 ring-2 ring-[#0F172A]">
+          <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#272E3F] text-[11px] font-semibold text-white/80 ring-2 ring-[#0F172A]">
             +{members.length - 6}
           </span>
         )}
@@ -1362,7 +1362,9 @@ function TeamAvatar({
     );
   }
   return (
-    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[rgba(59,130,246,0.22)] text-[11px] font-semibold text-[#BFDBFE] ring-2 ring-[#0F172A]">
+    // Opaque (§190): the same blue as the old 22% tint over the navy, but solid, because the
+    // stack overlaps and a see-through disc showed the photo beside it through the initials.
+    <span className="inline-flex h-8 w-8 items-center justify-center rounded-full bg-[#192E57] text-[11px] font-semibold text-[#BFDBFE] ring-2 ring-[#0F172A]">
       {initials}
     </span>
   );

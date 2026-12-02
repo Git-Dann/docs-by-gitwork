@@ -58,7 +58,17 @@ describe("toWikiPlatform", () => {
       links: [{ label: "Board", url: "https://board.example" }],
       renewsOn: "2026-11-01T00:00:00.000Z",
       renewalNote: "Domain",
+      hasLogins: false,
     });
+  });
+
+  it("says whether we hold a login from the count alone", () => {
+    const base = {
+      id: "1", name: "Web", platformType: null, url: null, stagingUrl: null, repoUrl: null,
+      links: [], renewsOn: null, renewalNote: null,
+    };
+    expect(toWikiPlatform({ ...base, _count: { logins: 2 } }).hasLogins).toBe(true);
+    expect(toWikiPlatform({ ...base, _count: { logins: 0 } }).hasLogins).toBe(false);
   });
 });
 

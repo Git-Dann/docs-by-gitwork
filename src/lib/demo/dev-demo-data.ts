@@ -1667,6 +1667,7 @@ const demoWiki: WikiDTO = {
         links: [{ label: "Status page", url: "https://status.northwind.co" }],
         renewsOn: atDays(9),
         renewalNote: "Domain (northwind.co)",
+        hasLogins: true,
       },
       {
         id: "plat-ios",
@@ -1678,6 +1679,7 @@ const demoWiki: WikiDTO = {
         links: [],
         renewsOn: atDays(54),
         renewalNote: "Apple developer account",
+        hasLogins: false,
       },
       {
         id: "plat-admin",
@@ -1689,6 +1691,7 @@ const demoWiki: WikiDTO = {
         links: [],
         renewsOn: null,
         renewalNote: null,
+        hasLogins: true,
       },
     ],
   },
