@@ -134,6 +134,12 @@ const nextConfig: NextConfig = {
       { source: "/cookies", destination: "https://gitwork.co.uk/cookies", permanent: true },
       { source: "/security", destination: "https://gitwork.co.uk/security", permanent: true },
       { source: "/legal", destination: "https://gitwork.co.uk/legal", permanent: true },
+      // A guessed address: `/clients/campfire` (no `/app`) was a 404 when someone typed it
+      // (Dec 2026, §185). Client pages live at `/app/portal/<slug>`, which is still behind
+      // sign-in, so this only saves a dead end. Temporary (307), so a browser doesn't cache it
+      // and `/clients` stays free if it's ever wanted for something real.
+      { source: "/clients", destination: "/app/portal", permanent: false },
+      { source: "/clients/:path*", destination: "/app/portal/:path*", permanent: false },
     ];
   },
   async headers() {
