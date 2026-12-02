@@ -14,20 +14,26 @@
  */
 
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import { useState } from "react";
 import {
   Squares2X2Icon,
   DocumentTextIcon,
   TableCellsIcon,
 } from "@heroicons/react/24/outline";
+import { createProposal } from "@/lib/api";
+import type { DocumentType } from "@/types/proposal";
 import type { ComponentType } from "react";
 
 interface Product {
   name: string;
   blurb: string;
-  href: string;
   icon: ComponentType<{ className?: string }>;
   /** Shown as a quiet mono tag. Keep it factual — it is what the product is, not a slogan. */
   tag: string;
+  /** Blocks filters the library in place; Press and Grid each CREATE a document and open it. */
+  href?: string;
+  create?: { documentType: DocumentType; title: string; route: string };
 }
 
 const PRODUCTS: Product[] = [
@@ -42,29 +48,50 @@ const PRODUCTS: Product[] = [
   {
     name: "Press",
     blurb: "Word-compatible documents. Open a client's .docx, edit it, send it back.",
-    href: "/app/docs/press",
+    create: { documentType: "PRESS", title: "Untitled document", route: "press" },
     icon: DocumentTextIcon,
     tag: "DOCX",
   },
   {
     name: "Grid",
     blurb: "Spreadsheets — formulas, formatting and charts, round-tripped as .xlsx.",
-    href: "/app/docs/grid",
+    create: { documentType: "GRID", title: "Untitled spreadsheet", route: "grid" },
     icon: TableCellsIcon,
     tag: "XLSX",
   },
 ];
 
+const CARD =
+  "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-white p-4 text-left transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)] disabled:opacity-60";
+
 export function DocsProductsStrip() {
+  const router = useRouter();
+  const [busy, setBusy] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  async function create(product: Product) {
+    if (!product.create || busy) return;
+    setBusy(product.name);
+    setError(null);
+    try {
+      const { proposal } = await createProposal({
+        title: product.create.title,
+        documentType: product.create.documentType,
+      });
+      router.push(`/app/docs/${product.create.route}/${proposal.id}`);
+    } catch (cause) {
+      // Surfaced, not swallowed: a card that silently does nothing reads as broken.
+      setError(cause instanceof Error ? cause.message : `Could not create a ${product.name} document.`);
+      setBusy(null);
+    }
+  }
+
   return (
     <div className="border-b border-[var(--border-2)] px-4 py-4 sm:px-6">
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {PRODUCTS.map((product) => (
-          <li key={product.name}>
-            <Link
-              href={product.href}
-              className="group flex h-full flex-col rounded-[10px] border border-[var(--border-2)] bg-white p-4 transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)]"
-            >
+        {PRODUCTS.map((product) => {
+          const inner = (
+            <>
               <span className="flex items-center justify-between gap-2">
                 <span className="flex items-center gap-2">
                   <product.icon className="h-4 w-4 text-[var(--text-3)] transition group-hover:text-[var(--brand-700)]" />
@@ -73,16 +100,38 @@ export function DocsProductsStrip() {
                   </span>
                 </span>
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                  {product.tag}
+                  {busy === product.name ? "CREATING…" : product.tag}
                 </span>
               </span>
               <span className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-3)]">
                 {product.blurb}
               </span>
-            </Link>
-          </li>
-        ))}
+            </>
+          );
+
+          return (
+            <li key={product.name}>
+              {product.href ? (
+                <Link href={product.href} className={CARD}>
+                  {inner}
+                </Link>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void create(product)}
+                  disabled={busy !== null}
+                  className={CARD}
+                >
+                  {inner}
+                </button>
+              )}
+            </li>
+          );
+        })}
       </ul>
+      {error ? (
+        <p className="mt-2 text-[12.5px] leading-relaxed text-[var(--danger-500)]">{error}</p>
+      ) : null}
     </div>
   );
 }

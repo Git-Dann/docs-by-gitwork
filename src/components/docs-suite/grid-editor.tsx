@@ -15,7 +15,7 @@
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useRef } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const CasualSheets = dynamic(
   () => import("@casualoffice/sheets").then((m) => ({ default: m.CasualSheets })),
@@ -44,28 +44,79 @@ function blankWorkbook() {
 }
 
 export function GridEditor({
-  initialData,
-  onSnapshot,
+  documentId,
 }: {
-  /** An existing workbook snapshot. Omitted for a new, blank one. */
-  initialData?: Record<string, unknown> | null;
-  /** Debounced workbook snapshots, after edits settle. The host decides where they go. */
-  onSnapshot?: (snapshot: unknown) => void;
+  /**
+   * The Foundry document this edits. Omitted for the scratch editor at `/app/docs/grid`, which
+   * opens blank and keeps nothing.
+   */
+  documentId?: string;
 }) {
   // The editor reads `initialData` ONCE on mount by design (remount via `key` to load another
-  // workbook), so this is held in a ref rather than passed through on every render.
-  const initial = useRef(initialData ?? blankWorkbook());
-  const handleChange = useCallback(
-    (snapshot: unknown) => onSnapshot?.(snapshot),
-    [onSnapshot],
+  // workbook). So the saved snapshot has to arrive BEFORE the editor mounts — hence the loading
+  // gate below rather than passing it in later, which the editor would ignore.
+  const [initial, setInitial] = useState<Record<string, unknown> | null>(
+    documentId ? null : blankWorkbook(),
   );
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  const idRef = useRef(documentId);
+  idRef.current = documentId;
+
+  useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
+    void (async () => {
+      try {
+        const response = await fetch(`/api/documents/${documentId}/file`);
+        const body = response.ok ? await response.json() : null;
+        // `grid: null` is a brand-new sheet, not a failure — open a blank workbook.
+        if (!cancelled) setInitial((body?.grid as Record<string, unknown>) ?? blankWorkbook());
+      } catch {
+        if (!cancelled) setInitial(blankWorkbook());
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
+
+  const handleChange = useCallback(async (snapshot: unknown) => {
+    const id = idRef.current;
+    if (!id) return;
+    setStatus("saving");
+    try {
+      const response = await fetch(`/api/documents/${id}/file`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ grid: snapshot }),
+      });
+      setStatus(response.ok ? "saved" : "error");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+
+  if (!initial) {
+    return (
+      <div className="flex h-full items-center justify-center p-10">
+        <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-4)]">
+          Loading Grid…
+        </p>
+      </div>
+    );
+  }
 
   return (
-    <div className="h-full min-h-0 w-full">
-      <CasualSheets
-        initialData={initial.current as never}
-        onChange={handleChange as never}
-      />
+    <div className="relative h-full min-h-0 w-full">
+      {documentId && status !== "idle" ? (
+        <span
+          role="status"
+          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
+        >
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
+        </span>
+      ) : null}
+      <CasualSheets initialData={initial as never} onChange={handleChange as never} />
     </div>
   );
 }

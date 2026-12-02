@@ -16,7 +16,7 @@
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 
 const DocxEditor = dynamic(
   () => import("@casualoffice/docs").then((m) => ({ default: m.DocxEditor })),
@@ -33,29 +33,79 @@ const DocxEditor = dynamic(
 );
 
 export function PressEditor({
-  initialDocument,
+  documentId,
   author,
-  onSave,
 }: {
-  /** An existing .docx to open. Omitted for a new, blank document. */
-  initialDocument?: ArrayBuffer | null;
+  /**
+   * The Foundry document this edits. Omitted for the scratch editor at `/app/docs/press`, which
+   * opens blank and saves through the editor's own download — useful for a quick look at a
+   * client's file without filling the library with it.
+   */
+  documentId?: string;
   /** Shown on comments and tracked changes. */
   author?: string;
-  /** Receives the serialised .docx. Absent → the editor's own download. */
-  onSave?: (buffer: ArrayBuffer) => void;
 }) {
-  const [buffer, setBuffer] = useState<ArrayBuffer | null>(initialDocument ?? null);
+  const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
+  const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Held in a ref so the save callback can stay referentially stable — the editor registers it
+  // once, and a changing identity is how a stale closure gets captured (see the editor-staleness
+  // note in the Blocks editor for the version of this that shipped broken).
+  const idRef = useRef(documentId);
+  idRef.current = documentId;
+
+  useEffect(() => {
+    if (!documentId) return;
+    let cancelled = false;
+    void (async () => {
+      const response = await fetch(`/api/documents/${documentId}/file`);
+      if (!response.ok || cancelled) return;
+      // A brand-new Press document has no bytes yet and answers with JSON `{ press: null }`
+      // rather than a .docx, which is a blank document, not a failure.
+      const type = response.headers.get("content-type") ?? "";
+      if (type.includes("application/json")) return;
+      const bytes = await response.arrayBuffer();
+      if (!cancelled) setBuffer(bytes);
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [documentId]);
+
+  const handleSave = useCallback(async (next: ArrayBuffer) => {
+    const id = idRef.current;
+    // No document behind this editor — let the package do its own blob download.
+    if (!id) return;
+    setStatus("saving");
+    try {
+      const response = await fetch(`/api/documents/${id}/file`, {
+        method: "PUT",
+        headers: { "Content-Type": "application/octet-stream" },
+        body: next,
+      });
+      setStatus(response.ok ? "saved" : "error");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
 
   // File → New replaces the loaded document with a blank one. Without this the menu item is
   // inert, because the editor asks the host to do it rather than doing it itself.
   const handleNew = useCallback(() => setBuffer(null), []);
 
   return (
-    <div className="h-full min-h-0 w-full">
+    <div className="relative h-full min-h-0 w-full">
+      {documentId && status !== "idle" ? (
+        <span
+          role="status"
+          className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
+        >
+          {status === "saving" ? "Saving…" : status === "saved" ? "Saved" : "Not saved"}
+        </span>
+      ) : null}
       <DocxEditor
         documentBuffer={buffer}
         author={author}
-        onSave={onSave}
+        onSave={documentId ? handleSave : undefined}
         onNew={handleNew}
       />
     </div>
