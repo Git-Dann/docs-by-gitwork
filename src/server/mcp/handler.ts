@@ -2331,7 +2331,8 @@ const TOOLS: ToolDef[] = [
         clientId,
         status: parsed.status,
         assigneeId: parsed.assigneeId,
-        archived: parsed.includeArchived ?? false,
+        // Active + archived, as the description promises — not archived-only (§177).
+        includeArchived: parsed.includeArchived ?? false,
       });
       if (parsed.q) {
         const needle = parsed.q.toLowerCase();
