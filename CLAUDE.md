@@ -937,3 +937,5 @@ be resolved by reading. Do not renumber either one.
 
 - **§176** — A client's DESIGN.md: the brand's rules for people and LLMs
 - **§177** — The MCP's `list_tasks` includes archived tasks, rather than returning only them
+- **§178** — The client moves a release's dates on their Board Timeline
+- **§179** — A release can be hidden from the Board Timeline

@@ -29,7 +29,7 @@ export const BOARD_QUOTA = {
   /** Cards deleted, per wiki. Deleting is restorable, but a burst of it is a mess for the team to put back. */
   deletesPerHour: 30,
   deletesPerDay: 100,
-  /** Key dates on the Schedule added, edited or deleted, per wiki. */
+  /** Key dates on the Schedule added, edited or deleted, and release dates moved on the Timeline (§178), per wiki. */
   keyDatesPerHour: 60,
   keyDatesPerDay: 300,
   /** The team hears about a client's edits to one card at most once in this window. */
@@ -79,7 +79,7 @@ const ACTION_LIMITS: Record<BoardAction, { hour: number; day: number | null; nou
   // Removing a card and removing a screenshot share this bucket: both take something off the board.
   delete: { hour: BOARD_QUOTA.deletesPerHour, day: BOARD_QUOTA.deletesPerDay, noun: ["removal", "removals (cards and screenshots)"] },
   upload: { hour: BOARD_QUOTA.uploadsPerHour, day: BOARD_QUOTA.uploadsPerDay, noun: ["screenshot", "screenshots"] },
-  keyDate: { hour: BOARD_QUOTA.keyDatesPerHour, day: BOARD_QUOTA.keyDatesPerDay, noun: ["key date change", "key date changes"] },
+  keyDate: { hour: BOARD_QUOTA.keyDatesPerHour, day: BOARD_QUOTA.keyDatesPerDay, noun: ["date change", "date changes"] },
 };
 
 /** Null when `adding` more of this action fit, otherwise what to tell the client. */

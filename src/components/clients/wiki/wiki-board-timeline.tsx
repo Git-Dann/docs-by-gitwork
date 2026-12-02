@@ -11,7 +11,7 @@
  */
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon } from "@heroicons/react/24/outline";
+import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { menuPanel } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/format";
@@ -69,6 +69,8 @@ export function WikiBoardTimeline({
   readOnly,
   onOpen,
   onEditDates,
+  onSetHidden,
+  datesOnly = false,
   searching = false,
 }: {
   /** The cards in view, already filtered the way the Board is. */
@@ -77,8 +79,18 @@ export function WikiBoardTimeline({
   /** A card the viewer can see but not open (the team's dev tasks, for the client). */
   readOnly: (card: WikiBoardCard) => boolean;
   onOpen: (id: string) => void;
-  /** The team can move a release's dates from here. Absent for the client. Dates are YYYY-MM-DD. */
+  /**
+   * Who may move a release's dates from here: the team on the internal wiki, and the client on
+   * their link (§178). Absent, the dates are read-only. Dates are YYYY-MM-DD.
+   */
   onEditDates?: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
+  /** The client edits the dates only: the changelog number is the team's. */
+  datesOnly?: boolean;
+  /**
+   * Hide a release from the timeline, or put it back (§179): whoever may move its dates. Its
+   * cards stay on the Board; "Show hidden" brings it back here.
+   */
+  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
   /** A search is on: every release opens, so a match is never hidden inside a folded one. */
   searching?: boolean;
 }) {
@@ -89,12 +101,14 @@ export function WikiBoardTimeline({
   const [onlyBehind, setOnlyBehind] = useState(false);
   // Approved cards are signed off, so they're out of the way unless asked for.
   const [showApproved, setShowApproved] = useState(false);
+  // Releases someone hid to keep the timeline clean (§179): out of the way unless asked for.
+  const [showHidden, setShowHidden] = useState(false);
   const approvedOpen = useMemo(() => approvedOpenByRelease(cards), [cards]);
   const stateOf = (r: WikiBoardRelease) => releaseState(r, today, approvedOpen.get(r.id) ?? 0);
   const counts = useMemo(() => timelineCounts(cards, releases, today), [cards, releases, today]);
   const groups = useMemo(
-    () => timelineGroups(cards, releases, { today, showCompleted, showApproved, onlyBehind }),
-    [cards, releases, today, showCompleted, showApproved, onlyBehind],
+    () => timelineGroups(cards, releases, { today, showCompleted, showApproved, onlyBehind, showHidden }),
+    [cards, releases, today, showCompleted, showApproved, onlyBehind, showHidden],
   );
   // The calendar spans the releases shown, so hiding finished ones brings it closer to today.
   const shownReleases = useMemo(() => groups.flatMap((g) => (g.release ? [g.release] : [])), [groups]);
@@ -182,6 +196,12 @@ export function WikiBoardTimeline({
         <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} data-timeline-show-completed />
         Show completed{counts.completed ? ` (${counts.completed})` : ""}
       </label>
+      {counts.hidden ? (
+        <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]">
+          <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} data-timeline-show-hidden />
+          Show hidden ({counts.hidden})
+        </label>
+      ) : null}
     </div>
   );
 
@@ -194,7 +214,9 @@ export function WikiBoardTimeline({
             ? "Nothing is behind schedule."
             : counts.completed && !showCompleted
               ? "Everything here is complete. Tick Show completed to see it."
-              : "Nothing to show on the timeline."}
+              : counts.hidden && !showHidden
+                ? "Every release here is hidden. Tick Show hidden to see them."
+                : "Nothing to show on the timeline."}
         </p>
       </div>
     );
@@ -253,12 +275,17 @@ export function WikiBoardTimeline({
                       className={cn("h-3.5 w-3.5 shrink-0 text-[var(--text-3)] transition-transform motion-reduce:transition-none", !collapsed.has(row.key) && "rotate-90")}
                     />
                     {row.release ? <ReleaseChip state={stateOf(row.release)} /> : null}
-                    <span className="min-w-0 flex-1 truncate text-[12px] font-semibold text-[var(--text-1)]">{row.release?.label ?? "No release"}</span>
+                    {row.release?.hidden ? (
+                      <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the timeline" data-timeline-release-hidden />
+                    ) : null}
+                    <span className={cn("min-w-0 flex-1 truncate text-[12px] font-semibold", row.release?.hidden ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}>
+                      {row.release?.label ?? "No release"}
+                    </span>
                     <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={MONO}>
                       {row.count}
                     </span>
                   </button>
-                  {row.release && onEditDates ? <EditDates release={row.release} onSave={onEditDates} /> : null}
+                  {row.release && onEditDates ? <EditDates release={row.release} onSave={onEditDates} onSetHidden={onSetHidden} datesOnly={datesOnly} /> : null}
                 </div>
               ) : (
                 <RailCard key={row.card.id} card={row.card} behind={cardBehind(row.card, row.release, today)} readOnly={readOnly(row.card)} onOpen={onOpen} />
@@ -503,28 +530,32 @@ function inputDate(iso: string | null): string {
 }
 
 /**
- * Move a release's dates from the timeline (the team only). A release that slipped can be given
- * its real dates instead of sitting red.
+ * Move a release's dates from the timeline: the team, and the client on their link (§178). A
+ * release that slipped can be given its real dates instead of sitting red.
  */
 function EditDates({
   release,
   onSave,
+  onSetHidden,
+  datesOnly,
 }: {
   release: WikiBoardRelease;
   onSave: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
+  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
+  datesOnly: boolean;
 }) {
   return (
     <Popover className="shrink-0">
       <PopoverButton
         className="app-button app-button-tertiary app-button-icon-sm text-[var(--text-3)] opacity-60 group-hover/rel:opacity-100 data-[open]:opacity-100"
-        title="Change this release's dates or changelog version"
+        title={datesOnly ? "Change this release's dates, or hide it" : "Change this release's dates or changelog version, or hide it"}
         aria-label={`Change the dates of ${release.label}`}
         data-timeline-edit-dates
       >
         <CalendarDaysIcon className="h-4 w-4" />
       </PopoverButton>
       <PopoverPanel anchor={{ to: "bottom start", gap: 6 }} className={cn(menuPanel, "w-[260px] p-3")}>
-        {({ close }) => <EditDatesForm release={release} onSave={onSave} close={close} />}
+        {({ close }) => <EditDatesForm release={release} onSave={onSave} onSetHidden={onSetHidden} close={close} datesOnly={datesOnly} />}
       </PopoverPanel>
     </Popover>
   );
@@ -533,11 +564,15 @@ function EditDates({
 function EditDatesForm({
   release,
   onSave,
+  onSetHidden,
   close,
+  datesOnly,
 }: {
   release: WikiBoardRelease;
   onSave: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
+  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
   close: () => void;
+  datesOnly: boolean;
 }) {
   const [start, setStart] = useState(inputDate(release.startDate));
   const [end, setEnd] = useState(inputDate(release.endDate));
@@ -549,10 +584,24 @@ function EditDatesForm({
     setError(null);
     setSaving(true);
     try {
-      await onSave(release, { startDate: start || null, endDate: end || null, changelogVersion: cv.trim() || null });
+      const dates = { startDate: start || null, endDate: end || null };
+      await onSave(release, datesOnly ? dates : { ...dates, changelogVersion: cv.trim() || null });
       close();
     } catch (err) {
       setError(err instanceof Error ? err.message : "Couldn't save the dates.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  async function toggleHidden() {
+    if (!onSetHidden) return;
+    setError(null);
+    setSaving(true);
+    try {
+      await onSetHidden(release, !release.hidden);
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't change that.");
     } finally {
       setSaving(false);
     }
@@ -570,19 +619,33 @@ function EditDatesForm({
         <span className="widget-data-label text-[var(--text-4)]">Ends</span>
         <input type="date" className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm" value={end} onChange={(e) => setEnd(e.target.value)} />
       </label>
-      <label className="block">
-        <span className="widget-data-label text-[var(--text-4)]">Changelog version</span>
-        <input
-          className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm"
-          value={cv}
-          maxLength={40}
-          placeholder="e.g. 2.0.4"
-          onChange={(e) => setCv(e.target.value)}
-        />
-        <span className="mt-1 block text-[11px] text-[var(--text-4)]">Shown instead of the release&rsquo;s own number when the client numbers releases by the changelog.</span>
-      </label>
+      {datesOnly ? null : (
+        <label className="block">
+          <span className="widget-data-label text-[var(--text-4)]">Changelog version</span>
+          <input
+            className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm"
+            value={cv}
+            maxLength={40}
+            placeholder="e.g. 2.0.4"
+            onChange={(e) => setCv(e.target.value)}
+          />
+          <span className="mt-1 block text-[11px] text-[var(--text-4)]">Shown instead of the release&rsquo;s own number when the client numbers releases by the changelog.</span>
+        </label>
+      )}
       {error ? <p className="text-[12px] text-red-700">{error}</p> : null}
-      <div className="flex justify-end gap-2">
+      <div className="flex items-center justify-end gap-2">
+        {onSetHidden ? (
+          <button
+            type="button"
+            className="app-button app-button-tertiary app-button-sm mr-auto h-8 px-2 text-[var(--text-3)]"
+            disabled={saving}
+            onClick={() => void toggleHidden()}
+            title={release.hidden ? "Show this release on the timeline again" : "Take it off the timeline. Its cards stay on the Board, and Show hidden brings it back."}
+            data-timeline-toggle-hidden
+          >
+            {release.hidden ? "Show on timeline" : "Hide"}
+          </button>
+        ) : null}
         <button type="button" className="app-button app-button-secondary app-button-sm h-8" onClick={close}>
           Cancel
         </button>

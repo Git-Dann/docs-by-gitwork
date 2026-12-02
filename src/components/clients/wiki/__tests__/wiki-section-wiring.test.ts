@@ -425,6 +425,8 @@ describe("board — the client moves, adds and signs off cards, and how", () => 
     // Key dates on the Schedule (§128).
     "app/api/wiki/[token]/board/key-dates/route.ts",
     "app/api/wiki/[token]/board/key-dates/[keyDateId]/route.ts",
+    // A release's dates, moved from the Timeline (§178).
+    "app/api/wiki/[token]/board/releases/[releaseId]/route.ts",
   ];
   /** Multipart writes: the form is read only after the writer and rate limit. */
   const uploadRoutes = ["app/api/wiki/[token]/board/tasks/[taskId]/images/route.ts"];

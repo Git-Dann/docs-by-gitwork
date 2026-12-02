@@ -47,3 +47,54 @@ for more got you less, and a client with nothing archived looked empty.
   description.
 - Test: `list-tasks-archived.test.ts` covers all three: the default (active only), `archived`
   (archived only) and `includeArchived` (both, and it wins over `archived`).
+
+---
+
+## 178. The client moves a release's dates on their Board Timeline
+
+Big Wedge plan their own releases, and Luke asked to be able to move them. Until now only the team
+could: the calendar button beside each release on the Timeline only appeared on the internal wiki,
+so a slipped release sat red on the client's link until someone at Gitwork moved it.
+
+- **The client gets the same calendar button on their link** (`wiki-board-section.tsx` passes
+  `onEditDates` for `audience === "client"` on a public target). Their form has **dates only**
+  (`datesOnly`): the changelog number stays the team's, as do the version, name and document.
+- **A new hardened route**, `PATCH /api/wiki/[token]/board/releases/[releaseId]`, has the same
+  shape as the key-dates route: `resolveBoardWriter`, `assertBoardWriteRate`, and a `.strict()`
+  `boardReleaseDatesSchema` that refuses any field except `startDate`/`endDate`.
+- **`updateReleaseDatesForBoard`** (`src/server/wiki-board-release-dates.ts`) scopes the release
+  to the writer's client in the WHERE, so another client's release is a 404. It checks the end
+  against the start *after* merging with the stored dates, so moving only the end can't put it
+  before the start. It runs under the board's per-wiki lock and pays into the Schedule's date
+  quota (`"keyDate"`, now worded "date changes": 60 an hour, 300 a day).
+- **The team is told** (`tasks.client_request` to the client's team, grouped per release), with
+  the old and new dates. Saving the same dates tells nobody.
+- A Forge re-import never writes release dates (it only backfills `externalRef`/`docUrl`), so a
+  date the client sets stays.
+
+Tests: `src/server/__tests__/wiki-board-release-dates.test.ts` (scope, quota, lock, notification,
+schema). The cross-client case was checked by removing `clientId` from the WHERE: it failed, then
+passed once restored.
+
+---
+
+## 179. A release can be hidden from the Board Timeline
+
+Luke (Big Wedge) wanted to remove old releases from the Timeline. Deleting a release is the team's
+call and loses its history, so he can **hide** it instead: the Timeline stays clean and nothing is
+lost.
+
+- **`ClientRelease.timelineHiddenAt`** (additive). A hidden release, and its cards, are off the
+  Timeline for everyone looking at the client's Board, the team included. The cards stay on the
+  Board, the Table and the Schedule.
+- **"Show hidden (n)"** appears beside Show approved and Show completed whenever something is
+  hidden, and brings those releases back (dimmed, with an eye-slash). A hidden release doesn't count
+  towards "behind schedule" or "completed".
+- **Hide and Show on timeline** sit in the release's calendar popover (§178), so whoever can move a
+  release's dates can hide it: the client on their link (`PATCH /api/wiki/[token]/board/releases/
+  [releaseId]` with `{ hidden }`), the team through `/api/releases/[id]` with `{ timelineHidden }`.
+  Hiding twice keeps the first time it was hidden. A client hiding or showing one tells the team,
+  grouped per release.
+- **Fixed while here:** `releaseUpdateSchema` had no `changelogVersion`, so zod stripped it and the
+  Timeline popover's "Changelog version" field (§162) has never saved for the team. It's in the
+  schema now, with a test.
