@@ -63,6 +63,8 @@ const HEADER_ROW_2 = 22; // month labels
 const HEADER_H = HEADER_ROW_1 + HEADER_ROW_2; // 44px total
 
 const PX_PER_DAY: Record<Exclude<GanttScale, "fit">, number> = {
+  // Week (§187): a column per day, wide enough for "Tue 2", so about four weeks fit on a laptop.
+  week: 44,
   month: 26,
   quarter: 9,
   half: 4.5,
@@ -167,7 +169,7 @@ function fmtShort(iso: string): string {
 export function GanttChart({
   blocks,
   milestones = [],
-  initialScale = "fit",
+  initialScale = "week",
   onBlockClick,
   onMilestoneClick,
   emptyHint = "No categories yet — add one to start the timeline.",
@@ -253,7 +255,7 @@ export function GanttChart({
     const { domainStart, domainEnd, totalDays } = domain;
 
     // ── Row 2: month cells ────────────────────────────────────────────────────
-    const months: { x: number; w: number; label: string; major: boolean }[] = [];
+    const months: { x: number; w: number; label: string; major: boolean; year: number }[] = [];
     let cursor = domainStart;
     while (cursor < domainEnd) {
       const next = addMonthsUTC(cursor, 1);
@@ -261,7 +263,7 @@ export function GanttChart({
       const w = daysBetween(cursor, next) * pxPerDay;
       const isJan = cursor.getUTCMonth() === 0;
       const label = cursor.toLocaleString("en-GB", { month: "short", timeZone: "UTC" });
-      months.push({ x, w, label, major: isJan });
+      months.push({ x, w, label, major: isJan, year: cursor.getUTCFullYear() });
       cursor = next;
     }
 
@@ -285,11 +287,32 @@ export function GanttChart({
       qCursor = qNext;
     }
 
-    return { domainStart, totalDays, months, quarters, timelineWidth: totalDays * pxPerDay };
-  }, [domain, pxPerDay]);
+    // ── Week view: a cell per day (row 2) under month bands (row 1) ───────────
+    const days: { x: number; w: number; label: string; weekend: boolean; monday: boolean; today: boolean }[] = [];
+    const todayIndex = Math.floor((today.getTime() - domainStart.getTime()) / DAY);
+    if (scale === "week") {
+      for (let i = 0; i < totalDays; i++) {
+        const d = new Date(domainStart.getTime() + i * DAY);
+        const dow = d.getUTCDay();
+        days.push({
+          x: i * pxPerDay,
+          w: pxPerDay,
+          label: `${d.toLocaleString("en-GB", { weekday: "short", timeZone: "UTC" })} ${d.getUTCDate()}`,
+          weekend: dow === 0 || dow === 6,
+          monday: dow === 1,
+          today: i === todayIndex,
+        });
+      }
+    }
 
+    return { domainStart, totalDays, months, quarters, days, todayIndex, timelineWidth: totalDays * pxPerDay };
+  }, [domain, pxPerDay, scale, today]);
+
+  const week = scale === "week";
+  // In Week the line sits in the middle of today's column, so it reads as "today" rather than as
+  // the boundary between two days. The other zooms keep the line where it always was.
   const todayX = Math.min(
-    Math.max(daysBetween(model.domainStart, today) * pxPerDay, 0),
+    Math.max(week ? (model.todayIndex + 0.5) * pxPerDay : daysBetween(model.domainStart, today) * pxPerDay, 0),
     model.timelineWidth,
   );
 
@@ -299,8 +322,10 @@ export function GanttChart({
   useEffect(() => {
     const el = scrollRef.current;
     if (!el) return;
-    el.scrollLeft = Math.max(0, todayX - 80);
-  }, [scale, todayX]);
+    // Week opens on this week's Monday, so the days already done this week are in view too.
+    const back = week ? (((today.getUTCDay() + 6) % 7) + 0.5) * pxPerDay + 8 : 80;
+    el.scrollLeft = Math.max(0, todayX - back);
+  }, [scale, todayX, week, today, pxPerDay]);
 
   // Project week — kickoff (earliest section/milestone) is week 1. NOT the ISO
   // week of the year; simply how many weeks into the project timeline we are.
@@ -454,9 +479,17 @@ export function GanttChart({
                   )}
                 </div>
 
-                {/* Quarter bands */}
+                {/* Quarter bands (month bands in Week) */}
                 <div className="relative flex-1 overflow-hidden" style={{ height: HEADER_ROW_1 }}>
-                  {model.quarters.map((q, i) => (
+                  {week ? model.months.map((m, i) => (
+                    <div
+                      key={i}
+                      className="absolute top-0 flex items-center truncate border-l border-[rgba(0,0,0,0.16)] px-2 text-[10px] font-semibold text-[var(--text-2)]"
+                      style={{ left: m.x, width: m.w, height: HEADER_ROW_1, fontFamily: "var(--font-mono)" }}
+                    >
+                      {m.label} {m.year}
+                    </div>
+                  )) : model.quarters.map((q, i) => (
                     <div
                       key={i}
                       className="absolute top-0 flex items-center truncate border-l border-[rgba(0,0,0,0.16)] px-2 text-[10px] font-semibold text-[var(--text-2)]"
@@ -484,9 +517,23 @@ export function GanttChart({
                   className="sticky left-0 z-50 shrink-0 border-r border-[rgba(0,0,0,0.08)] bg-[var(--surface-1)]"
                   style={{ width: RAIL_W, height: HEADER_ROW_2 }}
                 />
-                {/* Month cells */}
+                {/* Month cells (day cells in Week) */}
                 <div className="relative flex-1 overflow-hidden" style={{ height: HEADER_ROW_2 }}>
-                  {model.months.map((m, i) => (
+                  {week ? model.days.map((d, i) => (
+                    <div
+                      key={i}
+                      className={cn(
+                        "absolute top-0 flex items-center justify-center border-l text-[10px] tabular-nums",
+                        d.monday ? "border-[rgba(0,0,0,0.14)]" : "border-[rgba(0,0,0,0.06)]",
+                        d.today ? "font-semibold text-red-600" : d.weekend ? "text-[var(--text-4)]" : "text-[var(--text-2)]",
+                        d.weekend && "bg-[rgba(0,0,0,0.03)]",
+                      )}
+                      style={{ left: d.x, width: d.w, height: HEADER_ROW_2, fontFamily: "var(--font-mono)" }}
+                      data-gantt-day
+                    >
+                      {d.label}
+                    </div>
+                  )) : model.months.map((m, i) => (
                     <div
                       key={i}
                       className={cn(
@@ -511,6 +558,20 @@ export function GanttChart({
 
             {/* ── Block rows + today line ─────────────────────────────────────── */}
             <div className="relative">
+              {/* Week: weekends shaded and a faint rule at each Monday, behind the bars. */}
+              {week ? (
+                <div aria-hidden className="pointer-events-none absolute inset-y-0 z-0" style={{ left: RAIL_W, width: model.timelineWidth }}>
+                  {model.days.map((d, i) =>
+                    d.weekend || d.monday ? (
+                      <div
+                        key={i}
+                        className={cn("absolute inset-y-0", d.weekend && "bg-[rgba(0,0,0,0.03)]", d.monday && "border-l border-[rgba(0,0,0,0.06)]")}
+                        style={{ left: d.x, width: d.w }}
+                      />
+                    ) : null,
+                  )}
+                </div>
+              ) : null}
               {ordered.map((b) => {
                 const dated = Boolean(b.startDate && b.endDate);
                 const start = b.startDate ? new Date(b.startDate) : null;

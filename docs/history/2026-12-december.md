@@ -274,3 +274,18 @@ over MCP), and changing a board's columns (a board-settings change, not a task o
 
 The catalogue (`mcp-tools-catalog.tsx`) and `scripts/mcp-smoke.ts` list the nine new tools (70
 in all). Tests: `src/server/mcp/__tests__/task-tools.test.ts`.
+
+## 187. The timeline opens on Week, with a column per day
+
+Asked: "I would also like the default to be Week, a new one where we can see the days." The
+project timeline (`src/components/tasks/gantt-chart.tsx`, used by the wiki Timeline, RoundUp, the
+public timeline, the client's Tasks board and HQ) gains a **Week** zoom between Fit and Month, and
+it's now the default everywhere the chart is used (`initialScale = "week"`).
+
+- **A column per day**, 44px wide, labelled "Tue 2", under month bands ("Dec 2026") in place of the
+  quarter bands. Today's label is red, weekends are shaded, and a faint rule marks each Monday,
+  all drawn behind the bars.
+- **The today line sits in the middle of today's column** in Week, so it reads as a day rather than
+  the boundary between two. The other zooms keep it where it was.
+- **It opens on this week's Monday**, so the days already done this week are on screen.
+  Everything else is a scroll away, and Fit still shows the whole project.
