@@ -90,6 +90,7 @@ function DocLink({
   );
 }
 import { StatusBadge } from "@/components/status-badge";
+import { DocsProductsStrip } from "@/components/docs-suite/products-strip";
 import { TemplateGallery } from "@/components/proposals/template-gallery";
 import type { DocumentType } from "@/types/proposal";
 
@@ -523,6 +524,10 @@ export function ProposalList() {
             {liveCount} DOCS · {favoriteCount} FAV · {archivedCount} ARCHIVED
           </span>
         </div>
+
+        {/* The suite's three products, above the library: Blocks (structured), Press (.docx),
+            Grid (.xlsx). They are different jobs, not different skins of one editor. */}
+        <DocsProductsStrip />
 
         {/* Toolbar — search · filters · view toggle · actions. The collections rail below owns
             scope + type; this row stays for search, sort/status refine, view mode, and create. */}
