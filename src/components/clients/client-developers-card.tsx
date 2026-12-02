@@ -75,9 +75,11 @@ export function ClientDevelopersCard({
                   href={`/app/staff/${d.candidateId}`}
                   className="group flex h-full items-start gap-3 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3 transition hover:border-[var(--brand-400)] hover:bg-[var(--surface-1)]"
                 >
-                  <span className="relative">
+                  {/* Both spans are flex so neither takes a line box: an inline wrapper grew to the
+                      text's line height and drew the dot's backing as a tall white pill (§192). */}
+                  <span className="relative inline-flex shrink-0">
                     <Avatar src={d.avatarUrl} name={d.name} size={36} />
-                    <span className="absolute -bottom-0.5 -right-0.5 rounded-full bg-[var(--surface-0)] p-[2px]">
+                    <span className="absolute -bottom-0.5 -right-0.5 flex rounded-full bg-[var(--surface-0)] p-[2px] leading-none">
                       {d.onLeave ? <StatusDot tone="warning" size="xs" label="On leave" /> : <StatusDot tone="success" size="xs" label="On this client" />}
                     </span>
                   </span>

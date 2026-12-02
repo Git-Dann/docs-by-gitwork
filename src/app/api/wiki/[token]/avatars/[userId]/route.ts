@@ -16,7 +16,7 @@ export const dynamic = "force-dynamic";
  *  2. the viewer can open that wiki: a signed-in Foundry user, or a valid access cookie,
  *     exactly as `GET /api/wiki/[token]` checks;
  *  3. the user is on that wiki's team — its product team, or a developer currently
- *     placed on the client whose card uses this photo.
+ *     placed on the client whose card uses this photo or who is that user.
  */
 export async function GET(
   req: NextRequest,
@@ -52,7 +52,8 @@ export async function GET(
         where: {
           clientId: wiki.clientId,
           endDate: null,
-          candidate: { avatarUrl: `/api/avatars/${userId}` },
+          // Their Staff photo, or their own account's (the team row prefers the latter, §192).
+          candidate: { OR: [{ avatarUrl: `/api/avatars/${userId}` }, { member: { userId } }] },
         },
       }),
     ]);

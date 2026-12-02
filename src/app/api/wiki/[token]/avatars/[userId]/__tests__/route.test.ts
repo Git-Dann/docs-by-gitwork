@@ -10,6 +10,7 @@ const h = vi.hoisted(() => ({
   unlocked: false,
   productTeam: [] as string[],
   placed: 0,
+  placedWhere: null as unknown,
 }));
 
 vi.mock("@/auth", () => ({ auth: async () => h.session }));
@@ -29,7 +30,12 @@ vi.mock("@/lib/prisma", () => ({
       },
     },
     workspaceClient: { findUnique: async () => ({ productTeamUserIds: h.productTeam }) },
-    placement: { count: async () => h.placed },
+    placement: {
+      count: async (args: { where: unknown }) => {
+        h.placedWhere = args.where;
+        return h.placed;
+      },
+    },
   },
 }));
 
@@ -57,6 +63,17 @@ describe("GET /api/wiki/[token]/avatars/[userId]", () => {
     h.productTeam = [];
     h.placed = 1;
     expect((await call()).status).toBe(200);
+  });
+
+  it("a placed developer counts by their Staff photo or by being that user (§192)", async () => {
+    h.productTeam = [];
+    h.placed = 1;
+    await call("user9");
+    expect(h.placedWhere).toEqual({
+      clientId: "c1",
+      endDate: null,
+      candidate: { OR: [{ avatarUrl: "/api/avatars/user9" }, { member: { userId: "user9" } }] },
+    });
   });
 
   it("⚠️ is 404 for someone not on this wiki's team", async () => {
