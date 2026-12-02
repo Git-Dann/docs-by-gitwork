@@ -95,6 +95,12 @@ describe("the internal workspace can both add and remove it", () => {
     // makes the delete button silently do nothing.
     expect(workspace).toContain('section !== "launchpad"');
   });
+
+  it("is in deletableSections, else the sidebar never shows its delete control (§189)", () => {
+    // The guard and the handler were both there, but the row had no trash icon, so an
+    // added Launchpad could not be removed from the wiki UI at all.
+    expect(workspace).toContain('s === "launchpad"');
+  });
 });
 
 describe("the public view will not show an empty Launchpad", () => {
