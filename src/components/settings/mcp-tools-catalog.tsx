@@ -171,8 +171,14 @@ const TOOLS: Tool[] = [
   {
     name: "enable_wiki_section",
     blurb:
-      "Switch one of a client's optional wiki sections on or off — comparisons, board, charts, running costs, estimates, delivery, support, RoundUp, meetings, platforms, metrics. Content is kept when off. Requires 'Manage clients'.",
-    examples: ["Turn on the Comparisons section for Speakify.", "Hide Running costs on Big Wedge's wiki."],
+      "Switch one of a client's optional wiki sections on or off — comparisons, Pages, board, charts, running costs, estimates, delivery, support, RoundUp, meetings, platforms, metrics, Launchpad, Requests, Updates, Resources, monitors, Code Handover. Content is kept when off. Requires 'Manage clients'.",
+    examples: ["Turn on the Comparisons section for Speakify.", "Switch on Launchpad and Requests for Campfire."],
+  },
+  {
+    name: "add_changelog_entry",
+    blurb:
+      "Add a release note to a client's Changelog, which makes the section appear. Pending entries ask the client to approve, as in the app. Developer or above.",
+    examples: ["Add 1.4.0 \"Trends feed and Rising Creators\" to Campfire's changelog for web."],
   },
   {
     name: "list_wiki",

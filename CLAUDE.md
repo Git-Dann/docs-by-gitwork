@@ -947,3 +947,4 @@ be resolved by reading. Do not renumber either one.
 - **§185** — `/clients/<slug>` forwards to Portal
 - **§186** — The MCP can run the task board
 - **§187** — The timeline opens on Week, with a column per day
+- **§188** — The MCP switches on the rest of a client's wiki, and adds to the Changelog
