@@ -944,3 +944,4 @@ be resolved by reading. Do not renumber either one.
 - **§182** — Dispatch and the MCP read Pages
 - **§183** — The Timeline popover: no Cancel, and Hide off the edge
 - **§184** — Pages: New FAQ, and questions that fold open
+- **§186** — The MCP can run the task board
