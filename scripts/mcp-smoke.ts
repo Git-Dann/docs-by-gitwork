@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 60 tools", tools.length === 60, `got ${tools.length}`);
+    check("returns 61 tools", tools.length === 61, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -98,6 +98,7 @@ console.log("tools/list");
       "enable_wiki_section",
       "list_wiki",
       "get_wiki_page",
+      "get_text_page",
       "upsert_wiki_page",
       "delete_wiki_page",
       "set_client_status",
