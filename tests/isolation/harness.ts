@@ -85,6 +85,7 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       if (before[0] === "onboarding") return attacker.onboardingToken;
       if (["report", "badge/pulse", "public/pulse/report"].includes(parent)) return attacker.scanShareToken;
       if (parent === "public/heartbeat") return attacker.heartbeatToken;
+      if (parent === "integration-connect") return attacker.integrationToken;
       return null;
     }
     case "scanId":
@@ -167,6 +168,7 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "clients/*/meetings": (v) => v.meeting,
   "clients/*/crm/actions": (v) => v.leadAction,
   "clients/*/projects": (v) => v.project,
+  "clients/*/integrations": (v) => v.integrationConnection,
   "clients/*/wiki/updates": (v) => v.weeklyUpdate,
   "platform/workspaces": (v) => v.workspace,
   templates: (v) => v.template,

@@ -382,3 +382,47 @@ Two things on Campfire, from one screenshot.
 - **"A god-awful white pill."** On Portal's Developers card, the green dot's white backing was an
   inline span, so it took the line height of the text (10×23px) and drew a tall white pill beside
   the photo. The wrapper and backing are now flex with no line box: a 10×10 ring.
+
+## 193. Integrations, starting with a client's own Jira (phase 1: the live mirror)
+
+Dan, 30 Nov: "client owned Jira boards they'll want two way sync on tasks and timelines … this will
+be the start of many integrations." The plan is `docs/jira-sync-plan.md`; this is its phase 1.
+
+- **The Atlassian app.** "Foundry by Gitwork" is an OAuth 2.0 (3LO) app in Atlassian's developer
+  console: resource-level access (one site per approval), classic scopes `read:jira-work`,
+  `write:jira-work`, `read:jira-user`, `manage:jira-webhook`, callback
+  `/api/integrations/jira/callback`, sharing on. Its keys are the managed secrets
+  `ATLASSIAN_CLIENT_ID` / `ATLASSIAN_CLIENT_SECRET` (`deploy.yml`). Unset, the Connect button
+  says so rather than failing.
+- **Connecting is a link the client opens.** Portal → client → **Integrations** → *Connect Jira*
+  (Admin+, `requireIntegrationAdmin`) makes `/connect/<token>` (14 days, stored as a SHA-256
+  hash). The client approves on Atlassian's own screen, picks a project, done. The link is spent
+  once a project is chosen. The OAuth `state` is one-use, hashed, 15 minutes, and tied to the
+  browser that started it by an httpOnly cookie scoped to the callback, so a stolen callback URL
+  can't attach someone else's Jira.
+- **Generic tables, one adapter.** `IntegrationConnection` (status, encrypted tokens, site,
+  project, mapping, sync state) and `IntegrationLink` (one Foundry record ↔ one external record,
+  with `base`: the values both sides last agreed on). Additive, no `@unique`. The next provider is
+  a new folder under `src/server/integrations/`, not new tables.
+- **The client wins, per field.** `mergeFields` (`src/lib/integrations/three-way.ts`): a field
+  only Jira changed is taken; one only Foundry changed is kept (and will go back once write-back
+  ships, counted as `waitingToPush`); both changed → Jira's value, and a comment on the task says
+  what Foundry had.
+- **The sync** (`src/server/integrations/jira/sync.ts`): every 5 minutes (`integrations-sync`
+  cron), on "Sync now", and straight after a client connects. It reads only what changed, using a
+  relative JQL date (`updated >= -Nm`) because absolute JQL dates are in the approving user's
+  timezone. It claims the connection so two runs never overlap, yields between issues, and stops
+  at a 4-minute budget, resuming from the last issue it reached (§125.1). One bad issue is
+  counted, not fatal. Jira sub-tasks hang under their parent's task; epics wait for phase 3.
+- **Tokens:** encrypted with `ENCRYPTION_KEY`. Atlassian refresh tokens rotate, so a refresh holds
+  a row lock (`SELECT … FOR UPDATE`) and re-reads before refreshing: a cron run and a click can't
+  both spend the same refresh token. A refused refresh marks the connection *Needs reconnecting*.
+- **Not yet:** write-back to Jira (phase 2), webhooks (the 5-minute poll covers it for now),
+  versions ↔ releases and epics ↔ product cards (phase 3), and the Atlassian personal-data
+  reporting the app's "stores personal data" answer will need. Disconnecting keeps the links,
+  so reconnecting later never duplicates a task.
+
+Tests: `three-way.test.ts`, `jira-map.test.ts` (status/priority mapping, hostile ADF, limits),
+`integrations-jira-sync.test.ts` (create, take, keep, clash comment, recreate, lock, sub-tasks, a
+bad issue). The route-authorization and client-writes tests now know `requireIntegrationAdmin` and
+the two public paths.

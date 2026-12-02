@@ -121,6 +121,7 @@ Only needed for iOS push notifications. From [Apple Developer](https://developer
 | `GEMINI_API_KEY` | Alt AI provider | Google AI Studio |
 | `GOOGLE_PSI_API_KEY` | Better Pulse PageSpeed quota | Google Cloud → PageSpeed Insights API |
 | `PROOF_SERVER_URL` | Proof module (currently hidden) | internal |
+| `ATLASSIAN_CLIENT_ID` / `ATLASSIAN_CLIENT_SECRET` | Clients connecting their Jira (§193) | developer.atlassian.com → Foundry by Gitwork → Settings. Managed secrets in GitHub Actions, synced by the deploy |
 
 ---
 

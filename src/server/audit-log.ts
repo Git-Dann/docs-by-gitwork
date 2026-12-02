@@ -79,7 +79,11 @@ export type AuditAction =
   | "foreman.run.completed"
   // Importing a client's plan from their own planning tool (src/server/forge-import.ts)
   | "tasks.forge_import.applied"
-  | "tasks.sheets_to_board.applied";
+  | "tasks.sheets_to_board.applied"
+  // Integrations with a client's own tools (src/server/integrations/, CLAUDE.md §193)
+  | "integrations.connect_link.created"
+  | "integrations.connection.connected"
+  | "integrations.connection.disconnected";
 
 export interface RecordAuditEntryInput {
   workspaceId: string;
