@@ -58,6 +58,7 @@ import {
   setWikiComparisonsEnabled,
   updateWikiComparison,
 } from "@/server/wiki-comparisons";
+import { setWikiTextPagesEnabled } from "@/server/wiki-text-pages";
 import {
   COMPARISON_LIMITS,
   addColumns as addComparisonColumns,
@@ -106,7 +107,12 @@ import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
 import { MONITOR_ENVIRONMENT_VALUES } from "@/lib/monitor-environment";
 import { buildMonitorTools } from "./monitor-tools";
-import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests } from "@/server/wiki";
+import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests, addChangelogEntry, setWikiIntakeEnabled } from "@/server/wiki";
+import { setLaunchpadEnabled } from "@/server/launchpad";
+import { setWikiUpdatesEnabled } from "@/server/wiki-updates";
+import { setWikiDocumentsEnabled } from "@/server/wiki-documents";
+import { setWikiMonitorsEnabled } from "@/server/wiki-monitors";
+import { setWikiCodeHandoverEnabled } from "@/server/wiki-code";
 import {
   assignedClientIds,
   listTasks,
@@ -114,12 +120,17 @@ import {
   createTask,
   updateTask,
   addTaskComment,
+  deleteTask,
+  moveTask,
+  batchUpdateTasks,
 } from "@/server/tasks";
+import { listFeatureBlocks, createFeatureBlock, updateFeatureBlock, deleteFeatureBlock } from "@/server/feature-blocks";
+import { parseBoardColumns } from "@/lib/tasks/board-columns";
 import { proposalListSelect, serializeProposalListItem } from "@/server/proposals";
 import { listClientMeetings } from "@/server/meetings";
 import { allocateDocumentNumber, updateDocument } from "@/server/documents";
 import { prisma } from "@/lib/prisma";
-import { createRelease, listReleases } from "@/server/releases";
+import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
 import { createProject, getClientProject, listClientProjects } from "@/server/projects";
 import { PROJECT_LIMITS, PROJECT_STATUSES, PROJECT_STATUS_LABELS, percentText } from "@/lib/project-budget";
 import { formatMoney } from "@/lib/money";
@@ -340,6 +351,7 @@ async function resolveSupportClient(
 
 const TASK_STATUS = z.enum(["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"]);
 const TASK_PRIORITY = z.enum(["LOW", "MEDIUM", "HIGH"]);
+const TASK_LABEL = z.enum(["BACKEND", "FRONTEND", "UI_UX", "RESEARCH", "DESIGN", "SUPPORT"]);
 
 // Zod schemas — runtime validation only. JSON Schema for tools/list is
 // hand-written below to keep tooling output stable across zod versions.
@@ -536,6 +548,10 @@ const setRunningCostsSettingsSchema = z.object({
   notes: z.string().trim().max(2000).nullable().optional(),
   enabled: z.boolean().optional(),
 });
+const getTextPageSchema = z.object({
+  client: z.string().min(1),
+  page: z.string().min(1).max(200),
+});
 const getWikiPageSchema = z.object({
   client: z.string().min(1),
   type: z.enum(WIKI_PAGE_TYPE_VALUES),
@@ -584,6 +600,10 @@ const createTaskSchema = z.object({
   estimateHours: z.number().min(0).max(10000).optional(),
   productCard: z.string().max(200).optional(),
   list: z.string().max(80).optional(),
+  category: z.string().max(200).optional(),
+  parentTaskId: z.string().min(1).optional(),
+  label: TASK_LABEL.optional(),
+  project: z.string().max(200).optional(),
 });
 
 const updateTaskSchema = z.object({
@@ -605,7 +625,76 @@ const updateTaskSchema = z.object({
   list: z.string().max(80).optional(),
   flag: z.boolean().optional(),
   flagNote: z.string().max(500).optional(),
+  category: z.string().max(200).optional(),
+  label: z.union([TASK_LABEL, z.literal("")]).optional(),
+  project: z.string().max(200).optional(),
+  archived: z.boolean().optional(),
+  blockedReason: z.string().max(2000).optional(),
 });
+
+/** An ISO date, or "" to clear it (update tools only). */
+const ISO_DAY = z.string().regex(/^\d{4}-\d{2}-\d{2}/, "Use an ISO date, e.g. 2026-12-01.");
+const isoDayOrClear = z.union([z.literal(""), ISO_DAY]);
+const taskIdSchema = z.object({ taskId: z.string().min(1) }).strict();
+const listCategoriesSchema = z.object({ client: z.string() }).strict();
+const createCategorySchema = z
+  .object({
+    client: z.string(),
+    name: z.string().trim().min(1).max(160),
+    description: z.string().max(2000).optional(),
+    startDate: ISO_DAY.optional(),
+    endDate: ISO_DAY.optional(),
+    color: z.string().max(20).optional(),
+  })
+  .strict()
+  .refine((v) => !v.startDate || !v.endDate || new Date(v.endDate) >= new Date(v.startDate), {
+    message: "The end date must be on or after the start date.",
+  });
+const updateCategorySchema = z
+  .object({
+    client: z.string(),
+    category: z.string().min(1).max(200),
+    name: z.string().trim().min(1).max(160).optional(),
+    description: z.string().max(2000).optional(),
+    startDate: isoDayOrClear.optional(),
+    endDate: isoDayOrClear.optional(),
+    color: z.string().max(20).optional(),
+  })
+  .strict();
+const deleteCategorySchema = z.object({ client: z.string(), category: z.string().min(1).max(200) }).strict();
+const moveTaskSchema = z
+  .object({
+    taskId: z.string().min(1),
+    status: TASK_STATUS.optional(),
+    column: z.string().max(80).optional(),
+    position: z.enum(["top", "bottom"]).optional(),
+  })
+  .strict()
+  .refine((v) => v.status !== undefined || Boolean(v.column?.trim()), { message: "Pass a status, a column, or both." });
+const bulkUpdateTasksSchema = z
+  .object({
+    taskIds: z.array(z.string().min(1)).min(1).max(200),
+    status: TASK_STATUS.optional(),
+    priority: TASK_PRIORITY.optional(),
+    assigneeIds: z.array(z.string()).optional(),
+    dueDate: isoDayOrClear.optional(),
+    category: z.string().max(200).optional(),
+    release: z.string().max(80).optional(),
+    archived: z.boolean().optional(),
+  })
+  .strict();
+const updateReleaseSchema = z
+  .object({
+    client: z.string(),
+    release: z.string().min(1).max(80),
+    version: z.string().trim().min(1).max(40).optional(),
+    name: z.string().trim().max(120).optional(),
+    startDate: isoDayOrClear.optional(),
+    endDate: isoDayOrClear.optional(),
+    hidden: z.boolean().optional(),
+  })
+  .strict();
+const deleteReleaseSchema = z.object({ client: z.string(), release: z.string().min(1).max(80) }).strict();
 
 const listReleasesSchema = z.object({ client: z.string() });
 const listProjectsSchema = z.object({ client: z.string() });
@@ -675,6 +764,51 @@ async function resolveCardRef(user: EffectiveUser, clientId: string, ref: string
   if (cards.length === 1) return cards[0].id;
   if (cards.length > 1) throw new Error(`More than one card on this client is called "${want}". Pass its id instead.`);
   throw new Error(`No product card on this client matches "${want}". A card is a task with an itemType (feature, sub-item, bug, feedback).`);
+}
+
+/**
+ * A task category (the Timeline's CATEGORIES rows; a FeatureBlock in the schema) named by an MCP
+ * caller: its id, or its name on that client, ignoring case. '' uncategorises. No match, or two
+ * categories with that name, is an error naming the ones there are, never a guess.
+ */
+async function resolveCategoryRef(user: EffectiveUser, clientId: string, ref: string): Promise<string | null> {
+  const want = ref.trim();
+  if (want === "") return null;
+  const blocks = await listFeatureBlocks(user, clientId);
+  const byId = blocks.find((b) => b.id === want);
+  if (byId) return byId.id;
+  const named = blocks.filter((b) => b.name.trim().toLowerCase() === want.toLowerCase());
+  if (named.length === 1) return named[0].id;
+  if (named.length > 1) throw new Error(`More than one category on this client is called "${want}". Pass its id (from list_task_categories).`);
+  const known = blocks.map((b) => b.name).join(", ") || "none yet";
+  throw new Error(`No category on this client matches "${want}". Its categories: ${known}.`);
+}
+
+/** As resolveCategoryRef, but the category must exist (for the category tools themselves). */
+async function requireCategory(user: EffectiveUser, clientId: string, ref: string): Promise<string> {
+  const id = await resolveCategoryRef(user, clientId, ref);
+  if (!id) throw new Error("Name the category (its name or id).");
+  return id;
+}
+
+/** A project named by its id or name on the client (§150). '' takes the task out of its project. */
+async function resolveProjectRef(user: EffectiveUser, clientId: string, ref: string): Promise<string | null> {
+  const want = ref.trim();
+  if (want === "") return null;
+  const projects = await listClientProjects(user.workspaceId, clientId, { financials: false });
+  const byId = projects.find((p) => p.id === want);
+  if (byId) return byId.id;
+  const named = projects.filter((p) => p.name.trim().toLowerCase() === want.toLowerCase());
+  if (named.length === 1) return named[0].id;
+  const known = projects.map((p) => p.name).join(", ") || "none yet";
+  throw new Error(`No single project on this client matches "${want}". Its projects: ${known}.`);
+}
+
+/** The client a task is on, in the caller's workspace. The task functions re-check client scope. */
+async function taskClientId(user: EffectiveUser, taskId: string): Promise<string> {
+  const t = await prisma.task.findFirst({ where: { id: taskId, workspaceId: user.workspaceId }, select: { clientId: true } });
+  if (!t) throw new Error("Task not found.");
+  return t.clientId;
 }
 
 /** The JSON-schema properties for the product card fields, shared by create_task and update_task. */
@@ -793,6 +927,7 @@ const listPulseScansSchema = z.object({
 
 const TASK_STATUS_VALUES = ["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"];
 const TASK_PRIORITY_VALUES = ["LOW", "MEDIUM", "HIGH"];
+const TASK_LABEL_VALUES = ["BACKEND", "FRONTEND", "UI_UX", "RESEARCH", "DESIGN", "SUPPORT"];
 
 // JSON-schema properties for the full editable client field set — shared by the create_client and
 // update_client inputSchemas so both advertise every field (kept in step with clientContactShape).
@@ -1025,6 +1160,7 @@ function projectComparison(table: WikiComparison) {
 /** The wiki sections that can be switched on and off, and the server function for each. */
 const WIKI_SECTION_TOGGLES = {
   comparisons: setWikiComparisonsEnabled,
+  pages: setWikiTextPagesEnabled,
   board: setWikiBoardEnabled,
   insights: setWikiInsightsEnabled,
   costs: setWikiCostsEnabled,
@@ -1035,6 +1171,14 @@ const WIKI_SECTION_TOGGLES = {
   meetings: setWikiMeetingsEnabled,
   platforms: setWikiPlatformsEnabled,
   metrics: (clientId: string, enabled: boolean) => setWikiMetricsConfig(clientId, { enabled }),
+  // §188: the rest of what "+ Add new" switches on. `requests` and `resources` are the names the
+  // sidebar uses (the sections are `intake` and `documents` in the code).
+  launchpad: setLaunchpadEnabled,
+  requests: setWikiIntakeEnabled,
+  updates: setWikiUpdatesEnabled,
+  resources: setWikiDocumentsEnabled,
+  monitors: setWikiMonitorsEnabled,
+  "code-handover": setWikiCodeHandoverEnabled,
 } as const satisfies Record<string, (clientId: string, enabled: boolean) => Promise<void>>;
 
 const TOGGLEABLE_WIKI_SECTIONS = Object.keys(WIKI_SECTION_TOGGLES) as [
@@ -1045,6 +1189,16 @@ const enableWikiSectionToolSchema = z.object({
   client: z.string().min(1),
   section: z.enum(TOGGLEABLE_WIKI_SECTIONS),
   enabled: z.boolean(),
+});
+
+const addChangelogEntryToolSchema = z.object({
+  client: z.string().min(1),
+  platform: z.enum(["IOS", "ANDROID", "FIRESTICK", "WEB", "ALL"]),
+  version: z.string().trim().min(1).max(40),
+  title: z.string().trim().min(1).max(200),
+  body: z.string().max(20_000).optional(),
+  releasedAt: z.string().datetime({ offset: true }).or(z.string().date()).optional(),
+  status: z.enum(["PENDING", "APPROVED"]).optional(),
 });
 
 const TOOLS: ToolDef[] = [
@@ -2040,8 +2194,9 @@ const TOOLS: ToolDef[] = [
       "Switch one of a client's optional wiki sections on or off — whether it appears on their wiki " +
       "(and on a shared client link). Sections: " +
       TOGGLEABLE_WIKI_SECTIONS.join(", ") +
-      ". Turning one off keeps its content, so turning it back on restores it. Requires the 'Manage " +
-      "clients' permission.",
+      ". Turning one off keeps its content, so turning it back on restores it. The Changelog has no " +
+      "switch: it appears once it has an entry (add_changelog_entry). Requires the 'Manage clients' " +
+      "permission.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2064,11 +2219,47 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "add_changelog_entry",
+    description:
+      "Add a release note to a client's Changelog (the wiki section appears once it has one). " +
+      "Platform is IOS, ANDROID, FIRESTICK, WEB or ALL. Status PENDING (the default) asks the client " +
+      "to approve it and posts to their Slack, as the app does; APPROVED records it as already " +
+      "signed off. Developer rank or above, for a client you can see.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (see list_clients)." },
+        platform: { type: "string", enum: ["IOS", "ANDROID", "FIRESTICK", "WEB", "ALL"] },
+        version: { type: "string", description: "e.g. 2.4.0" },
+        title: { type: "string", description: "One line: what shipped." },
+        body: { type: "string", description: "Markdown release notes (optional)." },
+        releasedAt: { type: "string", description: "ISO date it went live (optional)." },
+        status: { type: "string", enum: ["PENDING", "APPROVED"], description: "Default PENDING." },
+      },
+      required: ["client", "platform", "version", "title"],
+    },
+    handler: async (user, args) => {
+      if (!isAtLeast(user.role, "DEVELOPER")) throw new ForbiddenError("You don't have permission to add to a changelog.");
+      const parsed = addChangelogEntryToolSchema.parse(args);
+      const resolved = await resolveClient(user, parsed.client);
+      const entry = await addChangelogEntry(resolved.id, {
+        platform: parsed.platform,
+        version: parsed.version,
+        title: parsed.title,
+        body: parsed.body,
+        releasedAt: parsed.releasedAt,
+        status: parsed.status,
+      });
+      return textResult(entry, `${resolved.name} — ${entry.version} "${entry.title}" added to the Changelog (${entry.status === "PENDING" ? "waiting for the client's approval" : "approved"}).`);
+    },
+  },
+  {
     name: "list_wiki",
     description:
       "Overview of a client's wiki — which pages exist (type, title, last updated) and which of the " +
       "11 page types are still empty, plus counts for the other sections (changelog, monitors, " +
-      "documents, requests, team). Use this to see what's there before upsert_wiki_page / get_wiki_page. " +
+      "documents, requests, team), and its free-text Pages (FAQs, sources of truth; read one with " +
+      "get_text_page). Use this to see what's there before upsert_wiki_page / get_wiki_page. " +
       "Resolve the client by slug, name, or cuid.",
     inputSchema: {
       type: "object",
@@ -2098,6 +2289,19 @@ const TOOLS: ToolDef[] = [
         shareEnabled: wiki.shareEnabled,
         pages,
         emptyPageTypes: WIKI_PAGE_TYPE_VALUES.filter((t) => !present.has(t)),
+        // Pages (§180): free-text pages the team and the client write. A team-only page is never on
+        // the client's wiki; say so, so it isn't quoted to them.
+        freePages: {
+          enabled: wiki.freePages.enabled,
+          pages: wiki.freePages.pages.map((p) => ({
+            id: p.id,
+            title: p.title,
+            teamOnly: p.teamOnly,
+            updatedAt: p.updatedAt,
+            updatedBy: p.updatedByName,
+            preview: p.content.slice(0, 200) + (p.content.length > 200 ? "…" : ""),
+          })),
+        },
         sections: {
           changelog: wiki.changelog.length,
           courseRequests: wiki.courseRequests.length,
@@ -2147,6 +2351,42 @@ const TOOLS: ToolDef[] = [
         );
       }
       return textResult(page, `${resolved.name} — ${parsed.type}: "${page.title}".`);
+    },
+  },
+  {
+    name: "get_text_page",
+    description:
+      "Read one of a client wiki's free-text Pages (FAQs, descriptions, sources of truth — written " +
+      "by the team and the client) as markdown. Pass the page's id or its title (from list_wiki). " +
+      "A page marked teamOnly is never shown to the client: don't quote it to them. Resolve the " +
+      "client by slug, name, or cuid.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (see list_clients)." },
+        page: { type: "string", description: "The page's id, or its title (case-insensitive)." },
+      },
+      required: ["client", "page"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = getTextPageSchema.parse(args);
+      const resolved = await resolveClient(user, parsed.client);
+      const { listTextPages } = await import("@/server/wiki-text-pages");
+      const wiki = await prisma.clientWiki.findUnique({ where: { clientId: resolved.id }, select: { id: true } });
+      const pages = wiki ? await listTextPages(wiki.id, "team") : [];
+      const want = parsed.page.trim().toLowerCase();
+      const page = pages.find((p) => p.id === parsed.page.trim()) ?? pages.find((p) => p.title.trim().toLowerCase() === want);
+      if (!page) {
+        return textResult(
+          { exists: false, pages: pages.map((p) => ({ id: p.id, title: p.title })) },
+          `${resolved.name} has no Page "${parsed.page}".${pages.length ? ` Its pages: ${pages.map((p) => p.title).join(", ")}.` : " It has no Pages yet."}`,
+        );
+      }
+      return textResult(
+        page,
+        `${resolved.name} — Page "${page.title}"${page.teamOnly ? " (team only: not on the client's wiki)" : ""}.`,
+      );
     },
   },
   {
@@ -2358,7 +2598,9 @@ const TOOLS: ToolDef[] = [
     description:
       "Create a task on a client's board. Defaults: status BACKLOG, priority MEDIUM. " +
       "Pass `client` as a slug, name, or cuid — resolved against your visible clients. " +
-      "For assignees, pass cuids from list_members.",
+      "For assignees, pass cuids from list_members. `category` puts it in a Timeline category " +
+      "(see list_task_categories); `parentTaskId` makes it a subtask of that task (one level deep; " +
+      "it inherits the parent's assignees unless you pass some).",
     inputSchema: {
       type: "object",
       properties: {
@@ -2374,7 +2616,14 @@ const TOOLS: ToolDef[] = [
           description: "User cuids from list_members.",
         },
         dueDate: { type: "string", description: "ISO date, e.g. '2026-07-01'." },
-        featureBlockId: { type: "string", description: "Cuid of feature block to attach to." },
+        featureBlockId: { type: "string", description: "Cuid of a category (feature block). Prefer `category`." },
+        category: {
+          type: "string",
+          description: "The Timeline category it belongs to: the category's name or id (from list_task_categories).",
+        },
+        parentTaskId: { type: "string", description: "Cuid of a task on the same client: makes this a subtask of it." },
+        label: { type: "string", enum: TASK_LABEL_VALUES, description: "Discipline label." },
+        project: { type: "string", description: "The client's project it belongs to: name or id (from list_projects)." },
         release: {
           type: "string",
           description: "The release it ships in: a version like 'v2.0.0' (from list_releases) or a release id.",
@@ -2395,7 +2644,11 @@ const TOOLS: ToolDef[] = [
         status: parsed.status,
         priority: parsed.priority,
         assigneeIds: parsed.assigneeIds,
-        featureBlockId: parsed.featureBlockId ?? null,
+        featureBlockId:
+          parsed.category !== undefined ? await resolveCategoryRef(user, c.id, parsed.category) : (parsed.featureBlockId ?? null),
+        parentId: parsed.parentTaskId ?? null,
+        label: parsed.label ?? null,
+        projectId: parsed.project !== undefined ? await resolveProjectRef(user, c.id, parsed.project) : null,
         releaseId: parsed.release !== undefined ? await resolveReleaseRef(user, c.id, parsed.release) : null,
         dueDate: parsed.dueDate ?? null,
         itemType: parsed.itemType || null,
@@ -2407,15 +2660,17 @@ const TOOLS: ToolDef[] = [
       });
       return textResult(
         created,
-        `Created task "${created.title}" on ${c.name} (id: ${created.id}, status: ${created.status}).`,
+        `Created ${parsed.parentTaskId ? "subtask" : "task"} "${created.title}" on ${c.name} (id: ${created.id}, status: ${created.status}).`,
       );
     },
   },
   {
     name: "update_task",
     description:
-      "Update an existing task by id. Any subset of fields may be supplied. " +
-      "Pass featureBlockId: '' or release: '' to detach, productCard: '' to unlink. Honors your client-scoping.",
+      "Update an existing task by id. Any subset of fields may be supplied; only what you pass changes. " +
+      "assigneeIds REPLACES the assignees (pass [] to unassign everyone). '' clears: category, release, " +
+      "project, label, dueDate, blockedReason, productCard. archived: true takes it off the board (reversible); " +
+      "delete_task removes it for good. Honors your client-scoping.",
     inputSchema: {
       type: "object",
       properties: {
@@ -2428,13 +2683,24 @@ const TOOLS: ToolDef[] = [
         assigneeIds: { type: "array", items: { type: "string" } },
         featureBlockId: {
           type: "string",
-          description: "Cuid, or empty string to detach.",
+          description: "Category cuid, or empty string to detach. Prefer `category`.",
+        },
+        category: {
+          type: "string",
+          description: "The Timeline category: its name or id (list_task_categories). '' uncategorises.",
+        },
+        label: { type: "string", enum: [...TASK_LABEL_VALUES, ""], description: "Discipline label; '' clears." },
+        project: { type: "string", description: "Project name or id (list_projects); '' takes it out." },
+        archived: { type: "boolean", description: "true archives (off the board, kept), false restores." },
+        blockedReason: {
+          type: "string",
+          description: "Marks it blocked on the client, with what you need from them. '' clears the block.",
         },
         release: {
           type: "string",
           description: "A version like 'v2.0.0' or a release id; empty string takes it out of its release.",
         },
-        dueDate: { type: "string", description: "ISO date." },
+        dueDate: { type: "string", description: "ISO date; '' clears it." },
         flag: {
           type: "boolean",
           description: "true flags the task for follow-up (visible to the team), false clears the flag.",
@@ -2447,18 +2713,28 @@ const TOOLS: ToolDef[] = [
     },
     handler: async (user, args) => {
       const parsed = updateTaskSchema.parse(args);
-      const { taskId, featureBlockId, release, productCard, itemType, tier, list, flag, flagNote, ...rest } = parsed;
+      const {
+        taskId, featureBlockId, release, productCard, itemType, tier, list, flag, flagNote,
+        category, label, project, dueDate, blockedReason, ...rest
+      } = parsed;
       let releaseId: string | null | undefined;
       let productCardId: string | null | undefined;
-      if (release !== undefined || productCard !== undefined) {
-        const t = await prisma.task.findFirst({ where: { id: taskId, workspaceId: user.workspaceId }, select: { clientId: true } });
-        if (!t) throw new Error("Task not found.");
-        if (release !== undefined) releaseId = await resolveReleaseRef(user, t.clientId, release);
-        if (productCard !== undefined) productCardId = await resolveCardRef(user, t.clientId, productCard);
+      let categoryId: string | null | undefined = featureBlockId === "" ? null : featureBlockId;
+      let projectId: string | null | undefined;
+      if (release !== undefined || productCard !== undefined || category !== undefined || project !== undefined) {
+        const clientId = await taskClientId(user, taskId);
+        if (release !== undefined) releaseId = await resolveReleaseRef(user, clientId, release);
+        if (productCard !== undefined) productCardId = await resolveCardRef(user, clientId, productCard);
+        if (category !== undefined) categoryId = await resolveCategoryRef(user, clientId, category);
+        if (project !== undefined) projectId = await resolveProjectRef(user, clientId, project);
       }
       const updated = await updateTask(user, taskId, {
         ...rest,
-        featureBlockId: featureBlockId === "" ? null : featureBlockId,
+        featureBlockId: categoryId,
+        projectId,
+        label: label === undefined ? undefined : label || null,
+        dueDate: dueDate === undefined ? undefined : dueDate || null,
+        blockedReason: blockedReason === undefined ? undefined : blockedReason.trim() || null,
         releaseId,
         productCardId,
         itemType: itemType === undefined ? undefined : itemType || null,
@@ -3211,6 +3487,303 @@ const TOOLS: ToolDef[] = [
       const parsed = commentTaskSchema.parse(args);
       const comment = await addTaskComment(user, parsed.taskId, parsed.body);
       return textResult(comment, `Added comment to task ${parsed.taskId}.`);
+    },
+  },
+  {
+    name: "delete_task",
+    description:
+      "Delete a task for good, with its subtasks and comments. Cannot be undone: to take a task off the " +
+      "board but keep it, use update_task with archived: true instead. Tasks that delivered a deleted " +
+      "product card stay, unlinked. Honors your client-scoping.",
+    inputSchema: {
+      type: "object",
+      properties: { taskId: { type: "string", description: "Cuid of the task to delete." } },
+      required: ["taskId"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = taskIdSchema.parse(args);
+      const task = await getTask(user, parsed.taskId);
+      await deleteTask(user, parsed.taskId);
+      return textResult({ deleted: parsed.taskId }, `Deleted task "${task.title}" from ${task.client.name}.`);
+    },
+  },
+  {
+    name: "move_task",
+    description:
+      "Move a task on its client's board: to a status, to one of the client's own board columns (by name; " +
+      "the column decides the status), or both, and to the top or bottom of it (default top). " +
+      "update_task's status changes the status only; use this to put it in a named column.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskId: { type: "string", description: "Cuid of the task." },
+        status: { type: "string", enum: TASK_STATUS_VALUES, description: "The status to move it to." },
+        column: {
+          type: "string",
+          description: "One of the client's own board columns, by name or id (e.g. 'QA'). '' puts it in the status's own column.",
+        },
+        position: { type: "string", enum: ["top", "bottom"], description: "Where in the column (default top)." },
+      },
+      required: ["taskId"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = moveTaskSchema.parse(args);
+      const clientId = await taskClientId(user, parsed.taskId);
+      const client = await prisma.workspaceClient.findFirst({
+        where: { id: clientId, workspaceId: user.workspaceId },
+        select: { taskBoardColumns: true },
+      });
+      const columns = parseBoardColumns(client?.taskBoardColumns);
+      let status = parsed.status;
+      let boardColumnId: string | null = null;
+      const want = parsed.column?.trim();
+      if (want) {
+        const col = columns.find((c) => c.id === want || c.name.trim().toLowerCase() === want.toLowerCase());
+        if (!col) {
+          const known = columns.map((c) => `${c.name} (${c.stage})`).join(", ") || "none: this board uses the status columns only";
+          throw new Error(`This board has no column "${want}". Its columns: ${known}.`);
+        }
+        if (status && status !== col.stage) {
+          throw new Error(`"${col.name}" is a ${col.stage} column, so a task in it is ${col.stage}, not ${status}.`);
+        }
+        status = col.stage;
+        boardColumnId = col.id;
+      }
+      if (!status) throw new Error("Pass a status, a column, or both.");
+      const edge = await prisma.task.aggregate({
+        where: { workspaceId: user.workspaceId, clientId, status, archivedAt: null, parentId: null, id: { not: parsed.taskId } },
+        _min: { orderKey: true },
+        _max: { orderKey: true },
+      });
+      const orderKey =
+        parsed.position === "bottom" ? (edge._max.orderKey ?? 0) + 1 : (edge._min.orderKey ?? 1) - 1;
+      const moved = await moveTask(user, parsed.taskId, { status, orderKey, boardColumnId });
+      const where = boardColumnId ? columns.find((c) => c.id === boardColumnId)!.name : status;
+      return textResult(moved, `Moved "${moved.title}" to the ${parsed.position ?? "top"} of ${where}.`);
+    },
+  },
+  {
+    name: "bulk_update_tasks",
+    description:
+      "Apply the same change to many tasks at once (up to 200): status, priority, assignees (replaces them), " +
+      "due date ('' clears), category, release, or archive. A category or release must belong to the one " +
+      "client every task is on. Honors your client-scoping: any task outside it fails the whole call.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        taskIds: { type: "array", items: { type: "string" }, description: "Task cuids (from list_tasks)." },
+        status: { type: "string", enum: TASK_STATUS_VALUES },
+        priority: { type: "string", enum: TASK_PRIORITY_VALUES },
+        assigneeIds: { type: "array", items: { type: "string" }, description: "User cuids; [] unassigns." },
+        dueDate: { type: "string", description: "ISO date; '' clears it." },
+        category: { type: "string", description: "Category name or id; '' uncategorises." },
+        release: { type: "string", description: "Release version or id; '' takes them out of their release." },
+        archived: { type: "boolean", description: "true archives, false restores." },
+      },
+      required: ["taskIds"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = bulkUpdateTasksSchema.parse(args);
+      const { taskIds, category, release, dueDate, ...rest } = parsed;
+      let featureBlockId: string | null | undefined;
+      let releaseId: string | null | undefined;
+      if (category !== undefined || release !== undefined) {
+        const rows = await prisma.task.findMany({
+          where: { id: { in: taskIds }, workspaceId: user.workspaceId },
+          select: { clientId: true },
+        });
+        const clients = new Set(rows.map((r) => r.clientId));
+        if (clients.size !== 1) throw new Error("A category or release belongs to one client, and these tasks aren't all on the same one.");
+        const [clientId] = [...clients];
+        if (category !== undefined) featureBlockId = await resolveCategoryRef(user, clientId, category);
+        if (release !== undefined) releaseId = await resolveReleaseRef(user, clientId, release);
+      }
+      const patch = {
+        ...rest,
+        ...(featureBlockId !== undefined ? { featureBlockId } : {}),
+        ...(releaseId !== undefined ? { releaseId } : {}),
+        ...(dueDate !== undefined ? { dueDate: dueDate || null } : {}),
+      };
+      if (Object.keys(patch).length === 0) throw new Error("Pass at least one change to make.");
+      const { updated } = await batchUpdateTasks(user, taskIds, patch);
+      return textResult({ updated }, `Updated ${updated} of ${taskIds.length} task${taskIds.length === 1 ? "" : "s"}.`);
+    },
+  },
+  {
+    name: "list_task_categories",
+    description:
+      "List a client's task categories: the rows of their Timeline (e.g. 'Build', 'ChatEngine'). Each has " +
+      "optional start/end dates (both set = a bar on the Timeline), a colour, and its task count and progress.",
+    inputSchema: {
+      type: "object",
+      properties: { client: { type: "string", description: "Client slug, name, or cuid." } },
+      required: ["client"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = listCategoriesSchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const blocks = await listFeatureBlocks(user, c.id);
+      return textResult(blocks, `${blocks.length} categor${blocks.length === 1 ? "y" : "ies"} on ${c.name}.`);
+    },
+  },
+  {
+    name: "create_task_category",
+    description:
+      "Add a task category (a Timeline row) to a client, added last. Give it start and end dates to draw it " +
+      "as a bar; without both it groups tasks on the board only. Put tasks in it with create_task / update_task's `category`.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        name: { type: "string", description: "e.g. 'Build' (up to 160 characters)." },
+        description: { type: "string" },
+        startDate: { type: "string", description: "ISO date, optional." },
+        endDate: { type: "string", description: "ISO date, optional; on or after the start." },
+        color: { type: "string", description: "Bar colour key from the Timeline's palette, optional." },
+      },
+      required: ["client", "name"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = createCategorySchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const created = await createFeatureBlock(user, {
+        clientId: c.id,
+        name: parsed.name,
+        description: parsed.description,
+        startDate: parsed.startDate ?? null,
+        endDate: parsed.endDate ?? null,
+        color: parsed.color,
+      });
+      return textResult(created, `Added category "${created.name}" to ${c.name} (id: ${created.id}).`);
+    },
+  },
+  {
+    name: "update_task_category",
+    description:
+      "Rename a task category or change its description, dates or colour. Name the category by its name or id. " +
+      "'' clears a date, the description or the colour. Only what you pass changes.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        category: { type: "string", description: "The category's current name or id." },
+        name: { type: "string", description: "New name." },
+        description: { type: "string", description: "'' clears it." },
+        startDate: { type: "string", description: "ISO date; '' clears it." },
+        endDate: { type: "string", description: "ISO date; '' clears it." },
+        color: { type: "string", description: "'' clears it." },
+      },
+      required: ["client", "category"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = updateCategorySchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const id = await requireCategory(user, c.id, parsed.category);
+      const current = (await listFeatureBlocks(user, c.id)).find((b) => b.id === id)!;
+      const start = parsed.startDate === undefined ? current.startDate : parsed.startDate || null;
+      const end = parsed.endDate === undefined ? current.endDate : parsed.endDate || null;
+      if (start && end && new Date(end) < new Date(start)) throw new Error("The end date must be on or after the start date.");
+      const updated = await updateFeatureBlock(user, id, {
+        name: parsed.name,
+        description: parsed.description === undefined ? undefined : parsed.description || null,
+        startDate: parsed.startDate === undefined ? undefined : parsed.startDate || null,
+        endDate: parsed.endDate === undefined ? undefined : parsed.endDate || null,
+        color: parsed.color === undefined ? undefined : parsed.color || null,
+      });
+      return textResult(updated, `Updated category "${updated.name}" on ${c.name}.`);
+    },
+  },
+  {
+    name: "delete_task_category",
+    description:
+      "Delete a task category from a client. Its tasks are kept, uncategorised. Cannot be undone.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        category: { type: "string", description: "The category's name or id." },
+      },
+      required: ["client", "category"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = deleteCategorySchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const id = await requireCategory(user, c.id, parsed.category);
+      const block = (await listFeatureBlocks(user, c.id)).find((b) => b.id === id)!;
+      await deleteFeatureBlock(user, id);
+      return textResult(
+        { deleted: id, tasksKept: block.taskCount },
+        `Deleted category "${block.name}" from ${c.name}; its ${block.taskCount} task${block.taskCount === 1 ? " is" : "s are"} kept, uncategorised.`,
+      );
+    },
+  },
+  {
+    name: "update_release",
+    description:
+      "Change a client's release: its version, name, start/end dates ('' clears one), or hide it from the " +
+      "Board Timeline (hidden: true; its cards stay on the Board). Name the release by version ('v2.0.0') or id.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        release: { type: "string", description: "Its version (e.g. 'v2.0.0') or id, from list_releases." },
+        version: { type: "string", description: "New version." },
+        name: { type: "string", description: "Session or theme name; '' clears it." },
+        startDate: { type: "string", description: "ISO date; '' clears it." },
+        endDate: { type: "string", description: "ISO date; '' clears it." },
+        hidden: { type: "boolean", description: "true hides it from the Board Timeline, false shows it again." },
+      },
+      required: ["client", "release"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = updateReleaseSchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const id = await resolveReleaseRef(user, c.id, parsed.release);
+      if (!id) throw new Error("Name the release (its version or id).");
+      const current = (await listReleases(user, c.id)).find((r) => r.id === id)!;
+      const start = parsed.startDate === undefined ? current.startDate : parsed.startDate || null;
+      const end = parsed.endDate === undefined ? current.endDate : parsed.endDate || null;
+      if (start && end && new Date(end) < new Date(start)) throw new Error("The end date must be on or after the start date.");
+      const updated = await updateRelease(user, id, {
+        version: parsed.version,
+        name: parsed.name === undefined ? undefined : parsed.name || null,
+        startDate: parsed.startDate === undefined ? undefined : parsed.startDate || null,
+        endDate: parsed.endDate === undefined ? undefined : parsed.endDate || null,
+        timelineHidden: parsed.hidden,
+      });
+      return textResult(updated, `Updated release ${releaseLabel(updated)} on ${c.name}.`);
+    },
+  },
+  {
+    name: "delete_release",
+    description:
+      "Delete a client's release. Its tasks are kept, out of any release. Cannot be undone; to take it off " +
+      "the Timeline but keep it, use update_release with hidden: true.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        release: { type: "string", description: "Its version (e.g. 'v2.0.0') or id." },
+      },
+      required: ["client", "release"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = deleteReleaseSchema.parse(args);
+      const c = await resolveClient(user, parsed.client);
+      const id = await resolveReleaseRef(user, c.id, parsed.release);
+      if (!id) throw new Error("Name the release (its version or id).");
+      const release = (await listReleases(user, c.id)).find((r) => r.id === id)!;
+      await deleteRelease(user, id);
+      return textResult({ deleted: id }, `Deleted release ${releaseLabel(release)} from ${c.name}; its tasks are kept.`);
     },
   },
   {

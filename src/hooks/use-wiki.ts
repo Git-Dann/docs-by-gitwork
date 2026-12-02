@@ -1321,3 +1321,17 @@ export function useRefreshMonitors() {
     },
   });
 }
+
+/** Pages (§180): switch the section on or off for a client's wiki. */
+export function useSetWikiTextPagesEnabled(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) =>
+      apiFetch(`/api/clients/${encodeURIComponent(slug)}/wiki/text-pages`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ enabled }),
+      }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
+  });
+}

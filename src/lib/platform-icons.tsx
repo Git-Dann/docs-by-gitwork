@@ -79,7 +79,24 @@ import {
 
 export type PlatformMarkInfo =
   | { kind: "brand"; icon: SimpleIcon; label: string; fill: string | null }
-  | { kind: "generic"; icon: ComponentType<{ className?: string }>; label: string };
+  | { kind: "generic"; icon: ComponentType<{ className?: string }>; label: string; tone: MarkTone };
+
+/**
+ * A generic mark's colour, by what the platform is (§190): a web app reads blue, an API violet,
+ * a mobile app green, and so on, so a grid of them can be told apart at a glance. Brand marks keep
+ * their official colour. Each tone is a tint plus a mid-strength ink, chosen to read on both the
+ * light and the dark surfaces, since the neutral scale isn't remapped in dark mode.
+ */
+export type MarkTone = "blue" | "violet" | "emerald" | "amber" | "teal" | "orange" | "neutral";
+const TONE_TILE: Record<MarkTone, { tile: string; ink: string }> = {
+  blue: { tile: "border-[rgba(37,99,235,0.22)] bg-[rgba(37,99,235,0.08)]", ink: "text-[#2563eb]" },
+  violet: { tile: "border-[rgba(124,58,237,0.22)] bg-[rgba(124,58,237,0.08)]", ink: "text-[#7c3aed]" },
+  emerald: { tile: "border-[rgba(5,150,105,0.22)] bg-[rgba(5,150,105,0.08)]", ink: "text-[#059669]" },
+  amber: { tile: "border-[rgba(217,119,6,0.24)] bg-[rgba(217,119,6,0.09)]", ink: "text-[#d97706]" },
+  teal: { tile: "border-[rgba(13,148,136,0.22)] bg-[rgba(13,148,136,0.08)]", ink: "text-[#0d9488]" },
+  orange: { tile: "border-[rgba(234,88,12,0.22)] bg-[rgba(234,88,12,0.08)]", ink: "text-[#ea580c]" },
+  neutral: { tile: "border-[var(--border-3)] bg-[var(--surface-1)]", ink: "text-[var(--text-3)]" },
+};
 
 /** [hosts (exact or subdomain), icon, label override?]. First match wins, so specific hosts lead. */
 const BY_HOST: Array<[string[], SimpleIcon, string?]> = [
@@ -180,8 +197,8 @@ function brand(icon: SimpleIcon, label?: string): PlatformMarkInfo {
   return { kind: "brand", icon, label: label ?? icon.title, fill: brandFill(icon.hex) };
 }
 
-function generic(icon: ComponentType<{ className?: string }>, label: string): PlatformMarkInfo {
-  return { kind: "generic", icon, label };
+function generic(icon: ComponentType<{ className?: string }>, label: string, tone: MarkTone = "neutral"): PlatformMarkInfo {
+  return { kind: "generic", icon, label, tone };
 }
 
 /**
@@ -199,7 +216,7 @@ export function detectPlatformMark(url?: string | null, platformType?: string | 
     }
     // Amazon asked Simple Icons to remove its marks, so there is no official one to use.
     if (["amazon.com", "amazon.co.uk", "amzn.to"].some((c) => hostMatches(host, c))) {
-      return generic(ShoppingBagIcon, "Amazon");
+      return generic(ShoppingBagIcon, "Amazon", "orange");
     }
   }
 
@@ -207,13 +224,13 @@ export function detectPlatformMark(url?: string | null, platformType?: string | 
   if (pt === "IOS APP STORE" || pt === "IOS" || pt === "APP STORE") return brand(siAppstore);
   if (pt === "GOOGLE PLAY" || pt === "ANDROID" || pt === "PLAY STORE") return brand(siGoogleplay);
   if (pt === "WORDPRESS") return brand(siWordpress);
-  if (pt === "AMAZON FIRE TV" || pt === "FIRETV" || pt === "FIRE TV") return generic(TvIcon, "Amazon Fire TV");
-  if (pt === "ANALYTICS" || pt === "ANALYTICS PLATFORM") return generic(ChartBarIcon, "Analytics");
-  if (pt.includes("API")) return generic(CodeBracketIcon, "API");
-  if (pt === "ADMIN_PANEL" || pt === "ADMIN PANEL" || pt === "ADMIN") return generic(CogIcon, "Admin");
-  if (pt === "MOBILE_APP" || pt === "MOBILE APP" || pt === "MOBILE") return generic(DevicePhoneMobileIcon, "Mobile");
+  if (pt === "AMAZON FIRE TV" || pt === "FIRETV" || pt === "FIRE TV") return generic(TvIcon, "Amazon Fire TV", "orange");
+  if (pt === "ANALYTICS" || pt === "ANALYTICS PLATFORM") return generic(ChartBarIcon, "Analytics", "teal");
+  if (pt.includes("API") || pt.includes("BACKEND")) return generic(CodeBracketIcon, "API", "violet");
+  if (pt === "ADMIN_PANEL" || pt === "ADMIN PANEL" || pt === "ADMIN") return generic(CogIcon, "Admin", "amber");
+  if (pt === "MOBILE_APP" || pt === "MOBILE APP" || pt === "MOBILE") return generic(DevicePhoneMobileIcon, "Mobile", "emerald");
 
-  return generic(GlobeAltIcon, "Website");
+  return generic(GlobeAltIcon, "Website", "blue");
 }
 
 /**
@@ -235,11 +252,13 @@ export function PlatformMark({
   const lg = size === "lg";
   const sm = size === "sm";
   const mark = detectPlatformMark(url, platformType);
+  const tone = TONE_TILE[mark.kind === "generic" ? mark.tone : "neutral"];
   return (
     <span
       className={[
         lg ? "h-14 w-14 rounded-[12px]" : sm ? "h-7 w-7 rounded-[6px]" : "h-9 w-9 rounded-[8px]",
-        "flex shrink-0 items-center justify-center border border-[var(--border-3)] bg-[var(--surface-1)]",
+        "flex shrink-0 items-center justify-center border",
+        tone.tile,
         className ?? "",
       ].join(" ")}
       title={mark.label}
@@ -256,16 +275,16 @@ export function PlatformMark({
           <path d={mark.icon.path} fill={mark.fill ?? "currentColor"} />
         </svg>
       ) : (
-        <GenericMark icon={mark.icon} label={mark.label} large={lg} />
+        <GenericMark icon={mark.icon} label={mark.label} large={lg} ink={tone.ink} />
       )}
     </span>
   );
 }
 
-function GenericMark({ icon: Icon, label, large }: { icon: ComponentType<{ className?: string }>; label: string; large?: boolean }) {
+function GenericMark({ icon: Icon, label, large, ink }: { icon: ComponentType<{ className?: string }>; label: string; large?: boolean; ink: string }) {
   return (
     <>
-      <Icon className={large ? "h-7 w-7 text-[var(--text-3)]" : "h-[18px] w-[18px] text-[var(--text-3)]"} />
+      <Icon className={`${large ? "h-7 w-7" : "h-[18px] w-[18px]"} ${ink}`} />
       <span className="sr-only">{label}</span>
     </>
   );

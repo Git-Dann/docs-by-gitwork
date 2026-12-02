@@ -56,7 +56,22 @@ export interface InlineRenderOptions {
   strongClassName?: string;
   /** `false` leaves `_x_` as literal text. Default true. */
   underscoreItalic?: boolean;
+  /**
+   * Read a backslash before ASCII punctuation as CommonMark does: `\*` is a literal `*`, not the
+   * start of italics, and the backslash isn't drawn. **On by default (§181).** Both editors that
+   * write this Markdown (Docs' rich text field and the wiki's Pages, §180) serialize with
+   * prosemirror-markdown, which escapes typed text that would otherwise read as Markdown
+   * (`2 \* 3`, `\[draft\]`, a line starting `\- `), and parse it back with markdown-it, which
+   * reads those escapes. With this off the renderer disagreed with the editor and the client saw
+   * the backslashes. `false` exists only for a caller drawing text that isn't Markdown.
+   */
+  backslashEscapes?: boolean;
 }
+
+const ESCAPE_SOURCE = "(\\\\[!-/:-@\\[-`{-~])";
+const INLINE_WITH_ESCAPES_RE = new RegExp(`${ESCAPE_SOURCE}|${INLINE_RE.source}`);
+const ESCAPED_CHAR_RE = /\\([!-/:-@[-`{-~])/g;
+const WORD_CHAR = /[\p{L}\p{N}]/u;
 
 const DEFAULT_LINK_CLASS = "font-medium text-[var(--brand-700)] underline underline-offset-2";
 const DEFAULT_CODE_CLASS =
@@ -73,12 +88,16 @@ export function renderInline(
     codeClassName = DEFAULT_CODE_CLASS,
     strongClassName = DEFAULT_STRONG_CLASS,
     underscoreItalic = true,
+    backslashEscapes = true,
   } = options;
+  const re = backslashEscapes ? INLINE_WITH_ESCAPES_RE : INLINE_RE;
+  // Inside a mark's text, an escape is still just the character it escapes.
+  const lit = (s: string) => (backslashEscapes ? s.replace(ESCAPED_CHAR_RE, "$1") : s);
   const out: ReactNode[] = [];
   let rest = text;
   let i = 0;
   while (rest.length) {
-    const m = rest.match(INLINE_RE);
+    const m = rest.match(re);
     if (!m || m.index === undefined) {
       out.push(rest);
       break;
@@ -86,7 +105,16 @@ export function renderInline(
     if (m.index > 0) out.push(rest.slice(0, m.index));
     const token = m[0];
     const key = `${keyPrefix}-${i++}`;
-    if (!underscoreItalic && token.startsWith("_")) {
+    if (backslashEscapes && token.length === 2 && token[0] === "\\") {
+      out.push(token[1]);
+      rest = rest.slice(m.index + 2);
+      continue;
+    }
+    // `_x_` is italic only at a word's edge, as in CommonMark (and in the editor, which parses it
+    // that way): typed `MY_VAR_NAME` is an identifier, not MY<em>VAR</em>NAME (§181).
+    const at = text.length - rest.length + m.index;
+    const intraword = WORD_CHAR.test(text[at - 1] ?? "") || WORD_CHAR.test(text[at + token.length] ?? "");
+    if (token.startsWith("_") && (!underscoreItalic || intraword)) {
       // Not a mark on this surface: emit the underscore as text and re-scan from the next
       // character, so a later real token (`**x**`, a link) on the same line still renders.
       out.push("_");
@@ -105,7 +133,7 @@ export function renderInline(
             rel="noopener noreferrer nofollow"
             className={linkClassName}
           >
-            {lm[1]}
+            {lit(lm[1])}
           </a>
         ) : (
           lm?.[1] ?? token
@@ -128,17 +156,17 @@ export function renderInline(
       // client's proposal.
       out.push(
         <strong key={key} className={strongClassName}>
-          <em>{token.slice(3, -3)}</em>
+          <em>{lit(token.slice(3, -3))}</em>
         </strong>,
       );
     } else if (token.startsWith("**")) {
       out.push(
         <strong key={key} className={strongClassName}>
-          {token.slice(2, -2)}
+          {lit(token.slice(2, -2))}
         </strong>,
       );
     } else if (token.startsWith("*")) {
-      out.push(<em key={key}>{token.slice(1, -1)}</em>);
+      out.push(<em key={key}>{lit(token.slice(1, -1))}</em>);
     } else if (token.startsWith("_")) {
       out.push(<em key={key}>{token.slice(1, -1)}</em>);
     } else if (token.startsWith("`")) {

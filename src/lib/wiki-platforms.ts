@@ -16,6 +16,11 @@ export interface WikiPlatform {
   /** ISO date (UTC midnight), or null. */
   renewsOn: string | null;
   renewalNote: string | null;
+  /**
+   * Whether Gitwork holds sign-in details for it (§190). A yes/no only, read from a COUNT of
+   * its logins: the logins themselves are never loaded for the wiki.
+   */
+  hasLogins: boolean;
 }
 
 export interface WikiPlatformsSection {
@@ -54,6 +59,7 @@ export function toWikiPlatform(p: {
   links: unknown;
   renewsOn: Date | null;
   renewalNote: string | null;
+  _count?: { logins: number } | null;
 }): WikiPlatform {
   return {
     id: p.id,
@@ -65,6 +71,7 @@ export function toWikiPlatform(p: {
     links: normalisePlatformLinks(p.links),
     renewsOn: p.renewsOn ? p.renewsOn.toISOString() : null,
     renewalNote: p.renewalNote?.trim() || null,
+    hasLogins: (p._count?.logins ?? 0) > 0,
   };
 }
 

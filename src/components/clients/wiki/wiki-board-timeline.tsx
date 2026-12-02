@@ -633,23 +633,23 @@ function EditDatesForm({
         </label>
       )}
       {error ? <p className="text-[12px] text-red-700">{error}</p> : null}
-      <div className="flex items-center justify-end gap-2">
+      {/* No Cancel: clicking outside the popover, or Esc, closes it. Hide is an outlined button
+          so it sits on the same edge as the fields above, not flush against the panel's. */}
+      <div className="flex items-center gap-2 pt-1">
         {onSetHidden ? (
           <button
             type="button"
-            className="app-button app-button-tertiary app-button-sm mr-auto h-8 px-2 text-[var(--text-3)]"
+            className="app-button app-button-secondary app-button-sm inline-flex h-8 items-center gap-1.5"
             disabled={saving}
             onClick={() => void toggleHidden()}
             title={release.hidden ? "Show this release on the timeline again" : "Take it off the timeline. Its cards stay on the Board, and Show hidden brings it back."}
             data-timeline-toggle-hidden
           >
+            <EyeSlashIcon className="h-4 w-4" aria-hidden />
             {release.hidden ? "Show on timeline" : "Hide"}
           </button>
         ) : null}
-        <button type="button" className="app-button app-button-secondary app-button-sm h-8" onClick={close}>
-          Cancel
-        </button>
-        <button type="button" className="app-button app-button-primary app-button-sm h-8" disabled={saving} onClick={() => void save()}>
+        <button type="button" className="app-button app-button-primary app-button-sm ml-auto h-8" disabled={saving} onClick={() => void save()}>
           {saving ? "Saving…" : "Save dates"}
         </button>
       </div>

@@ -78,6 +78,9 @@ export function clientVisibleSections(wiki: WikiDTO): WikiSection[] {
     ...(wiki.comparisons.enabled && wiki.comparisons.comparisons.some(isPublishableComparison)
       ? (["comparisons"] as const)
       : []),
+    // Pages shows once it is switched on, even with no page yet: the client writes here too
+    // (§180), so an empty section is their invitation to start one, not a broken link.
+    ...(wiki.freePages?.enabled ? (["pages"] as const) : []),
     // The Board needs at least one card. Enabled-and-empty would show the client a board of
     // empty columns, which reads as "nothing is planned".
     ...(wiki.board.enabled && boardSummaryOf(wiki.board).items > 0

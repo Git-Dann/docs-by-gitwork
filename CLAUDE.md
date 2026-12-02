@@ -939,3 +939,16 @@ be resolved by reading. Do not renumber either one.
 - **§177** — The MCP's `list_tasks` includes archived tasks, rather than returning only them
 - **§178** — The client moves a release's dates on their Board Timeline
 - **§179** — A release can be hidden from the Board Timeline
+- **§180** — Pages: free-text pages in a client's wiki
+- **§181** — Docs no longer shows stray backslashes, or italics inside a word
+- **§182** — Dispatch and the MCP read Pages
+- **§183** — The Timeline popover: no Cancel, and Hide off the edge
+- **§184** — Pages: New FAQ, and questions that fold open
+- **§185** — `/clients/<slug>` forwards to Portal
+- **§186** — The MCP can run the task board
+- **§187** — The timeline opens on Week, with a column per day
+- **§188** — The MCP switches on the rest of a client's wiki, and adds to the Changelog
+- **§189** — Launchpad can be removed from a wiki again
+- **§190** — Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
+- **§191** — Resolved incidents are a short history, not a wall of cards
+- **§192** — The wiki team shows the same photos as Portal, and the status dot is a dot

@@ -745,7 +745,7 @@ const getTaskTool = tool({
 const searchProject = tool({
   name: "search_project",
   description:
-    "Search everything Foundry holds for this client at once: tasks, meeting notes, wiki pages and documents. Returns short snippets with ids; open one with get_task, get_meeting, get_wiki_page or get_document. For Drive files use search_drive; for Slack, read_slack.",
+    "Search everything Foundry holds for this client at once: tasks, meeting notes, wiki pages (including its free-text Pages: FAQs, sources of truth) and documents. Returns short snippets with ids; open one with get_task, get_meeting, get_wiki_page or get_document. For Drive files use search_drive; for Slack, read_slack.",
   input_schema: obj({ query: { type: "string" } }, ["query"]),
   schema: z.object({ query: z.string().min(1).max(200) }).strict(),
   status: "Searching the project",
@@ -753,7 +753,7 @@ const searchProject = tool({
     const q = query.trim();
     const contains = { contains: q, mode: "insensitive" as const };
     const { listClientMeetings } = await import("@/server/meetings");
-    const [tasks, meetings, wiki, docs] = await Promise.all([
+    const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
       prisma.task.findMany({
         where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [{ title: contains }, { description: contains }] },
         select: { id: true, title: true, status: true },
@@ -776,6 +776,13 @@ const searchProject = tool({
         select: { id: true, title: true, documentType: true },
         take: 5,
       }),
+      // Pages (§180): the wiki's free-text pages, written by the team and the client.
+      prisma.wikiTextPage.findMany({
+        where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [{ title: contains }, { content: contains }] },
+        select: { id: true, title: true, content: true, teamOnly: true },
+        orderBy: { updatedAt: "desc" },
+        take: 5,
+      }),
     ]);
     const lower = q.toLowerCase();
     const snippet = (text: string) => {
@@ -783,10 +790,13 @@ const searchProject = tool({
       const start = Math.max(0, at - 80);
       return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
     };
-    const wikiHits = wiki
-      .map((p) => ({ p, text: textOf(p.content).join("\n") }))
-      .filter(({ p, text }) => p.title.toLowerCase().includes(lower) || text.toLowerCase().includes(lower))
-      .slice(0, 5);
+    const wikiHits = [
+      ...wiki
+        .map((p) => ({ p, text: textOf(p.content).join("\n") }))
+        .filter(({ p, text }) => p.title.toLowerCase().includes(lower) || text.toLowerCase().includes(lower))
+        .slice(0, 5),
+      ...textPages.map((p) => ({ p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` }, text: p.content })),
+    ];
     const sections = [
       tasks.length ? `Tasks:\n${tasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
       meetings.length
@@ -826,7 +836,8 @@ const getMeetingTool = tool({
 
 const getWikiPage = tool({
   name: "get_wiki_page",
-  description: "One page of this client's wiki (runbook, architecture, API docs and so on). Pass its id from search_project.",
+  description:
+    "One page of this client's wiki: a runbook, architecture, API docs and so on, or one of its free-text Pages (FAQs, sources of truth). Pass its id from search_project.",
   input_schema: obj({ pageId: { type: "string" } }, ["pageId"]),
   schema: z.object({ pageId: z.string().min(1).max(60) }).strict(),
   status: "Reading the wiki",
@@ -835,7 +846,19 @@ const getWikiPage = tool({
       where: { id: pageId, wiki: { clientId: scope.client.id } },
       select: { id: true, title: true, content: true },
     });
-    if (!page) return { text: "No wiki page with that id on this client.", isError: true };
+    if (!page) {
+      // A free-text Page (§180). A team-only one is never on the client's wiki: say so.
+      const free = await prisma.wikiTextPage.findFirst({
+        where: { id: pageId, archivedAt: null, wiki: { clientId: scope.client.id } },
+        select: { id: true, title: true, content: true, teamOnly: true },
+      });
+      if (!free) return { text: "No wiki page with that id on this client.", isError: true };
+      const note = free.teamOnly ? "(Team-only Page: not on the client's wiki. Don't quote it to the client.)\n\n" : "";
+      return {
+        text: asSource("wiki", free.id, `${free.title}\n\n${note}${free.content || "(empty)"}`),
+        sources: [{ kind: "wiki", id: free.id, label: free.title, href: `/app/portal/${scope.client.slug}/wiki#pages` }],
+      };
+    }
     const text = typeof page.content === "string" ? page.content : textOf(page.content).join("\n");
     return {
       text: asSource("wiki", page.id, `${page.title}\n\n${text || "(empty)"}`),

@@ -53,6 +53,7 @@ import { loadWikiInsights, type WikiInsightsSection } from "./wiki-insights";
 import { loadWikiCosts } from "./wiki-costs";
 import { EMPTY_ESTIMATES, loadWikiEstimates } from "./wiki-estimates";
 import { EMPTY_COMPARISONS, loadWikiComparisons } from "./wiki-comparisons";
+import { EMPTY_TEXT_PAGES, loadWikiTextPages } from "./wiki-text-pages";
 import { EMPTY_BOARD, forPublicBoard, loadWikiBoard, scopeBoardToSection } from "./wiki-board";
 import { liteBoard } from "@/lib/wiki-board-summary";
 import { isPublishable as isPublishableComparison } from "@/lib/wiki-comparisons";
@@ -66,6 +67,7 @@ import { forPublicDrive, loadWikiDrive } from "./wiki-drive";
 import { EMPTY_DRIVE, type WikiDriveSection } from "@/lib/client-drive";
 import type { WikiEstimatesSection } from "@/types/wiki-estimates";
 import type { WikiComparisonsSection } from "@/types/wiki-comparisons";
+import type { WikiTextPagesSection } from "@/types/wiki-text-pages";
 import type { WikiBoardSection } from "@/types/wiki-board";
 import type { CostModel } from "@/types/wiki-costs";
 import { loadWikiSupport, type WikiSupportSection } from "./wiki-support";
@@ -106,6 +108,7 @@ export { countCourseRequests, type CourseRequestCounts } from "@/lib/course-requ
 import { countCourseRequests, type CourseRequestCounts } from "@/lib/course-request-counts";
 import { EMPTY_UPDATES_SUMMARY, type WikiUpdatesSummary } from "@/lib/wiki-updates";
 import { loadWikiUpdatesSummary } from "@/server/wiki-updates";
+import { placementAvatarUrl } from "@/lib/client-developers";
 
 export interface CourseRequestRecord {
   id: string;
@@ -466,6 +469,12 @@ export interface WikiDTO {
    */
   comparisons: WikiComparisonsSection;
   /**
+   * Pages (§180): free-text pages — FAQs, sources of truth, descriptions — that the team and the
+   * client both write. Named `freePages` because `pages` is already the six doc pages above. The
+   * client's copy never carries a team-only page.
+   */
+  freePages: WikiTextPagesSection;
+  /**
    * Retired (CLAUDE.md §127): Sheets is no longer a section — its rows became Board cards.
    * Always empty. Kept on the wire so an app build that still decodes the field doesn't fail.
    */
@@ -708,7 +717,20 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
   const placements = await prisma.placement.findMany({
     where: { clientId, endDate: null, candidate: { devGroup: { not: "PRO_BONO" } } },
     orderBy: { startDate: "asc" },
-    select: { candidate: { select: { id: true, name: true, avatarUrl: true, wikiBio: true } } },
+    select: {
+      candidate: {
+        select: {
+          id: true,
+          name: true,
+          avatarUrl: true,
+          wikiBio: true,
+          // Their own account photo comes first, as on Portal's Developers card (§192): a
+          // developer who set a photo on their account but not on their Staff record showed
+          // as initials here and as a photo there.
+          member: { select: { user: { select: { avatarUrl: true } } } },
+        },
+      },
+    },
   });
   const seen = new Set<string>();
   const team: WikiTeamMember[] = [];
@@ -716,7 +738,12 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
     const c = p.candidate;
     if (!c || seen.has(c.id)) continue;
     seen.add(c.id);
-    team.push({ name: c.name, initials: initialsOf(c.name), avatarUrl: c.avatarUrl, bio: c.wikiBio ?? null });
+    team.push({
+      name: c.name,
+      initials: initialsOf(c.name),
+      avatarUrl: placementAvatarUrl(c.member?.user.avatarUrl ?? null, c.avatarUrl),
+      bio: c.wikiBio ?? null,
+    });
   }
   return team;
 }
@@ -1182,6 +1209,7 @@ async function buildDTO(
     costs,
     estimates,
     comparisons,
+    freePages,
     board,
     support,
     standups,
@@ -1234,6 +1262,7 @@ async function buildDTO(
     }),
     settle("estimates", () => loadWikiEstimates(wiki.clientId), EMPTY_ESTIMATES),
     settle("comparisons", () => loadWikiComparisons(wiki.clientId), EMPTY_COMPARISONS),
+    settle("freePages", () => loadWikiTextPages(wiki.clientId), EMPTY_TEXT_PAGES),
     settle("board", () => loadWikiBoard(wiki.clientId), EMPTY_BOARD),
     settle("support", () => loadWikiSupport(wiki.clientId), {
       enabled: false,
@@ -1321,6 +1350,7 @@ async function buildDTO(
     costs,
     estimates,
     comparisons,
+    freePages,
     sheets: RETIRED_SHEETS,
     board,
     deliveryEnabled: wiki.deliveryEnabled ?? false,
@@ -3467,7 +3497,7 @@ export async function deleteWikiUser(clientId: string, userId: string): Promise<
 }
 
 /** Sections that can be individually shared (Design System has its own share). */
-const SHAREABLE_SECTIONS = [
+export const SHAREABLE_SECTIONS = [
   "timeline",
   "monitors",
   "documents",
@@ -3480,6 +3510,7 @@ const SHAREABLE_SECTIONS = [
   "costs",
   "estimates",
   "comparisons",
+  "pages",
   "board",
   "roundup",
   "delivery",
@@ -3563,6 +3594,10 @@ function forPublic(dto: WikiDTO): WikiDTO {
     comparisons: dto.comparisons.enabled
       ? { enabled: true, comparisons: dto.comparisons.comparisons.filter(isPublishableComparison) }
       : { enabled: false, comparisons: [] },
+    // A team-only page is ours; nothing leaves while the section is off (§180).
+    freePages: dto.freePages.enabled
+      ? { enabled: true, pages: dto.freePages.pages.filter((p) => !p.teamOnly) }
+      : { enabled: false, pages: [] },
     sheets: RETIRED_SHEETS,
     // The board is built from an allow-list of client-safe fields; nothing leaves while it's off.
     board: forPublicBoard(dto.board),

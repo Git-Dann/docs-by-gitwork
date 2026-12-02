@@ -38,6 +38,7 @@ function bare(): AnyWiki {
     costs: { enabled: false, items: [] },
     estimates: { enabled: false, estimates: [] },
     comparisons: { enabled: false, comparisons: [] },
+    freePages: { enabled: false, pages: [] },
     sheets: { enabled: false, sheets: [] },
     board: { enabled: false, lanes: [], releases: [], areas: [] },
     support: { enabled: false, linked: false },
@@ -83,6 +84,12 @@ describe("clientVisibleSections", () => {
     const after = clientVisibleSections(trimmed);
     expect(after).not.toContain("metrics");
     expect(after).not.toContain("comparisons");
+  });
+
+  it("offers Pages once it is on, even before anyone has written one (§180)", () => {
+    expect(clientVisibleSections(bare())).not.toContain("pages");
+    const on = { ...bare(), freePages: { enabled: true, pages: [] } } as unknown as AnyWiki;
+    expect(clientVisibleSections(on)).toContain("pages");
   });
 
   it("never offers the retired Sheets section, even to a wiki that had it switched on (§127)", () => {

@@ -1322,6 +1322,18 @@ const demoWiki: WikiDTO = {
           { id: "u5", status: "resolved", message: "API is responding again after 29 min.", isPublic: true, automatic: true, authorName: null, createdAt: atDays(-5.98) },
         ],
       },
+      // Older, resolved: these show as the short history under the open card (§191).
+      ...[9, 14, 21, 30, 44].map((ago, n) => ({
+        id: `inc-old-${n}`, monitorId: n % 2 ? "mon2" : "mon3", monitorName: n % 2 ? "API" : "Web app",
+        kind: (n % 2 ? "down" : "flaky") as "down" | "flaky",
+        title: n % 2 ? "API is down" : "Web app is unstable",
+        startedAt: atDays(-ago), resolvedAt: atDays(-ago + 0.004 * (n + 1)), acknowledgedAt: null, acknowledgedByName: null,
+        status: "resolved" as const,
+        updates: [
+          { id: `uo${n}a`, status: "investigating" as const, message: `Detected automatically: ${n % 2 ? "API stopped responding" : "Web app is failing some of its checks"}.`, isPublic: true, automatic: true, authorName: null, createdAt: atDays(-ago) },
+          { id: `uo${n}b`, status: "resolved" as const, message: `${n % 2 ? "API" : "Web app"} is responding again.`, isPublic: true, automatic: true, authorName: null, createdAt: atDays(-ago + 0.004 * (n + 1)) },
+        ],
+      })),
     ],
   },
   team: [
@@ -1655,6 +1667,7 @@ const demoWiki: WikiDTO = {
         links: [{ label: "Status page", url: "https://status.northwind.co" }],
         renewsOn: atDays(9),
         renewalNote: "Domain (northwind.co)",
+        hasLogins: true,
       },
       {
         id: "plat-ios",
@@ -1666,6 +1679,7 @@ const demoWiki: WikiDTO = {
         links: [],
         renewsOn: atDays(54),
         renewalNote: "Apple developer account",
+        hasLogins: false,
       },
       {
         id: "plat-admin",
@@ -1677,6 +1691,7 @@ const demoWiki: WikiDTO = {
         links: [],
         renewsOn: null,
         renewalNote: null,
+        hasLogins: true,
       },
     ],
   },
@@ -1733,6 +1748,22 @@ const demoWiki: WikiDTO = {
    * carrying only a well-behaved estimate would verify the CSS and nothing else (§43.3).
    */
   comparisons: { enabled: true, comparisons: demoComparisons },
+  freePages: {
+    enabled: true,
+    pages: [
+      {
+        id: "demo-page-faq",
+        title: "FAQs",
+        content:
+          "## Signing in\n\n### How do I get access?\n\nAsk your Gitwork lead to invite your work email.\n\n### I forgot my password\n\nUse **Forgot password** on the sign-in page.\n\n## Releases\n\n| Question | Answer |\n|---|---|\n| How often do you ship? | Every two weeks |\n| Where are the notes? | The **Changelog** in this wiki |",
+        teamOnly: false,
+        createdByName: "Dan",
+        updatedByName: "Dan",
+        createdAt: "2026-11-02T09:00:00.000Z",
+        updatedAt: "2026-11-20T09:00:00.000Z",
+      },
+    ],
+  },
   sheets: { enabled: false, sheets: [] },
   board: { enabled: false, showAllTasks: false, lanes: [], releases: [], areas: [], keyDates: [] },
   estimates: {
@@ -5414,6 +5445,52 @@ export function resolveDemoApi(
     const code = resolveDemoCode(demoWiki.codeHandover, pathname, init);
     if (code !== undefined) return code;
   }
+  // Pages (§180): free-text pages, written to the fixture so a save survives the refetch.
+  {
+    const m = /^\/api\/clients\/[^/]+\/wiki\/text-pages(?:\/([^/]+))?(\/restore)?$/.exec(pathname);
+    if (m) {
+      const method = (init?.method ?? "GET").toUpperCase();
+      const body = (typeof init?.body === "string" ? JSON.parse(init.body) : {}) as Record<string, unknown>;
+      const section = demoWiki.freePages;
+      const now = new Date().toISOString();
+      if (!m[1]) {
+        if (method === "PATCH") section.enabled = body.enabled === true;
+        if (method === "POST") {
+          const page = {
+            id: `pg-${Date.now().toString(36)}`,
+            title: typeof body.title === "string" ? body.title : "Untitled page",
+            content: typeof body.content === "string" ? body.content : "",
+            teamOnly: body.teamOnly === true,
+            createdByName: "Demo User",
+            updatedByName: "Demo User",
+            createdAt: now,
+            updatedAt: now,
+          };
+          section.pages.push(page);
+          return { page };
+        }
+        return { ...section, deleted: [] };
+      }
+      const i = section.pages.findIndex((p) => p.id === m[1]);
+      if (i === -1) return { deleted: false };
+      if (method === "DELETE") {
+        section.pages.splice(i, 1);
+        return { deleted: m[1] };
+      }
+      if (method === "PATCH") {
+        const prev = section.pages[i];
+        section.pages[i] = {
+          ...prev,
+          title: typeof body.title === "string" ? body.title : prev.title,
+          content: typeof body.content === "string" ? body.content : prev.content,
+          teamOnly: typeof body.teamOnly === "boolean" ? body.teamOnly : prev.teamOnly,
+          updatedByName: "Demo User",
+          updatedAt: now,
+        };
+      }
+      return { page: section.pages[i] };
+    }
+  }
   // Comparisons — writes are applied to the fixture, so an edit survives the refetch that
   // follows it. A demo where saving changes nothing verifies the CSS and nothing else (§43.3).
   {
@@ -5494,6 +5571,7 @@ export function resolveDemoApi(
       // it is the only kind of cast left in this file, and it cannot hide a shape difference
       // because there is no source type to differ from.
       comparisons: JSON.parse(JSON.stringify(demoWiki.comparisons)) as WikiDTO["comparisons"],
+      freePages: JSON.parse(JSON.stringify(demoWiki.freePages)) as WikiDTO["freePages"],
       board: demoBoardSection(),
       courseRequestCounts: countCourseRequests(demoWiki.courseRequests),
     };

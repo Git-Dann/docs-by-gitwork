@@ -20,6 +20,7 @@ import {
   BookOpenIcon,
   CalculatorIcon,
   TableCellsIcon,
+  DocumentTextIcon,
   RectangleStackIcon,
   CalendarDaysIcon,
   ChartBarIcon,
@@ -56,6 +57,7 @@ export type WikiSection =
   | "costs"
   | "estimates"
   | "comparisons"
+  | "pages"
   | "board"
   | "roundup"
   | "updates"
@@ -230,6 +232,7 @@ export function WikiSidebar({
       "costs",
       "estimates",
       "comparisons",
+      "pages",
       "board",
       "roundup",
       "updates",
@@ -435,6 +438,7 @@ export function WikiSidebar({
         ])}
         {group("docs", [
           navItem("design-system", "Design System", <CubeTransparentIcon />),
+          navItem("pages", "Pages", <DocumentTextIcon />),
           navItem("code-handover", "Code Handover", <CpuChipIcon />),
           // The six doc pages share ONE row; the page itself has tabs between them. Each
           // page keeps its own section id, so hash links and per-page shares still work.
