@@ -1,6 +1,6 @@
 /**
  * Integration connections: made by a Gitwork admin, completed by the client through a connect
- * link (docs/jira-sync-plan.md, CLAUDE.md §192).
+ * link (docs/jira-sync-plan.md, CLAUDE.md §193).
  *
  *   admin: "Connect Jira"  → a PENDING connection + a link /connect/<token> (14 days)
  *   client: opens the link → Atlassian's own approval screen → back to the link → picks a project

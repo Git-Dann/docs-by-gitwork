@@ -3,7 +3,7 @@ import { mergeFields } from "../three-way";
 
 const base = { title: "A", status: "TODO", dueDate: null };
 
-describe("mergeFields: the client wins (CLAUDE.md §192)", () => {
+describe("mergeFields: the client wins (CLAUDE.md §193)", () => {
   it("takes everything from the client's tool when there is no base yet", () => {
     const r = mergeFields({ base: null, local: { title: "old", status: "TODO", dueDate: null }, external: base });
     expect(r.decisions).toEqual([{ field: "title", action: "take-external" }]);

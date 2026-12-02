@@ -5971,7 +5971,7 @@ export async function getMoneyProjects(): Promise<{ projects: import("@/types/pr
   return apiFetch("/api/money/projects");
 }
 
-// ── Integrations (CLAUDE.md §192) ────────────────────────────────────────────────────────────────
+// ── Integrations (CLAUDE.md §193) ────────────────────────────────────────────────────────────────
 
 export async function getClientIntegrations(
   slug: string,

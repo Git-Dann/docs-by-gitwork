@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Portal client page's Integrations card (CLAUDE.md §192, docs/jira-sync-plan.md): connect the
+ * The Portal client page's Integrations card (CLAUDE.md §193, docs/jira-sync-plan.md): connect the
  * client's own Jira through a link they open, then watch the sync. Admin+ only; the API enforces it.
  */
 

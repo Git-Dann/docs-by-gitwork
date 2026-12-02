@@ -1,5 +1,5 @@
 /**
- * The client clicked "Connect Jira" on their connect link (CLAUDE.md §192). Sends them to
+ * The client clicked "Connect Jira" on their connect link (CLAUDE.md §193). Sends them to
  * Atlassian's approval screen, and ties the approval to this browser with a short-lived cookie.
  */
 import { NextRequest, NextResponse } from "next/server";

@@ -171,7 +171,7 @@ jobs:
           APPLE_PASS_CERT_PASSWORD: ${{ secrets.APPLE_PASS_CERT_PASSWORD }}
           GOOGLE_WALLET_ISSUER_ID: ${{ secrets.GOOGLE_WALLET_ISSUER_ID }}
           GOOGLE_WALLET_SERVICE_ACCOUNT: ${{ secrets.GOOGLE_WALLET_SERVICE_ACCOUNT }}
-          # The "Foundry by Gitwork" Atlassian OAuth app (CLAUDE.md §192, docs/jira-sync-plan.md):
+          # The "Foundry by Gitwork" Atlassian OAuth app (CLAUDE.md §193, docs/jira-sync-plan.md):
           # clients connect their own Jira through it. Unset → the Jira connect button says so.
           ATLASSIAN_CLIENT_ID: ${{ secrets.ATLASSIAN_CLIENT_ID }}
           ATLASSIAN_CLIENT_SECRET: ${{ secrets.ATLASSIAN_CLIENT_SECRET }}

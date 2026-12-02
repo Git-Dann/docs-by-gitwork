@@ -1,5 +1,5 @@
 /**
- * Atlassian's redirect back after the client approves (or declines) access (CLAUDE.md §192).
+ * Atlassian's redirect back after the client approves (or declines) access (CLAUDE.md §193).
  * Must match the callback URL registered on the Atlassian app exactly.
  */
 import { NextRequest, NextResponse } from "next/server";

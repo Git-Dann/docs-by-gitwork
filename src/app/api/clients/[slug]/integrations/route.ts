@@ -1,5 +1,5 @@
 /**
- * A client's integrations (CLAUDE.md §192). GET lists them; POST { provider: "JIRA" } makes (or
+ * A client's integrations (CLAUDE.md §193). GET lists them; POST { provider: "JIRA" } makes (or
  * refreshes) the client's connect link. Admin+ with access to the client.
  */
 import { NextRequest } from "next/server";

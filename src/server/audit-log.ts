@@ -80,7 +80,7 @@ export type AuditAction =
   // Importing a client's plan from their own planning tool (src/server/forge-import.ts)
   | "tasks.forge_import.applied"
   | "tasks.sheets_to_board.applied"
-  // Integrations with a client's own tools (src/server/integrations/, CLAUDE.md §192)
+  // Integrations with a client's own tools (src/server/integrations/, CLAUDE.md §193)
   | "integrations.connect_link.created"
   | "integrations.connection.connected"
   | "integrations.connection.disconnected";

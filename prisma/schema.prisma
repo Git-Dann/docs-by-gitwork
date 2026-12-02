@@ -1305,7 +1305,7 @@ model WorkspaceClient {
   resumeAt                 DateTime?
   pauseNote                String?
   touchpoints              ClientTouchpoint[]
-  /// Connections to the client's own tools (Jira first). docs/jira-sync-plan.md, CLAUDE.md §192.
+  /// Connections to the client's own tools (Jira first). docs/jira-sync-plan.md, CLAUDE.md §193.
   integrationConnections   IntegrationConnection[]
 
   @@unique([workspaceId, slug])
@@ -6749,7 +6749,7 @@ model DispatchAction {
   @@index([workspaceId, userId, status])
 }
 
-// ── Integrations (docs/jira-sync-plan.md, CLAUDE.md §192) ──────────────────────────────────────
+// ── Integrations (docs/jira-sync-plan.md, CLAUDE.md §193) ──────────────────────────────────────
 // A connection between one client and one of THEIR tools (a Jira project first). Generic on
 // purpose: the next provider is a new adapter in src/server/integrations/, not new tables.
 // Additive only, and no @unique (CLAUDE.md §2): one-per-thing is enforced in code.

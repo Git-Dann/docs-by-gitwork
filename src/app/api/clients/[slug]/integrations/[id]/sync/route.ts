@@ -1,4 +1,4 @@
-/** "Sync now" for one of a client's integrations (CLAUDE.md §192). */
+/** "Sync now" for one of a client's integrations (CLAUDE.md §193). */
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";

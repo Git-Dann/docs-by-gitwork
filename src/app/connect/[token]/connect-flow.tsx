@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The client's side of connecting their Jira (CLAUDE.md §192): approve access in Atlassian's own
+ * The client's side of connecting their Jira (CLAUDE.md §193): approve access in Atlassian's own
  * screen, pick the project, done. Written for someone who has never heard of Foundry.
  */
 

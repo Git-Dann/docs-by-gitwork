@@ -113,7 +113,7 @@ prints the same without shell access.
   (§57.3). Fail-safe if it doesn't run.
 - **`crm-sync`** (hourly, working hours) covers leads nobody opens (§59.8).
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
-  its board (§192). Each connection holds its own claim, so a slow run is skipped, not doubled.
+  its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.
 - **`db-backup`** (daily 03:45) and **`db-restore-test`** (monthly, the 2nd at 05:15) are off
   until the `BACKUP_S3_*` and `BACKUP_ENCRYPTION_KEY` secrets are set (§144, §148). The restore
   test answers `{ started: true }` at once and works after the answer, because a restore can take

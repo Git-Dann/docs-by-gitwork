@@ -1,6 +1,6 @@
 /**
  * Jira Cloud REST v3, through the OAuth gateway (api.atlassian.com/ex/jira/{cloudId}/…).
- * CLAUDE.md §192.
+ * CLAUDE.md §193.
  *
  * Retries: a 401 refreshes the token once; a 429 / 503 waits for Retry-After (capped) up to three
  * times. Anything else is thrown to the sync, which records it on the connection.

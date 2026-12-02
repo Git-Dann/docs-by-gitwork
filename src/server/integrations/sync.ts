@@ -1,5 +1,5 @@
 /**
- * Runs a connection's sync through its provider's adapter (CLAUDE.md §192). The cron calls
+ * Runs a connection's sync through its provider's adapter (CLAUDE.md §193). The cron calls
  * `runDueSyncs` every five minutes; "Sync now" and a just-completed connect link call
  * `runConnectionSync` directly.
  */

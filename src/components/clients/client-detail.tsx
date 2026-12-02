@@ -1059,7 +1059,7 @@ export function ClientDetail({ slug }: { slug: string }) {
         </div>
       ) : null}
 
-      {/* ── INTEGRATIONS ── the client's own tools (Jira first), CLAUDE.md §192. Admins only. */}
+      {/* ── INTEGRATIONS ── the client's own tools (Jira first), CLAUDE.md §193. Admins only. */}
       {!isSuggested && canManageIntegrations ? (
         <div className="motion-rise" style={rise()}>
           <ClientIntegrationsCard number={num.integrations} slug={slug} />

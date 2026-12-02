@@ -202,13 +202,13 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   {
     prefix: "integration-connect/",
     api: "/api/integration-connect",
-    why: "A client's connect link for their own tool (§192). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
+    why: "A client's connect link for their own tool (§193). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
     proof: /\btoken\b/,
   },
   {
     prefix: "integrations/jira/callback/",
     api: "/api/integrations/jira/callback",
-    why: "Atlassian's OAuth redirect back (§192). It acts only when the one-use, 15-minute state (stored hashed) belongs to the same connection as the connect-link cookie this browser was given when the approval started.",
+    why: "Atlassian's OAuth redirect back (§193). It acts only when the one-use, 15-minute state (stored hashed) belongs to the same connection as the connect-link cookie this browser was given when the approval started.",
     proof: /completeJiraApproval/,
   },
   {

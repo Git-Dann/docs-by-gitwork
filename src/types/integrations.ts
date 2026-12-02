@@ -1,4 +1,4 @@
-/** Integrations (CLAUDE.md §192): what the API hands the Portal card and the connect page. */
+/** Integrations (CLAUDE.md §193): what the API hands the Portal card and the connect page. */
 
 export type IntegrationProviderId = "JIRA";
 export type IntegrationStatusId = "PENDING" | "CONNECTED" | "NEEDS_RECONNECT" | "DISCONNECTED";

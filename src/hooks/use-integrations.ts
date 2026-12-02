@@ -1,6 +1,6 @@
 "use client";
 
-/** A client's integrations (CLAUDE.md §192). */
+/** A client's integrations (CLAUDE.md §193). */
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { createJiraConnectLink, disconnectClientIntegration, getClientIntegrations, syncClientIntegration } from "@/lib/api";

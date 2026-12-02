@@ -1,6 +1,6 @@
 /**
  * The per-field three-way compare behind every two-way sync (docs/jira-sync-plan.md §3.5,
- * CLAUDE.md §192). Pure.
+ * CLAUDE.md §193). Pure.
  *
  * `base` is the value both sides last agreed on. For each field:
  *   - only the client's tool changed it   → take theirs

@@ -1,5 +1,5 @@
 /**
- * Jira → Foundry: the live mirror (docs/jira-sync-plan.md phase 1, CLAUDE.md §192).
+ * Jira → Foundry: the live mirror (docs/jira-sync-plan.md phase 1, CLAUDE.md §193).
  *
  * Each run reads the issues in the connected project that changed since the last run (all of
  * them the first time) and, per issue:

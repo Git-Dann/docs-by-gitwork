@@ -1,6 +1,6 @@
 /**
  * Random tokens for connect links and OAuth state, stored only as SHA-256 hashes
- * (CLAUDE.md §192). A leaked database row never yields a working link.
+ * (CLAUDE.md §193). A leaked database row never yields a working link.
  */
 
 import { createHash, randomBytes } from "node:crypto";

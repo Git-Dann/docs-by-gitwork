@@ -1,5 +1,5 @@
 /**
- * The Jira mirror's write path (CLAUDE.md §192), against an in-memory fake database and a fake
+ * The Jira mirror's write path (CLAUDE.md §193), against an in-memory fake database and a fake
  * Jira: a new issue becomes a linked task, a Jira change is taken, a Foundry-only change is kept,
  * a clash goes to Jira with a comment saying what was lost, and a running sync is never doubled.
  */

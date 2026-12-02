@@ -1,6 +1,6 @@
 /**
  * A connection's OAuth tokens, encrypted at rest (src/lib/encryption.ts), and the one place that
- * refreshes them (CLAUDE.md §192).
+ * refreshes them (CLAUDE.md §193).
  *
  * ⚠️ Atlassian refresh tokens rotate, and the old one stops working the moment a new one is
  * issued. Two refreshes racing (a cron sync and a "Sync now" click) would leave one of them holding

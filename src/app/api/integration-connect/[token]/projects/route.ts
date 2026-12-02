@@ -1,5 +1,5 @@
 /**
- * The connect link's project step (CLAUDE.md §192). GET lists the Jira projects the approved
+ * The connect link's project step (CLAUDE.md §193). GET lists the Jira projects the approved
  * account can see; POST { siteId, projectKey } connects that project and starts the first sync.
  */
 import { NextRequest, after } from "next/server";

@@ -1,6 +1,6 @@
 /**
  * Atlassian OAuth 2.0 (3LO) for the "Foundry by Gitwork" app (docs/jira-sync-plan.md §3.2,
- * CLAUDE.md §192). The app is registered in Atlassian's developer console with resource-level
+ * CLAUDE.md §193). The app is registered in Atlassian's developer console with resource-level
  * access and the four classic Jira scopes below; ATLASSIAN_CLIENT_ID / ATLASSIAN_CLIENT_SECRET
  * reach the VPS through the deploy's managed secrets.
  *

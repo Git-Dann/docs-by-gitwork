@@ -12,7 +12,7 @@ export const metadata: Metadata = {
   robots: { index: false, follow: false },
 };
 
-/** A client's connect link for one of their tools (CLAUDE.md §192). Public; the token is the auth. */
+/** A client's connect link for one of their tools (CLAUDE.md §193). Public; the token is the auth. */
 export default async function ConnectPage({
   params,
   searchParams,

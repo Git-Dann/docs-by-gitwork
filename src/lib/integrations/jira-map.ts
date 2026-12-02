@@ -1,5 +1,5 @@
 /**
- * Jira → Foundry field mapping (docs/jira-sync-plan.md §2, CLAUDE.md §192). Pure.
+ * Jira → Foundry field mapping (docs/jira-sync-plan.md §2, CLAUDE.md §193). Pure.
  *
  * Everything here reads a client's Jira, so every value is hostile input: looked up as own
  * properties only, strings capped, and a shape we don't recognise falls back to a default rather
