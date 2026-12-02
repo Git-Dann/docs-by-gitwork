@@ -24,6 +24,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowUturnLeftIcon,
   ArrowUturnRightIcon,
+  DocumentDuplicateIcon,
   CheckCircleIcon,
   ChevronDownIcon,
   ChevronRightIcon,
@@ -97,6 +98,9 @@ import {
 } from "@/lib/docuseal-sections-hash";
 
 export { computeSectionsHash };
+
+// Canvas mode is a PER-USER working preference, not document content — one key for every doc.
+const CANVAS_MODE_KEY = "foundry.docs.canvasMode";
 
 // localStorage key scoped to the document so different docs don't clobber each other.
 function docusealBaselineKey(proposalId: string) {
@@ -350,6 +354,38 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
   const docSettingsRef = useRef<HTMLDivElement>(null);
 
   const baselineRef = useRef("");
+  // Canvas mode — "flow" (continuous) or "paged" (real A4 sheets).
+  //
+  // Defaults to FLOW, and that default is the performance fix. `PagedDocument` works by rendering
+  // every block a SECOND time into a hidden off-screen measurer, reading `offsetHeight` off each
+  // one, and greedily packing A4 pages. That means a 38-block document mounts ~4,400 DOM elements
+  // instead of ~2,200, and every keystroke schedules a pass that forces a synchronous layout of
+  // the whole hidden tree. (The `samePagination` guard stops the re-RENDER; it does not stop the
+  // measurement.) None of that cost buys anything while you are writing a paragraph — page
+  // boundaries matter for print, PDF and the share view, all of which still render paged.
+  //
+  // Kept as a toggle rather than removed, because seeing where a page breaks while you write is a
+  // real need when you are laying out a contract; it is just not the right DEFAULT.
+  const [canvasMode, setCanvasMode] = useState<"flow" | "paged">("flow");
+  useEffect(() => {
+    try {
+      if (localStorage.getItem(CANVAS_MODE_KEY) === "paged") setCanvasMode("paged");
+    } catch {
+      // Private mode / blocked storage — the default is correct, so there is nothing to recover.
+    }
+  }, []);
+  const toggleCanvasMode = useCallback(() => {
+    setCanvasMode((current) => {
+      const next = current === "paged" ? "flow" : "paged";
+      try {
+        localStorage.setItem(CANVAS_MODE_KEY, next);
+      } catch {
+        // Preference just won't persist; the editor still works.
+      }
+      return next;
+    });
+  }, []);
+
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // ── Undo / redo history (Phase 2b) ──────────────────────────────────────────
@@ -1903,6 +1939,21 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
               >
                 <ArrowUturnRightIcon className="h-4 w-4" />
               </button>
+              <span className="mx-1 h-5 w-px bg-[var(--border-2)]" aria-hidden />
+              <button
+                type="button"
+                onClick={toggleCanvasMode}
+                title={
+                  canvasMode === "paged"
+                    ? "Showing real A4 pages — slower on a long document. Switch to continuous."
+                    : "Showing continuous flow. Switch to real A4 pages to see where they break."
+                }
+                aria-label="Canvas mode"
+                aria-pressed={canvasMode === "paged"}
+                className={canvasMode === "paged" ? TOOL_ICON_BTN_ON : TOOL_ICON_BTN}
+              >
+                <DocumentDuplicateIcon className="h-4 w-4" />
+              </button>
             </span>
 
 
@@ -2024,7 +2075,7 @@ export function ProposalEditorLayout({ proposalId }: { proposalId: string }) {
                     onInsertAfter={onCanvasInsertAfter}
                     onSectionChange={handleSectionDataChange}
                     onSectionMetaChange={handleSectionMetaChange}
-                    pageMode="paged"
+                    pageMode={canvasMode}
                   />
                 </div>
               </div>
