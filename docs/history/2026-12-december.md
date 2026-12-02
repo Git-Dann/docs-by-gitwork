@@ -153,3 +153,31 @@ ask. **The team and the client both write them**, any number per wiki, in a WYSI
 Tests: `src/server/__tests__/wiki-text-pages.test.ts` (scope, team-only 404, 403 on the client
 setting `teamOnly`, the 409 stale save, soft delete + restore, the hourly cap) plus the section
 wiring, visibility, dashboard and page-actions tests.
+
+---
+
+## 181. Docs no longer shows stray backslashes, or italics inside a word
+
+Found while building Pages (§180): typed text that *looks* like Markdown came out wrong on the
+client's document.
+
+- **The backslashes.** Docs' rich text field serializes with prosemirror-markdown, which escapes
+  typed text that would otherwise read as Markdown: `2 * 3` is stored as `2 \* 3`, `[draft]` as
+  `\[draft\]`, a line starting `- ` as `\- …`, a backtick as `` \` ``. The editor reads those escapes
+  back (markdown-it), but the renderers didn't, so the preview, the share page, every text field and
+  the Drive copy showed `2 \* 3`. `renderInline` (`src/lib/markdown.tsx`) now reads a backslash
+  before ASCII punctuation as that character, as CommonMark does. **It's the default**, so every
+  surface drawing this Markdown agrees with the editor that wrote it. The HTML export
+  (`src/server/document-to-html.ts`), which keeps its own copy of the inline rules, does the same.
+  A code span keeps its backslashes.
+- **Italics inside a word.** The renderers drew `MY_VAR_NAME` as MY*VAR*NAME. The editor never
+  writes `_` for italics, and CommonMark only reads `_x_` as emphasis at a word's edge, so now the
+  renderers do too: `an _emphasised_ word` is still italic, an identifier is text. (The wiki already
+  left `_` alone entirely.)
+- Nothing stored changes. A hand-written `\*` now shows as `*`, which is what the editor already
+  showed when the page was opened. Checked first: no starter prompt contains a backslash before
+  punctuation.
+
+Tests: `src/lib/__tests__/markdown-doc.test.ts` puts typed text through the editor's serializer and
+then the document preview, a text field and the HTML export, and checks each shows exactly what was
+typed and reopens unchanged.
