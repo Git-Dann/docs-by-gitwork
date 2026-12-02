@@ -2119,6 +2119,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 s === "monitors" ||
                 s === "documents" ||
                 s === "intake" ||
+                s === "launchpad" ||
                 s === "insights" ||
                 s === "costs" ||
                 s === "estimates" ||
