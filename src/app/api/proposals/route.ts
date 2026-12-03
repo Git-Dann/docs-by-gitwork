@@ -28,6 +28,7 @@ import {
 } from "@/server/proposals";
 import { proposalCreateSchema } from "@/server/validators";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
+import { FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 import { docsWorkspaceId } from "@/server/documents-scope";
 
 export async function GET(request: NextRequest) {
@@ -206,6 +207,15 @@ export async function POST(request: NextRequest) {
     // signatures). Without this the operator would have to retype the same name 3-4 times per
     // clone. No-op when clientName is empty.
     sectionsCreate = applyClientNameToSections(sectionsCreate, body.clientName) as typeof sectionsCreate;
+
+    // A file-backed type has NO sections, ever. Its content is a file on the Document
+    // (`deckDoc` / `pressDoc` / `gridDoc`), and the template lookup above falls back to the
+    // proposal blueprint whenever a type has no seeded template of its own — so a new spreadsheet
+    // was being handed seven proposal sections it can never render. The library counted them, and
+    // a Grid card read "7 BLOCKS" (§208).
+    if ((FILE_BACKED_DOC_TYPES as readonly string[]).includes(documentType)) {
+      sectionsCreate = [];
+    }
 
     // Only proposals start with stocked timeline phases / cost line items / CTAs / links / assets.
     // For SLA/SOW the cover + section blueprints carry everything; we leave the child collections

@@ -22,7 +22,7 @@ import {
   type WikiPageType,
   type Prisma as PrismaTypes,
 } from "@prisma/client";
-import { DOCUMENT_TYPES } from "@/types/proposal";
+import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -849,7 +849,7 @@ const findMeetingsSchema = z.object({
  * `document-types.test.ts` asserts the exclusion list is exactly the file-backed set, so adding a
  * fourth file-backed type fails loudly instead of quietly becoming creatable.
  */
-const MCP_UNCREATABLE_TYPES = ["DECK", "PRESS", "GRID"] as const;
+const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES;
 
 export const MCP_CREATABLE_DOCUMENT_TYPES = DOCUMENT_TYPES.filter(
   (type): type is Exclude<DocumentType, (typeof MCP_UNCREATABLE_TYPES)[number]> =>

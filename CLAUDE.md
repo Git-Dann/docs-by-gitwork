@@ -971,3 +971,4 @@ be resolved by reading. Do not renumber either one.
 - **§205** — Requests and the Plan: Board + Timeline are one page, the hand-off shows both ways, Course requests is a tab
 - **§206** — The footer's page number, and two Docs cards that did nothing
 - **§207** — Plan comes first, and opens on its Timeline
+- **§208** — Grid opened into nothing, and a spreadsheet had seven blocks

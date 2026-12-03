@@ -949,3 +949,42 @@ Dan, the day §205 shipped: "plan needs to be first and timeline needs to be the
 had `view: "board"` saved in their browser (`foundry.board.prefs.v1.*`), so restoring it would
 have hidden the new default from exactly the people who asked for it. The Table's grouping and
 sort are still remembered.
+
+---
+
+## §208 — Grid opened into nothing, and a spreadsheet had seven blocks
+
+Dan: *"grid doesn't open either… can we just make sure everything opens as it should"*, with a
+screenshot of a Grid card reading **7 BLOCKS**. §206 had already fixed one reason a card could
+look dead — a stuck `busy` flag — and that was a real bug, but it was not this one. Guessing twice
+was enough: this time the app was built, a Postgres was started, the smoke database seeded, and
+the editor opened in a real browser with the console captured.
+
+**What it printed.** `[LocaleService]: Locale not initialized`, six times, then `Cannot
+destructure property 'type' of 'e' as it is undefined`. The route resolved, the document loaded,
+and the editor mounted into nothing: zero Univer nodes on the page.
+
+`CasualSheets`'s own type says `locales` is optional and that "Univer's default English strings
+load if omitted". They do not. The locale is a requirement, and every package whose UI is mounted
+has to be in the merge — `design`, `ui`, `docs-ui`, `sheets-ui`, `sheets-formula-ui`,
+`sheets-numfmt-ui`. A missing one does not fall back to English; the service looks each key up by
+path and throws. `UNIVER_LOCALES` in `grid-editor.tsx` now assembles all six through Univer's own
+`mergeLocales`, and the same browser run renders **21 Univer nodes**, a grid of columns and rows,
+and a "Saved" chip.
+
+**The seven blocks.** A file-backed type has no sections at all — its content is a file on the
+`Document` — but the create route's template lookup falls back to the proposal blueprint for any
+type with no seeded template of its own. So every new spreadsheet was handed seven proposal
+sections it can never render, and the library counted them. `FILE_BACKED_DOC_TYPES` is now the one
+list naming DECK, PRESS and GRID, in `src/types/proposal.ts` beside `DOCUMENT_TYPES`: the create
+route clears sections for them, and the MCP derives its "cannot create" set from it rather than
+restating the same three names — the §199 lesson, applied where it had already been ignored once.
+
+**Everything opens.** Checked in the browser, not reasoned about: the Grid card creates and opens
+a working spreadsheet; the Press card creates and opens a document showing the §201 Gitwork cover
+(`GITWORK // PRESS-2026-001`, serif title, date, "Page 1 of 2"); the Blocks card opens the New
+Document wizard. A new card's meta line reads `0 BLOCKS`.
+
+One console error survives on Grid — `Cannot destructure property 'type' of 'e' as it is
+undefined` — now that the locale throws are gone. It no longer stops the editor painting or
+saving, so it is recorded rather than chased.

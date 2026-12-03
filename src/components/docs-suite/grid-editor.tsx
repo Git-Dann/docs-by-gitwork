@@ -14,6 +14,13 @@
  * emits a debounced workbook snapshot for the host to save wherever it likes.
  */
 
+import { LocaleType, mergeLocales } from "@univerjs/core";
+import designEnUS from "@univerjs/design/locale/en-US";
+import docsUiEnUS from "@univerjs/docs-ui/locale/en-US";
+import sheetsFormulaUiEnUS from "@univerjs/sheets-formula-ui/locale/en-US";
+import sheetsNumfmtUiEnUS from "@univerjs/sheets-numfmt-ui/locale/en-US";
+import sheetsUiEnUS from "@univerjs/sheets-ui/locale/en-US";
+import uiEnUS from "@univerjs/ui/locale/en-US";
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/providers/theme-provider";
@@ -36,6 +43,29 @@ const CasualSheets = dynamic(
     ),
   },
 );
+
+/**
+ * Univer's English strings, assembled from the six packages whose UI we render.
+ *
+ * `CasualSheets`'s own type says `locales` is optional and that "Univer's default English strings
+ * load if omitted". They do not: omitted, the grid mounts and immediately throws
+ * `[LocaleService]: Locale not initialized` six times over, followed by `Cannot destructure
+ * property 'type' of 'e' as it is undefined`, and the editor never paints — which is why Grid
+ * appeared not to open at all (§208). The locale is a requirement, not a nicety.
+ *
+ * Every package that contributes UI has to be in the merge. A missing one does not degrade to
+ * English, it throws, because the service looks each key up by path.
+ */
+const UNIVER_LOCALES = {
+  [LocaleType.EN_US]: mergeLocales(
+    designEnUS,
+    uiEnUS,
+    docsUiEnUS,
+    sheetsUiEnUS,
+    sheetsFormulaUiEnUS,
+    sheetsNumfmtUiEnUS,
+  ),
+};
 
 /** An empty workbook — one sheet, no cells. Univer's minimum viable snapshot. */
 function blankWorkbook() {
@@ -131,6 +161,8 @@ export function GridEditor({
         initialData={initial as never}
         onChange={handleChange as never}
         appearance={resolved}
+        locale={LocaleType.EN_US}
+        locales={UNIVER_LOCALES}
       />
     </div>
   );
