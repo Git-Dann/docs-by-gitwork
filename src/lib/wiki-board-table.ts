@@ -621,7 +621,8 @@ export function bulkTargets(
 
 /* ─────────────────────────────────────────────────────────── this viewer's choices ── */
 
-export type BoardView = "board" | "table" | "timeline" | "schedule";
+/** "phases" is the Timeline (phases on a Gantt, §205); "timeline" is the release view, labelled Releases. */
+export type BoardView = "board" | "table" | "phases" | "timeline" | "schedule";
 
 export interface BoardPrefs {
   view?: BoardView;
@@ -633,7 +634,7 @@ export function boardPrefsKey(boardKey: string): string {
   return `foundry.board.prefs.v1.${boardKey}`;
 }
 
-const VIEWS: readonly BoardView[] = ["board", "table", "timeline", "schedule"];
+const VIEWS: readonly BoardView[] = ["board", "table", "phases", "timeline", "schedule"];
 
 /** This viewer's last view, grouping and sort for this board. Anything unreadable is ignored. */
 export function parseBoardPrefs(raw: string | null): BoardPrefs {

@@ -16,7 +16,7 @@
  * column picker over one stacked column.
  */
 
-import { useEffect, useId, useMemo, useState } from "react";
+import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { Menu, MenuButton, MenuItem, MenuItems, Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import {
   DndContext,
@@ -108,6 +108,10 @@ export function WikiBoardSectionView({
   target,
   audience,
   clientName,
+  phases,
+  initialView,
+  openCardId,
+  onOpenRequest,
 }: {
   section: WikiBoardSection;
   target: BoardTarget;
@@ -116,6 +120,17 @@ export function WikiBoardSectionView({
   clientName?: string;
   /** No longer used: the team adds cards here now. Kept so an old caller still compiles. */
   tasksHref?: string;
+  /**
+   * The Timeline (phases on a Gantt), when this viewer has it: the Plan's Timeline view (§205).
+   * Absent, the view isn't offered.
+   */
+  phases?: ReactNode;
+  /** Open on this view rather than the one remembered (a link to the old Timeline page). */
+  initialView?: BoardView;
+  /** Open this card on arrival (a request's "Open its card on the plan"). */
+  openCardId?: string | null;
+  /** Show the request a card was made from (its "From a request"). Absent, the chip is plain text. */
+  onOpenRequest?: (requestId: string) => void;
 }) {
   const toast = useToast();
   const refresh = useBoardRefresh(target);
@@ -172,23 +187,36 @@ export function WikiBoardSectionView({
   const [type, setType] = useState("");
   const [release, setRelease] = useState("");
   const [area, setArea] = useState("");
-  const [openId, setOpenId] = useState<string | null>(null);
+  const [openId, setOpenId] = useState<string | null>(openCardId ?? null);
+  // A request's card that isn't on this view of the plan (a dev task the client's view leaves
+  // out, say): say so rather than open nothing.
+  useEffect(() => {
+    if (openCardId && !cards.some((c) => c.id === openCardId)) {
+      toast.info("That card isn't on this view of the plan", "It may be finished and tidied away, or a task only the team sees.");
+    }
+    // Once, on arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [openCardId]);
   const [adding, setAdding] = useState<string | null>(null); // lane key, or "" for the toolbar
   const [phoneLane, setPhoneLane] = useState<string>(section.lanes[0]?.key ?? "");
   // The same cards four ways: columns (the Board), rows (the Table), releases over time (the
   // Timeline), or by week (the Schedule). The view, the table's grouping and its sort are this
   // viewer's own, remembered per board in their browser.
   const boardKey = target.mode === "internal" ? `team:${target.slug}` : `link:${target.token.slice(0, 16)}`;
-  const [view, setViewState] = useState<BoardView>("board");
+  const [chosenView, setViewState] = useState<BoardView>(initialView ?? "board");
+  // A remembered Timeline view on a page without the Timeline (not shared with this client, say)
+  // opens the Board instead.
+  const view: BoardView = chosenView === "phases" && !phases ? "board" : chosenView;
   const [groupBy, setGroupByState] = useState<TableGroupBy | null>(null);
   const [tableSort, setTableSortState] = useState<TableSort | null>(null);
   // Read after mount: the server render has no storage, and a different first paint would fail
   // hydration on the client's server-rendered page.
   useEffect(() => {
     const prefs = readBoardPrefs(boardKey);
-    if (prefs.view) setViewState(prefs.view);
+    if (prefs.view && !initialView) setViewState(prefs.view);
     if (prefs.groupBy) setGroupByState(prefs.groupBy);
     if (prefs.sort !== undefined) setTableSortState(prefs.sort ?? null);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per board; initialView only picks the first view
   }, [boardKey]);
   const remember = (next: { view?: BoardView; groupBy?: TableGroupBy | null; sort?: TableSort | null }) =>
     writeBoardPrefs(boardKey, {
@@ -287,7 +315,7 @@ export function WikiBoardSectionView({
         <span className="widget-header__label">
           <span className="widget-header__label--number">01</span>
           <span className="mx-1.5 text-[var(--text-4)]">{"//"}</span>
-          Board
+          Plan
         </span>
         <span className="widget-header__status">
           {waiting ? `${waiting} waiting for review · ` : ""}
@@ -300,17 +328,22 @@ export function WikiBoardSectionView({
         <div className="flex flex-wrap items-center gap-2" data-board-toolbar>
           <Segmented
             label="View"
-            className="h-9 shrink-0"
+            // Five views: on a phone the switch scrolls sideways rather than pushing the card wider.
+            className="h-9 max-w-full shrink-0 overflow-x-auto"
             value={view}
             onChange={setView}
             options={[
               { value: "board", label: "Board" },
               { value: "table", label: "Table" },
-              { value: "timeline", label: "Timeline" },
+              // The phases on a Gantt (the old Timeline page) and the releases on a calendar
+              // (this view's old "Timeline"): two different charts, so two names (§205).
+              ...(phases ? [{ value: "phases" as const, label: "Timeline" }] : []),
+              { value: "timeline", label: "Releases" },
               { value: "schedule", label: "Schedule" },
             ]}
           />
-          <div className="flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto">
+          {/* Search, filters and Add are about cards; the Timeline is phases, so it has none. */}
+          <div className={cn("flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto", view === "phases" && "hidden")}>
             <input
               type="search"
               value={q}
@@ -371,6 +404,7 @@ export function WikiBoardSectionView({
             </button>
           </div>
         ) : null}
+        {view === "phases" ? phases : null}
         {view === "timeline" ? (
           <WikiBoardTimeline
             cards={visible}
@@ -563,6 +597,7 @@ export function WikiBoardSectionView({
           canDelete={actable(open) && (audience === "client" ? target.mode === "public" : target.mode === "internal")}
           onMove={(card, lane) => void move(card, lane)}
           onOpenCard={setOpenId}
+          onOpenRequest={onOpenRequest}
           onSaved={(card) => {
             place(card);
             refresh();

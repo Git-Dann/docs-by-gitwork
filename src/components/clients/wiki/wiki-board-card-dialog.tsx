@@ -26,6 +26,7 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  FlagIcon,
   LinkIcon,
   PhotoIcon,
   PlusIcon,
@@ -150,6 +151,8 @@ interface Props {
   canDelete: boolean;
   onMove: (card: WikiBoardCard, lane: WikiBoardLane) => void;
   onOpenCard: (id: string) => void;
+  /** Show the request this card was made from (§205). */
+  onOpenRequest?: (requestId: string) => void;
   onSaved: (card: WikiBoardCard) => void;
   onAdded: (card: WikiBoardCard) => void;
   onDeleted: (card: WikiBoardCard) => void;
@@ -597,6 +600,25 @@ function CardDialogBody(props: BodyProps) {
           {parent ? <BackCrumb title={parent.title} onBack={parent.onBack} /> : null}
           {isAdd ? null : <ItemTypeChip itemType={local?.itemType ?? null} />}
           {local?.signOff ? <SignOffChip signOff={local.signOff} /> : null}
+          {/* The hand-off, made visible (§205): this card came from a request. */}
+          {!isAdd && local?.fromRequest ? (
+            props.onOpenRequest ? (
+              <button
+                type="button"
+                onClick={() => props.onOpenRequest!(local.fromRequest!)}
+                className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-2)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--brand-700)] transition hover:bg-[var(--surface-1)]"
+                title="Open the request this card was made from"
+              >
+                <FlagIcon className="h-3 w-3" aria-hidden />
+                From a request
+              </button>
+            ) : (
+              <span className="flex shrink-0 items-center gap-1 rounded-full border border-[var(--border-2)] px-2 py-0.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-3)]">
+                <FlagIcon className="h-3 w-3" aria-hidden />
+                From a request
+              </span>
+            )
+          ) : null}
           <span id={titleId} className="widget-header-label min-w-0 truncate" title={readout || undefined}>
             {isAdd ? "New card" : readout || "Card"}
           </span>

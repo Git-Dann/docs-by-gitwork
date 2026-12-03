@@ -333,6 +333,16 @@ for (const [id, title, status] of [
   sub.parentId = "c1";
   demoBoardTasks.push(sub);
 }
+// Two cards that began as client requests (wi3, wi5), so Requests shows "On the plan" and the
+// card shows "From a request" (§205). The server marks a promoted request's task the same way.
+for (const [id, request, title, status, itemType] of [
+  ["c10", "wi3", "Share one subscription across 4 profiles", "DOING", "feature"],
+  ["c11", "wi5", "Search fails on titles with an apostrophe", "BACKLOG", "bug"],
+] as const) {
+  const card = mkTask({ id, release: REL.v150, title, clientSlug: "northwind", status, priority: "HIGH", unassigned: true, card: { itemType, area: "Accounts" } });
+  card.metadata = { wikiIntake: { itemId: request } };
+  demoBoardTasks.push(card);
+}
 // A long-running board's Done column: more finished cards than the board carries
 // (`BOARD_LIMITS.doneLaneCards`), so "Show older", the Table and the Schedule read the rest (§126.5).
 for (let i = 1; i <= 58; i += 1) {
@@ -1468,9 +1478,9 @@ const demoWiki: WikiDTO = {
   intakeItems: [
     { id: "wi1", type: "FEEDBACK", title: "Add a “continue watching” rail to the home screen", description: "Surface the last 10 partially-watched titles at the top of Home.", priority: "MEDIUM", status: "TRIAGED", requestedBy: "Priya Shah", externalRef: null, label: "FRONTEND", categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: null, taskStatus: null, stage: "REVIEWING", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-4), updatedAt: atDays(-2), comments: [] },
     { id: "wi2", type: "BUG", title: "AirPlay handoff drops audio on iOS 18", description: "Video continues but audio cuts out when handing off to Apple TV.", priority: "HIGH", status: "NEW", requestedBy: "Priya Shah", externalRef: null, label: null, categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: null, taskStatus: null, stage: "NEW", hasImage: false, imageFilename: null, device: "iPhone 15 Pro", osVersion: "iOS 18.1", createdAt: atDays(-1), updatedAt: atDays(-1), comments: [] },
-    { id: "wi3", type: "TASK", title: "Let a household share one subscription across 4 profiles", description: "Finance have signed off the pricing. Needs profile switching in the account area.", priority: "HIGH", status: "PROMOTED", requestedBy: "Marcus Webb", externalRef: "LIN-4471", label: "BACKEND", categoryId: null, categoryLabel: null, externalUrl: "https://linear.app/example/issue/LIN-4471", attachmentUrls: [], source: "api", taskId: "t-demo-3", taskStatus: "DOING", stage: "IN_PROGRESS", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-11), updatedAt: atDays(-1), comments: [{ id: "wc1", authorKind: "TEAM", authorName: "Harry Bell", body: "Picked this up this morning — profile switching is in, the billing split is next.", mentions: [], createdAt: atDays(-1), editedAt: null, deleted: false, hasImage: false, imageFilename: null, canEdit: true, canDelete: true }, { id: "wc2", authorKind: "CLIENT", authorName: "Marcus Webb", body: "Great — @Harry Bell can the split land before the finance review on Friday?", mentions: [{ id: "team:u-harry", name: "Harry Bell", kind: "TEAM" }], createdAt: atDays(0), editedAt: null, deleted: false, hasImage: false, imageFilename: null, canEdit: false, canDelete: true }, { id: "wc3", authorKind: "CLIENT", authorName: "Marcus Webb", body: "", mentions: [], createdAt: atDays(0), editedAt: null, deleted: true, hasImage: false, imageFilename: null, canEdit: false, canDelete: false }] },
+    { id: "wi3", type: "TASK", title: "Let a household share one subscription across 4 profiles", description: "Finance have signed off the pricing. Needs profile switching in the account area.", priority: "HIGH", status: "PROMOTED", requestedBy: "Marcus Webb", externalRef: "LIN-4471", label: "BACKEND", categoryId: null, categoryLabel: null, externalUrl: "https://linear.app/example/issue/LIN-4471", attachmentUrls: [], source: "api", taskId: "c10", taskStatus: "DOING", stage: "IN_PROGRESS", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-11), updatedAt: atDays(-1), comments: [{ id: "wc1", authorKind: "TEAM", authorName: "Harry Bell", body: "Picked this up this morning — profile switching is in, the billing split is next.", mentions: [], createdAt: atDays(-1), editedAt: null, deleted: false, hasImage: false, imageFilename: null, canEdit: true, canDelete: true }, { id: "wc2", authorKind: "CLIENT", authorName: "Marcus Webb", body: "Great — @Harry Bell can the split land before the finance review on Friday?", mentions: [{ id: "team:u-harry", name: "Harry Bell", kind: "TEAM" }], createdAt: atDays(0), editedAt: null, deleted: false, hasImage: false, imageFilename: null, canEdit: false, canDelete: true }, { id: "wc3", authorKind: "CLIENT", authorName: "Marcus Webb", body: "", mentions: [], createdAt: atDays(0), editedAt: null, deleted: true, hasImage: false, imageFilename: null, canEdit: false, canDelete: false }] },
     { id: "wi4", type: "DESIGN", title: "Episode cards are unreadable in bright sunlight", description: "The grey-on-grey metadata line fails contrast outdoors.", priority: "MEDIUM", status: "PROMOTED", requestedBy: "Priya Shah", externalRef: null, label: "UI_UX", categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: "t-demo-4", taskStatus: "DONE", stage: "DONE", hasImage: false, imageFilename: null, device: "iPad Air", osVersion: "iPadOS 18.0", createdAt: atDays(-19), updatedAt: atDays(-3), comments: [] },
-    { id: "wi5", type: "BUG", title: "Search returns nothing for titles with an apostrophe", description: "“Grey’s Anatomy” returns 0 results; “Greys Anatomy” works.", priority: "HIGH", status: "PROMOTED", requestedBy: "Marcus Webb", externalRef: null, label: "BACKEND", categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: "t-demo-5", taskStatus: "BACKLOG", stage: "SCHEDULED", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-6), updatedAt: atDays(-5), comments: [] },
+    { id: "wi5", type: "BUG", title: "Search returns nothing for titles with an apostrophe", description: "“Grey’s Anatomy” returns 0 results; “Greys Anatomy” works.", priority: "HIGH", status: "PROMOTED", requestedBy: "Marcus Webb", externalRef: null, label: "BACKEND", categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: "c11", taskStatus: "BACKLOG", stage: "SCHEDULED", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-6), updatedAt: atDays(-5), comments: [] },
     { id: "wi6", type: "FEEDBACK", title: "Downloads should keep working on a plane", description: "Offline playback asks to sign in again once the device loses signal.", priority: "LOW", status: "CLOSED", requestedBy: "Priya Shah", externalRef: null, label: null, categoryId: null, categoryLabel: null, externalUrl: null, attachmentUrls: [], source: "wiki", taskId: null, taskStatus: null, stage: "CLOSED", hasImage: false, imageFilename: null, device: null, osVersion: null, createdAt: atDays(-27), updatedAt: atDays(-20), comments: [] },
   ],
   deliveryEnabled: true,
@@ -4798,8 +4808,17 @@ function demoBoardCard(t: TaskDTO, cols: BoardColumnDef[]): WikiBoardCard {
     }),
     isCard,
     addedByClient,
+    fromRequest: demoFromRequest(t.metadata),
     updatedAt: t.updatedAt,
   };
+}
+
+/** The request a card came from: the server's `fromRequestId`, kept here so the demo stays free of server modules. */
+function demoFromRequest(metadata: TaskDTO["metadata"]): string | null {
+  const intake = metadata?.wikiIntake;
+  if (!intake || typeof intake !== "object") return null;
+  const id = (intake as Record<string, unknown>).itemId;
+  return typeof id === "string" && id ? id : null;
 }
 
 /** Northwind's board, built from the in-memory task list with the same layout as the server. */
