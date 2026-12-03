@@ -203,7 +203,9 @@ export function WikiBoardSectionView({
   // Timeline), or by week (the Schedule). The view, the table's grouping and its sort are this
   // viewer's own, remembered per board in their browser.
   const boardKey = target.mode === "internal" ? `team:${target.slug}` : `link:${target.token.slice(0, 16)}`;
-  const [chosenView, setViewState] = useState<BoardView>(initialView ?? "board");
+  // The Plan opens on its Timeline (Dan, Dec 2026), or on the Board to show a card asked for
+  // from a request. Without the Timeline (not shared with this client) it opens on the Board.
+  const [chosenView, setViewState] = useState<BoardView>(initialView ?? (phases && !openCardId ? "phases" : "board"));
   // A remembered Timeline view on a page without the Timeline (not shared with this client, say)
   // opens the Board instead.
   const view: BoardView = chosenView === "phases" && !phases ? "board" : chosenView;
@@ -213,7 +215,9 @@ export function WikiBoardSectionView({
   // hydration on the client's server-rendered page.
   useEffect(() => {
     const prefs = readBoardPrefs(boardKey);
-    if (prefs.view && !initialView) setViewState(prefs.view);
+    // A remembered view only where there's no Timeline to open on: with one, the Plan always
+    // opens on it, or everyone who once used the Board would never see the default.
+    if (prefs.view && !initialView && !phases && !openCardId) setViewState(prefs.view);
     if (prefs.groupBy) setGroupByState(prefs.groupBy);
     if (prefs.sort !== undefined) setTableSortState(prefs.sort ?? null);
     // eslint-disable-next-line react-hooks/exhaustive-deps -- read once per board; initialView only picks the first view
@@ -333,11 +337,12 @@ export function WikiBoardSectionView({
             value={view}
             onChange={setView}
             options={[
+              // The phases on a Gantt (the old Timeline page) and the releases on a calendar
+              // (this view's old "Timeline"): two different charts, so two names (§205). The
+              // Timeline is first because the Plan opens on it (§207).
+              ...(phases ? [{ value: "phases" as const, label: "Timeline" }] : []),
               { value: "board", label: "Board" },
               { value: "table", label: "Table" },
-              // The phases on a Gantt (the old Timeline page) and the releases on a calendar
-              // (this view's old "Timeline"): two different charts, so two names (§205).
-              ...(phases ? [{ value: "phases" as const, label: "Timeline" }] : []),
               { value: "timeline", label: "Releases" },
               { value: "schedule", label: "Schedule" },
             ]}
