@@ -256,31 +256,58 @@ export function OwnerActionGroups<T extends { owner: string | null; done?: boole
   renderItem: (item: T) => ReactNode;
   resolve: (name: string) => PersonInfo;
   client?: MeetingClient | null;
+  /** Two columns where there's room, packed as a masonry so uneven cards leave no gaps. */
   grid?: boolean;
   compact?: boolean;
 }) {
   return (
-    <div className={cn(grid ? "grid gap-2 sm:grid-cols-2" : "space-y-2")}>
+    <div className={cn(grid ? "gap-3 md:columns-2 [&>*]:mb-3 [&>*]:break-inside-avoid" : "space-y-2.5")}>
       {groups.map((g) => {
         const open = g.items.filter((i) => !i.done).length;
+        const done = g.items.length - open;
         const person: PersonInfo = g.owner
           ? resolve(g.owner)
           : { name: "No owner named", src: null, role: "Needs someone to pick it up", href: null, side: "unknown" };
+        const sub = person.role ?? (person.side === "us" ? "Gitwork" : person.side === "client" ? client?.name ?? "Client" : null);
+        const size = compact ? 30 : 34;
+        const head = (
+          <div className="flex min-w-0 items-center gap-3">
+            {g.owner ? <PersonAvatar person={person} client={client} size={size} /> : <NoOwnerAvatar size={size} />}
+            <div className="min-w-0 flex-1">
+              <p className="truncate text-[13px] font-semibold text-[var(--text-1)]">{person.name}</p>
+              {sub ? <p className="truncate text-[12px] text-[var(--text-3)]">{sub}</p> : null}
+            </div>
+            <span className="flex shrink-0 items-center gap-1.5">
+              {open > 0 ? (
+                <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]", SERIES_TONE_CLASS.amber.chip)} style={{ fontFamily: MONO }}>
+                  {open} open
+                </span>
+              ) : null}
+              {done > 0 ? (
+                <span className={cn("rounded-full border px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]", SERIES_TONE_CLASS.emerald.chip)} style={{ fontFamily: MONO }}>
+                  {open === 0 ? "All done" : `${done} done`}
+                </span>
+              ) : null}
+            </span>
+          </div>
+        );
         return (
-          <PersonCard
-            key={g.owner ?? "__none"}
-            person={person}
-            client={client}
-            compact={compact}
-            avatar={g.owner ? undefined : <NoOwnerAvatar size={compact ? 30 : 36} />}
-            meta={open === 0 ? "All done" : `${open} open${g.items.length > open ? ` · ${g.items.length - open} done` : ""}`}
-          >
-            <ul className={compact ? "space-y-1" : "space-y-1.5"}>
+          <section key={g.owner ?? "__none"} className="overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]">
+            <div className={cn("border-b border-[var(--border-1)] bg-[var(--surface-1)]", compact ? "px-3 py-2" : "px-3.5 py-2.5")}>
+              {person.href ? (
+                <Link href={person.href} className="block">
+                  {head}
+                </Link>
+              ) : (
+                head
+              )}
+            </div>
+            <ul className={cn(compact ? "space-y-1.5 p-2" : "space-y-1.5 p-2.5")}>
               {g.items.map((it, i) => (
                 <li key={i}>{renderItem(it)}</li>
               ))}
             </ul>
-          </PersonCard>
+          </section>
         );
       })}
     </div>
