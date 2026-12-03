@@ -592,7 +592,7 @@ export const proposalCreateSchema = z.object({
   // Document type for the new record. Defaults to PROPOSAL at the API layer if omitted, so
   // existing callers (legacy "New document" flow that didn't know about types) still work.
   // Derived from DOCUMENT_TYPES, never re-typed: this list sat one release behind the Prisma enum
-  // and rejected every PRESS and GRID create with "Invalid option" (§195).
+  // and rejected every PRESS and GRID create with "Invalid option" (§198).
   documentType: z.enum(DOCUMENT_TYPES).optional(),
   // DECK only — the starting deck's slug (src/lib/deck-templates.ts). Recorded on
   // metadata.deckTemplate; the Deck app materialises the slides on first open.
