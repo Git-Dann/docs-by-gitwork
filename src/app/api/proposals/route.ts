@@ -27,6 +27,7 @@ import {
   serializeProposalListItem,
 } from "@/server/proposals";
 import { proposalCreateSchema } from "@/server/validators";
+import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { docsWorkspaceId } from "@/server/documents-scope";
 
 export async function GET(request: NextRequest) {
@@ -215,9 +216,25 @@ export async function POST(request: NextRequest) {
     // (e.g. PROP-2026-014, SLA-2026-003, SOW-2026-007) before creating the row.
     const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
 
+    // PRESS starts from the Gitwork template rather than a blank page: cover, running header and
+    // footer, our faces. It is built here and not in the editor because the branding has to live
+    // INSIDE the .docx — drawn in the editor's chrome it would vanish the moment the file is sent
+    // to a client. See `press-template.ts` (§201).
+    const pressDoc =
+      documentType === "PRESS"
+        ? Buffer.from(
+            await buildGitworkPressTemplate({
+              title: body.title,
+              clientName: body.clientName ?? undefined,
+              documentNumber,
+            }),
+          )
+        : undefined;
+
     const document = await prisma.document.create({
       data: {
         workspaceId: workspace.id,
+        pressDoc,
         // Attribute to the caller, not the default workspace owner.
         ownerId: actor?.id ?? workspaceOwner.id,
         templateId: selectedTemplate?.id,
