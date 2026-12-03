@@ -2810,3 +2810,19 @@ export const teamTextPagePatchSchema = z
   })
   .strict()
   .refine((b) => b.title !== undefined || b.content !== undefined || b.teamOnly !== undefined, "Nothing to change");
+
+// ── Integrations (src/server/integrations/, CLAUDE.md §193) ─────────────────
+/** Make (or refresh) a client's connect link. Only Jira exists so far. */
+export const integrationCreateSchema = z.object({ provider: z.literal("JIRA") }).strict();
+/** The client picks the project on their connect link. Ids and keys come from Jira's own list. */
+export const integrationConnectProjectSchema = z
+  .object({
+    siteId: z.string().trim().min(1, "Choose a Jira site.").max(100),
+    projectKey: z
+      .string()
+      .trim()
+      .min(1, "Choose a project.")
+      .max(100)
+      .regex(/^[A-Za-z][A-Za-z0-9_]*$/, "That isn't a Jira project key."),
+  })
+  .strict();

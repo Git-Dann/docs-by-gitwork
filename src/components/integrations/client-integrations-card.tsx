@@ -3,6 +3,8 @@
 /**
  * The Portal client page's Integrations card (CLAUDE.md §193, docs/jira-sync-plan.md): connect the
  * client's own Jira through a link they open, then watch the sync. Admin+ only; the API enforces it.
+ * Beside Projects it FILLS the row height Projects sets and scrolls inside, so it can never grow the
+ * row (§129.1, §193.1).
  */
 
 import { useState } from "react";
@@ -10,11 +12,14 @@ import { ArrowPathIcon, LinkIcon } from "@heroicons/react/24/outline";
 import { cn, formatRelative } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/motion/skeleton";
+import { Pager } from "@/components/ui/pager";
 import { useToast } from "@/components/ui/toast";
 import { useClientIntegrations, useCreateJiraConnectLink, useDisconnectIntegration, useSyncIntegration } from "@/hooks/use-integrations";
 import type { IntegrationConnectionDTO, IntegrationStatusId } from "@/types/integrations";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
+/** Same page size as Projects beside it, through the shared Pager. */
+const INTEGRATIONS_PAGE_SIZE = 5;
 
 const STATUS: Record<IntegrationStatusId, { label: string; tone: string; dot: string }> = {
   PENDING: { label: "Waiting for the client", tone: "text-[var(--warning-500)]", dot: "bg-[var(--warning-500)]" },
@@ -67,13 +72,14 @@ function JiraRow({ slug, c, onNewLink, newLinkPending }: { slug: string; c: Inte
   const st = STATUS[c.status];
 
   return (
-    <li className="grid gap-3 px-4 py-3.5 md:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] md:items-center" data-integration-row>
+    <li className="grid gap-3 px-4 py-3.5 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] @2xl:items-center" data-integration-row>
       <div className="min-w-0">
         <p className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-1)]">
           Jira
           {c.scopeName ? (
             <span className="truncate text-[var(--text-2)]" title={c.scopeName}>
-              · {c.scopeName} <span className="text-[var(--text-4)]">({c.scopeKey})</span>
+              · {c.scopeName}
+              {c.scopeKey ? <span className="text-[var(--text-4)]"> ({c.scopeKey})</span> : null}
             </span>
           ) : null}
         </p>
@@ -99,7 +105,7 @@ function JiraRow({ slug, c, onNewLink, newLinkPending }: { slug: string; c: Inte
           </p>
         ) : null}
       </div>
-      <div className="flex flex-wrap items-center gap-2 md:justify-end">
+      <div className="flex flex-wrap items-center gap-2 @2xl:justify-end">
         {c.status === "CONNECTED" ? (
           <Button
             type="button"
@@ -145,7 +151,10 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
   const create = useCreateJiraConnectLink(slug);
   const { success, error } = useToast();
   const [link, setLink] = useState<string | null>(null);
-  const jira = q.data?.connections.find((c) => c.provider === "JIRA") ?? null;
+  const connections = q.data?.connections ?? [];
+  const jira = connections.find((c) => c.provider === "JIRA") ?? null;
+  const [page, setPage] = useState(0);
+  const current = Math.min(page, Math.max(0, Math.ceil(connections.length / INTEGRATIONS_PAGE_SIZE) - 1));
 
   function newLink() {
     create.mutate(undefined, {
@@ -155,7 +164,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
   }
 
   return (
-    <section className="widget-card flex flex-col" data-integrations-card aria-label="Integrations">
+    <section className="widget-card @container flex h-full min-h-0 flex-col" data-integrations-card aria-label="Integrations">
       <div className="widget-header">
         <span className="widget-header__label">
           <span className="widget-header__label--number">{number}</span>
@@ -180,15 +189,25 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           </button>
         </p>
       ) : (
-        <div>
-          {jira ? (
-            <ul className="divide-y divide-[var(--border-1)]">
-              <JiraRow slug={slug} c={jira} onNewLink={newLink} newLinkPending={create.isPending} />
-            </ul>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
+          {connections.length ? (
+            <>
+              <ul className="divide-y divide-[var(--border-1)]">
+                {connections.slice(current * INTEGRATIONS_PAGE_SIZE, (current + 1) * INTEGRATIONS_PAGE_SIZE).map((c) =>
+                  // One row component per provider; Jira is the only one so far.
+                  c.provider === "JIRA" ? <JiraRow key={c.id} slug={slug} c={c} onNewLink={newLink} newLinkPending={create.isPending} /> : null,
+                )}
+              </ul>
+              {connections.length > INTEGRATIONS_PAGE_SIZE ? (
+                <div className="border-t border-[var(--border-1)] px-4 py-1.5">
+                  <Pager page={current} pageSize={INTEGRATIONS_PAGE_SIZE} total={connections.length} onPage={setPage} label="Integration pages" />
+                </div>
+              ) : null}
+            </>
           ) : (
             <p className="px-4 py-5 text-sm text-[var(--text-3)]">
               {q.data.jiraConfigured
-                ? "Connect the client's own Jira and their issues appear on this board, kept up to date. When both sides change the same thing, Jira wins."
+                ? "Connect the client's own Jira and their issues appear on this board, kept up to date."
                 : "Jira isn't set up on this server yet: the Atlassian app's keys are missing."}
             </p>
           )}
@@ -199,6 +218,13 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           ) : null}
         </div>
       )}
+
+      {/* Pinned to the foot, like the Projects footnote beside it, so the two cards end level. */}
+      {q.data?.jiraConfigured ? (
+        <p className="mt-auto border-t border-[var(--border-1)] px-4 py-2.5 text-[11px] text-[var(--text-4)]">
+          Connected tools sync every 5 minutes. When both sides change the same thing, the client&apos;s tool wins.
+        </p>
+      ) : null}
     </section>
   );
 }

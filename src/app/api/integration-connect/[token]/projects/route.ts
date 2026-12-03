@@ -3,7 +3,7 @@
  * account can see; POST { siteId, projectKey } connects that project and starts the first sync.
  */
 import { NextRequest, after } from "next/server";
-import { z } from "zod";
+import { integrationConnectProjectSchema } from "@/server/validators";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { IntegrationError, chooseProjectForLink, listProjectsForLink } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/sync";
@@ -21,12 +21,10 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
   }
 }
 
-const chooseSchema = z.object({ siteId: z.string().min(1).max(100), projectKey: z.string().min(1).max(100) });
-
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await params;
-    const body = chooseSchema.parse(await req.json().catch(() => ({})));
+    const body = integrationConnectProjectSchema.parse(await req.json().catch(() => ({})));
     const connectionId = await chooseProjectForLink(token, body);
     // The first import can take minutes on a big project: the client doesn't wait for it.
     after(async () => {
