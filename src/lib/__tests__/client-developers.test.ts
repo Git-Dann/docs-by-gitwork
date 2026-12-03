@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { developerCards, placementAvatarUrl, placementStack } from "../client-developers";
+import { activeDevCount, developerCards, placementAvatarUrl, placementStack } from "../client-developers";
 import type { ClientPlacementRecord } from "@/types/client";
 import type { CoverAssignmentDTO } from "@/types/backstage";
 
@@ -93,5 +93,24 @@ describe("developer cards", () => {
       [],
     );
     expect(active.map((c) => c.name)).toEqual(["Alex Rivera", "Newer"]);
+  });
+});
+
+describe("activeDevCount — the Portal card's rule", () => {
+  it("counts people with an open placement, once each, and leaves out Off Bench and ended ones", () => {
+    const list = [
+      pl({ id: "a", candidateId: "c1" }),
+      pl({ id: "b", candidateId: "c1" }), // same person, two projects
+      pl({ id: "c", candidateId: "c2" }),
+      pl({ id: "d", candidateId: "c3", offBench: true, countsAsDev: false }),
+      pl({ id: "e", candidateId: "c4", endDate: "2026-01-01T00:00:00.000Z" }),
+    ];
+    expect(activeDevCount(list)).toBe(2);
+  });
+
+  it("labels an Off Bench developer on the card without dropping them", () => {
+    const { active } = developerCards([pl({ candidateId: "c9", offBench: true, countsAsDev: false })], []);
+    expect(active).toHaveLength(1);
+    expect(active[0].offBench).toBe(true);
   });
 });

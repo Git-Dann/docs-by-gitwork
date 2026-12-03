@@ -82,7 +82,7 @@ const SECTION_META: Record<
   estimates: { label: "Estimates", icon: CalculatorIcon },
   comparisons: { label: "Comparisons", icon: TableCellsIcon },
   pages: { label: "Pages", icon: DocumentTextIcon },
-  board: { label: "Board", icon: RectangleStackIcon },
+  board: { label: "Plan", icon: RectangleStackIcon },
   roundup: { label: "RoundUp", icon: NewspaperIcon },
   updates: { label: "Updates", icon: EnvelopeOpenIcon },
   delivery: { label: "Delivery", icon: ChartBarSquareIcon },

@@ -1,5 +1,6 @@
 "use client";
 
+import { foldedChildren, foldedSections } from "@/lib/wiki-section-folds";
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
 import {
   BanknotesIcon,
@@ -130,12 +131,16 @@ export function WikiMobileNav({
   const docs = sections.filter(isDocPageSection);
   const docsTarget = docs.includes(active as never) ? active : docs[0];
   const rows: { section: WikiSection; label: string; covers: WikiSection[] }[] = [];
+  // Timeline in Plan, Course requests in Requests (§205): no row of their own; the parent's row
+  // covers them.
+  const folded = new Set(foldedSections(sections));
   for (const sct of sections) {
     if (isDocPageSection(sct)) {
       if (sct === docs[0]) rows.push({ section: docsTarget, label: "Docs", covers: docs });
       continue;
     }
-    rows.push({ section: sct, label: titles[sct], covers: [sct] });
+    if (folded.has(sct)) continue;
+    rows.push({ section: sct, label: titles[sct], covers: [sct, ...foldedChildren(sct, sections)] });
   }
   const isOn = (r: { covers: WikiSection[] }) => r.covers.includes(active);
   const grouped = rows.filter((r) => r.section !== "dashboard" && r.section !== "settings").length > GROUP_HEADINGS_ABOVE;

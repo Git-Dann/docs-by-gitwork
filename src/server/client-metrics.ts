@@ -39,6 +39,19 @@ export function activeDevPlacementWhere(workspaceId: string, clientIds: string[]
 }
 
 /**
+ * The same rule as `activeDevPlacementWhere`, for a placement already loaded (the client detail
+ * loads every placement, past and Off Bench included, for its developers card). Keep the two
+ * side by side: the detail's DEVS tile once counted all six open placements on Wedge while its
+ * Portal card said four (Dec 2026).
+ */
+export function countsAsClientDev(
+  candidate: { workspaceId: string; devGroup: string },
+  workspaceId: string,
+): boolean {
+  return candidate.workspaceId === workspaceId && candidate.devGroup !== "PRO_BONO";
+}
+
+/**
  * How many distinct PEOPLE are on these clients, counted once each.
  *
  * ⚠️ Not the sum of `computeClientDevCounts` — a developer routinely works across two

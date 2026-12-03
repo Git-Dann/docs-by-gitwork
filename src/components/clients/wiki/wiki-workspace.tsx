@@ -31,6 +31,8 @@ import {
   OPTIONAL_DOC_SECTIONS,
 } from "./wiki-sidebar";
 import { WikiPageActions, WikiPageHeader } from "./wiki-page-header";
+import { WikiRequestsTabs } from "./wiki-requests-tabs";
+import { foldedInto } from "@/lib/wiki-section-folds";
 import { WIKI_PAGE_TITLES } from "@/lib/wiki-page-meta";
 import { WikiBrandCell } from "./wiki-brand-cell";
 import { WikiPageEditor, type WikiPageEditorHandle } from "./wiki-page-editor";
@@ -38,7 +40,7 @@ import { WikiDocTabs } from "./wiki-doc-tabs";
 import { WikiMobileNav } from "./wiki-mobile-nav";
 import { clientVisibleSections } from "@/lib/wiki-client-visibility";
 import { isDocPageSection } from "@/lib/wiki-section-groups";
-import { useSetWikiBoardEnabled, useSetWikiDashboardDefault } from "@/hooks/use-wiki-board";
+import { useBoardCardIds, useSetWikiBoardEnabled, useSetWikiDashboardDefault } from "@/hooks/use-wiki-board";
 import { usePermissions } from "@/hooks/use-permissions";
 import { WikiBlockersSection } from "./wiki-blockers-section";
 import type { CourseRequestPayload } from "./course-request-form";
@@ -164,7 +166,7 @@ const SECTION_WIDGET_LABELS: Partial<Record<WikiSection, string>> = {
   estimates: "ESTIMATES",
   comparisons: "COMPARISONS",
   pages: "PAGES",
-  board: "BOARD",
+  board: "PLAN",
   roundup: "ROUNDUP",
   updates: "UPDATES",
   delivery: "DELIVERY",
@@ -994,6 +996,12 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const deleteCourse = useDeleteCourseRequest(slug);
   const deleteCourses = useDeleteCourseRequests(slug);
   const setCoursesStatus = useSetCourseRequestsStatus(slug);
+  // A request ↔ its card (§205): which section to open, on which item. Cleared on any other move.
+  const [focus, setFocus] = useState<{ section: WikiSection; id: string } | null>(null);
+  useEffect(() => {
+    if (focus && focus.section !== activeSection) setFocus(null);
+  }, [activeSection, focus]);
+  const planTaskIds = useBoardCardIds({ mode: "internal", slug }, Boolean(wiki?.board.enabled) && activeSection === "intake");
 
   if (isPending) {
     return (
@@ -1088,7 +1096,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(estimatesOn ? [] : [{ section: "estimates" as WikiSection, label: "Estimates" }]),
     ...(comparisonsOn ? [] : [{ section: "comparisons" as WikiSection, label: "Comparisons" }]),
     ...(pagesOn ? [] : [{ section: "pages" as WikiSection, label: "Pages" }]),
-    ...(boardOn ? [] : [{ section: "board" as WikiSection, label: "Board" }]),
+    ...(boardOn ? [] : [{ section: "board" as WikiSection, label: "Plan" }]),
     ...(roundupOn ? [] : [{ section: "roundup" as WikiSection, label: "RoundUp" }]),
     ...(updatesOn ? [] : [{ section: "updates" as WikiSection, label: "Updates" }]),
     ...(deliveryOn ? [] : [{ section: "delivery" as WikiSection, label: "Delivery" }]),
@@ -1521,6 +1529,35 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     await setCoursesStatus.mutateAsync({ ids, status });
   }
 
+  // The phases on a Gantt: the Timeline page, or the Plan's Timeline view (`bare`, §205). The
+  // "edit it on the Tasks board" pointer lives IN its header — it used to sit loose above the
+  // card, flush to the page edge, with an orphan ⋯ menu.
+  const goTo = (section: WikiSection, id: string) => {
+    setFocus({ section, id });
+    setActiveSection(section);
+  };
+  const focusOn = (section: WikiSection) => (focus?.section === section ? focus.id : null);
+  const linkPlanAndRequests = availableSections.includes("board") && availableSections.includes("intake");
+
+  function timelineView(bare: boolean) {
+    return (
+      <WikiTimelineSection
+        timeline={wiki!.timeline}
+        bare={bare}
+        teamAction={
+          <a
+            href={`/app/portal/${slug}/tasks`}
+            title="Phases come live from this client's Tasks board — edit them there"
+            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-600)] hover:underline"
+          >
+            Edit on Tasks board
+            <ArrowTopRightOnSquareIcon aria-hidden className="h-3 w-3" />
+          </a>
+        }
+      />
+    );
+  }
+
   function renderContent() {
     // ── Dashboard — the client-facing landing overview. Same component the
     // public wiki uses; tiles deep-link into the other sections.
@@ -1549,23 +1586,20 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     // so it matches the public /timeline/[token] share. Edit phases on the
     // client's Tasks board, not here.
     if (activeSection === "timeline") {
-      return (
-        // The "edit it on the Tasks board" pointer lives IN the card's header — it used to
-        // sit loose above the card, flush to the page edge, with an orphan ⋯ menu.
-        <WikiTimelineSection
-          timeline={wiki!.timeline}
-          teamAction={
-            <a
-              href={`/app/portal/${slug}/tasks`}
-              title="Phases come live from this client's Tasks board — edit them there"
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-600)] hover:underline"
-            >
-              Edit on Tasks board
-              <ArrowTopRightOnSquareIcon aria-hidden className="h-3 w-3" />
-            </a>
-          }
-        />
-      );
+      // With the Board on, the Timeline is the Plan's Timeline view (§205).
+      if (foldedInto("timeline", availableSections) === "board") {
+        return (
+          <BoardCards
+            target={{ mode: "internal", slug }}
+            audience="team"
+            clientName={clientName}
+            phases={timelineView(true)}
+            initialView="phases"
+            onOpenRequest={linkPlanAndRequests ? (id) => goTo("intake", id) : undefined}
+          />
+        );
+      }
+      return timelineView(false);
     }
 
     // ── Monitors — automated uptime checks (HTTP/TCP connectors).
@@ -1638,7 +1672,14 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     }
     if (activeSection === "board") {
       return (
-        <BoardCards target={{ mode: "internal", slug }} audience="team" clientName={clientName} />
+        <BoardCards
+          target={{ mode: "internal", slug }}
+          audience="team"
+          clientName={clientName}
+          phases={timelineView(true)}
+          openCardId={focusOn("board")}
+          onOpenRequest={linkPlanAndRequests ? (id) => goTo("intake", id) : undefined}
+        />
       );
     }
     if (activeSection === "pages") {
@@ -1667,6 +1708,9 @@ export function WikiWorkspace({ slug, clientName }: Props) {
               mode="internal"
               categories={wiki!.intakeCategories}
               firstNumber={wiki!.blockers.length > 0 ? 2 : 1}
+              planTaskIds={planTaskIds}
+              onOpenOnPlan={linkPlanAndRequests ? (taskId) => goTo("board", taskId) : undefined}
+              focusItemId={focusOn("intake")}
             />
           ) : (
             /**
@@ -2145,10 +2189,12 @@ export function WikiWorkspace({ slug, clientName }: Props) {
         {/* <main>: the wiki draws its own frame (not AppShell), so it names its own main region. */}
         <main className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pt-4 pb-8 md:px-8 md:pt-6">
           {/* Every page but the dashboard (it has its own hero) opens on the same header. */}
-          {activeSection !== "dashboard" ? <WikiPageHeader section={activeSection} /> : null}
+          {/* A page shown inside another (Timeline in Plan, §205) opens on its parent's header. */}
+          {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, availableSections)} /> : null}
           {/* Each page's content rises in once its header has (motion-rise only transforms while it
               plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
           <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>
+            <WikiRequestsTabs active={activeSection} available={availableSections} onSelect={setActiveSection} />
             {renderContent()}
           </div>
         </main>

@@ -174,6 +174,14 @@ function metaObject(metadata: unknown): Prisma.JsonObject {
   return metadata && typeof metadata === "object" && !Array.isArray(metadata) ? { ...(metadata as Prisma.JsonObject) } : {};
 }
 
+/** The Requests item a task was made from (`promoteWikiIntakeItemToTask`), or null. */
+export function fromRequestId(metadata: unknown): string | null {
+  const intake = metaObject(metadata).wikiIntake;
+  if (!intake || typeof intake !== "object" || Array.isArray(intake)) return null;
+  const id = (intake as Record<string, unknown>).itemId;
+  return typeof id === "string" && id ? id : null;
+}
+
 function addedByClient(metadata: unknown): boolean {
   return Boolean(metadata && typeof metadata === "object" && "createdByClient" in (metadata as Record<string, unknown>));
 }
@@ -243,6 +251,7 @@ function toCard(row: TaskRow, ctx: CardContext): WikiBoardCard {
       .map((id) => ({ id, title: ctx.titles.get(id)! })),
     isCard,
     addedByClient: addedByClient(row.metadata),
+    fromRequest: fromRequestId(row.metadata),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -553,6 +562,7 @@ function publicCard(c: WikiBoardCard, visible: ReadonlySet<string>): WikiBoardCa
     dependsOn: c.dependsOn.filter((d) => visible.has(d.id)),
     isCard: c.isCard,
     addedByClient: c.addedByClient,
+    fromRequest: c.fromRequest ?? null,
     updatedAt: c.updatedAt,
   };
 }
@@ -586,6 +596,8 @@ function titleOnlyCard(c: WikiBoardCard): WikiBoardCard {
     dependsOn: [],
     isCard: false,
     addedByClient: false,
+    // The client's own request: theirs to see, so a dev task made from it can point back to it.
+    fromRequest: c.fromRequest ?? null,
     updatedAt: c.updatedAt,
   };
 }

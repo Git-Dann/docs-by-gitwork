@@ -1,6 +1,7 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
+import { useBoardCardIds } from "@/hooks/use-wiki-board";
 import type { WikiDTO } from "@/lib/api";
 import { WikiSidebar, type WikiSection } from "./wiki-sidebar";
 import { WikiMobileNav } from "./wiki-mobile-nav";
@@ -15,6 +16,8 @@ import { clientVisibleSections } from "@/lib/wiki-client-visibility";
 import { isDocPageSection } from "@/lib/wiki-section-groups";
 import { WikiDocTabs } from "./wiki-doc-tabs";
 import { WikiPageHeader } from "./wiki-page-header";
+import { WikiRequestsTabs } from "./wiki-requests-tabs";
+import { foldedInto } from "@/lib/wiki-section-folds";
 import { WIKI_PAGE_TITLES } from "@/lib/wiki-page-meta";
 import dynamic from "next/dynamic";
 import { LoadingState } from "@/components/ui/motion/loading-state";
@@ -98,6 +101,22 @@ export function WikiPublicView({
     (onlySection as WikiSection) ?? deepLink ?? "dashboard",
   );
   const [changelog, setChangelog] = useState(wiki.changelog);
+  // What the folds (Timeline in Plan, Course requests in Requests, §205) may draw on: on a one-page
+  // share, only that page, so a shared Timeline never opens onto a Board nobody shared.
+  const foldScope: WikiSection[] = onlySection ? [onlySection as WikiSection] : availableSections;
+  // A request ↔ its card (§205): which section to open, on which item. Cleared on any other move.
+  const [focus, setFocus] = useState<{ section: WikiSection; id: string } | null>(null);
+  const goTo = (section: WikiSection, id: string) => {
+    setFocus({ section, id });
+    setActiveSection(section);
+  };
+  useEffect(() => {
+    if (focus && focus.section !== activeSection) setFocus(null);
+  }, [activeSection, focus]);
+  const focusOn = (section: WikiSection) => (focus?.section === section ? focus.id : null);
+  // Both links need both pages, shared with this client, on this (whole-wiki) link.
+  const linkPlanAndRequests = foldScope.includes("board") && foldScope.includes("intake");
+  const planTaskIds = useBoardCardIds({ mode: "public", token }, linkPlanAndRequests && activeSection === "intake");
 
   // The client approves a release from here. Only approving: a client never un-approves,
   // and the server ignores anything not pending (src/server/wiki-changelog-access.ts).
@@ -139,6 +158,17 @@ export function WikiPublicView({
     }
 
     if (activeSection === "timeline") {
+      if (foldedInto("timeline", foldScope) === "board") {
+        return (
+          <BoardCards
+            target={{ mode: "public", token }}
+            audience="client"
+            phases={<WikiTimelineSection timeline={wiki.timeline} bare />}
+            initialView="phases"
+            onOpenRequest={linkPlanAndRequests ? (id) => goTo("intake", id) : undefined}
+          />
+        );
+      }
       return <WikiTimelineSection timeline={wiki.timeline} />;
     }
 
@@ -169,6 +199,9 @@ export function WikiPublicView({
               mode="public"
               categories={wiki.intakeCategories}
               firstNumber={wiki.blockers.length > 0 ? 2 : 1}
+              planTaskIds={planTaskIds}
+              onOpenOnPlan={linkPlanAndRequests ? (taskId) => goTo("board", taskId) : undefined}
+              focusItemId={focusOn("intake")}
             />
           ) : null}
         </>
@@ -213,7 +246,16 @@ export function WikiPublicView({
       return <WikiCostsSection slug={wiki.clientSlug} model={wiki.costs} mode="public" />;
     }
     if (activeSection === "board") {
-      return <BoardCards target={{ mode: "public", token }} audience="client" />;
+      return (
+        <BoardCards
+          target={{ mode: "public", token }}
+          audience="client"
+          openCardId={focusOn("board")}
+          onOpenRequest={linkPlanAndRequests ? (id) => goTo("intake", id) : undefined}
+          // The Plan's Timeline view, only when this client was shared the Timeline too.
+          phases={foldScope.includes("timeline") ? <WikiTimelineSection timeline={wiki.timeline} bare /> : undefined}
+        />
+      );
     }
     if (activeSection === "pages") {
       return <WikiTextPagesSection section={wiki.freePages} target={{ mode: "public", token }} audience="client" />;
@@ -345,7 +387,7 @@ export function WikiPublicView({
   if (onlySection) {
     return (
       <div className="flex-1 overflow-auto p-4 md:p-8">
-        {activeSection !== "dashboard" ? <WikiPageHeader section={activeSection} /> : null}
+        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} /> : null}
         {/* Each page's content rises in once its header has (motion-rise only transforms while it
             plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
         <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>
@@ -378,10 +420,11 @@ export function WikiPublicView({
       </div>
       <div className="min-w-0 flex-1 overflow-auto p-4 md:p-8">
         {/* The same header as the team's wiki (WikiPageHeader); the dashboard has its own hero. */}
-        {activeSection !== "dashboard" ? <WikiPageHeader section={activeSection} /> : null}
+        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} /> : null}
         {/* Each page's content rises in once its header has (motion-rise only transforms while it
             plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
         <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>
+          <WikiRequestsTabs active={activeSection} available={foldScope} onSelect={setActiveSection} />
           {renderContent()}
         </div>
       </div>

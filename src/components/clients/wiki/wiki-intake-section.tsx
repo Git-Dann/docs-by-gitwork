@@ -1,7 +1,7 @@
 "use client";
 
 import { Modal } from "@/components/ui/modal";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
@@ -15,6 +15,7 @@ import {
   PencilSquareIcon,
   PhotoIcon,
   PlusIcon,
+  RectangleStackIcon,
   SquaresPlusIcon,
   TrashIcon,
   XMarkIcon,
@@ -188,6 +189,9 @@ export function WikiIntakeSection({
   mode,
   categories = DEFAULT_INTAKE_CATEGORIES,
   firstNumber = 1,
+  planTaskIds,
+  onOpenOnPlan,
+  focusItemId,
 }: {
   slug: string;
   token?: string;
@@ -197,6 +201,15 @@ export function WikiIntakeSection({
   categories?: IntakeCategory[];
   /** The first card's number — 2 when an "01 // ACTION NEEDED" card sits above. */
   firstNumber?: number;
+  /**
+   * The tasks this viewer can open on the Plan (§205). A request whose task is one of them says
+   * "On the plan" and links to its card; one whose task the viewer can't see there doesn't.
+   */
+  planTaskIds?: ReadonlySet<string>;
+  /** Open this task's card on the Plan. */
+  onOpenOnPlan?: (taskId: string) => void;
+  /** Open on this request, expanded (from a card's "From a request"). */
+  focusItemId?: string | null;
 }) {
   const num = (i: number) => String(firstNumber + i).padStart(2, "0");
   const isInternal = mode === "internal";
@@ -220,7 +233,7 @@ export function WikiIntakeSection({
   const [localItems, setLocalItems] = useState(items);
   /** Which rows are expanded. A grid row is a summary; everything the old card
    *  showed (description, screenshot, links, device/OS, replies) lives here. */
-  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [expanded, setExpanded] = useState<Set<string>>(() => new Set(focusItemId ? [focusItemId] : []));
   /** The mention roster is fetched the first time anyone opens a reply box, not on
    *  page load — most visits never reply. */
   const [wantMentionables, setWantMentionables] = useState(false);
@@ -296,6 +309,8 @@ export function WikiIntakeSection({
   /** What the tabs count and the list shows — the dealt-with filter applies to both,
    *  or a tab would read "5" above three rows. */
   const scopedItems = visibleIntakeItems(allItems, showDealtWith);
+  const onPlan = (item: WikiIntakeItemRecord) =>
+    Boolean(item.taskId && onOpenOnPlan && planTaskIds?.has(item.taskId));
 
   /**
    * Search spans EVERY category and EVERY stage, and overrides the tabs while it has
@@ -348,6 +363,38 @@ export function WikiIntakeSection({
   const totalPages = Math.max(1, Math.ceil(filteredItems.length / PAGE_SIZE));
   const currentPage = Math.min(page, totalPages);
   const pagedItems = filteredItems.slice((currentPage - 1) * PAGE_SIZE, currentPage * PAGE_SIZE);
+
+  // Arriving from a card's "From a request": show that request wherever it sits (dealt with, or
+  // on a later page), expanded and scrolled to, once.
+  const focusDone = useRef(false);
+  useEffect(() => {
+    if (!focusItemId || focusDone.current) return;
+    const target = allItems.find((item) => item.id === focusItemId);
+    if (!target) {
+      focusDone.current = true;
+      return;
+    }
+    if (!scopedItems.some((item) => item.id === focusItemId)) {
+      setShowDealtWith(true);
+      return;
+    }
+    const index = filteredItems.findIndex((item) => item.id === focusItemId);
+    if (index < 0) {
+      // Hidden by the category tab or the stage filter: show everything.
+      setActiveTab("ALL");
+      setStageFilter("ALL");
+      return;
+    }
+    const wantPage = Math.floor(index / PAGE_SIZE) + 1;
+    if (wantPage !== currentPage) {
+      setPage(wantPage);
+      return;
+    }
+    focusDone.current = true;
+    requestAnimationFrame(() =>
+      document.querySelector(`[data-request-row="${CSS.escape(focusItemId)}"]`)?.scrollIntoView({ block: "center", behavior: "smooth" }),
+    );
+  }, [focusItemId, allItems, scopedItems, filteredItems, currentPage]);
   const busy = createInternal.isPending || createPublic.isPending;
   const uploadingImage = uploadImageInternal.isPending || uploadImagePublic.isPending;
 
@@ -1080,6 +1127,15 @@ export function WikiIntakeSection({
                               {item.requestedBy ? ` · ${item.requestedBy}` : ""} ·{" "}
                               {fmtDate(item.updatedAt)}
                             </span>
+                            {onPlan(item) ? (
+                              <span
+                                className="mr-2 mt-0.5 inline-flex items-center gap-1 text-[10px] uppercase tracking-[0.08em] text-[var(--brand-700)]"
+                                style={{ fontFamily: MONO }}
+                              >
+                                <RectangleStackIcon className="h-3 w-3" aria-hidden />
+                                On the plan
+                              </span>
+                            ) : null}
                             {itemComments.length > 0 && (
                               <span className="mt-0.5 hidden items-center gap-1 text-[11px] text-[var(--text-4)] md:inline-flex">
                                 <ChatBubbleLeftIcon className="h-3 w-3" />
@@ -1431,6 +1487,14 @@ export function WikiIntakeSection({
                                   </p>
                                 )}
                               </dl>
+                              {/* The hand-off, made visible (§205): the card this request became. */}
+                              {onPlan(item) ? (
+                                <div className="border-t border-[var(--border-2)] p-2">
+                                  <button type="button" onClick={() => onOpenOnPlan!(item.taskId!)} className={sideBtn}>
+                                    <RectangleStackIcon className="h-4 w-4" /> Open its card on the plan
+                                  </button>
+                                </div>
+                              ) : null}
 
                               {/* Actions. Every one is a labelled button: an icon alone
                                   told you nothing until you hovered it. Destructive ones
@@ -1459,7 +1523,7 @@ export function WikiIntakeSection({
                                         </button>
                                       ) : (
                                         <a href={`/app/portal/${slug}/tasks`} className={sideBtn}>
-                                          <ArrowTopRightOnSquareIcon className="h-4 w-4" /> Open on the board
+                                          <ArrowTopRightOnSquareIcon className="h-4 w-4" /> Open on the Tasks board
                                         </a>
                                       )}
                                       <button
