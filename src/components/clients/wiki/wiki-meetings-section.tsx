@@ -13,7 +13,7 @@ import { useState } from "react";
 import { CheckBadgeIcon, CheckCircleIcon } from "@heroicons/react/24/solid";
 import { ChevronDownIcon, ClipboardDocumentListIcon, VideoCameraIcon } from "@heroicons/react/24/outline";
 import { groupByOwner, makePeopleResolver, meetingSeries, SERIES_TONE_CLASS, type MeetingSeries, type PersonInfo } from "@/lib/meeting-insights";
-import { MeetingStat, OwnerActionGroups, SeriesChip, type MeetingClient } from "@/components/clients/meetings/meeting-bits";
+import { ActionProgress, DateTile, MeetingStat, OwnerActionGroups, PeopleStack, SeriesChip, type MeetingClient } from "@/components/clients/meetings/meeting-bits";
 import { MONO, SERIF } from "@/components/analytics/analytics-widgets";
 import { Markdown } from "@/lib/markdown";
 import type { WikiMeeting, WikiMeetingAction, WikiMeetingsSection } from "@/server/wiki-meetings";
@@ -71,6 +71,19 @@ interface PeopleCtx {
   client: MeetingClient | null;
 }
 
+/** A small heading for a part of a call card: a tinted icon, the label and a count. */
+function PartHeading({ icon: Icon, tone, label, count }: { icon: React.ComponentType<{ className?: string }>; tone: "violet" | "amber"; label: string; count: number }) {
+  return (
+    <div className="mb-2.5 flex items-center gap-2">
+      <span className={`inline-flex h-6 w-6 items-center justify-center rounded-[6px] border ${SERIES_TONE_CLASS[tone].chip}`}>
+        <Icon className="h-3.5 w-3.5" />
+      </span>
+      <span className="text-[13px] font-semibold text-[var(--text-1)]">{label}</span>
+      <span className="text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>{count}</span>
+    </div>
+  );
+}
+
 function MeetingCard({
   meeting,
   n,
@@ -87,6 +100,9 @@ function MeetingCard({
   people: PeopleCtx;
 }) {
   const openCount = meeting.actions.filter((a) => !a.done).length;
+  const doneCount = meeting.actions.length - openCount;
+  const groups = groupByOwner(meeting.actions);
+  const owners = groups.filter((g) => g.owner).map((g) => people.resolve(g.owner!));
   const bodyId = `meeting-${meeting.id}`;
   return (
     <section className="widget-card relative">
@@ -94,7 +110,7 @@ function MeetingCard({
       <div className="widget-header">
         <span className="widget-header__label" style={{ fontFamily: MONO }}>
           <span className="widget-header__label--number">{String(n).padStart(2, "0")}</span>
-          {` // ${meetingDate(meeting.startedAt).toUpperCase()}`}
+          {" // CALL NOTES"}
         </span>
         {meeting.actions.length > 0 ? (
           <span className="widget-header__status shrink-0" style={{ fontFamily: MONO }}>
@@ -102,66 +118,78 @@ function MeetingCard({
           </span>
         ) : null}
       </div>
-      {/* The title row is the toggle: the newest call opens, older ones read as one line each. */}
+      {/* The head is the toggle: the newest call opens, older ones read as one line each. */}
       <button
         type="button"
         onClick={onToggle}
         aria-expanded={open}
         aria-controls={bodyId}
-        className="flex w-full items-start gap-3 px-5 pt-4 pb-4 text-left"
+        className="flex w-full items-start gap-4 px-5 py-4 text-left"
       >
+        <DateTile iso={meeting.startedAt} />
         <div className="min-w-0 flex-1">
-          <h3
-            className="break-words text-[20px] leading-snug text-[var(--text-1)]"
-            style={{ fontFamily: SERIF, fontWeight: 600 }}
-          >
+          <h3 className="break-words text-[20px] leading-snug text-[var(--text-1)]" style={{ fontFamily: SERIF, fontWeight: 600 }}>
             {meeting.title}
           </h3>
-          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+          <div className="mt-2 flex flex-wrap items-center gap-2">
             {series ? <SeriesChip series={series} /> : null}
-            {!open && (meeting.decisions.length > 0 || meeting.actions.length > 0) ? (
-              <span className="text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                {[
-                  meeting.decisions.length ? `${meeting.decisions.length} DECISION${meeting.decisions.length === 1 ? "" : "S"}` : null,
-                  meeting.actions.length ? `${meeting.actions.length} ACTION${meeting.actions.length === 1 ? "" : "S"}` : null,
-                ]
-                  .filter(Boolean)
-                  .join(" · ")}
+            {meeting.decisions.length > 0 ? (
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${SERIES_TONE_CLASS.violet.chip}`}>
+                <CheckBadgeIcon className="h-3 w-3" />
+                {meeting.decisions.length} decision{meeting.decisions.length === 1 ? "" : "s"}
               </span>
             ) : null}
+            {meeting.actions.length > 0 ? (
+              <span className={`inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] font-medium ${SERIES_TONE_CLASS.amber.chip}`}>
+                <ClipboardDocumentListIcon className="h-3 w-3" />
+                {meeting.actions.length} action{meeting.actions.length === 1 ? "" : "s"}
+              </span>
+            ) : null}
+            {owners.length > 0 ? <PeopleStack people={owners} client={people.client} max={5} size={22} /> : null}
           </div>
+          <ActionProgress done={doneCount} total={meeting.actions.length} className="mt-3 max-w-[360px]" />
         </div>
-        <ChevronDownIcon
-          className={`mt-1.5 h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform ${open ? "rotate-180" : ""}`}
-          aria-hidden
-        />
+        <ChevronDownIcon className={`mt-1.5 h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform ${open ? "rotate-180" : ""}`} aria-hidden />
       </button>
       {open ? (
-        <div id={bodyId} className="space-y-4 px-5 pb-5">
+        <div id={bodyId} className="space-y-5 px-5 pb-5">
           {meeting.summary ? (
-            <Markdown compact className="space-y-3">
-              {meeting.summary}
-            </Markdown>
+            <div className="rounded-[8px] border-l-[3px] border-[var(--brand-500)] bg-[var(--surface-1)] px-4 py-3">
+              <Markdown compact className="space-y-3 text-[14px] leading-relaxed text-[var(--text-1)]">
+                {meeting.summary}
+              </Markdown>
+            </div>
           ) : null}
           {(meeting.decisions.length > 0 || meeting.actions.length > 0) && (
             <div className="grid gap-5 md:grid-cols-2">
               {meeting.decisions.length > 0 ? (
                 <div className="min-w-0">
-                  <Label>Decisions</Label>
-                  <ul className="space-y-1.5">
+                  <PartHeading icon={CheckBadgeIcon} tone="violet" label="What we decided" count={meeting.decisions.length} />
+                  <ol className="space-y-2">
                     {meeting.decisions.map((d, i) => (
-                      <li key={i} className="flex gap-2 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] px-2.5 py-1.5 text-[13px] text-[var(--text-2)]">
-                        <CheckBadgeIcon className="mt-px h-4 w-4 shrink-0 text-[var(--brand-600)]" aria-hidden />
-                        <span className="min-w-0 break-words">{d}</span>
+                      <li key={i} className="flex gap-3 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5">
+                        <span
+                          className={`inline-flex h-6 w-6 shrink-0 items-center justify-center rounded-full border text-[10px] font-semibold ${SERIES_TONE_CLASS.violet.chip}`}
+                          style={{ fontFamily: MONO }}
+                        >
+                          {String(i + 1).padStart(2, "0")}
+                        </span>
+                        <span className="min-w-0 break-words pt-0.5 text-[13px] leading-snug text-[var(--text-1)]">{d}</span>
                       </li>
                     ))}
-                  </ul>
+                  </ol>
                 </div>
               ) : null}
               {meeting.actions.length > 0 ? (
                 <div className="min-w-0">
-                  <Label>Actions</Label>
-                  <OwnerActionGroups groups={groupByOwner(meeting.actions)} resolve={people.resolve} client={people.client} renderItem={(a) => <ActionLine a={a} />} />
+                  <PartHeading icon={ClipboardDocumentListIcon} tone="amber" label="Who's doing what" count={meeting.actions.length} />
+                  <OwnerActionGroups
+                    compact
+                    groups={groups}
+                    resolve={people.resolve}
+                    client={people.client}
+                    renderItem={(a) => <ActionLine a={a} />}
+                  />
                 </div>
               ) : null}
             </div>
@@ -181,6 +209,8 @@ function MeetingsOverview({ meetings, n, people }: { meetings: WikiMeeting[]; n:
   const open = meetings.flatMap((m) =>
     m.actions.filter((a) => !a.done).map((a) => ({ ...a, from: meetingDate(m.startedAt) })),
   );
+  // Which call an action came from only helps when there's more than one.
+  const showFrom = meetings.length > 1;
   const decisions = meetings.reduce((t, m) => t + m.decisions.length, 0);
   const done = meetings.reduce((t, m) => t + m.actions.filter((a) => a.done).length, 0);
   return (
@@ -203,7 +233,7 @@ function MeetingsOverview({ meetings, n, people }: { meetings: WikiMeeting[]; n:
           {open.length === 0 ? (
             <p className="text-[13px] text-[var(--text-4)]">Every action from our calls is done.</p>
           ) : (
-            <OwnerActionGroups grid groups={groupByOwner(open)} resolve={people.resolve} client={people.client} renderItem={(a) => <ActionLine a={a} meta={a.from} />} />
+            <OwnerActionGroups grid groups={groupByOwner(open)} resolve={people.resolve} client={people.client} renderItem={(a) => <ActionLine a={a} meta={showFrom ? a.from : undefined} />} />
           )}
         </div>
       </div>

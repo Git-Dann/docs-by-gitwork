@@ -97,7 +97,8 @@ import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
 import { ClientIntegrationsCard } from "@/components/integrations/client-integrations-card";
 import { ClientPulseCard } from "@/components/clients/client-portal-cards";
-import { fetchSlackChannels, getClientMeeting, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
+import { apiFetch, fetchSlackChannels, getClientMeeting, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
+import type { StaffRoster } from "@/lib/staff";
 import { useQuery } from "@tanstack/react-query";
 import { useSession } from "next-auth/react";
 import { Markdown } from "@/lib/markdown";
@@ -113,9 +114,11 @@ import {
   nameFromEmail,
   parseTranscript,
   speakerShare,
+  splitOwners,
   type DirectoryPerson,
 } from "@/lib/meeting-insights";
 import {
+  ActionRow,
   MeetingKindTile,
   NoteCard,
   OwnerActionGroups,
@@ -1490,6 +1493,17 @@ function useMeetingPeople(slug: string, meetings: Array<{ attendees: string[] }>
   const { data: session } = useSession();
   const membersQ = useTeamMembers();
   const detailQ = useClientDetail(slug);
+  // Staff records carry everyone's job title and photo, not only the developers placed here.
+  // Not everyone may view Staff; then this fails quietly and the names fall back to "Gitwork".
+  const rosterQ = useQuery({
+    queryKey: ["staff", "roster", "active"],
+    queryFn: () => apiFetch<StaffRoster>("/api/staff"),
+    retry: false,
+    staleTime: 5 * 60 * 1000,
+  });
+  const roster = rosterQ.data?.people ?? [];
+  const staffByMember = new Map(roster.filter((r) => r.memberId).map((r) => [r.memberId!, r]));
+  const staffByEmail = new Map(roster.filter((r) => r.email).map((r) => [r.email!.toLowerCase(), r]));
   const members = membersQ.data?.members ?? [];
   const placements = detailQ.data?.placements ?? [];
   const clientRec = detailQ.data?.client;
@@ -1500,12 +1514,13 @@ function useMeetingPeople(slug: string, meetings: Array<{ attendees: string[] }>
   const team: DirectoryPerson[] = [
     ...members.map((m) => {
       const placed = placedByUser.get(m.userId);
+      const staff = staffByMember.get(m.memberId) ?? staffByEmail.get(m.email.toLowerCase());
       return {
         name: m.name || nameFromEmail(m.email),
         email: m.email,
-        src: placed?.candidateAvatarUrl || `/api/avatars/${m.userId}`,
-        role: placed?.candidateJobTitle ?? null,
-        href: placed ? `/app/staff/${placed.candidateId}` : null,
+        src: placed?.candidateAvatarUrl || staff?.avatarUrl || `/api/avatars/${m.userId}`,
+        role: placed?.candidateJobTitle || staff?.jobTitle || null,
+        href: placed ? `/app/staff/${placed.candidateId}` : staff?.recordId ? `/app/staff/${staff.recordId}` : null,
       };
     }),
     // Developers placed here who aren't in the members list (no account, or one this viewer
@@ -1655,7 +1670,13 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
     try {
       const result = await toggleDone.mutateAsync({ meetingId: m.id, actionItemId: item.id, done });
       setDoneOverride((s) => ({ ...s, [item.id]: done }));
-      if (viewing?.id === m.id) setViewing(result.meeting);
+      // Keep the note open whatever the response carries: patch the item in place if the
+      // updated meeting didn't come back.
+      setViewing((v) =>
+        v?.id !== m.id
+          ? v
+          : result?.meeting ?? { ...v, actionItems: v.actionItems.map((a) => (a.id === item.id ? { ...a, done } : a)) },
+      );
     } catch { /* unchanged on failure */ } finally { setActingId(null); }
   }
 
@@ -1788,42 +1809,31 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 groups={groupByOwner(toAction)}
                 resolve={people.resolve}
                 client={people.client}
-                renderItem={(a) => (
-                  <div className="rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-2.5 py-2">
-                    <p className="text-[13px] font-semibold leading-snug text-[var(--text-1)]">{a.title || a.text}</p>
-                    <button
-                      type="button"
-                      onClick={() => setViewing(a.meeting)}
-                      className="mt-0.5 flex max-w-full items-center gap-1.5 text-left text-[11px] text-[var(--text-4)] transition hover:text-[var(--accent)]"
-                      title="Open the call this came from"
-                    >
-                      {(() => { const sr = seriesById.get(a.meeting.id); return sr ? <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", SERIES_TONE_CLASS[sr.tone].stripe)} /> : null; })()}
-                      <span className="truncate">{a.meeting.title}</span>
-                      <span className="shrink-0" style={{ fontFamily: "var(--font-mono)" }}>· {formatDate(a.meeting.startedAt ?? a.meeting.createdAt)}</span>
-                    </button>
-                    <div className="mt-2 flex justify-end gap-1.5">
-                      <button
-                        type="button"
-                        disabled={actingId === a.id || !a.meeting.clientId}
-                        onClick={() => void addFromCall(a.meeting, a)}
-                        className="inline-flex items-center justify-center gap-1 rounded-[6px] bg-[var(--accent)] px-2 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-                      >
-                        {actingId === a.id ? <Spinner tone="inverse" /> : <PlusIcon className="h-3 w-3" />}
-                        Add to board
-                      </button>
-                      <button
-                        type="button"
-                        disabled={actingId === a.id}
-                        onClick={() => void setItemDone(a.meeting, a, true)}
-                        className="inline-flex items-center justify-center gap-1 rounded-[6px] border border-[var(--border-2)] px-2 py-1 text-[11px] font-medium text-[var(--text-2)] transition-colors hover:border-[var(--success-500)] hover:text-[var(--success-500)] disabled:opacity-50"
-                        title="Mark done without adding a task"
-                      >
-                        <CheckCircleIcon className="h-3 w-3" />
-                        Done
-                      </button>
-                    </div>
-                  </div>
-                )}
+                compact
+                renderItem={(a) => {
+                  const sr = seriesById.get(a.meeting.id);
+                  return (
+                    <ActionRow
+                      title={a.title || a.text}
+                      text={a.title ? a.text : null}
+                      done={false}
+                      onToggleDone={() => void setItemDone(a.meeting, a, true)}
+                      toggling={actingId === a.id}
+                      board={a.meeting.clientId ? { on: false, busy: actingId === a.id, onAdd: () => void addFromCall(a.meeting, a) } : null}
+                      meta={
+                        <button
+                          type="button"
+                          onClick={() => setViewing(a.meeting)}
+                          className="flex min-w-0 max-w-full items-center gap-1.5 text-left text-[11px] text-[var(--text-4)] transition-colors hover:text-[var(--accent)]"
+                        >
+                          {sr ? <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", SERIES_TONE_CLASS[sr.tone].stripe)} /> : null}
+                          <span className="truncate">{a.meeting.title}</span>
+                          <span className="shrink-0" style={{ fontFamily: "var(--font-mono)" }}>· {formatDate(a.meeting.startedAt ?? a.meeting.createdAt)}</span>
+                        </button>
+                      }
+                    />
+                  );
+                }}
               />
             </div>
           )
@@ -2377,8 +2387,6 @@ function MeetingNotesModal({
   );
   const actionGroups = groupByOwner(meeting.actionItems);
   const openActions = meeting.actionItems.filter((a) => !a.done).length;
-  const smallBtn =
-    "inline-flex items-center justify-center gap-1 rounded-[6px] border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-60";
 
   return (
     <div
@@ -2485,7 +2493,14 @@ function MeetingNotesModal({
           </div>
         )}
 
-        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--surface-1)] px-4 py-4 sm:px-6 sm:py-5">
+        {/* On a wide screen the two columns scroll on their own, so a long list of actions never
+            leaves the summary side as an empty block (§198). */}
+        <div
+          className={cn(
+            "min-h-0 flex-1 overflow-y-auto bg-[var(--surface-1)] px-4 py-4 sm:px-6 sm:py-5",
+            tab === "notes" && hasRightRail && "md:overflow-hidden md:py-0",
+          )}
+        >
           {tab === "transcript" && source.turns.length > 0 ? (
             <NoteCard n={1} label={`Transcript · ${source.turns.length} lines`}>
               <TranscriptView turns={source.turns} resolve={people.resolve} client={people.client} />
@@ -2495,9 +2510,9 @@ function MeetingNotesModal({
               <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-2)]">{source.notes}</p>
             </NoteCard>
           ) : (
-          <div className={cn("grid items-start gap-4", hasRightRail && "md:grid-cols-[minmax(0,1fr)_360px]")}>
+          <div className={cn("grid items-start gap-4", hasRightRail && "md:h-full md:grid-cols-[minmax(0,1fr)_360px] md:items-stretch")}>
             {/* LEFT — what was said and agreed, and who was there */}
-            <div className="min-w-0 space-y-4">
+            <div className={cn("min-w-0 space-y-4", hasRightRail && "md:min-h-0 md:overflow-y-auto md:py-5 md:pr-1")}>
               <NoteCard n={1} label="Summary">
                 {meeting.summary ? (
                   <Markdown compact className="space-y-3 text-sm leading-relaxed text-[var(--text-1)]">
@@ -2559,13 +2574,16 @@ function MeetingNotesModal({
                   <div className="grid gap-2 sm:grid-cols-2">
                     {attendees.map((a) => {
                       const share = speakerShares.get(a.name.toLowerCase());
-                      const owns = meeting.actionItems.filter((it) => it.owner && people.resolve(it.owner).name === a.name).length;
+                      const owns = meeting.actionItems.filter((it) => splitOwners(it.owner).some((o) => people.resolve(o).name === a.name)).length;
                       return (
                         <PersonCard
                           key={a.email}
                           person={a}
                           client={people.client}
-                          meta={[share !== undefined ? `Spoke ${Math.round(share * 100)}%` : null, owns ? `${owns} action${owns === 1 ? "" : "s"}` : null]
+                          meta={[
+                            share === undefined ? null : Math.round(share * 100) === 0 ? "Didn't speak" : `Spoke ${Math.round(share * 100)}%`,
+                            owns ? `${owns} action${owns === 1 ? "" : "s"}` : null,
+                          ]
                             .filter(Boolean)
                             .join(" · ") || a.email}
                         />
@@ -2579,7 +2597,7 @@ function MeetingNotesModal({
             {/* RIGHT — what to do next: the actions by owner, what is already on the board, and a
                 task of your own. */}
             {hasRightRail && (
-              <div className="min-w-0 space-y-4">
+              <div className="min-w-0 space-y-4 md:min-h-0 md:overflow-y-auto md:py-5 md:pr-1">
                 {hasActionItems ? (
                   <NoteCard
                     n={attendees.length > 0 ? 4 : 3}
@@ -2605,72 +2623,26 @@ function MeetingNotesModal({
                       groups={actionGroups}
                       resolve={people.resolve}
                       client={people.client}
-                      renderItem={(item) => {
-                        const added = Boolean(addedTaskIds[item.id]);
-                        const adding = addingTaskId === item.id;
-                        const toggling = doneBusyId === item.id;
-                        return (
-                          <div className={cn("rounded-[6px] border border-[var(--border-1)] px-2.5 py-2", item.done ? "bg-[var(--surface-1)]" : "bg-[var(--surface-0)]")}>
-                            <p className={cn("text-[13px] font-semibold leading-snug", item.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-1)]")}>
-                              {item.title || item.text}
-                            </p>
-                            {item.title && item.text && item.text !== item.title ? (
-                              <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-3)]">{item.text}</p>
-                            ) : null}
-                            <div className="mt-2 flex gap-1.5">
-                              {meeting.clientId ? (
-                                <button
-                                  type="button"
-                                  disabled={adding}
-                                  onClick={() => (added ? onRemoveTask?.(item) : onAddTask(meeting.clientId!, item))}
-                                  className={cn(
-                                    smallBtn,
-                                    "group flex-1",
-                                    added
-                                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                                      : "border-[var(--accent)] bg-[var(--accent)] text-white hover:opacity-90",
-                                  )}
-                                  title={added ? "On the board. Click to take it off" : "Add to this client's board"}
-                                >
-                                  {adding ? (
-                                    <Spinner tone={added ? undefined : "inverse"} />
-                                  ) : added ? (
-                                    <>
-                                      <CheckCircleIcon className="h-3 w-3 group-hover:hidden" />
-                                      <XMarkIcon className="hidden h-3 w-3 group-hover:inline" />
-                                      <span className="group-hover:hidden">On the board</span>
-                                      <span className="hidden group-hover:inline">Take off</span>
-                                    </>
-                                  ) : (
-                                    <>
-                                      <PlusIcon className="h-3 w-3" />
-                                      Add to board
-                                    </>
-                                  )}
-                                </button>
-                              ) : null}
-                              {onSetDone ? (
-                                <button
-                                  type="button"
-                                  disabled={toggling}
-                                  onClick={() => onSetDone(item, !item.done)}
-                                  aria-pressed={item.done}
-                                  className={cn(
-                                    smallBtn,
-                                    item.done
-                                      ? "border-[var(--success-500)] text-[var(--success-500)]"
-                                      : "border-[var(--border-2)] text-[var(--text-2)] hover:border-[var(--success-500)] hover:text-[var(--success-500)]",
-                                  )}
-                                  title={item.done ? "Mark as not done" : "Mark done"}
-                                >
-                                  {toggling ? <Spinner /> : <CheckCircleIcon className="h-3 w-3" />}
-                                  {item.done ? "Done" : "Mark done"}
-                                </button>
-                              ) : null}
-                            </div>
-                          </div>
-                        );
-                      }}
+                      compact
+                      renderItem={(item) => (
+                        <ActionRow
+                          title={item.title || item.text}
+                          text={item.title ? item.text : null}
+                          done={item.done}
+                          onToggleDone={onSetDone ? () => onSetDone(item, !item.done) : undefined}
+                          toggling={doneBusyId === item.id}
+                          board={
+                            meeting.clientId
+                              ? {
+                                  on: Boolean(addedTaskIds[item.id]),
+                                  busy: addingTaskId === item.id,
+                                  onAdd: () => onAddTask(meeting.clientId!, item),
+                                  onRemove: onRemoveTask ? () => onRemoveTask(item) : undefined,
+                                }
+                              : null
+                          }
+                        />
+                      )}
                     />
                   </NoteCard>
                 ) : null}

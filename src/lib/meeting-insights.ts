@@ -183,17 +183,55 @@ export interface OwnerGroup<T> {
 }
 
 /**
- * Action items grouped by owner. Names that differ only in case or spacing are one person.
- * The people with the most open items come first; unassigned items always last.
+ * The people one owner field names. Gemini often writes a shared action as "Harry Brown, Dan
+ * Lindsay" or "Alex & Jess"; each of them owns it. Commas inside brackets ("Jess (Northwind,
+ * London)") don't split, and a part that isn't name-like (lower case) stays with the one before.
+ */
+export function splitOwners(owner: string | null | undefined): string[] {
+  const raw = owner?.trim();
+  if (!raw) return [];
+  const parts: string[] = [];
+  let depth = 0;
+  let cur = "";
+  const flush = () => {
+    const t = cur.trim();
+    if (t) parts.push(t);
+    cur = "";
+  };
+  const tokens = raw.split(/(\s+(?:and|&)\s+|\s*[,/;]\s*|[()])/i);
+  for (const tok of tokens) {
+    if (tok === undefined) continue;
+    if (tok === "(") depth += 1;
+    if (tok === ")") depth = Math.max(0, depth - 1);
+    const isSep = /^(\s+(?:and|&)\s+|\s*[,/;]\s*)$/i.test(tok);
+    if (isSep && depth === 0) flush();
+    else cur += tok;
+  }
+  flush();
+  // "Gitwork team, design" → a lower-case part is a description, not a second person.
+  const merged: string[] = [];
+  for (const p of parts) {
+    if (merged.length > 0 && !/^\p{Lu}/u.test(p)) merged[merged.length - 1] += `, ${p}`;
+    else merged.push(p);
+  }
+  return merged;
+}
+
+/**
+ * Action items grouped by owner. Names that differ only in case or spacing are one person, and
+ * an item owned by two people ("Harry Brown, Dan Lindsay") is in both of their lists. The people
+ * with the most open items come first; unassigned items always last.
  */
 export function groupByOwner<T extends { owner: string | null; done?: boolean }>(items: T[]): OwnerGroup<T>[] {
   const groups = new Map<string, OwnerGroup<T>>();
   for (const it of items) {
-    const name = it.owner?.trim() || null;
-    const key = name ? name.toLowerCase().replace(/\s+/g, " ") : "";
-    const g = groups.get(key) ?? { owner: name, items: [] };
-    g.items.push(it);
-    groups.set(key, g);
+    const owners = splitOwners(it.owner);
+    for (const name of owners.length ? owners : [null]) {
+      const key = name ? name.toLowerCase().replace(/\s+/g, " ") : "";
+      const g = groups.get(key) ?? { owner: name, items: [] };
+      g.items.push(it);
+      groups.set(key, g);
+    }
   }
   const open = (g: OwnerGroup<T>) => g.items.filter((i) => !i.done).length;
   return [...groups.values()].sort((a, b) => {
