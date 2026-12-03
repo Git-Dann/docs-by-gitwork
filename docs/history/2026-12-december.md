@@ -988,3 +988,49 @@ Document wizard. A new card's meta line reads `0 BLOCKS`.
 One console error survives on Grid — `Cannot destructure property 'type' of 'e' as it is
 undefined` — now that the locale throws are gone. It no longer stops the editor painting or
 saving, so it is recorded rather than chased.
+
+---
+
+## §209 — Press embeds Gitwork's fonts
+
+Dan: *"embed the fonts"*. §201 named them, which is not the same thing: a .docx carries font
+NAMES, not fonts, so a reader without Inter installed saw Word's substitute. The document looked
+like Gitwork on our screens and like something else on the client's — the opposite of the point of
+branding it.
+
+**Getting TrueType at all.** Foundry's fonts come from `@fontsource*`, which ships **WOFF2 only**,
+and Word reads TrueType; WOFF2 is Brotli plus transformed tables, so `opentype.js` (already here)
+cannot read one. The four faces were decompressed once with `wawoff2` and **committed as
+artifacts** — `scripts/build-press-fonts.mjs` regenerates them — so neither CI nor the running
+server needs a decoder. Inter comes from the NON-variable `@fontsource/inter`: the variable font
+Foundry uses on the web would embed as a variable TTF, which Word handles poorly. 241KB for all
+four, against a 25MB cap. All three families are OFL, which permits embedding; their licences are
+committed beside them.
+
+**They live in `public/fonts/press`, not `src/`.** The image is a Next **standalone** build, which
+contains only traced files, and the Dockerfile copies `public/` wholesale. A font under `src/`
+would work locally and be missing in production — the kind of difference that only shows up on the
+client's screen.
+
+**The embedding** (ECMA-376 §15.2.13) is four parts of one mechanism, and leaving any out fails
+*silently* — the reader substitutes exactly as if nothing were embedded: the `.odttf` font parts,
+their relationships, the content types (a `Default` for the extension, `Override`s for the two new
+XML parts), `fontTable.xml` naming each family with `w:embedRegular`/`w:embedBold`, and
+`<w:embedTrueTypeFonts/>` in `settings.xml`, which is the switch that makes any of it count.
+
+Two things worth keeping in mind. The obfuscation key is the GUID read **backwards in byte
+pairs** — written forwards, Word reports the file as corrupt rather than ignoring the font. And
+the fonts are added AFTER `repackDocx`, over the packed zip, because `repackDocx` owns `fontTable`
+as a known part and would re-serialise the model's version over anything written through it.
+
+`press-fonts.test.ts` reads the bytes of the package, never the code that wrote them, because
+every failure mode here is silent. It de-obfuscates `font1.odttf` with the key out of
+`fontTable.xml` and asserts the result is byte-for-byte the committed `Inter-Regular.ttf` — which
+is the only way to know the key direction is right — checks each committed file starts `00010000`
+rather than being a renamed WOFF2, checks every family the document actually asks for is embedded,
+checks the switch is on, and checks every relationship resolves. And `embedPressFonts` returns the
+document unchanged if the fonts are missing, because a substituted document beats no document; the
+test asserting they are on disk is what stops that becoming a quiet regression.
+
+Checked in a browser afterwards: Press still opens on the Gitwork cover, so the extra parts have
+not made the package unreadable.

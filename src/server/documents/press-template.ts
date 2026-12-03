@@ -34,6 +34,7 @@
 
 import { zipSync, strToU8 } from "fflate";
 import { parseDocx, repackDocx } from "@casualoffice/docs/headless";
+import { embedPressFonts } from "@/server/documents/press-fonts";
 
 /** 1 inch, in twips. */
 const INCH = 1440;
@@ -288,5 +289,7 @@ export async function buildGitworkPressTemplate(
     ];
   }
 
-  return repackDocx(doc);
+  // The faces go in LAST, over the packed file: `repackDocx` owns `fontTable` as a known part
+  // and would re-serialise the model's version over anything written through it (§209).
+  return embedPressFonts(await repackDocx(doc));
 }

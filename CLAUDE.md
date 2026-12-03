@@ -972,3 +972,4 @@ be resolved by reading. Do not renumber either one.
 - **§206** — The footer's page number, and two Docs cards that did nothing
 - **§207** — Plan comes first, and opens on its Timeline
 - **§208** — Grid opened into nothing, and a spreadsheet had seven blocks
+- **§209** — Press embeds Gitwork's fonts
