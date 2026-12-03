@@ -1164,7 +1164,7 @@ blank box with a wall of prompt chips reads as "a chat bot"; that was the compla
 - Don't use DM Serif Display for body text or UI labels — stats and hero only
 - Don't put drop shadows on dashboard widget cards — flat + hairline border is the system
 - Don't use pure white (`#FFFFFF`) as the page canvas — use `{colors.canvas}` (`#FAFAF9`)
-- Don't let a card's side stroke bend round a rounded corner. A coloured stroke down the left (`border-l-[3px]`) is fine for saying what a card is (a bug, a blocked task), but it's a straight line: square the corners on that side (`rounded-l-none`, keep the radius on the right). Dan ruled out the curved version as AI-looking (Nov 2026); `straight-side-stroke.test.ts` enforces it
+- Don't let a card's side stroke bend round a rounded corner. A coloured stroke down the left (`border-l-[3px]`) is fine for saying what a card is (a bug, a blocked task), but it's a straight line: square the corners on that side (`rounded-l-none`, keep the radius on the right). Dan ruled out the curved version as AI-looking (Nov 2026, and again Dec 2026); `straight-side-stroke.test.ts` enforces it across every file in `src/`. A stroke is for saying what a card *is*: a plain panel (a summary, a note) gets no stroke at all
 
 ---
 

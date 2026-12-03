@@ -786,3 +786,22 @@ ship WOFF2 where Word needs TTF, and Inter here is a variable font, so it also n
 static weights. And "Press as the default" is only half-answered: the products strip says so, but
 the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
 and has no Press path. Which of those two is "the default front door" is Dan's call.
+
+## 202. No side stroke bends round a corner, anywhere
+
+Dan, on the wiki call card's summary panel (§198): a 3px brand stroke down the left of a rounded
+box, bending round both corners. He had already ruled that out in November (DESIGN.md: a side
+stroke is a straight line, square the corners on that side).
+
+It slipped through because `straight-side-stroke.test.ts` only read two named files (the task
+card and the wiki board). It now scans every `.ts`/`.tsx` under `src/`: any class list with a
+left stroke (`border-l-2/4/8` or `border-l-[Npx]`) and a `rounded*` class must also square the
+left side (`rounded-l-none`, `rounded-none`, or round only the right). A self-check proves it
+catches the curved form and passes the straight one, and it was sabotage-tested (putting one back
+fails the test, naming the file).
+
+Seven were fixed:
+- **Wiki call card summary**: the stroke is gone. A summary isn't a kind of card, so it's a plain
+  bordered panel.
+- Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
+  demo calendar event, the Pulse release-gate banner, and the toast.

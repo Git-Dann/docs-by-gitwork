@@ -379,7 +379,7 @@ function VideoStep({ token, question, onDone, onSkip }: { token: string; questio
 
   return (
     <BrandCard eyebrow="Step 5 · Intro" title="A quick intro.">
-      <p className="rounded-lg border-l-2 border-[#6B52FF] bg-[#EAE5DC] px-4 py-3 text-sm leading-relaxed text-[#46464C]">{question}</p>
+      <p className="rounded-lg rounded-l-none border-l-2 border-[#6B52FF] bg-[#EAE5DC] px-4 py-3 text-sm leading-relaxed text-[#46464C]">{question}</p>
       <div className="mt-4 flex items-center gap-3">
         {!recording ? (
           <BrandButton variant="ghost" onClick={startRecording}>{recorded ? "Re-record" : "● Record audio"}</BrandButton>
@@ -446,7 +446,7 @@ function StarterFluencyStep({
   return (
     <>
       <Lede>{fixture.scenario}</Lede>
-      <div className="mt-4 rounded-lg border-l-2 border-[#6B52FF] bg-[#EAE5DC] p-4">
+      <div className="mt-4 rounded-lg rounded-l-none border-l-2 border-[#6B52FF] bg-[#EAE5DC] p-4">
         <p className="font-mono text-[10px] uppercase tracking-[0.14em] text-[#6B6B6B]">{fixture.starterName}</p>
         <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[#46464C]">{fixture.briefMarkdown}</p>
         {fixture.techStack.length > 0 && (
