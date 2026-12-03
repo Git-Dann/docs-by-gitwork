@@ -1036,7 +1036,9 @@ export function ProposalList() {
                 {/* Left — form */}
                 {/* px-1 (not just pr-1): overflow-y-auto forces overflow-x to `auto`, which would
                     clip an input's focus ring at the left/right edge. The side padding gives it room. */}
-                <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-0.5">
+                <div className="flex min-h-0 flex-col">
+                  {/* Scrolls; the chosen-template summary below does not. */}
+                  <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-medium text-[var(--text-2)]">
                       {LABEL_BY_TYPE[form.documentType]} title
@@ -1138,10 +1140,15 @@ export function ProposalList() {
                     />
                   </div>
 
-                  {/* Selected template confirmation — small chip-style summary so the operator
-                      doesn't lose track of which template they picked once they scroll the
-                      right-hand gallery away from the active row. */}
-                  <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
+                  </div>
+
+                  {/* Selected template confirmation.
+                      It sits OUTSIDE the scroll area on purpose. It used to be the last block
+                      inside it, which meant the one thing that tells you what you picked was the
+                      first thing scrolled out of sight — and on a short viewport it was cut off by
+                      the modal's bottom edge entirely, which is how Dan found it (§210). Pinned
+                      here it does the job its own comment always claimed. */}
+                  <div className="mt-4 shrink-0 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
                     <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
                       Template
                     </p>

@@ -1034,3 +1034,36 @@ test asserting they are on disk is what stops that becoming a quiet regression.
 
 Checked in a browser afterwards: Press still opens on the Gitwork cover, so the extra parts have
 not made the package unreadable.
+
+---
+
+## §210 — The three Docs cards say what they do, and the template summary stops hiding
+
+Dan, with two screenshots: *"the 3 cards at the top needs to be rewritten, and also maybe have a
+button or cta for start new, so the user knows they click it it starts a new doc"*, and of the
+Create document modal, *"we need this with a bit of a refactor now"*.
+
+**The cards.** They read as a row of descriptions until you notice they are buttons — nothing on
+one said that clicking it would make a document. Each now carries the action it performs: *New
+Press document*, *Choose a template*, *New spreadsheet*. Press's is the solid brand button,
+because Press is the default; the other two are quiet. It renders as a `span`, not a `button` —
+the whole card is already the control, and a button inside a button is invalid and unreachable
+by keyboard. `mt-auto` pins the row of actions to the bottom so the three line up whatever length
+the blurbs run to.
+
+The blurbs are rewritten to say what each product is *for* rather than what it is. Press leads
+with "Start here" and mentions the Gitwork cover, header and footer it now carries (§201, §209).
+Blocks says plainly when to choose it — *"when the numbers matter: they are the only documents
+that feed Money, e-sign and link analytics"*. Grid says it saves as .xlsx and lands in the
+client's Excel.
+
+**The modal.** The chosen-template summary sat at the bottom of the left column, inside its
+`overflow-y-auto` — so the one element whose own comment says it exists *"so the operator doesn't
+lose track of which template they picked"* was the first thing scrolled out of sight, and on a
+short viewport it was cut off by the modal's bottom edge altogether. That is what the screenshot
+caught. The left column is now a scrolling area with the summary pinned below it, outside the
+scroll. At 1280×720 — the viewport that clipped it — it sits fully in view.
+
+Checked in a browser at that height rather than reasoned about, and the strip's own tests now
+assert each card carries its action, that no `button` is nested inside the card button, and that
+only Press is marked `Default`.

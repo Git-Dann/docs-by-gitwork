@@ -22,6 +22,7 @@ import {
   TableCellsIcon,
 } from "@heroicons/react/24/outline";
 import { createProposal } from "@/lib/api";
+import { cn } from "@/lib/format";
 import type { DocumentType } from "@/types/proposal";
 import type { ComponentType } from "react";
 
@@ -40,12 +41,22 @@ interface Product {
   create?: { documentType: DocumentType; title: string; route: string };
   /** The product a new document starts in unless the author picks another (§201). */
   isDefault?: boolean;
+  /**
+   * What clicking the card does, said plainly.
+   *
+   * The three read as descriptions until you notice they are buttons, so each now carries the
+   * action it performs (§210). It renders as a `span`, not a `button`: the whole card is already
+   * the control, and a button inside a button is invalid and unreachable by keyboard.
+   */
+  cta: string;
 }
 
 const PRODUCTS: Product[] = [
   {
     name: "Press",
-    blurb: "Word-compatible documents. Open a client's .docx, edit it, send it back.",
+    blurb:
+      "Start here. A Word document that already carries the Gitwork cover, header and footer — or open a client's own .docx, edit it and send it back.",
+    cta: "New Press document",
     create: { documentType: "PRESS", title: "Untitled document", route: "press" },
     icon: DocumentTextIcon,
     tag: "DOCX",
@@ -54,14 +65,17 @@ const PRODUCTS: Product[] = [
   {
     name: "Blocks",
     blurb:
-      "Proposals, SOWs, SLAs and contracts, built from typed blocks. The only ones that feed Money, e-sign and analytics.",
+      "Proposals, SOWs and contracts, assembled from typed blocks. Pick these when the numbers matter: they are the only documents that feed Money, e-sign and link analytics.",
+    cta: "Choose a template",
     opensWizard: true,
     icon: Squares2X2Icon,
     tag: "STRUCTURED",
   },
   {
     name: "Grid",
-    blurb: "Spreadsheets — formulas, formatting and charts, round-tripped as .xlsx.",
+    blurb:
+      "A spreadsheet — formulas, formatting and charts. Opens and saves as .xlsx, so it goes straight into a client's Excel.",
+    cta: "New spreadsheet",
     create: { documentType: "GRID", title: "Untitled spreadsheet", route: "grid" },
     icon: TableCellsIcon,
     tag: "XLSX",
@@ -119,11 +133,26 @@ export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void 
                   ) : null}
                 </span>
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                  {busy === product.name ? "CREATING…" : product.tag}
+                  {product.tag}
                 </span>
               </span>
               <span className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-3)]">
                 {product.blurb}
+              </span>
+              {/* The affordance. `mt-auto` pins it to the bottom of the card so the three line up
+                  with each other however long the blurbs run. */}
+              <span className="mt-auto pt-3">
+                <span
+                  className={cn(
+                    "inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-semibold transition",
+                    product.isDefault
+                      ? "bg-[var(--brand-500)] text-white group-hover:bg-[var(--brand-600)]"
+                      : "bg-[var(--surface-1)] text-[var(--text-2)] group-hover:bg-[var(--surface-2)] group-hover:text-[var(--text-1)]",
+                  )}
+                >
+                  {busy === product.name ? "Creating…" : product.cta}
+                  <span aria-hidden>&rarr;</span>
+                </span>
               </span>
             </>
           );
