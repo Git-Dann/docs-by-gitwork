@@ -18,10 +18,16 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
 export function WikiTimelineSection({
   timeline,
   teamAction,
+  bare = false,
 }: {
   timeline: WikiTimeline;
   /** Team-only control in the card's header (e.g. "Edit on Tasks board"). Never passed on the client's view. */
   teamAction?: ReactNode;
+  /**
+   * Inside the Plan's card, as its Timeline view (§205): no card of its own, so it isn't a card
+   * inside a card. The page's own Timeline (Board off) keeps the card.
+   */
+  bare?: boolean;
 }) {
   // Categories (what the work is about) or Releases (when it ships). The switch only shows
   // when the client has releases.
@@ -53,6 +59,53 @@ export function WikiTimelineSection({
   // (`projectProgress`), not an average of phase bars — averaging made this page say 41%
   // while Delivery, RoundUp and the dashboard said 29% for the same project.
   const overall = projectProgress({ blocks: timeline.blocks, unassigned: timeline.unassigned }).percent;
+
+  const chart = (
+    <GanttChart
+      blocks={blocks}
+      milestones={milestones}
+      slippage={false}
+      railLabel={byRelease ? "Releases" : "Categories"}
+      controls={
+        hasReleases ? (
+          <Segmented
+            label="Group the timeline by"
+            value={byRelease ? "releases" : "categories"}
+            onChange={setGroup}
+            options={[
+              { value: "categories", label: "Categories" },
+              { value: "releases", label: "Releases" },
+            ]}
+          />
+        ) : null
+      }
+      emptyHint="The timeline will appear here once project phases are scheduled."
+    />
+  );
+
+  if (bare) {
+    return (
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
+          <p className="max-w-2xl text-[13px] leading-relaxed text-[var(--text-3)]">
+            Each bar is a phase of work; progress updates automatically as tasks are completed.
+          </p>
+          <span className="flex items-center gap-3">
+            {timeline.blocks.length > 0 && (
+              <span className="text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+                {overall === null ? "NO TASKS YET" : `${overall}% COMPLETE`}
+              </span>
+            )}
+            {teamAction}
+          </span>
+        </div>
+        {chart}
+        {(timeline.linked ?? []).map((work, i) => (
+          <LinkedWorkCard key={work.source.clientId} work={work} index={i + 2} bare />
+        ))}
+      </div>
+    );
+  }
 
   return (
     // ⚠️ The spacing lives HERE, not in the parents. `wiki-public-view` renders this
@@ -89,26 +142,7 @@ export function WikiTimelineSection({
           </p>
         </div>
         {/* Client-facing wiki timeline — no internal slip overlay. */}
-        <GanttChart
-          blocks={blocks}
-          milestones={milestones}
-          slippage={false}
-          railLabel={byRelease ? "Releases" : "Categories"}
-          controls={
-            hasReleases ? (
-              <Segmented
-                label="Group the timeline by"
-                value={byRelease ? "releases" : "categories"}
-                onChange={setGroup}
-                options={[
-                  { value: "categories", label: "Categories" },
-                  { value: "releases", label: "Releases" },
-                ]}
-              />
-            ) : null
-          }
-          emptyHint="The timeline will appear here once project phases are scheduled."
-        />
+        {chart}
       </div>
     </section>
 
@@ -125,7 +159,7 @@ export function WikiTimelineSection({
   );
 }
 
-function LinkedWorkCard({ work, index }: { work: WikiLinkedWork; index: number }) {
+function LinkedWorkCard({ work, index, bare = false }: { work: WikiLinkedWork; index: number; bare?: boolean }) {
   const pct = work.total === 0 ? null : Math.round((work.done / work.total) * 100);
   const blocks: GanttBlock[] = work.blocks.map((b) => ({
     id: b.id,
@@ -148,13 +182,16 @@ function LinkedWorkCard({ work, index }: { work: WikiLinkedWork; index: number }
   const anyEstimated = work.blocks.some((b) => b.estimated);
 
   return (
-    <section className="widget-card">
+    // Bare (inside the Plan's card): a bordered block, not a second card with its own number.
+    <section className={bare ? "overflow-hidden rounded-[10px] border border-[var(--border-2)]" : "widget-card"}>
       <div className="widget-header">
         <span className="widget-header__label" style={{ fontFamily: MONO }}>
-          <span className="widget-header__label--number">
-            {String(index).padStart(2, "0")}
-          </span>
-          {` // ${work.source.name.toUpperCase()}`}
+          {bare ? null : (
+            <span className="widget-header__label--number">
+              {String(index).padStart(2, "0")}
+            </span>
+          )}
+          {bare ? work.source.name.toUpperCase() : ` // ${work.source.name.toUpperCase()}`}
         </span>
         <span className="widget-header__status" style={{ fontFamily: MONO }}>
           {/* ⚠️ Null, not 0%, when there is nothing to divide by — "0% complete"

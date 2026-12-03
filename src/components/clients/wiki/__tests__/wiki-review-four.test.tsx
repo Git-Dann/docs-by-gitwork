@@ -131,7 +131,8 @@ describe("the phone picker", () => {
         active="dashboard"
         titles={TITLES}
         onSelect={() => {}}
-        emptySections={["board"]}
+        // The Plan row covers the Board and its Timeline (§205): EMPTY only when both are.
+        emptySections={["board", "timeline"]}
         addable={[{ section: "runbook", label: "Runbook" }]}
         onAdd={(s) => (added = s)}
       />,
@@ -139,6 +140,8 @@ describe("the phone picker", () => {
     act(() => (host.querySelector("button") as HTMLButtonElement).click());
     const board = [...host.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith("BOARD"));
     expect(board?.textContent).toContain("EMPTY");
+    // …and the Timeline has no row of its own beside it.
+    expect([...host.querySelectorAll('[role="menuitem"]')].some((b) => b.textContent?.startsWith("TIMELINE"))).toBe(false);
     const add = [...host.querySelectorAll("button")].find((b) => b.textContent === "Add New") as HTMLButtonElement;
     act(() => add.click());
     act(() => ([...host.querySelectorAll('[role="menuitem"]')].find((b) => b.textContent?.startsWith("Runbook")) as HTMLButtonElement).click());

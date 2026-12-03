@@ -66,7 +66,7 @@ const SECTIONS = [
   { id: "meetings", label: "Meetings" },
   { id: "platforms", label: "Platforms" },
   { id: "comparisons", label: "Comparisons" },
-  { id: "board", label: "Board" },
+  { id: "board", label: "Plan" }, // shown as "Plan" since §205; the id stays "board"
   { id: "updates", label: "Updates" },
   { id: "pages", label: "Pages" },
 ] as const;

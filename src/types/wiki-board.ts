@@ -71,6 +71,8 @@ export interface WikiBoardCard {
   isCard: boolean;
   /** Added by the client from their board. */
   addedByClient: boolean;
+  /** The request it was made from (`metadata.wikiIntake.itemId`), so the card can say so (§205). */
+  fromRequest?: string | null;
   updatedAt: string;
 }
 
