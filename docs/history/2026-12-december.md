@@ -786,3 +786,21 @@ ship WOFF2 where Word needs TTF, and Inter here is a variable font, so it also n
 static weights. And "Press as the default" is only half-answered: the products strip says so, but
 the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
 and has no Press path. Which of those two is "the default front door" is Dan's call.
+
+## 204. A client has one dev count: Off Bench people are listed, not counted
+
+Dan: Wedge's Portal card said **4 devs** and its client page's DEVS tile said **6**. The MCP
+`get_client` tool gave a third answer, "6 active devs" alongside `devCount: 0`.
+
+The card uses the one definition, `activeDevPlacementWhere` (`client-metrics.ts`): an open
+placement, a candidate in this workspace, and not Off Bench (pro bono). The client page counted
+every open placement in the browser, and the MCP tool did the same and printed the detail
+record's placeholder `devCount` (always 0).
+
+- `countsAsClientDev` sits beside the `where` and applies the same rule to a placement that's
+  already loaded. The detail sends `countsAsDev` and `offBench` on each placement.
+- `activeDevCount` (`lib/client-developers.ts`) is the count from those, used by the DEVS tile,
+  "N devs on it", the developers card header and the MCP tool.
+- Off Bench people stay on the developers card with an **Off bench** chip, and the header reads
+  "3 active · 1 off bench · 1 past".
+- The demo has an Off Bench developer, and its Portal card count and faces now match its detail.

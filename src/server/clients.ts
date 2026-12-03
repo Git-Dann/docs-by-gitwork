@@ -34,6 +34,7 @@ import {
   computeClientFinancials,
   computeClientOverdueTaskCounts,
   computeClientPulseHealth,
+  countsAsClientDev,
   deriveClientHealth,
 } from "@/server/client-metrics";
 import { computeLaunchpadSummaries } from "@/server/launchpad";
@@ -1492,6 +1493,8 @@ export async function getDerivedClientDetail(workspaceId: string, slug: string):
                 primaryStack: true,
                 techStacks: true,
                 avatarUrl: true,
+                workspaceId: true,
+                devGroup: true,
                 member: { select: { userId: true, user: { select: { avatarUrl: true } } } },
               },
             },
@@ -1578,6 +1581,8 @@ export async function getDerivedClientDetail(workspaceId: string, slug: string):
         primaryStack: string | null;
         techStacks: string[];
         avatarUrl: string | null;
+        workspaceId: string;
+        devGroup: string;
         member: { userId: string; user: { avatarUrl: string | null } } | null;
       };
     }>
@@ -1589,6 +1594,8 @@ export async function getDerivedClientDetail(workspaceId: string, slug: string):
     candidateStack: placementStack(p.candidate.primaryStack, p.candidate.techStacks),
     candidateAvatarUrl: placementAvatarUrl(p.candidate.member?.user.avatarUrl ?? null, p.candidate.avatarUrl),
     candidateUserId: p.candidate.member?.userId ?? null,
+    offBench: p.candidate.devGroup === "PRO_BONO",
+    countsAsDev: countsAsClientDev(p.candidate, workspace.id),
     clientName: p.clientName,
     projectName: p.projectName,
     startDate: p.startDate.toISOString(),

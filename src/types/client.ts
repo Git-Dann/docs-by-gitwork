@@ -326,6 +326,10 @@ export interface ClientPlacementRecord {
   candidateAvatarUrl: string | null;
   /** The developer's Foundry user, when their Staff record is linked to an account. */
   candidateUserId: string | null;
+  /** Off Bench (pro bono): works with us off-billing, so not on the client's team for any count. */
+  offBench?: boolean;
+  /** Whether this person counts toward the client's devs (`countsAsClientDev`). Absent = yes. */
+  countsAsDev?: boolean;
   clientName: string;
   projectName: string;
   startDate: string;
