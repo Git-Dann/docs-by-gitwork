@@ -33,8 +33,9 @@ export const SECTION_GROUP = {
   updates: "overview",
   meetings: "overview",
 
-  intake: "together",
+  // The Plan first: what we are building, then what the client is asking for (Dan, Dec 2026).
   board: "together",
+  intake: "together",
   launchpad: "together",
   support: "together",
   "course-requests": "together",

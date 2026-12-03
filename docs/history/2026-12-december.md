@@ -932,3 +932,20 @@ a failed create re-enables them and shows the message, and the Blocks card calls
 a `button` rather than a link. Checked against the bug — restoring the old `busy` handling fails
 `leaves the other cards usable afterwards`. The two new page-number assertions read the footer
 XML, because the structure of a field is invisible at the model level.
+
+## 207. Plan comes first, and opens on its Timeline
+
+Dan, the day §205 shipped: "plan needs to be first and timeline needs to be the default".
+
+- **Plan is above Requests** under Working together, on the desktop sidebar and in the phone
+  menu (whose order comes from `SECTION_GROUP` in `wiki-section-groups.ts`).
+- **The Plan opens on its Timeline**, and Timeline is the first option in the switch: Timeline ·
+  Board · Table · Releases · Schedule.
+- Opening a card from a request (§205) still opens the **Board**, with the card's popup.
+- A page with no Timeline (a client shared the Board but not the Timeline) opens on the Board,
+  or on the view that viewer last used.
+
+⚠️ A remembered view no longer applies where there is a Timeline. Everyone who had used the Board
+had `view: "board"` saved in their browser (`foundry.board.prefs.v1.*`), so restoring it would
+have hidden the new default from exactly the people who asked for it. The Table's grouping and
+sort are still remembered.

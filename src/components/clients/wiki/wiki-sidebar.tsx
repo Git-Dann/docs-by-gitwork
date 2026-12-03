@@ -422,8 +422,8 @@ export function WikiSidebar({
           navItem("meetings", "Meetings", <VideoCameraIcon />),
         ])}
         {group("together", [
-          navItem("intake", "Requests", <FlagIcon />, undefined, foldedChildren("intake", available)),
           navItem("board", "Plan", <RectangleStackIcon />, undefined, foldedChildren("board", available)),
+          navItem("intake", "Requests", <FlagIcon />, undefined, foldedChildren("intake", available)),
           navItem("launchpad", "Launchpad", <RocketLaunchIcon />),
           navItem("support", "Support", <LifebuoyIcon />),
           COURSE_REQUESTS_SLUGS.includes(slug) && navItem("course-requests", "Course Requests", <FlagIcon />),
