@@ -963,3 +963,4 @@ be resolved by reading. Do not renumber either one.
 - **§197** — Share a call to the client's wiki from Portal
 - **§198** — Call notes, tidied: lighter actions, no hovers, a call card with some life in it
 - **§199** — Press and Grid could not be created at all
+- **§200** — "Who's doing what" as proper cards

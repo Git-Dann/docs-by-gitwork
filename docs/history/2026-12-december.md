@@ -688,7 +688,6 @@ got "NO" initials, names had hover tooltips, and the wiki's call card read as pl
 - Ticking an item no longer closes the note if the response doesn't carry the meeting.
 
 ---
----
 
 ## §199 — Press and Grid could not be created at all
 
@@ -722,3 +721,18 @@ asserting an unknown type is still rejected, so the test cannot be satisfied by 
 field to `z.string()`.
 
 PR #970.
+
+## 200. "Who's doing what" as proper cards
+
+Dan, on the wiki's overview: "these cards don't look great". Uneven owner cards in a two-column
+grid left ragged gaps, and the person and their actions ran together.
+
+- **Each owner is a card with a header strip** (`OwnerActionGroups`, `meeting-bits.tsx`): photo,
+  name and role on a tinted band, an amber "N open" pill and a green "N done" / "All done" pill on
+  the right, then the actions in the body. An action is never hidden behind a hover.
+- **Packed as a masonry** (`md:columns-2`, `break-inside-avoid`), so a short card sits under a
+  short card instead of leaving a gap beside a long one.
+- **"Who's doing what" uses the call card's part heading** (icon tile, title, count) in the
+  overview too.
+- Wiki action lines are a touch larger, and a date never breaks across two lines on a phone.
+- The Portal note and the To action list share the same cards (compact).

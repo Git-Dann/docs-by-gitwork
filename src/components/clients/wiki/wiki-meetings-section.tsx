@@ -34,29 +34,18 @@ export function openActionCount(meetings: WikiMeeting[]): number {
   return meetings.reduce((n, m) => n + m.actions.filter((a) => !a.done).length, 0);
 }
 
-function Label({ children }: { children: React.ReactNode }) {
-  return (
-    <p
-      className="mb-1.5 text-[10px] uppercase tracking-[0.1em] text-[var(--text-4)]"
-      style={{ fontFamily: MONO }}
-    >
-      {children}
-    </p>
-  );
-}
-
 function ActionLine({ a, meta }: { a: WikiMeetingAction; meta?: string }) {
   return (
-    <span className="flex gap-2 text-[13px]">
+    <span className="flex gap-2.5 px-1.5 py-1 text-[13px] leading-snug">
       {a.done ? (
         <CheckCircleIcon className="mt-px h-4 w-4 shrink-0 text-[var(--success-500)]" aria-label="Done" />
       ) : (
-        <span aria-label="Open" className="mt-[3px] h-3 w-3 shrink-0 rounded-full border-2 border-[var(--border-2)]" />
+        <span aria-label="Open" className="mt-[2px] h-3.5 w-3.5 shrink-0 rounded-full border-2 border-[var(--border-2)]" />
       )}
       <span className="min-w-0">
-        <span className={`break-words ${a.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-2)]"}`}>{a.title}</span>
+        <span className={`break-words ${a.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-1)]"}`}>{a.title}</span>
         {meta ? (
-          <span className="ml-1.5 text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+          <span className="ml-1.5 inline-block whitespace-nowrap text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
             {meta}
           </span>
         ) : null}
@@ -229,7 +218,7 @@ function MeetingsOverview({ meetings, n, people }: { meetings: WikiMeeting[]; n:
           <MeetingStat icon={CheckCircleIcon} tone="emerald" label="Done" value={done} hint="Actions done" />
         </div>
         <div>
-          <Label>Who&apos;s doing what</Label>
+          <PartHeading icon={ClipboardDocumentListIcon} tone="amber" label="Who's doing what" count={open.length} />
           {open.length === 0 ? (
             <p className="text-[13px] text-[var(--text-4)]">Every action from our calls is done.</p>
           ) : (
