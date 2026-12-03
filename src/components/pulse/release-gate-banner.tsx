@@ -52,7 +52,7 @@ export function ReleaseGateBanner({ gate }: { gate: GateEvaluationRecord }) {
         : [];
 
   return (
-    <div className={cn("rounded-[10px] border border-[var(--border-1)] border-l-[3px] p-4", tone.rule, tone.bg)}>
+    <div className={cn("rounded-[10px] rounded-l-none border border-[var(--border-1)] border-l-[3px] p-4", tone.rule, tone.bg)}>
       <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
         <span className={cn("inline-block h-2 w-2 shrink-0 rounded-full", tone.dot)} />
         <span className={cn("text-sm font-semibold", tone.text)}>{GATE_LABEL[gate.decision]}</span>

@@ -262,7 +262,7 @@ function ToastCard({ item, onDismiss }: { item: ToastItem; onDismiss: (id: numbe
       }}
       style={{ borderLeftColor: meta.accent }}
       className={cn(
-        "gitwork-toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-[10px] border border-l-[3px] border-[var(--border-2)]",
+        "gitwork-toast pointer-events-auto flex w-full max-w-sm items-start gap-3 rounded-[10px] rounded-l-none border border-l-[3px] border-[var(--border-2)]",
         "bg-[var(--surface-0)] px-3.5 py-3 shadow-[0_12px_32px_-8px_rgba(0,0,0,0.28)]",
       )}
     >
