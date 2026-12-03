@@ -686,3 +686,18 @@ got "NO" initials, names had hover tooltips, and the wiki's call card read as pl
   grouped by person in compact cards under "Who's doing what". The overview drops the date on
   each action when there's only one call.
 - Ticking an item no longer closes the note if the response doesn't carry the meeting.
+
+## 199. "Who's doing what" as proper cards
+
+Dan, on the wiki's overview: "these cards don't look great". Uneven owner cards in a two-column
+grid left ragged gaps, and the person and their actions ran together.
+
+- **Each owner is a card with a header strip** (`OwnerActionGroups`, `meeting-bits.tsx`): photo,
+  name and role on a tinted band, an amber "N open" pill and a green "N done" / "All done" pill on
+  the right, then the actions in the body. An action is never hidden behind a hover.
+- **Packed as a masonry** (`md:columns-2`, `break-inside-avoid`), so a short card sits under a
+  short card instead of leaving a gap beside a long one.
+- **"Who's doing what" uses the call card's part heading** (icon tile, title, count) in the
+  overview too.
+- Wiki action lines are a touch larger, and a date never breaks across two lines on a phone.
+- The Portal note and the To action list share the same cards (compact).
