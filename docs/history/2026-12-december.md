@@ -805,3 +805,19 @@ Seven were fixed:
   bordered panel.
 - Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
   demo calendar event, the Pulse release-gate banner, and the toast.
+
+## 203. The timeline's bottom edge is no longer cut off
+
+Dan, on a client's wiki Timeline: the bottom of the Gantt looked clipped, with a hard rule along
+the last row and the box's bottom-left corner missing.
+
+Two causes in `gantt-chart.tsx`:
+- The box is rounded but didn't clip, so the square, sticky name column painted over the rounded
+  bottom corners. It's `overflow-hidden` now. Nothing inside escapes the box by design: the bar
+  tooltips were already clipped by the scroll area, and the milestone tooltip renders through a
+  portal.
+- The last row was meant to drop its divider with `last:border-b-0`, but the today line and the
+  milestones are rendered after the rows, so the last row was never `:last-child` and drew a rule
+  against the box's bottom edge. The divider is now decided by the row's index.
+
+Same component on the Tasks board, so it's fixed there too.
