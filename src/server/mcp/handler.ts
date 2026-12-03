@@ -22,6 +22,7 @@ import {
   type WikiPageType,
   type Prisma as PrismaTypes,
 } from "@prisma/client";
+import { DOCUMENT_TYPES } from "@/types/proposal";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -837,19 +838,26 @@ const findMeetingsSchema = z.object({
   limit: z.number().int().min(1).max(50).optional(),
 });
 
-const DOCUMENT_TYPE = z.enum([
-  "PROPOSAL",
-  "SLA",
-  "SOW",
-  "MSA",
-  "NDA",
-  "CO",
-  "DSA",
-  "HANDOVER",
-  "REPORT",
-  "BRIEF",
-  "OTHER",
-]);
+/**
+ * The types an MCP client may create — every document type EXCEPT the file-backed ones.
+ *
+ * DECK, PRESS and GRID keep their content in a file on the Document (`deckDoc` / `pressDoc` /
+ * `gridDoc`), and no MCP tool can write one. Creating one here would hand back an empty shell the
+ * caller then has no way to fill, so the narrowing is deliberate — but it is now DERIVED and
+ * named, rather than a hand-typed list that silently sat three types behind the enum.
+ * `document-types.test.ts` asserts the exclusion list is exactly the file-backed set, so adding a
+ * fourth file-backed type fails loudly instead of quietly becoming creatable.
+ */
+const MCP_UNCREATABLE_TYPES = ["DECK", "PRESS", "GRID"] as const;
+
+export const MCP_CREATABLE_DOCUMENT_TYPES = DOCUMENT_TYPES.filter(
+  (type): type is Exclude<DocumentType, (typeof MCP_UNCREATABLE_TYPES)[number]> =>
+    !(MCP_UNCREATABLE_TYPES as readonly string[]).includes(type),
+);
+
+const DOCUMENT_TYPE = z.enum(
+  MCP_CREATABLE_DOCUMENT_TYPES as unknown as [string, ...string[]],
+);
 
 const createDocumentSchema = z.object({
   title: z.string().min(1).max(200),
@@ -3103,7 +3111,7 @@ const TOOLS: ToolDef[] = [
         client: { type: "string", description: "Optional client slug, name, or cuid to attach the doc to." },
         documentType: {
           type: "string",
-          enum: ["PROPOSAL", "SLA", "SOW", "MSA", "NDA", "CO", "DSA", "HANDOVER", "REPORT", "BRIEF", "OTHER"],
+          enum: MCP_CREATABLE_DOCUMENT_TYPES,
           description: "Document type. Defaults to PROPOSAL.",
         },
         productName: {
@@ -3798,7 +3806,7 @@ const TOOLS: ToolDef[] = [
         client: { type: "string", description: "Client slug, name, or cuid to scope to." },
         documentType: {
           type: "string",
-          enum: ["PROPOSAL", "SLA", "SOW", "MSA", "NDA", "CO", "DSA", "HANDOVER", "REPORT", "BRIEF", "OTHER"],
+          enum: MCP_CREATABLE_DOCUMENT_TYPES,
         },
         status: {
           type: "string",

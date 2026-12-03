@@ -9,21 +9,38 @@ export type DocumentStatus =
   | "DECLINED"
   | "ARCHIVED";
 
-export type DocumentType =
-  | "PROPOSAL"
-  | "SLA"
-  | "SOW"
-  | "MSA"
-  | "NDA"
-  | "CO"
-  | "DSA"
-  | "HANDOVER"
-  | "REPORT"
-  | "BRIEF"
-  | "DECK"
-  | "PRESS"
-  | "GRID"
-  | "OTHER";
+/**
+ * Every document type, in `prisma/schema.prisma`'s order — the ONE list, which everything else
+ * derives from.
+ *
+ * It used to be a bare union, and the same twelve strings were then re-typed by hand in the Zod
+ * schema, in the MCP tool schemas and in two label maps. Adding PRESS and GRID to the Prisma enum
+ * and the union (§194) left the Zod schema behind, so the Press card on the Docs library answered
+ * every click with `Validation failed: documentType — Invalid option`. A union cannot catch that:
+ * the stale list was a *narrower* literal set, which still type-checks everywhere.
+ *
+ * So the array is the source and the union is derived from it, and
+ * `__tests__/document-types.test.ts` reconciles the array against the Prisma enum — the same
+ * drift guard the Pulse check catalogue uses, for the same reason.
+ */
+export const DOCUMENT_TYPES = [
+  "PROPOSAL",
+  "SLA",
+  "SOW",
+  "MSA",
+  "NDA",
+  "CO",
+  "DSA",
+  "HANDOVER",
+  "REPORT",
+  "BRIEF",
+  "DECK",
+  "PRESS",
+  "GRID",
+  "OTHER",
+] as const;
+
+export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
 export type SectionKey =
   // ── Shared / proposal-original ─────────────────────────────────────────────
