@@ -1639,6 +1639,25 @@ const demoWiki: WikiDTO = {
         ],
       },
       {
+        id: "mtg-3",
+        title: "Northwind × Gitwork — fortnightly review",
+        startedAt: atDays(-16),
+        summary: "Foundations signed off. Search moves up the plan ahead of the Android work.",
+        decisions: ["Search & discovery is the next milestone"],
+        actions: [
+          { id: "a-5", title: "Send the revised timeline", owner: "Sofia Oyelaran", done: true },
+          { id: "a-6", title: "Confirm the beta cohort list", owner: "Priya (Northwind)", done: false },
+        ],
+      },
+      {
+        id: "mtg-4",
+        title: "Northwind × Gitwork — fortnightly review",
+        startedAt: atDays(-30),
+        summary: "First review after kick-off. Environments are live and the team has access to everything it needs.",
+        decisions: [],
+        actions: [{ id: "a-7", title: "Invite the Northwind team to the wiki", owner: "Tom Mercer", done: true }],
+      },
+      {
         id: "mtg-1",
         title: "Kick-off: search & discovery",
         startedAt: atDays(-16),
@@ -2154,6 +2173,25 @@ const demoClientDetail: ClientDetailRecord = {
   touchpoints: [],
 };
 
+// What a "Notes by Gemini" doc reads like when the call had transcription on: notes, then turns.
+const DEMO_TRANSCRIPT = [
+  "Summary",
+  "Sprint progress reviewed. Search is on track for beta; webhook retries need a day.",
+  "",
+  "📖 Transcript",
+  "00:00:00",
+  "Alex Rivera: Okay, let's get started. Two things carried over from last sprint, and the webhook retries are the big one.",
+  "Priya: How big is it now that billing's out of the way?",
+  "Marco Bianchi: The design is done, so it's mostly build. I'd size it at a day, plus one to roll it out behind a flag.",
+  "00:02:14",
+  "Priya: The open question is when we load test it.",
+  "Alex Rivera: Let's get you unblocked today. I'll send the updated flow diagram after standup.",
+  "Marco Bianchi: I can have staging ready for the load test by Wednesday.",
+  "00:04:40",
+  "Priya: Then Thursday works for us. And the analytics endpoint after that?",
+  "Alex Rivera: Yes. Marco will spec it so the dashboard can go live alongside beta.",
+].join("\n");
+
 // Scribe — dummy meeting notes for the client detail's "Meeting notes" panel.
 const demoClientMeetings: ClientMeetingsResponse = {
   calendarConnected: true,
@@ -2224,6 +2262,88 @@ const demoClientMeetings: ClientMeetingsResponse = {
       createdAt: atDays(-8),
       updatedAt: atDays(-8),
       actionItems: [],
+    },
+    // Recurring series (§195): the weekly sync every week, sprint planning every other week, and
+    // one internal huddle, so the series chips, cadences and call kinds all have something to show.
+    {
+      id: "mtg6",
+      clientId: WIKI_CLIENT.id,
+      calendarEventId: "ev-north-6",
+      meetingCode: "sss-ttt-uuu",
+      conferenceRecordName: null,
+      title: "Northwind — Weekly sync",
+      startedAt: atDays(-15),
+      endedAt: atDays(-15),
+      attendees: ["priya@northwind.co", "ops@northwind.co", "alex@gitwork.co.uk"],
+      status: "SUMMARISED",
+      summary: "Scope change agreed: search & discovery moves ahead of the Android release.",
+      decisions: ["Android release follows the payments work."],
+      modelUsed: "gemini",
+      createdAt: atDays(-15),
+      updatedAt: atDays(-15),
+      actionItems: [
+        { id: "ai-6a", title: "Re-plan the Android milestone", text: "Move the Android milestone after payments and share the new dates.", owner: "Alex Rivera", done: true, taskId: null },
+        { id: "ai-6b", title: "Confirm the beta cohort", text: "Send the list of beta users for search.", owner: "Priya", done: false, taskId: null },
+      ],
+    },
+    {
+      id: "mtg7",
+      clientId: WIKI_CLIENT.id,
+      calendarEventId: "ev-north-7",
+      meetingCode: "vvv-www-xxx",
+      conferenceRecordName: null,
+      title: "Northwind — Weekly sync",
+      startedAt: atDays(-22),
+      endedAt: atDays(-22),
+      attendees: ["priya@northwind.co", "alex@gitwork.co.uk", "marco@gitwork.co.uk"],
+      status: "SUMMARISED",
+      summary: "Foundations complete and signed off. Environments live.",
+      decisions: [],
+      modelUsed: "gemini",
+      createdAt: atDays(-22),
+      updatedAt: atDays(-22),
+      actionItems: [],
+    },
+    {
+      id: "mtg8",
+      clientId: WIKI_CLIENT.id,
+      calendarEventId: "ev-north-8",
+      meetingCode: "yyy-zzz-aaa",
+      conferenceRecordName: null,
+      title: "Northwind × Gitwork — Sprint planning",
+      startedAt: atDays(-15),
+      endedAt: atDays(-15),
+      attendees: ["priya@northwind.co", "alex@gitwork.co.uk", "marco@gitwork.co.uk"],
+      status: "SUMMARISED",
+      summary: "Planned the search sprint. Filters and facets first; autocomplete follows.",
+      decisions: ["Filters and facets before autocomplete."],
+      modelUsed: "gemini",
+      createdAt: atDays(-15),
+      updatedAt: atDays(-15),
+      actionItems: [
+        { id: "ai-8a", title: "Index the product feed", text: "Wire the product feed into the search index.", owner: "Marco Bianchi", done: true, taskId: null },
+      ],
+    },
+    {
+      id: "mtg9",
+      clientId: WIKI_CLIENT.id,
+      calendarEventId: "ev-north-9",
+      meetingCode: "bbb-ccc-ddd",
+      conferenceRecordName: null,
+      title: "Northwind delivery huddle",
+      startedAt: atDays(-3),
+      endedAt: atDays(-3),
+      attendees: ["alex@gitwork.co.uk", "marco@gitwork.co.uk", "dan@gitwork.co.uk"],
+      status: "SUMMARISED",
+      summary: "Internal check on the search beta. Load test before Thursday; no client-facing risk.",
+      decisions: ["Run the load test on staging before the beta opens."],
+      modelUsed: "gemini",
+      createdAt: atDays(-3),
+      updatedAt: atDays(-3),
+      actionItems: [
+        { id: "ai-9a", title: "Run the search load test", text: "Load test search on staging and share the numbers.", owner: "Marco Bianchi", done: false, taskId: null },
+        { id: "ai-9b", title: "Write the beta announcement", text: "Draft the in-app note for the beta cohort.", owner: "Dan Lindsay", done: false, taskId: null },
+      ],
     },
     // The two states a live client's list really shows (Wedge, Nov 2026): notes Meet hasn't
     // saved yet, and notes Scribe found but couldn't read. A demo without them can't show
@@ -5579,6 +5699,15 @@ export function resolveDemoApi(
   // Client portal detail sub-reads (before the generic /api/clients/{slug} case).
   if (/^\/api\/clients\/[^/]+\/slack-activity$/.test(pathname)) {
     return demoSlackActivity;
+  }
+  {
+    // One meeting's full record (§195): the Gemini notes doc text, with a transcript for mtg1 so
+    // the speaker-labelled view has something to show.
+    const mm = pathname.match(/^\/api\/clients\/[^/]+\/meetings\/([^/]+)$/);
+    if (mm && (init?.method ?? "GET") === "GET") {
+      const meeting = demoClientMeetings.meetings.find((x) => x.id === mm[1]) ?? demoClientMeetings.meetings[0];
+      return { meeting: { ...meeting, transcriptText: meeting.id === "mtg1" ? DEMO_TRANSCRIPT : meeting.summary } };
+    }
   }
   if (/^\/api\/clients\/[^/]+\/meetings$/.test(pathname)) {
     return demoPortalShape() === "dense" ? denseClientMeetings() : demoClientMeetings;

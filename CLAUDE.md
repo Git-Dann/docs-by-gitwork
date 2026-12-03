@@ -958,3 +958,4 @@ be resolved by reading. Do not renumber either one.
 - **§192** — The wiki team shows the same photos as Portal, and the status dot is a dot
 - **§193** — Integrations, starting with a client's own Jira (phase 1: the live mirror)
 - **§194** — Docs: the audit fixes, and three editors behind one library (Blocks · Press · Grid)
+- **§195** — Call notes are organised: series, call types, owners and a speaker-labelled transcript

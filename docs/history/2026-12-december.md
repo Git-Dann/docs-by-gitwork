@@ -556,3 +556,52 @@ The second no longer appears — the component is behind `ssr: false` and no edg
 so treat it as resolved rather than expected.
 
 PRs #965, #966.
+
+---
+
+## 195. Call notes are organised: series, call types, owners and a speaker-labelled transcript
+
+Dan asked for the call notes in Portal and the wiki to be "fleshed out … smart about the
+organisation and action points", with a Notion Notetaker email as the reference. Scribe already
+held everything needed; it was shown as a flat list of titles. Nothing new is stored and no model
+is called: `src/lib/meeting-insights.ts` reads structure out of what we already load.
+
+### 195.1 What it finds
+
+- **Series.** Titles are compared with their dates, times and numbering removed (`seriesKey`), so
+  "Northwind — Weekly sync" each week is one series. Two or more calls make a series; each gets a
+  colour (the busiest gets blue) and, when the dates allow, a cadence (`cadenceOf`: "Every
+  Thursday", "Every other Monday", "Monthly"). Uneven gaps give no cadence, not a made-up one.
+- **Call type.** From who attended (`meetingKind`): two people is a 1:1, only our domain is a team
+  meeting, anyone else makes it a client call. Our domain is the viewer's, else the domain on the
+  most calls (`likelyHomeDomain`).
+- **Owners.** Action items grouped by person (`groupByOwner`), most open work first, items with no
+  owner last.
+- **Speakers.** `parseTranscript` reads "Name: words" turns (with Gemini's `00:12:34` stamps) out of
+  the notes doc. Fewer than three turns is not a transcript, so it stays plain notes.
+
+### 195.2 Portal — Meeting notes
+
+- The list rows show a call-type tile, a series stripe, the time and type, attendee photos (on a
+  wide enough card, by container query) and how many actions are open. A ready note is one
+  clickable row.
+- Series chips above the list filter it to one series. Under them: how many actions from calls
+  are **not on the board yet**, which is the number that still needs routing.
+- The note opens with its type, series and people (teammates by name and photo, others by a name
+  read from the address and their company), then tabs: **Notes**, **Transcript** (speaker key with
+  each person's share, then the turns) and **Gemini notes**. The notes doc is read from the detail
+  endpoint when the note opens, since the list leaves it out. Action items in the right rail are
+  grouped by owner.
+
+### 195.3 The wiki — Meetings
+
+- A **"What our calls add up to"** card: calls, decisions, actions to do and done, then **Who's
+  doing what** — every open action from shared calls, grouped by person, with the call's date.
+- Series chips filter the calls. Each call card carries its series stripe and chip; the newest is
+  open and the rest are one line each until opened. Decisions read as ticked cards, actions are
+  grouped by owner.
+- Still never shown to a client: the transcript, attendees or the notes doc (§65's rule stands;
+  the wiki DTO is unchanged).
+
+Demo data gained a weekly-sync series, a second sprint planning, an internal huddle and a
+transcript for the sprint planning call, at `/demo/portal` and `/demo/wiki#meetings`.
