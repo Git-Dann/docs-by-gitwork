@@ -10,6 +10,7 @@ import {
 import { MAX_PLATFORM_LINKS } from "@/lib/platform-links";
 import { LAUNCHPAD_LINK_ERROR, safeLaunchpadLink } from "@/lib/launchpad/field-types";
 import { normalizeGithubRepo } from "@/lib/github";
+import { DOCUMENT_TYPES } from "@/types/proposal";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { ESTIMATE_LIMITS } from "@/lib/wiki-estimates";
 import { COMPARISON_LIMITS as CMP } from "@/lib/wiki-comparisons";
@@ -590,9 +591,9 @@ export const proposalCreateSchema = z.object({
   templateId: z.string().optional(),
   // Document type for the new record. Defaults to PROPOSAL at the API layer if omitted, so
   // existing callers (legacy "New document" flow that didn't know about types) still work.
-  documentType: z
-    .enum(["PROPOSAL", "SLA", "SOW", "MSA", "NDA", "CO", "DSA", "HANDOVER", "REPORT", "BRIEF", "DECK", "OTHER"])
-    .optional(),
+  // Derived from DOCUMENT_TYPES, never re-typed: this list sat one release behind the Prisma enum
+  // and rejected every PRESS and GRID create with "Invalid option" (§199).
+  documentType: z.enum(DOCUMENT_TYPES).optional(),
   // DECK only — the starting deck's slug (src/lib/deck-templates.ts). Recorded on
   // metadata.deckTemplate; the Deck app materialises the slides on first open.
   deckTemplate: z.string().trim().max(64).optional(),
