@@ -24,7 +24,7 @@ import {
   EyeIcon,
   EyeSlashIcon,
   ArrowRightCircleIcon,
-  ArrowUpRightIcon,
+  ChevronRightIcon,
   EllipsisHorizontalIcon,
   GlobeAltIcon,
   MagnifyingGlassIcon,
@@ -95,7 +95,30 @@ import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
 import { ClientIntegrationsCard } from "@/components/integrations/client-integrations-card";
 import { ClientPulseCard } from "@/components/clients/client-portal-cards";
-import { fetchSlackChannels, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
+import { fetchSlackChannels, getClientMeeting, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
+import { useQuery } from "@tanstack/react-query";
+import { useSession } from "next-auth/react";
+import { Markdown } from "@/lib/markdown";
+import {
+  MEETING_KIND_LABEL,
+  SERIES_TONE_CLASS,
+  emailDomain,
+  groupByOwner,
+  likelyHomeDomain,
+  meetingKind,
+  meetingSeries,
+  nameFromEmail,
+  parseTranscript,
+} from "@/lib/meeting-insights";
+import {
+  MeetingKindTile,
+  NoteLabel,
+  OwnerActionGroups,
+  PeopleStack,
+  PersonBubble,
+  SeriesChip,
+  TranscriptView,
+} from "@/components/clients/meetings/meeting-bits";
 import { TASK_STATUS_LABELS, type TaskDTO } from "@/types/tasks";
 import type {
   ClientBankReveal,
@@ -1438,7 +1461,7 @@ function formatTimeRange(startISO?: string | null, endISO?: string | null): stri
     const opts = { hour: "2-digit", minute: "2-digit", hour12: false } as const;
     const s = new Date(startISO).toLocaleTimeString("en-GB", opts);
     const e = endISO ? new Date(endISO).toLocaleTimeString("en-GB", opts) : "";
-    return e ? `${s}–${e}` : s;
+    return e && e !== s ? `${s}–${e}` : s;
   } catch {
     return "";
   }
@@ -1448,6 +1471,42 @@ function scribeSourceFileUrl(meeting: Pick<ScribeMeeting, "conferenceRecordName"
   const id = meeting.conferenceRecordName?.trim();
   if (!id || id.includes("/")) return null;
   return `https://docs.google.com/document/d/${encodeURIComponent(id)}/edit`;
+}
+
+/**
+ * Who was on a client's calls, as people rather than addresses (§195): a teammate's address
+ * resolves to their Foundry name and photo, anyone else to a name read from their address.
+ * `homeDomains` is our own domain (the viewer's, else the one on the most calls), which is how a
+ * call is told apart as a client call, a team meeting or a 1:1.
+ */
+function useMeetingPeople(meetings: Array<{ attendees: string[] }>) {
+  const { data: session } = useSession();
+  const membersQ = useTeamMembers();
+  const members = membersQ.data?.members ?? [];
+  const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
+  const byName = new Map(members.filter((m) => m.name).map((m) => [m.name!.toLowerCase(), m]));
+  const viewerDomain = session?.user?.email ? emailDomain(session.user.email) : null;
+  const home = viewerDomain ?? likelyHomeDomain(meetings);
+  const homeDomains = home ? [home] : [];
+
+  function personFor(email: string): { name: string; src: string | null; external: boolean } {
+    const m = byEmail.get(email.toLowerCase());
+    const domain = emailDomain(email);
+    return {
+      name: m?.name || nameFromEmail(email),
+      src: m ? `/api/avatars/${m.userId}` : null,
+      external: Boolean(domain && home && domain !== home),
+    };
+  }
+  /** A photo for a name written in the notes ("Alex Rivera", or just "Alex"), when it is a teammate. */
+  function photoFor(name: string): string | null {
+    const key = name.trim().toLowerCase();
+    const exact = byName.get(key);
+    if (exact) return `/api/avatars/${exact.userId}`;
+    const first = members.filter((m) => m.name && m.name.toLowerCase().split(/\s+/)[0] === key);
+    return first.length === 1 ? `/api/avatars/${first[0].userId}` : null;
+  }
+  return { homeDomains, personFor, photoFor };
 }
 
 function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: string }) {
@@ -1583,14 +1642,24 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
   // "Grab note" picker can still re-pull any recent call.
   const meetings = (data?.meetings ?? []).filter((m) => m.status !== "NO_TRANSCRIPT");
   const candidates = data?.candidates ?? [];
+  const people = useMeetingPeople(meetings);
+  // Recurring series (§195): the same call week after week gets one colour and a cadence, and a
+  // chip above the list narrows the list to it.
+  const { series, seriesById } = meetingSeries(meetings);
+  const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
+  const activeSeries = series.find((s) => s.key === seriesFilter) ?? null;
+  // Actions that came out of a call and are not on the board yet — what still needs routing.
+  const untriaged = meetings.reduce((n, m) => n + m.actionItems.filter((a) => !a.done && !a.taskId).length, 0);
   type Row = | { kind: "candidate"; c: (typeof candidates)[0] } | { kind: "meeting"; m: ScribeMeeting };
   // One list sorted by the call's start date (newest first), NOT a candidates block then a
   // meetings block. A candidate and the meeting it becomes share the same date slot, so hitting
   // "Fetch notes" just swaps the button in place — the row never jumps position.
   const rowDate = (r: Row) => (r.kind === "candidate" ? r.c.start : r.m.startedAt ?? r.m.createdAt) ?? "";
   const rows: Row[] = [
-    ...candidates.map((c) => ({ kind: "candidate" as const, c })),
-    ...meetings.map((m) => ({ kind: "meeting" as const, m })),
+    ...(activeSeries ? [] : candidates.map((c) => ({ kind: "candidate" as const, c }))),
+    ...meetings
+      .filter((m) => !activeSeries || seriesById.get(m.id)?.key === activeSeries.key)
+      .map((m) => ({ kind: "meeting" as const, m })),
   ].sort((a, b) => rowDate(b).localeCompare(rowDate(a)));
   const totalPages = Math.ceil(rows.length / PAGE_SIZE);
   const pageRows = rows.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
@@ -1607,7 +1676,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
             type="button"
             onClick={() => setPickerOpen(true)}
             title="Grab notes from a recent call that wasn't auto-matched"
-            className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
+            className="inline-flex items-center gap-1 whitespace-nowrap rounded-[6px] border border-[var(--border-2)] bg-white px-2 py-0.5 text-[11px] font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]"
           >
             <PlusIcon className="h-3 w-3" />
             Grab note
@@ -1620,13 +1689,61 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4" data-pair-body>
-        {Boolean(data) && rows.length > 0 && (
+        {Boolean(data) && (rows.length > 0 || activeSeries || query) && (
           <div className="relative">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-4)]" />
             <input type="text" value={input} onChange={(e) => setInput(e.target.value)} placeholder="Search calls…"
               className="w-full rounded-[6px] border border-[var(--border-2)] bg-white py-1.5 pl-8 pr-3 text-sm text-[var(--text-1)] placeholder:text-[var(--text-4)] focus:border-[var(--accent)] focus:outline-none" />
           </div>
         )}
+        {series.length > 0 && (
+          // The recurring series, as filters. Scrolls sideways rather than wrapping, so a client
+          // with many series doesn't push the list down.
+          <div className="-mx-1 flex gap-1.5 overflow-x-auto px-1 pb-0.5" role="group" aria-label="Filter by series">
+            <button
+              type="button"
+              onClick={() => { setSeriesFilter(null); setPage(0); }}
+              aria-pressed={!activeSeries}
+              className={cn(
+                "shrink-0 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                !activeSeries ? "border-[var(--text-1)] bg-[var(--text-1)] text-[var(--surface-0)]" : "border-[var(--border-2)] text-[var(--text-3)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
+              )}
+            >
+              All calls
+            </button>
+            {series.map((s) => {
+              const on = activeSeries?.key === s.key;
+              const tone = SERIES_TONE_CLASS[s.tone];
+              return (
+                <button
+                  key={s.key}
+                  type="button"
+                  onClick={() => { setSeriesFilter(on ? null : s.key); setPage(0); }}
+                  aria-pressed={on}
+                  title={`${s.label} · ${s.count} calls${s.cadence ? ` · ${s.cadence}` : ""}`}
+                  className={cn(
+                    "inline-flex max-w-[220px] shrink-0 items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
+                    on ? tone.chip : "border-[var(--border-2)] text-[var(--text-2)] hover:border-[var(--accent)]",
+                  )}
+                >
+                  <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.stripe)} />
+                  <span className="min-w-0 truncate">{s.label}</span>
+                  <span className="shrink-0 text-[10px] opacity-70" style={{ fontFamily: "var(--font-mono)" }}>{s.count}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
+        {activeSeries ? (
+          <p className="-mt-1 text-[11px] text-[var(--text-3)]">
+            <span className={cn("font-semibold", SERIES_TONE_CLASS[activeSeries.tone].ink)}>{activeSeries.cadence ?? `${activeSeries.count} calls`}</span>
+            {" · "}{activeSeries.count} calls in this series
+          </p>
+        ) : untriaged > 0 ? (
+          <p className="-mt-1 text-[11px] text-[var(--text-3)]">
+            <span className="font-semibold text-[var(--text-1)]">{untriaged}</span> action{untriaged === 1 ? "" : "s"} from calls not on the board yet
+          </p>
+        ) : null}
         {isLoading && <p className="widget-data-label animate-pulse py-4 text-center">Loading…</p>}
         {!isLoading && rows.length === 0 && (
           <div className="flex flex-1 items-center justify-center rounded-[6px] border border-dashed border-[rgba(0,0,0,0.12)] px-4 py-8 text-center">
@@ -1636,16 +1753,21 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           </div>
         )}
         {pageRows.length > 0 && (
-          <div className="divide-y divide-[rgba(0,0,0,0.05)] rounded-[6px] border border-[rgba(0,0,0,0.08)] overflow-hidden">
+          // @container: the card sits half-width beside Designs, so the attendee avatars show on
+          // the card's own width, not the viewport's — a narrow card keeps the title readable.
+          <div className="@container divide-y divide-[rgba(0,0,0,0.05)] rounded-[6px] border border-[rgba(0,0,0,0.08)] overflow-hidden">
             {pageRows.map((row) => {
               if (row.kind === "candidate") {
                 const c = row.c;
                 const busy = busyId === c.calendarEventId;
                 return (
-                  <div key={c.calendarEventId} className="flex items-center justify-between gap-3 px-3 py-2.5 bg-white">
-                    <div className="min-w-0">
-                      <p className="truncate text-sm font-medium text-[var(--text-1)]" title={c.title}>{c.title}</p>
-                      <p className="widget-timestamp mt-0.5">{formatDate(c.start)}</p>
+                  <div key={c.calendarEventId} className="flex items-center justify-between gap-3 bg-white px-3 py-2.5">
+                    <div className="flex min-w-0 items-center gap-2.5">
+                      <MeetingKindTile kind={meetingKind(c.attendees, people.homeDomains)} />
+                      <div className="min-w-0">
+                        <p className="truncate text-sm font-medium text-[var(--text-1)]" title={c.title}>{c.title}</p>
+                        <p className="widget-timestamp mt-0.5">{formatDate(c.start)}</p>
+                      </div>
                     </div>
                     <button type="button" disabled={busy || !c.meetingCode} onClick={() => void fetchNotes(c)}
                       className="inline-flex shrink-0 items-center gap-1 rounded-[6px] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50">
@@ -1659,27 +1781,54 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
               const ready = m.status === "SUMMARISED";
               const retryable = m.status === "NO_TRANSCRIPT" || m.status === "ERROR";
               const busy = busyId === m.calendarEventId;
-              return (
-                <div key={m.calendarEventId ?? m.id} className="flex items-center justify-between gap-3 px-3 py-2.5 bg-white">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium text-[var(--text-1)]" title={m.title}>{m.title}</p>
-                    <p className="widget-timestamp mt-0.5">{formatDate(m.startedAt ?? m.createdAt)}</p>
+              const s = seriesById.get(m.id);
+              const kind = meetingKind(m.attendees, people.homeDomains);
+              const openActions = m.actionItems.filter((a) => !a.done).length;
+              const time = formatTimeRange(m.startedAt, m.endedAt);
+              const body = (
+                <>
+                  {s ? <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", SERIES_TONE_CLASS[s.tone].stripe)} /> : null}
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <MeetingKindTile kind={kind} />
+                    <div className="min-w-0">
+                      <p className="truncate text-sm font-medium text-[var(--text-1)]" title={m.title}>{m.title}</p>
+                      <p className="widget-timestamp mt-0.5 truncate">
+                        {formatDate(m.startedAt ?? m.createdAt)}
+                        {time ? ` · ${time}` : ""}
+                        {kind ? ` · ${MEETING_KIND_LABEL[kind]}` : ""}
+                      </p>
+                    </div>
                   </div>
-                  <div className="flex shrink-0 items-center gap-1.5">
-                    <span
-                      title={chip.title}
-                      className={cn("inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]", chip.cls)}
-                      style={{ fontFamily: "var(--font-mono)" }}
-                    >
-                      {chip.working ? <StatusDot tone="warning" motion="pulse" size="xs" /> : null}
-                      {chip.label}
+                  <div className="flex shrink-0 items-center gap-2">
+                    <span className="hidden @[440px]:flex">
+                      <PeopleStack people={m.attendees.map(people.personFor)} max={3} size={20} />
                     </span>
+                    {ready && m.actionItems.length > 0 ? (
+                      <span
+                        title={openActions === 0 ? "Every action is done" : `${openActions} open action${openActions === 1 ? "" : "s"}`}
+                        className={cn(
+                          "inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold",
+                          openActions === 0 ? "bg-emerald-50 text-emerald-700" : "bg-[var(--surface-1)] text-[var(--text-2)]",
+                        )}
+                        style={{ fontFamily: "var(--font-mono)" }}
+                      >
+                        <CheckCircleIcon className="h-3 w-3" />
+                        {openActions === 0 ? "DONE" : openActions}
+                      </span>
+                    ) : null}
                     {ready ? (
-                      <button type="button" onClick={() => setViewing(m)}
-                        className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(0,0,0,0.14)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--text-2)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)]">
-                        View notes<ArrowUpRightIcon className="h-3 w-3" />
-                      </button>
-                    ) : (retryable && m.calendarEventId && m.meetingCode) ? (
+                      <ChevronRightIcon className="h-4 w-4 text-[var(--text-4)] transition-transform group-hover:translate-x-0.5 group-hover:text-[var(--accent)]" aria-label="View notes" />
+                    ) : (
+                      <span
+                        title={chip.title}
+                        className={cn("inline-flex items-center gap-1 rounded-[4px] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em]", chip.cls)}
+                        style={{ fontFamily: "var(--font-mono)" }}
+                      >
+                        {chip.working ? <StatusDot tone="warning" motion="pulse" size="xs" /> : null}
+                        {chip.label}
+                      </span>
+                    )}
+                    {!ready && retryable && m.calendarEventId && m.meetingCode ? (
                       <button type="button" disabled={busy}
                         onClick={() => void fetchNotes({ calendarEventId: m.calendarEventId!, meetingCode: m.meetingCode, title: m.title, start: m.startedAt ?? undefined, end: m.endedAt ?? undefined, attendees: m.attendees })}
                         className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(0,0,0,0.14)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50">
@@ -1687,6 +1836,21 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                       </button>
                     ) : null}
                   </div>
+                </>
+              );
+              // A ready note is one big target: the whole row opens it.
+              return ready ? (
+                <button
+                  key={m.calendarEventId ?? m.id}
+                  type="button"
+                  onClick={() => setViewing(m)}
+                  className="group relative flex w-full items-center justify-between gap-3 bg-white px-3 py-2.5 text-left transition-colors hover:bg-[var(--surface-1)]"
+                >
+                  {body}
+                </button>
+              ) : (
+                <div key={m.calendarEventId ?? m.id} className="relative flex items-center justify-between gap-3 bg-white px-3 py-2.5">
+                  {body}
                 </div>
               );
             })}
@@ -1714,6 +1878,8 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
         <MeetingNotesModal
           slug={slug}
           meeting={viewing}
+          people={people}
+          series={seriesById.get(viewing.id) ?? null}
           onClose={() => setViewing(null)}
           onRefetch={viewing.calendarEventId && viewing.meetingCode
             ? () => void fetchNotes({ calendarEventId: viewing.calendarEventId!, meetingCode: viewing.meetingCode, title: viewing.title, start: viewing.startedAt ?? undefined, end: viewing.endedAt ?? undefined, attendees: viewing.attendees })
@@ -1880,6 +2046,8 @@ function GrabNoteModal({
 function MeetingNotesModal({
   slug,
   meeting,
+  people,
+  series,
   onClose,
   onRefetch,
   isRefetching,
@@ -1897,6 +2065,8 @@ function MeetingNotesModal({
 }: {
   slug: string;
   meeting: ScribeMeeting;
+  people: ReturnType<typeof useMeetingPeople>;
+  series: ReturnType<typeof meetingSeries>["series"][number] | null;
   onClose: () => void;
   onRefetch?: () => void;
   isRefetching?: boolean;
@@ -1928,6 +2098,17 @@ function MeetingNotesModal({
     .filter(Boolean)
     .join(" · ");
   const sourceFileUrl = scribeSourceFileUrl(meeting);
+  const kind = meetingKind(meeting.attendees, people.homeDomains);
+  const attendees = meeting.attendees.map((email) => ({ email, ...people.personFor(email) }));
+  // The full record carries the Gemini notes doc's text, which is where speaker turns live. The
+  // list leaves it out (it can be long), so it is read when a note is opened.
+  const detailQ = useQuery({
+    queryKey: ["client-meeting", slug, meeting.id, meeting.updatedAt],
+    queryFn: () => getClientMeeting(slug, meeting.id),
+    staleTime: 5 * 60 * 1000,
+  });
+  const source = parseTranscript(detailQ.data?.meeting.transcriptText);
+  const [tab, setTab] = useState<"notes" | "transcript" | "source">("notes");
 
   async function handleAddDecision() {
     const value = newDecision.trim();
@@ -1961,58 +2142,75 @@ function MeetingNotesModal({
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header — Scribe eyebrow (mono), editorial serif title, mono time, attendee chips */}
-        <div className="flex items-start justify-between gap-4 border-b border-[var(--border-1)] px-6 py-4">
-          <div className="min-w-0">
-            <span
-              className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-700)]"
-              style={{ fontFamily: "var(--font-mono)" }}
-            >
-              <VideoCameraIcon className="h-3 w-3" />
-              Scribe
+        {/* Header — kind tile + eyebrow (what kind of call, which series), serif title, mono time,
+            and the people on it with their photos rather than a row of addresses (§195). */}
+        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-1)] px-4 py-4 sm:gap-4 sm:px-6">
+          <div className="flex min-w-0 items-start gap-3">
+            <span className="hidden sm:block">
+              <MeetingKindTile kind={kind} size={40} />
             </span>
-            <h3
-              className="mt-1.5 truncate text-xl leading-tight text-[var(--text-1)]"
-              style={{ fontFamily: "var(--font-display)" }}
-            >
-              {meeting.title}
-            </h3>
-            {when && (
-              <p className="mt-1 text-xs text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
-                {when}
-              </p>
-            )}
-            {sourceFileUrl && (
-              <a
-                href={sourceFileUrl}
-                target="_blank"
-                rel="noreferrer"
-                className="mt-2 inline-flex items-center gap-1.5 text-xs font-medium text-[var(--brand-700)] transition hover:underline"
-              >
-                Source file
-                <ArrowTopRightOnSquareIcon className="h-3 w-3" />
-              </a>
-            )}
-            {meeting.attendees.length > 0 && (
-              <div className="mt-3 flex flex-wrap gap-1">
-                {meeting.attendees.map((a) => (
-                  <span
-                    key={a}
-                    className="rounded-[4px] border border-[var(--border-1)] bg-[var(--surface-1)] px-2 py-0.5 text-[10px] text-[var(--text-3)]"
-                  >
-                    {a}
-                  </span>
-                ))}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span
+                  className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-700)]"
+                  style={{ fontFamily: "var(--font-mono)" }}
+                >
+                  {kind ? MEETING_KIND_LABEL[kind] : "Call"} · Scribe
+                </span>
+                {series ? <SeriesChip series={series} /> : null}
               </div>
-            )}
+              <h3
+                className="mt-1.5 text-xl leading-tight text-[var(--text-1)] [overflow-wrap:anywhere]"
+                style={{ fontFamily: "var(--font-display)" }}
+              >
+                {meeting.title}
+              </h3>
+              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                {when && (
+                  <p className="text-xs text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
+                    {when}
+                  </p>
+                )}
+                {sourceFileUrl && (
+                  <a
+                    href={sourceFileUrl}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-700)] transition hover:underline"
+                  >
+                    Source file
+                    <ArrowTopRightOnSquareIcon className="h-3 w-3" />
+                  </a>
+                )}
+              </div>
+              {attendees.length > 0 && (
+                <ul className="mt-3 flex flex-wrap gap-1.5">
+                  {attendees.map((a) => (
+                    <li
+                      key={a.email}
+                      title={a.email}
+                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-1)] bg-[var(--surface-1)] py-0.5 pl-0.5 pr-2 text-[11px] text-[var(--text-2)]"
+                    >
+                      <PersonBubble name={a.name} src={a.src} size={18} />
+                      <span className="max-w-[160px] truncate">{a.name}</span>
+                      {a.external ? (
+                        <span className="text-[9px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
+                          {emailDomain(a.email)?.split(".")[0]}
+                        </span>
+                      ) : null}
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
           </div>
           <div className="flex items-center gap-2 shrink-0">
             {onRefetch && (
               <button type="button" onClick={onRefetch} disabled={isRefetching}
                 className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(0,0,0,0.12)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
-                title="Re-fetch notes">
-                <ArrowPathIcon className="h-3 w-3" />
-                {isRefetching ? "Fetching…" : "Refetch"}
+                title="Re-fetch notes" aria-label="Re-fetch notes">
+                <ArrowPathIcon className={cn("h-3 w-3", isRefetching && "animate-spin")} />
+                <span className="hidden sm:inline">{isRefetching ? "Fetching…" : "Refetch"}</span>
               </button>
             )}
             <button
@@ -2026,16 +2224,51 @@ function MeetingNotesModal({
           </div>
         </div>
 
+        {/* Tabs — the note we wrote, and the record it came from: speaker turns when the Gemini doc
+            has a transcript, else the doc's own notes. Shown only once there is something there. */}
+        {(source.turns.length > 0 || source.notes) && (
+          <div className="flex gap-1 overflow-x-auto border-b border-[var(--border-1)] px-4 sm:px-6" role="tablist" aria-label="Note views">
+            {([
+              ["notes", "Notes"],
+              ...(source.turns.length > 0 ? [["transcript", `Transcript · ${source.turns.length}`]] : []),
+              ...(source.notes ? [["source", "Gemini notes"]] : []),
+            ] as Array<[typeof tab, string]>).map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                onClick={() => setTab(id)}
+                className={cn(
+                  "-mb-px shrink-0 whitespace-nowrap border-b-2 px-2.5 py-2 text-[12px] font-medium transition-colors",
+                  tab === id ? "border-[var(--accent)] text-[var(--text-1)]" : "border-transparent text-[var(--text-3)] hover:text-[var(--text-1)]",
+                )}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        )}
+
         {/* Body — 2-col: notes + decisions (left), action items/tasks (right, only when useful) */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+          {tab === "transcript" && source.turns.length > 0 ? (
+            <TranscriptView turns={source.turns} photoFor={people.photoFor} />
+          ) : tab === "source" && source.notes ? (
+            <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-2)]">{source.notes}</p>
+          ) : (
           <div className={cn("grid gap-x-8 gap-y-6", hasRightRail && "md:grid-cols-[1fr_340px]")}>
             {/* LEFT — notes + decisions */}
             <div className="min-w-0 space-y-6">
               <section>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>Notes</p>
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-[var(--text-1)]">
-                  {meeting.summary || "No summary captured."}
-                </p>
+                <NoteLabel>Summary</NoteLabel>
+                {meeting.summary ? (
+                  <Markdown compact className="mt-2 space-y-3 text-sm leading-relaxed text-[var(--text-1)]">
+                    {meeting.summary}
+                  </Markdown>
+                ) : (
+                  <p className="mt-2 text-sm text-[var(--text-4)]">No summary captured.</p>
+                )}
               </section>
 
               <section>
@@ -2043,10 +2276,11 @@ function MeetingNotesModal({
                   Decisions · {decisions.length}
                 </p>
                 {decisions.length > 0 && (
-                  <ul className="mt-2 list-disc space-y-1.5 pl-5 text-sm text-[var(--text-2)]">
+                  <ul className="mt-2 space-y-1.5 text-sm text-[var(--text-2)]">
                     {decisions.map((d, i) => (
-                      <li key={`${d}-${i}`} className="group pr-8">
-                        <span>{d}</span>
+                      <li key={`${d}-${i}`} className="group flex items-start gap-2 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] px-2.5 py-1.5">
+                        <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-600)]" />
+                        <span className="min-w-0 flex-1 break-words">{d}</span>
                         {onRemoveDecision && (
                           <button
                             type="button"
@@ -2089,6 +2323,7 @@ function MeetingNotesModal({
               <MeetingNotesTaskRail
                 slug={slug}
                 meeting={meeting}
+                photoFor={people.photoFor}
                 actionItems={meeting.actionItems}
                 sourceTasks={sourceTasks}
                 sourceTasksLoading={sourceTasksLoading}
@@ -2109,6 +2344,7 @@ function MeetingNotesModal({
               />
             )}
           </div>
+          )}
         </div>
       </div>
     </div>
@@ -2118,6 +2354,7 @@ function MeetingNotesModal({
 function MeetingNotesTaskRail({
   slug,
   meeting,
+  photoFor,
   actionItems,
   sourceTasks,
   sourceTasksLoading,
@@ -2138,6 +2375,7 @@ function MeetingNotesTaskRail({
 }: {
   slug: string;
   meeting: ScribeMeeting;
+  photoFor?: (name: string) => string | null;
   actionItems: ScribeActionItem[];
   sourceTasks: TaskDTO[];
   sourceTasksLoading: boolean;
@@ -2178,12 +2416,16 @@ function MeetingNotesTaskRail({
               </button>
             ) : null}
           </div>
-          <ul className="mt-3 space-y-1.5">
-            {actionItems.map((item) => {
+          {/* Grouped by who owns them (§195), so each person finds their own. */}
+          <div className="mt-3">
+          <OwnerActionGroups
+            groups={groupByOwner(actionItems)}
+            photoFor={photoFor}
+            renderItem={(item) => {
               const added = Boolean(addedTaskIds[item.id]);
               const adding = addingTaskId === item.id;
               return (
-                <li key={item.id} className="rounded-[6px] border border-[var(--border-1)] px-2.5 py-2">
+                <div className="rounded-[6px] border border-[var(--border-1)] px-2.5 py-2">
                   <p className="text-[13px] font-semibold leading-snug text-[var(--text-1)]">{item.title || item.text}</p>
                   {item.title && item.text && item.text !== item.title ? (
                     <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-3)]">{item.text}</p>
@@ -2218,10 +2460,11 @@ function MeetingNotesTaskRail({
                       )}
                     </button>
                   ) : null}
-                </li>
+                </div>
               );
-            })}
-          </ul>
+            }}
+          />
+          </div>
         </section>
       ) : null}
 

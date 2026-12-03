@@ -9,10 +9,14 @@
  * until it is switched on.
  */
 
-import { CheckCircleIcon } from "@heroicons/react/24/solid";
+import { useState } from "react";
+import { CheckBadgeIcon, CheckCircleIcon } from "@heroicons/react/24/solid";
+import { ChevronDownIcon, ClipboardDocumentListIcon, VideoCameraIcon } from "@heroicons/react/24/outline";
+import { groupByOwner, meetingSeries, SERIES_TONE_CLASS, type MeetingSeries } from "@/lib/meeting-insights";
+import { MeetingStat, OwnerActionGroups, SeriesChip } from "@/components/clients/meetings/meeting-bits";
 import { MONO, SERIF } from "@/components/analytics/analytics-widgets";
 import { Markdown } from "@/lib/markdown";
-import type { WikiMeeting, WikiMeetingsSection } from "@/server/wiki-meetings";
+import type { WikiMeeting, WikiMeetingAction, WikiMeetingsSection } from "@/server/wiki-meetings";
 import { useSetWikiMeetingShared, useWikiShareableMeetings } from "@/hooks/use-wiki";
 
 export function meetingDate(iso: string | null): string {
@@ -41,10 +45,44 @@ function Label({ children }: { children: React.ReactNode }) {
   );
 }
 
-function MeetingCard({ meeting, n }: { meeting: WikiMeeting; n: number }) {
-  const open = meeting.actions.filter((a) => !a.done).length;
+function ActionLine({ a, meta }: { a: WikiMeetingAction; meta?: string }) {
   return (
-    <section className="widget-card">
+    <span className="flex gap-2 text-[13px]">
+      {a.done ? (
+        <CheckCircleIcon className="mt-px h-4 w-4 shrink-0 text-[var(--success-500)]" aria-label="Done" />
+      ) : (
+        <span aria-label="Open" className="mt-[3px] h-3 w-3 shrink-0 rounded-full border-2 border-[var(--border-2)]" />
+      )}
+      <span className="min-w-0">
+        <span className={`break-words ${a.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-2)]"}`}>{a.title}</span>
+        {meta ? (
+          <span className="ml-1.5 text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+            {meta}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  );
+}
+
+function MeetingCard({
+  meeting,
+  n,
+  series,
+  open,
+  onToggle,
+}: {
+  meeting: WikiMeeting;
+  n: number;
+  series: MeetingSeries | null;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const openCount = meeting.actions.filter((a) => !a.done).length;
+  const bodyId = `meeting-${meeting.id}`;
+  return (
+    <section className="widget-card relative">
+      {series ? <span aria-hidden className={`absolute inset-y-0 left-0 w-[3px] ${SERIES_TONE_CLASS[series.tone].stripe}`} /> : null}
       <div className="widget-header">
         <span className="widget-header__label" style={{ fontFamily: MONO }}>
           <span className="widget-header__label--number">{String(n).padStart(2, "0")}</span>
@@ -52,65 +90,114 @@ function MeetingCard({ meeting, n }: { meeting: WikiMeeting; n: number }) {
         </span>
         {meeting.actions.length > 0 ? (
           <span className="widget-header__status shrink-0" style={{ fontFamily: MONO }}>
-            {open === 0 ? "ALL ACTIONS DONE" : `${open} OPEN`}
+            {openCount === 0 ? "ALL ACTIONS DONE" : `${openCount} OPEN`}
           </span>
         ) : null}
       </div>
-      <div className="space-y-4 p-5">
-        <h3
-          className="break-words text-[20px] leading-snug text-[var(--text-1)]"
-          style={{ fontFamily: SERIF, fontWeight: 600 }}
-        >
-          {meeting.title}
-        </h3>
-        {meeting.summary ? (
-          <Markdown compact className="space-y-3">
-            {meeting.summary}
-          </Markdown>
-        ) : null}
-        {(meeting.decisions.length > 0 || meeting.actions.length > 0) && (
-          <div className="grid gap-5 md:grid-cols-2">
-            {meeting.decisions.length > 0 ? (
-              <div className="min-w-0">
-                <Label>Decisions</Label>
-                <ul className="space-y-1.5">
-                  {meeting.decisions.map((d, i) => (
-                    <li key={i} className="flex gap-2 text-[13px] text-[var(--text-2)]">
-                      <span aria-hidden className="mt-[7px] h-1.5 w-1.5 shrink-0 rounded-full bg-[var(--brand-600)]" />
-                      <span className="min-w-0 break-words">{d}</span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
-            {meeting.actions.length > 0 ? (
-              <div className="min-w-0">
-                <Label>Actions</Label>
-                <ul className="space-y-1.5">
-                  {meeting.actions.map((a) => (
-                    <li key={a.id} className="flex gap-2 text-[13px]">
-                      {a.done ? (
-                        <CheckCircleIcon className="mt-px h-4 w-4 shrink-0 text-[var(--success-500)]" aria-label="Done" />
-                      ) : (
-                        <span aria-label="Open" className="mt-[3px] h-3 w-3 shrink-0 rounded-full border-2 border-[var(--border-2)]" />
-                      )}
-                      <span className="min-w-0">
-                        <span className={`break-words ${a.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-2)]"}`}>
-                          {a.title}
-                        </span>
-                        {a.owner ? (
-                          <span className="ml-1.5 text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                            {a.owner}
-                          </span>
-                        ) : null}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
+      {/* The title row is the toggle: the newest call opens, older ones read as one line each. */}
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={open}
+        aria-controls={bodyId}
+        className="flex w-full items-start gap-3 px-5 pt-4 pb-4 text-left"
+      >
+        <div className="min-w-0 flex-1">
+          <h3
+            className="break-words text-[20px] leading-snug text-[var(--text-1)]"
+            style={{ fontFamily: SERIF, fontWeight: 600 }}
+          >
+            {meeting.title}
+          </h3>
+          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+            {series ? <SeriesChip series={series} /> : null}
+            {!open && (meeting.decisions.length > 0 || meeting.actions.length > 0) ? (
+              <span className="text-[11px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+                {[
+                  meeting.decisions.length ? `${meeting.decisions.length} DECISION${meeting.decisions.length === 1 ? "" : "S"}` : null,
+                  meeting.actions.length ? `${meeting.actions.length} ACTION${meeting.actions.length === 1 ? "" : "S"}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </span>
             ) : null}
           </div>
-        )}
+        </div>
+        <ChevronDownIcon
+          className={`mt-1.5 h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform ${open ? "rotate-180" : ""}`}
+          aria-hidden
+        />
+      </button>
+      {open ? (
+        <div id={bodyId} className="space-y-4 px-5 pb-5">
+          {meeting.summary ? (
+            <Markdown compact className="space-y-3">
+              {meeting.summary}
+            </Markdown>
+          ) : null}
+          {(meeting.decisions.length > 0 || meeting.actions.length > 0) && (
+            <div className="grid gap-5 md:grid-cols-2">
+              {meeting.decisions.length > 0 ? (
+                <div className="min-w-0">
+                  <Label>Decisions</Label>
+                  <ul className="space-y-1.5">
+                    {meeting.decisions.map((d, i) => (
+                      <li key={i} className="flex gap-2 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] px-2.5 py-1.5 text-[13px] text-[var(--text-2)]">
+                        <CheckBadgeIcon className="mt-px h-4 w-4 shrink-0 text-[var(--brand-600)]" aria-hidden />
+                        <span className="min-w-0 break-words">{d}</span>
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              ) : null}
+              {meeting.actions.length > 0 ? (
+                <div className="min-w-0">
+                  <Label>Actions</Label>
+                  <OwnerActionGroups groups={groupByOwner(meeting.actions)} renderItem={(a) => <ActionLine a={a} />} />
+                </div>
+              ) : null}
+            </div>
+          )}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+/**
+ * The overview above the calls (§195): what the calls add up to, and who has what to do. Open
+ * actions from every shared call, grouped by owner, so the client sees their own list first
+ * rather than hunting through each call.
+ */
+function MeetingsOverview({ meetings, n }: { meetings: WikiMeeting[]; n: number }) {
+  const open = meetings.flatMap((m) =>
+    m.actions.filter((a) => !a.done).map((a) => ({ ...a, from: meetingDate(m.startedAt) })),
+  );
+  const decisions = meetings.reduce((t, m) => t + m.decisions.length, 0);
+  const done = meetings.reduce((t, m) => t + m.actions.filter((a) => a.done).length, 0);
+  return (
+    <section className="widget-card">
+      <div className="widget-header">
+        <span className="widget-header__label" style={{ fontFamily: MONO }}>
+          <span className="widget-header__label--number">{String(n).padStart(2, "0")}</span>
+          {" // WHAT OUR CALLS ADD UP TO"}
+        </span>
+      </div>
+      <div className="space-y-5 p-5">
+        <div className="grid grid-cols-2 gap-2 lg:grid-cols-4">
+          <MeetingStat icon={VideoCameraIcon} tone="blue" label="Calls" value={meetings.length} />
+          <MeetingStat icon={CheckBadgeIcon} tone="violet" label="Decisions" value={decisions} />
+          <MeetingStat icon={ClipboardDocumentListIcon} tone="amber" label="To do" value={open.length} hint="Actions still open" />
+          <MeetingStat icon={CheckCircleIcon} tone="emerald" label="Done" value={done} hint="Actions done" />
+        </div>
+        <div>
+          <Label>Who&apos;s doing what</Label>
+          {open.length === 0 ? (
+            <p className="text-[13px] text-[var(--text-4)]">Every action from our calls is done.</p>
+          ) : (
+            <OwnerActionGroups groups={groupByOwner(open)} renderItem={(a) => <ActionLine a={a} meta={a.from} />} />
+          )}
+        </div>
       </div>
     </section>
   );
@@ -125,12 +212,28 @@ export function WikiMeetingsSectionView({
   slug?: string;
   editable?: boolean;
 }) {
-  // The team's share picker is card 01 when it is shown, so the meetings number on from it.
+  // The team's share picker is card 01 when it is shown, so the rest number on from it.
   const first = editable && slug ? 2 : 1;
+  const list = meetings.meetings;
+  const { series, seriesById } = meetingSeries(list);
+  const [filter, setFilter] = useState<string | null>(null);
+  const active = series.find((s) => s.key === filter) ?? null;
+  const shown = active ? list.filter((m) => seriesById.get(m.id)?.key === active.key) : list;
+  // The newest call starts open; the rest are a line each until someone opens them.
+  const [openIds, setOpenIds] = useState<Set<string>>(() => new Set(list[0] ? [list[0].id] : []));
+  const toggle = (id: string) =>
+    setOpenIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  const cardsFrom = first + 1;
+
   return (
     <div className="space-y-4">
       {editable && slug ? <SharePicker slug={slug} /> : null}
-      {meetings.meetings.length === 0 ? (
+      {list.length === 0 ? (
         <section className="widget-card">
           <div className="widget-header">
             <span className="widget-header__label" style={{ fontFamily: MONO }}>
@@ -145,7 +248,56 @@ export function WikiMeetingsSectionView({
           </p>
         </section>
       ) : (
-        meetings.meetings.map((m, i) => <MeetingCard key={m.id} meeting={m} n={i + first} />)
+        <>
+          <MeetingsOverview meetings={list} n={first} />
+          {series.length > 0 ? (
+            <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by series">
+              <button
+                type="button"
+                onClick={() => setFilter(null)}
+                aria-pressed={!active}
+                className={`rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
+                  !active
+                    ? "border-[var(--text-1)] bg-[var(--text-1)] text-[var(--surface-0)]"
+                    : "border-[var(--border-2)] text-[var(--text-3)] hover:text-[var(--text-1)]"
+                }`}
+              >
+                All calls · {list.length}
+              </button>
+              {series.map((s) => {
+                const on = active?.key === s.key;
+                const tone = SERIES_TONE_CLASS[s.tone];
+                return (
+                  <button
+                    key={s.key}
+                    type="button"
+                    onClick={() => setFilter(on ? null : s.key)}
+                    aria-pressed={on}
+                    className={`inline-flex max-w-full items-center gap-1.5 rounded-full border px-3 py-1 text-[12px] font-medium transition-colors ${
+                      on ? tone.chip : "border-[var(--border-2)] text-[var(--text-2)] hover:text-[var(--text-1)]"
+                    }`}
+                  >
+                    <span aria-hidden className={`h-1.5 w-1.5 shrink-0 rounded-full ${tone.stripe}`} />
+                    <span className="min-w-0 truncate">{s.label}</span>
+                    <span className="shrink-0 text-[10px] opacity-70" style={{ fontFamily: MONO }}>
+                      {s.cadence ?? `${s.count} CALLS`}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          ) : null}
+          {shown.map((m, i) => (
+            <MeetingCard
+              key={m.id}
+              meeting={m}
+              n={i + cardsFrom}
+              series={seriesById.get(m.id) ?? null}
+              open={openIds.has(m.id)}
+              onToggle={() => toggle(m.id)}
+            />
+          ))}
+        </>
       )}
     </div>
   );
