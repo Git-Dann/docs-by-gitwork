@@ -188,7 +188,7 @@ export function WikiPublicView({
       return <WikiMetricsSectionView metrics={wiki.metrics} />;
     }
     if (activeSection === "meetings") {
-      return <WikiMeetingsSectionView meetings={wiki.meetings} />;
+      return <WikiMeetingsSectionView meetings={wiki.meetings} team={[...wiki.team, ...wiki.productTeam]} clientName={wiki.clientName} clientLogoUrl={wiki.designSystem?.logoUrl ?? null} />;
     }
     if (activeSection === "platforms") {
       return <WikiPlatformsSectionView platforms={wiki.clientPlatforms} />;

@@ -3,6 +3,7 @@ import {
   cadenceOf,
   groupByOwner,
   likelyHomeDomain,
+  makePeopleResolver,
   meetingKind,
   meetingSeries,
   nameFromEmail,
@@ -147,5 +148,33 @@ describe("parseTranscript", () => {
     const share = speakerShare(parseTranscript(doc).turns);
     expect(share[0].speaker).toBe("Alex Rivera");
     expect(share.reduce((n, s) => n + s.share, 0)).toBeCloseTo(1);
+  });
+});
+
+describe("makePeopleResolver", () => {
+  const team = [
+    { name: "Alex Rivera", email: "alex@gitwork.co.uk", src: "/a.png", role: "Lead developer", href: "/app/staff/c1" },
+    { name: "Marco Bianchi", email: "marco@gitwork.co.uk", src: null, role: null, href: null },
+    { name: "Marco Rossi", email: "mr@gitwork.co.uk" },
+  ];
+  const portal = makePeopleResolver({ team, homeDomain: "gitwork.co.uk", clientName: "Northwind", unknownIsClient: true });
+  const wiki = makePeopleResolver({ team, homeDomain: null, clientName: "Northwind", unknownIsClient: false });
+
+  it("finds a teammate by address, full name or a first name only they have", () => {
+    expect(portal.byEmail("ALEX@gitwork.co.uk")).toMatchObject({ name: "Alex Rivera", src: "/a.png", side: "us", href: "/app/staff/c1" });
+    expect(portal.byName("alex rivera").side).toBe("us");
+    expect(portal.byName("Alex").name).toBe("Alex Rivera");
+    // Two Marcos: a first name alone is not enough.
+    expect(portal.byName("Marco").side).toBe("client");
+    expect(wiki.byName("Marco").side).toBe("unknown");
+  });
+
+  it("puts the client's people on the client's side, with their company", () => {
+    expect(portal.byEmail("priya@northwind.co")).toMatchObject({ name: "Priya", side: "client", role: "Northwind" });
+    expect(wiki.byName("Priya (Northwind)")).toMatchObject({ name: "Priya", side: "client", role: "Northwind" });
+  });
+
+  it("keeps one of ours on our side without an account", () => {
+    expect(portal.byEmail("sam.okafor@gitwork.co.uk")).toMatchObject({ name: "Sam Okafor", side: "us" });
   });
 });

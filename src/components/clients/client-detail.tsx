@@ -65,6 +65,7 @@ import {
   useRetryClientSlackDigest,
   useIngestClientMeeting,
   useLinkMeetingActionItemTask,
+  useToggleMeetingActionItem,
   useUpdateMeetingDecision,
   useCreateClientDesign,
   useCreateClientPlatform,
@@ -105,21 +106,25 @@ import {
   emailDomain,
   groupByOwner,
   likelyHomeDomain,
+  makePeopleResolver,
   meetingKind,
   meetingSeries,
   nameFromEmail,
   parseTranscript,
+  speakerShare,
+  type DirectoryPerson,
 } from "@/lib/meeting-insights";
 import {
   MeetingKindTile,
-  NoteLabel,
+  NoteCard,
   OwnerActionGroups,
   PeopleStack,
-  PersonBubble,
+  PersonCard,
   SeriesChip,
   TranscriptView,
+  type MeetingClient,
 } from "@/components/clients/meetings/meeting-bits";
-import { TASK_STATUS_LABELS, type TaskDTO } from "@/types/tasks";
+import { TASK_STATUS_LABELS } from "@/types/tasks";
 import type {
   ClientBankReveal,
   ClientBankSummary,
@@ -1474,39 +1479,42 @@ function scribeSourceFileUrl(meeting: Pick<ScribeMeeting, "conferenceRecordName"
 }
 
 /**
- * Who was on a client's calls, as people rather than addresses (§195): a teammate's address
- * resolves to their Foundry name and photo, anyone else to a name read from their address.
+ * Who was on a client's calls, as people (§195). A teammate resolves to their Foundry name and
+ * photo, and, when they are placed on this client, their job title and Staff profile — the same
+ * details the Developers card shows. Anyone else is the client's and wears the client's logo.
  * `homeDomains` is our own domain (the viewer's, else the one on the most calls), which is how a
  * call is told apart as a client call, a team meeting or a 1:1.
  */
-function useMeetingPeople(meetings: Array<{ attendees: string[] }>) {
+function useMeetingPeople(slug: string, meetings: Array<{ attendees: string[] }>) {
   const { data: session } = useSession();
   const membersQ = useTeamMembers();
+  const detailQ = useClientDetail(slug);
   const members = membersQ.data?.members ?? [];
-  const byEmail = new Map(members.map((m) => [m.email.toLowerCase(), m]));
-  const byName = new Map(members.filter((m) => m.name).map((m) => [m.name!.toLowerCase(), m]));
+  const placements = detailQ.data?.placements ?? [];
+  const clientRec = detailQ.data?.client;
+  const client: MeetingClient | null = clientRec ? { name: clientRec.name, logoUrl: clientRec.logoUrl || null } : null;
   const viewerDomain = session?.user?.email ? emailDomain(session.user.email) : null;
   const home = viewerDomain ?? likelyHomeDomain(meetings);
-  const homeDomains = home ? [home] : [];
-
-  function personFor(email: string): { name: string; src: string | null; external: boolean } {
-    const m = byEmail.get(email.toLowerCase());
-    const domain = emailDomain(email);
-    return {
-      name: m?.name || nameFromEmail(email),
-      src: m ? `/api/avatars/${m.userId}` : null,
-      external: Boolean(domain && home && domain !== home),
-    };
-  }
-  /** A photo for a name written in the notes ("Alex Rivera", or just "Alex"), when it is a teammate. */
-  function photoFor(name: string): string | null {
-    const key = name.trim().toLowerCase();
-    const exact = byName.get(key);
-    if (exact) return `/api/avatars/${exact.userId}`;
-    const first = members.filter((m) => m.name && m.name.toLowerCase().split(/\s+/)[0] === key);
-    return first.length === 1 ? `/api/avatars/${first[0].userId}` : null;
-  }
-  return { homeDomains, personFor, photoFor };
+  const placedByUser = new Map(placements.filter((p) => p.candidateUserId).map((p) => [p.candidateUserId!, p]));
+  const team: DirectoryPerson[] = [
+    ...members.map((m) => {
+      const placed = placedByUser.get(m.userId);
+      return {
+        name: m.name || nameFromEmail(m.email),
+        email: m.email,
+        src: placed?.candidateAvatarUrl || `/api/avatars/${m.userId}`,
+        role: placed?.candidateJobTitle ?? null,
+        href: placed ? `/app/staff/${placed.candidateId}` : null,
+      };
+    }),
+    // Developers placed here who aren't in the members list (no account, or one this viewer
+    // can't list) still have a profile and a photo.
+    ...placements
+      .filter((p) => !p.candidateUserId || !members.some((m) => m.userId === p.candidateUserId))
+      .map((p) => ({ name: p.candidateName, src: p.candidateAvatarUrl, role: p.candidateJobTitle, href: `/app/staff/${p.candidateId}` })),
+  ];
+  const resolver = makePeopleResolver({ team, homeDomain: home, clientName: client?.name ?? null, unknownIsClient: true });
+  return { homeDomains: home ? [home] : [], client, resolve: resolver.byName, personFor: resolver.byEmail };
 }
 
 function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: string }) {
@@ -1613,6 +1621,43 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
     } finally { setAddingTaskId(null); setAddingAll(false); }
   }
 
+  // Acting on an action straight from the "To action" list (§195), without opening its note.
+  const toggleDone = useToggleMeetingActionItem(slug);
+  const [actingId, setActingId] = useState<string | null>(null);
+  async function addFromCall(m: ScribeMeeting, item: ScribeActionItem) {
+    if (!m.clientId) return;
+    setActingId(item.id);
+    try {
+      const task = await createTask.mutateAsync({
+        clientId: m.clientId,
+        ...taskFromItem(item),
+        metadata: {
+          source: "scribe_meeting",
+          sourceMeetingId: m.id,
+          sourceMeetingTitle: m.title,
+          sourceMeetingStartedAt: m.startedAt ?? m.createdAt,
+          sourceActionItemId: item.id,
+          sourceActionTitle: item.title ?? taskFromItem(item).title,
+          sourceActionText: item.text,
+        },
+      });
+      await linkTask.mutateAsync({ meetingId: m.id, actionItemId: item.id, taskId: task.id });
+      // Leaves "To action" now, not when the meetings list next refetches.
+      setAddedTaskIds((s) => ({ ...s, [item.id]: true }));
+      setRemovedItemIds((s) => { const n = { ...s }; delete n[item.id]; return n; });
+    } catch { /* the row stays, so it can be tried again */ } finally { setActingId(null); }
+  }
+  // Session-local "done" so a ticked item leaves "To action" at once.
+  const [doneOverride, setDoneOverride] = useState<Record<string, boolean>>({});
+  async function setItemDone(m: ScribeMeeting, item: ScribeActionItem, done: boolean) {
+    setActingId(item.id);
+    try {
+      const result = await toggleDone.mutateAsync({ meetingId: m.id, actionItemId: item.id, done });
+      setDoneOverride((s) => ({ ...s, [item.id]: done }));
+      if (viewing?.id === m.id) setViewing(result.meeting);
+    } catch { /* unchanged on failure */ } finally { setActingId(null); }
+  }
+
   async function fetchNotes(args: { calendarEventId: string; meetingCode: string | null; title: string; start?: string; end?: string; attendees?: string[]; }) {
     if (!args.meetingCode) return;
     setBusyId(args.calendarEventId);
@@ -1642,14 +1687,23 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
   // "Grab note" picker can still re-pull any recent call.
   const meetings = (data?.meetings ?? []).filter((m) => m.status !== "NO_TRANSCRIPT");
   const candidates = data?.candidates ?? [];
-  const people = useMeetingPeople(meetings);
+  const people = useMeetingPeople(slug, meetings);
   // Recurring series (§195): the same call week after week gets one colour and a cadence, and a
   // chip above the list narrows the list to it.
   const { series, seriesById } = meetingSeries(meetings);
   const [seriesFilter, setSeriesFilter] = useState<string | null>(null);
   const activeSeries = series.find((s) => s.key === seriesFilter) ?? null;
-  // Actions that came out of a call and are not on the board yet — what still needs routing.
-  const untriaged = meetings.reduce((n, m) => n + m.actionItems.filter((a) => !a.done && !a.taskId).length, 0);
+  // Actions that came out of a call and are neither done nor on the board — what still needs
+  // routing. The "To action" view lists them by owner, each with its call, ready to act on.
+  const toAction = meetings
+    .filter((m) => m.status === "SUMMARISED")
+    .flatMap((m) =>
+      m.actionItems
+        .filter((a) => !(doneOverride[a.id] ?? a.done) && (removedItemIds[a.id] || !(a.taskId || addedTaskIds[a.id])))
+        .map((a) => ({ ...a, meeting: m })),
+    );
+  const untriaged = toAction.length;
+  const [view, setView] = useState<"calls" | "actions">("calls");
   type Row = | { kind: "candidate"; c: (typeof candidates)[0] } | { kind: "meeting"; m: ScribeMeeting };
   // One list sorted by the call's start date (newest first), NOT a candidates block then a
   // meetings block. A candidate and the meeting it becomes share the same date slot, so hitting
@@ -1689,6 +1743,91 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
       </div>
 
       <div className="flex flex-1 flex-col gap-3 p-4" data-pair-body>
+        {/* Two ways in: the calls themselves, or what came out of them still waiting on someone. */}
+        {meetings.length > 0 && (
+          <div className="grid grid-cols-2 gap-1 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1" role="tablist" aria-label="Meeting notes view">
+            {([
+              ["calls", "Calls", meetings.length + candidates.length],
+              ["actions", "To action", untriaged],
+            ] as const).map(([id, label, count]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={view === id}
+                onClick={() => setView(id)}
+                className={cn(
+                  "inline-flex items-center justify-center gap-1.5 rounded-[6px] px-2 py-1 text-[12px] font-medium transition-colors",
+                  view === id ? "bg-[var(--surface-0)] text-[var(--text-1)] shadow-[0_1px_2px_rgba(0,0,0,0.08)]" : "text-[var(--text-3)] hover:text-[var(--text-1)]",
+                )}
+              >
+                {label}
+                <span
+                  className={cn(
+                    "rounded-[4px] px-1 text-[10px] font-semibold",
+                    id === "actions" && count > 0 ? "bg-[var(--warning-50)] text-[var(--warning-500)]" : "bg-[var(--surface-1)] text-[var(--text-4)]",
+                  )}
+                  style={{ fontFamily: "var(--font-mono)" }}
+                >
+                  {count}
+                </span>
+              </button>
+            ))}
+          </div>
+        )}
+        {view === "actions" && meetings.length > 0 ? (
+          untriaged === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center gap-1 rounded-[6px] border border-dashed border-[var(--border-2)] px-4 py-8 text-center">
+              <CheckCircleIcon className="h-5 w-5 text-[var(--success-500)]" />
+              <p className="text-sm text-[var(--text-2)]">Every action from these calls is on the board or done.</p>
+            </div>
+          ) : (
+            <div className="max-h-[460px] overflow-y-auto pr-0.5">
+              <OwnerActionGroups
+                groups={groupByOwner(toAction)}
+                resolve={people.resolve}
+                client={people.client}
+                renderItem={(a) => (
+                  <div className="rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-2.5 py-2">
+                    <p className="text-[13px] font-semibold leading-snug text-[var(--text-1)]">{a.title || a.text}</p>
+                    <button
+                      type="button"
+                      onClick={() => setViewing(a.meeting)}
+                      className="mt-0.5 flex max-w-full items-center gap-1.5 text-left text-[11px] text-[var(--text-4)] transition hover:text-[var(--accent)]"
+                      title="Open the call this came from"
+                    >
+                      {(() => { const sr = seriesById.get(a.meeting.id); return sr ? <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", SERIES_TONE_CLASS[sr.tone].stripe)} /> : null; })()}
+                      <span className="truncate">{a.meeting.title}</span>
+                      <span className="shrink-0" style={{ fontFamily: "var(--font-mono)" }}>· {formatDate(a.meeting.startedAt ?? a.meeting.createdAt)}</span>
+                    </button>
+                    <div className="mt-2 flex justify-end gap-1.5">
+                      <button
+                        type="button"
+                        disabled={actingId === a.id || !a.meeting.clientId}
+                        onClick={() => void addFromCall(a.meeting, a)}
+                        className="inline-flex items-center justify-center gap-1 rounded-[6px] bg-[var(--accent)] px-2 py-1 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                      >
+                        {actingId === a.id ? <Spinner tone="inverse" /> : <PlusIcon className="h-3 w-3" />}
+                        Add to board
+                      </button>
+                      <button
+                        type="button"
+                        disabled={actingId === a.id}
+                        onClick={() => void setItemDone(a.meeting, a, true)}
+                        className="inline-flex items-center justify-center gap-1 rounded-[6px] border border-[var(--border-2)] px-2 py-1 text-[11px] font-medium text-[var(--text-2)] transition-colors hover:border-[var(--success-500)] hover:text-[var(--success-500)] disabled:opacity-50"
+                        title="Mark done without adding a task"
+                      >
+                        <CheckCircleIcon className="h-3 w-3" />
+                        Done
+                      </button>
+                    </div>
+                  </div>
+                )}
+              />
+            </div>
+          )
+        ) : (
+        <>
         {Boolean(data) && (rows.length > 0 || activeSeries || query) && (
           <div className="relative">
             <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-[var(--text-4)]" />
@@ -1739,10 +1878,6 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
             <span className={cn("font-semibold", SERIES_TONE_CLASS[activeSeries.tone].ink)}>{activeSeries.cadence ?? `${activeSeries.count} calls`}</span>
             {" · "}{activeSeries.count} calls in this series
           </p>
-        ) : untriaged > 0 ? (
-          <p className="-mt-1 text-[11px] text-[var(--text-3)]">
-            <span className="font-semibold text-[var(--text-1)]">{untriaged}</span> action{untriaged === 1 ? "" : "s"} from calls not on the board yet
-          </p>
         ) : null}
         {isLoading && <p className="widget-data-label animate-pulse py-4 text-center">Loading…</p>}
         {!isLoading && rows.length === 0 && (
@@ -1763,7 +1898,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 return (
                   <div key={c.calendarEventId} className="flex items-center justify-between gap-3 bg-white px-3 py-2.5">
                     <div className="flex min-w-0 items-center gap-2.5">
-                      <MeetingKindTile kind={meetingKind(c.attendees, people.homeDomains)} />
+                      <MeetingKindTile kind={meetingKind(c.attendees, people.homeDomains)} client={people.client} />
                       <div className="min-w-0">
                         <p className="truncate text-sm font-medium text-[var(--text-1)]" title={c.title}>{c.title}</p>
                         <p className="widget-timestamp mt-0.5">{formatDate(c.start)}</p>
@@ -1789,7 +1924,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                 <>
                   {s ? <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", SERIES_TONE_CLASS[s.tone].stripe)} /> : null}
                   <div className="flex min-w-0 items-center gap-2.5">
-                    <MeetingKindTile kind={kind} />
+                    <MeetingKindTile kind={kind} client={people.client} />
                     <div className="min-w-0">
                       <p className="truncate text-sm font-medium text-[var(--text-1)]" title={m.title}>{m.title}</p>
                       <p className="widget-timestamp mt-0.5 truncate">
@@ -1801,7 +1936,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                   </div>
                   <div className="flex shrink-0 items-center gap-2">
                     <span className="hidden @[440px]:flex">
-                      <PeopleStack people={m.attendees.map(people.personFor)} max={3} size={20} />
+                      <PeopleStack people={m.attendees.map(people.personFor)} client={people.client} max={3} size={22} />
                     </span>
                     {ready && m.actionItems.length > 0 ? (
                       <span
@@ -1871,6 +2006,8 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
             </div>
           </div>
         )}
+        </>
+        )}
         {ingest.isError && <p className="text-xs text-rose-600">{(ingest.error as Error)?.message ?? "Couldn't fetch notes."}</p>}
       </div>
 
@@ -1880,6 +2017,8 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           meeting={viewing}
           people={people}
           series={seriesById.get(viewing.id) ?? null}
+          onSetDone={(item, done) => void setItemDone(viewing, item, done)}
+          doneBusyId={actingId}
           onClose={() => setViewing(null)}
           onRefetch={viewing.calendarEventId && viewing.meetingCode
             ? () => void fetchNotes({ calendarEventId: viewing.calendarEventId!, meetingCode: viewing.meetingCode, title: viewing.title, start: viewing.startedAt ?? undefined, end: viewing.endedAt ?? undefined, attendees: viewing.attendees })
@@ -2062,6 +2201,8 @@ function MeetingNotesModal({
   isUpdatingDecision,
   onAddDecision,
   onRemoveDecision,
+  onSetDone,
+  doneBusyId,
 }: {
   slug: string;
   meeting: ScribeMeeting;
@@ -2081,6 +2222,8 @@ function MeetingNotesModal({
   isUpdatingDecision?: boolean;
   onAddDecision?: (decisionText: string) => Promise<void>;
   onRemoveDecision?: (index: number) => Promise<void>;
+  onSetDone?: (item: ScribeActionItem, done: boolean) => void;
+  doneBusyId?: string | null;
 }) {
   const [newDecision, setNewDecision] = useState("");
   const [manualTaskTitle, setManualTaskTitle] = useState("");
@@ -2130,6 +2273,14 @@ function MeetingNotesModal({
     }
   }
 
+  const speakerShares = new Map(
+    speakerShare(source.turns).map((x) => [people.resolve(x.speaker).name.toLowerCase(), x.share]),
+  );
+  const actionGroups = groupByOwner(meeting.actionItems);
+  const openActions = meeting.actionItems.filter((a) => !a.done).length;
+  const smallBtn =
+    "inline-flex items-center justify-center gap-1 rounded-[6px] border px-2 py-1 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-60";
+
   return (
     <div
       className="app-dialog-backdrop fixed inset-0 z-50 flex items-center justify-center p-4"
@@ -2138,16 +2289,16 @@ function MeetingNotesModal({
       <div
         className={cn(
           "app-dialog-panel app-dialog-fixed flex w-full flex-col overflow-hidden",
-          hasRightRail ? "max-w-[980px]" : "max-w-[680px]",
+          hasRightRail ? "max-w-[1040px]" : "max-w-[720px]",
         )}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header — kind tile + eyebrow (what kind of call, which series), serif title, mono time,
-            and the people on it with their photos rather than a row of addresses (§195). */}
+        {/* Header — who the call was with (their logo, or the call type), the series, the title,
+            when, and everyone on it as a stack of the same avatars the Developers card uses (§195). */}
         <div className="flex items-start justify-between gap-3 border-b border-[var(--border-1)] px-4 py-4 sm:gap-4 sm:px-6">
           <div className="flex min-w-0 items-start gap-3">
             <span className="hidden sm:block">
-              <MeetingKindTile kind={kind} size={40} />
+              <MeetingKindTile kind={kind} client={people.client} size={44} />
             </span>
             <div className="min-w-0">
               <div className="flex flex-wrap items-center gap-2">
@@ -2155,7 +2306,8 @@ function MeetingNotesModal({
                   className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--brand-700)]"
                   style={{ fontFamily: "var(--font-mono)" }}
                 >
-                  {kind ? MEETING_KIND_LABEL[kind] : "Call"} · Scribe
+                  {kind ? MEETING_KIND_LABEL[kind] : "Call"}
+                  {kind === "client" && people.client ? ` · ${people.client.name}` : ""}
                 </span>
                 {series ? <SeriesChip series={series} /> : null}
               </div>
@@ -2165,7 +2317,8 @@ function MeetingNotesModal({
               >
                 {meeting.title}
               </h3>
-              <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1.5">
+                <PeopleStack people={attendees} client={people.client} max={6} size={24} />
                 {when && (
                   <p className="text-xs text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
                     {when}
@@ -2183,44 +2336,26 @@ function MeetingNotesModal({
                   </a>
                 )}
               </div>
-              {attendees.length > 0 && (
-                <ul className="mt-3 flex flex-wrap gap-1.5">
-                  {attendees.map((a) => (
-                    <li
-                      key={a.email}
-                      title={a.email}
-                      className="inline-flex items-center gap-1.5 rounded-full border border-[var(--border-1)] bg-[var(--surface-1)] py-0.5 pl-0.5 pr-2 text-[11px] text-[var(--text-2)]"
-                    >
-                      <PersonBubble name={a.name} src={a.src} size={18} />
-                      <span className="max-w-[160px] truncate">{a.name}</span>
-                      {a.external ? (
-                        <span className="text-[9px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
-                          {emailDomain(a.email)?.split(".")[0]}
-                        </span>
-                      ) : null}
-                    </li>
-                  ))}
-                </ul>
-              )}
             </div>
           </div>
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex shrink-0 items-center gap-2">
             {onRefetch && (
               <button type="button" onClick={onRefetch} disabled={isRefetching}
-                className="inline-flex items-center gap-1 rounded-[6px] border border-[rgba(0,0,0,0.12)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
+                className="inline-flex items-center gap-1 rounded-[6px] border border-[var(--border-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition-colors hover:border-[var(--accent)] hover:text-[var(--accent)] disabled:opacity-50"
                 title="Re-fetch notes" aria-label="Re-fetch notes">
                 <ArrowPathIcon className={cn("h-3 w-3", isRefetching && "animate-spin")} />
                 <span className="hidden sm:inline">{isRefetching ? "Fetching…" : "Refetch"}</span>
               </button>
             )}
             <button
-            type="button"
-            onClick={onClose}
-            className="shrink-0 rounded-[4px] p-1 text-[var(--text-4)] transition-colors hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
-            title="Close"
-          >
-            <XMarkIcon className="h-4 w-4" />
-          </button>
+              type="button"
+              onClick={onClose}
+              className="shrink-0 rounded-[4px] p-1 text-[var(--text-4)] transition-colors hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
+              title="Close"
+              aria-label="Close"
+            >
+              <XMarkIcon className="h-4 w-4" />
+            </button>
           </div>
         </div>
 
@@ -2250,59 +2385,61 @@ function MeetingNotesModal({
           </div>
         )}
 
-        {/* Body — 2-col: notes + decisions (left), action items/tasks (right, only when useful) */}
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-5 sm:px-6">
+        <div className="min-h-0 flex-1 overflow-y-auto bg-[var(--surface-1)] px-4 py-4 sm:px-6 sm:py-5">
           {tab === "transcript" && source.turns.length > 0 ? (
-            <TranscriptView turns={source.turns} photoFor={people.photoFor} />
+            <NoteCard n={1} label={`Transcript · ${source.turns.length} lines`}>
+              <TranscriptView turns={source.turns} resolve={people.resolve} client={people.client} />
+            </NoteCard>
           ) : tab === "source" && source.notes ? (
-            <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-2)]">{source.notes}</p>
+            <NoteCard n={1} label="Gemini notes" right={<span className="widget-header__status">As Google wrote them</span>}>
+              <p className="whitespace-pre-wrap break-words text-[13px] leading-relaxed text-[var(--text-2)]">{source.notes}</p>
+            </NoteCard>
           ) : (
-          <div className={cn("grid gap-x-8 gap-y-6", hasRightRail && "md:grid-cols-[1fr_340px]")}>
-            {/* LEFT — notes + decisions */}
-            <div className="min-w-0 space-y-6">
-              <section>
-                <NoteLabel>Summary</NoteLabel>
+          <div className={cn("grid items-start gap-4", hasRightRail && "md:grid-cols-[minmax(0,1fr)_360px]")}>
+            {/* LEFT — what was said and agreed, and who was there */}
+            <div className="min-w-0 space-y-4">
+              <NoteCard n={1} label="Summary">
                 {meeting.summary ? (
-                  <Markdown compact className="mt-2 space-y-3 text-sm leading-relaxed text-[var(--text-1)]">
+                  <Markdown compact className="space-y-3 text-sm leading-relaxed text-[var(--text-1)]">
                     {meeting.summary}
                   </Markdown>
                 ) : (
-                  <p className="mt-2 text-sm text-[var(--text-4)]">No summary captured.</p>
+                  <p className="text-sm text-[var(--text-4)]">No summary captured.</p>
                 )}
-              </section>
+              </NoteCard>
 
-              <section>
-                <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
-                  Decisions · {decisions.length}
-                </p>
-                {decisions.length > 0 && (
-                  <ul className="mt-2 space-y-1.5 text-sm text-[var(--text-2)]">
+              <NoteCard n={2} label="Decisions" right={<span className="widget-header__status">{decisions.length}</span>}>
+                {decisions.length > 0 ? (
+                  <ul className="space-y-1.5">
                     {decisions.map((d, i) => (
-                      <li key={`${d}-${i}`} className="group flex items-start gap-2 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-1)] px-2.5 py-1.5">
-                        <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-600)]" />
+                      <li key={`${d}-${i}`} className="group flex items-start gap-2 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2.5 py-2 text-sm text-[var(--text-1)]">
+                        <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-500)]" />
                         <span className="min-w-0 flex-1 break-words">{d}</span>
                         {onRemoveDecision && (
                           <button
                             type="button"
                             onClick={() => void onRemoveDecision(i)}
                             disabled={isUpdatingDecision}
-                            className="ml-2 inline-flex rounded-[4px] p-0.5 text-[var(--text-4)] opacity-0 transition group-hover:opacity-100 hover:bg-[var(--surface-1)] hover:text-rose-600 disabled:opacity-40"
+                            className="inline-flex shrink-0 rounded-[4px] p-0.5 text-[var(--text-4)] opacity-60 transition hover:bg-[var(--surface-1)] hover:text-rose-600 group-hover:opacity-100 disabled:opacity-40"
                             title="Remove decision"
+                            aria-label="Remove decision"
                           >
-                            <XMarkIcon className="h-3 w-3" />
+                            <XMarkIcon className="h-3.5 w-3.5" />
                           </button>
                         )}
                       </li>
                     ))}
                   </ul>
+                ) : (
+                  <p className="text-sm text-[var(--text-4)]">No decisions recorded.</p>
                 )}
                 {onAddDecision && (
                   <div className="mt-3 flex items-start gap-2">
                     <textarea
                       value={newDecision}
                       onChange={(event) => setNewDecision(event.target.value)}
-                      placeholder="Add a decision bullet..."
-                      className="min-h-[42px] flex-1 resize-none rounded-[6px] border border-[var(--border-2)] bg-white px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
+                      placeholder="Add a decision…"
+                      className="min-h-[40px] flex-1 resize-none rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
                     />
                     <button
                       type="button"
@@ -2315,237 +2452,203 @@ function MeetingNotesModal({
                     </button>
                   </div>
                 )}
-              </section>
+              </NoteCard>
+
+              {attendees.length > 0 ? (
+                <NoteCard n={3} label="Who was there" right={<span className="widget-header__status">{attendees.length}</span>}>
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    {attendees.map((a) => {
+                      const share = speakerShares.get(a.name.toLowerCase());
+                      const owns = meeting.actionItems.filter((it) => it.owner && people.resolve(it.owner).name === a.name).length;
+                      return (
+                        <PersonCard
+                          key={a.email}
+                          person={a}
+                          client={people.client}
+                          meta={[share !== undefined ? `Spoke ${Math.round(share * 100)}%` : null, owns ? `${owns} action${owns === 1 ? "" : "s"}` : null]
+                            .filter(Boolean)
+                            .join(" · ") || a.email}
+                        />
+                      );
+                    })}
+                  </div>
+                </NoteCard>
+              ) : null}
             </div>
 
-            {/* RIGHT — action items, generated tasks, manual note-task creation */}
+            {/* RIGHT — what to do next: the actions by owner, what is already on the board, and a
+                task of your own. */}
             {hasRightRail && (
-              <MeetingNotesTaskRail
-                slug={slug}
-                meeting={meeting}
-                photoFor={people.photoFor}
-                actionItems={meeting.actionItems}
-                sourceTasks={sourceTasks}
-                sourceTasksLoading={sourceTasksLoading}
-                pendingCount={pendingCount}
-                addedTaskIds={addedTaskIds}
-                addingTaskId={addingTaskId}
-                isAddingAll={isAddingAll}
-                onAddAll={onAddAll}
-                onAddTask={onAddTask}
-                onRemoveTask={onRemoveTask}
-                manualTaskTitle={manualTaskTitle}
-                manualTaskDescription={manualTaskDescription}
-                manualTaskError={manualTaskError}
-                isCreatingManualTask={isCreatingManualTask}
-                onManualTaskTitleChange={setManualTaskTitle}
-                onManualTaskDescriptionChange={setManualTaskDescription}
-                onCreateManualTask={handleManualTaskCreate}
-              />
+              <div className="min-w-0 space-y-4">
+                {hasActionItems ? (
+                  <NoteCard
+                    n={attendees.length > 0 ? 4 : 3}
+                    label="Actions"
+                    right={
+                      meeting.clientId && onAddAll && pendingCount > 0 ? (
+                        <button
+                          type="button"
+                          onClick={onAddAll}
+                          disabled={isAddingAll}
+                          className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent)] px-2 py-0.5 text-[11px] font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                        >
+                          <PlusIcon className="h-3 w-3" />
+                          {isAddingAll ? "Adding…" : `Add all ${pendingCount}`}
+                        </button>
+                      ) : (
+                        <span className="widget-header__status">{openActions === 0 ? "All done" : `${openActions} open`}</span>
+                      )
+                    }
+                    bodyClassName="p-3"
+                  >
+                    <OwnerActionGroups
+                      groups={actionGroups}
+                      resolve={people.resolve}
+                      client={people.client}
+                      renderItem={(item) => {
+                        const added = Boolean(addedTaskIds[item.id]);
+                        const adding = addingTaskId === item.id;
+                        const toggling = doneBusyId === item.id;
+                        return (
+                          <div className={cn("rounded-[6px] border border-[var(--border-1)] px-2.5 py-2", item.done ? "bg-[var(--surface-1)]" : "bg-[var(--surface-0)]")}>
+                            <p className={cn("text-[13px] font-semibold leading-snug", item.done ? "text-[var(--text-4)] line-through" : "text-[var(--text-1)]")}>
+                              {item.title || item.text}
+                            </p>
+                            {item.title && item.text && item.text !== item.title ? (
+                              <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-3)]">{item.text}</p>
+                            ) : null}
+                            <div className="mt-2 flex gap-1.5">
+                              {meeting.clientId ? (
+                                <button
+                                  type="button"
+                                  disabled={adding}
+                                  onClick={() => (added ? onRemoveTask?.(item) : onAddTask(meeting.clientId!, item))}
+                                  className={cn(
+                                    smallBtn,
+                                    "group flex-1",
+                                    added
+                                      ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
+                                      : "border-[var(--accent)] bg-[var(--accent)] text-white hover:opacity-90",
+                                  )}
+                                  title={added ? "On the board. Click to take it off" : "Add to this client's board"}
+                                >
+                                  {adding ? (
+                                    <Spinner tone={added ? undefined : "inverse"} />
+                                  ) : added ? (
+                                    <>
+                                      <CheckCircleIcon className="h-3 w-3 group-hover:hidden" />
+                                      <XMarkIcon className="hidden h-3 w-3 group-hover:inline" />
+                                      <span className="group-hover:hidden">On the board</span>
+                                      <span className="hidden group-hover:inline">Take off</span>
+                                    </>
+                                  ) : (
+                                    <>
+                                      <PlusIcon className="h-3 w-3" />
+                                      Add to board
+                                    </>
+                                  )}
+                                </button>
+                              ) : null}
+                              {onSetDone ? (
+                                <button
+                                  type="button"
+                                  disabled={toggling}
+                                  onClick={() => onSetDone(item, !item.done)}
+                                  aria-pressed={item.done}
+                                  className={cn(
+                                    smallBtn,
+                                    item.done
+                                      ? "border-[var(--success-500)] text-[var(--success-500)]"
+                                      : "border-[var(--border-2)] text-[var(--text-2)] hover:border-[var(--success-500)] hover:text-[var(--success-500)]",
+                                  )}
+                                  title={item.done ? "Mark as not done" : "Mark done"}
+                                >
+                                  {toggling ? <Spinner /> : <CheckCircleIcon className="h-3 w-3" />}
+                                  {item.done ? "Done" : "Mark done"}
+                                </button>
+                              ) : null}
+                            </div>
+                          </div>
+                        );
+                      }}
+                    />
+                  </NoteCard>
+                ) : null}
+
+                <NoteCard
+                  n={(attendees.length > 0 ? 4 : 3) + (hasActionItems ? 1 : 0)}
+                  label="On the board"
+                  right={
+                    <Link
+                      href={`/app/portal/${slug}/tasks?sourceMeeting=${meeting.id}`}
+                      className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-700)] transition hover:underline"
+                    >
+                      View board
+                      <ArrowTopRightOnSquareIcon className="h-3 w-3" />
+                    </Link>
+                  }
+                  bodyClassName="p-3"
+                >
+                  {sourceTasksLoading ? (
+                    <p className="widget-data-label animate-pulse py-3 text-center">Loading tasks…</p>
+                  ) : sourceTasks.length > 0 ? (
+                    <ul className="space-y-1.5">
+                      {sourceTasks.slice(0, 5).map((task) => (
+                        <li key={task.id} className="rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-2.5 py-2">
+                          <div className="flex items-start justify-between gap-2">
+                            <p className="min-w-0 text-[13px] font-semibold leading-snug text-[var(--text-1)]">{task.title}</p>
+                            <span className="shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] text-[var(--text-3)]">
+                              {TASK_STATUS_LABELS[task.status]}
+                            </span>
+                          </div>
+                          <p className="mt-1 text-[10px] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
+                            {taskRef(task.id)}
+                            {task.createdBy ? ` · ${task.createdBy.name}` : ""}
+                          </p>
+                        </li>
+                      ))}
+                      {sourceTasks.length > 5 ? (
+                        <li className="text-[11px] text-[var(--text-4)]">{sourceTasks.length - 5} more on the board</li>
+                      ) : null}
+                    </ul>
+                  ) : (
+                    <p className="text-xs leading-5 text-[var(--text-4)]">Nothing from this call is on the board yet.</p>
+                  )}
+                </NoteCard>
+
+                {meeting.clientId && onCreateManualTask ? (
+                  <NoteCard n={(attendees.length > 0 ? 5 : 4) + (hasActionItems ? 1 : 0)} label="Add a task" bodyClassName="space-y-2 p-3">
+                    <input
+                      value={manualTaskTitle}
+                      onChange={(event) => setManualTaskTitle(event.target.value)}
+                      placeholder="Task title"
+                      className="w-full rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
+                    />
+                    <textarea
+                      value={manualTaskDescription}
+                      onChange={(event) => setManualTaskDescription(event.target.value)}
+                      placeholder="Optional context from the notes"
+                      className="min-h-[64px] w-full resize-none rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
+                    />
+                    {manualTaskError ? <p className="text-xs text-rose-600">{manualTaskError}</p> : null}
+                    <button
+                      type="button"
+                      onClick={() => void handleManualTaskCreate()}
+                      disabled={isCreatingManualTask || !manualTaskTitle.trim()}
+                      className="inline-flex w-full items-center justify-center gap-1 rounded-[6px] bg-[var(--accent)] px-2.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
+                    >
+                      {isCreatingManualTask ? <Spinner tone="inverse" /> : <PlusIcon className="h-3 w-3" />}
+                      {isCreatingManualTask ? "Creating…" : "Create task"}
+                    </button>
+                  </NoteCard>
+                ) : null}
+              </div>
             )}
           </div>
           )}
         </div>
       </div>
     </div>
-  );
-}
-
-function MeetingNotesTaskRail({
-  slug,
-  meeting,
-  photoFor,
-  actionItems,
-  sourceTasks,
-  sourceTasksLoading,
-  pendingCount,
-  addedTaskIds,
-  addingTaskId,
-  isAddingAll,
-  onAddAll,
-  onAddTask,
-  onRemoveTask,
-  manualTaskTitle,
-  manualTaskDescription,
-  manualTaskError,
-  isCreatingManualTask,
-  onManualTaskTitleChange,
-  onManualTaskDescriptionChange,
-  onCreateManualTask,
-}: {
-  slug: string;
-  meeting: ScribeMeeting;
-  photoFor?: (name: string) => string | null;
-  actionItems: ScribeActionItem[];
-  sourceTasks: TaskDTO[];
-  sourceTasksLoading: boolean;
-  pendingCount: number;
-  addedTaskIds: Record<string, boolean>;
-  addingTaskId: string | null;
-  isAddingAll?: boolean;
-  onAddAll?: () => void;
-  onAddTask: (clientId: string, item: ScribeActionItem) => void;
-  onRemoveTask?: (item: ScribeActionItem) => void;
-  manualTaskTitle: string;
-  manualTaskDescription: string;
-  manualTaskError: string | null;
-  isCreatingManualTask?: boolean;
-  onManualTaskTitleChange: (value: string) => void;
-  onManualTaskDescriptionChange: (value: string) => void;
-  onCreateManualTask: () => void;
-}) {
-  const hasActionItems = actionItems.length > 0;
-
-  return (
-    <aside className="min-w-0 space-y-5 md:border-l md:border-[var(--border-1)] md:pl-8">
-      {hasActionItems ? (
-        <section>
-          <div className="flex items-center justify-between gap-2">
-            <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
-              Action items · {actionItems.length}
-            </p>
-            {meeting.clientId && onAddAll && pendingCount > 0 ? (
-              <button
-                type="button"
-                onClick={onAddAll}
-                disabled={isAddingAll}
-                className="inline-flex items-center gap-1 rounded-[6px] bg-[var(--accent)] px-2.5 py-1 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-              >
-                <PlusIcon className="h-3 w-3" />
-                {isAddingAll ? "Adding..." : `Add all ${pendingCount}`}
-              </button>
-            ) : null}
-          </div>
-          {/* Grouped by who owns them (§195), so each person finds their own. */}
-          <div className="mt-3">
-          <OwnerActionGroups
-            groups={groupByOwner(actionItems)}
-            photoFor={photoFor}
-            renderItem={(item) => {
-              const added = Boolean(addedTaskIds[item.id]);
-              const adding = addingTaskId === item.id;
-              return (
-                <div className="rounded-[6px] border border-[var(--border-1)] px-2.5 py-2">
-                  <p className="text-[13px] font-semibold leading-snug text-[var(--text-1)]">{item.title || item.text}</p>
-                  {item.title && item.text && item.text !== item.title ? (
-                    <p className="mt-0.5 text-[12px] leading-snug text-[var(--text-3)]">{item.text}</p>
-                  ) : null}
-                  {meeting.clientId ? (
-                    <button
-                      type="button"
-                      disabled={adding}
-                      onClick={() => (added ? onRemoveTask?.(item) : onAddTask(meeting.clientId!, item))}
-                      className={cn(
-                        "group mt-1.5 inline-flex w-full items-center justify-center gap-1 rounded-[6px] border px-2.5 py-0.5 text-[11px] font-medium transition-colors disabled:cursor-default disabled:opacity-60",
-                        added
-                          ? "border-emerald-200 bg-emerald-50 text-emerald-700 hover:border-rose-200 hover:bg-rose-50 hover:text-rose-700"
-                          : "border-[var(--border-2)] text-[var(--text-2)] hover:border-[var(--accent)] hover:text-[var(--accent)]",
-                      )}
-                      title={added ? "Click to remove from the task board" : "Add to this client's task board"}
-                    >
-                      {adding ? (
-                        <Spinner />
-                      ) : added ? (
-                        <>
-                          <CheckCircleIcon className="h-3 w-3 group-hover:hidden" />
-                          <XMarkIcon className="hidden h-3 w-3 group-hover:inline" />
-                          <span className="group-hover:hidden">Added</span>
-                          <span className="hidden group-hover:inline">Remove</span>
-                        </>
-                      ) : (
-                        <>
-                          <PlusIcon className="h-3 w-3" />
-                          Add task
-                        </>
-                      )}
-                    </button>
-                  ) : null}
-                </div>
-              );
-            }}
-          />
-          </div>
-        </section>
-      ) : null}
-
-      <section className={cn(hasActionItems && "border-t border-[var(--border-1)] pt-5")}>
-        <div className="flex items-center justify-between gap-2">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
-            Tasks from this note · {sourceTasks.length}
-          </p>
-          <Link
-            href={`/app/portal/${slug}/tasks?sourceMeeting=${meeting.id}`}
-            className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--brand-700)] transition hover:underline"
-          >
-            View board
-            <ArrowTopRightOnSquareIcon className="h-3 w-3" />
-          </Link>
-        </div>
-        {sourceTasksLoading ? (
-          <p className="widget-data-label animate-pulse py-4 text-center">Loading tasks...</p>
-        ) : sourceTasks.length > 0 ? (
-          <ul className="mt-3 space-y-1.5">
-            {sourceTasks.slice(0, 5).map((task) => (
-              <li key={task.id} className="rounded-[6px] border border-[var(--border-1)] bg-white px-2.5 py-2">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="min-w-0 text-[13px] font-semibold leading-snug text-[var(--text-1)]">{task.title}</p>
-                  <span className="shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] text-[var(--text-3)]">
-                    {TASK_STATUS_LABELS[task.status]}
-                  </span>
-                </div>
-                <p className="mt-1 text-[10px] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
-                  {taskRef(task.id)}
-                  {task.createdBy ? ` · ${task.createdBy.name}` : ""}
-                </p>
-              </li>
-            ))}
-            {sourceTasks.length > 5 ? (
-              <li className="text-[11px] text-[var(--text-4)]">{sourceTasks.length - 5} more on the board</li>
-            ) : null}
-          </ul>
-        ) : (
-          <p className="mt-3 rounded-[6px] border border-dashed border-[var(--border-2)] px-3 py-3 text-xs leading-5 text-[var(--text-4)]">
-            No board tasks are linked to this note yet.
-          </p>
-        )}
-      </section>
-
-      {meeting.clientId ? (
-        <section className="border-t border-[var(--border-1)] pt-5">
-          <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: "var(--font-mono)" }}>
-            Add task
-          </p>
-          <div className="mt-3 space-y-2">
-            <input
-              value={manualTaskTitle}
-              onChange={(event) => onManualTaskTitleChange(event.target.value)}
-              placeholder="Task title"
-              className="w-full rounded-[6px] border border-[var(--border-2)] bg-white px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
-            />
-            <textarea
-              value={manualTaskDescription}
-              onChange={(event) => onManualTaskDescriptionChange(event.target.value)}
-              placeholder="Optional context from the notes"
-              className="min-h-[72px] w-full resize-none rounded-[6px] border border-[var(--border-2)] bg-white px-3 py-2 text-sm text-[var(--text-1)] outline-none focus:border-[var(--accent)]"
-            />
-            {manualTaskError ? <p className="text-xs text-rose-600">{manualTaskError}</p> : null}
-            <button
-              type="button"
-              onClick={onCreateManualTask}
-              disabled={isCreatingManualTask || !manualTaskTitle.trim()}
-              className="inline-flex w-full items-center justify-center gap-1 rounded-[6px] bg-[var(--accent)] px-2.5 py-2 text-xs font-medium text-white transition-opacity hover:opacity-90 disabled:opacity-50"
-            >
-              {isCreatingManualTask ? (
-                <Spinner tone="inverse" />
-              ) : (
-                <PlusIcon className="h-3 w-3" />
-              )}
-              {isCreatingManualTask ? "Creating..." : "Create task"}
-            </button>
-          </div>
-        </section>
-      ) : null}
-    </aside>
   );
 }
 

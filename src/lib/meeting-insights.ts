@@ -267,3 +267,87 @@ export function speakerShare(turns: TranscriptTurn[]): Array<{ speaker: string; 
     .sort((a, b) => b[1] - a[1])
     .map(([speaker, n]) => ({ speaker, share: total ? n / total : 0 }));
 }
+
+/** Which side of the call someone is on: ours, the client's, or not known. */
+export type PersonSide = "us" | "client" | "unknown";
+
+/** A person as the call notes draw them: a profile like the developer cards use. */
+export interface PersonInfo {
+  name: string;
+  src: string | null;
+  /** Job title for a teammate, the client's name for one of theirs. */
+  role: string | null;
+  /** Their Staff profile, when we have one to open. */
+  href: string | null;
+  side: PersonSide;
+}
+
+export interface DirectoryPerson {
+  name: string;
+  email?: string | null;
+  src?: string | null;
+  role?: string | null;
+  href?: string | null;
+}
+
+/**
+ * Turns the names and addresses in call notes into people (§195): a teammate by address, full
+ * name or a first name only one teammate has, with their photo, title and profile; anyone else
+ * as the client's. "Priya (Northwind)" is the client's, by the brackets Gemini adds.
+ *
+ * `unknownIsClient` says what a name that matches no teammate means. Portal knows every teammate,
+ * so a stranger is the client's; the wiki only knows the people on this client, so it says
+ * "unknown" rather than badge a Gitwork colleague with the client's logo.
+ */
+export function makePeopleResolver(opts: {
+  team: DirectoryPerson[];
+  homeDomain: string | null;
+  clientName: string | null;
+  unknownIsClient: boolean;
+}) {
+  const norm = (s: string) => s.trim().toLowerCase().replace(/\s+/g, " ");
+  const byEmail = new Map<string, DirectoryPerson>();
+  const byName = new Map<string, DirectoryPerson>();
+  const byFirst = new Map<string, DirectoryPerson[]>();
+  for (const p of opts.team) {
+    if (p.email) byEmail.set(norm(p.email), p);
+    if (!p.name) continue;
+    byName.set(norm(p.name), p);
+    const first = norm(p.name).split(" ")[0];
+    byFirst.set(first, [...(byFirst.get(first) ?? []), p]);
+  }
+  const ours = (p: DirectoryPerson, fallbackName: string): PersonInfo => ({
+    name: p.name || fallbackName,
+    src: p.src ?? null,
+    role: p.role ?? null,
+    href: p.href ?? null,
+    side: "us",
+  });
+  const theirs = (name: string): PersonInfo => ({ name, src: null, role: opts.clientName, href: null, side: "client" });
+
+  function byNameFn(raw: string): PersonInfo {
+    const bracket = /\(([^)]+)\)\s*$/.exec(raw);
+    const name = raw.replace(/\s*\([^)]*\)\s*$/, "").trim() || raw.trim();
+    const key = norm(name);
+    const exact = byName.get(key);
+    if (exact) return ours(exact, name);
+    const firsts = byFirst.get(key.split(" ")[0]) ?? [];
+    if (!key.includes(" ") && firsts.length === 1) return ours(firsts[0], name);
+    if (bracket) return { ...theirs(name), role: bracket[1].trim() };
+    return opts.unknownIsClient ? theirs(name) : { name, src: null, role: null, href: null, side: "unknown" };
+  }
+
+  function byEmailFn(email: string): PersonInfo {
+    const hit = byEmail.get(norm(email));
+    if (hit) return ours(hit, nameFromEmail(email));
+    const domain = emailDomain(email);
+    if (domain && opts.homeDomain && domain === opts.homeDomain) {
+      // One of ours without an account here: try their name before settling for the address.
+      const named = byNameFn(nameFromEmail(email));
+      return named.side === "us" ? named : { name: nameFromEmail(email), src: null, role: null, href: null, side: "us" };
+    }
+    return theirs(nameFromEmail(email));
+  }
+
+  return { byName: byNameFn, byEmail: byEmailFn };
+}
