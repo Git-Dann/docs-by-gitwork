@@ -659,9 +659,38 @@ client" picker (§65's per-meeting rule). Now the Portal note has the same switc
 The list endpoint now selects `Meeting.sharedWithClientAt`, and `GET /api/clients/[slug]/wiki/meetings`
 also returns `enabled`. Sharing refreshes the Portal list as well as the wiki.
 
+## 198. Call notes, tidied: lighter actions, no hovers, a call card with some life in it
+
+Dan, looking at a real Campfire call: the note's actions were a wall of full-width blue buttons,
+the left column ran out long before the right one (an empty block as you scrolled), a joint
+owner ("Harry Brown, Dan Lindsay") came out as one person with "HB" initials, "No owner named"
+got "NO" initials, names had hover tooltips, and the wiki's call card read as plain text.
+
+- **Action rows** (`ActionRow`, `meeting-bits.tsx`): a circle to tick it off, the title, the
+  detail in two lines (click for the rest), and a small **Add to board**. On the board it reads
+  "On the board" with a visible × to take it off — no hover-only swap. Used in the Portal note
+  and the To action list.
+- **The note's two columns scroll on their own** on a wide screen, so a long action list never
+  leaves the summary side empty. On a phone it's one scroll, as before.
+- **Joint owners** are split (`splitOwners`): "Harry Brown, Dan Lindsay", "Alex & Jess" and
+  "Marco / Sam" put the action in each person's list. A comma inside brackets, or a lower-case
+  tail ("Gitwork team, design"), doesn't split.
+- **No owner named** gets a dashed placeholder, not initials.
+- **No hover tooltips** on call-note avatars, names or stacks; the name is printed beside them.
+- **Job titles and photos from Staff**: Portal reads the Staff roster, so everyone at Gitwork
+  shows their title (not just developers placed on the client) and links to their profile.
+  Without Staff access it falls back quietly.
+- "Spoke 0%" reads **"Didn't speak"**.
+- **The wiki's call card**: a calendar date tile, chips for decisions and actions, the owners'
+  faces, a done/total progress bar, the summary as a panel, decisions numbered, and the actions
+  grouped by person in compact cards under "Who's doing what". The overview drops the date on
+  each action when there's only one call.
+- Ticking an item no longer closes the note if the response doesn't carry the meeting.
+
+---
 ---
 
-## §198 — Press and Grid could not be created at all
+## §199 — Press and Grid could not be created at all
 
 Clicking the **Press** card on the Docs library answered every time with
 `Validation failed: documentType — Invalid option: expected one of

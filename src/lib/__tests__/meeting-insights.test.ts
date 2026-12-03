@@ -10,6 +10,7 @@ import {
   parseTranscript,
   seriesKey,
   speakerShare,
+  splitOwners,
 } from "@/lib/meeting-insights";
 
 describe("seriesKey", () => {
@@ -110,6 +111,25 @@ describe("groupByOwner", () => {
       { owner: "Priya", done: false },
     ]);
     expect(groups.map((g) => [g.owner, g.items.length])).toEqual([["Alex Rivera", 2], ["Priya", 2], [null, 1]]);
+  });
+});
+
+describe("splitOwners", () => {
+  it("reads two people out of one owner field", () => {
+    expect(splitOwners("Harry Brown, Dan Lindsay")).toEqual(["Harry Brown", "Dan Lindsay"]);
+    expect(splitOwners("Alex & Jess")).toEqual(["Alex", "Jess"]);
+    expect(splitOwners("Alex and Jess (Northwind)")).toEqual(["Alex", "Jess (Northwind)"]);
+    expect(splitOwners("Marco / Sam")).toEqual(["Marco", "Sam"]);
+  });
+  it("keeps a single owner, a bracketed comma and a lower-case tail whole", () => {
+    expect(splitOwners("Jess (Northwind, London)")).toEqual(["Jess (Northwind, London)"]);
+    expect(splitOwners("Gitwork team, design")).toEqual(["Gitwork team, design"]);
+    expect(splitOwners("  ")).toEqual([]);
+    expect(splitOwners(null)).toEqual([]);
+  });
+  it("puts a shared item in each owner's list", () => {
+    const groups = groupByOwner([{ owner: "Harry Brown, Dan Lindsay", done: false }, { owner: "Dan Lindsay", done: false }]);
+    expect(groups.map((g) => [g.owner, g.items.length])).toEqual([["Dan Lindsay", 2], ["Harry Brown", 1]]);
   });
 });
 

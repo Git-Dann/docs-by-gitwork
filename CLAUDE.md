@@ -961,4 +961,5 @@ be resolved by reading. Do not renumber either one.
 - **§195** — Call notes are organised: series, call types, owners and a speaker-labelled transcript
 - **§196** — Call notes use the house look: profile cards, client logos, one-click actions
 - **§197** — Share a call to the client's wiki from Portal
-- **§198** — Press and Grid could not be created at all
+- **§198** — Call notes, tidied: lighter actions, no hovers, a call card with some life in it
+- **§199** — Press and Grid could not be created at all

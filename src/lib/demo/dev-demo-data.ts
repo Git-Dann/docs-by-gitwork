@@ -1636,6 +1636,8 @@ const demoWiki: WikiDTO = {
           { id: "a-1", title: "Send the production Stripe webhook secret", owner: "Jess (Northwind)", done: false },
           { id: "a-2", title: "Share the search analytics dashboard", owner: "Alex Rivera", done: true },
           { id: "a-3", title: "Book the launch-readiness call", owner: "Sam Okafor", done: false },
+          { id: "a-3b", title: "Write up the launch checklist", owner: "Alex Rivera, Sam Okafor", done: false },
+          { id: "a-3c", title: "Pick a date for the beta retro", owner: null, done: false },
         ],
       },
       {
@@ -2224,6 +2226,8 @@ const demoClientMeetings: ClientMeetingsResponse = {
       actionItems: [
         { id: "ai-1", title: "Send Jess the updated webhook flow diagram", text: "Send Jess the updated webhook flow diagram after standup.", owner: "Alex Rivera", done: false, taskId: null },
         { id: "ai-2", title: "Spec the rounds-played analytics endpoint", text: "Write a short spec for the analytics endpoint and share for review.", owner: "Marco Bianchi", done: false, taskId: null },
+        { id: "ai-2b", title: "Agree the beta cohort", text: "Settle which customers join the beta and tell them the date.", owner: "Alex Rivera, Jess (Northwind)", done: false, taskId: null },
+        { id: "ai-2c", title: "Book the load-test window", text: "Find a quiet hour on staging for the load test.", owner: null, done: false, taskId: null },
       ],
     },
     {
@@ -5717,6 +5721,15 @@ export function resolveDemoApi(
     // One meeting's full record (§195): the Gemini notes doc text, with a transcript for mtg1 so
     // the speaker-labelled view has something to show.
     const mm = pathname.match(/^\/api\/clients\/[^/]+\/meetings\/([^/]+)$/);
+    // Ticking an action item off: answer with the meeting, as the real route does.
+    if (mm && init?.method === "PATCH") {
+      const meeting = demoClientMeetings.meetings.find((x) => x.id === mm[1]);
+      const body = JSON.parse(String(init.body ?? "{}")) as { actionItemId?: string; done?: boolean; taskId?: string | null };
+      const item = meeting && body.actionItemId ? meeting.actionItems.find((a) => a.id === body.actionItemId) : undefined;
+      if (item && typeof body.done === "boolean") item.done = body.done;
+      if (item && body.taskId !== undefined) item.taskId = body.taskId;
+      if (meeting) return { meeting: { ...meeting, sharedWithClientAt: demoSharedMeetings.get(meeting.id) ?? null } };
+    }
     if (mm && (init?.method ?? "GET") === "GET") {
       const meeting = demoClientMeetings.meetings.find((x) => x.id === mm[1]) ?? demoClientMeetings.meetings[0];
       return { meeting: { ...meeting, sharedWithClientAt: demoSharedMeetings.get(meeting.id) ?? null, transcriptText: meeting.id === "mtg1" ? DEMO_TRANSCRIPT : meeting.summary } };
