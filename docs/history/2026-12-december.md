@@ -686,3 +686,39 @@ got "NO" initials, names had hover tooltips, and the wiki's call card read as pl
   grouped by person in compact cards under "Who's doing what". The overview drops the date on
   each action when there's only one call.
 - Ticking an item no longer closes the note if the response doesn't carry the meeting.
+
+---
+---
+
+## §199 — Press and Grid could not be created at all
+
+Clicking the **Press** card on the Docs library answered every time with
+`Validation failed: documentType — Invalid option: expected one of
+"PROPOSAL"|…|"DECK"|"OTHER"`. §194 added `PRESS` and `GRID` to the Prisma enum and to the
+`DocumentType` union, but the Zod create schema carried its own hand-typed copy of the same list
+and that copy was left behind. Both new document types were unreachable from the UI from the day
+they shipped.
+
+**Nothing in the gate could have caught it.** The stale list is a *narrower* set of string
+literals, so every assignment it takes part in still type-checks; `tsc` was clean. The build was
+clean. `audit:ui` walks markup, not schemas. Only a reconciliation against the enum finds a
+drifted copy of it, and there was none — the same single-source-of-truth problem CLAUDE.md §8
+describes at length for the Pulse check catalogue, in a second place nobody had noticed was a
+second place. Four files held the same twelve strings.
+
+So `DOCUMENT_TYPES` in `src/types/proposal.ts` is now the one list, and `DocumentType` is derived
+from it rather than declared beside it. The Zod schema and both MCP tool schemas derive from it
+too. The MCP's narrowing is kept, because it is correct — DECK, PRESS and GRID keep their content
+in a file (`deckDoc` / `pressDoc` / `gridDoc`) that no MCP tool can write, so creating one through
+the MCP would hand back an empty shell the caller has no way to fill — but it is now an explicit,
+named `MCP_UNCREATABLE_TYPES` rather than a list that had quietly fallen three types behind.
+
+`src/types/__tests__/document-types.test.ts` is the guard. It parses the enum out of
+`schema.prisma` **as text** rather than importing a generated type, because a generated type would
+inherit the same blind spot; it reconciles in both directions so a failure says which way the
+drift went; and it then drives the real create schema once per type. Checked against the bug
+itself — restoring the stale list fails exactly `accepts PRESS` and `accepts GRID` — plus a case
+asserting an unknown type is still rejected, so the test cannot be satisfied by loosening the
+field to `z.string()`.
+
+PR #970.

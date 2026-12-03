@@ -962,3 +962,4 @@ be resolved by reading. Do not renumber either one.
 - **§196** — Call notes use the house look: profile cards, client logos, one-click actions
 - **§197** — Share a call to the client's wiki from Portal
 - **§198** — Call notes, tidied: lighter actions, no hovers, a call card with some life in it
+- **§199** — Press and Grid could not be created at all
