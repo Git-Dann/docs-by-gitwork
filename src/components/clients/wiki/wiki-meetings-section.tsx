@@ -143,7 +143,7 @@ function MeetingCard({
       {open ? (
         <div id={bodyId} className="space-y-5 px-5 pb-5">
           {meeting.summary ? (
-            <div className="rounded-[8px] border-l-[3px] border-[var(--brand-500)] bg-[var(--surface-1)] px-4 py-3">
+            <div className="rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-3">
               <Markdown compact className="space-y-3 text-[14px] leading-relaxed text-[var(--text-1)]">
                 {meeting.summary}
               </Markdown>
