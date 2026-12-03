@@ -965,3 +965,4 @@ be resolved by reading. Do not renumber either one.
 - **§199** — Press and Grid could not be created at all
 - **§200** — "Who's doing what" as proper cards
 - **§201** — Press starts as a Gitwork document, not a blank page
+- **§203** — The timeline's bottom edge is no longer cut off
