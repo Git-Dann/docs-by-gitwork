@@ -138,6 +138,7 @@ import type {
   ClientEngagementType,
 } from "@/types/client";
 import { AskDispatchIcon } from "@/components/dispatch/ask-dispatch";
+import { activeDevCount as countActiveDevs } from "@/lib/client-developers";
 
 type EditFormState = {
   name: string;
@@ -358,7 +359,9 @@ export function ClientDetail({ slug }: { slug: string }) {
   // Leads show only the lead workspace + contact/notes — project/delivery info is hidden
   // until they become a client (status flips to ACTIVE via "Convert to client").
   const isLead = client.status === "LEAD";
-  const activeDevCount = new Set((placements ?? []).filter((p) => !p.endDate).map((p) => p.candidateId)).size;
+  // The Portal card's rule, not every open placement: Off Bench devs are on the card below,
+  // labelled, but not in the number (Wedge read "4 devs" on its card and "6" here).
+  const activeDevCount = countActiveDevs(placements ?? []);
 
   // Which optional cards show, so the numbers run in sequence with no gaps.
   const showBilling = Boolean(

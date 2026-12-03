@@ -2097,12 +2097,15 @@ const demoClientDetail: ClientDetailRecord = {
     clickupUrl: null,
     hasCareClient: true,
     repoUrls: ["https://github.com/northwind/app"],
-    devCount: 2,
+    // Matches the detail's placements: three counted devs (Sam Patel is Off Bench, so on the
+    // developers card but not here), the same rule as the live card.
+    devCount: 3,
     // The faces behind the count. A demo that shows a number with no people
     // cannot exercise the card's team row, which is the thing being demoed.
     people: [
-      { id: "u-dev-1", name: "Waqar Ahmed", avatarUrl: null },
-      { id: "u-dev-2", name: "Siân Woolridge", avatarUrl: null },
+      { id: "cand1", name: "Alex Rivera", avatarUrl: null },
+      { id: "cand2", name: "Marco Bianchi", avatarUrl: null },
+      { id: "cand3", name: "Priya Anand", avatarUrl: null },
     ],
     pulseHealthScore: 86,
     pulseScanId: "scan-northwind",
@@ -2177,6 +2180,7 @@ const demoClientDetail: ClientDetailRecord = {
     { id: "pl1", candidateId: "cand1", candidateName: "Alex Rivera", candidateJobTitle: "Senior full-stack developer", candidateStack: ["Next.js", "TypeScript", "Postgres"], candidateAvatarUrl: null, candidateUserId: "u-alex", clientName: WIKI_CLIENT.name, projectName: "Northwind web", startDate: atDays(-110), endDate: null, allocationPercent: 100, notes: null, updatedAt: atDays(-3) },
     { id: "pl2", candidateId: "cand2", candidateName: "Marco Bianchi", candidateJobTitle: "iOS developer", candidateStack: ["Swift", "SwiftUI"], candidateAvatarUrl: null, candidateUserId: "u-marco", clientName: WIKI_CLIENT.name, projectName: "Northwind mobile", startDate: atDays(-70), endDate: null, allocationPercent: 60, notes: null, updatedAt: atDays(-3) },
     { id: "pl3", candidateId: "cand3", candidateName: "Priya Anand", candidateJobTitle: "Backend developer", candidateStack: ["Node.js", "Postgres", "AWS"], candidateAvatarUrl: null, candidateUserId: null, clientName: WIKI_CLIENT.name, projectName: "Northwind analytics", startDate: atDays(-24), endDate: null, allocationPercent: 50, notes: null, updatedAt: atDays(-2) },
+    { id: "pl5", candidateId: "cand5", candidateName: "Sam Patel", candidateJobTitle: "QA engineer", candidateStack: ["Playwright"], candidateAvatarUrl: null, candidateUserId: null, offBench: true, countsAsDev: false, clientName: WIKI_CLIENT.name, projectName: "Northwind web", startDate: atDays(-30), endDate: null, allocationPercent: 20, notes: null, updatedAt: atDays(-2) },
     { id: "pl4", candidateId: "cand4", candidateName: "Jamie Chen", candidateJobTitle: "Front-end developer", candidateStack: ["React", "Tailwind"], candidateAvatarUrl: null, candidateUserId: null, clientName: WIKI_CLIENT.name, projectName: "Northwind web", startDate: atDays(-118), endDate: atDays(-60), allocationPercent: 100, notes: null, updatedAt: atDays(-60) },
   ],
   studies: [

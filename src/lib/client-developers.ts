@@ -35,6 +35,15 @@ export function placementAvatarUrl(userAvatar: string | null, recordAvatar: stri
 
 
 
+/**
+ * How many devs are on a client: distinct people with an open placement who count
+ * (`countsAsDev`, the same rule as the Portal card's `activeDevPlacementWhere`). Off Bench
+ * people are on the developers card, labelled, but not in this number.
+ */
+export function activeDevCount(placements: ClientPlacementRecord[]): number {
+  return new Set(placements.filter((p) => !p.endDate && p.countsAsDev !== false).map((p) => p.candidateId)).size;
+}
+
 export type DeveloperCard = {
   candidateId: string;
   name: string;
@@ -47,6 +56,8 @@ export type DeveloperCard = {
   since: string;
   /** Total allocation across their open placements, capped at 100. */
   allocationPercent: number;
+  /** Off Bench (pro bono): shown on the card, not counted. */
+  offBench: boolean;
   /** Off right now, with who is covering. */
   onLeave: { until: string | null; coveredBy: string | null } | null;
   /** First names of the people they're covering for here. */
@@ -88,6 +99,7 @@ export function developerCards(
       projects: [...new Set(group.map((p) => p.projectName.trim()).filter(Boolean))],
       since,
       allocationPercent: Math.min(100, group.reduce((n, p) => n + p.allocationPercent, 0)),
+      offBench: group.some((p) => p.offBench),
       onLeave: leave ? { until: leave.endDate, coveredBy: leave.coverUserName } : null,
       covering: userId ? covers.filter((c) => c.coverUserId === userId).map((c) => first(c.absentUserName)) : [],
     };
