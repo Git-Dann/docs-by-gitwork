@@ -35,7 +35,7 @@ interface Product {
   href?: string;
   /** Blocks has no editor of its own to open — its door is the New Document wizard, which is
    *  what builds the typed sections. It used to link to `?product=blocks`, a query nothing read,
-   *  so clicking the card navigated to the same page and looked broken (§203). */
+   *  so clicking the card navigated to the same page and looked broken (§204). */
   opensWizard?: boolean;
   create?: { documentType: DocumentType; title: string; route: string };
   /** The product a new document starts in unless the author picks another (§201). */
@@ -93,7 +93,7 @@ export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void 
       // ALWAYS, including on success. `busy` disables every card, and the success path used to
       // leave it set — so once you had made one document, the other cards were dead until a full
       // reload. Client navigation keeps this component's state, so "we're leaving anyway" was not
-      // true (§203).
+      // true (§204).
       setBusy(null);
     }
   }

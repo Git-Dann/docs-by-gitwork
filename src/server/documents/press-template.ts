@@ -99,7 +99,7 @@ function pageNumberField(formatting: Record<string, unknown>): Run[] {
     { type: "run", content: [{ type: "instrText", text: " PAGE " }], formatting },
     // `separate`, then a RESULT run, then `end`. Without these two Word has nowhere to put the
     // number, so it renders the result in its own default face — which is exactly why the footer
-    // read as mono "Gitwork" next to a serif, oversized "2" (§203). The "1" is a placeholder Word
+    // read as mono "Gitwork" next to a serif, oversized "2" (§204). The "1" is a placeholder Word
     // overwrites on open; its formatting is what survives.
     { type: "run", content: [{ type: "fieldChar", charType: "separate" }], formatting },
     { type: "run", content: [{ type: "text", text: "1" }], formatting },
