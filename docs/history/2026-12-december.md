@@ -805,3 +805,38 @@ Seven were fixed:
   bordered panel.
 - Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
   demo calendar event, the Pulse release-gate banner, and the toast.
+
+---
+
+## §203 — The footer's page number, and two Docs cards that did nothing
+
+Dan, on the Press footer: *"page numbers look gross"* — a screenshot of mono `Gitwork` beside a
+serif, oversized `2` — and *"also blocks doesn't open now and neither does grid."* Three separate
+faults, all three mine from §194 and §201.
+
+**The page number.** A Word field is five runs, not three: begin, instruction, **separate**,
+result, end. §201 wrote only begin / instruction / end, so there was nowhere for the number to
+live and Word rendered the result in its own default face — which is exactly the mismatch in the
+screenshot. The field now carries a `separate` and a result run holding the footer's own mono, and
+the footer gained a right-aligned tab stop at the right margin so the wordmark sits left and the
+number sits right instead of the pair crowding one edge. The paragraph field is `tabs`, not
+`tabStops`; the wrong name type-checks happily against a `Record<string, unknown>` and is dropped.
+
+**Grid did nothing.** `busy` was set before the create and cleared only in the `catch`. On SUCCESS
+it stayed set — and `busy` disables every card — so once you had made one document, every other
+create-card was dead until a full page reload. The assumption behind it was "we navigate away
+anyway", and client navigation keeps the component's state, so it was not true. `setBusy(null)`
+now runs in a `finally`.
+
+**Blocks did nothing either.** Its card was a `Link` to `/app/docs?product=blocks` — a query
+string nothing in the codebase reads. Clicking it navigated to the page you were already on.
+Blocks has no editor of its own to open: its door is the New Document wizard, which is what builds
+the typed sections. The card is now a button that opens it, wired from `proposal-list.tsx`.
+
+Both card faults are behavioural and both looked fine in the source, so
+`docs-suite/__tests__/products-strip.test.tsx` renders the real component in jsdom, clicks the
+real cards and asserts on the DOM: after a successful create the other cards are still enabled,
+a failed create re-enables them and shows the message, and the Blocks card calls the wizard and is
+a `button` rather than a link. Checked against the bug — restoring the old `busy` handling fails
+`leaves the other cards usable afterwards`. The two new page-number assertions read the footer
+XML, because the structure of a field is invisible at the model level.

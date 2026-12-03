@@ -117,6 +117,31 @@ describe("the running header and footer", () => {
     expect(footer).toContain("PAGE");
   });
 
+  it("formats the page number like the rest of the footer", async () => {
+    // The bug Dan saw: mono "Gitwork" beside a serif, oversized "2". A Word field needs
+    // begin / instruction / SEPARATE / result / end — without the separate and a result run there
+    // is nowhere for the number to live, so Word renders it in its own default face.
+    const { read } = await parts();
+    const footer = read("word/footer1.xml");
+
+    expect(footer).toMatch(/w:fldChar[^>]*w:fldCharType="separate"/);
+    expect(footer).toMatch(/w:fldChar[^>]*w:fldCharType="end"/);
+
+    // The result run must carry the footer's own face, or it inherits Word's default.
+    const separate = footer.indexOf('w:fldCharType="separate"');
+    const end = footer.indexOf('w:fldCharType="end"');
+    expect(separate, "no separate").toBeGreaterThan(-1);
+    expect(end, "end before separate").toBeGreaterThan(separate);
+    expect(footer.slice(separate, end)).toContain("JetBrains Mono");
+  });
+
+  it("puts the wordmark left and the number right", async () => {
+    // A right-aligned tab stop at the right margin, rather than both pressed against one edge.
+    const { read } = await parts();
+
+    expect(read("word/footer1.xml")).toMatch(/w:tab[^>]*w:val="right"/);
+  });
+
   it("keeps them off the cover", async () => {
     // `titlePg` plus empty `first` parts. Without titlePg the title is stamped across its own
     // cover page, which is the sort of thing nobody notices until a client has the file.

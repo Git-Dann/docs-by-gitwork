@@ -37,6 +37,8 @@ import { parseDocx, repackDocx } from "@casualoffice/docs/headless";
 
 /** 1 inch, in twips. */
 const INCH = 1440;
+/** US Letter, in twips — matches the scaffold's `pgSz`. */
+const PAGE_WIDTH = 12240;
 
 /**
  * Gitwork's faces, by the names Word looks for.
@@ -95,6 +97,12 @@ function pageNumberField(formatting: Record<string, unknown>): Run[] {
   return [
     { type: "run", content: [{ type: "fieldChar", charType: "begin" }], formatting },
     { type: "run", content: [{ type: "instrText", text: " PAGE " }], formatting },
+    // `separate`, then a RESULT run, then `end`. Without these two Word has nowhere to put the
+    // number, so it renders the result in its own default face — which is exactly why the footer
+    // read as mono "Gitwork" next to a serif, oversized "2" (§203). The "1" is a placeholder Word
+    // overwrites on open; its formatting is what survives.
+    { type: "run", content: [{ type: "fieldChar", charType: "separate" }], formatting },
+    { type: "run", content: [{ type: "text", text: "1" }], formatting },
     { type: "run", content: [{ type: "fieldChar", charType: "end" }], formatting },
   ];
 }
@@ -268,10 +276,14 @@ export async function buildGitworkPressTemplate(
       paragraph(
         [
           run("Gitwork", quiet),
-          { type: "run", content: [{ type: "tab" }], formatting: {} },
+          // A right-aligned tab stop at the right margin, so the wordmark sits left and the page
+          // number sits right rather than the pair drifting together against one edge.
+          { type: "run", content: [{ type: "tab" }], formatting: quiet },
           ...pageNumberField(quiet),
         ],
-        { alignment: "right" },
+        {
+          tabs: [{ position: PAGE_WIDTH - INCH * 2, alignment: "right" }],
+        },
       ),
     ];
   }

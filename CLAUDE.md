@@ -966,3 +966,4 @@ be resolved by reading. Do not renumber either one.
 - **§200** — "Who's doing what" as proper cards
 - **§201** — Press starts as a Gitwork document, not a blank page
 - **§202** — No side stroke bends round a corner, anywhere: the guard test scans all of `src/`
+- **§203** — The footer's page number, and two Docs cards that did nothing

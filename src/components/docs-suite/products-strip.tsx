@@ -33,6 +33,10 @@ interface Product {
   tag: string;
   /** Blocks filters the library in place; Press and Grid each CREATE a document and open it. */
   href?: string;
+  /** Blocks has no editor of its own to open — its door is the New Document wizard, which is
+   *  what builds the typed sections. It used to link to `?product=blocks`, a query nothing read,
+   *  so clicking the card navigated to the same page and looked broken (§203). */
+  opensWizard?: boolean;
   create?: { documentType: DocumentType; title: string; route: string };
   /** The product a new document starts in unless the author picks another (§201). */
   isDefault?: boolean;
@@ -51,7 +55,7 @@ const PRODUCTS: Product[] = [
     name: "Blocks",
     blurb:
       "Proposals, SOWs, SLAs and contracts, built from typed blocks. The only ones that feed Money, e-sign and analytics.",
-    href: "/app/docs?product=blocks",
+    opensWizard: true,
     icon: Squares2X2Icon,
     tag: "STRUCTURED",
   },
@@ -67,7 +71,7 @@ const PRODUCTS: Product[] = [
 const CARD =
   "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-4 text-left transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)] disabled:opacity-60";
 
-export function DocsProductsStrip() {
+export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -85,6 +89,11 @@ export function DocsProductsStrip() {
     } catch (cause) {
       // Surfaced, not swallowed: a card that silently does nothing reads as broken.
       setError(cause instanceof Error ? cause.message : `Could not create a ${product.name} document.`);
+    } finally {
+      // ALWAYS, including on success. `busy` disables every card, and the success path used to
+      // leave it set — so once you had made one document, the other cards were dead until a full
+      // reload. Client navigation keeps this component's state, so "we're leaving anyway" was not
+      // true (§203).
       setBusy(null);
     }
   }
@@ -121,7 +130,11 @@ export function DocsProductsStrip() {
 
           return (
             <li key={product.name}>
-              {product.href ? (
+              {product.opensWizard ? (
+                <button type="button" onClick={onOpenWizard} className={CARD}>
+                  {inner}
+                </button>
+              ) : product.href ? (
                 <Link href={product.href} className={CARD}>
                   {inner}
                 </Link>
