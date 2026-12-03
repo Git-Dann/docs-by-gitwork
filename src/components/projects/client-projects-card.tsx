@@ -12,11 +12,14 @@ import { cn } from "@/lib/format";
 import { formatMoney } from "@/lib/money";
 import { PROJECT_STATUS_LABELS, percentText, type ProjectStatus } from "@/lib/project-budget";
 import { Skeleton } from "@/components/ui/motion/skeleton";
+import { Pager } from "@/components/ui/pager";
 import { useClientProjects } from "@/hooks/use-projects";
 import { ProjectDetailDialog, ProjectFormDialog, VERDICT_DOT, VERDICT_TONE, projectDates } from "@/components/projects/project-dialogs";
 import type { ProjectDTO } from "@/types/projects";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
+/** Five rows keep the card level with Integrations beside it; the shared Pager takes the rest. */
+const PROJECTS_PAGE_SIZE = 5;
 
 const STATUS_TONE: Record<ProjectStatus, string> = {
   PLANNED: "text-[var(--text-3)]",
@@ -61,10 +64,10 @@ function ProjectRow({ p, onOpen }: { p: ProjectDTO; onOpen: () => void }) {
       <button
         type="button"
         onClick={onOpen}
-        className="grid w-full gap-x-6 gap-y-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface-1)] md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]"
+        className="grid w-full gap-x-6 gap-y-3 px-4 py-3.5 text-left transition-colors hover:bg-[var(--surface-1)] @md:grid-cols-2 @2xl:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)]"
         data-project-row
       >
-        <div className="min-w-0">
+        <div className="min-w-0 @md:col-span-2 @2xl:col-span-1">
           <p className="truncate text-[14px] font-medium text-[var(--text-1)]" title={p.name}>
             {p.name}
           </p>
@@ -95,7 +98,7 @@ function ProjectRow({ p, onOpen }: { p: ProjectDTO; onOpen: () => void }) {
             </p>
           </div>
         ) : (
-          <div className="hidden min-w-0 content-start md:grid">
+          <div className="hidden min-w-0 content-start @md:grid">
             <p className="text-[12px] text-[var(--text-4)]">
               {p.document ? `From ${p.document.title}` : p.releases.length ? `${p.releases.length} release${p.releases.length === 1 ? "" : "s"}` : " "}
             </p>
@@ -121,9 +124,12 @@ export function ClientProjectsCard({
   const [creating, setCreating] = useState(false);
   const [openId, setOpenId] = useState<string | null>(null);
   const projects = q.data?.projects ?? [];
+  const [page, setPage] = useState(0);
+  // A list that shrank (a project archived) never leaves us on a page past its end.
+  const current = Math.min(page, Math.max(0, Math.ceil(projects.length / PROJECTS_PAGE_SIZE) - 1));
 
   return (
-    <section className="widget-card flex flex-col" data-projects-card aria-label="Projects">
+    <section className="widget-card @container flex h-full flex-col" data-projects-card aria-label="Projects">
       <div className="widget-header">
         <span className="widget-header__label">
           <span className="widget-header__label--number">{number}</span>
@@ -155,11 +161,18 @@ export function ClientProjectsCard({
           {q.data?.canSeeMoney ? ", and its budget against what's been spent." : "."}
         </p>
       ) : (
-        <ul className="divide-y divide-[var(--border-1)]">
-          {projects.map((p) => (
-            <ProjectRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} />
-          ))}
-        </ul>
+        <>
+          <ul className="divide-y divide-[var(--border-1)]">
+            {projects.slice(current * PROJECTS_PAGE_SIZE, (current + 1) * PROJECTS_PAGE_SIZE).map((p) => (
+              <ProjectRow key={p.id} p={p} onOpen={() => setOpenId(p.id)} />
+            ))}
+          </ul>
+          {projects.length > PROJECTS_PAGE_SIZE ? (
+            <div className="border-t border-[var(--border-1)] px-4 py-1.5">
+              <Pager page={current} pageSize={PROJECTS_PAGE_SIZE} total={projects.length} onPage={setPage} label="Project pages" />
+            </div>
+          ) : null}
+        </>
       )}
 
       {q.data?.canSeeMoney && projects.length > 0 ? (

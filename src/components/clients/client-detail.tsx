@@ -1083,18 +1083,22 @@ export function ClientDetail({ slug }: { slug: string }) {
         </div>
       ) : null}
 
-      {/* ── PROJECTS: each piece of work, its progress and (for money viewers) budget against spend.
-          Full width at its natural height, so it can't leave a gap beside another card (§129.1). */}
+      {/* ── PROJECTS + INTEGRATIONS ── side by side from lg, each stretching to the taller (§129.1,
+          §193). Integrations is Admin+ only; without it Projects keeps the full width. Each card lays
+          its rows out by its own width (@container), so a half-width card never squeezes three columns. */}
       {!isSuggested ? (
-        <div className="motion-rise" style={rise()}>
-          <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
-        </div>
-      ) : null}
-
-      {/* ── INTEGRATIONS ── the client's own tools (Jira first), CLAUDE.md §193. Admins only. */}
-      {!isSuggested && canManageIntegrations ? (
-        <div className="motion-rise" style={rise()}>
-          <ClientIntegrationsCard number={num.integrations} slug={slug} />
+        <div
+          className={cn("grid grid-cols-1 items-stretch gap-4", canManageIntegrations && "lg:grid-cols-2")}
+          data-pair-row
+        >
+          <div className="motion-rise h-full" style={rise()} data-pair-card>
+            <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
+          </div>
+          {canManageIntegrations ? (
+            <div className="motion-rise h-full" style={rise()} data-pair-card>
+              <ClientIntegrationsCard number={num.integrations} slug={slug} />
+            </div>
+          ) : null}
         </div>
       ) : null}
 

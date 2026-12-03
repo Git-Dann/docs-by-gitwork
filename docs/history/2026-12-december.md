@@ -786,3 +786,21 @@ ship WOFF2 where Word needs TTF, and Inter here is a variable font, so it also n
 static weights. And "Press as the default" is only half-answered: the products strip says so, but
 the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
 and has no Press path. Which of those two is "the default front door" is Dan's call.
+
+### 193.1 Projects and Integrations share a row, and both page
+
+Dan, 3 Dec, on the Portal client page: "make sure these are in a 2 column and follow our
+validations and pagination rules".
+
+- **One row from `lg`:** Projects and Integrations sit side by side and stretch to the taller
+  (§129.1). Integrations is Admin+ only; without it Projects keeps the full width.
+- **Rows follow their card's width, not the viewport's** (`@container`): a half-width Projects card
+  shows the name on top and its meters two-up beneath, and only goes three-across when the card is
+  wide enough. On a phone everything stacks, with no sideways scroll at 390px.
+- **Pagination:** both lists use the shared `Pager` at 5 a page, and a list that shrinks never
+  leaves you on a page past its end.
+- **Validation:** the two integration request schemas moved into `src/server/validators.ts`
+  (`integrationCreateSchema`, `integrationConnectProjectSchema`), strict, with messages a person
+  can act on. A project key must look like one (letter first, letters, digits, `_`), so nothing
+  else ever reaches the JQL. Tested in `integrations-validators.test.ts`.
+- A connection with no project yet no longer shows an empty "()" after its name.
