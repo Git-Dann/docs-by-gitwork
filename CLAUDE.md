@@ -969,3 +969,4 @@ be resolved by reading. Do not renumber either one.
 - **§203** — The timeline's bottom edge is no longer cut off
 - **§204** — A client has one dev count: Off Bench people are listed, not counted
 - **§205** — Requests and the Plan: Board + Timeline are one page, the hand-off shows both ways, Course requests is a tab
+- **§206** — The footer's page number, and two Docs cards that did nothing
