@@ -805,3 +805,36 @@ Seven were fixed:
   bordered panel.
 - Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
   demo calendar event, the Pulse release-gate banner, and the toast.
+
+## 205. Requests and the Plan: two pages, one hand-off you can see
+
+Dan, on the wiki sidebar: "requests and board seem to be the same idea, no? but I don't want to
+lose the requests feature". They aren't the same: **Requests** is where the client asks
+(bugs, feedback, ideas, a conversation, triage); the **Board** is what we've agreed to build. The
+mess was three things around that, and all three are fixed.
+
+**1. Board + Timeline are one page, "Plan".** The Timeline (phases on a Gantt) is the same cards,
+so it's now a view of the Board: Plan's switch reads Board · Table · Timeline · Releases ·
+Schedule. The Board's old release-by-release "Timeline" view is now called **Releases**, since
+two views can't share one name. The sidebar row, page title, dashboard widget, Access label, share
+page title and "+ Add new" all say Plan.
+
+**2. The hand-off shows both ways.** A request that has become a card shows **ON THE PLAN**, and
+its expanded panel has **Open its card on the plan**, which opens the Plan with that card's
+popup open. The card shows **From a request**, which goes back to the request, expanded and
+scrolled into view. The link is the `metadata.wikiIntake.itemId` a promotion already writes;
+`fromRequestId()` (`src/server/wiki-board.ts`) reads it onto `WikiBoardCard.fromRequest`, for
+both the team and the client copy. The team's old "Open on the board" (which goes to the
+internal Tasks board) is renamed **Open on the Tasks board**, so the two aren't confused.
+
+**3. Course requests are a tab on Requests** (Wedge only): Requests · Course requests, instead of
+a third place in the sidebar to raise something.
+
+How it's done: `src/lib/wiki-section-folds.ts` says which page lives inside which. Only what the
+viewer sees changes. Section ids, what's enabled and what's shared stay as they were, so an old
+`#timeline` or `#course-requests` link opens the parent page on that view.
+
+⚠️ A fold needs **both** pages available to that viewer. A client shared the Timeline but not the
+Board keeps a Timeline page of its own, because folding it would show them a Board nobody
+shared. A per-page share link (`onlySection`) is never folded. Tests: `wiki-section-folds.test.ts`,
+plus the phone nav (the Plan row is EMPTY only when both the Board and the Timeline are).

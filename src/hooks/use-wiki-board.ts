@@ -9,7 +9,7 @@
  *               edit, delete and restore cards
  */
 
-import { useCallback } from "react";
+import { useCallback, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import type { FeedbackKind } from "@/lib/wiki-board";
@@ -49,8 +49,9 @@ export function boardImageUrl(target: BoardTarget, taskId: string, image: string
  * team's key sits under the wiki's, so `useBoardRefresh` (which refreshes the wiki) refreshes
  * this too. The client's page reads its own link's copy.
  */
-export function useBoardCards(target: BoardTarget) {
+export function useBoardCards(target: BoardTarget, enabled = true) {
   return useQuery({
+    enabled,
     queryKey: target.mode === "internal" ? ["client-wiki", target.slug, "board"] : ["public-wiki", target.token, "board"],
     queryFn: () =>
       apiFetch<WikiBoardSection>(
@@ -60,6 +61,18 @@ export function useBoardCards(target: BoardTarget) {
       ),
     staleTime: 30_000,
   });
+}
+
+/**
+ * The ids of the tasks on this viewer's board: which requests can say "On the plan" (§205).
+ * The same query as the board itself, so opening the Plan afterwards costs nothing.
+ */
+export function useBoardCardIds(target: BoardTarget, enabled: boolean): ReadonlySet<string> | undefined {
+  const board = useBoardCards(target, enabled);
+  return useMemo(
+    () => (board.data ? new Set(board.data.lanes.flatMap((l) => l.groups.flatMap((g) => g.cards.map((c) => c.id)))) : undefined),
+    [board.data],
+  );
 }
 
 /** Re-read the board after a write. Both pages read the cards through a query; nothing reloads the page. */

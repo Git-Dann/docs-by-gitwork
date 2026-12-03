@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { COURSE_REQUESTS_SLUGS, GOLF_DATA_SLUGS } from "@/lib/wiki-sections";
+import { foldedChildren, foldedSections } from "@/lib/wiki-section-folds";
 import {
   GROUP_HEADINGS_ABOVE,
   SECTION_BLURB,
@@ -254,6 +255,11 @@ export function WikiSidebar({
       "golf-data",
     ],
   );
+  // Timeline lives in Plan and Course requests in Requests when both are on (§205): no row of
+  // their own, and their parent's row lights up for them. Worked out before `active` is added,
+  // so opening a folded page can't bring its row back.
+  const available = [...visibleSections];
+  const folded = new Set(foldedSections(available));
   visibleSections.add(active);
 
   const deletable = new Set(deletableSections);
@@ -265,9 +271,11 @@ export function WikiSidebar({
     icon: ReactNode,
     /** Highlight this row for any of these sections too (the Docs row covers six pages). */
     activeFor?: WikiSection[],
+    /** Pages shown inside this one (§205): they light the row up, but it still deletes its own page. */
+    folds: WikiSection[] = [],
   ) => {
-    if (!visibleSections.has(section)) return null;
-    const isActive = active === section || Boolean(activeFor?.includes(active));
+    if (!visibleSections.has(section) || folded.has(section)) return null;
+    const isActive = active === section || Boolean(activeFor?.includes(active)) || folds.includes(active);
     const isEmpty = empty.has(section);
     // An empty section is left off the client's link, so a globe on it would be a lie.
     const isShared = shared.has(section) && !isEmpty;
@@ -414,8 +422,8 @@ export function WikiSidebar({
           navItem("meetings", "Meetings", <VideoCameraIcon />),
         ])}
         {group("together", [
-          navItem("intake", "Requests", <FlagIcon />),
-          navItem("board", "Board", <RectangleStackIcon />),
+          navItem("intake", "Requests", <FlagIcon />, undefined, foldedChildren("intake", available)),
+          navItem("board", "Plan", <RectangleStackIcon />, undefined, foldedChildren("board", available)),
           navItem("launchpad", "Launchpad", <RocketLaunchIcon />),
           navItem("support", "Support", <LifebuoyIcon />),
           COURSE_REQUESTS_SLUGS.includes(slug) && navItem("course-requests", "Course Requests", <FlagIcon />),
