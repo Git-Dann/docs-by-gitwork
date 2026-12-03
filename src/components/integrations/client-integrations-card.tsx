@@ -3,6 +3,8 @@
 /**
  * The Portal client page's Integrations card (CLAUDE.md §193, docs/jira-sync-plan.md): connect the
  * client's own Jira through a link they open, then watch the sync. Admin+ only; the API enforces it.
+ * Beside Projects it FILLS the row height Projects sets and scrolls inside, so it can never grow the
+ * row (§129.1, §193.1).
  */
 
 import { useState } from "react";
@@ -162,7 +164,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
   }
 
   return (
-    <section className="widget-card @container flex h-full flex-col" data-integrations-card aria-label="Integrations">
+    <section className="widget-card @container flex h-full min-h-0 flex-col" data-integrations-card aria-label="Integrations">
       <div className="widget-header">
         <span className="widget-header__label">
           <span className="widget-header__label--number">{number}</span>
@@ -187,7 +189,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           </button>
         </p>
       ) : (
-        <div>
+        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
           {connections.length ? (
             <>
               <ul className="divide-y divide-[var(--border-1)]">
@@ -205,7 +207,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           ) : (
             <p className="px-4 py-5 text-sm text-[var(--text-3)]">
               {q.data.jiraConfigured
-                ? "Connect the client's own Jira and their issues appear on this board, kept up to date. When both sides change the same thing, Jira wins."
+                ? "Connect the client's own Jira and their issues appear on this board, kept up to date."
                 : "Jira isn't set up on this server yet: the Atlassian app's keys are missing."}
             </p>
           )}
@@ -216,6 +218,13 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           ) : null}
         </div>
       )}
+
+      {/* Pinned to the foot, like the Projects footnote beside it, so the two cards end level. */}
+      {q.data?.jiraConfigured ? (
+        <p className="mt-auto border-t border-[var(--border-1)] px-4 py-2.5 text-[11px] text-[var(--text-4)]">
+          Connected tools sync every 5 minutes. When both sides change the same thing, the client&apos;s tool wins.
+        </p>
+      ) : null}
     </section>
   );
 }

@@ -432,11 +432,19 @@ the two public paths.
 Dan, 3 Dec, on the Portal client page: "make sure these are in a 2 column and follow our
 validations and pagination rules".
 
-- **One row from `lg`:** Projects and Integrations sit side by side and stretch to the taller
-  (§129.1). Integrations is Admin+ only; without it Projects keeps the full width.
-- **Rows follow their card's width, not the viewport's** (`@container`): a half-width Projects card
-  shows the name on top and its meters two-up beneath, and only goes three-across when the card is
-  wide enough. On a phone everything stacks, with no sideways scroll at 390px.
+- **One row from `lg`, with a bounded height.** Dan: "make sure that card is not massive, it must
+  follow a max height". Per the §129.1 pair rule, **Projects sets the row height and Integrations
+  fills it** (`lg:h-0 lg:min-h-full`, scrolling inside, so it can never grow the row). Projects'
+  height is bounded by construction: **one compact 58px line per project** (name; a verdict dot,
+  status and dates; two thin Work/Budget-or-Time meters on the right), five a page, pager and
+  footnote pinned to the foot. Everything the line leaves out is in its title and one click away in
+  the project dialog. Measured on the seeded smoke data: 439px at 1440, 455px at 1024 with 5+
+  projects (it was ~1,000px), 220px with one; no sideways scroll at 390. Integrations pins a one-line
+  note to its foot so the pair ends level. Integrations is Admin+ only; without it Projects keeps
+  the full width.
+- **A narrow card keeps one line.** Below 28rem of card width the budget verdict shows as its dot
+  alone (leading the line, so it is never clipped) and the dates truncate; the words are in the
+  row's title.
 - **Pagination:** both lists use the shared `Pager` at 5 a page, and a list that shrinks never
   leaves you on a page past its end.
 - **Validation:** the two integration request schemas moved into `src/server/validators.ts`

@@ -1083,19 +1083,20 @@ export function ClientDetail({ slug }: { slug: string }) {
         </div>
       ) : null}
 
-      {/* ── PROJECTS + INTEGRATIONS ── side by side from lg, each stretching to the taller (§129.1,
-          §193). Integrations is Admin+ only; without it Projects keeps the full width. Each card lays
-          its rows out by its own width (@container), so a half-width card never squeezes three columns. */}
+      {/* ── PROJECTS + INTEGRATIONS ── side by side from lg (§193.1). Projects SETS the row height and
+          that height is bounded (one compact line per project, five a page); Integrations FILLS it
+          (lg:h-0 + min-h-full) and scrolls inside, so it can never grow the row (§129.1). Integrations
+          is Admin+ only; without it Projects keeps the full width. */}
       {!isSuggested ? (
         <div
-          className={cn("grid grid-cols-1 items-stretch gap-4", canManageIntegrations && "lg:grid-cols-2")}
+          className={cn("grid grid-cols-1 items-stretch gap-4", canManageIntegrations && "lg:min-h-[220px] lg:grid-cols-2")}
           data-pair-row
         >
           <div className="motion-rise h-full" style={rise()} data-pair-card>
             <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
           </div>
           {canManageIntegrations ? (
-            <div className="motion-rise h-full" style={rise()} data-pair-card>
+            <div className="motion-rise lg:h-0 lg:min-h-full" style={rise()} data-pair-card>
               <ClientIntegrationsCard number={num.integrations} slug={slug} />
             </div>
           ) : null}
