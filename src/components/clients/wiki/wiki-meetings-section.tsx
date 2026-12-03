@@ -12,8 +12,8 @@
 import { useState } from "react";
 import { CheckBadgeIcon, CheckCircleIcon } from "@heroicons/react/24/solid";
 import { ChevronDownIcon, ClipboardDocumentListIcon, VideoCameraIcon } from "@heroicons/react/24/outline";
-import { groupByOwner, meetingSeries, SERIES_TONE_CLASS, type MeetingSeries } from "@/lib/meeting-insights";
-import { MeetingStat, OwnerActionGroups, SeriesChip } from "@/components/clients/meetings/meeting-bits";
+import { groupByOwner, makePeopleResolver, meetingSeries, SERIES_TONE_CLASS, type MeetingSeries, type PersonInfo } from "@/lib/meeting-insights";
+import { MeetingStat, OwnerActionGroups, SeriesChip, type MeetingClient } from "@/components/clients/meetings/meeting-bits";
 import { MONO, SERIF } from "@/components/analytics/analytics-widgets";
 import { Markdown } from "@/lib/markdown";
 import type { WikiMeeting, WikiMeetingAction, WikiMeetingsSection } from "@/server/wiki-meetings";
@@ -65,18 +65,26 @@ function ActionLine({ a, meta }: { a: WikiMeetingAction; meta?: string }) {
   );
 }
 
+/** What the call notes need to draw people: who resolves to whom, and the client's logo. */
+interface PeopleCtx {
+  resolve: (name: string) => PersonInfo;
+  client: MeetingClient | null;
+}
+
 function MeetingCard({
   meeting,
   n,
   series,
   open,
   onToggle,
+  people,
 }: {
   meeting: WikiMeeting;
   n: number;
   series: MeetingSeries | null;
   open: boolean;
   onToggle: () => void;
+  people: PeopleCtx;
 }) {
   const openCount = meeting.actions.filter((a) => !a.done).length;
   const bodyId = `meeting-${meeting.id}`;
@@ -153,7 +161,7 @@ function MeetingCard({
               {meeting.actions.length > 0 ? (
                 <div className="min-w-0">
                   <Label>Actions</Label>
-                  <OwnerActionGroups groups={groupByOwner(meeting.actions)} renderItem={(a) => <ActionLine a={a} />} />
+                  <OwnerActionGroups groups={groupByOwner(meeting.actions)} resolve={people.resolve} client={people.client} renderItem={(a) => <ActionLine a={a} />} />
                 </div>
               ) : null}
             </div>
@@ -169,7 +177,7 @@ function MeetingCard({
  * actions from every shared call, grouped by owner, so the client sees their own list first
  * rather than hunting through each call.
  */
-function MeetingsOverview({ meetings, n }: { meetings: WikiMeeting[]; n: number }) {
+function MeetingsOverview({ meetings, n, people }: { meetings: WikiMeeting[]; n: number; people: PeopleCtx }) {
   const open = meetings.flatMap((m) =>
     m.actions.filter((a) => !a.done).map((a) => ({ ...a, from: meetingDate(m.startedAt) })),
   );
@@ -195,7 +203,7 @@ function MeetingsOverview({ meetings, n }: { meetings: WikiMeeting[]; n: number 
           {open.length === 0 ? (
             <p className="text-[13px] text-[var(--text-4)]">Every action from our calls is done.</p>
           ) : (
-            <OwnerActionGroups groups={groupByOwner(open)} renderItem={(a) => <ActionLine a={a} meta={a.from} />} />
+            <OwnerActionGroups grid groups={groupByOwner(open)} resolve={people.resolve} client={people.client} renderItem={(a) => <ActionLine a={a} meta={a.from} />} />
           )}
         </div>
       </div>
@@ -207,11 +215,30 @@ export function WikiMeetingsSectionView({
   meetings,
   slug,
   editable = false,
+  team = [],
+  clientName = null,
+  clientLogoUrl = null,
 }: {
   meetings: WikiMeetingsSection;
   slug?: string;
   editable?: boolean;
+  /** The wiki's team (delivery + product leads), so owners get their photos and Gitwork side. */
+  team?: Array<{ name: string; avatarUrl: string | null; bio?: string | null }>;
+  clientName?: string | null;
+  clientLogoUrl?: string | null;
 }) {
+  // Owners in the notes, as people (§195): a name on the team gets their photo; "Priya (Northwind)"
+  // gets the client's logo. Anyone else stays plain rather than being guessed onto a side.
+  const resolver = makePeopleResolver({
+    team: team.map((t) => ({ name: t.name, src: t.avatarUrl, role: t.bio?.trim() || "Gitwork" })),
+    homeDomain: null,
+    clientName,
+    unknownIsClient: false,
+  });
+  const people: PeopleCtx = {
+    resolve: resolver.byName,
+    client: clientName ? { name: clientName, logoUrl: clientLogoUrl } : null,
+  };
   // The team's share picker is card 01 when it is shown, so the rest number on from it.
   const first = editable && slug ? 2 : 1;
   const list = meetings.meetings;
@@ -249,7 +276,7 @@ export function WikiMeetingsSectionView({
         </section>
       ) : (
         <>
-          <MeetingsOverview meetings={list} n={first} />
+          <MeetingsOverview meetings={list} n={first} people={people} />
           {series.length > 0 ? (
             <div className="flex flex-wrap gap-1.5" role="group" aria-label="Filter by series">
               <button
@@ -295,6 +322,7 @@ export function WikiMeetingsSectionView({
               series={seriesById.get(m.id) ?? null}
               open={openIds.has(m.id)}
               onToggle={() => toggle(m.id)}
+              people={people}
             />
           ))}
         </>

@@ -605,3 +605,38 @@ is called: `src/lib/meeting-insights.ts` reads structure out of what we already 
 
 Demo data gained a weekly-sync series, a second sprint planning, an internal huddle and a
 transcript for the sprint planning call, at `/demo/portal` and `/demo/wiki#meetings`.
+
+## 196. Call notes use the house look: profile cards, client logos, one-click actions
+
+Follow-up to §195, asked for as "use the colours, the headers, the profile cards we use for devs
+and logos for clients, and make it easy to act on".
+
+### 196.1 People are people, not names
+
+- `makePeopleResolver` (`src/lib/meeting-insights.ts`) turns an owner, speaker or attendee into a
+  person: a teammate by email, full name, or a first name only one teammate has; "Jess (Northwind)"
+  or an address on another domain is the client; anyone else stays plain, never guessed onto a side.
+- In Portal the team is the workspace members plus every developer placed on the client (photo,
+  job title, link to their Staff page). A placed developer missing from the members list is still
+  included, so they never fall to the client side. On the wiki it's the wiki's team and product
+  team, with each person's bio as the subtitle.
+- `PersonCard` (`src/components/clients/meetings/meeting-bits.tsx`) is the Developers-card shape:
+  36px photo, name, role, mono meta line, linked to Staff where there is one. A client-side person
+  carries the client's logo as a small badge on their photo (§192's rule: the badge wrapper is
+  `flex`).
+
+### 196.2 Portal
+
+- Meeting notes has two views: **Calls** and **To action** (every summarised action not on the board
+  and not done, grouped by owner). Each item has **Add to board** and **Done** and leaves the list
+  as soon as you act, not when the list next refetches. Taking a task off the board puts its item
+  back.
+- A client call's tile is the client's logo where there is one.
+- The note opens on numbered `NN //` cards: Summary, Decisions, Who was there (profile cards with
+  each person's share of the talking and their action count), and Actions by owner with **Add to
+  board / On the board** and **Mark done**, plus **Add all**.
+
+### 196.3 The wiki
+
+- "Who's doing what" and each call's actions use the same profile cards, with the client's logo on
+  their people.

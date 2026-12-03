@@ -1609,7 +1609,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       return <WikiMetricsSectionView metrics={wiki!.metrics} slug={slug} editable />;
     }
     if (activeSection === "meetings") {
-      return <WikiMeetingsSectionView meetings={wiki!.meetings} slug={slug} editable />;
+      return <WikiMeetingsSectionView meetings={wiki!.meetings} slug={slug} editable team={[...wiki!.team, ...wiki!.productTeam]} clientName={wiki!.clientName} clientLogoUrl={wiki!.designSystem?.logoUrl ?? null} />;
     }
     if (activeSection === "platforms") {
       return <WikiPlatformsSectionView platforms={wiki!.clientPlatforms} />;

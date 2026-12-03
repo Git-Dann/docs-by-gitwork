@@ -1,20 +1,24 @@
 "use client";
 
 /**
- * The small pieces call notes are built from, shared by Portal's Meeting notes card and the
- * client's wiki Meetings section (§195): a kind tile, a series chip, a person bubble, actions
- * grouped by owner, and a speaker-labelled transcript.
+ * The pieces call notes are built from, shared by Portal's Meeting notes and the client's wiki
+ * Meetings section (§195). They reuse what the rest of Foundry already draws people and clients
+ * with: the `Avatar` and profile-card shape of the Developers card, the client's logo from
+ * `ClientAvatar`, the `NN // LABEL` widget header, and the tone tiles the platform cards use.
  */
 
+import Link from "next/link";
 import { useState, type ComponentType, type ReactNode } from "react";
 import {
   BriefcaseIcon,
   ChatBubbleLeftRightIcon,
+  ChevronRightIcon,
   UserGroupIcon,
   VideoCameraIcon,
-} from "@heroicons/react/24/solid";
+} from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
-import { initialsFrom } from "@/lib/avatar";
+import { Avatar } from "@/components/ui/avatar";
+import { ClientAvatar } from "@/components/codeclear/client-avatar";
 import {
   MEETING_KIND_LABEL,
   SERIES_TONE_CLASS,
@@ -22,11 +26,18 @@ import {
   type MeetingKind,
   type MeetingSeries,
   type OwnerGroup,
+  type PersonInfo,
   type SeriesTone,
   type TranscriptTurn,
 } from "@/lib/meeting-insights";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
+
+/** The client a call was with: its name and logo, for badges and the call tile. */
+export interface MeetingClient {
+  name: string;
+  logoUrl: string | null;
+}
 
 const KIND_STYLE: Record<MeetingKind, { icon: ComponentType<{ className?: string }>; tone: SeriesTone }> = {
   client: { icon: BriefcaseIcon, tone: "emerald" },
@@ -34,12 +45,27 @@ const KIND_STYLE: Record<MeetingKind, { icon: ComponentType<{ className?: string
   "one-to-one": { icon: ChatBubbleLeftRightIcon, tone: "orange" },
 };
 
-/** A coloured icon tile saying what kind of call it was: a client call, a team meeting or a 1:1. */
-export function MeetingKindTile({ kind, size = 28 }: { kind: MeetingKind | null; size?: number }) {
+/**
+ * What kind of call it was. A client call wears the client's logo when they have one, so a
+ * list of calls reads by who they were with; a team meeting and a 1:1 get a coloured icon.
+ */
+export function MeetingKindTile({ kind, client, size = 32 }: { kind: MeetingKind | null; client?: MeetingClient | null; size?: number }) {
+  const label = kind ? MEETING_KIND_LABEL[kind] : "Call";
+  if (kind === "client" && client?.logoUrl) {
+    return (
+      // eslint-disable-next-line @next/next/no-img-element
+      <img
+        src={client.logoUrl}
+        alt=""
+        title={`${label} · ${client.name}`}
+        className="shrink-0 rounded-[8px] border border-[var(--border-2)] bg-white object-cover"
+        style={{ width: size, height: size }}
+      />
+    );
+  }
   const style = kind ? KIND_STYLE[kind] : null;
   const Icon = style?.icon ?? VideoCameraIcon;
   const tone = style ? SERIES_TONE_CLASS[style.tone].chip : "border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]";
-  const label = kind ? MEETING_KIND_LABEL[kind] : "Call";
   return (
     <span
       title={label}
@@ -47,12 +73,12 @@ export function MeetingKindTile({ kind, size = 28 }: { kind: MeetingKind | null;
       className={cn("inline-flex shrink-0 items-center justify-center rounded-[8px] border", tone)}
       style={{ width: size, height: size }}
     >
-      <Icon className="h-[55%] w-[55%]" />
+      <Icon className="h-[52%] w-[52%]" />
     </span>
   );
 }
 
-/** A recurring series as a coloured pill: "● Weekly sync · Every Thursday". */
+/** A recurring series as a coloured pill: "● Every Thursday". */
 export function SeriesChip({
   series,
   showCadence = true,
@@ -74,54 +100,35 @@ export function SeriesChip({
   );
 }
 
-const PERSON_TONES: SeriesTone[] = ["blue", "violet", "emerald", "amber", "teal", "orange"];
-
-function toneForName(name: string): SeriesTone {
-  let h = 0;
-  for (const ch of name.toLowerCase()) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
-  return PERSON_TONES[h % PERSON_TONES.length];
-}
-
 /**
- * A person, as a round photo or, without one, coloured initials. The colour comes from the name,
- * so the same person reads the same colour in a transcript, an owner list and a header.
+ * A person's photo (or initials), the same `Avatar` the Developers card uses. One of the client's
+ * people carries the client's logo in the corner, so whose side they're on reads at a glance.
  */
-export function PersonBubble({ name, src, size = 24, className }: { name: string; src?: string | null; size?: number; className?: string }) {
-  const [failed, setFailed] = useState(false);
-  if (src && !failed) {
-    return (
-      // eslint-disable-next-line @next/next/no-img-element
-      <img
-        src={src}
-        alt={name}
-        title={name}
-        onError={() => setFailed(true)}
-        className={cn("shrink-0 rounded-full border border-[var(--border-1)] object-cover", className)}
-        style={{ width: size, height: size }}
-      />
-    );
-  }
-  const tone = SERIES_TONE_CLASS[toneForName(name)];
+export function PersonAvatar({ person, client, size = 28 }: { person: PersonInfo; client?: MeetingClient | null; size?: number }) {
   return (
-    <span
-      title={name}
-      className={cn("inline-flex shrink-0 items-center justify-center rounded-full border font-semibold", tone.chip, className)}
-      style={{ width: size, height: size, fontSize: Math.max(9, Math.round(size * 0.4)) }}
-    >
-      {initialsFrom(name.replace(/\([^)]*\)/g, " ").trim() || name)}
+    <span className="relative inline-flex shrink-0" title={person.role ? `${person.name} · ${person.role}` : person.name}>
+      <Avatar src={person.src} name={person.name} size={size} />
+      {person.side === "client" && client ? (
+        // Flex, not inline: an inline wrapper takes a line box and draws a tall pill (§192).
+        <span className="absolute -bottom-1 -right-1 flex rounded-full bg-[var(--surface-0)] p-[1.5px] leading-none">
+          <ClientAvatar name={client.name} logoUrl={client.logoUrl} size="xs" />
+        </span>
+      ) : null}
     </span>
   );
 }
 
-/** Overlapping bubbles for a call's attendees, with "+N" past the first few. */
-export function PeopleStack({ people, max = 4, size = 22 }: { people: Array<{ name: string; src?: string | null }>; max?: number; size?: number }) {
+/** Overlapping avatars for a call's attendees, with "+N" past the first few. */
+export function PeopleStack({ people, client, max = 4, size = 22 }: { people: PersonInfo[]; client?: MeetingClient | null; max?: number; size?: number }) {
   if (people.length === 0) return null;
   const shown = people.slice(0, max);
   const more = people.length - shown.length;
   return (
     <span className="flex shrink-0 items-center" title={people.map((p) => p.name).join(", ")}>
       {shown.map((p, i) => (
-        <PersonBubble key={`${p.name}-${i}`} name={p.name} src={p.src} size={size} className={cn("ring-2 ring-[var(--surface-0)]", i > 0 && "-ml-1.5")} />
+        <span key={`${p.name}-${i}`} className={cn("flex rounded-full ring-2 ring-[var(--surface-0)]", i > 0 && "-ml-1.5")}>
+          <Avatar src={p.src} name={p.name} size={size} />
+        </span>
       ))}
       {more > 0 ? (
         <span
@@ -131,54 +138,139 @@ export function PeopleStack({ people, max = 4, size = 22 }: { people: Array<{ na
           +{more}
         </span>
       ) : null}
+      {client && people.some((p) => p.side === "client") ? (
+        <span className="ml-1.5 flex" title={`With ${client.name}`}>
+          <ClientAvatar name={client.name} logoUrl={client.logoUrl} size="sm" />
+        </span>
+      ) : null}
     </span>
   );
 }
 
-/** Mono caps label used above each block of a note. */
-export function NoteLabel({ children, right }: { children: ReactNode; right?: ReactNode }) {
+/**
+ * A person as a profile card — the Developers card's shape: avatar, name, role, a mono line,
+ * and a link to their Staff profile when there is one. `children` sits underneath (their actions).
+ */
+export function PersonCard({
+  person,
+  client,
+  meta,
+  children,
+  className,
+}: {
+  person: PersonInfo;
+  client?: MeetingClient | null;
+  meta?: ReactNode;
+  children?: ReactNode;
+  className?: string;
+}) {
+  const head = (
+    <span className="flex min-w-0 items-start gap-3">
+      <PersonAvatar person={person} client={client} size={36} />
+      <span className="min-w-0 flex-1">
+        <span className="flex items-center gap-1">
+          <span className="truncate text-[13px] font-semibold text-[var(--text-1)]" title={person.name}>
+            {person.name}
+          </span>
+          {person.href ? <ChevronRightIcon className="h-3 w-3 shrink-0 text-[var(--text-4)] opacity-0 transition group-hover:opacity-100" /> : null}
+        </span>
+        {(() => {
+          // An owner we can't place gets no subtitle rather than a dash.
+          const sub = person.role ?? (person.side === "us" ? "Gitwork" : person.side === "client" ? client?.name ?? "Client" : null);
+          return sub ? <span className="block truncate text-[12px] text-[var(--text-3)]">{sub}</span> : null;
+        })()}
+        {meta ? (
+          <span className="mt-1 block truncate text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+            {meta}
+          </span>
+        ) : null}
+      </span>
+    </span>
+  );
   return (
-    <div className="flex items-center justify-between gap-2">
-      <p className="text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-3)]" style={{ fontFamily: MONO }}>
-        {children}
-      </p>
-      {right}
+    <div className={cn("flex min-w-0 flex-col gap-3 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3", className)}>
+      {person.href ? (
+        <Link href={person.href} className="group -m-1 rounded-[6px] p-1 transition hover:bg-[var(--surface-1)]">
+          {head}
+        </Link>
+      ) : (
+        head
+      )}
+      {children}
     </div>
   );
 }
 
 /**
- * Action items grouped by who owns them, each person with their bubble and how many are still
- * open. `renderItem` draws one item; `photoFor` finds a person's photo when we know them.
+ * A card section in the house style: a `widget-card` with a `NN // LABEL` header and, on the right,
+ * a status or an action.
+ */
+export function NoteCard({
+  n,
+  label,
+  right,
+  children,
+  className,
+  bodyClassName,
+}: {
+  n: number;
+  label: string;
+  right?: ReactNode;
+  children: ReactNode;
+  className?: string;
+  bodyClassName?: string;
+}) {
+  return (
+    <section className={cn("widget-card", className)}>
+      <div className="widget-header">
+        <span className="widget-header__label" style={{ fontFamily: MONO }}>
+          <span className="widget-header__label--number">{String(n).padStart(2, "0")}</span>
+          {` // ${label.toUpperCase()}`}
+        </span>
+        {right ? <span className="flex shrink-0 items-center gap-2">{right}</span> : null}
+      </div>
+      <div className={cn("p-4", bodyClassName)}>{children}</div>
+    </section>
+  );
+}
+
+/**
+ * Action items grouped by who owns them: each person as a profile card with their items under it.
+ * `grid` lays the cards two-up when there is room.
  */
 export function OwnerActionGroups<T extends { owner: string | null; done?: boolean }>({
   groups,
   renderItem,
-  photoFor,
+  resolve,
+  client,
+  grid = false,
 }: {
   groups: OwnerGroup<T>[];
   renderItem: (item: T) => ReactNode;
-  photoFor?: (name: string) => string | null;
+  resolve: (name: string) => PersonInfo;
+  client?: MeetingClient | null;
+  grid?: boolean;
 }) {
   return (
-    <div className="space-y-3">
+    <div className={cn(grid ? "grid gap-2 sm:grid-cols-2" : "space-y-2")}>
       {groups.map((g) => {
         const open = g.items.filter((i) => !i.done).length;
+        const person: PersonInfo = g.owner
+          ? resolve(g.owner)
+          : { name: "No owner named", src: null, role: "Needs someone to pick it up", href: null, side: "unknown" };
         return (
-          <div key={g.owner ?? "__none"} className="min-w-0">
-            <div className="mb-1.5 flex items-center gap-2">
-              {g.owner ? (
-                <PersonBubble name={g.owner} src={photoFor?.(g.owner)} size={22} />
-              ) : (
-                <span className="inline-flex h-[22px] w-[22px] shrink-0 items-center justify-center rounded-full border border-dashed border-[var(--border-3)] text-[10px] text-[var(--text-4)]">?</span>
-              )}
-              <span className="min-w-0 truncate text-[12px] font-semibold text-[var(--text-1)]">{g.owner ?? "No owner named"}</span>
-              <span className="ml-auto shrink-0 text-[10px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                {open === 0 ? "ALL DONE" : `${open} OPEN`}
-              </span>
-            </div>
-            <ul className="space-y-1.5 border-l-2 border-[var(--border-1)] pl-3 ml-[10px]">{g.items.map((it, i) => <li key={i}>{renderItem(it)}</li>)}</ul>
-          </div>
+          <PersonCard
+            key={g.owner ?? "__none"}
+            person={person}
+            client={client}
+            meta={open === 0 ? "All done" : `${open} open${g.items.length > open ? ` · ${g.items.length - open} done` : ""}`}
+          >
+            <ul className="space-y-1.5">
+              {g.items.map((it, i) => (
+                <li key={i}>{renderItem(it)}</li>
+              ))}
+            </ul>
+          </PersonCard>
         );
       })}
     </div>
@@ -186,34 +278,43 @@ export function OwnerActionGroups<T extends { owner: string | null; done?: boole
 }
 
 /**
- * A transcript with speaker labels: a key of who spoke and how much, then each turn under the
- * speaker's bubble, the way a chat reads. Long transcripts show the first 40 turns, then a button.
+ * A transcript with speaker labels: who spoke and how much (as profile tiles), then each turn
+ * under the speaker's avatar. Long transcripts show the first 40 turns, then a button.
  */
-export function TranscriptView({ turns, photoFor }: { turns: TranscriptTurn[]; photoFor?: (name: string) => string | null }) {
+export function TranscriptView({ turns, resolve, client }: { turns: TranscriptTurn[]; resolve: (name: string) => PersonInfo; client?: MeetingClient | null }) {
   const [all, setAll] = useState(false);
   const shares = speakerShare(turns);
   const shown = all ? turns : turns.slice(0, 40);
   return (
     <div className="space-y-4">
-      <div className="flex flex-wrap gap-x-4 gap-y-2 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-1)] px-3 py-2.5">
-        {shares.map((s) => (
-          <span key={s.speaker} className="inline-flex items-center gap-1.5 text-[12px] text-[var(--text-2)]">
-            <PersonBubble name={s.speaker} src={photoFor?.(s.speaker)} size={20} />
-            <span className="font-medium">{s.speaker}</span>
-            <span className="text-[10px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>{Math.round(s.share * 100)}%</span>
-          </span>
-        ))}
+      <div className="grid gap-2 sm:grid-cols-3">
+        {shares.map((s) => {
+          const p = resolve(s.speaker);
+          return (
+            <div key={s.speaker} className="flex min-w-0 items-center gap-2.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] p-2.5">
+              <PersonAvatar person={p} client={client} size={28} />
+              <span className="min-w-0 flex-1">
+                <span className="block truncate text-[12px] font-semibold text-[var(--text-1)]">{p.name}</span>
+                <span className="mt-1 block h-1 overflow-hidden rounded-full bg-[var(--surface-1)]">
+                  <span className="block h-full rounded-full bg-[var(--brand-500)]" style={{ width: `${Math.max(4, Math.round(s.share * 100))}%` }} />
+                </span>
+              </span>
+              <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>{Math.round(s.share * 100)}%</span>
+            </div>
+          );
+        })}
       </div>
       <ol className="space-y-3">
         {shown.map((t, i) => {
           const same = i > 0 && shown[i - 1].speaker === t.speaker;
+          const p = resolve(t.speaker);
           return (
             <li key={i} className={cn("flex gap-2.5", same && "-mt-1.5")}>
-              <span className="w-6 shrink-0">{same ? null : <PersonBubble name={t.speaker} src={photoFor?.(t.speaker)} size={24} />}</span>
+              <span className="w-7 shrink-0">{same ? null : <PersonAvatar person={p} client={client} size={26} />}</span>
               <div className="min-w-0 flex-1 border-l border-[var(--border-1)] pl-3">
                 {same ? null : (
                   <p className="text-[11px] text-[var(--text-4)]">
-                    <span className="font-semibold text-[var(--text-2)]">{t.speaker}</span>
+                    <span className="font-semibold text-[var(--text-2)]">{p.name}</span>
                     {t.at ? <span className="ml-1.5" style={{ fontFamily: MONO }}>{t.at}</span> : null}
                   </p>
                 )}
@@ -251,7 +352,7 @@ export function MeetingStat({
   hint?: string;
 }) {
   return (
-    <div className="flex min-w-0 items-center gap-3 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 py-2.5">
+    <div className="flex min-w-0 items-center gap-3 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5">
       <span className={cn("inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border", SERIES_TONE_CLASS[tone].chip)}>
         <Icon className="h-4 w-4" />
       </span>
