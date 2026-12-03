@@ -34,9 +34,19 @@ interface Product {
   /** Blocks filters the library in place; Press and Grid each CREATE a document and open it. */
   href?: string;
   create?: { documentType: DocumentType; title: string; route: string };
+  /** The product a new document starts in unless the author picks another (§201). */
+  isDefault?: boolean;
 }
 
 const PRODUCTS: Product[] = [
+  {
+    name: "Press",
+    blurb: "Word-compatible documents. Open a client's .docx, edit it, send it back.",
+    create: { documentType: "PRESS", title: "Untitled document", route: "press" },
+    icon: DocumentTextIcon,
+    tag: "DOCX",
+    isDefault: true,
+  },
   {
     name: "Blocks",
     blurb:
@@ -44,13 +54,6 @@ const PRODUCTS: Product[] = [
     href: "/app/docs?product=blocks",
     icon: Squares2X2Icon,
     tag: "STRUCTURED",
-  },
-  {
-    name: "Press",
-    blurb: "Word-compatible documents. Open a client's .docx, edit it, send it back.",
-    create: { documentType: "PRESS", title: "Untitled document", route: "press" },
-    icon: DocumentTextIcon,
-    tag: "DOCX",
   },
   {
     name: "Grid",
@@ -62,7 +65,7 @@ const PRODUCTS: Product[] = [
 ];
 
 const CARD =
-  "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-white p-4 text-left transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)] disabled:opacity-60";
+  "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-4 text-left transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)] disabled:opacity-60";
 
 export function DocsProductsStrip() {
   const router = useRouter();
@@ -98,6 +101,13 @@ export function DocsProductsStrip() {
                   <span className="text-[14.5px] font-semibold text-[var(--text-1)]">
                     {product.name}
                   </span>
+                  {/* Says which product a new document lands in, so the choice is visible rather
+                      than only implied by the card order. */}
+                  {product.isDefault ? (
+                    <span className="rounded-[4px] bg-[var(--surface-brand-soft)] px-1.5 py-0.5 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-700)]">
+                      Default
+                    </span>
+                  ) : null}
                 </span>
                 <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
                   {busy === product.name ? "CREATING…" : product.tag}

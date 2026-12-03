@@ -736,3 +736,53 @@ grid left ragged gaps, and the person and their actions ran together.
   overview too.
 - Wiki action lines are a touch larger, and a date never breaks across two lines on a phone.
 - The Portal note and the To action list share the same cards (compact).
+
+---
+
+## §201 — Press starts as a Gitwork document, not a blank page
+
+Dan: *"Press I kind of want to take over the Blocks editor… so it needs to be placed as a gitwork
+editor, with our fonts covers etc, headers footers."* This is the first half of that — the
+document itself. The commercial plumbing (Money, e-sign, share tokens, link analytics, all of
+which read `DocumentSection` rows a Press document does not have) is the separate, larger piece.
+
+**The branding has to live inside the .docx.** Press renders a real Word document and the client
+opens the file we send them, so a cover, running header and footer drawn in the editor's chrome
+would vanish the moment the file left Foundry. `src/server/documents/press-template.ts` builds
+them into the document: mono eyebrow with the Foundry document number, serif title, client and
+date, a page break, then a running header carrying the title and a footer carrying `Gitwork` and a
+page-number field. `titlePg` plus empty `first` parts keep the furniture off the cover.
+
+**`createDocx()` is the obvious call and it is the wrong one.** It writes no header or footer
+*parts*. It writes the reference into `document.xml` — as `r:id="undefined"`, pointing at a
+relationship that does not exist — and emits no `word/header1.xml`. The result is not an unbranded
+document, it is one Word has to repair. Nothing short of unzipping the output shows it: `tsc`
+passed, the build passed, and `parseDocx` round-tripped the body quite happily. The same round
+trip also caught a bug of ours — `color: "2563EB"` where the model wants `color: { rgb: "2563EB" }`
+— which was dropping every brand colour silently.
+
+So the template is built in three steps instead: `fflate` (already a direct dependency) zips a
+minimal OOXML package that HAS the four header/footer parts and their relationships;
+`parseDocx(…, { parseHeadersFooters: true })` reads it into the model; the cover, header and footer
+are filled in and `repackDocx()` writes it back, preserving every part it did not author. That
+keeps us on the package's own supported path rather than hand-rolling its internals, and the
+scaffold is generated rather than committed, so the branding stays reviewable in a diff — a
+checked-in .docx is a zip, and nobody can see what changed inside one.
+
+`press-template.test.ts` asserts against the bytes a reader actually receives, not the model:
+every referenced header and footer has a part behind it, every reference resolves to a real
+relationship, no `r:id="undefined"`, each part has a content type, and the cover carries the
+title, client, number, date, both faces and the brand colour. Those assertions exist in that shape
+because the model-level versions of them all passed on the broken build.
+
+In the library, **Press now reads first and is marked `DEFAULT`**. The products strip also had the
+same hardcoded `bg-white` as the two status chips fixed in §194, so the cards stayed white in dark
+mode.
+
+**Still open.** A .docx carries font NAMES, not fonts: on a machine without Inter, Word
+substitutes, so the document reads as Gitwork here and as something else on the client's screen.
+Embedding is the fix and is not done — Foundry's fonts come from `@fontsource-variable/*`, which
+ship WOFF2 where Word needs TTF, and Inter here is a variable font, so it also needs instancing to
+static weights. And "Press as the default" is only half-answered: the products strip says so, but
+the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
+and has no Press path. Which of those two is "the default front door" is Dan's call.
