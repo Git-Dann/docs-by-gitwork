@@ -960,3 +960,4 @@ be resolved by reading. Do not renumber either one.
 - **§194** — Docs: the audit fixes, and three editors behind one library (Blocks · Press · Grid)
 - **§195** — Call notes are organised: series, call types, owners and a speaker-labelled transcript
 - **§196** — Call notes use the house look: profile cards, client logos, one-click actions
+- **§197** — Share a call to the client's wiki from Portal

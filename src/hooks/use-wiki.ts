@@ -572,8 +572,12 @@ export function useSetWikiMeetingShared(slug: string) {
     mutationFn: (v: { meetingId: string; shared: boolean }) =>
       setWikiMeetingSharedApi(slug, v.meetingId, v.shared),
     // The wiki key is a prefix of the shareable-meetings key, so one invalidation
-    // refreshes both the picker and the section above it.
-    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
+    // refreshes both the picker and the section above it. Portal's meeting list carries
+    // the shared mark too (§197).
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] });
+      void queryClient.invalidateQueries({ queryKey: ["client-meetings", slug] });
+    },
   });
 }
 

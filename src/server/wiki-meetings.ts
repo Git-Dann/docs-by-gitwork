@@ -147,6 +147,12 @@ export async function setMeetingShared(
   return res.count > 0;
 }
 
+/** Whether the client's wiki shows its Meetings section at all. */
+export async function wikiMeetingsEnabled(clientId: string): Promise<boolean> {
+  const wiki = await prisma.clientWiki.findUnique({ where: { clientId }, select: { meetingsEnabled: true } });
+  return Boolean(wiki?.meetingsEnabled);
+}
+
 /** The internal picker: this client's meetings with notes, and which are shared. */
 export async function listShareableMeetings(clientId: string) {
   const rows = await prisma.meeting.findMany({

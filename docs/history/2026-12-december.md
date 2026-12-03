@@ -640,3 +640,21 @@ and logos for clients, and make it easy to act on".
 
 - "Who's doing what" and each call's actions use the same profile cards, with the client's logo on
   their people.
+
+## 197. Share a call to the client's wiki from Portal
+
+Sharing a call used to mean going to the wiki's Meetings page and finding it in the "Share with
+client" picker (§65's per-meeting rule). Now the Portal note has the same switch.
+
+- Under the note's header: **Share to wiki**, or once shared "On the client's wiki since …" and
+  **Stop sharing**. A call without notes yet can't be shared, since the wiki shows its summary.
+- If the call is shared but the wiki's Meetings section is switched off, it says so, with **Turn
+  it on**.
+- Shared calls carry a **WIKI** marker in the list (just the globe on a narrow card).
+- Shown only to people who may manage the wiki: the bar reads the same picker endpoint, which
+  refuses anyone else, and renders nothing then.
+- What reaches the client is unchanged: summary, decisions and actions, never the transcript or
+  attendees (`src/server/wiki-meetings.ts`).
+
+The list endpoint now selects `Meeting.sharedWithClientAt`, and `GET /api/clients/[slug]/wiki/meetings`
+also returns `enabled`. Sharing refreshes the Portal list as well as the wiki.

@@ -424,6 +424,8 @@ export function listClientMeetings(workspaceId: string, clientId: string, q?: st
       decisions: true,
       modelUsed: true,
       summaryError: true,
+      // Portal marks a call shared to the client's wiki (§197).
+      sharedWithClientAt: true,
       createdAt: true,
       updatedAt: true,
       actionItems: { orderBy: { createdAt: "asc" } },
