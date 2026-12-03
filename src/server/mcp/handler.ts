@@ -145,6 +145,7 @@ import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { forgeApplyBodySchema, forgePlanBodySchema } from "@/lib/forge-import/schemas";
 import { renderForgePlanMarkdown } from "@/lib/forge-import/report";
 import { applyForgeImport, planForgeImport } from "@/server/forge-import";
+import { activeDevCount } from "@/lib/client-developers";
 import { applySheetsToBoard, planSheetsToBoard } from "@/server/sheets-to-board";
 import {
   getDefaultAssetPayload,
@@ -3925,9 +3926,11 @@ const TOOLS: ToolDef[] = [
       const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug);
       if (!detail) return textResult({ error: "Client not found." }, "Client not found.");
       const c = detail.client;
+      // Same rule as Portal: Off Bench (pro bono) devs aren't on the client's team.
       const activeDevs = detail.placements
-        .filter((p) => !p.endDate)
+        .filter((p) => !p.endDate && p.countsAsDev !== false)
         .map((p) => ({ name: p.candidateName, project: p.projectName }));
+      const devCount = activeDevCount(detail.placements);
       // Explicit allow-list — never spread the raw record (it carries bank + platform creds).
       const safe: Record<string, unknown> = {
         id: c.id,
@@ -3941,7 +3944,7 @@ const TOOLS: ToolDef[] = [
           email: c.primaryContactEmail,
           phone: c.primaryContactPhone,
         },
-        devCount: c.devCount,
+        devCount,
         activeDevs,
         links: {
           googleDrive: c.googleDriveFolderUrl,

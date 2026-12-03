@@ -37,6 +37,7 @@ export function ClientDevelopersCard({
   // The demo's catch-all can answer {} here; only a list is a list.
   const coverList = Array.isArray(covers.data) ? covers.data : [];
   const { active, past, standIns } = developerCards(placements, coverList);
+  const offBench = active.filter((d) => d.offBench).length;
   const basis = cardBasis(cardsPerRow(active.length + standIns.length), 8);
 
   return (
@@ -48,7 +49,9 @@ export function ClientDevelopersCard({
         </span>
         {active.length > 0 || past.length > 0 ? (
           <span className="widget-header__status">
-            {active.length} active{past.length > 0 ? ` · ${past.length} past` : ""}
+            {/* The same number as the DEVS tile and the Portal card: Off Bench people are listed,
+                but counted on their own. */}
+            {active.length - offBench} active{offBench > 0 ? ` · ${offBench} off bench` : ""}{past.length > 0 ? ` · ${past.length} past` : ""}
           </span>
         ) : (
           <Link href="/app/staff/developers" className="widget-header__status transition-colors hover:text-[var(--brand-700)]">
@@ -88,6 +91,15 @@ export function ClientDevelopersCard({
                       <span className="truncate text-[13px] font-semibold text-[var(--text-1)]" title={d.name}>
                         {d.name}
                       </span>
+                      {d.offBench ? (
+                        <span
+                          className="flex shrink-0 rounded-full border border-[var(--border-2)] px-1.5 py-px text-[9px] uppercase tracking-[0.08em] text-[var(--text-3)]"
+                          style={{ fontFamily: "var(--font-mono)" }}
+                          title="Off Bench: works with us off-billing, so not counted in this client's devs"
+                        >
+                          Off bench
+                        </span>
+                      ) : null}
                       <ChevronRightIcon className="h-3 w-3 shrink-0 text-[var(--text-4)] opacity-0 transition group-hover:opacity-100" />
                     </span>
                     <span className="block truncate text-[12px] text-[var(--text-3)]" title={d.jobTitle ?? undefined}>
