@@ -199,7 +199,7 @@ export function SignatureCapturePanel({
       </div>
       <div className="space-y-6 p-6">
         {requestMessage ? (
-          <div className="rounded-[10px] border-l-2 border-[var(--brand-600)] bg-[var(--brand-200)]/30 px-4 py-3 text-sm leading-6 text-[var(--text-2)]">
+          <div className="rounded-[10px] rounded-l-none border-l-2 border-[var(--brand-600)] bg-[var(--brand-200)]/30 px-4 py-3 text-sm leading-6 text-[var(--text-2)]">
             <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
               Message from your contact
             </p>

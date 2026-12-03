@@ -361,7 +361,9 @@ export function GanttChart({
   const allOpen = blocks.length > 0 && open.size >= blocks.length;
 
   return (
-    <div className="rounded-[10px] border border-[rgba(0,0,0,0.08)] bg-white">
+    // `overflow-hidden`: without it the square, sticky name column paints over the box's
+    // rounded bottom corners, and the bottom edge looks cut off.
+    <div className="overflow-hidden rounded-[10px] border border-[rgba(0,0,0,0.08)] bg-white">
       {/* Controls */}
       <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 border-b border-[rgba(0,0,0,0.08)] px-3 py-2">
         <div className="flex flex-wrap items-center gap-2">
@@ -572,7 +574,7 @@ export function GanttChart({
                   )}
                 </div>
               ) : null}
-              {ordered.map((b) => {
+              {ordered.map((b, rowIndex) => {
                 const dated = Boolean(b.startDate && b.endDate);
                 const start = b.startDate ? new Date(b.startDate) : null;
                 const end = b.endDate ? new Date(b.endDate) : null;
@@ -604,7 +606,9 @@ export function GanttChart({
                 return (
                   <div
                     key={b.id}
-                    className="flex border-b border-[rgba(0,0,0,0.05)] last:border-b-0"
+                    // Not `last:border-b-0`: the today line and milestones come after the rows, so the
+                    // last row was never `:last-child` and drew a rule against the box's bottom edge.
+                    className={cn("flex", rowIndex < ordered.length - 1 && "border-b border-[rgba(0,0,0,0.05)]")}
                     style={{ minHeight: ROW_MIN_H }}
                   >
                     {/* Rail — sticky left */}

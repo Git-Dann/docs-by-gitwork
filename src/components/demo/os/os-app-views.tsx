@@ -595,7 +595,7 @@ export function CalendarView() {
                     href={BOOK_URL}
                     target="_blank"
                     rel="noopener"
-                    className="block rounded-[6px] border-l-[3px] border-[#4F46E5] bg-[rgba(79,70,229,0.16)] px-2 py-1.5 text-[11.5px] leading-tight outline-none hover:bg-[rgba(79,70,229,0.28)] focus-visible:ring-2 focus-visible:ring-[#818CF8]"
+                    className="block rounded-[6px] rounded-l-none border-l-[3px] border-[#4F46E5] bg-[rgba(79,70,229,0.16)] px-2 py-1.5 text-[11.5px] leading-tight outline-none hover:bg-[rgba(79,70,229,0.28)] focus-visible:ring-2 focus-visible:ring-[#818CF8]"
                   >
                     <span className="font-semibold">{h}:00</span>
                     <span className="block text-[var(--os-text-2)]">Free audit</span>

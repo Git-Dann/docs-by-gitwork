@@ -427,6 +427,24 @@ Tests: `three-way.test.ts`, `jira-map.test.ts` (status/priority mapping, hostile
 bad issue). The route-authorization and client-writes tests now know `requireIntegrationAdmin` and
 the two public paths.
 
+### 193.1 Projects and Integrations share a row, and both page
+
+Dan, 3 Dec, on the Portal client page: "make sure these are in a 2 column and follow our
+validations and pagination rules".
+
+- **One row from `lg`:** Projects and Integrations sit side by side and stretch to the taller
+  (§129.1). Integrations is Admin+ only; without it Projects keeps the full width.
+- **Rows follow their card's width, not the viewport's** (`@container`): a half-width Projects card
+  shows the name on top and its meters two-up beneath, and only goes three-across when the card is
+  wide enough. On a phone everything stacks, with no sideways scroll at 390px.
+- **Pagination:** both lists use the shared `Pager` at 5 a page, and a list that shrinks never
+  leaves you on a page past its end.
+- **Validation:** the two integration request schemas moved into `src/server/validators.ts`
+  (`integrationCreateSchema`, `integrationConnectProjectSchema`), strict, with messages a person
+  can act on. A project key must look like one (letter first, letters, digits, `_`), so nothing
+  else ever reaches the JQL. Tested in `integrations-validators.test.ts`.
+- A connection with no project yet no longer shows an empty "()" after its name.
+
 ---
 
 ## §194 — Docs: the audit fixes, and three editors behind one library
@@ -787,20 +805,37 @@ static weights. And "Press as the default" is only half-answered: the products s
 the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
 and has no Press path. Which of those two is "the default front door" is Dan's call.
 
-### 193.1 Projects and Integrations share a row, and both page
+## 202. No side stroke bends round a corner, anywhere
 
-Dan, 3 Dec, on the Portal client page: "make sure these are in a 2 column and follow our
-validations and pagination rules".
+Dan, on the wiki call card's summary panel (§198): a 3px brand stroke down the left of a rounded
+box, bending round both corners. He had already ruled that out in November (DESIGN.md: a side
+stroke is a straight line, square the corners on that side).
 
-- **One row from `lg`:** Projects and Integrations sit side by side and stretch to the taller
-  (§129.1). Integrations is Admin+ only; without it Projects keeps the full width.
-- **Rows follow their card's width, not the viewport's** (`@container`): a half-width Projects card
-  shows the name on top and its meters two-up beneath, and only goes three-across when the card is
-  wide enough. On a phone everything stacks, with no sideways scroll at 390px.
-- **Pagination:** both lists use the shared `Pager` at 5 a page, and a list that shrinks never
-  leaves you on a page past its end.
-- **Validation:** the two integration request schemas moved into `src/server/validators.ts`
-  (`integrationCreateSchema`, `integrationConnectProjectSchema`), strict, with messages a person
-  can act on. A project key must look like one (letter first, letters, digits, `_`), so nothing
-  else ever reaches the JQL. Tested in `integrations-validators.test.ts`.
-- A connection with no project yet no longer shows an empty "()" after its name.
+It slipped through because `straight-side-stroke.test.ts` only read two named files (the task
+card and the wiki board). It now scans every `.ts`/`.tsx` under `src/`: any class list with a
+left stroke (`border-l-2/4/8` or `border-l-[Npx]`) and a `rounded*` class must also square the
+left side (`rounded-l-none`, `rounded-none`, or round only the right). A self-check proves it
+catches the curved form and passes the straight one, and it was sabotage-tested (putting one back
+fails the test, naming the file).
+
+Seven were fixed:
+- **Wiki call card summary**: the stroke is gone. A summary isn't a kind of card, so it's a plain
+  bordered panel.
+- Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
+  demo calendar event, the Pulse release-gate banner, and the toast.
+
+## 203. The timeline's bottom edge is no longer cut off
+
+Dan, on a client's wiki Timeline: the bottom of the Gantt looked clipped, with a hard rule along
+the last row and the box's bottom-left corner missing.
+
+Two causes in `gantt-chart.tsx`:
+- The box is rounded but didn't clip, so the square, sticky name column painted over the rounded
+  bottom corners. It's `overflow-hidden` now. Nothing inside escapes the box by design: the bar
+  tooltips were already clipped by the scroll area, and the milestone tooltip renders through a
+  portal.
+- The last row was meant to drop its divider with `last:border-b-0`, but the today line and the
+  milestones are rendered after the rows, so the last row was never `:last-child` and drew a rule
+  against the box's bottom edge. The divider is now decided by the row's index.
+
+Same component on the Tasks board, so it's fixed there too.
