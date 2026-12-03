@@ -2245,7 +2245,7 @@ function ShareToWikiBar({
       </span>
       {shared && sectionOff ? (
         <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warning-500)]">
-          · Meetings is switched off there, so they can't see it yet.
+          · Meetings is switched off there, so they can&apos;t see it yet.
           <button
             type="button"
             disabled={busy}
