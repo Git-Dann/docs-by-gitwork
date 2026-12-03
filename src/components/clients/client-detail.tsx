@@ -80,6 +80,7 @@ import {
   useUpdateClientProductTeam,
   type ClientSlackActivity,
 } from "@/hooks/use-proposals";
+import { useSetWikiMeetingShared, useSetWikiMeetingsEnabled, useWikiShareableMeetings } from "@/hooks/use-wiki";
 import { useCreateTask, useDeleteTask, useTasks } from "@/hooks/use-tasks";
 import { usePermissions } from "@/hooks/use-permissions";
 import { cn, formatDate, taskRef } from "@/lib/format";
@@ -1938,6 +1939,16 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
                     <span className="hidden @[440px]:flex">
                       <PeopleStack people={m.attendees.map(people.personFor)} client={people.client} max={3} size={22} />
                     </span>
+                    {m.sharedWithClientAt ? (
+                      <span
+                        title={`On the client's wiki since ${formatDate(m.sharedWithClientAt)}`}
+                        className="inline-flex items-center gap-1 rounded-[4px] bg-[var(--brand-50)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--brand-700)]"
+                        style={{ fontFamily: "var(--font-mono)" }}
+                      >
+                        <GlobeAltIcon className="h-3 w-3" aria-label="On the client's wiki" />
+                        <span className="hidden @[440px]:inline">WIKI</span>
+                      </span>
+                    ) : null}
                     {ready && m.actionItems.length > 0 ? (
                       <span
                         title={openActions === 0 ? "Every action is done" : `${openActions} open action${openActions === 1 ? "" : "s"}`}
@@ -2019,6 +2030,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           series={seriesById.get(viewing.id) ?? null}
           onSetDone={(item, done) => void setItemDone(viewing, item, done)}
           doneBusyId={actingId}
+          onSharedChange={(sharedAt) => setViewing((v) => (v ? { ...v, sharedWithClientAt: sharedAt } : v))}
           onClose={() => setViewing(null)}
           onRefetch={viewing.calendarEventId && viewing.meetingCode
             ? () => void fetchNotes({ calendarEventId: viewing.calendarEventId!, meetingCode: viewing.meetingCode, title: viewing.title, start: viewing.startedAt ?? undefined, end: viewing.endedAt ?? undefined, attendees: viewing.attendees })
@@ -2182,6 +2194,90 @@ function GrabNoteModal({
 }
 
 
+/**
+ * Share this note to the client's wiki from Portal, so it isn't a trip to the wiki's picker
+ * (§197). The same per-meeting switch as that picker: only the summary, decisions and actions
+ * reach the client, never the transcript or who attended (src/server/wiki-meetings.ts).
+ * Shown only to people who may manage the wiki: the picker endpoint refuses anyone else, and
+ * then this renders nothing.
+ */
+function ShareToWikiBar({
+  slug,
+  meeting,
+  onSharedChange,
+}: {
+  slug: string;
+  meeting: ScribeMeeting;
+  onSharedChange?: (sharedAt: string | null) => void;
+}) {
+  const picker = useWikiShareableMeetings(slug, Boolean(meeting.clientId));
+  const share = useSetWikiMeetingShared(slug);
+  const turnOn = useSetWikiMeetingsEnabled(slug);
+  if (!meeting.clientId || !picker.isSuccess) return null;
+
+  const shared = Boolean(meeting.sharedWithClientAt);
+  const ready = meeting.status === "SUMMARISED" && Boolean(meeting.summary);
+  const sectionOff = picker.data.enabled === false;
+  const busy = share.isPending || turnOn.isPending;
+
+  async function toggle() {
+    const next = !shared;
+    try {
+      await share.mutateAsync({ meetingId: meeting.id, shared: next });
+      onSharedChange?.(next ? new Date().toISOString() : null);
+    } catch { /* the error line below says so */ }
+  }
+
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-2 border-b border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-2 sm:px-6">
+      <span
+        className={cn(
+          "inline-flex min-w-0 items-center gap-1.5 text-xs",
+          shared ? "font-medium text-[var(--success-500)]" : "text-[var(--text-3)]",
+        )}
+      >
+        <GlobeAltIcon className="h-3.5 w-3.5 shrink-0" />
+        {shared
+          ? `On the client's wiki since ${formatDate(meeting.sharedWithClientAt!)}`
+          : ready
+            ? "Not on the client's wiki"
+            : "Can be shared to the wiki once it has notes"}
+      </span>
+      {shared && sectionOff ? (
+        <span className="inline-flex items-center gap-1.5 text-xs text-[var(--warning-500)]">
+          · Meetings is switched off there, so they can't see it yet.
+          <button
+            type="button"
+            disabled={busy}
+            onClick={() => turnOn.mutate(true)}
+            className="font-medium text-[var(--brand-700)] underline-offset-2 hover:underline disabled:opacity-50"
+          >
+            Turn it on
+          </button>
+        </span>
+      ) : null}
+      {share.isError || turnOn.isError ? (
+        <span className="text-xs text-[var(--danger-500)]">Could not update. Try again.</span>
+      ) : null}
+      <button
+        type="button"
+        disabled={busy || (!shared && !ready)}
+        onClick={() => void toggle()}
+        title={shared ? "Take this note off the client's wiki" : "Show the summary, decisions and actions on the client's wiki. Never the transcript or who attended."}
+        className={cn(
+          "ml-auto inline-flex shrink-0 items-center gap-1 rounded-[6px] px-2.5 py-1 text-xs font-medium transition disabled:opacity-50",
+          shared
+            ? "border border-[var(--border-2)] text-[var(--text-3)] hover:border-[var(--danger-500)] hover:text-[var(--danger-500)]"
+            : "bg-[var(--accent)] text-white hover:opacity-90",
+        )}
+      >
+        {share.isPending ? <Spinner tone={shared ? undefined : "inverse"} /> : null}
+        {shared ? "Stop sharing" : "Share to wiki"}
+      </button>
+    </div>
+  );
+}
+
 function MeetingNotesModal({
   slug,
   meeting,
@@ -2203,9 +2299,12 @@ function MeetingNotesModal({
   onRemoveDecision,
   onSetDone,
   doneBusyId,
+  onSharedChange,
 }: {
   slug: string;
   meeting: ScribeMeeting;
+  /** The note was shared to (an ISO time) or taken off (null) the client's wiki (§197). */
+  onSharedChange?: (sharedAt: string | null) => void;
   people: ReturnType<typeof useMeetingPeople>;
   series: ReturnType<typeof meetingSeries>["series"][number] | null;
   onClose: () => void;
@@ -2358,6 +2457,7 @@ function MeetingNotesModal({
             </button>
           </div>
         </div>
+        <ShareToWikiBar slug={slug} meeting={meeting} onSharedChange={onSharedChange} />
 
         {/* Tabs — the note we wrote, and the record it came from: speaker turns when the Gemini doc
             has a transcript, else the doc's own notes. Shown only once there is something there. */}

@@ -2624,6 +2624,8 @@ export interface ScribeMeeting {
   modelUsed: string | null;
   /** Why the last summary failed, in plain words; null when it hasn't. */
   summaryError?: string | null;
+  /** When it was shared to the client's wiki; null/absent when it isn't (§197). */
+  sharedWithClientAt?: string | null;
   createdAt: string;
   updatedAt: string;
   actionItems: ScribeActionItem[];
@@ -3978,7 +3980,7 @@ export interface ShareableMeetingDTO {
 
 export async function getWikiShareableMeetingsApi(
   slug: string,
-): Promise<{ meetings: ShareableMeetingDTO[] }> {
+): Promise<{ enabled?: boolean; meetings: ShareableMeetingDTO[] }> {
   return apiFetch(`/api/clients/${slug}/wiki/meetings`);
 }
 

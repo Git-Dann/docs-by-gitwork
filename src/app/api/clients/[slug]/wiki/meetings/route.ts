@@ -1,7 +1,7 @@
 /**
  * The Meetings section (internal).
  *
- *   GET   → this client's meetings that have notes, and which are shared
+ *   GET   → this client's meetings that have notes, which are shared, and whether the section is on
  *   PATCH → { enabled } to switch the section, or { meetingId, shared } to share one
  *
  * Sharing is per meeting and explicit — see src/server/wiki-meetings.ts.
@@ -15,6 +15,7 @@ import {
   listShareableMeetings,
   setMeetingShared,
   setWikiMeetingsEnabled,
+  wikiMeetingsEnabled,
 } from "@/server/wiki-meetings";
 
 const patchSchema = z.union([
@@ -27,7 +28,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "manage the meetings section");
     const clientId = await clientIdForSlug((await params).slug, req);
     if (!clientId) return apiError("Client not found", 404);
-    return apiOk({ meetings: await listShareableMeetings(clientId) });
+    // `enabled` lets Portal say "shared, but the wiki's Meetings section is off" (§197).
+    const [meetings, enabled] = await Promise.all([listShareableMeetings(clientId), wikiMeetingsEnabled(clientId)]);
+    return apiOk({ enabled, meetings });
   } catch (err) {
     return fromError(err);
   }

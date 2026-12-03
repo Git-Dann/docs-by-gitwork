@@ -2192,6 +2192,9 @@ const DEMO_TRANSCRIPT = [
   "Alex Rivera: Yes. Marco will spec it so the dashboard can go live alongside beta.",
 ].join("\n");
 
+// Portal calls shared to the client's wiki (§197), kept in memory so "Share to wiki" sticks.
+const demoSharedMeetings = new Map<string, string>([["mtg6", atDays(-6)]]);
+
 // Scribe — dummy meeting notes for the client detail's "Meeting notes" panel.
 const demoClientMeetings: ClientMeetingsResponse = {
   calendarConnected: true,
@@ -5404,8 +5407,18 @@ export function resolveDemoApi(
   // Launchpad — reads and writes, applied through the real status machine.
   // Wiki → Meetings share picker. GET only: the shared ones come from the wiki fixture,
   // plus one unshared call, so the picker shows both states rather than an empty list.
+  if (/^\/api\/clients\/[^/]+\/wiki\/meetings$/.test(pathname) && init?.method === "PATCH") {
+    const body = JSON.parse(String(init.body ?? "{}")) as { meetingId?: string; shared?: boolean; enabled?: boolean };
+    if (body.meetingId) {
+      if (body.shared) demoSharedMeetings.set(body.meetingId, new Date().toISOString());
+      else demoSharedMeetings.delete(body.meetingId);
+      return { meetingId: body.meetingId, shared: Boolean(body.shared) };
+    }
+    return { enabled: Boolean(body.enabled) };
+  }
   if (/^\/api\/clients\/[^/]+\/wiki\/meetings$/.test(pathname) && (init?.method ?? "GET") === "GET") {
     return {
+      enabled: true,
       meetings: [
         ...demoWiki.meetings.meetings.map((m) => ({ id: m.id, title: m.title, startedAt: m.startedAt, shared: true })),
         { id: "mtg-internal", title: "Internal: Northwind sprint planning", startedAt: atDays(-6), shared: false },
@@ -5706,11 +5719,12 @@ export function resolveDemoApi(
     const mm = pathname.match(/^\/api\/clients\/[^/]+\/meetings\/([^/]+)$/);
     if (mm && (init?.method ?? "GET") === "GET") {
       const meeting = demoClientMeetings.meetings.find((x) => x.id === mm[1]) ?? demoClientMeetings.meetings[0];
-      return { meeting: { ...meeting, transcriptText: meeting.id === "mtg1" ? DEMO_TRANSCRIPT : meeting.summary } };
+      return { meeting: { ...meeting, sharedWithClientAt: demoSharedMeetings.get(meeting.id) ?? null, transcriptText: meeting.id === "mtg1" ? DEMO_TRANSCRIPT : meeting.summary } };
     }
   }
   if (/^\/api\/clients\/[^/]+\/meetings$/.test(pathname)) {
-    return demoPortalShape() === "dense" ? denseClientMeetings() : demoClientMeetings;
+    if (demoPortalShape() === "dense") return denseClientMeetings();
+    return { ...demoClientMeetings, meetings: demoClientMeetings.meetings.map((x) => ({ ...x, sharedWithClientAt: demoSharedMeetings.get(x.id) ?? null })) };
   }
   if (/^\/api\/clients\/[^/]+\/design-system$/.test(pathname)) {
     return demoDesignSystem;
