@@ -986,5 +986,6 @@ be resolved by reading. Do not renumber either one.
 - **§220** — MCP can put clients right: archived clients, meetings, teams, placements
 - **§221** — The document cards, rebuilt, and the library that showed nothing on a phone
 - **§222** — The Press cover, rebuilt again: one section, a picture, and the font it asks for
-- **§223** — A cover can be put on a document that already exists
-- **§224** — The editor is ours: the Press editor forked into the repo
+- **§223** — One Gemini notes doc, one meeting
+- **§224** — A cover can be put on a document that already exists
+- **§225** — The editor is ours: the Press editor forked into the repo

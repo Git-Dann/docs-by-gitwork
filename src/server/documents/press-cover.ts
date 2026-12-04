@@ -3,7 +3,7 @@
  *
  * The template builds a cover when a document is CREATED (`press-template.ts`). There was no way
  * to put one on a document already in the library, or on a client's own .docx opened in Press —
- * Dan asked for it on the Insert menu (§223).
+ * Dan asked for it on the Insert menu (§224).
  *
  * This works on the PACKED file rather than through the editor's document model, for the same
  * reason the template does: the model cannot express a page-anchored picture or `titlePg`, which

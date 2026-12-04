@@ -24,7 +24,7 @@ import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-posi
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
 // Straight from the package again. The rescoped COPY this used to import is gone: the editor is
-// vendored now, and its tokens are scoped to `.ep-root` in its own source (§224).
+// vendored now, and its tokens are scoped to `.ep-root` in its own source (§225).
 import "@casualoffice/docs/styles.css";
 // Foundry's skin: the token remap that turns the above into Foundry's colours, type and radii.
 import "./docs-suite.css";

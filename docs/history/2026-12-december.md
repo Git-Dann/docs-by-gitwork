@@ -1633,7 +1633,29 @@ value as the canvas behind them, so the toolbar floated in the background with n
 takes the raised surface now, with a hairline under the whole block — the same figure/ground pair
 the app shell's own bars use.
 
-## §223 — A cover can be put on a document that already exists
+---
+
+## §223 — One Gemini notes doc, one meeting
+
+The 120-day Scribe catch-up (§218) left three calls failing on every run with a unique-constraint
+error. Scribe finds a call's "Notes by Gemini" doc by title and time, and stores the doc's id in
+`Meeting.conferenceRecordName`, which is unique per workspace. A second calendar event for the same
+call (one was an instance of a recurring event, `…_20260818T103000Z`) found a doc already on
+another meeting, so the upsert broke the constraint. It never stopped retrying, because the event
+was never saved.
+
+`ingestMeeting` (`src/server/meetings.ts`) now checks first: when the doc is already on a different
+meeting, the new event is saved without notes (`NO_TRANSCRIPT`) and isn't summarised. The meeting
+that owns the doc is unchanged. Once the event is older than the lookback, `scribeShouldIngest`
+leaves it alone.
+
+The catch-up workflow (`vps-ops.yml`, task `scribe-catchup`) now prints each run's `errors`, which
+is how these three were found.
+
+Tested in `src/server/__tests__/scribe-summary-retry.test.ts`; the new test fails with the check
+taken out.
+
+## §224 — A cover can be put on a document that already exists
 
 The template builds a cover when a document is CREATED (§222). There was no way to put one on a
 document already in the library, or on a client's own `.docx` opened in Press. Dan asked for it,
@@ -1659,9 +1681,9 @@ It keeps the document's own content, declares the namespaces the drawing needs o
 ⚠️ The MENU half is not here. The editor has no menu-extension API — the Insert menu is fixed in
 the vendor bundle — so putting "Cover" there means either injecting it into the DOM, the way the
 tick is moved (§216), or owning the editor's source. That decision is Dan's and is recorded in the
-PR rather than guessed at here.
+PR rather than guessed at here. **He chose owning it — §225.**
 
-## §224 — The editor is ours: the Press editor forked into the repo
+## §225 — The editor is ours: the Press editor forked into the repo
 
 Dan's call, and the reason for it in his words: *"The fact you are constantly restricted leads me
 to believe we don't have full control, which is what I asked for."* He was right. Every awkward
@@ -1673,7 +1695,7 @@ gap got a workaround from outside the package instead of a fix inside it:
 | Menu ticks on the wrong side (§216) | a `MutationObserver` moving nodes in the DOM | no menu API |
 | Foundry's fonts and radii changed on every Press page | a generated, rescoped COPY of the built stylesheet | the package declared its tokens on a bare `:root` |
 | A cover run asking for `Fraunces` fell back to a sans | fonts copied into `public/` by a build script | the package shipped its own faces and not ours |
-| No "Cover" on the Insert menu (§223) | — (shipped without the UI half) | the menu is fixed in the bundle |
+| No "Cover" on the Insert menu (§224) | — (shipped without the UI half) | the menu is fixed in the bundle |
 
 So the source now lives at **`vendor/docx-editor/`** — the three packages (`core`, `docops`,
 `react`), wired in as npm **workspaces**, so `@casualoffice/docs` resolves to our tree and

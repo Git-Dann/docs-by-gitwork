@@ -74,6 +74,6 @@ __pycache__/
 # Written by npm run test:isolation on every run; the committed record is known-leaks.json.
 tests/isolation/.report.md
 
-# The vendored editor's build output (§224). The SOURCE is committed; `npm run build:editor`
+# The vendored editor's build output (§225). The SOURCE is committed; `npm run build:editor`
 # produces this, and both `build` and `verify` run it first.
 vendor/docx-editor/packages/*/dist
