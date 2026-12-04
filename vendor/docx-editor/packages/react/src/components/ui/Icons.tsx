@@ -970,7 +970,221 @@ export function IconContrast(props: IconProps) {
 // ICON MAP - for MaterialSymbol compatibility
 // ============================================================================
 
+/*
+ * FOUNDRY (§225): sixteen names the menus ASK for that this map did not have, plus three for
+ * entries that carried no icon at all. An unmapped name renders a blank slot — silently in
+ * production — so View's "Show ruler" (straighten), "Reset zoom" (restart_alt), Insert's
+ * bookmark/symbol/quote entries and Tools' search/mic/translate were all gaps in the gutter.
+ * That is the "icons are missing" Dan reported.
+ *
+ * Paths are the official outlined Material Symbols (@material-symbols/svg-400, Apache 2.0), the
+ * same source as the icons already here and the same `0 -960 960 960` viewBox — not redrawn.
+ * `navigate_before` / `navigate_next` are the names the code uses; Google now ships those shapes
+ * as chevron_left / chevron_right, so they are mapped to those.
+ *
+ * ⚠️ Adding a NAME to a menu is not enough on its own — if it is not in `iconMap` below, the row
+ * gets an empty gutter. `npm test` has a guard that fails when a name used anywhere in the
+ * package has no entry here.
+ */
+function Accessibility(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M428.5-755.42q-21.5-21.42-21.5-51.5t21.42-51.58q21.42-21.5 51.5-21.5t51.58 21.42q21.5 21.42 21.5 51.5t-21.42 51.58q-21.42 21.5-51.5 21.5t-51.58-21.42ZM372-80v-533H120v-60h720v60H588v533h-60v-260h-96v260h-60Z" />
+    </SvgIcon>
+  );
+}
+
+function ArrowDownward(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M450-800v526L202-522l-42 42 320 320 320-320-42-42-248 248v-526h-60Z" />
+    </SvgIcon>
+  );
+}
+
+function AutoStories(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M480-160q-48-38-104-59t-116-21q-42 0-82.5 11T100-198q-21 11-40.5-1T40-234v-482q0-11 5.5-21T62-752q46-24 96-36t102-12q58 0 113.5 15T480-740v506q51-33 107-49.5T700-300q36 0 78.5 7t81.5 29v-505q9.89 3.75 19.44 7.87Q889-757 898-752q10 6 16 15.68 6 9.67 6 20.32v482q0 23-19.5 35t-40.5 1q-37-20-77.5-31T700-240q-60 0-116 21t-104 59Zm60-167v-353l260-260v387L540-327Zm-120 63v-439q-34-19-79-28t-81-9q-47 0-87.5 10T100-704.47V-264q35-17 75.5-26.5t85-9.5q44.5 0 84.5 9.5t75 26.5Zm0 0v-439 439Z" />
+    </SvgIcon>
+  );
+}
+
+function Block(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M324-111.5Q251-143 197-197t-85.5-127Q80-397 80-480t31.5-156Q143-709 197-763t127-85.5Q397-880 480-880t156 31.5Q709-817 763-763t85.5 127Q880-563 880-480t-31.5 156Q817-251 763-197t-127 85.5Q563-80 480-80t-156-31.5ZM480-140q61.01 0 117.51-20.5Q654-181 699-220L220-699q-38 46-59 102.17T140-480q0 142.37 98.81 241.19Q337.63-140 480-140Zm259-121q37-45 59-101.49 22-56.5 22-117.51 0-142.38-98.81-241.19T480-820q-60.66 0-116.83 21T261-739l478 478ZM480-480Z" />
+    </SvgIcon>
+  );
+}
+
+function Bookmark(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M200-120v-665q0-24 18-42t42-18h440q24 0 42 18t18 42v665L480-240 200-120Zm60-91 220-93 220 93v-574H260v574Zm0-574h440-440Z" />
+    </SvgIcon>
+  );
+}
+
+function Description(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M319-250h322v-60H319v60Zm0-170h322v-60H319v60ZM220-80q-24 0-42-18t-18-42v-680q0-24 18-42t42-18h361l219 219v521q0 24-18 42t-42 18H220Zm331-554v-186H220v680h520v-494H551ZM220-820v186-186 680-680Z" />
+    </SvgIcon>
+  );
+}
+
+function EmojiSymbols(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M120-820v-60h313v60H120Zm127 285v-183H120v-60h313v60H306v183h-59ZM547-96l-43-43 313-313 43 43L547-96Zm-1.5-244.5Q530-356 530-379t15.5-38.5Q561-433 584-433t38.5 15.5Q638-402 638-379t-15.5 38.5Q607-325 584-325t-38.5-15.5Zm202 207Q732-149 732-172t15.5-38.5Q763-226 786-226t38.5 15.5Q840-195 840-172t-15.5 38.5Q809-118 786-118t-38.5-15.5ZM564-547.5Q538-575 538-610q0-38 26-64t64-26q13 0 23.5 3.5T670-688v-163q0-12 8.5-20.5T699-880h141v59H718v211q0 38-26 64t-64 26q-38 0-64-27.5ZM211-80q-38 0-64.5-26.5T120-171q0-20 7-36.5t21-30.5l52-52-20-20q-14-14-21.5-31.5T151-376q0-38 26.5-64.5T242-467q38 0 64.5 26.5T333-376q0 17-5.5 34.5T308-310l-20 20 50 50 60-60 42 42-63 63 53 53-41 41-59-59-51 51q-14 14-31 21.5T211-80Zm31-250 23-23q5-5 6.5-10t1.5-13q0-14-8.5-22.5T242-407q-14 0-22.5 8.5T211-376q0 8 1.5 13t6.5 10l23 23Zm-31 190q5 0 12-3t12-8l52-52-43-43-53 53q-5 5-7.5 11t-2.5 12q0 14 8 22t22 8Z" />
+    </SvgIcon>
+  );
+}
+
+function Explore(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="m303-303 270-83 83-270-270 83-83 270Zm176.76-137q-16.76 0-28.26-11.74-11.5-11.73-11.5-28.5 0-16.76 11.74-28.26 11.73-11.5 28.5-11.5 16.76 0 28.26 11.74 11.5 11.73 11.5 28.5 0 16.76-11.74 28.26-11.73 11.5-28.5 11.5Zm.51 360q-82.74 0-155.5-31.5Q252-143 197.5-197.5t-86-127.34Q80-397.68 80-480.5t31.5-155.66Q143-709 197.5-763t127.34-85.5Q397.68-880 480.5-880t155.66 31.5Q709-817 763-763t85.5 127Q880-563 880-480.27q0 82.74-31.5 155.5Q817-252 763-197.68q-54 54.31-127 86Q563-80 480.27-80Zm.22-60Q622-140 721-239.49q99-99.48 99-241Q820-622 721-721t-240.51-99q-141.52 0-241 99Q140-622 140-480.49q0 141.52 99.49 241 99.48 99.49 241 99.49ZM480-480Z" />
+    </SvgIcon>
+  );
+}
+
+function FormatParagraph(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M370-160v-260h-20q-78.85 0-134.43-55.61Q160-531.21 160-610.11q0-78.89 55.57-134.39Q271.15-800 350-800h370v60h-90v580h-60v-580H430v580h-60Z" />
+    </SvgIcon>
+  );
+}
+
+function FormatQuote(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="m248-240 94-162q-5 1-11 1.5t-11 .5q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 21-5.5 41T458-480L320-240h-72Zm360 0 94-162q-5 1-11 1.5t-11 .5q-66 0-113-47t-47-113q0-66 47-113t113-47q66 0 113 47t47 113q0 21-5.5 41T818-480L680-240h-72ZM376.5-503.5Q400-527 400-560t-23.5-56.5Q353-640 320-640t-56.5 23.5Q240-593 240-560t23.5 56.5Q287-480 320-480t56.5-23.5Zm360 0Q760-527 760-560t-23.5-56.5Q713-640 680-640t-56.5 23.5Q600-593 600-560t23.5 56.5Q647-480 680-480t56.5-23.5ZM680-560Zm-360 0Z" />
+    </SvgIcon>
+  );
+}
+
+function Mic(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M408-453.92q-29-30.91-29-75.08v-251q0-41.67 29.44-70.83Q437.88-880 479.94-880t71.56 29.17Q581-821.67 581-780v251q0 44.17-29 75.08Q523-423 480-423t-72-30.92ZM480-651Zm-30 531v-136q-106-11-178-89t-72-184h60q0 91 64.29 153t155.5 62q91.21 0 155.71-62Q700-438 700-529h60q0 106-72 184t-178 89v136h-60Zm59.5-376.5Q521-510 521-529v-251q0-17-11.79-28.5T480-820q-17.42 0-29.21 11.5T439-780v251q0 19 11.5 32.5T480-483q18 0 29.5-13.5Z" />
+    </SvgIcon>
+  );
+}
+
+function NavigateBefore(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M561-240 320-481l241-241 43 43-198 198 198 198-43 43Z" />
+    </SvgIcon>
+  );
+}
+
+function NavigateNext(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M530-481 332-679l43-43 241 241-241 241-43-43 198-198Z" />
+    </SvgIcon>
+  );
+}
+
+function RestartAlt(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M451-122q-123-10-207-101t-84-216q0-77 35.5-145T295-695l43 43q-56 33-87 90.5T220-439q0 100 66 173t165 84v60Zm60 0v-60q100-12 165-84.5T741-439q0-109-75.5-184.5T481-699h-20l60 60-43 43-133-133 133-133 43 43-60 60h20q134 0 227 93.5T801-439q0 125-83.5 216T511-122Z" />
+    </SvgIcon>
+  );
+}
+
+function Search(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M796-121 533-384q-30 26-70 40.5T378-329q-108 0-183-75t-75-181q0-106 75-181t182-75q106 0 180.5 75T632-585q0 43-14 83t-42 75l264 262-44 44ZM377-389q81 0 138-57.5T572-585q0-81-57-138.5T377-781q-82 0-139.5 57.5T180-585q0 81 57.5 138.5T377-389Z" />
+    </SvgIcon>
+  );
+}
+
+function Straighten(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M140-240q-24 0-42-18t-18-42v-360q0-23 18-41.5t42-18.5h680q24 0 42 18.5t18 41.5v360q0 24-18 42t-42 18H140Zm0-60h680v-360H690v180h-60v-180H510v180h-60v-180H330v180h-60v-180H140v360Zm130-180h60-60Zm180 0h60-60Zm180 0h60-60Zm-150 0Z" />
+    </SvgIcon>
+  );
+}
+
+function Tag(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="m239-160 40-159H120l15-60h159l51-202H186l15-60h159l39-159h59l-39 159h203l39-159h59l-39 159h159l-15 60H666l-51 202h159l-15 60H600l-40 159h-59l40-159H338l-40 159h-59Zm114-219h203l51-202H404l-51 202Z" />
+    </SvgIcon>
+  );
+}
+
+function Toc(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M120-280v-60h550v60H120Zm0-170v-60h550v60H120Zm0-170v-60h550v60H120Zm689.5 340q-12.5 0-21-8.63-8.5-8.62-8.5-21.37 0-12 8.63-21 8.62-9 21.37-9 12 0 21 9t9 21.5q0 12.5-9 21t-21.5 8.5Zm0-170q-12.5 0-21-8.63-8.5-8.62-8.5-21.37 0-12 8.63-21 8.62-9 21.37-9 12 0 21 9t9 21.5q0 12.5-9 21t-21.5 8.5Zm0-170q-12.5 0-21-8.63-8.5-8.62-8.5-21.37 0-12 8.63-21 8.62-9 21.37-9 12 0 21 9t9 21.5q0 12.5-9 21t-21.5 8.5Z" />
+    </SvgIcon>
+  );
+}
+
+function Translate(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="m475-80 185-480h79L924-80h-65l-45-117H584L539-80h-64ZM162-201l-42-42 201-201q-51-53-85.5-107.5T183-660h65q16 43 43.5 85t72.5 88q46-48 85-117.5T505-740H40v-60h290v-80h60v80h290v60H567q-17 78-61.5 159.5T406-443l102 104-24 63-121-125-201 200Zm443-51h188l-94-248-94 248Z" />
+    </SvgIcon>
+  );
+}
+
+function BrandingWatermark(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M405-274h361v-258H405v258ZM140-160q-24 0-42-18t-18-42v-520q0-24 18-42t42-18h680q24 0 42 18t18 42v520q0 24-18 42t-42 18H140Zm0-60h680v-520H140v520Zm0 0v-520 520Z" />
+    </SvgIcon>
+  );
+}
+
+function TableConvert(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M440-120v-500H120v-160q0-24 18-42t42-18h600q24 0 42 18t18 42v600q0 24-18 42t-42 18H440Zm60-60h280v-190H500v190Zm0-250h280v-190H500v190ZM180-680h600v-100H180v100ZM120-80v-60h94q-45-23-72-65.5T115-301q0-75 52.58-127T295-480v60q-50 0-85 34.91T175-300q0 46 30 80t75 39v-119h60v220H120Z" />
+    </SvgIcon>
+  );
+}
+
+function Widgets(p: IconProps) {
+  return (
+    <SvgIcon {...p}>
+      <path d="M679-466 466-679l213-213 213 213-213 213Zm-559-72v-301h301v301H120Zm418 418v-301h301v301H538Zm-418 0v-301h301v301H120Zm60-478h181v-181H180v181Zm502 51 129-129-129-129-129 129 129 129Zm-84 367h181v-181H598v181Zm-418 0h181v-181H180v181Zm181-418Zm192-78ZM361-361Zm237 0Z" />
+    </SvgIcon>
+  );
+}
+
 const iconMap: Record<string, React.ComponentType<IconProps>> = {
+  branding_watermark: BrandingWatermark,
+  table_convert: TableConvert,
+  widgets: Widgets,
+  accessibility: Accessibility,
+  arrow_downward: ArrowDownward,
+  auto_stories: AutoStories,
+  block: Block,
+  bookmark: Bookmark,
+  description: Description,
+  emoji_symbols: EmojiSymbols,
+  explore: Explore,
+  format_paragraph: FormatParagraph,
+  format_quote: FormatQuote,
+  mic: Mic,
+  navigate_before: NavigateBefore,
+  navigate_next: NavigateNext,
+  restart_alt: RestartAlt,
+  search: Search,
+  straighten: Straighten,
+  tag: Tag,
+  toc: Toc,
+  translate: Translate,
   undo: IconUndo,
   redo: IconRedo,
   print: IconPrint,

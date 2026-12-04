@@ -764,6 +764,9 @@ export function MenuBar() {
     ...(onToggleShowFormattingMarks
       ? [
           {
+            // FOUNDRY (§225): these two carried no icon, so they sat with an empty gutter
+            // beside rows that had one. The pilcrow IS the non-printing-characters mark.
+            icon: 'format_paragraph',
             label: `${showFormattingMarks ? '✓ ' : ''}${t('toolbar.showFormattingMarks')}`,
             onClick: onToggleShowFormattingMarks,
           } as MenuEntry,
@@ -772,6 +775,7 @@ export function MenuBar() {
     ...(onToggleOutline
       ? [
           {
+            icon: 'toc',
             label: `${outlineVisible ? '✓ ' : ''}${t('toolbar.showOutline')}`,
             shortcut: 'Ctrl+Shift+H',
             onClick: onToggleOutline,
@@ -959,6 +963,7 @@ export function MenuBar() {
     ...(onOpenBuildingBlocks
       ? [
           {
+            icon: 'widgets',
             label: t('toolbar.buildingBlocks'),
             onClick: onOpenBuildingBlocks,
           } as MenuEntry,
@@ -967,6 +972,7 @@ export function MenuBar() {
     ...(onConvertSelectionToTable
       ? [
           {
+            icon: 'table_convert',
             label: t('toolbar.convertToTable'),
             onClick: onConvertSelectionToTable,
           } as MenuEntry,
@@ -975,6 +981,7 @@ export function MenuBar() {
     ...(onConvertTableToText
       ? [
           {
+            icon: 'table_convert',
             label: t('toolbar.convertToText'),
             onClick: onConvertTableToText,
           } as MenuEntry,
@@ -984,6 +991,7 @@ export function MenuBar() {
       ? [
           { type: 'separator' as const } as MenuEntry,
           {
+            icon: 'branding_watermark',
             label: t('toolbar.watermark'),
             onClick: onOpenWatermark,
           } as MenuEntry,
