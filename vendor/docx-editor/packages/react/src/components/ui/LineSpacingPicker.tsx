@@ -187,8 +187,8 @@ export function LineSpacingPicker({
                   onTogglePagination('keepNext');
                 }}
               >
-                {keepNext ? '✓ ' : ''}
                 {t('dialogs.customSpacing.keepNext')}
+                {keepNext ? ' ✓' : ''}
               </SelectItem>
               <SelectItem
                 value="__keepLines__"
@@ -197,8 +197,8 @@ export function LineSpacingPicker({
                   onTogglePagination('keepLines');
                 }}
               >
-                {keepLines ? '✓ ' : ''}
                 {t('dialogs.customSpacing.keepLines')}
+                {keepLines ? ' ✓' : ''}
               </SelectItem>
               <SelectItem
                 value="__pageBreakBefore__"
@@ -207,8 +207,8 @@ export function LineSpacingPicker({
                   onTogglePagination('pageBreakBefore');
                 }}
               >
-                {pageBreakBefore ? '✓ ' : ''}
                 {t('dialogs.customSpacing.pageBreakBefore')}
+                {pageBreakBefore ? ' ✓' : ''}
               </SelectItem>
               <SelectItem
                 value="__widowControl__"
@@ -217,8 +217,8 @@ export function LineSpacingPicker({
                   onTogglePagination('widowControl');
                 }}
               >
-                {widowControl ? '✓ ' : ''}
                 {t('lineSpacing.preventSingleLines')}
+                {widowControl ? ' ✓' : ''}
               </SelectItem>
             </SelectGroup>
           </>

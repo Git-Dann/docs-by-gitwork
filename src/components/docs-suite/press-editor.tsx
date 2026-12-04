@@ -20,7 +20,6 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useTheme } from "@/components/providers/theme-provider";
 import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
-import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-position";
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
@@ -71,9 +70,6 @@ export function PressEditor({
   // is to write that key before it boots and then remount it (via `key`) whenever Foundry's theme
   // changes. `resolved` is the theme Foundry actually applied — `system` is already folded in.
   const { resolved } = useTheme();
-  // The active item in the editor's own menus is marked with a LEADING tick; Foundry puts it at
-  // the end (§216).
-  useEffect(() => startMenuTickNormaliser(), []);
   useEffect(() => {
     try {
       window.localStorage.setItem(EDITOR_THEME_KEY, resolved);

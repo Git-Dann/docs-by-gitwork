@@ -1308,8 +1308,8 @@ function OptionsMenu({
                 (e.target as HTMLElement).style.backgroundColor = 'transparent';
               }}
             >
-              {titlePg ? '✓ ' : ''}
               {t('headerFooter.differentFirstPage')}
+              {titlePg ? ' ✓' : ''}
             </button>
           )}
           {/* Different odd & even pages (w:evenAndOddHeaders in
@@ -1331,8 +1331,8 @@ function OptionsMenu({
                 (e.target as HTMLElement).style.backgroundColor = 'transparent';
               }}
             >
-              {evenAndOddHeaders ? '✓ ' : ''}
               {t('headerFooter.differentEvenOdd')}
+              {evenAndOddHeaders ? ' ✓' : ''}
             </button>
           )}
           {(onToggleTitlePg || onToggleEvenAndOdd) && (

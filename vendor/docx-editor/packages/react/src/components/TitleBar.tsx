@@ -657,31 +657,31 @@ export function MenuBar() {
 
   const formatItems: MenuEntry[] = [
     {
-      label: `${currentFormatting?.bold ? '✓ ' : ''}Bold`,
+      label: `Bold${currentFormatting?.bold ? ' ✓' : ''}`,
       shortcut: 'Ctrl+B',
       onClick: () => handleFormat('bold'),
     } as MenuEntry,
     {
-      label: `${currentFormatting?.italic ? '✓ ' : ''}Italic`,
+      label: `Italic${currentFormatting?.italic ? ' ✓' : ''}`,
       shortcut: 'Ctrl+I',
       onClick: () => handleFormat('italic'),
     } as MenuEntry,
     {
-      label: `${currentFormatting?.underline ? '✓ ' : ''}Underline`,
+      label: `Underline${currentFormatting?.underline ? ' ✓' : ''}`,
       shortcut: 'Ctrl+U',
       onClick: () => handleFormat('underline'),
     } as MenuEntry,
     {
-      label: `${currentFormatting?.strike ? '✓ ' : ''}Strikethrough`,
+      label: `Strikethrough${currentFormatting?.strike ? ' ✓' : ''}`,
       onClick: () => handleFormat('strikethrough'),
     } as MenuEntry,
     { type: 'separator' as const } as MenuEntry,
     {
-      label: `${currentFormatting?.smallCaps ? '✓ ' : ''}Small Caps`,
+      label: `Small Caps${currentFormatting?.smallCaps ? ' ✓' : ''}`,
       onClick: () => handleFormat('toggleSmallCaps'),
     } as MenuEntry,
     {
-      label: `${currentFormatting?.allCaps ? '✓ ' : ''}All Caps`,
+      label: `All Caps${currentFormatting?.allCaps ? ' ✓' : ''}`,
       onClick: () => handleFormat('toggleAllCaps'),
     } as MenuEntry,
     { type: 'separator' as const } as MenuEntry,
@@ -745,7 +745,7 @@ export function MenuBar() {
       ? [
           {
             icon: 'straighten',
-            label: `${rulerVisible ? '✓ ' : ''}Show ruler`,
+            label: `Show ruler${rulerVisible ? ' ✓' : ''}`,
             onClick: onToggleShowRuler,
           } as MenuEntry,
         ]
@@ -756,7 +756,7 @@ export function MenuBar() {
       ? [
           {
             icon: 'straighten',
-            label: `${verticalRulerVisible ? '✓ ' : ''}Vertical ruler`,
+            label: `Vertical ruler${verticalRulerVisible ? ' ✓' : ''}`,
             onClick: onToggleShowVerticalRuler,
           } as MenuEntry,
         ]
@@ -767,7 +767,7 @@ export function MenuBar() {
             // FOUNDRY (§225): these two carried no icon, so they sat with an empty gutter
             // beside rows that had one. The pilcrow IS the non-printing-characters mark.
             icon: 'format_paragraph',
-            label: `${showFormattingMarks ? '✓ ' : ''}${t('toolbar.showFormattingMarks')}`,
+            label: `${t('toolbar.showFormattingMarks')}${showFormattingMarks ? ' ✓' : ''}`,
             onClick: onToggleShowFormattingMarks,
           } as MenuEntry,
         ]
@@ -776,7 +776,7 @@ export function MenuBar() {
       ? [
           {
             icon: 'toc',
-            label: `${outlineVisible ? '✓ ' : ''}${t('toolbar.showOutline')}`,
+            label: `${t('toolbar.showOutline')}${outlineVisible ? ' ✓' : ''}`,
             shortcut: 'Ctrl+Shift+H',
             onClick: onToggleOutline,
           } as MenuEntry,
@@ -789,17 +789,17 @@ export function MenuBar() {
       ? [
           {
             icon: 'contrast',
-            label: `${colorTheme === 'auto' || !colorTheme ? '✓ ' : ''}Theme: match system`,
+            label: `Theme: match system${colorTheme === 'auto' || !colorTheme ? ' ✓' : ''}`,
             onClick: () => onSetColorTheme('auto'),
           } as MenuEntry,
           {
             icon: 'light_mode',
-            label: `${colorTheme === 'light' ? '✓ ' : ''}Theme: light`,
+            label: `Theme: light${colorTheme === 'light' ? ' ✓' : ''}`,
             onClick: () => onSetColorTheme('light'),
           } as MenuEntry,
           {
             icon: 'dark_mode',
-            label: `${colorTheme === 'dark' ? '✓ ' : ''}Theme: dark`,
+            label: `Theme: dark${colorTheme === 'dark' ? ' ✓' : ''}`,
             onClick: () => onSetColorTheme('dark'),
           } as MenuEntry,
         ]

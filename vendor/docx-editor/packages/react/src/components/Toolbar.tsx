@@ -855,7 +855,7 @@ export function Toolbar({
                 { type: 'separator' as const },
                 {
                   icon: 'spellcheck',
-                  label: `${spellCheckEnabled ? '✓ ' : ''}${t('toolbar.spelling')}`,
+                  label: `${t('toolbar.spelling')}${spellCheckEnabled ? ' ✓' : ''}`,
                   onClick: onToggleSpellCheck,
                 } as MenuEntry,
               ]
@@ -869,35 +869,35 @@ export function Toolbar({
         disabled={disabled}
         items={[
           {
-            label: `${currentFormatting?.bold ? '✓ ' : ''}${t('formattingBar.bold')}`,
+            label: `${t('formattingBar.bold')}${currentFormatting?.bold ? ' ✓' : ''}`,
             shortcut: formatShortcut('Ctrl+B'),
             onClick: () => handleFormat('bold'),
           } as MenuEntry,
           {
-            label: `${currentFormatting?.italic ? '✓ ' : ''}${t('formattingBar.italic')}`,
+            label: `${t('formattingBar.italic')}${currentFormatting?.italic ? ' ✓' : ''}`,
             shortcut: formatShortcut('Ctrl+I'),
             onClick: () => handleFormat('italic'),
           } as MenuEntry,
           {
-            label: `${currentFormatting?.underline ? '✓ ' : ''}${t('formattingBar.underline')}`,
+            label: `${t('formattingBar.underline')}${currentFormatting?.underline ? ' ✓' : ''}`,
             shortcut: formatShortcut('Ctrl+U'),
             onClick: () => handleFormat('underline'),
           } as MenuEntry,
           {
-            label: `${currentFormatting?.strike ? '✓ ' : ''}${t('formattingBar.strikethrough')}`,
+            label: `${t('formattingBar.strikethrough')}${currentFormatting?.strike ? ' ✓' : ''}`,
             onClick: () => handleFormat('strikethrough'),
           } as MenuEntry,
           { type: 'separator' as const },
           {
-            label: `${currentFormatting?.smallCaps ? '✓ ' : ''}${t('formattingBar.smallCaps')}`,
+            label: `${t('formattingBar.smallCaps')}${currentFormatting?.smallCaps ? ' ✓' : ''}`,
             onClick: () => handleFormat('toggleSmallCaps'),
           } as MenuEntry,
           {
-            label: `${currentFormatting?.allCaps ? '✓ ' : ''}${t('formattingBar.allCaps')}`,
+            label: `${t('formattingBar.allCaps')}${currentFormatting?.allCaps ? ' ✓' : ''}`,
             onClick: () => handleFormat('toggleAllCaps'),
           } as MenuEntry,
           {
-            label: `${currentFormatting?.hidden ? '✓ ' : ''}${t('toolbar.hidden')}`,
+            label: `${t('toolbar.hidden')}${currentFormatting?.hidden ? ' ✓' : ''}`,
             onClick: () => handleFormat('toggleHidden'),
           } as MenuEntry,
           {
@@ -942,8 +942,8 @@ export function Toolbar({
                       closeMenu();
                     }}
                   >
-                    {item.active ? '✓ ' : ''}
                     {item.label}
+                    {item.active ? ' ✓' : ''}
                   </button>
                 ))}
               </div>

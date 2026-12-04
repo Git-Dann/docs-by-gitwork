@@ -1703,7 +1703,7 @@ gap got a workaround from outside the package instead of a fix inside it:
 
 | The symptom | The workaround we had | What it really was |
 |---|---|---|
-| Menu ticks on the wrong side (§216) | a `MutationObserver` moving nodes in the DOM | no menu API |
+| Menu ticks on the wrong side (§216) | a `MutationObserver` moving nodes in the DOM | the label was built `'✓ ' + text` |
 | Foundry's fonts and radii changed on every Press page | a generated, rescoped COPY of the built stylesheet | the package declared its tokens on a bare `:root` |
 | A cover run asking for `Fraunces` fell back to a sans | fonts copied into `public/` by a build script | the package shipped its own faces and not ours |
 | No "Cover" on the Insert menu (§224) | — (shipped without the UI half) | the menu is fixed in the bundle |
@@ -1725,6 +1725,21 @@ compiles the editor it ships.
 - **Document faces are the editor's own.** Fraunces, Inter and JetBrains Mono sit in the package's
   `src/styles/fonts/` and are declared beside the chrome's faces, so a `.docx` naming `Fraunces`
   gets Fraunces. `public/fonts/press-chrome/` and `scripts/build-press-chrome.mjs` are gone.
+
+### The workarounds that are now deletions, not fixes
+
+- **The tick.** All 28 active-item labels were built `` `${on ? '✓ ' : ''}${label}` ``. They are
+  built `` `${label}${on ? ' ✓' : ''}` `` now, and `menu-check-position.ts` — the observer that
+  ran on every menu open, matching markup it did not own — is gone with its test. The replacement
+  test reads the source and fails on a leading `'✓ '` anywhere in the package: the old one could
+  only prove the mover worked on a DOM it had built itself.
+- **"Icons are missing" was not a few stragglers.** `MaterialSymbol` renders a blank,
+  correctly-sized slot for a name that is not in `iconMap`, and only console-warns in dev — so
+  **sixteen** names the menus asked for drew nothing (View's `straighten` and `restart_alt`,
+  Insert's bookmark/symbol/quote rows, Tools' search/mic/translate), and five further rows named
+  no icon at all. Every one now draws, from the official outlined Material Symbols at the same
+  viewBox. The guard fails when any icon name used in the package has no entry in the map, which
+  is the only reason the next one will not quietly repeat it.
 
 ### Two things the published build had that our source did not
 
