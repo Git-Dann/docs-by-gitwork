@@ -1771,3 +1771,74 @@ mounts (`.ep-root`, a live `.ProseMirror`), `document.fonts.check('16px Fraunces
 console is clean, and — the thing that caused the original complaint — the HOST's
 `--font-display` is still `"DM Serif Display"` and `--radius-md` still `0.375rem` with the
 editor on screen.
+
+## §226 — Grid gets its chrome, and the Comments button that could never work
+
+Dan asked whether Press's problems applied to Grid. Two did, and neither was the one expected.
+
+### Grid had no menu bar because nobody had asked for one
+
+Not a missing feature, not a vendor limitation — a prop. `CasualSheets` takes
+`chrome?: 'none' | 'minimal' | 'full'`, **defaults to `'none'`**, and `grid-editor.tsx` never set
+it. So Grid was the bare grid surface while Press had a full menu bar, and the gap read like
+something that needed building.
+
+`chrome="full"` is one line, and it brings the package's own Office shell: a menu bar
+(Edit/View/Insert/Format/Data/Help), a formatting toolbar, a formula bar with a name box, a
+worksheet tab strip and a status bar with zoom.
+
+**Worth being blunt about this, because the conclusion was nearly the opposite one.** The
+recommendation on the table was to vendor `@casualoffice/sheets` the way the docs editor was
+vendored (§225). Reading the package first showed that the biggest gap needed no fork at all, and
+that the package already exposes an `extensions` surface for custom toolbar items, menu items,
+panels and dialogs — the exact affordance the docs editor had to be forked to get. Sheets is also
+cleanly Apache-2.0 (LICENSE, `package.json` and all 147 source headers agree), unlike docs, where
+the three contradict each other. It is a 1.6MB wrapper around Univer, a 67MB third-party engine,
+so a fork would buy the wrapper and not the engine. **No fork.**
+
+### The chrome is skinned, not re-styled
+
+Its colours come from `--cs-chrome-*`, which `CasualSheets` sets as INLINE STYLE on its own
+container, each one `var(--color-<x>, <fallback>)`. Those are the same `--color-*` names Press
+uses, so `docs-suite.css` maps them onto Foundry's tokens on `.foundry-grid` — the Press remap
+again, pointed at the grid, which is why the two editors read as one product. Declared on
+`.foundry-grid` and **not** `:root`: putting a vendor's token names on the document root is
+precisely what cost Foundry its serif on every Press page (§225).
+
+The strip takes `--surface-0`, the raised surface, not `--surface-1` — the figure/ground pair
+Press's chrome was moved onto in §222 after Dan said the toolbar "just sits in the background".
+Set from the start here rather than learned again from a screenshot.
+
+### The Comments button could never have worked
+
+Chasing the error that fires on every Grid mount — `Cannot destructure property 'type' of 'ctor'`
+— led somewhere worse than a dev-mode wrinkle. `registerPlugin(undefined)`, from the
+`threadComment` lazy group, which imports **`@univerjs/docs-mention-ui`**. That package **is not
+published**: 404 on npm at every version, and no installed `@univerjs/*` exports
+`UniverDocsMentionUIPlugin`. It cannot be installed, so the group can never register.
+
+Measured rather than inferred: clicking Comments opens **zero** panel nodes and raises a fresh
+page error every time. The error predates the chrome — the lazy loader runs either way — but
+turning the chrome on would have added a *button* for it, and shipping a control that throws is
+worse than not shipping it. The menu rows and the rail entry are hidden.
+
+Three things make that hiding honest rather than a smear of CSS:
+
+- It is keyed on the package's **documented** `data-testid`s (`cs-menuitem-<id>`,
+  `cs-panel-rail-<id>`), never a generated class name. The items carry no `feature` key, so the
+  package's own `features` prop cannot hide them.
+- `display: none` alone did nothing — the rail and menu rows carry their layout as inline style
+  objects, which beat any selector. Caught by reading the computed style in the browser, which
+  still said `flex`; it needs `!important`, like the vendor `<select>` fix beside it.
+- `editor-comments-hidden.test.ts` asserts BOTH halves: the rule is present, AND each id it names
+  is still produced by the vendor's source. A rule keyed on someone else's test id rots silently
+  otherwise — rename the id upstream and the dead button quietly returns. It also asserts the
+  package is still missing, so the day it ships, the test fails and the whole block goes.
+
+### Still open, and not ours
+
+Grid is **blank in `next dev`**: React StrictMode's double mount leaves Univer's plugin
+registration in a state it does not recover from. Production is unaffected — verified by loading
+one Grid, navigating away and loading a second with StrictMode off, both of which rendered — but
+Grid cannot currently be worked on locally without `reactStrictMode: false`. The fault is inside
+`@casualoffice/sheets`, which we deliberately do not own.

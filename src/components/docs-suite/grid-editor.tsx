@@ -161,6 +161,14 @@ export function GridEditor({
         initialData={initial as never}
         onChange={handleChange as never}
         appearance={resolved}
+        // §226. The default is `chrome="none"` — a bare grid — which is why Grid had no menu
+        // bar, no toolbar, no formula bar and no sheet tabs while Press had all of them. It was
+        // never a missing feature: the prop was simply never set. `full` is the package's own
+        // Office shell (menus, formatting toolbar, formula bar + name box, sheet tab strip,
+        // status bar), themed through `--cs-chrome-*`, which docs-suite.css maps onto Foundry's
+        // tokens the same way it does for Press.
+        chrome="full"
+
         locale={LocaleType.EN_US}
         locales={UNIVER_LOCALES}
       />
