@@ -80,7 +80,7 @@ Two accepted paths:
 ```bash
 # Features and anything non-trivial → branch + PR
 git checkout -b feature/your-thing
-npm run verify                 # tsc + lint + tests + audit:ui — no database needed
+npm run verify                 # builds the vendored editor, then tsc + lint + tests + audit:ui — no database needed
 # open a PR → CI runs the exact same thing → squash-merge
 
 # Small fixes → straight to main, with a Conventional Commit message
@@ -114,7 +114,7 @@ then `npm run test:isolation` (§4b).
 not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next build`, then
 `AUTH_SECRET=smoke npm run test:smoke` (§4c). It proves pages open, not that every feature works.
 
-## 4. Eight traps that have actually bitten people here
+## 4. Nine traps that have actually bitten people here
 
 1. **Never run `npm run build`** against a real `DATABASE_URL` — it does a `prisma db push` and
    will mutate the database. Use `npx next build`.
@@ -166,6 +166,16 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
    `null`. Never write `catch { return null }` around user resolution — it also turns a database
    blip into full access. And to take someone out, **archive, never delete**: deleting the
    membership is what created the hole. `revoked-access.test.ts` runs the real code.
+
+9. **The Press editor is vendored SOURCE, and its build output is gitignored** (§225). On a
+   fresh clone nothing resolves `@casualoffice/docs` until you run **`npm run build:editor`** —
+   `npm install` is not enough, and the failure is a wall of `Cannot find module` from `tsc` and
+   from your IDE, which reads like a broken checkout. `npm run verify` and `npm run build` do it
+   for you (which is why `verify` now takes a few minutes longer); anything that calls `npx tsc`
+   or `npx next build` *directly* does not — that is exactly how CI went red on the PR that
+   vendored it. The source is `vendor/docx-editor/`, wired in as npm workspaces: **fix the editor
+   there, not around it from Foundry.** Several of the workarounds that used to live in
+   `src/components/docs-suite/` were deleted when they became one-line changes upstream.
 
 ## 5. Verifying honestly
 
