@@ -1446,6 +1446,62 @@ Verified by unit tests:
 
 Not checked in a browser: no local database, and no demo route renders the Plan.
 
+## §218 — Scribe finds a client's calls by its people and its name, not only its domain
+
+A Drive audit (Dec 2026) counted Gemini notes against Scribe: **Fellas Loaded 28 vs 0, Kernel 19
+vs 0, Pollen IQ 24 vs 2, After Desk 11 vs 3.** The notes existed; Scribe never claimed them.
+
+**Why.** The automatic pass (`/api/cron/meet-transcripts`) matched a call to a client by attendee
+email **domain** only, using the client's website and primary contact. A client whose people use
+Gmail, or whose contact has no email in Foundry, matched nothing, and so did a call titled
+"Fellas x Gitwork". Unmatched calls are skipped, and with a **two-day** look-back nothing ever went
+back for them. The client page's own "Recent calls" did match on the title, but on the whole name:
+"Fellas x Gitwork" doesn't contain "Fellas Loaded".
+
+**Now** (`src/lib/meeting-attribution.ts`, pure and tested). There are four tests, strongest first,
+and the first that names exactly one client wins:
+1. **person** — an attendee is one of the client's people: primary contact, invoice email, or
+   someone who signs in to their wiki. This is what catches Gmail.
+2. **domain** — the website, contact and invoice domains, plus the CRM's `crmEmailDomains` (which
+   Scribe never read).
+3. **title** — the title contains the client's name or slug, however it's spaced ("PollenIQ",
+   "afterdesk").
+4. **titleWord** — the title contains the distinctive first word of a multi-word name. "Fellas x
+   Gitwork" is Fellas Loaded's. That word must be at least five letters and not a common one, so
+   "After the demo" isn't After Desk.
+
+Two clients at the same level count as ambiguous and nothing is guessed. ⚠️ **Gitwork is itself a
+client**, and every "Client x Gitwork" title names it, so the house client is **never** picked from
+a title. "Kernel x Gitwork" is Kernel's, and "Gitwork standup" stays out of Scribe as internal calls
+always have. Our own addresses never identify anyone.
+
+The client page's "Recent calls" (`findPastClientCalls`) now uses the same four tests
+(`callInvolvesClient`). A call the cron files under a client is therefore one that client's page
+lists.
+
+**A catch-up, not a schedule change.** The cron takes `?days=N` (up to 120) to look further back
+once, at the same six calls per run, oldest first. The schedule stays at two days. Dan approved
+running one (Dec 2026). It's **Actions → VPS ops → task `scribe-catchup`**, which calls
+`run-cron.sh meet-transcripts days=120` until a run defers nothing. `run-cron.sh` now takes one
+optional `key=value` query; anything else is refused.
+
+⚠️ **The catch-up could never have drained without one more fix.** Only `SUMMARISED` calls were
+skipped. A call with no Gemini notes is stored as `NO_TRANSCRIPT`, and it was fetched again on
+every run. With a 120-day window, oldest first, the first six such calls would have filled every
+run's batch for good. Now `scribeShouldIngest` retries a record other than `SUMMARISED` only within
+the normal two-day window, when its notes could still be arriving. Past that window the record is
+final; a failed summary already has its own retry pass.
+
+**What code can't fix:**
+- "Luke x Dan" and "Liam x Dan" name no client, and a first name isn't safe to match on ("Dan" is
+  in every call). Title them "Client x Gitwork - Topic", or add the person's email to the client,
+  and test 1 picks them up.
+- Kernel's July check-in is filed under Gitwork by hand. Move it with the meeting's client picker
+  (`reassignMeetingClient`).
+
+Verified by `meeting-attribution.test.ts` (16 tests), which uses the audit's own cases, and a `run-cron.sh` test for the query. Not run
+against live calendars from here.
+
 ## §219 — Dispatch reads the client's own guide in Drive first
 
 Some clients' Drive folders now carry an `_INDEX.md` (what's where, which document is current) and

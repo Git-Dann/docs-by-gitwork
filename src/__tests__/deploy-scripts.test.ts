@@ -203,6 +203,15 @@ describe("run-cron.sh", () => {
     expect(run(RUN_CRON, ["jobs"], cronEnv(env)).status).toBe(3);
     expect(run(RUN_CRON, ["../../etc"], cronEnv(env)).status).toBe(2);
   });
+
+  it("takes one key=value query for a one-off run (Scribe's catch-up, §218), and nothing else", () => {
+    const env = join(dir, ".env");
+    writeFileSync(env, "CRON_SECRET=x\n");
+    expect(run(RUN_CRON, ["meet-transcripts", "days=120"], cronEnv(env)).status).toBe(0);
+    expect(readFileSync(join(dir, "argv"), "utf8")).toContain("http://127.0.0.1:3000/api/cron/meet-transcripts?days=120");
+    expect(run(RUN_CRON, ["meet-transcripts", "days=1&x=2"], cronEnv(env)).status).toBe(2);
+    expect(run(RUN_CRON, ["meet-transcripts", "days=$(id)"], cronEnv(env)).status).toBe(2);
+  });
 });
 
 describe("the repo's own files", () => {

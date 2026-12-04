@@ -13,16 +13,18 @@ import {
   type CalendarCandidate,
 } from "@/server/meetings";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { scribeLookbackDays, scribeShouldIngest } from "@/lib/meeting-attribution";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 type GClient = NonNullable<ReturnType<typeof googleClientForRefreshToken>>;
 
-// How far back to scan each run. Transcripts appear minutes-to-hours after a call; re-scanning
-// a couple of days lets late/initially-missing transcripts get picked up. SUMMARISED meetings
-// are skipped, so re-scans are cheap (a calendar read + a Meet check, no AI).
-const LOOKBACK_DAYS = 2;
+// How far back to scan each run: two days (SCRIBE_LOOKBACK_DAYS), or `?days=N` for a one-off
+// catch-up (§218). Transcripts appear minutes-to-hours after a call; re-scanning a couple of days
+// lets late ones get picked up. SUMMARISED meetings are skipped, and so is any other record once
+// it's past that window (scribeShouldIngest), so re-scans are cheap and a catch-up drains.
+
 // Hard cap on transcripts summarised per run, so one cron invocation stays within maxDuration.
 // Backlog clears over subsequent runs (oldest first). Anything dropped is logged in the result.
 const MAX_PER_RUN = 6;
@@ -50,6 +52,7 @@ const SCRIBE_ORGANISER_EMAILS = new Set([
 export async function GET(request: NextRequest) {
   try {
     assertCron(request);
+    const days = scribeLookbackDays(request.nextUrl.searchParams.get("days"));
 
     // Gitwork only, deliberately: SCRIBE_ORGANISER_EMAILS above are Gitwork addresses. Per-workspace
     // once organisers become a workspace setting (docs/multi-tenant-roadmap.md, Phase 5).
@@ -102,7 +105,7 @@ export async function GET(request: NextRequest) {
 
       let calls: CalendarCandidate[];
       try {
-        calls = await listRecentMeetCalls(client, LOOKBACK_DAYS);
+        calls = await listRecentMeetCalls(client, days);
       } catch (err) {
         memberErrors.push(`${user.googleOAuthEmail ?? user.id}: ${String(err).slice(0, 120)}`);
         continue;
@@ -132,9 +135,9 @@ export async function GET(request: NextRequest) {
     // are silently skipped today; surfacing them lets an operator spot notes that never landed.
     const unattributed: string[] = [];
     for (const [eventId, work] of byEvent) {
-      if (statusByEvent.get(eventId) === "SUMMARISED") continue;
+      if (!scribeShouldIngest(statusByEvent.get(eventId), work.call.end, now)) continue;
 
-      const clientId = await attributeToClient(workspace.id, work.call.attendees);
+      const clientId = await attributeToClient(workspace.id, { attendees: work.call.attendees, title: work.call.title });
       if (!clientId) {
         unattributed.push(work.call.title?.trim() || eventId);
         continue; // not a client meeting (or ambiguous) — skip

@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { getUserGoogleAuth } from "@/server/google-auth";
-import { listClientMeetings, findPastClientCalls, listRecentMeetCalls, deriveClientDomains } from "@/server/meetings";
+import { listClientMeetings, findPastClientCalls, listRecentMeetCalls } from "@/server/meetings";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { assertClientAccessBySlug } from "@/server/client-assignments";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
@@ -28,7 +28,16 @@ export async function GET(req: NextRequest, context: RouteContext) {
 
     const client = await prisma.workspaceClient.findFirst({
       where: { slug, workspaceId },
-      select: { id: true, name: true, website: true, primaryContactEmail: true },
+      select: {
+        id: true,
+        name: true,
+        slug: true,
+        website: true,
+        primaryContactEmail: true,
+        invoiceEmail: true,
+        crmEmailDomains: true,
+        wiki: { select: { wikiUsers: { select: { email: true } } } },
+      },
     });
     if (!client) return apiError("Client not found", 404);
 
@@ -53,7 +62,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
           );
           const found = all
             ? await listRecentMeetCalls(auth.client, 90) // manual picker: look back a full quarter so older missed calls still appear
-            : await findPastClientCalls(auth.client, { domains: deriveClientDomains(client), name: client.name });
+            : await findPastClientCalls(auth.client, { ...client, peopleEmails: client.wiki?.wikiUsers.map((u) => u.email) ?? [] });
           candidates = found.filter((c) => !ingestedEventIds.has(c.calendarEventId));
         } catch {
           // Calendar unavailable — keep the stored meetings, drop candidates.
