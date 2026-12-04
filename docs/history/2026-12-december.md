@@ -1480,9 +1480,17 @@ The client page's "Recent calls" (`findPastClientCalls`) now uses the same four 
 lists.
 
 **A catch-up, not a schedule change.** The cron takes `?days=N` (up to 120) to look further back
-once, at the same six calls per run, oldest first. The schedule stays at two days. Running a
-catch-up summarises every call it newly claims, so it's an AI spend to decide on and is **not run
-by this change**.
+once, at the same six calls per run, oldest first. The schedule stays at two days. Dan approved
+running one (Dec 2026). It's **Actions → VPS ops → task `scribe-catchup`**, which calls
+`run-cron.sh meet-transcripts days=120` until a run defers nothing. `run-cron.sh` now takes one
+optional `key=value` query; anything else is refused.
+
+⚠️ **The catch-up could never have drained without one more fix.** Only `SUMMARISED` calls were
+skipped. A call with no Gemini notes is stored as `NO_TRANSCRIPT`, and it was fetched again on
+every run. With a 120-day window, oldest first, the first six such calls would have filled every
+run's batch for good. Now `scribeShouldIngest` retries a record other than `SUMMARISED` only within
+the normal two-day window, when its notes could still be arriving. Past that window the record is
+final; a failed summary already has its own retry pass.
 
 **What code can't fix:**
 - "Luke x Dan" and "Liam x Dan" name no client, and a first name isn't safe to match on ("Dan" is
@@ -1491,5 +1499,5 @@ by this change**.
 - Kernel's July check-in is filed under Gitwork by hand. Move it with the meeting's client picker
   (`reassignMeetingClient`).
 
-Verified by `meeting-attribution.test.ts` (14 tests), which uses the audit's own cases. Not run
+Verified by `meeting-attribution.test.ts` (16 tests), which uses the audit's own cases, and a `run-cron.sh` test for the query. Not run
 against live calendars from here.

@@ -3,7 +3,7 @@
  * Kernel Gemini notes out of Scribe (Dec 2026).
  */
 import { describe, expect, it } from "vitest";
-import { attributeMeeting, callInvolvesClient, clientDomains, scribeLookbackDays, type AttributionClient } from "../meeting-attribution";
+import { attributeMeeting, callInvolvesClient, clientDomains, scribeLookbackDays, scribeShouldIngest, type AttributionClient } from "../meeting-attribution";
 
 const client = (over: Partial<AttributionClient> & Pick<AttributionClient, "id" | "name" | "slug">): AttributionClient => ({
   website: null,
@@ -94,5 +94,20 @@ describe("scribeLookbackDays", () => {
     expect(scribeLookbackDays("0")).toBe(2);
     expect(scribeLookbackDays("abc")).toBe(2);
     expect(scribeLookbackDays("1.5")).toBe(2);
+  });
+});
+
+describe("scribeShouldIngest", () => {
+  const now = Date.parse("2026-12-04T12:00:00Z");
+  it("a new call, yes; a summarised one, never", () => {
+    expect(scribeShouldIngest(undefined, "2026-08-01T10:00:00Z", now)).toBe(true);
+    expect(scribeShouldIngest("SUMMARISED", "2026-12-04T10:00:00Z", now)).toBe(false);
+  });
+
+  it("a call with no notes is retried while they could still land, then left alone", () => {
+    expect(scribeShouldIngest("NO_TRANSCRIPT", "2026-12-04T10:00:00Z", now)).toBe(true);
+    // ⚠️ Fetched again every run, six of these at the old end stalled a 120-day catch-up.
+    expect(scribeShouldIngest("NO_TRANSCRIPT", "2026-08-01T10:00:00Z", now)).toBe(false);
+    expect(scribeShouldIngest("ERROR", null, now)).toBe(false);
   });
 });

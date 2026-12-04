@@ -170,3 +170,19 @@ export function scribeLookbackDays(param: string | null): number {
   const n = Number(param);
   return param !== null && Number.isInteger(n) && n >= 1 ? Math.min(n, SCRIBE_MAX_LOOKBACK_DAYS) : SCRIBE_LOOKBACK_DAYS;
 }
+
+/**
+ * Should the pass (re)ingest a call it already has a record for? A SUMMARISED one, never. Any
+ * other record is retried only inside the normal two-day window, where Gemini's notes can still
+ * be landing; past it, the record is final (a failed summary has its own retry pass).
+ *
+ * ⚠️ Without this a catch-up never drained: a call with no Gemini notes is stored NO_TRANSCRIPT
+ * and was fetched again on every run, so, oldest first, the first six such calls filled every
+ * run's batch and the backlog behind them never moved.
+ */
+export function scribeShouldIngest(status: string | undefined, callEnd: string | null | undefined, now: number): boolean {
+  if (status === undefined) return true;
+  if (status === "SUMMARISED") return false;
+  const end = callEnd ? new Date(callEnd).getTime() : NaN;
+  return Number.isFinite(end) && now - end < SCRIBE_LOOKBACK_DAYS * 86_400_000;
+}
