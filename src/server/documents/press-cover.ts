@@ -18,6 +18,8 @@
 import { strToU8, unzipSync, zipSync } from "fflate";
 
 import {
+  COVER_CLOSE,
+  COVER_OPEN,
   NS_A,
   NS_PIC,
   NS_WP,
@@ -35,8 +37,9 @@ import {
 } from "@/server/documents/press-template";
 
 /** Wraps the inserted block so a second insert can find and replace it. */
-const OPEN = "<!--gitwork-cover-->";
-const CLOSE = "<!--/gitwork-cover-->";
+// Shared with the template, which fences the cover it builds the same way — see COVER_OPEN there.
+const OPEN = COVER_OPEN;
+const CLOSE = COVER_CLOSE;
 
 const REL = {
   cover: "rIdGwCover",

@@ -1681,7 +1681,18 @@ It keeps the document's own content, declares the namespaces the drawing needs o
 ⚠️ The MENU half is not here. The editor has no menu-extension API — the Insert menu is fixed in
 the vendor bundle — so putting "Cover" there means either injecting it into the DOM, the way the
 tick is moved (§216), or owning the editor's source. That decision is Dan's and is recorded in the
-PR rather than guessed at here. **He chose owning it — §225.**
+PR rather than guessed at here. **He chose owning it — §225**, so the menu item is here after
+all: `insertMenuExtras` on the editor, and three flat entries (Cover: Dark / Light / Simple) on
+Foundry's side, behind `POST /api/documents/[id]/cover`.
+
+⚠️ **The "it replaces, it does not stack" claim above was only half true, and the test said it was
+whole.** The fence lived in `press-cover.ts`, so a cover that function had written could be found
+and replaced — but the TEMPLATE emitted its cover unfenced, and the template's is the cover nearly
+every Gitwork document has. On that path Insert → Cover put a second cover in front of the first:
+a two-page document became three. The unit test could not see it, because it inserted twice with
+the same function and so always had its own fence to find. It was caught by driving the editor and
+reading the page counter. The markers now live in `press-template.ts` and both producers use them,
+and the test that guards it builds from the TEMPLATE and then inserts — the real path.
 
 ## §225 — The editor is ours: the Press editor forked into the repo
 

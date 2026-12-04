@@ -16,9 +16,10 @@
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useTheme } from "@/components/providers/theme-provider";
+import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
 import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-position";
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
@@ -121,6 +122,47 @@ export function PressEditor({
     }
   }, []);
 
+  // Insert → Cover (§224). The cover is a page-anchored picture plus `titlePg`, neither of which
+  // the editor's document model can express, so the work happens on the server against the PACKED
+  // file and the editor is handed the result. Page one changes, so the whole buffer is replaced
+  // rather than patched. The editor could not be extended like this before it was ours (§225) —
+  // `insertMenuExtras` is the hook added for it.
+  const applyCover = useCallback(async (cover: PressCover) => {
+    const id = idRef.current;
+    if (!id) return;
+    setStatus("saving");
+    try {
+      const response = await fetch(`/api/documents/${id}/cover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cover }),
+      });
+      if (!response.ok) {
+        setStatus("error");
+        return;
+      }
+      setBuffer(await response.arrayBuffer());
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+
+  // One entry per cover rather than a submenu: there are three, they are the same three the New
+  // dialog offers, and a flat list is one click instead of two. Only when there is a document
+  // behind the editor — a scratch file has nothing to write the cover back to.
+  const insertMenuExtras = useMemo(
+    () =>
+      documentId
+        ? PRESS_COVER_CHOICES.map((choice) => ({
+            icon: "auto_stories",
+            label: `Cover: ${choice.label}`,
+            onClick: () => void applyCover(choice.value),
+          }))
+        : [],
+    [documentId, applyCover],
+  );
+
   // File → New replaces the loaded document with a blank one. Without this the menu item is
   // inert, because the editor asks the host to do it rather than doing it itself.
   const handleNew = useCallback(() => setBuffer(null), []);
@@ -141,6 +183,7 @@ export function PressEditor({
         author={author}
         onSave={documentId ? handleSave : undefined}
         onNew={handleNew}
+        insertMenuExtras={insertMenuExtras}
       />
     </div>
   );

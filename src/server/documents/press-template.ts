@@ -199,6 +199,19 @@ export interface PressTemplateOptions {
 }
 
 /** The cover's contents, as paragraphs inside the panel. */
+/**
+ * The fence around a cover, so the ONE that is there can be found and replaced.
+ *
+ * Defined here rather than in `press-cover.ts` because BOTH producers have to agree on it and
+ * this is the one they share — `press-cover` imports from this module, not the other way round.
+ * ⚠️ The template emitted its cover unfenced at first, so Insert → Cover (§224) found nothing to
+ * replace on a Gitwork-created document and put a SECOND cover in front of the first. The page
+ * count going 2 → 3 is what gave it away; the unit test could not, because it inserted twice
+ * with the same function and so always had its own fence to find.
+ */
+export const COVER_OPEN = "<!--gitwork-cover-->";
+export const COVER_CLOSE = "<!--/gitwork-cover-->";
+
 export function coverBody(
   options: Required<Pick<PressTemplateOptions, "title">> & PressTemplateOptions,
   palette: Palette,
@@ -457,9 +470,11 @@ export async function buildGitworkPressTemplate(
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:document xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}" xmlns:wp="${NS_WP}"` +
     ` xmlns:a="${NS_A}" xmlns:pic="${NS_PIC}"><w:body>` +
+    COVER_OPEN +
     coverBody({ ...options, title, cover }, palette, REL.mark, printed, bleedAnchor(REL.cover)) +
     `<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>` +
     `<w:r><w:br w:type="page"/></w:r></w:p>` +
+    COVER_CLOSE +
     `<w:p/>` +
     sectPr() +
     `</w:body></w:document>`;

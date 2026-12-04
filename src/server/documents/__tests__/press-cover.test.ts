@@ -88,6 +88,25 @@ describe("inserting a cover", () => {
     expect(doc).toContain("Their own words.");
   });
 
+  it("REPLACES the cover the TEMPLATE built, not just one it built itself", async () => {
+    // ⚠️ The regression this exists for. The test above inserts twice with the same function, so
+    // there is always a fence of its own to find — it passes even when the template emits its
+    // cover unfenced. The real path is template → Insert → Cover, and on that path the cover was
+    // STACKED: a Gitwork document went from two pages to three, with the old cover still behind
+    // the new one. Caught by driving the editor, not by a unit test.
+    const fromTemplate = await buildGitworkPressTemplate({
+      title: "Zaphod",
+      cover: "dark",
+      date: FIXED,
+    });
+    const recovered = insertCover(fromTemplate, { title: "Trillian", cover: "light", date: FIXED });
+    const doc = read(recovered, "word/document.xml");
+
+    expect(doc.split(COVER_OPEN).length - 1).toBe(1);
+    expect(doc).toContain("Trillian");
+    expect(doc).not.toContain("Zaphod");
+  });
+
   it("still opens in the editor's own reader", async () => {
     const out = insertCover(plainDocx(), { title: "T", date: FIXED });
 
