@@ -1482,7 +1482,8 @@ lists.
 **A catch-up, not a schedule change.** The cron takes `?days=N` (up to 120) to look further back
 once, at the same six calls per run, oldest first. The schedule stays at two days. Dan approved
 running one (Dec 2026). It's **Actions → VPS ops → task `scribe-catchup`**, which calls
-`run-cron.sh meet-transcripts days=120` until a run defers nothing. `run-cron.sh` now takes one
+`run-cron.sh meet-transcripts days=120` until a run defers nothing. Each run prints the `errors` from the
+job's answer, which the first run's 600-character cut hid; three calls failed on every run there. `run-cron.sh` now takes one
 optional `key=value` query; anything else is refused.
 
 ⚠️ **The catch-up could never have drained without one more fix.** Only `SUMMARISED` calls were

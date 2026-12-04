@@ -305,7 +305,9 @@ jobs:
           script: |
             for i in $(seq 1 30); do
               out="$(/opt/apps/foundry/run-cron.sh meet-transcripts days=120 2>&1)"; code=$?
-              echo "run $i: $(printf '%s' "$out" | cut -c1-600)"
+              echo "run $i: $(printf '%s' "$out" | cut -c1-300)"
+              # The tail of the answer is the part worth reading when a call fails: its error.
+              printf '%s' "$out" | grep -oE '"errors":\[[^]]*\]' | cut -c1-1500 || true
               [ "$code" -eq 0 ] || { echo "stopping: the job did not answer 2xx"; exit 1; }
               if printf '%s' "$out" | grep -qE '"(dropped|processed)":0[,}]'; then echo "backlog empty after $i runs"; exit 0; fi
               sleep 5
