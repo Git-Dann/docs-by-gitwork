@@ -1842,3 +1842,50 @@ registration in a state it does not recover from. Production is unaffected — v
 one Grid, navigating away and loading a second with StrictMode off, both of which rendered — but
 Grid cannot currently be worked on locally without `reactStrictMode: false`. The fault is inside
 `@casualoffice/sheets`, which we deliberately do not own.
+
+## §227 — The deploy failed on the one path nothing builds
+
+§225 vendored the editor and wired it in as an npm **workspace**. The first push to `main`
+carrying it **failed its production deploy**, and the cause is worth keeping, because every gate
+we have said it was fine.
+
+### What happened
+
+`npm ci` puts a dependency whose version conflicts with the root's INSIDE the workspace that asked
+for it. The editor's React package pins **Tailwind v3**; Foundry is on **v4**. So
+`vendor/docx-editor/packages/react/node_modules/tailwindcss` is a real, load-bearing directory —
+not an artefact.
+
+The image's builder stage copied `/app/node_modules` and nothing else. The nested tree never
+arrived, PostCSS resolved `tailwindcss` to the root v4, and `build:editor` died with *"trying to
+use tailwindcss directly as a PostCSS plugin"*. One line fixes it: the builder now also copies
+`/app/vendor` out of the deps stage, before the source copy.
+
+**Production was never at risk.** The `deploy` job is gated on `build-and-push`, so it was
+**skipped** and the VPS kept serving the previous image. The change simply did not land.
+
+### Why nothing caught it
+
+- `npm run verify` and all three CI jobs build from a **full local install**, where the nested
+  tree is already on disk. They cannot see this.
+- **No job builds the image.** The Dockerfile is exercised for the first time by the deploy
+  itself, on `main`, after the merge — and there is no staging and no branch preview to try it on.
+- The deps stage *was* checked before merging, by replaying it in a scratch tree: `npm ci` with
+  only the package.json files exits 0 and both symlinks appear. That was true, and it was the
+  wrong half. **It verified the stage that worked and never replayed the one that broke** — the
+  builder's selective copy. The same failure as always: verifying the pieces, not the path.
+
+### What was done about it
+
+The fix was confirmed by replaying BOTH stages faithfully: deps → `npm ci` → builder with only
+`/app/node_modules`, which **reproduces the CI error exactly** (exit 1, 0 nested entries); then
+again with the new `COPY --from=deps /app/vendor ./vendor`, which gives 7 nested entries, Tailwind
+3.4.19 resolving, sources intact and **exit 0**.
+
+`dockerfile-workspace-deps.test.ts` is the guard. It is honest about what it is: a **static**
+assertion, because there is no Docker daemon in CI or in a Claude Code sandbox. It cannot prove
+the image builds — it can only stop that one line being dropped, and it fails if the two Tailwind
+majors ever agree, at which point the copy stops being load-bearing and the whole file can go.
+
+⚠️ **The real gap is still open:** nothing builds the image before `main`. Until something does, a
+Dockerfile change is only ever verified by the deploy that runs it.
