@@ -1262,7 +1262,9 @@ Deleting a release, its document link and its project are still the team's (`/ap
   so a release made with a changelog number showed its planning number until it was edited. It is
   saved now.
 - The isolation suite seeds a release per side, snapshots `ClientRelease` for cross-writes, and fills
-  `[releaseId]`. Both Board release routes are now covered, and `UNCOVERED_CEILING` drops 58 → 56.
+  `[releaseId]`. Both Board release PATCH routes now actually run: before, the harness skipped them
+  without counting them, since it drops any write route it can't fill rather than calling it
+  uncovered. `UNCOVERED_CEILING` stays at 58, because only GETs count towards it. CI: LEAK 0, WROTE 0.
 
 Verified by unit tests:
 - `release-changelog-match.test.ts` — matching, `onlyNewer`, dedupe, unnumbered versions;

@@ -22,7 +22,7 @@ import { call, discoverRoutes, judge, keyOf, plan, type Outcome, type Verdict } 
 const KNOWN_FILE = join(__dirname, "known-leaks.json");
 const REPORT_FILE = join(__dirname, ".report.md");
 const UPDATE = process.env.ISOLATION_UPDATE === "1";
-const UNCOVERED_CEILING = 56;
+const UNCOVERED_CEILING = 58;
 
 type Known = { leaks: string[]; writes: string[] };
 
