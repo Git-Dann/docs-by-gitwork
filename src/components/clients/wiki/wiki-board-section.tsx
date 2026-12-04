@@ -31,19 +31,28 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import {
   ArrowUturnLeftIcon,
+  BugAntIcon,
+  CalendarDaysIcon,
   ChatBubbleLeftEllipsisIcon,
   CheckIcon,
+  ChevronDownIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
+  FlagIcon,
   FunnelIcon,
   PlusIcon,
+  RectangleStackIcon,
+  Squares2X2Icon,
 } from "@heroicons/react/24/outline";
+import { Modal } from "@/components/ui/modal";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/format";
 import { fuzzySearch } from "@/lib/fuzzy-search";
 import { Segmented } from "@/components/ui/segmented";
-import { WikiBoardTimeline, type TimelineEditing } from "@/components/clients/wiki/wiki-board-timeline";
-import { WikiBoardSchedule } from "@/components/clients/wiki/wiki-board-schedule";
+import { ReleaseForm, WikiBoardTimeline, type TimelineEditing } from "@/components/clients/wiki/wiki-board-timeline";
+import { KeyDateDialog, WikiBoardSchedule } from "@/components/clients/wiki/wiki-board-schedule";
+import { isoDay } from "@/lib/wiki-board-schedule";
+import { dayOf } from "@/lib/wiki-board-timeline";
 import { useToast } from "@/components/ui/toast";
 import { CardProgressChip, ItemTypeChip, SignOffChip, TierChip } from "@/components/tasks/product-card-parts";
 import { ITEM_TYPE_LABELS } from "@/lib/tasks/product-cards";
@@ -56,6 +65,7 @@ import {
 } from "@/lib/wiki-board";
 import {
   addBoardReleaseApi,
+  addKeyDateApi,
   moveBoardCardApi,
   restoreBoardCardApi,
   saveBoardReleaseApi,
@@ -200,6 +210,10 @@ export function WikiBoardSectionView({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [openCardId]);
   const [adding, setAdding] = useState<string | null>(null); // lane key, or "" for the toolbar
+  // What the Add new menu opens a card as (§217); a column's own + adds a feature card.
+  const [addType, setAddType] = useState<"feature" | "subitem" | "bug" | "feedback">("feature");
+  // The other things Add new makes: a release, or a key date on the Schedule.
+  const [addingOther, setAddingOther] = useState<"release" | "keyDate" | null>(null);
   const [phoneLane, setPhoneLane] = useState<string>(section.lanes[0]?.key ?? "");
   // The same cards four ways: columns (the Board), rows (the Table), releases over time (the
   // Timeline), or by week (the Schedule). The view, the table's grouping and its sort are this
@@ -369,6 +383,31 @@ export function WikiBoardSectionView({
       }
     : {};
 
+  const canEditKeyDates = mode !== "client" && (audience === "client" || target.mode === "internal");
+  const addCard = (t: typeof addType) => () => {
+    setAddType(t);
+    setAdding("");
+  };
+  const toRequests = audience === "client" && target.mode === "public";
+  const addChoices: AddChoice[] = [
+    ...(canAdd
+      ? [
+          { key: "feature", label: "Card", hint: "A feature or a piece of work", icon: Squares2X2Icon, onSelect: addCard("feature") },
+          ...(cards.some((c) => c.itemType === "feature")
+            ? [{ key: "subitem", label: "Sub-item", hint: "One part of a feature card", icon: RectangleStackIcon, onSelect: addCard("subitem") }]
+            : []),
+          { key: "bug", label: "Bug", hint: toRequests ? "Something isn't working. Goes to Requests" : "Something that isn't working", icon: BugAntIcon, onSelect: addCard("bug") },
+          { key: "feedback", label: "Feedback", hint: toRequests ? "A thought or a change. Goes to Requests" : "A thought or a change", icon: ChatBubbleLeftEllipsisIcon, onSelect: addCard("feedback") },
+        ]
+      : []),
+    ...(timelineEditing.onAddRelease
+      ? [{ key: "release", label: "Release", hint: "A version, with its dates", icon: FlagIcon, onSelect: () => setAddingOther("release"), divider: true }]
+      : []),
+    ...(canEditKeyDates
+      ? [{ key: "keyDate", label: "Key date", hint: "A launch, a deadline, an event", icon: CalendarDaysIcon, onSelect: () => setAddingOther("keyDate"), divider: !timelineEditing.onAddRelease }]
+      : []),
+  ];
+
   const open = openId ? cards.find((c) => c.id === openId) ?? null : null;
   const waiting = cards.filter((c) => c.isCard && c.status === "IN_REVIEW" && !c.signOff).length;
   const approved = cards.filter((c) => c.signOff === "approved").length;
@@ -462,18 +501,11 @@ export function WikiBoardSectionView({
                 onPreview={setPreviewing}
               />
             ) : null}
-            {/* The page's main action sits in the shared header (§138). */}
-            {canAdd ? (
+            {/* The page's main action sits in the shared header (§138): one Add new for everything
+                this person may add to the plan (§217), not a button per kind. */}
+            {addChoices.length ? (
               <WikiPageActions>
-                <button
-                  type="button"
-                  className="app-button app-button-primary app-button-sm inline-flex items-center gap-1.5"
-                  onClick={() => setAdding("")}
-                  data-board-add
-                >
-                  <PlusIcon className="h-4 w-4" />
-                  Add card
-                </button>
+                <AddNewMenu choices={addChoices} />
               </WikiPageActions>
             ) : null}
           </div>
@@ -673,6 +705,7 @@ export function WikiBoardSectionView({
         <WikiBoardCardDialog
           mode="add"
           initialLaneKey={adding || addLanes[0]?.key || ""}
+          initialType={adding === "" ? addType : "feature"}
           cards={cards}
           section={section}
           target={target}
@@ -691,6 +724,36 @@ export function WikiBoardSectionView({
           }}
           onDeleted={() => undefined}
           onClose={() => setAdding(null)}
+        />
+      ) : null}
+      {addingOther === "release" && timelineEditing.onAddRelease ? (
+        <Modal open onClose={() => setAddingOther(null)} title="Add a release" panelClassName="w-full max-w-sm">
+          <div className="p-4">
+            <ReleaseForm
+              release={null}
+              close={() => setAddingOther(null)}
+              onSubmit={async (form) => {
+                await timelineEditing.onAddRelease!(form);
+                // Show it where it lives. An empty release is drawn on the Timeline (§214).
+                setView("timeline");
+              }}
+            />
+          </div>
+        </Modal>
+      ) : null}
+      {addingOther === "keyDate" ? (
+        <KeyDateDialog
+          keyDate={null}
+          defaultDay={isoDay(dayOf(new Date()))}
+          canDelete={false}
+          onClose={() => setAddingOther(null)}
+          onDelete={async () => undefined}
+          onSave={async (form) => {
+            await addKeyDateApi(target, form);
+            toast.success("Key date added", `${form.title}.`);
+            refresh();
+            setView("schedule");
+          }}
         />
       ) : null}
     </section>
@@ -821,6 +884,45 @@ function BoardFilters({
  * and a preview of exactly that. It changes the CLIENT's wiki only, which is why the preview sits
  * right beside it: a setting whose effect the team can't see on their own screen read as broken.
  */
+interface AddChoice {
+  key: string;
+  label: string;
+  hint: string;
+  icon: typeof PlusIcon;
+  onSelect: () => void;
+  /** A rule above it: cards, then the plan's other things. */
+  divider?: boolean;
+}
+
+/** The Plan's one Add button (§217): a card of any kind, a release, a key date. */
+function AddNewMenu({ choices }: { choices: AddChoice[] }) {
+  return (
+    <Menu as="div" className="relative shrink-0">
+      <MenuButton className="app-button app-button-primary app-button-sm inline-flex items-center gap-1.5" data-board-add>
+        <PlusIcon className="h-4 w-4" />
+        Add new
+        <ChevronDownIcon className="h-3.5 w-3.5 opacity-80" aria-hidden />
+      </MenuButton>
+      <MenuItems anchor="bottom end" className={cn(menuPanel, "w-[260px] max-w-[calc(100vw-2rem)]")} data-board-add-menu>
+        {choices.map((c) => (
+          <div key={c.key}>
+            {c.divider ? <div className="my-1 border-t border-[var(--border-2)]" /> : null}
+            <MenuItem>
+              <button type="button" className={cn(menuItem, "items-start gap-2.5")} onClick={c.onSelect} data-board-add-choice={c.key}>
+                <c.icon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-3)]" aria-hidden />
+                <span className="min-w-0">
+                  <span className="block text-[var(--text-1)]">{c.label}</span>
+                  <span className="block text-[11px] text-[var(--text-4)]">{c.hint}</span>
+                </span>
+              </button>
+            </MenuItem>
+          </div>
+        ))}
+      </MenuItems>
+    </Menu>
+  );
+}
+
 function ClientViewMenu({
   slug,
   on,

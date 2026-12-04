@@ -26,6 +26,7 @@ import {
   TrashIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
+import { SuggestInput } from "@/components/ui/suggest-input";
 import { cn } from "@/lib/format";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -950,23 +951,16 @@ function BulkValue({
   if (field === "list" || field === "area") {
     const sugg = field === "list" ? lists : section.areas;
     return (
-      <>
-        <input
-          className="app-input h-8 w-[180px] min-w-0 px-2 text-[16px] sm:text-[13px]"
-          list={`bulk-${field}`}
-          value={value}
-          maxLength={field === "list" ? BOARD_LIST_MAX : BOARD_LIMITS.area}
-          onChange={(e) => setValue(e.target.value)}
-          placeholder={field === "list" ? "List name" : "Area"}
-          title="Leave it blank to clear it"
-          aria-label={BULK_FIELD_LABELS[field]}
-        />
-        <datalist id={`bulk-${field}`}>
-          {sugg.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      </>
+      <SuggestInput
+        className="app-input h-8 w-[180px] min-w-0 px-2 text-[16px] sm:text-[13px]"
+        value={value}
+        onValueChange={setValue}
+        suggestions={sugg}
+        maxLength={field === "list" ? BOARD_LIST_MAX : BOARD_LIMITS.area}
+        placeholder={field === "list" ? "List name" : "Area"}
+        title="Leave it blank to clear it"
+        aria-label={BULK_FIELD_LABELS[field]}
+      />
     );
   }
   const options: Array<{ value: string; label: string }> =
@@ -1094,19 +1088,14 @@ function PasteDialog({
         />
         <label className="block">
           <span className="widget-data-label text-[var(--text-4)]">Put them in a list</span>
-          <input
+          <SuggestInput
             className="app-input mt-1 h-10 w-full text-[16px] sm:text-sm"
-            list="paste-lists"
             value={list}
+            onValueChange={setList}
+            suggestions={lists}
             maxLength={BOARD_LIST_MAX}
-            onChange={(e) => setList(e.target.value)}
             placeholder="Optional, e.g. QA review: 21 Nov"
           />
-          <datalist id="paste-lists">
-            {lists.map((l) => (
-              <option key={l} value={l} />
-            ))}
-          </datalist>
         </label>
         {plan.header.length ? (
           <div>

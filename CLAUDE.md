@@ -980,3 +980,4 @@ be resolved by reading. Do not renumber either one.
 - **§214** — The Plan is one Timeline the client can edit, and the Changelog feeds it
 - **§215** — The Press cover, edge to edge, in the house's own type
 - **§216** — The editor was redefining Foundry's own design tokens
+- **§217** — The Plan's Add new, and suggestions that aren't the browser's
