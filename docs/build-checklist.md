@@ -24,6 +24,14 @@ That runs, in order: `prisma generate` → `tsc --noEmit` → `eslint` → `vite
 It needs no database, no secrets and no running server, so it works on a fresh clone
 (`npm install` first).
 
+⚠️ **One blind spot, from vendoring the editor (§225/§229).** `npm audit` reads the lockfile, so
+the vendored workspaces' own dependencies **are** still audited — they are real lockfile entries
+(`vendor/docx-editor/packages/*`, nested deps included). What is no longer audited is an advisory
+against **`@casualoffice/docs` itself**: Foundry no longer depends on it from the registry, so if
+one is published for `1.4.2`, nothing here will say so. The vendored tree is pinned at that
+version (`vendor/docx-editor/packages/react/package.json`); check it by hand when reviewing
+advisories, the same way you would any other first-party code.
+
 **`audit:dependencies` gates the two trees at different levels (October 2026):** production
 dependencies fail at **high**, dev-only dependencies at **critical**. A single `--audit-level=high`
 over everything had become unpassable: `braces` (via `eslint-config-next` → `fast-glob` →

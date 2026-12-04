@@ -992,3 +992,4 @@ be resolved by reading. Do not renumber either one.
 - **§226** — Grid gets its chrome, and the Comments button that could never work
 - **§227** — The deploy failed on the one path nothing builds
 - **§228** — The watchdog was inventing outages, and Grid could not be opened locally
+- **§229** — Grid mounts in its own root, so StrictMode can stay on

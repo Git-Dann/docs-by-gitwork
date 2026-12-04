@@ -13,28 +13,6 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 
 const nextConfig: NextConfig = {
   output: "standalone",
-  /**
-   * ⚠️ OFF because of a vendor bug, not by preference (§228).
-   *
-   * StrictMode mounts, unmounts and mounts again in DEV (it changes nothing in a production
-   * build). `@casualoffice/sheets` keeps a MODULE-LEVEL `loaded` set in its lazy-plugin loader
-   * that is never cleared — `setUniverForLazyLoad(null)` on dispose clears the Univer pointer but
-   * not that set — so the second mount is told every plugin is already registered, registers none
-   * on the new instance, and `createUnit` draws no canvas. Grid rendered its chrome and nothing
-   * else, with no error anywhere, and could not be opened locally at all.
-   *
-   * Everything else was tried first and does not work: there is no reset in the package's public
-   * surface (`@casualoffice/sheets/univer` exports `ensurePlugin` / `setUniverForLazyLoad` and no
-   * way to clear the cache); `lazyPlugins={false}` dodges the loader but drops conditional
-   * formatting, data validation, tables, sort, filter and find/replace; and mounting the editor a
-   * commit late does not help, because React double-invokes effects for a later-mounted child
-   * too — that was measured, not assumed.
-   *
-   * The cost is real and worth stating: Foundry's own code loses StrictMode's double-invoke
-   * check in dev. `grid-strictmode.test.ts` fails the day the vendor clears that cache, which is
-   * the signal to delete this line.
-   */
-  reactStrictMode: false,
   // Drop the `X-Powered-By: Next.js` response header — it volunteers the framework
   // to anyone fingerprinting the stack for known CVEs, and buys nothing.
   // (`Server: nginx/1.24.0` was the matching disclosure on the proxy. The nginx
