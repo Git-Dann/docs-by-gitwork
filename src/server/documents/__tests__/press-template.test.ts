@@ -223,6 +223,15 @@ describe("the cover's own content", () => {
     expect(doc).not.toContain("CLIENT");
   });
 
+  it("sits the mark on the wordmark's line, not on the baseline", async () => {
+    // An inline drawing aligns to the BASELINE, so a 30pt mark hangs below a 26pt wordmark's
+    // optical centre — which is what it did (§218).
+    const doc = (await parts()).doc();
+    const markRun = doc.slice(0, doc.indexOf("<wp:inline"));
+
+    expect(markRun).toContain('<w:position w:val="-11"/>');
+  });
+
   it("carries the circular mark as a real image part", async () => {
     const { has, doc } = await parts();
 

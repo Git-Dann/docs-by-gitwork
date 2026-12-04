@@ -152,7 +152,11 @@ function pageNumberField(style: RunStyle): string {
 function markDrawing(relId: string): string {
   const side = Math.round((30 / 72) * 914400);
   return (
-    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    // An inline drawing sits ON the baseline, so a 30pt mark hangs well below a 26pt wordmark's
+    // optical centre. `w:position` shifts the run in HALF-points: -11 drops it 5.5pt, which puts
+    // the two centres on the same line (§218).
+    `<w:r><w:rPr><w:position w:val="-11"/></w:rPr>` +
+    `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${side}" cy="${side}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
     `<wp:docPr id="1" name="Gitwork"/><wp:cNvGraphicFramePr/>` +
     `<a:graphic><a:graphicData uri="${NS_PIC}"><pic:pic>` +
