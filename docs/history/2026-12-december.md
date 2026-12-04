@@ -1274,3 +1274,123 @@ Verified by unit tests:
 
 Not checked in a running browser: there is no local database (see the memory note on local
 verification). The isolation suite needs Postgres, so it runs in CI, not here.
+
+## §215 — The Press cover, edge to edge, in the house's own type
+
+§213's cover variants were shaded paragraphs, which stop at the margins — a dark band in a white
+frame. Dan sent the two Gitwork templates these are meant to match, and reading them settled every
+open question: the real cover is a **single-cell table as wide as the sheet, inside a first
+section with every margin set to zero**. No image, no anchoring, and no `w:background` (which is
+document-wide and would darken page forty too). It is also what Google Docs produces, so a Press
+file round-trips to Docs and back with its cover intact.
+
+Building it meant dropping the document model — it cannot express a mid-body section break or a
+table that is the page — so `press-template.ts` now emits the OOXML directly. A template is a
+static starting file, so the model was buying nothing; a test parses the result with `parseDocx`
+to prove the Foundry editor can still open what we write.
+
+To the house spec, measured off those documents rather than guessed: **A4**, 0.75in margins,
+64/48/60pt cover padding, and the real palette — panel `#0C0C18`, ink `#F2EDE4`, accent `#6B52FF`,
+standfirst `#C9C5BE`, labels `#A29F9A`. The title face is **Fraunces**, now embedded in three cuts
+(regular, bold, italic — `w:embedItalic` had to be added; the table only wrote regular and bold).
+
+**Header and footer.** The header is `DOCUMENT NAME // GITWORK`, right. The footer is one line:
+`GITWORK.CO.UK · COMPANY NO. <n> · <page>`, the number read from `GITWORK` rather than typed in.
+Both JetBrains Mono, and both pinned by `w:header`/`w:footer` — the distances from the paper's
+edge, without which the bands drift with the content.
+
+### Four things that only a render could have told us
+
+Each of these passed `tsc`, passed the tests as written, and was wrong on paper. They were found
+by converting the .docx with LibreOffice and **sampling the corner pixels**.
+
+1. **A table is only as tall as its text.** The panel stopped where the words stopped. The row is
+   now pinned with `w:trHeight`.
+2. **At exactly the page height the cover spills**, and the file opens a page longer with a blank
+   second. The row is one twip short — 1/1440 inch, below a pixel; a whole point short leaves a
+   white hairline along the bottom.
+3. **At exactly the page width, rounding leaves a hairline down the right edge.** The panel
+   overshoots the sheet by 40 twips.
+4. **An empty header part still reserves a band.** Referencing a blank header to keep the body
+   strapline off the cover cost a ~13pt white strip along the top, because Word and LibreOffice
+   give any referenced header a minimum height. The cover section now references nothing at all.
+
+⚠️ The cost of (4): the Foundry editor's own renderer falls back to the only header in the package
+and PREVIEWS the strapline across the cover. The file is right, which is what gets sent. That
+renderer already disagrees about the page count too (it says three where Word and LibreOffice say
+two), so its pagination is not the thing to tune the document against.
+
+### Elsewhere
+
+- **Press follows Foundry's theme.** It has no appearance prop the way the grid does; it reads
+  `casual-editor:color-theme` from localStorage once, at mount. The wrapper writes that key and
+  remounts on a theme change. A test looks in the installed bundle for the key, so the upgrade
+  that renames it fails there rather than silently in the UI.
+- **A Press or Grid card opened Blocks.** `docHref` special-cased only `DECK`, so both file-backed
+  types landed in the editor that reads `DocumentSection` and showed an empty block list. It now
+  routes by `FILE_BACKED_DOC_TYPES`.
+- **The card meta said "0 blocks"** on a Word document — not a small number, the wrong unit. A
+  file-backed card says what it is (Docx / Xlsx / Slides), and the status moved up beside the
+  date instead of sitting on a line of its own.
+- The circular marks are masked to a true circle (`scripts/build-press-marks.mjs`): the originals
+  are square images of a round mark, invisible on white and a pale box on the dark panel.
+
+## §216 — The editor was redefining Foundry's own design tokens
+
+Dan: *"where has my main font gone!!!!"* — a Portal client record, its name set in a geometric
+sans instead of the house serif.
+
+`@casualoffice/docs/styles.css` opens with a bare `:root { … }` block of **95 custom properties**,
+and **18 of them are names Foundry and Tailwind already own**: `--font-sans`, `--font-mono`,
+**`--font-display`**, the `--text-*` scale, `--leading-*`, `--tracking-*`, every `--radius-*`, and
+both easings. Importing that sheet re-declares the design system's primitives at the DOCUMENT
+root, not inside the editor — so `--font-display` became `"Manrope", …`, `--text-xs` became 11px
+instead of 0.75rem, `--radius-md` became 6px instead of 0.375rem, and so on. Every Foundry
+heading, and every `text-xs` / `rounded-md` / `ease-out` utility in the app, changed on any page
+while the editor's CSS was live. It has been live since the suite arrived in §194.
+
+Measured rather than reasoned about: the token values were read off `document.documentElement` on
+a Docs page and again on a Press page, and the eighteen that differ are the eighteen above.
+
+The fix is not an override war. **`scripts/build-press-chrome.mjs` generates a copy of that
+stylesheet with its bare `:root` rescoped to `.ep-root`**, the editor's own root element, and the
+wrapper imports the copy. The tokens still reach the whole editor, dialogs included, and reach
+nothing else. Three tests hold it: the committed file must equal a fresh regeneration from the
+installed package (so an upgrade that reintroduces it fails here), no bare `:root` may survive in
+it, and its tokens must still be present under `.ep-root`.
+
+⚠️ The stylesheet references its own faces **relatively** (`url(fonts/Carlito-Regular.woff2)`),
+which resolves against the sheet's location — a copy under `src/` cannot find them and the build
+fails outright. The script copies those 20 files to `public/fonts/press-chrome/` and makes the
+urls absolute, `public/` because the Dockerfile copies it wholesale while a standalone build
+traces only what it can see (§209's reason for the .ttf files).
+
+### Two smaller things in the same chrome
+
+- **The tick is at the end of the word now.** The editor marks the active menu choice by
+  PREFIXING the label with one — the text is literally `"✓ Theme: match system"`, built in the
+  bundle as `` `${active ? "✓ " : ""}…` ``. No class, no i18n key, no separate indicator element,
+  so there is nothing for CSS to reorder. `menu-check-position.ts` moves it in the DOM, on one
+  span, and leaves any item that does not start with a tick alone — so the day the vendor stops
+  prefixing, it becomes a no-op rather than a defect.
+- **The Page-setup chevrons are the house arrow.** They were bare `<select>`s with
+  `appearance: auto` — the BROWSER's chevron, jammed 8px from the edge. Same arrow and inset as
+  `.app-select`, scoped to `.ep-root`. `!important` is needed and earned: the vendor writes those
+  controls' padding as an inline style attribute, which beats any stylesheet rule on specificity;
+  without it the computed `padding-right` stayed at 8px and the arrow never appeared.
+
+### A merge left conflict markers in CLAUDE.md, and four citations pointed at nothing
+
+Both shipped, and `npm run verify` could not see either. `CLAUDE.md` was committed and pushed with
+`<<<<<<< HEAD` still in its history index: the marker check that was run by hand covered `src/`,
+`docs/` and `scripts/` — not the repo root. And four comments cited **§214**, a section that was
+never written, because the history landed as §215 after a renumber and the citations did not move
+with it. CLAUDE.md opens by promising *"Every §N in this codebase resolves here"*, and nothing
+enforced it.
+
+`src/testing/__tests__/history-citations.test.ts` now does: no conflict marker in ANY tracked text
+file (every file git knows about, not a directory list — the one that got through was at the root),
+every `§N` cited in the code resolves to the index, and every section a month file defines is
+listed in it. Two things it deliberately tolerates: `§3` on a line mentioning an RFC is RFC 7591
+§3, not Foundry's; and CLAUDE.md's own numbered headings (`## 4. Module Map`) count as resolvable,
+because `§4` and `§11` are cited throughout and mean exactly those.

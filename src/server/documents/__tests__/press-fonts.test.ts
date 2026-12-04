@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { unzipSync, strFromU8 } from "fflate";
 import { describe, expect, it } from "vitest";
-import { FONT_DIR, deobfuscate } from "@/server/documents/press-fonts";
+import { FACES, FONT_DIR, deobfuscate } from "@/server/documents/press-fonts";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 
 /**
@@ -48,12 +48,10 @@ describe("the document carries the faces", () => {
   it("has a font part for each one", async () => {
     const { names } = await parts();
 
-    expect(names.filter((n) => n.startsWith("word/fonts/")).sort()).toEqual([
-      "word/fonts/font1.odttf",
-      "word/fonts/font2.odttf",
-      "word/fonts/font3.odttf",
-      "word/fonts/font4.odttf",
-    ]);
+    expect(names.filter((n) => n.startsWith("word/fonts/")).sort()).toEqual(
+      // One part per CUT, not per family: Fraunces alone is three (§215).
+      FACES.map((_, index) => `word/fonts/font${index + 1}.odttf`).sort(),
+    );
   });
 
   it("scrambles them so the key actually recovers the font", async () => {
@@ -109,5 +107,22 @@ describe("the document carries the faces", () => {
     }
     expect(rels).toContain("fontTable.xml");
     expect(rels).toContain("settings.xml");
+  });
+});
+
+describe("Fraunces, the cover face", () => {
+  it("embeds all three cuts under one family, each with its own element", async () => {
+    const table = (await parts()).read("word/fontTable.xml");
+    const fraunces = /<w:font w:name="Fraunces">([\s\S]*?)<\/w:font>/.exec(table)?.[1] ?? "";
+
+    // A run asking for bold-italic Fraunces falls back to a synthesised slant if the cut is
+    // missing, which is exactly the "looks nearly right" failure embedding exists to prevent.
+    expect(fraunces).toContain("w:embedRegular");
+    expect(fraunces).toContain("w:embedBold");
+    expect(fraunces).toContain("w:embedItalic");
+  });
+
+  it("ships the licence beside the files", () => {
+    expect(existsSync(join(FONT_DIR, "LICENSE-Fraunces.txt"))).toBe(true);
   });
 });

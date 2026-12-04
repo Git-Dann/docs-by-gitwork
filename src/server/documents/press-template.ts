@@ -1,223 +1,336 @@
 /**
  * The Gitwork Press template — what a new Word-compatible document starts as.
  *
- * WHY THIS IS A .docx AND NOT CSS
- * Press renders a real Word document, and the client opens the file we send them. A cover, a
- * running header and a footer drawn in the editor's chrome would vanish the moment that file left
- * Foundry. The branding has to live INSIDE the document — in its section properties, its header
- * and footer parts and its run formatting — which is what this module builds.
+ * WHY THE WHOLE PACKAGE IS WRITTEN BY HAND
+ * The first version built the cover through `@casualoffice/docs`'s document model. The model has
+ * no way to express the two things the house cover actually needs — a mid-body section break, and
+ * a table whose cell is the page — so the cover came out as shaded paragraphs inside the margins:
+ * a dark band with a white frame round it (§213). This module now emits the OOXML directly. A
+ * template is a static starting file, so there is nothing the model was buying. `press-template`
+ * tests parse the result with `parseDocx` to prove the editor can still open what we write.
  *
- * WHY IT IS BUILT IN THREE STEPS RATHER THAN ONE
- * `createDocx()` is the obvious call and it is the wrong one here: it does not write header or
- * footer PARTS. It writes the reference into `document.xml` — as `r:id="undefined"`, pointing at a
- * relationship that does not exist — and emits no `word/header1.xml`. The result is not an
- * unbranded document, it is a broken one, and nothing short of unzipping the output shows it:
- * `tsc` passes, the build passes, and `parseDocx` round-trips the body quite happily.
+ * HOW THE COVER BLEEDS TO THE EDGE
+ * Two sections. The FIRST has every margin set to zero and holds a single-cell table as wide as
+ * the sheet, with the panel colour as its cell fill — so the colour runs to all four edges, and
+ * the cover's own padding is the cell's padding. The SECOND restores the 0.75in body margins and
+ * carries the running header and footer. This is the same construction as the house Gitwork
+ * templates in Google Docs, which is deliberate: it is what Docs produces, so these files
+ * round-trip to Docs and back without the cover falling apart. It needs no image, no anchoring
+ * and no `w:background` (which is document-wide and would darken page forty too).
  *
- * So instead:
- *   1. `baseScaffold()` zips a minimal OOXML package that already HAS the four header/footer parts
- *      and their relationships, using `fflate` (already a direct dependency).
- *   2. `parseDocx(..., { parseHeadersFooters: true })` reads it into the document model.
- *   3. The cover, header and footer content are filled in, and `repackDocx()` writes it back —
- *      which preserves every part it did not author, references intact.
- *
- * The scaffold is generated rather than committed so the branding stays reviewable in a diff: a
- * checked-in .docx is a zip, and nobody can see what changed inside one.
- *
- * Units are OOXML's own, and they are not forgiving:
- *   · twips on the page — 1 inch = 1440.
- *   · HALF-points for font size — `fontSize: 22` is 11pt, not 22pt.
- *   · twentieths of a point for line spacing — 276 is single spacing at 11pt.
- *   · colour is `{ rgb: "2563EB" }`, NOT the bare string. A bare string is dropped silently, which
- *     is how the first draft of this file lost every brand colour without failing anything.
+ * GEOMETRY
+ * A4, matching the house templates — not Letter. Twips throughout (1in = 1440, 1pt = 20), except
+ * `w:sz`, which is HALF-points, and the drawing extents, which are EMU (1in = 914400).
  */
 
-import { zipSync, strToU8 } from "fflate";
-import { parseDocx, repackDocx } from "@casualoffice/docs/headless";
-import type { PressCover } from "@/types/proposal";
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
+import { strToU8, zipSync } from "fflate";
+
+import { GITWORK } from "@/lib/gitwork";
 import { embedPressFonts } from "@/server/documents/press-fonts";
+import type { PressCover } from "@/types/proposal";
 
-/** 1 inch, in twips. */
-const INCH = 1440;
-/** US Letter, in twips — matches the scaffold's `pgSz`. */
-const PAGE_WIDTH = 12240;
-
-/**
- * Gitwork's faces, by the names Word looks for.
- *
- * ⚠️ A .docx carries font NAMES, not fonts: on a machine without Inter installed, Word substitutes,
- * so the document reads as Gitwork here and as something else on the client's screen. Embedding is
- * the fix and is NOT done. Foundry's fonts come from `@fontsource-variable/*`, which ship WOFF2
- * only where Word needs TTF, and Inter here is a variable font, so it also needs instancing to
- * static weights before it could be embedded.
- */
-const DISPLAY = "DM Serif Display";
-const BODY = "Inter";
-const MONO = "JetBrains Mono";
-
-/** Gitwork blue (--brand-500) and --text-1 / --text-3, as OOXML wants them: hex, no `#`. */
-const BRAND = "2563EB";
-const INK = "0F172A";
-const MUTED = "475569";
-
-/** The relationship ids the scaffold declares; the model is keyed by these after parsing. */
-const REL = {
-  headerDefault: "rIdHdrDefault",
-  footerDefault: "rIdFtrDefault",
-  headerFirst: "rIdHdrFirst",
-  footerFirst: "rIdFtrFirst",
-} as const;
-
-type Run = Record<string, unknown>;
-type Block = Record<string, unknown>;
-
-function run(text: string, formatting: Record<string, unknown> = {}): Run {
-  return {
-    type: "run",
-    content: [{ type: "text", text }],
-    formatting: { fontFamily: { ascii: BODY, hAnsi: BODY }, fontSize: 22, ...formatting },
-  };
-}
-
-function paragraph(content: Run[], formatting: Record<string, unknown> = {}): Block {
-  return { type: "paragraph", content, formatting: { lineSpacing: 276, ...formatting } };
-}
-
-/** An empty line — the cover is the one place vertical rhythm is set by hand, not by a style. */
-function spacer(): Block {
-  return paragraph([]);
-}
-
-/**
- * The page number, as three runs.
- *
- * Word stores a field as begin / instruction / end rather than as a value, so this is not a
- * number — it is an instruction the reader evaluates. That is why the footer is right on page 40
- * of a document we never opened.
- */
-function pageNumberField(formatting: Record<string, unknown>): Run[] {
-  return [
-    { type: "run", content: [{ type: "fieldChar", charType: "begin" }], formatting },
-    { type: "run", content: [{ type: "instrText", text: " PAGE " }], formatting },
-    // `separate`, then a RESULT run, then `end`. Without these two Word has nowhere to put the
-    // number, so it renders the result in its own default face — which is exactly why the footer
-    // read as mono "Gitwork" next to a serif, oversized "2" (§206). The "1" is a placeholder Word
-    // overwrites on open; its formatting is what survives.
-    { type: "run", content: [{ type: "fieldChar", charType: "separate" }], formatting },
-    { type: "run", content: [{ type: "text", text: "1" }], formatting },
-    { type: "run", content: [{ type: "fieldChar", charType: "end" }], formatting },
-  ];
-}
+export { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
 const OOXML_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
 const OOXML_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+const NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 
-function headerFooterPart(tag: "hdr" | "ftr"): string {
-  // Deliberately empty: every word in the header and footer is written by this module through the
-  // document model, so the scaffold only has to make the PARTS exist.
-  return `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:${tag} xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}"><w:p/></w:${tag}>`;
-}
+/** A4 and the body margins the house templates use, in twips. */
+const PAGE = { width: 11906, height: 16838 };
+/** The panel overshoots the sheet so rounding cannot leave a hairline down an edge. */
+const BLEED = 40;
+const BODY_MARGIN = 1080; // 54pt
+const HEADER_MARGIN = 600; // 30pt
+/** Cell padding: 64pt / 48pt / 60pt, as measured off the house cover. */
+const CELL_PAD = { top: 1280, bottom: 960, side: 1200 };
 
-/**
- * A minimal, valid .docx carrying the four header/footer parts, their relationships, and a
- * `sectPr` that references them. `titlePg` is what keeps the running header and footer OFF the
- * cover: it tells Word to use the `first` header and footer on page one, and those are left empty.
- * Without it the title is stamped across its own cover page.
- */
-function baseScaffold(): Uint8Array {
-  const contentTypes = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-<Default Extension="xml" ContentType="application/xml"/>
-<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-${["header1", "header2"]
-  .map(
-    (n) =>
-      `<Override PartName="/word/${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>`,
-  )
-  .join("\n")}
-${["footer1", "footer2"]
-  .map(
-    (n) =>
-      `<Override PartName="/word/${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>`,
-  )
-  .join("\n")}
-</Types>`;
-
-  const packageRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="rId1" Type="${OOXML_R}/officeDocument" Target="word/document.xml"/>
-</Relationships>`;
-
-  const documentRels = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-<Relationship Id="${REL.headerDefault}" Type="${OOXML_R}/header" Target="header1.xml"/>
-<Relationship Id="${REL.footerDefault}" Type="${OOXML_R}/footer" Target="footer1.xml"/>
-<Relationship Id="${REL.headerFirst}" Type="${OOXML_R}/header" Target="header2.xml"/>
-<Relationship Id="${REL.footerFirst}" Type="${OOXML_R}/footer" Target="footer2.xml"/>
-</Relationships>`;
-
-  const document = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
-<w:document xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}"><w:body>
-<w:p/>
-<w:sectPr>
-<w:headerReference w:type="default" r:id="${REL.headerDefault}"/>
-<w:footerReference w:type="default" r:id="${REL.footerDefault}"/>
-<w:headerReference w:type="first" r:id="${REL.headerFirst}"/>
-<w:footerReference w:type="first" r:id="${REL.footerFirst}"/>
-<w:titlePg/>
-<w:pgSz w:w="12240" w:h="15840"/>
-<w:pgMar w:top="${INCH}" w:right="${INCH}" w:bottom="${INCH}" w:left="${INCH}" w:header="720" w:footer="720"/>
-</w:sectPr></w:body></w:document>`;
-
-  return zipSync({
-    "[Content_Types].xml": strToU8(contentTypes),
-    "_rels/.rels": strToU8(packageRels),
-    "word/document.xml": strToU8(document),
-    "word/_rels/document.xml.rels": strToU8(documentRels),
-    "word/header1.xml": strToU8(headerFooterPart("hdr")),
-    "word/header2.xml": strToU8(headerFooterPart("hdr")),
-    "word/footer1.xml": strToU8(headerFooterPart("ftr")),
-    "word/footer2.xml": strToU8(headerFooterPart("ftr")),
-  });
-}
+const DISPLAY = "Fraunces";
+const BODY = "Inter";
+const MONO = "JetBrains Mono";
 
 /**
- * The three front covers a Press document can start with.
+ * The cover palettes.
  *
- * `light` is the house cover. `dark` is the same cover inverted, for a document that will be read
- * on screen or printed on a deck-style job. `simple` drops the display face and the colour
- * entirely — one line of body text — for the documents nobody wants a statement cover on: an NDA,
- * a change order, anything a client just needs to sign.
- *
- * ⚠️ `dark` shades the cover PARAGRAPHS, margin to margin. It is not full bleed, because OOXML has
- * no per-section page background — `w:background` is document-wide, so using it would make page
- * forty dark too. A band is the honest version of this in a .docx; a bleed needs a background
- * image, which is a bigger change than a cover variant. (§213)
+ * `dark` and `light` are the same cover in two grounds. `simple` is the stripped version — no
+ * standfirst, and the title carries the accent itself rather than handing it to a second clause.
  */
-// Re-exported for the callers that already reach for it here; it LIVES in @/types/proposal
-// so the client bundle can have it without this module's `node:fs` (§213).
-export { PRESS_COVERS, type PressCover } from "@/types/proposal";
+interface Palette {
+  /** The panel the whole page is painted with. */
+  panel: string;
+  /** Headline and value text. */
+  ink: string;
+  /** The violet. Unchanged between grounds: it reads on both. */
+  accent: string;
+  /** The standfirst. */
+  body: string;
+  /** Field labels and the tagline. */
+  quiet: string;
+  /** Which circular mark reads on this ground. */
+  mark: string;
+}
 
-/** Paper (where the cover is shaded) and the three ink weights, per variant. */
-const COVER_PALETTE: Record<PressCover, { fill?: string; eyebrow: string; title: string; quiet: string }> = {
-  light: { eyebrow: BRAND, title: INK, quiet: MUTED },
-  dark: { fill: INK, eyebrow: "93C5FD", title: "FFFFFF", quiet: "CBD5E1" },
-  simple: { eyebrow: MUTED, title: INK, quiet: MUTED },
+const PALETTES: Record<PressCover, Palette> = {
+  dark: { panel: "0C0C18", ink: "F2EDE4", accent: "6B52FF", body: "C9C5BE", quiet: "A29F9A", mark: "brand/gitwork-mark-round-light.png" },
+  simple: { panel: "0C0C18", ink: "F2EDE4", accent: "6B52FF", body: "C9C5BE", quiet: "A29F9A", mark: "brand/gitwork-mark-round-light.png" },
+  light: { panel: "F2EDE4", ink: "0C0C18", accent: "6B52FF", body: "3D3A35", quiet: "6B6B6B", mark: "brand/gitwork-mark-round-dark.png" },
 };
 
+/** The running header and footer sit in the same grey on every ground — they are on white paper. */
+const RULE_GREY = "6B6B6B";
+
+function esc(text: string): string {
+  return text
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+interface RunStyle {
+  font?: string;
+  /** Points. Halved on the way out, because `w:sz` is half-points. */
+  size: number;
+  color: string;
+  bold?: boolean;
+  italic?: boolean;
+}
+
+function run(text: string, style: RunStyle): string {
+  const font = style.font ?? BODY;
+  return (
+    `<w:r><w:rPr>` +
+    `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
+    (style.bold ? `<w:b/>` : "") +
+    (style.italic ? `<w:i/>` : "") +
+    `<w:color w:val="${style.color}"/>` +
+    `<w:sz w:val="${style.size * 2}"/><w:szCs w:val="${style.size * 2}"/>` +
+    `</w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`
+  );
+}
+
+interface ParaStyle {
+  /** Points of space after the paragraph. */
+  after?: number;
+  /** Percent of single line spacing; 240 twips is single, so 105 becomes 252. */
+  line?: number;
+  align?: "left" | "right";
+  tabRight?: number;
+}
+
+function para(runs: string, style: ParaStyle = {}): string {
+  const { after = 0, line = 100, align, tabRight } = style;
+  return (
+    `<w:p><w:pPr>` +
+    (align === "right" ? `<w:jc w:val="right"/>` : "") +
+    (tabRight ? `<w:tabs><w:tab w:val="right" w:pos="${tabRight}"/></w:tabs>` : "") +
+    `<w:spacing w:before="0" w:after="${after * 20}" w:line="${Math.round((line / 100) * 240)}" w:lineRule="auto"/>` +
+    `</w:pPr>${runs}</w:p>`
+  );
+}
+
+function pageNumberField(style: RunStyle): string {
+  const rPr =
+    `<w:rPr><w:rFonts w:ascii="${style.font ?? BODY}" w:hAnsi="${style.font ?? BODY}"/>` +
+    `<w:color w:val="${style.color}"/><w:sz w:val="${style.size * 2}"/></w:rPr>`;
+  // Five runs. Without `separate` and a RESULT run Word has nowhere to put the number and falls
+  // back to its own default face — the mono wordmark beside a serif "2" of §206.
+  return (
+    `<w:r>${rPr}<w:fldChar w:fldCharType="begin"/></w:r>` +
+    `<w:r>${rPr}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>` +
+    `<w:r>${rPr}<w:fldChar w:fldCharType="separate"/></w:r>` +
+    `<w:r>${rPr}<w:t>1</w:t></w:r>` +
+    `<w:r>${rPr}<w:fldChar w:fldCharType="end"/></w:r>`
+  );
+}
+
+/** The circular Gitwork mark, inline, at 30pt square. */
+function markDrawing(relId: string): string {
+  const side = Math.round((30 / 72) * 914400);
+  return (
+    `<w:r><w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
+    `<wp:extent cx="${side}" cy="${side}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
+    `<wp:docPr id="1" name="Gitwork"/><wp:cNvGraphicFramePr/>` +
+    `<a:graphic><a:graphicData uri="${NS_PIC}"><pic:pic>` +
+    `<pic:nvPicPr><pic:cNvPr id="1" name="Gitwork"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${side}" cy="${side}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic>` +
+    `</wp:inline></w:drawing></w:r>`
+  );
+}
+
 export interface PressTemplateOptions {
-  /** The document's title — on the cover, and in the running header. */
+  /** The document's title — the cover headline, and the running header. */
   title: string;
-  /** The client it is for, under the title. Omitted for an internal document. */
+  /** The client it is for. Omitted for an internal document. */
   clientName?: string;
-  /** Foundry's document number (e.g. `PROP-2026-014`), in the cover eyebrow. */
+  /** Foundry's document number (e.g. `PROP-2026-014`). */
   documentNumber?: string;
-  /** Which front cover to start with. Defaults to the house `light` cover. */
+  /** Which front cover. Defaults to the house `dark` cover. */
   cover?: PressCover;
-  /** Overrides today's date on the cover. Only so tests can assert a fixed string. */
+  /**
+   * The clause that follows the title in the accent, italic — "converting the golfers you already
+   * have". Ignored by the `simple` cover, which has no room for it.
+   */
+  accentClause?: string;
+  /** The standfirst under the title. Ignored by the `simple` cover. */
+  standfirst?: string;
+  /** The "PREPARED BY" line. */
+  preparedBy?: string;
+  /** The "STATUS" line. Defaults to the house wording. */
+  status?: string;
+  /** Overrides today's date. Only so tests can assert a fixed string. */
   date?: Date;
+}
+
+/** The cover's contents, as paragraphs inside the panel. */
+function coverBody(options: Required<Pick<PressTemplateOptions, "title">> & PressTemplateOptions, palette: Palette, markRel: string, printed: string): string {
+  const { title, clientName, cover = "dark", accentClause, standfirst, preparedBy, status = "Draft for discussion." } = options;
+  const simple = cover === "simple";
+
+  const label = (text: string): string => run(text, { font: MONO, size: 7, color: palette.quiet, bold: true });
+  const value = (text: string): string => run(`   ${text}`, { size: 10, color: palette.ink });
+  const field = (name: string, text: string, after: number): string =>
+    para(label(name) + value(text), { after });
+
+  const eyebrow = clientName ? `${clientName.toUpperCase()}   ×   GITWORK` : "GITWORK";
+
+  return [
+    // The mark, then the wordmark set in the display face. 240pt of space after it is what pushes
+    // the rest of the cover down the page — the house cover's whole vertical rhythm is this one
+    // measurement, not a fixed row height.
+    para(
+      markDrawing(markRel) +
+        run("  Gitwork", { font: DISPLAY, size: 26, color: palette.ink, bold: true }) +
+        run(".", { font: DISPLAY, size: 26, color: palette.accent, bold: true }),
+      { after: 240 },
+    ),
+    para(run(eyebrow, { font: MONO, size: 8, color: palette.ink, bold: true }), { after: 10 }),
+    para(
+      run(simple ? title : `${title} `, {
+        font: DISPLAY,
+        size: 38,
+        color: simple ? palette.accent : palette.ink,
+        bold: true,
+      }) +
+        (!simple && accentClause
+          ? run(accentClause, { font: DISPLAY, size: 38, color: palette.accent, italic: true })
+          : ""),
+      { after: 14, line: 105 },
+    ),
+    !simple && standfirst
+      ? para(run(standfirst, { size: 12, color: palette.body }), { after: 40, line: 145 })
+      : "",
+    clientName ? field("CLIENT", clientName, 5) : "",
+    preparedBy ? field("PREPARED BY", preparedBy, 5) : "",
+    field("DATE", printed, 5),
+    field("STATUS", status, 22),
+    para(run("gitwork.co.uk  ·  From prompt to production.", { font: MONO, size: 7, color: palette.quiet })),
+  ].join("");
+}
+
+/** The full-width, single-cell table that IS the cover. */
+function coverTable(panel: string, contents: string): string {
+  return (
+    `<w:tbl><w:tblPr>` +
+    `<w:tblW w:w="${PAGE.width + BLEED}" w:type="dxa"/>` +
+    `<w:tblLayout w:type="fixed"/>` +
+    // Borders off explicitly: Word's default table style draws hairlines, which on a dark panel
+    // show up as a pale rectangle a few pixels in from each edge.
+    `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"]
+      .map((side) => `<w:${side} w:val="none" w:sz="0" w:space="0"/>`)
+      .join("")}</w:tblBorders>` +
+    `<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>` +
+    `<w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>` +
+    `</w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="${PAGE.width}"/></w:tblGrid>` +
+    // The row is pinned to the full height of the sheet. Without this the table is only as tall
+    // as its text, so the panel stops short of the bottom edge and leaves a white strip — the
+    // exact failure a "full bleed" is supposed to not have. `exact` rather than `atLeast`: if the
+    // cover ever outgrows the page, clipping is visible and a silent spill onto page two is not.
+    `<w:tr><w:trPr><w:trHeight w:val="${PAGE.height - 1}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr>` +
+    `<w:tcW w:w="${PAGE.width + BLEED}" w:type="dxa"/>` +
+    `<w:shd w:val="clear" w:color="auto" w:fill="${panel}"/>` +
+    `<w:tcMar><w:top w:w="${CELL_PAD.top}" w:type="dxa"/><w:left w:w="${CELL_PAD.side}" w:type="dxa"/>` +
+    `<w:bottom w:w="${CELL_PAD.bottom}" w:type="dxa"/><w:right w:w="${CELL_PAD.side}" w:type="dxa"/></w:tcMar>` +
+    `</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`
+  );
+}
+
+const REL = {
+  headerDefault: "rIdHdrDefault",
+  footerDefault: "rIdFtrDefault",
+  mark: "rIdMark",
+} as const;
+
+/**
+ * The cover section's properties: no margins at all, so the table can reach the paper's edge, and
+ * no header or footer — page one carries its own furniture inside the panel.
+ */
+function coverSectPr(): string {
+  return (
+    `<w:sectPr><w:type w:val="nextPage"/>` +
+    // NO header or footer reference, not even an empty one. An empty part still reserves a band:
+    // Word and LibreOffice give a referenced header a minimum height, which on a zero-margin page
+    // pushes the panel down and leaves a ~13pt white strip along the top edge — measured, not
+    // assumed (§215). The cost is that the Foundry editor's own renderer falls back to the only
+    // header in the package and previews the strapline across the cover. The FILE is right, which
+    // is what gets sent; the preview is the vendor's pagination, and it already disagrees about
+    // the page count too.
+
+    `<w:pgSz w:w="${PAGE.width}" w:h="${PAGE.height}"/>` +
+    `<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>` +
+    `</w:sectPr>`
+  );
+}
+
+/** The body section: 0.75in margins, and the running header and footer pinned to the page. */
+function bodySectPr(): string {
+  return (
+    `<w:sectPr>` +
+    `<w:headerReference w:type="default" r:id="${REL.headerDefault}"/>` +
+    `<w:footerReference w:type="default" r:id="${REL.footerDefault}"/>` +
+    `<w:pgSz w:w="${PAGE.width}" w:h="${PAGE.height}"/>` +
+    // `w:header` / `w:footer` are the distances from the paper's edge. They are what PINS the two
+    // bands: without them Word falls back to its own default and the footer drifts with content.
+    `<w:pgMar w:top="${BODY_MARGIN}" w:right="${BODY_MARGIN}" w:bottom="${BODY_MARGIN}"` +
+    ` w:left="${BODY_MARGIN}" w:header="${HEADER_MARGIN}" w:footer="${HEADER_MARGIN}" w:gutter="0"/>` +
+    `</w:sectPr>`
+  );
+}
+
+function headerPart(title: string): string {
+  // The document's name and the agency, split by a double slash. Mono, like the footer — the two
+  // bands are one piece of furniture and reading as one face is the point.
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:hdr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
+    para(run(`${title.toUpperCase()} // GITWORK`, { font: MONO, size: 7, color: RULE_GREY }), {
+      align: "right",
+    }) +
+    `</w:hdr>`
+  );
+}
+
+function footerPart(): string {
+  const style: RunStyle = { font: MONO, size: 7, color: RULE_GREY };
+  // One line, three things: where we are, who we are on the register, and where you are in the
+  // document. The company number comes from `GITWORK` rather than being typed here — it is a
+  // filed fact, and a second copy of it is a second thing to get wrong.
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:ftr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
+    para(
+      run(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}  ·  `, style) +
+        pageNumberField(style),
+    ) +
+    `</w:ftr>`
+  );
 }
 
 /**
@@ -229,22 +342,8 @@ export interface PressTemplateOptions {
 export async function buildGitworkPressTemplate(
   options: PressTemplateOptions,
 ): Promise<ArrayBuffer> {
-  const { title, clientName, documentNumber, cover = "light", date = new Date() } = options;
-
-  const scaffold = baseScaffold();
-  const doc = await parseDocx(
-    scaffold.buffer.slice(
-      scaffold.byteOffset,
-      scaffold.byteOffset + scaffold.byteLength,
-    ) as ArrayBuffer,
-    { parseHeadersFooters: true },
-  );
-
-  const packaged = doc.package as unknown as {
-    document: { content: Block[] };
-    headers?: Map<string, { content: Block[] }>;
-    footers?: Map<string, { content: Block[] }>;
-  };
+  const { title, clientName, cover = "dark", date = new Date() } = options;
+  const palette = PALETTES[cover];
 
   const printed = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -252,84 +351,57 @@ export async function buildGitworkPressTemplate(
     year: "numeric",
   }).format(date);
 
-  // ── The cover ───────────────────────────────────────────────────────────────────────────
-  // Mono eyebrow, serif title, then the quiet facts — the same order the Blocks cover uses, so a
-  // Press document and a Blocks document read as the same house.
-  const ink = COVER_PALETTE[cover];
-  // `dark` is a shaded band, so every cover paragraph carries the fill — including the blank
-  // spacers, or the band would be striped with white gaps.
-  const band = ink.fill ? { shading: { fill: { rgb: ink.fill }, pattern: "clear" as const } } : {};
-  const line = (content: Run[]) => paragraph(content, band);
-  const gap = () => line([]);
+  const contentTypes =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">` +
+    `<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>` +
+    `<Default Extension="xml" ContentType="application/xml"/>` +
+    `<Default Extension="png" ContentType="image/png"/>` +
+    `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
+    `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` +
+    `<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>` +
+    `</Types>`;
 
-  packaged.document.content = [
-    gap(),
-    gap(),
-    ...(cover === "simple" ? [] : [gap()]),
-    line([
-      run(documentNumber ? `GITWORK // ${documentNumber}` : "GITWORK", {
-        fontFamily: { ascii: MONO, hAnsi: MONO },
-        fontSize: 18,
-        bold: true,
-        color: { rgb: ink.eyebrow },
-      }),
-    ]),
-    gap(),
-    line([
-      run(title, {
-        // The simple cover is deliberately set in the body face at body-ish size: it is a label,
-        // not a statement.
-        fontFamily: cover === "simple"
-          ? { ascii: BODY, hAnsi: BODY }
-          : { ascii: DISPLAY, hAnsi: DISPLAY },
-        fontSize: cover === "simple" ? 36 : 72, // 18pt / 36pt
-        bold: cover === "simple",
-        color: { rgb: ink.title },
-      }),
-    ]),
-    gap(),
-    ...(clientName
-      ? [line([run(`Prepared for ${clientName}`, { fontSize: 24, color: { rgb: ink.quiet } })])]
-      : []),
-    line([run(printed, { fontSize: 20, color: { rgb: ink.quiet } })]),
-    ...(ink.fill ? [gap(), gap(), gap()] : []),
+  const packageRels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="rId1" Type="${OOXML_R}/officeDocument" Target="word/document.xml"/>` +
+    `</Relationships>`;
 
-    // Everything above is the cover; the document proper starts on page two.
-    paragraph([{ type: "run", content: [{ type: "break", breakType: "page" }], formatting: {} }]),
-    paragraph([run("")]),
-  ];
+  const documentRels =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">` +
+    `<Relationship Id="${REL.headerDefault}" Type="${OOXML_R}/header" Target="header1.xml"/>` +
+    `<Relationship Id="${REL.footerDefault}" Type="${OOXML_R}/footer" Target="footer1.xml"/>` +
+    `<Relationship Id="${REL.mark}" Type="${OOXML_R}/image" Target="media/mark.png"/>` +
+    `</Relationships>`;
 
-  // ── Running header and footer ──────────────────────────────────────────────────────────
-  // Only the `default` parts are written. The `first` pair stay empty, which together with the
-  // scaffold's `titlePg` is what keeps the cover clean.
-  const quiet = { fontFamily: { ascii: MONO, hAnsi: MONO }, fontSize: 16, color: { rgb: MUTED } };
+  const document =
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:document xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}" xmlns:wp="${NS_WP}"` +
+    ` xmlns:a="${NS_A}" xmlns:pic="${NS_PIC}"><w:body>` +
+    coverTable(palette.panel, coverBody({ ...options, title, cover }, palette, REL.mark, printed)) +
+    // The section break lives in the pPr of the paragraph that ENDS the section, so this empty,
+    // 1pt paragraph is what closes the cover and starts page two. Give it a real size and it
+    // adds a sliver of panel-coloured paper below the table.
+    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="1" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${coverSectPr()}</w:pPr></w:p>` +
+    `<w:p/>` +
+    bodySectPr() +
+    `</w:body></w:document>`;
 
-  const defaultHeader = packaged.headers?.get(REL.headerDefault);
-  if (defaultHeader) {
-    defaultHeader.content = [
-      paragraph([run(title, { fontSize: 16, color: { rgb: MUTED } })], { alignment: "right" }),
-    ];
-  }
+  const mark = readFileSync(join(process.cwd(), "public", palette.mark));
 
-  const defaultFooter = packaged.footers?.get(REL.footerDefault);
-  if (defaultFooter) {
-    defaultFooter.content = [
-      paragraph(
-        [
-          run("Gitwork", quiet),
-          // A right-aligned tab stop at the right margin, so the wordmark sits left and the page
-          // number sits right rather than the pair drifting together against one edge.
-          { type: "run", content: [{ type: "tab" }], formatting: quiet },
-          ...pageNumberField(quiet),
-        ],
-        {
-          tabs: [{ position: PAGE_WIDTH - INCH * 2, alignment: "right" }],
-        },
-      ),
-    ];
-  }
+  const packed = zipSync({
+    "[Content_Types].xml": strToU8(contentTypes),
+    "_rels/.rels": strToU8(packageRels),
+    "word/document.xml": strToU8(document),
+    "word/_rels/document.xml.rels": strToU8(documentRels),
+    "word/header1.xml": strToU8(headerPart(title)),
+    "word/footer1.xml": strToU8(footerPart()),
+    "word/media/mark.png": new Uint8Array(mark) as Uint8Array<ArrayBuffer>,
+  });
 
-  // The faces go in LAST, over the packed file: `repackDocx` owns `fontTable` as a known part
-  // and would re-serialise the model's version over anything written through it (§209).
-  return embedPressFonts(await repackDocx(doc));
+  return embedPressFonts(
+    packed.buffer.slice(packed.byteOffset, packed.byteOffset + packed.byteLength) as ArrayBuffer,
+  );
 }

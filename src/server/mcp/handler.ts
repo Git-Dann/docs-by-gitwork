@@ -3081,9 +3081,10 @@ const TOOLS: ToolDef[] = [
           type: "string",
           enum: [...PRESS_COVERS],
           description:
-            "PRESS only — which front cover the Word file starts with. `light` (default) is the " +
-            "house cover, `dark` inverts it, `simple` is a plain label for things like an NDA " +
-            "or a change order. Ignored for every other type.",
+            "PRESS only — which front cover the Word file starts with. All three bleed to the " +
+            "page edge. `dark` (default) is the house cover, `light` is the same on cream, and " +
+            "`simple` drops the standfirst for things like an NDA or a change order. Ignored " +
+            "for every other type.",
         },
       },
       required: ["title"],

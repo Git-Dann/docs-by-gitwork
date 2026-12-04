@@ -43,15 +43,22 @@ interface EmbeddedFace {
   /** The `w:font w:name` it is embedded under — must match what the runs ask for. */
   family: string;
   /** Regular or bold; Word wants them under one `w:font` element per family. */
-  weight: "regular" | "bold";
+  weight: "regular" | "bold" | "italic";
 }
 
-const FACES: readonly EmbeddedFace[] = [
+export const FACES: readonly EmbeddedFace[] = [
   { file: "Inter-Regular.ttf", family: "Inter", weight: "regular" },
   { file: "Inter-Bold.ttf", family: "Inter", weight: "bold" },
   { file: "DMSerifDisplay-Regular.ttf", family: "DM Serif Display", weight: "regular" },
   { file: "JetBrainsMono-Regular.ttf", family: "JetBrains Mono", weight: "regular" },
+  // Fraunces is the cover title's face in the house template (§215); its accent clause is italic.
+  { file: "Fraunces-Regular.ttf", family: "Fraunces", weight: "regular" },
+  { file: "Fraunces-Bold.ttf", family: "Fraunces", weight: "bold" },
+  { file: "Fraunces-Italic.ttf", family: "Fraunces", weight: "italic" },
 ];
+
+/** `w:embedRegular` / `w:embedBold` / `w:embedItalic` — the element name carries the cut. */
+const EMBED_ELEMENT = { regular: "embedRegular", bold: "embedBold", italic: "embedItalic" } as const;
 
 /** Where the committed .ttf files live, relative to the server's working directory. */
 export const FONT_DIR = join(process.cwd(), "public", "fonts", "press");
@@ -86,7 +93,7 @@ function fontTableXml(ids: Map<string, string>): string {
       const embeds = FACES.filter((face) => face.family === family)
         .map(
           (face) =>
-            `<w:embed${face.weight === "bold" ? "Bold" : "Regular"} r:id="${ids.get(face.file)}" w:fontKey="${FONT_KEY}" w:subsetted="0"/>`,
+            `<w:${EMBED_ELEMENT[face.weight]} r:id="${ids.get(face.file)}" w:fontKey="${FONT_KEY}" w:subsetted="0"/>`,
         )
         .join("");
       return `<w:font w:name="${family}">${embeds}</w:font>`;

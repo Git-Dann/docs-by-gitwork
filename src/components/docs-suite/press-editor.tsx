@@ -17,12 +17,24 @@
 
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useRef, useState } from "react";
+
+import { useTheme } from "@/components/providers/theme-provider";
+import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-position";
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
-import "@casualoffice/docs/styles.css";
+// The chrome CSS comes from a GENERATED, rescoped copy: the package ships its tokens on a bare
+// `:root`, which re-declares Foundry's and Tailwind's own at the document root (§216).
+import "./press-chrome.generated.css";
 // Foundry's skin: the token remap that turns the above into Foundry's colours, type and radii.
 import "./docs-suite.css";
+
+/**
+ * The key the editor stores its own light/dark preference under. Read from the vendor bundle —
+ * it is not a documented prop, so `press-editor` tests pin it: if a package upgrade renames it,
+ * the bridge silently stops working and Press goes back to following the OS.
+ */
+export const EDITOR_THEME_KEY = "casual-editor:color-theme";
 
 const DocxEditor = dynamic(
   () => import("@casualoffice/docs").then((m) => ({ default: m.DocxEditor })),
@@ -53,6 +65,21 @@ export function PressEditor({
 }) {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
+  // Press follows Foundry's theme, not the OS's (§215). The editor has no appearance prop the way
+  // the grid does; it reads its own preference out of localStorage ONCE, at mount, so the bridge
+  // is to write that key before it boots and then remount it (via `key`) whenever Foundry's theme
+  // changes. `resolved` is the theme Foundry actually applied — `system` is already folded in.
+  const { resolved } = useTheme();
+  // The active item in the editor's own menus is marked with a LEADING tick; Foundry puts it at
+  // the end (§216).
+  useEffect(() => startMenuTickNormaliser(), []);
+  useEffect(() => {
+    try {
+      window.localStorage.setItem(EDITOR_THEME_KEY, resolved);
+    } catch {
+      // A blocked localStorage only costs the editor its theme; it must not stop the editor.
+    }
+  }, [resolved]);
   // Held in a ref so the save callback can stay referentially stable — the editor registers it
   // once, and a changing identity is how a stale closure gets captured (see the editor-staleness
   // note in the Blocks editor for the version of this that shipped broken).
@@ -109,6 +136,7 @@ export function PressEditor({
         </span>
       ) : null}
       <DocxEditor
+        key={resolved}
         documentBuffer={buffer}
         author={author}
         onSave={documentId ? handleSave : undefined}
