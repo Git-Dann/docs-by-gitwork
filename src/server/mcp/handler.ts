@@ -22,7 +22,8 @@ import {
   type WikiPageType,
   type Prisma as PrismaTypes,
 } from "@prisma/client";
-import { PRESS_COVERS, buildGitworkPressTemplate } from "@/server/documents/press-template";
+import { buildGitworkPressTemplate } from "@/server/documents/press-template";
+import { PRESS_COVERS } from "@/types/proposal";
 import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";

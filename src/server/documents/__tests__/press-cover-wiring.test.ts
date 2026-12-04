@@ -7,7 +7,7 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { PRESS_COVERS } from "@/server/documents/press-template";
+import { PRESS_COVERS } from "@/types/proposal";
 import { proposalCreateSchema } from "@/server/validators";
 
 describe("the API accepts a cover choice", () => {

@@ -44,7 +44,7 @@ import {
 import type { ProposalListItem } from "@/types/proposal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { allowedDocTypes } from "@/lib/templates";
-import type { PressCover } from "@/server/documents/press-template";
+import type { PressCover } from "@/types/proposal";
 import { deckHref, deckTemplateBySlug } from "@/lib/deck-templates";
 
 /**

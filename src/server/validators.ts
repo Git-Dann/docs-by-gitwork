@@ -11,7 +11,7 @@ import { MAX_PLATFORM_LINKS } from "@/lib/platform-links";
 import { LAUNCHPAD_LINK_ERROR, safeLaunchpadLink } from "@/lib/launchpad/field-types";
 import { normalizeGithubRepo } from "@/lib/github";
 import { DOCUMENT_TYPES } from "@/types/proposal";
-import { PRESS_COVERS } from "@/server/documents/press-template";
+import { PRESS_COVERS } from "@/types/proposal";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { ESTIMATE_LIMITS } from "@/lib/wiki-estimates";
 import { COMPARISON_LIMITS as CMP } from "@/lib/wiki-comparisons";

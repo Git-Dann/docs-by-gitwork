@@ -34,6 +34,7 @@
 
 import { zipSync, strToU8 } from "fflate";
 import { parseDocx, repackDocx } from "@casualoffice/docs/headless";
+import type { PressCover } from "@/types/proposal";
 import { embedPressFonts } from "@/server/documents/press-fonts";
 
 /** 1 inch, in twips. */
@@ -195,8 +196,9 @@ ${["footer1", "footer2"]
  * forty dark too. A band is the honest version of this in a .docx; a bleed needs a background
  * image, which is a bigger change than a cover variant. (§213)
  */
-export const PRESS_COVERS = ["light", "dark", "simple"] as const;
-export type PressCover = (typeof PRESS_COVERS)[number];
+// Re-exported for the callers that already reach for it here; it LIVES in @/types/proposal
+// so the client bundle can have it without this module's `node:fs` (§213).
+export { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
 /** Paper (where the cover is shaded) and the three ink weights, per variant. */
 const COVER_PALETTE: Record<PressCover, { fill?: string; eyebrow: string; title: string; quiet: string }> = {

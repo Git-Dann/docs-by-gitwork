@@ -958,3 +958,14 @@ export interface ProposalListItem {
   /** Whether this doc is currently mirrored into the client's wiki Documents section. */
   inWiki?: boolean;
 }
+
+/**
+ * The three front covers a Press document can start with (§213).
+ *
+ * Here, and not in `press-template.ts`, because that module reaches `node:fs` to embed the fonts
+ * and `validators.ts` imports this list — which puts it in the client bundle, where `node:fs` is
+ * an unhandled scheme and the build fails. `tsc` and `npm run verify` both pass on the broken
+ * version; only `next build` catches it. Keep runtime values that a validator needs in a leaf.
+ */
+export const PRESS_COVERS = ["light", "dark", "simple"] as const;
+export type PressCover = (typeof PRESS_COVERS)[number];

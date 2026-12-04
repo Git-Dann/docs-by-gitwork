@@ -1171,3 +1171,12 @@ shading elements are counted against its cover paragraphs. The wiring from the r
 through to those bytes has its own test, because it is one line at each end and one line is what
 gets dropped in a refactor. Not verified in a running browser — Word is where these are seen, and
 there was no Postgres in this container to create one through the UI.
+
+**Follow-up: the cover list had to move.** `PRESS_COVERS` was declared in `press-template.ts`, and
+`validators.ts` imports it — which drags that module, and the `node:fs` its font embedder uses,
+into the client bundle. The smoke build failed with
+`UnhandledSchemeError: Reading from "node:fs" is not handled by plugins`. **`tsc` and
+`npm run verify` both passed on the broken version**; only `next build` catches it, which is the
+lesson worth keeping: a runtime value a Zod schema needs belongs in a leaf module. It now lives in
+`src/types/proposal.ts` beside `DOCUMENT_TYPES`, and `press-template.ts` re-exports it for the
+callers that already reach for it there.
