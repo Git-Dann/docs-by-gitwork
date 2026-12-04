@@ -68,6 +68,7 @@ export function absoluteFontUrls(css) {
   return { css: out, names: [...names] }
 }
 
+<<<<<<< HEAD
 /**
  * The faces a Press DOCUMENT asks for by name, copied so the editor's canvas can render them.
  *
@@ -84,6 +85,8 @@ export const DOC_FACES = [
   ['@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2', 'JetBrainsMono.woff2'],
 ]
 
+=======
+>>>>>>> origin/main
 export function generate() {
   const source = readFileSync(SOURCE, 'utf8')
   const { css: scoped, count } = scopeRootBlocks(source)
@@ -97,9 +100,12 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
   const { text, count, names } = generate()
   mkdirSync(FONT_DIR, { recursive: true })
   for (const name of names) copyFileSync(join(SOURCE, '..', 'fonts', name), join(FONT_DIR, name))
+<<<<<<< HEAD
   for (const [from, to] of DOC_FACES) {
     copyFileSync(require.resolve(from, { paths: [process.cwd()] }), join(FONT_DIR, to))
   }
+=======
+>>>>>>> origin/main
   writeFileSync(OUT, text)
   console.log(
     `press-chrome.generated.css  ${(text.length / 1024).toFixed(0)}KB  ` +

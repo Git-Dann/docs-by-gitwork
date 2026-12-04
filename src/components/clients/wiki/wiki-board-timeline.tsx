@@ -20,7 +20,7 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { menuPanel } from "@/components/ui/menu-styles";
@@ -286,13 +286,10 @@ export function WikiBoardTimeline({
       </label>
     </div>
   );
-  const addRelease = editing.onAddRelease ? <AddRelease onAdd={editing.onAddRelease} /> : null;
-
   if (!versions.length) {
     return (
       <div className="space-y-3" data-board-timeline>
         <div className="flex flex-wrap items-center gap-2">
-          {addRelease}
           {filters}
         </div>
         <p className="py-8 text-center text-[13px] text-[var(--text-4)]">
@@ -331,7 +328,6 @@ export function WikiBoardTimeline({
         >
           {allFolded ? "Expand all" : "Collapse all"}
         </button>
-        {addRelease}
         {filters}
       </div>
 
@@ -773,22 +769,8 @@ function EditRelease({
   );
 }
 
-/** Add a release from the timeline (§214). A version that already exists joins its row. */
-function AddRelease({ onAdd }: { onAdd: NonNullable<TimelineEditing["onAddRelease"]> }) {
-  return (
-    <Popover className="shrink-0">
-      <PopoverButton className="app-button app-button-secondary app-button-sm inline-flex h-8 items-center gap-1.5" data-timeline-add-release>
-        <PlusIcon className="h-4 w-4" />
-        Add release
-      </PopoverButton>
-      <PopoverPanel anchor={{ to: "bottom start", gap: 6 }} className={cn(menuPanel, "w-[280px] p-3")}>
-        {({ close }) => <ReleaseForm release={null} close={close} onSubmit={onAdd} />}
-      </PopoverPanel>
-    </Popover>
-  );
-}
-
-function ReleaseForm({
+/** A release's version, name and dates: changing one here, adding one from the Plan's Add new (§214, §217). */
+export function ReleaseForm({
   release,
   close,
   onSubmit,

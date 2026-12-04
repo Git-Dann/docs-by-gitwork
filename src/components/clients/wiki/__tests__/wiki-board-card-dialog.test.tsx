@@ -258,3 +258,66 @@ describe("signing a card off", () => {
     expect(signOff().querySelector("[data-sign-off-approved]")).not.toBeNull();
   });
 });
+
+describe("adding a card (§217)", () => {
+  const releases: WikiBoardSection["releases"] = [
+    { id: "r1", label: "v2.0.3 · Autumn", version: "v2.0.3", startDate: null, endDate: null, cards: 0, done: 0 },
+    { id: "r2", label: "v2.0.4 · Hidden one", version: "v2.0.4", startDate: null, endDate: null, cards: 0, done: 0, hidden: true },
+    { id: "r3", label: "v2.0.5 · Winter", version: "v2.0.5", startDate: null, endDate: null, cards: 0, done: 0 },
+  ];
+  function add(initialType?: "feature" | "bug") {
+    const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    act(() =>
+      root.render(
+        <QueryClientProvider client={qc}>
+          <WikiBoardCardDialog
+            mode="add"
+            initialType={initialType}
+            cards={[CARD]}
+            section={{ ...SECTION, releases }}
+            target={{ mode: "public", token: "tok" }}
+            audience="client"
+            previewing={false}
+            addLanes={SECTION.lanes.filter((l) => l.canAdd)}
+            canDelete={false}
+            onMove={() => undefined}
+            onOpenCard={() => undefined}
+            onSaved={() => undefined}
+            onAdded={() => undefined}
+            onDeleted={() => undefined}
+            onClose={() => undefined}
+          />
+        </QueryClientProvider>,
+      ),
+    );
+  }
+
+  it("an empty Release says to choose one, and lists the newest first, hidden ones left out", () => {
+    add();
+    expect(rail().textContent).toContain("Choose a release");
+    const sel = rail().querySelector<HTMLSelectElement>('select[aria-label="Release"]')!;
+    expect(Array.from(sel.options).map((o) => o.textContent)).toEqual(["No release", "v2.0.5 · Winter", "v2.0.3 · Autumn"]);
+  });
+
+  it("opens as the kind picked from Add new", () => {
+    add("bug");
+    expect(rail().querySelector<HTMLSelectElement>('select[aria-label="Type"]')!.value).toBe("bug");
+  });
+
+  it("⚠️ Area suggests from the house list, never the browser's <datalist> (the black panel on a Mac)", () => {
+    add();
+    const areaButton = Array.from(rail().querySelectorAll("button")).find((b) => b.getAttribute("aria-label")?.startsWith("Area"))!;
+    act(() => areaButton.click());
+    expect(document.querySelector("datalist")).toBeNull();
+    const input = rail().querySelector<HTMLInputElement>('input[aria-label="Area"]')!;
+    expect(input.getAttribute("list")).toBeNull();
+    const list = document.querySelector("[data-suggest-list]")!;
+    expect(list.textContent).toContain("Rounds");
+    // Picked with the mouse: saved as the card's area.
+    act(() => {
+      list.querySelector("[role=option]")!.dispatchEvent(new MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    });
+    expect(rail().textContent).toContain("Rounds");
+    expect(document.querySelector("[data-suggest-list]")).toBeNull();
+  });
+});

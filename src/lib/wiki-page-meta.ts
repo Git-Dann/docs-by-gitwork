@@ -50,7 +50,7 @@ export const WIKI_PAGE_DESCRIPTIONS: Record<WikiSection, string> = {
   updates: "Our weekly updates to you, and what happened each week.",
   meetings: "Notes, decisions and actions from the meetings we've shared.",
   intake: "Bugs, feedback and requests, and where each one has got to.",
-  board: "The plan: cards you can move, add and sign off, and the timeline phase by phase.",
+  board: "Releases and cards on one timeline: add, move, hide and sign off.",
   launchpad: "Everything we need from you to start and ship.",
   support: "Support figures, month by month.",
   "course-requests": "Golf courses players have asked for, and where each request is.",

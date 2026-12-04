@@ -1395,6 +1395,7 @@ listed in it. Two things it deliberately tolerates: `§3` on a line mentioning a
 §3, not Foundry's; and CLAUDE.md's own numbered headings (`## 4. Module Map`) count as resolvable,
 because `§4` and `§11` are cited throughout and mean exactly those.
 
+<<<<<<< HEAD
 ## §217 — The document cards, rebuilt, and the library that showed nothing on a phone
 
 Dan: *"don't like the meta is clipped and the buttons aren't helpful or clean"*. The card's body
@@ -1463,3 +1464,55 @@ The menu bar and formatting row sat on `--color-surface-strip` → `--surface-1`
 value as the canvas behind them, so the toolbar floated in the background with no edge. The strip
 takes the raised surface now, with a hairline under the whole block — the same figure/ground pair
 the app shell's own bars use.
+=======
+## §217 — The Plan's Add new, and suggestions that aren't the browser's
+
+Dan, with three screenshots of the Plan's Add card: *"need all of these bugs looked at… we need to
+see the releases in here… + Add Card kind of needs to be a button for + Add New… then a drop down
+for task / release / anything else we allow the client to add."*
+
+**1. The black panel.** The Area field (and List) suggested values with `<input list>` +
+`<datalist>`. On macOS that opens the browser's own picker: a black panel as tall as the window,
+drawn over the dialog's labels, which can't be styled. **`SuggestInput`**
+(`src/components/ui/suggest-input.tsx`) replaces every `<datalist>` on the Plan: the card rail's
+Area and List (through `board-pick`'s `TextEditor`), the Table's bulk edit, and the paste dialog's
+list.
+- It uses the house popover (`menuPanel`), portalled to `<body>` and fixed to the input, so a
+  dialog's `overflow: hidden` can't clip it.
+- The shared `Modal` closes only on a click on its own backdrop, so picking from a list outside its
+  panel doesn't close the dialog.
+- A pick is a mousedown, not a click: a cell saves on blur, and a click would blur it first.
+- ↓/↑ and Enter pick from the list. Enter with nothing highlighted is left to the caller, so a cell
+  still saves what was typed.
+- ⚠️ **The first Escape only closes the list**, and the second cancels the edit. Without that, one
+  Escape would close the dialog.
+
+**2. "We need to see the releases in here."** The releases were always in the dialog's Release
+list. An empty pick-one cell read as a bare "—", and its chevron showed only on hover, so nothing
+said it opened a list. `PickCell` takes a `placeholder`: when empty, it shows that with the chevron
+(**Choose a release**, **Choose a tier**, **Choose a feature**). `releaseOptions` lists them
+**newest first**, since a new card usually joins the next release, and leaves hidden ones out
+unless the card is already in one. Table cells pass no placeholder and keep their dash.
+
+**3. One Add new.** The Plan's header button was **Add card**. It is now **Add new ▾**
+(`AddNewMenu`), and the menu holds whatever this person may add:
+- **Card**, **Sub-item** (only when there's a feature card to hang it on), **Bug** and **Feedback**.
+  These open the card dialog already set to that type (`initialType`). On the client's link, Bug
+  and Feedback say *Goes to Requests*.
+- **Release** opens the release form (`ReleaseForm`, now exported) and moves to the Timeline, where
+  an empty release is drawn (§214).
+- **Key date** opens the Schedule's dialog (`KeyDateDialog`, now exported) and moves to the
+  Schedule.
+
+The Timeline's own **Add release** button is gone: two buttons for one thing is what Dan asked to
+be rid of. A column's **+** still adds a feature card to that column. The page description now
+reads *Releases and cards on one timeline: add, move, hide and sign off.*
+
+Verified by unit tests:
+- the card dialog's release prompt and order, opening as a Bug, and Area using the house list (no
+  `<datalist>`, no `list` attribute, a mousedown pick saved);
+- `SuggestInput` — it lives in `<body>`, ↓↓Enter picks without running the caller's Enter, Enter
+  with nothing highlighted is the caller's, and the first Escape only closes the list.
+
+Not checked in a browser: no local database, and no demo route renders the Plan.
+>>>>>>> origin/main

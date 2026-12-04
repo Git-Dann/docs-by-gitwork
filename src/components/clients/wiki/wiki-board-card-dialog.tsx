@@ -85,7 +85,7 @@ import {
   type BoardTarget,
 } from "@/hooks/use-wiki-board";
 import { TASK_PRIORITY_LABELS, type TaskPriority } from "@/types/tasks";
-import type { WikiBoardCard, WikiBoardLane, WikiBoardSection } from "@/types/wiki-board";
+import type { WikiBoardCard, WikiBoardLane, WikiBoardRelease, WikiBoardSection } from "@/types/wiki-board";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
 const PRIORITIES = ["LOW", "MEDIUM", "HIGH"] as const;
@@ -142,6 +142,8 @@ interface Props {
   card?: WikiBoardCard;
   /** Where a new card starts (mode "add"). */
   initialLaneKey?: string;
+  /** What a new card starts as (mode "add"), from the Plan's Add new menu (§217). */
+  initialType?: BoardCardForm["itemType"];
   cards: WikiBoardCard[];
   section: WikiBoardSection;
   target: BoardTarget;
@@ -314,6 +316,7 @@ function CardDialogBody(props: BodyProps) {
   // ---- The card's values: a draft while adding, the saved card (changed in place) when open. ----
   const [form, setForm] = useState<BoardCardForm>(() => ({
     ...EMPTY_CARD_FORM,
+    ...(props.initialType ? { itemType: props.initialType } : {}),
     laneKey: props.initialLaneKey || addLanes[0]?.key || "",
   }));
   const [local, setLocal] = useState<WikiBoardCard | null>(card ?? null);
@@ -1306,6 +1309,7 @@ function Properties({
             value={values.parentId ?? ""}
             onChange={(v) => onParent(v || null)}
             display={values.parentId ? (features.find((f) => f.id === values.parentId)?.title ?? null) : null}
+            placeholder={features.length ? "Choose a feature" : "No feature cards yet"}
             options={[{ value: "", label: features.length ? "Choose a feature card" : "No feature cards yet" }, ...features.map((f) => ({ value: f.id, label: f.title }))]}
           />
         </Row>
@@ -1335,7 +1339,8 @@ function Properties({
             value={values.releaseId ?? ""}
             onChange={(v) => onChange("releaseId", v || null, "release")}
             display={release?.label ?? null}
-            options={[{ value: "", label: "No release yet" }, ...section.releases.map((r) => ({ value: r.id, label: r.label }))]}
+            placeholder={section.releases.length ? "Choose a release" : "No releases yet"}
+            options={[{ value: "", label: "No release" }, ...releaseOptions(section.releases, values.releaseId)]}
           />
         )}
       </Row>
@@ -1389,6 +1394,7 @@ function Properties({
             value={values.tier ?? ""}
             onChange={(v) => onChange("tier", v || null, "tier")}
             display={values.tier ? <TierChip tier={values.tier} /> : null}
+            placeholder="Choose a tier"
             options={[{ value: "", label: "No tier" }, ...TIERS.map((t) => ({ value: t, label: TIER_LABELS[t] }))]}
           />
         )}
@@ -1466,6 +1472,18 @@ function Properties({
       ) : null}
     </dl>
   );
+}
+
+/**
+ * The releases a card can go in (§217): newest first, since a new card usually joins the next
+ * release, not the first one ever planned; hidden ones are left out unless the card is already
+ * in one, so it still shows where it is.
+ */
+export function releaseOptions(releases: readonly WikiBoardRelease[], current: string | null = null): Array<{ value: string; label: string }> {
+  return [...releases]
+    .reverse()
+    .filter((r) => !r.hidden || r.id === current)
+    .map((r) => ({ value: r.id, label: r.hidden ? `${r.label} (hidden)` : r.label }));
 }
 
 function Row({ label, children, top = false }: { label: string; children: ReactNode; top?: boolean }) {
