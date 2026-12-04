@@ -1180,3 +1180,63 @@ into the client bundle. The smoke build failed with
 lesson worth keeping: a runtime value a Zod schema needs belongs in a leaf module. It now lives in
 `src/types/proposal.ts` beside `DOCUMENT_TYPES`, and `press-template.ts` re-exports it for the
 callers that already reach for it there.
+
+## §215 — The Press cover, edge to edge, in the house's own type
+
+§213's cover variants were shaded paragraphs, which stop at the margins — a dark band in a white
+frame. Dan sent the two Gitwork templates these are meant to match, and reading them settled every
+open question: the real cover is a **single-cell table as wide as the sheet, inside a first
+section with every margin set to zero**. No image, no anchoring, and no `w:background` (which is
+document-wide and would darken page forty too). It is also what Google Docs produces, so a Press
+file round-trips to Docs and back with its cover intact.
+
+Building it meant dropping the document model — it cannot express a mid-body section break or a
+table that is the page — so `press-template.ts` now emits the OOXML directly. A template is a
+static starting file, so the model was buying nothing; a test parses the result with `parseDocx`
+to prove the Foundry editor can still open what we write.
+
+To the house spec, measured off those documents rather than guessed: **A4**, 0.75in margins,
+64/48/60pt cover padding, and the real palette — panel `#0C0C18`, ink `#F2EDE4`, accent `#6B52FF`,
+standfirst `#C9C5BE`, labels `#A29F9A`. The title face is **Fraunces**, now embedded in three cuts
+(regular, bold, italic — `w:embedItalic` had to be added; the table only wrote regular and bold).
+
+**Header and footer.** The header is `DOCUMENT NAME // GITWORK`, right. The footer is one line:
+`GITWORK.CO.UK · COMPANY NO. <n> · <page>`, the number read from `GITWORK` rather than typed in.
+Both JetBrains Mono, and both pinned by `w:header`/`w:footer` — the distances from the paper's
+edge, without which the bands drift with the content.
+
+### Four things that only a render could have told us
+
+Each of these passed `tsc`, passed the tests as written, and was wrong on paper. They were found
+by converting the .docx with LibreOffice and **sampling the corner pixels**.
+
+1. **A table is only as tall as its text.** The panel stopped where the words stopped. The row is
+   now pinned with `w:trHeight`.
+2. **At exactly the page height the cover spills**, and the file opens a page longer with a blank
+   second. The row is one twip short — 1/1440 inch, below a pixel; a whole point short leaves a
+   white hairline along the bottom.
+3. **At exactly the page width, rounding leaves a hairline down the right edge.** The panel
+   overshoots the sheet by 40 twips.
+4. **An empty header part still reserves a band.** Referencing a blank header to keep the body
+   strapline off the cover cost a ~13pt white strip along the top, because Word and LibreOffice
+   give any referenced header a minimum height. The cover section now references nothing at all.
+
+⚠️ The cost of (4): the Foundry editor's own renderer falls back to the only header in the package
+and PREVIEWS the strapline across the cover. The file is right, which is what gets sent. That
+renderer already disagrees about the page count too (it says three where Word and LibreOffice say
+two), so its pagination is not the thing to tune the document against.
+
+### Elsewhere
+
+- **Press follows Foundry's theme.** It has no appearance prop the way the grid does; it reads
+  `casual-editor:color-theme` from localStorage once, at mount. The wrapper writes that key and
+  remounts on a theme change. A test looks in the installed bundle for the key, so the upgrade
+  that renames it fails there rather than silently in the UI.
+- **A Press or Grid card opened Blocks.** `docHref` special-cased only `DECK`, so both file-backed
+  types landed in the editor that reads `DocumentSection` and showed an empty block list. It now
+  routes by `FILE_BACKED_DOC_TYPES`.
+- **The card meta said "0 blocks"** on a Word document — not a small number, the wrong unit. A
+  file-backed card says what it is (Docx / Xlsx / Slides), and the status moved up beside the
+  date instead of sitting on a line of its own.
+- The circular marks are masked to a true circle (`scripts/build-press-marks.mjs`): the originals
+  are square images of a round mark, invisible on white and a pale box on the dark panel.

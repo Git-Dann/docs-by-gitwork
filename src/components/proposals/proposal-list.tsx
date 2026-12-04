@@ -41,20 +41,40 @@ import {
   useProposalList,
   useToggleProposalFavorite,
 } from "@/hooks/use-proposals";
-import type { ProposalListItem } from "@/types/proposal";
+import type { FileBackedDocumentType, ProposalListItem } from "@/types/proposal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { allowedDocTypes } from "@/lib/templates";
 import type { PressCover } from "@/types/proposal";
 import { deckHref, deckTemplateBySlug } from "@/lib/deck-templates";
 
 /**
- * Where a document opens. Everything goes to the Docs editor except a DECK,
- * which has no sections to render there — it opens in Deck, the thing that can
- * actually edit slides.
+ * Where a document opens.
+ *
+ * Every FILE-BACKED type has its own editor, because none of them has sections for the Blocks
+ * editor to render. Only DECK was listed here, so a Press document and a Grid spreadsheet both
+ * opened in Blocks and showed an empty block list — the editor was reading content that lives on
+ * `pressDoc` / `gridDoc`, not in `DocumentSection` (§215).
  */
+const FILE_BACKED_HREF: Record<FileBackedDocumentType, (id: string) => string> = {
+  DECK: (id) => deckHref(id),
+  PRESS: (id) => `/app/docs/press/${id}`,
+  GRID: (id) => `/app/docs/grid/${id}`,
+};
+
 function docHref(doc: { id: string; documentType?: string | null }): string {
-  return doc.documentType === "DECK" ? deckHref(doc.id) : `/app/docs/${doc.id}`;
+  const open = FILE_BACKED_HREF[doc.documentType as FileBackedDocumentType];
+  return open ? open(doc.id) : `/app/docs/${doc.id}`;
 }
+
+/**
+ * What a card says it IS, where a block count would say nothing. "0 blocks" on a Word document
+ * is not a small number, it is the wrong unit.
+ */
+const FILE_BACKED_META: Record<FileBackedDocumentType, string> = {
+  DECK: "Slides",
+  PRESS: "Docx",
+  GRID: "Xlsx",
+};
 
 /**
  * One link for any document row/card. IN THE SAME TAB — decks used to open a new
@@ -131,11 +151,11 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   GRID: "Grid",
   OTHER: "Document",
 };
-/** The three Press front covers, in the order the modal offers them (§213). */
+/** The three Press front covers, in the order the modal offers them (§214). */
 const PRESS_COVER_CHOICES: Array<{ value: PressCover; label: string; hint: string }> = [
-  { value: "light", label: "Light", hint: "The house cover — serif title on white." },
-  { value: "dark", label: "Dark", hint: "The same cover inverted, for something that gets read on screen." },
-  { value: "simple", label: "Simple", hint: "A plain label. For an NDA or a change order." },
+  { value: "dark", label: "Dark", hint: "The house cover — full-bleed navy, serif title, violet clause." },
+  { value: "light", label: "Light", hint: "The same cover on cream, for something that gets printed." },
+  { value: "simple", label: "Simple", hint: "Title and the facts, no standfirst. For an NDA or a change order." },
 ];
 
 const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
@@ -201,7 +221,7 @@ export function ProposalList() {
     // document's metadata; Deck builds the slides on first open.
     deckTemplate: null as string | null,
     // PRESS only — which front cover the starting .docx is built with (§213).
-    pressCover: "light" as PressCover,
+    pressCover: "dark" as PressCover,
   });
 
   useEffect(() => {
@@ -437,7 +457,7 @@ export function ProposalList() {
       documentType: "PROPOSAL",
       templateId: null,
       deckTemplate: null,
-      pressCover: "light",
+      pressCover: "dark",
     });
   }
 
@@ -449,7 +469,7 @@ export function ProposalList() {
       documentType: "PROPOSAL",
       templateId: null,
       deckTemplate: null,
-      pressCover: "light",
+      pressCover: "dark",
     });
     setIntakeFile(null);
     setIntakeBrief("");
@@ -1749,6 +1769,7 @@ function DocCard({
 }) {
   const fav = proposal.isFavorite ?? false;
   const blocks = proposal.sectionCount ?? 0;
+  const fileMeta = FILE_BACKED_META[proposal.documentType as FileBackedDocumentType];
   const palette = docCoverPalette(`${proposal.clientName ?? ""}|${proposal.title}`);
   const typeLabel = proposal.documentType === "CO" ? "CO" : proposal.documentType;
   return (
@@ -1802,11 +1823,15 @@ function DocCard({
 
       {/* Body — meta readout, status + row actions. */}
       <div className="flex flex-1 flex-col justify-between gap-2 px-3.5 py-2.5">
-        <p className="font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
-          {blocks} {blocks === 1 ? "block" : "blocks"} · {formatUpdatedAt(proposal.updatedAt)}
-        </p>
+        {/* Status, what it is, and when — one line. They were three stacked rows, two of which
+            said almost nothing (§215). */}
         <div className="flex items-center justify-between gap-2">
-        <StatusBadge status={proposal.status} />
+        <div className="flex min-w-0 items-center gap-2">
+          <StatusBadge status={proposal.status} />
+          <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
+            {fileMeta ?? `${blocks} ${blocks === 1 ? "block" : "blocks"}`} · {formatUpdatedAt(proposal.updatedAt)}
+          </span>
+        </div>
         <div className="flex items-center gap-0.5 opacity-0 transition group-hover/card:opacity-100 focus-within:opacity-100">
           <DocLink
             doc={proposal}
