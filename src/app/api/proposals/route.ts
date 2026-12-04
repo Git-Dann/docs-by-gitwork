@@ -237,6 +237,7 @@ export async function POST(request: NextRequest) {
               title: body.title,
               clientName: body.clientName ?? undefined,
               documentNumber,
+              cover: body.pressCover,
             }),
           )
         : undefined;

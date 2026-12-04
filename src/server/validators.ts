@@ -11,6 +11,7 @@ import { MAX_PLATFORM_LINKS } from "@/lib/platform-links";
 import { LAUNCHPAD_LINK_ERROR, safeLaunchpadLink } from "@/lib/launchpad/field-types";
 import { normalizeGithubRepo } from "@/lib/github";
 import { DOCUMENT_TYPES } from "@/types/proposal";
+import { PRESS_COVERS } from "@/server/documents/press-template";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { ESTIMATE_LIMITS } from "@/lib/wiki-estimates";
 import { COMPARISON_LIMITS as CMP } from "@/lib/wiki-comparisons";
@@ -597,6 +598,9 @@ export const proposalCreateSchema = z.object({
   // DECK only — the starting deck's slug (src/lib/deck-templates.ts). Recorded on
   // metadata.deckTemplate; the Deck app materialises the slides on first open.
   deckTemplate: z.string().trim().max(64).optional(),
+  // PRESS only — which front cover the starting .docx is built with (§213). Defaults to the
+  // house `light` cover.
+  pressCover: z.enum(PRESS_COVERS).optional(),
 });
 
 export const supportClientCreateSchema = z.object({

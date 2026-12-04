@@ -22,6 +22,7 @@ import {
   type WikiPageType,
   type Prisma as PrismaTypes,
 } from "@prisma/client";
+import { PRESS_COVERS, buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
@@ -801,7 +802,10 @@ const findMeetingsSchema = z.object({
  * `document-types.test.ts` asserts the exclusion list is exactly the file-backed set, so adding a
  * fourth file-backed type fails loudly instead of quietly becoming creatable.
  */
-const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES;
+// DECK and GRID are file-backed and the MCP has no way to author their bytes, so they stay out.
+// PRESS does not: its starting .docx is built server-side from the Gitwork template, so an agent
+// asking for one gets exactly what the New-document modal gives a person (§213).
+const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES.filter((type) => type !== "PRESS");
 
 export const MCP_CREATABLE_DOCUMENT_TYPES = DOCUMENT_TYPES.filter(
   (type): type is Exclude<DocumentType, (typeof MCP_UNCREATABLE_TYPES)[number]> =>
@@ -814,6 +818,7 @@ const DOCUMENT_TYPE = z.enum(
 
 const createDocumentSchema = z.object({
   title: z.string().min(1).max(200),
+  pressCover: z.enum(PRESS_COVERS).optional(),
   client: z.string().optional(),
   documentType: DOCUMENT_TYPE.optional(),
   productName: z.string().optional(),
@@ -3071,6 +3076,14 @@ const TOOLS: ToolDef[] = [
           type: "string",
           description: "Optional product / project name shown on the proposal cover.",
         },
+        pressCover: {
+          type: "string",
+          enum: [...PRESS_COVERS],
+          description:
+            "PRESS only — which front cover the Word file starts with. `light` (default) is the " +
+            "house cover, `dark` inverts it, `simple` is a plain label for things like an NDA " +
+            "or a change order. Ignored for every other type.",
+        },
       },
       required: ["title"],
       additionalProperties: false,
@@ -3141,6 +3154,20 @@ const TOOLS: ToolDef[] = [
       const isProposal = documentType === "PROPOSAL";
       const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
 
+      // PRESS content is the .docx itself, not sections — the same split the route makes (§199).
+      if (documentType === "PRESS") sectionsCreate = [];
+      const pressDoc =
+        documentType === "PRESS"
+          ? Buffer.from(
+              await buildGitworkPressTemplate({
+                title: parsed.title,
+                clientName,
+                documentNumber,
+                cover: parsed.pressCover,
+              }),
+            )
+          : undefined;
+
       const document = await prisma.document.create({
         data: {
           workspaceId: workspace.id,
@@ -3151,6 +3178,7 @@ const TOOLS: ToolDef[] = [
           templateId: selectedTemplate?.id,
           documentType,
           documentNumber,
+          pressDoc,
           status: "DRAFT",
           title: parsed.title,
           productName: parsed.productName,

@@ -1143,3 +1143,31 @@ check would have refused every server-to-server caller. Use `assertCan`.
 Covered by three tests in `src/server/mcp/__tests__/document-tools-scope.test.ts`, on top of the
 existing per-tool scope sweep that picks the new tool up automatically; the executed-contract one
 was checked against the real bug by disabling the guard and watching it fail.
+
+## §213 — Press gets three front covers, and the MCP can make one
+
+Press started every document with one cover: mono eyebrow, serif title, the quiet facts. Right for
+a proposal, wrong for an NDA, and wrong again for something that will only ever be read on screen.
+There are now three, chosen in the New-document modal and over MCP:
+
+- **`light`** — the house cover, unchanged, and still the default.
+- **`dark`** — the same cover inverted: near-black paper, a pale blue eyebrow, white title.
+- **`simple`** — no display face, no brand colour, title set in the body face at 18pt. For the
+  documents nobody wants a statement cover on.
+
+⚠️ **`dark` is a band, not a bleed.** It shades the cover *paragraphs*, margin to margin, because
+OOXML has no per-section page background: `w:background` is document-wide, so using it would make
+page forty dark too. A true bleed needs a full-page background image, which is a larger change
+than a cover variant. Every cover paragraph carries the fill, blank spacers included — the failure
+mode otherwise is a band striped with white gaps, which is what the test counts.
+
+The same change let **PRESS move out of the MCP's uncreatable list**. DECK and GRID stay out
+because the MCP has no way to author their bytes; PRESS does not have that problem, since its
+starting .docx is built server-side from the Gitwork template. An agent asking for a Press
+document now gets exactly what the modal gives a person, cover choice included.
+
+Verified on the bytes: each variant's `word/document.xml` is unzipped and read, and the dark one's
+shading elements are counted against its cover paragraphs. The wiring from the request body
+through to those bytes has its own test, because it is one line at each end and one line is what
+gets dropped in a refactor. Not verified in a running browser — Word is where these are seen, and
+there was no Postgres in this container to create one through the UI.
