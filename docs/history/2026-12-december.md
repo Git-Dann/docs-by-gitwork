@@ -1632,3 +1632,25 @@ The menu bar and formatting row sat on `--color-surface-strip` → `--surface-1`
 value as the canvas behind them, so the toolbar floated in the background with no edge. The strip
 takes the raised surface now, with a hairline under the whole block — the same figure/ground pair
 the app shell's own bars use.
+
+---
+
+## §223 — One Gemini notes doc, one meeting
+
+The 120-day Scribe catch-up (§218) left three calls failing on every run with a unique-constraint
+error. Scribe finds a call's "Notes by Gemini" doc by title and time, and stores the doc's id in
+`Meeting.conferenceRecordName`, which is unique per workspace. A second calendar event for the same
+call (one was an instance of a recurring event, `…_20260818T103000Z`) found a doc already on
+another meeting, so the upsert broke the constraint. It never stopped retrying, because the event
+was never saved.
+
+`ingestMeeting` (`src/server/meetings.ts`) now checks first: when the doc is already on a different
+meeting, the new event is saved without notes (`NO_TRANSCRIPT`) and isn't summarised. The meeting
+that owns the doc is unchanged. Once the event is older than the lookback, `scribeShouldIngest`
+leaves it alone.
+
+The catch-up workflow (`vps-ops.yml`, task `scribe-catchup`) now prints each run's `errors`, which
+is how these three were found.
+
+Tested in `src/server/__tests__/scribe-summary-retry.test.ts`; the new test fails with the check
+taken out.

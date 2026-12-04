@@ -91,9 +91,20 @@ export async function ingestMeeting(args: IngestMeetingArgs) {
     startISO: args.eventStart,
   }).catch(() => null);
 
+  // A notes doc belongs to one call. The search is by title and time, so a second calendar event
+  // (a recurring instance, a duplicate invite) can find a doc already on another meeting; storing
+  // it again would break the unique doc id and fail this call on every run. Leave this one
+  // without notes instead (§223).
+  const docTaken = notes
+    ? await prisma.meeting.findFirst({
+        where: { workspaceId: args.workspaceId, conferenceRecordName: notes.docId, calendarEventId: { not: args.calendarEventId } },
+        select: { id: true },
+      })
+    : null;
+
   // Fields written only when the notes doc was found. transcriptText holds the Gemini notes
   // text (fed to the summariser); conferenceRecordName holds the Drive doc id for reference.
-  const notesFields = notes
+  const notesFields = notes && !docTaken
     ? {
         conferenceRecordName: notes.docId,
         transcriptText: notes.text,
@@ -117,7 +128,7 @@ export async function ingestMeeting(args: IngestMeetingArgs) {
 
   // Summarise when the notes were just read, or when notes were stored on an earlier run and the
   // summary failed: Retry then works even if this person's Drive can't see the notes doc.
-  if (notes || (meeting.transcriptText && meeting.status !== "SUMMARISED")) {
+  if (notesFields || (meeting.transcriptText && meeting.status !== "SUMMARISED")) {
     await summariseMeeting(meeting.id).catch((err) => {
       console.error("[scribe] summariseMeeting failed", meeting.id, err);
     });
