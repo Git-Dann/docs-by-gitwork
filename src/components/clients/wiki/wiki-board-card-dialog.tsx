@@ -26,6 +26,8 @@ import {
   CheckIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  EyeIcon,
+  EyeSlashIcon,
   FlagIcon,
   LinkIcon,
   PhotoIcon,
@@ -156,6 +158,8 @@ interface Props {
   onSaved: (card: WikiBoardCard) => void;
   onAdded: (card: WikiBoardCard) => void;
   onDeleted: (card: WikiBoardCard) => void;
+  /** Hide the card from the Plan, or put it back (§214). Absent, the button isn't shown. */
+  onHide?: (card: WikiBoardCard, hidden: boolean) => Promise<void>;
   onClose: () => void;
 }
 
@@ -976,6 +980,19 @@ function CardDialogBody(props: BodyProps) {
                 data-board-delete
               >
                 <TrashIcon className="h-3.5 w-3.5" /> Delete
+              </button>
+            ) : null}
+            {/* Hide: off the Plan, nothing deleted (§214). The card itself, never a sub-item. */}
+            {props.onHide && local && !props.parent ? (
+              <button
+                type="button"
+                className="app-button app-button-secondary app-button-sm"
+                onClick={() => void props.onHide!(local, !local.hidden)}
+                title={local.hidden ? "Put it back on the plan" : "Take it off the plan. Nothing is deleted, and Show hidden brings it back."}
+                data-board-hide-card
+              >
+                {local.hidden ? <EyeIcon className="h-3.5 w-3.5" /> : <EyeSlashIcon className="h-3.5 w-3.5" />}
+                {local.hidden ? "Show on plan" : "Hide"}
               </button>
             ) : null}
             <p className={cn("mr-auto min-w-0 text-[12px]", saveState.error ? "text-red-700" : "text-[var(--text-4)]")} role="status" data-card-save-state>

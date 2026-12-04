@@ -1,18 +1,28 @@
 "use client";
 
 /**
- * The Board's Timeline: each release as a bar on a calendar, its cards beneath it, like the
+ * The Plan's Timeline: each version as a bar on a calendar, its cards beneath it, like the
  * planning site Big Wedge used before Foundry. Same cards and filters as the Board; clicking a
  * card opens the same detail (feedback, sign-off).
+ *
+ * **One row per version (§214).** Releases that share a version are one row: Wedge's v2.0.4 is
+ * four week-long sessions, and they were four rows whose labels were cut off before the only part
+ * that told them apart. A version with one release is just that release. A version with several
+ * lists them inside it, each with its own bar, dates and editor.
+ *
+ * **Everyone edits the same way.** The client on their link and the team on the internal wiki get
+ * the same controls: add a release, edit one (version, name, dates), hide it, drag a card into
+ * another release, hide a card. What each may do is the caller's to pass in.
  *
  * One scroller holds the header and every row (.widget-card is overflow: hidden, §45.2), and the
  * name rail sticks to the left while the calendar scrolls under it. The maths is in
  * src/lib/wiki-board-timeline.ts.
  */
 
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
-import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
+import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { menuPanel } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/format";
 import { Segmented } from "@/components/ui/segmented";
@@ -20,6 +30,7 @@ import { ITEM_TYPE_LABELS, isItemType } from "@/lib/tasks/product-cards";
 import {
   approvedOpenByRelease,
   cardBehind,
+  combinedState,
   dayOf,
   initialScrollLeft,
   quarterBands,
@@ -31,9 +42,13 @@ import {
   timelineGroups,
   timelineRange,
   todayX,
+  versionRows,
+  versionSpan,
   waitingCount,
+  type ReleaseState,
   type TimelineScale,
 } from "@/lib/wiki-board-timeline";
+import type { BoardReleaseForm } from "@/hooks/use-wiki-board";
 import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
@@ -63,36 +78,61 @@ function shortDate(iso: string | null): string | null {
   return iso ? new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "UTC" }) : null;
 }
 
+/** What a release row's bar is drawn from: one release, or a version's parts put together. */
+interface BarSource {
+  startDate: string | null;
+  endDate: string | null;
+  cards: number;
+  done: number;
+}
+
+type Row =
+  | { kind: "version"; key: string; title: string; version: string | null; name: string | null; single: WikiBoardRelease | null; parts: number; bar: BarSource | null; state: ReleaseState; waiting: number; hidden: boolean; count: number; dropId: string | null }
+  | { kind: "part"; key: string; release: WikiBoardRelease; state: ReleaseState; waiting: number; count: number }
+  | { kind: "card"; card: WikiBoardCard; release: WikiBoardRelease | null; nested: boolean };
+
+const dropKey = (releaseId: string | null) => `rel:${releaseId ?? "none"}`;
+
+export interface TimelineEditing {
+  /** Edit a release: version, name, dates. Absent, releases are read-only here. */
+  onSaveRelease?: (release: WikiBoardRelease, patch: Partial<BoardReleaseForm>) => Promise<void>;
+  /** Hide a release from the timeline, or put it back (§179). Its cards stay on the Board. */
+  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
+  /** Add a release (§214). */
+  onAddRelease?: (input: BoardReleaseForm) => Promise<void>;
+  /** Move a card into another release, by dragging it there (null = no release). */
+  onMoveCard?: (card: WikiBoardCard, releaseId: string | null) => Promise<void>;
+  /** Whether this viewer may move this card. */
+  canMoveCard?: (card: WikiBoardCard) => boolean;
+  /** Hide a card from the Plan, or put it back (§214). */
+  onHideCard?: (card: WikiBoardCard, hidden: boolean) => Promise<void>;
+  /** Whether this viewer may hide this card (the client may hide a dev task they can see). */
+  canHideCard?: (card: WikiBoardCard) => boolean;
+}
+
 export function WikiBoardTimeline({
   cards,
   releases,
   readOnly,
   onOpen,
-  onEditDates,
-  onSetHidden,
-  datesOnly = false,
   searching = false,
+  filtered = false,
+  showHidden = false,
+  editing = {},
 }: {
-  /** The cards in view, already filtered the way the Board is. */
+  /** The cards in view, already filtered the way the Board is (hidden cards included only when shown). */
   cards: WikiBoardCard[];
   releases: WikiBoardRelease[];
   /** A card the viewer can see but not open (the team's dev tasks, for the client). */
   readOnly: (card: WikiBoardCard) => boolean;
   onOpen: (id: string) => void;
-  /**
-   * Who may move a release's dates from here: the team on the internal wiki, and the client on
-   * their link (§178). Absent, the dates are read-only. Dates are YYYY-MM-DD.
-   */
-  onEditDates?: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
-  /** The client edits the dates only: the changelog number is the team's. */
-  datesOnly?: boolean;
-  /**
-   * Hide a release from the timeline, or put it back (§179): whoever may move its dates. Its
-   * cards stay on the Board; "Show hidden" brings it back here.
-   */
-  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
   /** A search is on: every release opens, so a match is never hidden inside a folded one. */
   searching?: boolean;
+  /** A search or filter is on: only releases holding a match show, not empty ones. */
+  filtered?: boolean;
+  /** "Show hidden" is ticked on the Plan: hidden releases show here too, dimmed. */
+  showHidden?: boolean;
+  editing?: TimelineEditing;
 }) {
   const [scale, setScale] = useState<TimelineScale>("weeks");
   const today = useMemo(() => dayOf(new Date()), []);
@@ -101,15 +141,14 @@ export function WikiBoardTimeline({
   const [onlyBehind, setOnlyBehind] = useState(false);
   // Approved cards are signed off, so they're out of the way unless asked for.
   const [showApproved, setShowApproved] = useState(false);
-  // Releases someone hid to keep the timeline clean (§179): out of the way unless asked for.
-  const [showHidden, setShowHidden] = useState(false);
   const approvedOpen = useMemo(() => approvedOpenByRelease(cards), [cards]);
   const stateOf = (r: WikiBoardRelease) => releaseState(r, today, approvedOpen.get(r.id) ?? 0);
   const counts = useMemo(() => timelineCounts(cards, releases, today), [cards, releases, today]);
   const groups = useMemo(
-    () => timelineGroups(cards, releases, { today, showCompleted, showApproved, onlyBehind, showHidden }),
-    [cards, releases, today, showCompleted, showApproved, onlyBehind, showHidden],
+    () => timelineGroups(cards, releases, { today, showCompleted, showApproved, onlyBehind, showHidden, showEmpty: !filtered && !searching }),
+    [cards, releases, today, showCompleted, showApproved, onlyBehind, showHidden, filtered, searching],
   );
+  const versions = useMemo(() => versionRows(groups), [groups]);
   // The calendar spans the releases shown, so hiding finished ones brings it closer to today.
   const shownReleases = useMemo(() => groups.flatMap((g) => (g.release ? [g.release] : [])), [groups]);
   const range = useMemo(() => timelineRange(shownReleases, today, scale), [shownReleases, today, scale]);
@@ -118,11 +157,15 @@ export function WikiBoardTimeline({
   const width = columns.reduce((w, c) => w + c.width, 0);
   const nowX = todayX(today, range, scale);
 
-  // Releases that finished more than a week ago start folded, so the open work is what you see.
-  const [collapsed, setCollapsed] = useState<Set<string>>(
-    () => new Set(releases.filter((r) => r.endDate && dayOf(r.endDate) < today - 7).map((r) => r.id)),
-  );
-  const keyOf = (r: WikiBoardRelease | null) => r?.id ?? "none";
+  // Versions that finished more than a week ago start folded, so the open work is what you see.
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => {
+    const ended = new Set<string>();
+    for (const v of versionRows(timelineGroups(cards, releases))) {
+      const span = versionSpan(v.parts.map((p) => p.release!));
+      if (v.version && span.endDate && dayOf(span.endDate) < today - 7) ended.add(v.key);
+    }
+    return ended;
+  });
   const toggle = (key: string) =>
     setCollapsed((s) => {
       const next = new Set(s);
@@ -130,7 +173,7 @@ export function WikiBoardTimeline({
       else next.add(key);
       return next;
     });
-  const allFolded = groups.length > 0 && groups.every((g) => collapsed.has(keyOf(g.release)));
+  const allFolded = versions.length > 0 && versions.every((v) => collapsed.has(v.key));
   // Searching opens every release: a folded release hid "Big Wedge Handicap Calculation" from a
   // search for "handicap" (Dan, Nov 2026). Folding by hand still works while searching.
   useEffect(() => {
@@ -146,7 +189,7 @@ export function WikiBoardTimeline({
   };
   // Open on today: on first show, and whenever the scale or the span of the calendar changes.
   useLayoutEffect(scrollToToday, [scale, range.start]); // eslint-disable-line react-hooks/exhaustive-deps
-  const hasRows = groups.length > 0;
+  const hasRows = versions.length > 0;
   useEffect(() => {
     // A view that mounts before it has a width (a hidden tab, the board still loading) can't be
     // scrolled yet. Scroll the first time it has one, then stop watching.
@@ -164,12 +207,57 @@ export function WikiBoardTimeline({
   }, [hasRows]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // Rows, flattened, so the rail and the calendar render the same list in the same order.
-  const rows: Array<{ kind: "release"; key: string; release: WikiBoardRelease | null; count: number } | { kind: "card"; card: WikiBoardCard; release: WikiBoardRelease | null }> = [];
-  for (const g of groups) {
-    rows.push({ kind: "release", key: keyOf(g.release), release: g.release, count: g.cards.length });
-    if (!collapsed.has(keyOf(g.release))) for (const c of g.cards) rows.push({ kind: "card", card: c, release: g.release });
+  const rows: Row[] = [];
+  for (const v of versions) {
+    const open = !collapsed.has(v.key);
+    if (!v.version) {
+      rows.push({ kind: "version", key: v.key, title: "No release", version: null, name: null, single: null, parts: 0, bar: null, state: "open", waiting: 0, hidden: false, count: v.loose.length, dropId: dropKey(null) });
+      if (open) for (const c of v.loose) rows.push({ kind: "card", card: c, release: null, nested: false });
+      continue;
+    }
+    const parts = v.parts.map((p) => p.release!);
+    const single = parts.length === 1 ? parts[0] : null;
+    const states = parts.filter((p) => !p.hidden || parts.every((q) => q.hidden)).map(stateOf);
+    const span = versionSpan(parts);
+    const count = v.parts.reduce((n, p) => n + p.cards.length, 0);
+    rows.push({
+      kind: "version",
+      key: v.key,
+      title: single ? single.label : `${v.version} · ${parts.length} parts`,
+      version: v.version,
+      name: single ? (single.name ?? nameFromLabel(single)) : null,
+      single,
+      parts: parts.length,
+      bar: span.startDate || span.endDate ? span : null,
+      state: combinedState(states),
+      waiting: parts.reduce((n, p) => n + waitingCount(p, approvedOpen.get(p.id) ?? 0), 0),
+      hidden: span.hidden,
+      count,
+      dropId: single ? dropKey(single.id) : null,
+    });
+    if (!open) continue;
+    for (const p of v.parts) {
+      const r = p.release!;
+      if (!single) rows.push({ kind: "part", key: `p:${r.id}`, release: r, state: stateOf(r), waiting: waitingCount(r, approvedOpen.get(r.id) ?? 0), count: p.cards.length });
+      for (const c of p.cards) rows.push({ kind: "card", card: c, release: r, nested: !single });
+    }
   }
 
+  // Drag a card onto a release (or "No release") to move it there.
+  const dndId = useId();
+  const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }), useSensor(KeyboardSensor));
+  const canMove = (c: WikiBoardCard) => Boolean(editing.onMoveCard && editing.canMoveCard?.(c));
+  function onDragEnd(e: DragEndEvent) {
+    const card = cards.find((c) => c.id === e.active.id);
+    const over = typeof e.over?.id === "string" ? e.over.id : null;
+    if (!card || !over?.startsWith("rel:") || !editing.onMoveCard) return;
+    const to = over.slice(4) === "none" ? null : over.slice(4);
+    if ((card.release?.id ?? null) === to) return;
+    void editing.onMoveCard(card, to);
+  }
+
+  const toggleClass =
+    "inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]";
   const filters = (
     <div className="flex flex-wrap items-center gap-2 sm:ml-auto">
       {counts.behind ? (
@@ -188,27 +276,25 @@ export function WikiBoardTimeline({
           {counts.behind} behind schedule
         </button>
       ) : null}
-      <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]">
+      <label className={toggleClass}>
         <input type="checkbox" checked={showApproved} onChange={(e) => setShowApproved(e.target.checked)} data-timeline-show-approved />
         Show approved{counts.approved ? ` (${counts.approved})` : ""}
       </label>
-      <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]">
+      <label className={toggleClass}>
         <input type="checkbox" checked={showCompleted} onChange={(e) => setShowCompleted(e.target.checked)} data-timeline-show-completed />
         Show completed{counts.completed ? ` (${counts.completed})` : ""}
       </label>
-      {counts.hidden ? (
-        <label className="inline-flex h-8 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]">
-          <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} data-timeline-show-hidden />
-          Show hidden ({counts.hidden})
-        </label>
-      ) : null}
     </div>
   );
+  const addRelease = editing.onAddRelease ? <AddRelease onAdd={editing.onAddRelease} /> : null;
 
-  if (!groups.length) {
+  if (!versions.length) {
     return (
       <div className="space-y-3" data-board-timeline>
-        <div className="flex flex-wrap items-center gap-2">{filters}</div>
+        <div className="flex flex-wrap items-center gap-2">
+          {addRelease}
+          {filters}
+        </div>
         <p className="py-8 text-center text-[13px] text-[var(--text-4)]">
           {onlyBehind
             ? "Nothing is behind schedule."
@@ -241,136 +327,207 @@ export function WikiBoardTimeline({
         <button
           type="button"
           className="app-button app-button-secondary app-button-sm h-8"
-          onClick={() => setCollapsed(allFolded ? new Set() : new Set(groups.map((g) => keyOf(g.release))))}
+          onClick={() => setCollapsed(allFolded ? new Set() : new Set(versions.map((v) => v.key)))}
         >
           {allFolded ? "Expand all" : "Collapse all"}
         </button>
+        {addRelease}
         {filters}
       </div>
 
-      <div ref={scroller} className="overflow-x-auto rounded-[8px] border border-[var(--border-2)]" data-board-timeline-scroller>
-        <div className="flex min-w-max">
-          {/* Name rail: sticks to the left while the calendar scrolls under it. */}
-          <div ref={rail} className="sticky left-0 z-20 w-[128px] shrink-0 border-r border-[var(--border-2)] bg-[var(--surface-0)] shadow-[-8px_0_0_0_var(--surface-0)] sm:w-[300px]">
-            <div className="flex items-end border-b border-[var(--border-2)] bg-[var(--surface-1)] px-3 pb-2" style={{ height: HEADER_H }}>
-              <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={MONO}>
-                Item
-              </span>
-            </div>
-            {rows.map((row) =>
-              row.kind === "release" ? (
-                <div
-                  key={`r-${row.key}`}
-                  className="group/rel flex w-full items-center border-b border-[var(--border-2)] bg-[var(--surface-1)] pr-1 hover:bg-[var(--surface-2)]"
-                  style={{ height: ROW_H }}
-                >
-                  <button
-                    type="button"
-                    onClick={() => toggle(row.key)}
-                    aria-expanded={!collapsed.has(row.key)}
-                    className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left"
-                    title={row.release?.label ?? "No release"}
-                  >
-                    <ChevronRightIcon
-                      className={cn("h-3.5 w-3.5 shrink-0 text-[var(--text-3)] transition-transform motion-reduce:transition-none", !collapsed.has(row.key) && "rotate-90")}
-                    />
-                    {row.release ? <ReleaseChip state={stateOf(row.release)} /> : null}
-                    {row.release?.hidden ? (
-                      <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the timeline" data-timeline-release-hidden />
-                    ) : null}
-                    <span className={cn("min-w-0 flex-1 truncate text-[12px] font-semibold", row.release?.hidden ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}>
-                      {row.release?.label ?? "No release"}
-                    </span>
-                    <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={MONO}>
-                      {row.count}
-                    </span>
-                  </button>
-                  {row.release && onEditDates ? <EditDates release={row.release} onSave={onEditDates} onSetHidden={onSetHidden} datesOnly={datesOnly} /> : null}
-                </div>
-              ) : (
-                <RailCard key={row.card.id} card={row.card} behind={cardBehind(row.card, row.release, today)} readOnly={readOnly(row.card)} onOpen={onOpen} />
-              ),
-            )}
-          </div>
-
-          {/* Calendar. */}
-          <div className="relative" style={{ width }}>
-            <div className="relative z-10 border-b border-[var(--border-2)] bg-[var(--surface-1)]" style={{ height: HEADER_H }}>
-              {quarters.map((q) => (
-                <div
-                  key={`q-${q.day}`}
-                  className="absolute top-0 flex h-6 items-center justify-center overflow-hidden border-l border-[var(--border-2)] text-[11px] font-semibold text-[var(--text-2)]"
-                  style={{ left: q.x, width: q.width }}
-                >
-                  <span className="truncate px-1">{q.label}</span>
-                </div>
-              ))}
-              {columns.map((c) => (
-                <div
-                  key={`c-${c.day}`}
-                  className="absolute bottom-0 flex h-8 items-center overflow-hidden border-l border-t border-[var(--border-2)] px-1.5 text-[10px] text-[var(--text-3)]"
-                  style={{ left: c.x, width: c.width, ...MONO }}
-                >
-                  <span className="truncate">{c.label}</span>
-                </div>
-              ))}
-            </div>
-
-            {/* Column lines and today, under the rows. */}
-            <div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: HEADER_H }} aria-hidden>
-              {columns.map((c) => (
-                <div key={`l-${c.day}`} className="absolute inset-y-0 border-l border-[var(--border-2)] opacity-60" style={{ left: c.x }} />
-              ))}
-            </div>
-            {nowX !== null ? (
-              <div className="pointer-events-none absolute bottom-0 z-[5]" style={{ left: nowX, top: HEADER_H - 6 }} data-timeline-today aria-hidden>
-                <div className="absolute -left-[5px] top-0 h-3 w-3 rounded-full border-2 border-[var(--brand-600)] bg-[var(--surface-0)]" />
-                <div className="absolute left-0 top-3 bottom-0 w-[2px] -translate-x-1/2 bg-[var(--brand-600)]" />
+      <DndContext id={dndId} sensors={sensors} onDragEnd={onDragEnd}>
+        <div ref={scroller} className="overflow-x-auto rounded-[8px] border border-[var(--border-2)]" data-board-timeline-scroller>
+          <div className="flex min-w-max">
+            {/* Name rail: sticks to the left while the calendar scrolls under it. */}
+            <div ref={rail} className="sticky left-0 z-20 w-[152px] shrink-0 border-r border-[var(--border-2)] bg-[var(--surface-0)] shadow-[-8px_0_0_0_var(--surface-0)] sm:w-[320px]">
+              <div className="flex items-end border-b border-[var(--border-2)] bg-[var(--surface-1)] px-3 pb-2" style={{ height: HEADER_H }}>
+                <span className="text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={MONO}>
+                  Release
+                </span>
               </div>
-            ) : null}
+              {rows.map((row) =>
+                row.kind === "version" ? (
+                  <DropRow key={`v-${row.key}`} id={row.dropId} rowKey={row.key} className="bg-[var(--surface-1)] hover:bg-[var(--surface-2)]">
+                    <button
+                      type="button"
+                      onClick={() => toggle(row.key)}
+                      aria-expanded={!collapsed.has(row.key)}
+                      className="flex h-full min-w-0 flex-1 items-center gap-1.5 px-2 text-left"
+                      title={row.title}
+                      data-timeline-version={row.version ?? "none"}
+                    >
+                      <ChevronRightIcon
+                        className={cn("h-3.5 w-3.5 shrink-0 text-[var(--text-3)] transition-transform motion-reduce:transition-none", !collapsed.has(row.key) && "rotate-90")}
+                      />
+                      {row.version ? <StateChip state={row.state} /> : null}
+                      {row.hidden ? <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the timeline" data-timeline-release-hidden /> : null}
+                      <span className={cn("shrink-0 text-[12px] font-semibold", row.hidden ? "text-[var(--text-3)]" : "text-[var(--text-1)]")} style={row.version ? MONO : undefined}>
+                        {row.version ?? "No release"}
+                      </span>
+                      {row.name ? <span className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-2)]">{row.name}</span> : <span className="flex-1" />}
+                      {row.parts > 1 ? (
+                        <span className="hidden shrink-0 text-[10px] text-[var(--text-4)] sm:inline" style={MONO} title={`${row.parts} parts, each with its own dates`}>
+                          {row.parts} parts
+                        </span>
+                      ) : null}
+                      <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={MONO}>
+                        {row.count}
+                      </span>
+                    </button>
+                    {row.single && editing.onSaveRelease ? <EditRelease release={row.single} onSave={editing.onSaveRelease} onSetHidden={editing.onSetHidden} /> : null}
+                  </DropRow>
+                ) : row.kind === "part" ? (
+                  <DropRow key={row.key} id={dropKey(row.release.id)} rowKey={row.key} className="hover:bg-[var(--surface-1)]">
+                    <div className="flex h-full min-w-0 flex-1 items-center gap-1.5 pl-7 pr-1" title={row.release.label}>
+                      {row.state !== "open" ? <StateChip state={row.state} /> : null}
+                      {row.release.hidden ? <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the timeline" /> : null}
+                      <span className={cn("min-w-0 flex-1 truncate text-[12px] font-medium", row.release.hidden ? "text-[var(--text-3)]" : "text-[var(--text-1)]")} data-timeline-part>
+                        {row.release.name ?? nameFromLabel(row.release) ?? row.release.label}
+                      </span>
+                      <span className="shrink-0 text-[10px] text-[var(--text-4)]" style={MONO}>
+                        {row.count}
+                      </span>
+                    </div>
+                    {editing.onSaveRelease ? <EditRelease release={row.release} onSave={editing.onSaveRelease} onSetHidden={editing.onSetHidden} /> : null}
+                  </DropRow>
+                ) : (
+                  <RailCard
+                    key={row.card.id}
+                    card={row.card}
+                    nested={row.nested}
+                    behind={cardBehind(row.card, row.release, today)}
+                    readOnly={readOnly(row.card)}
+                    onOpen={onOpen}
+                    draggable={canMove(row.card)}
+                    onHide={editing.onHideCard && editing.canHideCard?.(row.card) ? editing.onHideCard : undefined}
+                  />
+                ),
+              )}
+            </div>
 
-            {rows.map((row) =>
-              row.kind === "release" ? (
-                <ReleaseRow
-                  key={`rb-${row.key}`}
-                  release={row.release}
-                  state={row.release ? stateOf(row.release) : "open"}
-                  waiting={row.release ? waitingCount(row.release, approvedOpen.get(row.release.id) ?? 0) : 0}
-                  range={range}
-                  scale={scale}
-                />
-              ) : (
-                <CardRow
-                  key={`cb-${row.card.id}`}
-                  card={row.card}
-                  release={row.release}
-                  behind={cardBehind(row.card, row.release, today)}
-                  range={range}
-                  scale={scale}
-                  readOnly={readOnly(row.card)}
-                  onOpen={onOpen}
-                />
-              ),
-            )}
+            {/* Calendar. */}
+            <div className="relative" style={{ width }}>
+              <div className="relative z-10 border-b border-[var(--border-2)] bg-[var(--surface-1)]" style={{ height: HEADER_H }}>
+                {quarters.map((q) => (
+                  <div
+                    key={`q-${q.day}`}
+                    className="absolute top-0 flex h-6 items-center justify-center overflow-hidden border-l border-[var(--border-2)] text-[11px] font-semibold text-[var(--text-2)]"
+                    style={{ left: q.x, width: q.width }}
+                  >
+                    <span className="truncate px-1">{q.label}</span>
+                  </div>
+                ))}
+                {columns.map((c) => (
+                  <div
+                    key={`c-${c.day}`}
+                    className="absolute bottom-0 flex h-8 items-center overflow-hidden border-l border-t border-[var(--border-2)] px-1.5 text-[10px] text-[var(--text-3)]"
+                    style={{ left: c.x, width: c.width, ...MONO }}
+                  >
+                    <span className="truncate">{c.label}</span>
+                  </div>
+                ))}
+              </div>
+
+              {/* Column lines and today, under the rows. */}
+              <div className="pointer-events-none absolute inset-x-0 bottom-0" style={{ top: HEADER_H }} aria-hidden>
+                {columns.map((c) => (
+                  <div key={`l-${c.day}`} className="absolute inset-y-0 border-l border-[var(--border-2)] opacity-60" style={{ left: c.x }} />
+                ))}
+              </div>
+              {nowX !== null ? (
+                <div className="pointer-events-none absolute bottom-0 z-[5]" style={{ left: nowX, top: HEADER_H - 6 }} data-timeline-today aria-hidden>
+                  <div className="absolute -left-[5px] top-0 h-3 w-3 rounded-full border-2 border-[var(--brand-600)] bg-[var(--surface-0)]" />
+                  <div className="absolute left-0 top-3 bottom-0 w-[2px] -translate-x-1/2 bg-[var(--brand-600)]" />
+                </div>
+              ) : null}
+
+              {rows.map((row) =>
+                row.kind === "version" ? (
+                  <BarRow key={`vb-${row.key}`} label={row.title} bar={row.bar} isRelease={Boolean(row.version)} state={row.state} waiting={row.waiting} range={range} scale={scale} tone="version" />
+                ) : row.kind === "part" ? (
+                  <BarRow key={`pb-${row.key}`} label={row.release.label} bar={row.release} isRelease state={row.state} waiting={row.waiting} range={range} scale={scale} tone="part" />
+                ) : (
+                  <CardRow
+                    key={`cb-${row.card.id}`}
+                    card={row.card}
+                    release={row.release}
+                    behind={cardBehind(row.card, row.release, today)}
+                    range={range}
+                    scale={scale}
+                    readOnly={readOnly(row.card)}
+                    onOpen={onOpen}
+                  />
+                ),
+              )}
+            </div>
           </div>
         </div>
-      </div>
+      </DndContext>
       <p className="text-[12px] text-[var(--text-4)]">
-        Each card runs for its release&rsquo;s dates. A red release has passed its end date with
-        cards still waiting (approved cards don&rsquo;t count).{onEditDates ? " Move its dates with the calendar beside its name." : ""} A card is
-        flagged only when its own due date has passed.
+        Each card runs for its release&rsquo;s dates. A red release has passed its end date with cards still waiting (approved cards don&rsquo;t count).
+        {editing.onSaveRelease ? " Change a release with the calendar beside its name." : ""}
+        {editing.onMoveCard ? " Drag a card onto another release to move it." : ""} A card is flagged only when its own due date has passed.
       </p>
     </div>
   );
 }
 
-function RailCard({ card, behind, readOnly, onOpen }: { card: WikiBoardCard; behind: boolean; readOnly: boolean; onOpen: (id: string) => void }) {
+/** The version a release is shown as ("v2.0.4"), from its label for fixtures without one. */
+function versionOf(r: Pick<WikiBoardRelease, "label" | "version">): string {
+  return r.version ?? r.label.split(" · ")[0];
+}
+
+/** "Q4: Refinement Session" from a label "v2.0.4 · Q4: Refinement Session", for fixtures without a name. */
+function nameFromLabel(r: Pick<WikiBoardRelease, "label">): string | null {
+  const i = r.label.indexOf(" · ");
+  return i >= 0 ? r.label.slice(i + 3) : null;
+}
+
+/** A row a card can be dropped on, to move it into that release. `id` null: not a drop target. */
+function DropRow({ id, rowKey, className, children }: { id: string | null; rowKey: string; className?: string; children: ReactNode }) {
+  // Every droppable needs its own id, a row that takes no drop included.
+  const { setNodeRef, isOver, active } = useDroppable({ id: id ?? `off:${rowKey}`, disabled: !id });
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn(
+        "group/rel flex w-full items-center border-b border-[var(--border-2)] pr-1",
+        className,
+        id && isOver && active && "bg-[var(--brand-50)] outline outline-1 -outline-offset-1 outline-[var(--brand-600)]",
+      )}
+      style={{ height: ROW_H }}
+    >
+      {children}
+    </div>
+  );
+}
+
+function RailCard({
+  card,
+  nested,
+  behind,
+  readOnly,
+  onOpen,
+  draggable,
+  onHide,
+}: {
+  card: WikiBoardCard;
+  nested: boolean;
+  behind: boolean;
+  readOnly: boolean;
+  onOpen: (id: string) => void;
+  draggable: boolean;
+  onHide?: (card: WikiBoardCard, hidden: boolean) => Promise<void>;
+}) {
+  const { attributes, listeners, setNodeRef, isDragging } = useDraggable({ id: card.id, disabled: !draggable });
   const t = typeKey(card);
   const label = card.isCard && isItemType(card.itemType) ? ITEM_TYPE_LABELS[card.itemType] : "Dev task";
+  const [busy, setBusy] = useState(false);
   const inner = (
     <>
       {behind ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-600" title="Behind schedule" aria-label="Behind schedule" /> : null}
-      <span className={cn("min-w-0 flex-1 truncate text-[13px]", RAIL_TONE[t] ?? "text-[var(--text-3)]", card.status === "DONE" && "opacity-60")}>{card.title}</span>
+      {card.hidden ? <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the plan" /> : null}
+      <span className={cn("min-w-0 flex-1 truncate text-[13px]", RAIL_TONE[t] ?? "text-[var(--text-3)]", (card.status === "DONE" || card.hidden) && "opacity-60")}>{card.title}</span>
       {card.signOff ? (
         <span
           className={cn(
@@ -390,57 +547,106 @@ function RailCard({ card, behind, readOnly, onOpen }: { card: WikiBoardCard; beh
       )}
     </>
   );
-  const cls = "flex w-full items-center gap-2 border-b border-[var(--border-2)] pl-7 pr-2 text-left";
-  const tip = [card.title, behind ? "Behind schedule" : null, card.signOff === "approved" ? "Approved" : card.signOff ? "Changes needed" : null]
+  const cls = cn("flex h-full min-w-0 flex-1 items-center gap-2 pr-1 text-left", nested ? "pl-10" : "pl-7");
+  const tip = [card.title, behind ? "Behind schedule" : null, card.signOff === "approved" ? "Approved" : card.signOff ? "Changes needed" : null, draggable ? "Drag onto a release to move it" : null]
     .filter(Boolean)
     .join(" · ");
-  return readOnly ? (
-    <div className={cls} style={{ height: ROW_H }} title={tip}>
-      {inner}
+  return (
+    <div
+      ref={setNodeRef}
+      className={cn("group/card flex w-full items-center border-b border-[var(--border-2)] bg-[var(--surface-0)] pr-1", isDragging && "relative z-30 opacity-80 shadow-lg")}
+      style={{ height: ROW_H }}
+      data-timeline-card={card.id}
+    >
+      {readOnly ? (
+        <div className={cls} title={tip} {...(draggable ? { ...attributes, ...listeners } : {})}>
+          {inner}
+        </div>
+      ) : (
+        <button
+          type="button"
+          className={cn(cls, "hover:bg-[var(--surface-1)]", draggable && "cursor-grab active:cursor-grabbing")}
+          title={tip}
+          onClick={() => onOpen(card.id)}
+          {...(draggable ? { ...attributes, ...listeners } : {})}
+        >
+          {inner}
+        </button>
+      )}
+      {onHide ? (
+        <button
+          type="button"
+          className="app-button app-button-tertiary app-button-icon-sm shrink-0 text-[var(--text-3)] opacity-60 group-hover/card:opacity-100 focus-visible:opacity-100"
+          disabled={busy}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await onHide(card, !card.hidden);
+            } finally {
+              setBusy(false);
+            }
+          }}
+          title={card.hidden ? "Put it back on the plan" : "Hide it from the plan. Nothing is deleted, and Show hidden brings it back."}
+          aria-label={card.hidden ? `Show ${card.title} on the plan` : `Hide ${card.title} from the plan`}
+          data-timeline-hide-card
+        >
+          {card.hidden ? <EyeIcon className="h-4 w-4" /> : <EyeSlashIcon className="h-4 w-4" />}
+        </button>
+      ) : null}
     </div>
-  ) : (
-    <button type="button" className={cn(cls, "hover:bg-[var(--surface-1)]")} style={{ height: ROW_H }} title={tip} onClick={() => onOpen(card.id)}>
-      {inner}
-    </button>
   );
 }
 
-function ReleaseRow({
-  release,
+function BarRow({
+  label,
+  bar,
+  isRelease,
   state,
   waiting,
   range,
   scale,
+  tone,
 }: {
-  release: WikiBoardRelease | null;
-  state: ReturnType<typeof releaseState>;
+  label: string;
+  bar: BarSource | null;
+  /** False for the "No release" row, which has no bar and no "No dates yet". */
+  isRelease: boolean;
+  state: ReleaseState;
   /** Cards still waiting: not done and not approved. */
   waiting: number;
   range: { start: number; end: number };
   scale: TimelineScale;
+  /** A version's bar is solid; a part of one is a lighter bar inside it. */
+  tone: "version" | "part";
 }) {
-  const span = release ? spanX(release.startDate, release.endDate, range, scale) : null;
-  const pct = release ? releasePercent(release) : null;
-  const dates = release ? [shortDate(release.startDate), shortDate(release.endDate)].filter(Boolean).join(" – ") : "";
+  const span = bar ? spanX(bar.startDate, bar.endDate, range, scale) : null;
+  const pct = bar ? releasePercent(bar) : null;
+  const dates = bar ? [shortDate(bar.startDate), shortDate(bar.endDate)].filter(Boolean).join(" – ") : "";
   const status = state === "behind" ? `Behind · ${waiting} waiting` : state === "complete" ? "Complete" : null;
+  const solid = state === "behind" ? "bg-red-600 text-white" : state === "complete" ? "bg-emerald-600 text-white" : "bg-[var(--brand-600)] text-white";
+  const light =
+    state === "behind"
+      ? "border border-red-200 bg-red-50 text-red-700"
+      : state === "complete"
+        ? "border border-emerald-200 bg-emerald-50 text-emerald-700"
+        : "border border-blue-200 bg-blue-50 text-blue-700";
   return (
-    <div className="relative border-b border-[var(--border-2)] bg-[var(--surface-1)]/60" style={{ height: ROW_H }}>
+    <div className={cn("relative border-b border-[var(--border-2)]", tone === "version" && "bg-[var(--surface-1)]/60")} style={{ height: ROW_H }}>
       {span ? (
         <div
           className={cn(
-            "absolute top-1/2 flex h-7 -translate-y-1/2 items-center gap-3 overflow-hidden rounded-[6px] px-2 text-[11px] font-semibold text-white",
-            state === "behind" ? "bg-red-600" : state === "complete" ? "bg-emerald-600" : "bg-[var(--brand-600)]",
+            "absolute top-1/2 flex -translate-y-1/2 items-center gap-3 overflow-hidden rounded-[6px] px-2 text-[11px] font-semibold",
+            tone === "version" ? cn("h-7", solid) : cn("h-6", light),
           )}
           style={{ left: span.x, width: span.width }}
-          title={`${release?.label ?? ""}${dates ? ` · ${dates}` : ""}${pct !== null ? ` · ${pct}% done` : ""}${status ? ` · ${status}` : ""}`}
-          data-timeline-release={release?.id}
+          title={`${label}${dates ? ` · ${dates}` : ""}${pct !== null ? ` · ${pct}% done` : ""}${status ? ` · ${status}` : ""}`}
           data-timeline-release-state={state}
         >
           {state === "behind" ? <ExclamationTriangleIcon className="h-3.5 w-3.5 shrink-0" /> : state === "complete" ? <CheckIcon className="h-3.5 w-3.5 shrink-0" /> : null}
           <span className="truncate">{status ? `${status} · ${dates}` : dates}</span>
           {pct !== null ? <span className="ml-auto shrink-0">{pct}%</span> : null}
         </div>
-      ) : release ? (
+      ) : isRelease ? (
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-4)]">No dates yet</span>
       ) : null}
     </div>
@@ -471,7 +677,7 @@ function CardRow({
   const cls = cn(
     "absolute top-1/2 flex h-6 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-[6px] border px-2 text-[11px]",
     t === "dev" ? DEV_TONE : BAR_TONE[t],
-    done && "opacity-55",
+    (done || card.hidden) && "opacity-55",
   );
   const mark = approved ? (
     <CheckIcon className="h-3 w-3 shrink-0 text-emerald-600" aria-label="Approved" />
@@ -509,17 +715,13 @@ function CardRow({
   );
 }
 
-/** The release's state in the rail: Behind (red), Complete (green), else a plain Release tag. */
-function ReleaseChip({ state }: { state: ReturnType<typeof releaseState> }) {
-  const tone =
-    state === "behind"
-      ? "border-red-200 bg-red-50 text-red-700"
-      : state === "complete"
-        ? "border-emerald-200 bg-emerald-50 text-emerald-700"
-        : "border-[var(--border-2)] bg-[var(--surface-0)] text-[var(--text-3)]";
+/** Behind (red) or Done (green) beside a release's name. An open release needs no tag. */
+function StateChip({ state }: { state: ReleaseState }) {
+  if (state === "open") return null;
+  const tone = state === "behind" ? "border-red-200 bg-red-50 text-red-700" : "border-emerald-200 bg-emerald-50 text-emerald-700";
   return (
-    <span className={cn("shrink-0 rounded-[4px] border px-1 text-[9px] uppercase tracking-[0.06em]", tone, state === "open" && "hidden sm:inline")} style={MONO} data-timeline-release-chip={state}>
-      {state === "behind" ? "Behind" : state === "complete" ? "Done" : "Release"}
+    <span className={cn("shrink-0 rounded-[4px] border px-1 text-[9px] uppercase tracking-[0.06em]", tone)} style={MONO} data-timeline-release-chip={state}>
+      {state === "behind" ? "Behind" : "Done"}
     </span>
   );
 }
@@ -529,130 +731,154 @@ function inputDate(iso: string | null): string {
   return iso ? iso.slice(0, 10) : "";
 }
 
-/**
- * Move a release's dates from the timeline: the team, and the client on their link (§178). A
- * release that slipped can be given its real dates instead of sitting red.
- */
-function EditDates({
+/** Change a release from the timeline: the team, and the client on their link (§178, §214). */
+function EditRelease({
   release,
   onSave,
   onSetHidden,
-  datesOnly,
 }: {
   release: WikiBoardRelease;
-  onSave: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
-  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
-  datesOnly: boolean;
+  onSave: NonNullable<TimelineEditing["onSaveRelease"]>;
+  onSetHidden?: TimelineEditing["onSetHidden"];
 }) {
   return (
     <Popover className="shrink-0">
       <PopoverButton
         className="app-button app-button-tertiary app-button-icon-sm text-[var(--text-3)] opacity-60 group-hover/rel:opacity-100 data-[open]:opacity-100"
-        title={datesOnly ? "Change this release's dates, or hide it" : "Change this release's dates or changelog version, or hide it"}
-        aria-label={`Change the dates of ${release.label}`}
+        title="Change this release: its version, name and dates, or hide it"
+        aria-label={`Change ${release.label}`}
         data-timeline-edit-dates
       >
         <CalendarDaysIcon className="h-4 w-4" />
       </PopoverButton>
-      <PopoverPanel anchor={{ to: "bottom start", gap: 6 }} className={cn(menuPanel, "w-[260px] p-3")}>
-        {({ close }) => <EditDatesForm release={release} onSave={onSave} onSetHidden={onSetHidden} close={close} datesOnly={datesOnly} />}
+      <PopoverPanel anchor={{ to: "bottom start", gap: 6 }} className={cn(menuPanel, "w-[280px] p-3")}>
+        {({ close }) => (
+          <ReleaseForm
+            release={release}
+            close={close}
+            onSubmit={async (form) => {
+              // Only what changed, so saving the dates doesn't rewrite the version too.
+              const patch: Partial<BoardReleaseForm> = {};
+              if (form.version !== versionOf(release)) patch.version = form.version;
+              if (form.name !== (release.name ?? null)) patch.name = form.name;
+              if (form.startDate !== (inputDate(release.startDate) || null)) patch.startDate = form.startDate;
+              if (form.endDate !== (inputDate(release.endDate) || null)) patch.endDate = form.endDate;
+              if (Object.keys(patch).length) await onSave(release, patch);
+            }}
+            onToggleHidden={onSetHidden ? () => onSetHidden(release, !release.hidden) : undefined}
+          />
+        )}
       </PopoverPanel>
     </Popover>
   );
 }
 
-function EditDatesForm({
+/** Add a release from the timeline (§214). A version that already exists joins its row. */
+function AddRelease({ onAdd }: { onAdd: NonNullable<TimelineEditing["onAddRelease"]> }) {
+  return (
+    <Popover className="shrink-0">
+      <PopoverButton className="app-button app-button-secondary app-button-sm inline-flex h-8 items-center gap-1.5" data-timeline-add-release>
+        <PlusIcon className="h-4 w-4" />
+        Add release
+      </PopoverButton>
+      <PopoverPanel anchor={{ to: "bottom start", gap: 6 }} className={cn(menuPanel, "w-[280px] p-3")}>
+        {({ close }) => <ReleaseForm release={null} close={close} onSubmit={onAdd} />}
+      </PopoverPanel>
+    </Popover>
+  );
+}
+
+function ReleaseForm({
   release,
-  onSave,
-  onSetHidden,
   close,
-  datesOnly,
+  onSubmit,
+  onToggleHidden,
 }: {
-  release: WikiBoardRelease;
-  onSave: (release: WikiBoardRelease, dates: { startDate: string | null; endDate: string | null; changelogVersion?: string | null }) => Promise<void>;
-  onSetHidden?: (release: WikiBoardRelease, hidden: boolean) => Promise<void>;
+  /** Null: a new release. */
+  release: WikiBoardRelease | null;
   close: () => void;
-  datesOnly: boolean;
+  onSubmit: (form: BoardReleaseForm) => Promise<void>;
+  onToggleHidden?: () => Promise<void>;
 }) {
-  const [start, setStart] = useState(inputDate(release.startDate));
-  const [end, setEnd] = useState(inputDate(release.endDate));
-  const [cv, setCv] = useState(release.changelogVersion ?? "");
+  const [version, setVersion] = useState(release ? versionOf(release) : "");
+  const [name, setName] = useState(release ? (release.name ?? "") : "");
+  const [start, setStart] = useState(inputDate(release?.startDate ?? null));
+  const [end, setEnd] = useState(inputDate(release?.endDate ?? null));
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
-  async function save() {
+  async function run(fn: () => Promise<void>) {
+    setError(null);
+    setSaving(true);
+    try {
+      await fn();
+      close();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save that.");
+    } finally {
+      setSaving(false);
+    }
+  }
+  function save() {
+    if (!version.trim()) return setError("Give the release a version.");
     if (start && end && end < start) return setError("The end date is before the start.");
-    setError(null);
-    setSaving(true);
-    try {
-      const dates = { startDate: start || null, endDate: end || null };
-      await onSave(release, datesOnly ? dates : { ...dates, changelogVersion: cv.trim() || null });
-      close();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't save the dates.");
-    } finally {
-      setSaving(false);
-    }
+    void run(() => onSubmit({ version: version.trim(), name: name.trim() || null, startDate: start || null, endDate: end || null }));
   }
-  async function toggleHidden() {
-    if (!onSetHidden) return;
-    setError(null);
-    setSaving(true);
-    try {
-      await onSetHidden(release, !release.hidden);
-      close();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Couldn't change that.");
-    } finally {
-      setSaving(false);
-    }
-  }
+  const field = "app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm";
   return (
-    <div className="space-y-2.5" data-timeline-dates-form>
-      <p className="truncate text-[12px] font-semibold text-[var(--text-1)]" title={release.label}>
-        {release.label}
+    <form
+      className="space-y-2.5"
+      data-timeline-dates-form
+      onSubmit={(e) => {
+        e.preventDefault();
+        save();
+      }}
+    >
+      <p className="truncate text-[12px] font-semibold text-[var(--text-1)]" title={release?.label}>
+        {release ? release.label : "New release"}
       </p>
-      <label className="block">
-        <span className="widget-data-label text-[var(--text-4)]">Starts</span>
-        <input type="date" className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm" value={start} onChange={(e) => setStart(e.target.value)} />
-      </label>
-      <label className="block">
-        <span className="widget-data-label text-[var(--text-4)]">Ends</span>
-        <input type="date" className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm" value={end} onChange={(e) => setEnd(e.target.value)} />
-      </label>
-      {datesOnly ? null : (
+      <div className="grid grid-cols-[96px_minmax(0,1fr)] gap-2">
         <label className="block">
-          <span className="widget-data-label text-[var(--text-4)]">Changelog version</span>
-          <input
-            className="app-input mt-1 h-9 w-full px-2 text-[16px] sm:text-sm"
-            value={cv}
-            maxLength={40}
-            placeholder="e.g. 2.0.4"
-            onChange={(e) => setCv(e.target.value)}
-          />
-          <span className="mt-1 block text-[11px] text-[var(--text-4)]">Shown instead of the release&rsquo;s own number when the client numbers releases by the changelog.</span>
+          <span className="widget-data-label text-[var(--text-4)]">Version</span>
+          <input className={field} value={version} maxLength={40} placeholder="2.0.5" onChange={(e) => setVersion(e.target.value)} data-release-version />
         </label>
-      )}
+        <label className="block">
+          <span className="widget-data-label text-[var(--text-4)]">Name</span>
+          <input className={field} value={name} maxLength={120} placeholder="Optional" onChange={(e) => setName(e.target.value)} data-release-name />
+        </label>
+      </div>
+      <div className="grid grid-cols-2 gap-2">
+        <label className="block">
+          <span className="widget-data-label text-[var(--text-4)]">Starts</span>
+          <input type="date" className={field} value={start} onChange={(e) => setStart(e.target.value)} />
+        </label>
+        <label className="block">
+          <span className="widget-data-label text-[var(--text-4)]">Ends</span>
+          <input type="date" className={field} value={end} onChange={(e) => setEnd(e.target.value)} />
+        </label>
+      </div>
+      {!release ? (
+        <p className="text-[11px] text-[var(--text-4)]">Use a version that&rsquo;s already on the plan to add another part to it.</p>
+      ) : null}
       {error ? <p className="text-[12px] text-red-700">{error}</p> : null}
-      {/* No Cancel: clicking outside the popover, or Esc, closes it. Hide is an outlined button
-          so it sits on the same edge as the fields above, not flush against the panel's. */}
+      {/* No Cancel: clicking outside the popover, or Esc, closes it. */}
       <div className="flex items-center gap-2 pt-1">
-        {onSetHidden ? (
+        {onToggleHidden ? (
           <button
             type="button"
             className="app-button app-button-secondary app-button-sm inline-flex h-8 items-center gap-1.5"
             disabled={saving}
-            onClick={() => void toggleHidden()}
-            title={release.hidden ? "Show this release on the timeline again" : "Take it off the timeline. Its cards stay on the Board, and Show hidden brings it back."}
+            onClick={() => void run(onToggleHidden)}
+            title={release?.hidden ? "Show this release on the timeline again" : "Take it off the timeline. Its cards stay on the Board, and Show hidden brings it back."}
             data-timeline-toggle-hidden
           >
             <EyeSlashIcon className="h-4 w-4" aria-hidden />
-            {release.hidden ? "Show on timeline" : "Hide"}
+            {release?.hidden ? "Show on timeline" : "Hide"}
           </button>
         ) : null}
-        <button type="button" className="app-button app-button-primary app-button-sm ml-auto h-8" disabled={saving} onClick={() => void save()}>
-          {saving ? "Saving…" : "Save dates"}
+        <button type="submit" className="app-button app-button-primary app-button-sm ml-auto h-8" disabled={saving}>
+          {saving ? "Saving…" : release ? "Save" : "Add release"}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

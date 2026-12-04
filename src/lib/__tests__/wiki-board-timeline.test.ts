@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   approvedOpenByRelease,
   cardBehind,
+  combinedState,
   dayOf,
   initialScrollLeft,
   mondayOnOrBefore,
@@ -15,6 +16,8 @@ import {
   timelineGroups,
   timelineRange,
   todayX,
+  versionRows,
+  versionSpan,
 } from "../wiki-board-timeline";
 import { countReleaseCards } from "../wiki-board-layout";
 import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
@@ -262,5 +265,70 @@ describe("approved cards on the timeline", () => {
 
   it("are counted for the toggle", () => {
     expect(timelineCounts(cards, releases, today).approved).toBe(1);
+  });
+});
+
+describe("one row per version (§214)", () => {
+  const today = day("2026-12-04");
+  const part = (id: string, version: string, start: string, end: string, cards = 1, done = 0, hidden = false): WikiBoardRelease => ({
+    ...rel(id, start, end, cards, done),
+    version,
+    hidden,
+  });
+
+  it("folds Wedge's four v2.0.4 sessions into one row, in start order, with No release last", () => {
+    const releases = [
+      part("s1", "v2.0.4", "2026-11-02", "2026-11-08"),
+      part("old", "v2.0.3", "2026-10-01", "2026-10-20"),
+      part("s2", "v2.0.4", "2026-11-09", "2026-11-15"),
+      part("s3", "2.0.4", "2026-11-16", "2026-11-22"),
+    ];
+    const groups = timelineGroups([card("a", "s1"), card("b", "s2"), card("c", "s3"), card("d", "old"), card("e", null)], releases);
+    const rows = versionRows(groups);
+    expect(rows.map((r) => [r.key, r.version, r.parts.map((p) => p.release?.id)])).toEqual([
+      ["v:2.0.3", "v2.0.3", ["old"]],
+      ["v:2.0.4", "v2.0.4", ["s1", "s2", "s3"]],
+      ["none", null, []],
+    ]);
+    expect(rows[2].loose.map((c) => c.id)).toEqual(["e"]);
+  });
+
+  it("a release with no version (an old fixture) is keyed by its label", () => {
+    expect(versionRows(timelineGroups([card("a", "r9")], [rel("r9", null, null, 1)]))[0].key).toBe("v:r9");
+  });
+
+  it("a version's bar runs from its earliest start to its latest end, every part's cards counted", () => {
+    const span = versionSpan([
+      part("s2", "v2.0.4", "2026-11-09", "2026-11-15", 3, 1),
+      part("s1", "v2.0.4", "2026-11-02", "2026-11-08", 2, 2),
+      { ...rel("s3", null, "2026-11-22", 1, 0), hidden: false },
+    ]);
+    expect(span).toMatchObject({ startDate: "2026-11-02T00:00:00.000Z", endDate: "2026-11-22T00:00:00.000Z", cards: 6, done: 3, hidden: false });
+  });
+
+  it("a version is hidden only when every part is", () => {
+    expect(versionSpan([part("a", "v1", "2026-11-01", "2026-11-02", 1, 0, true), part("b", "v1", "2026-11-03", "2026-11-04", 1, 0, false)]).hidden).toBe(false);
+    expect(versionSpan([part("a", "v1", "2026-11-01", "2026-11-02", 1, 0, true)]).hidden).toBe(true);
+    expect(versionSpan([]).hidden).toBe(false);
+  });
+
+  it("behind if any part is behind; complete only if all are", () => {
+    expect(combinedState(["open", "behind", "complete"])).toBe("behind");
+    expect(combinedState(["complete", "complete"])).toBe("complete");
+    expect(combinedState(["complete", "open"])).toBe("open");
+    expect(combinedState([])).toBe("open");
+  });
+
+  it("showEmpty: a release just added, or made from the Changelog, shows with no cards", () => {
+    const releases = [part("full", "v2.0.4", "2026-11-02", "2026-11-08"), { ...rel("new", null, "2026-12-18", 0, 0), version: "v2.0.5" }];
+    const cards = [card("a", "full")];
+    const base = { today, showCompleted: true, onlyBehind: false };
+    expect(timelineGroups(cards, releases, base).map((g) => g.release?.id)).toEqual(["full"]);
+    expect(timelineGroups(cards, releases, { ...base, showEmpty: true }).map((g) => g.release?.id)).toEqual(["full", "new"]);
+    // Not when only what's late is wanted, and a hidden one stays hidden.
+    expect(timelineGroups(cards, releases, { ...base, showEmpty: true, onlyBehind: true }).map((g) => g.release?.id)).not.toContain("new");
+    const hidden = [releases[0], { ...releases[1], hidden: true }];
+    expect(timelineGroups(cards, hidden, { ...base, showEmpty: true }).map((g) => g.release?.id)).toEqual(["full"]);
+    expect(timelineGroups(cards, hidden, { ...base, showEmpty: true, showHidden: true }).map((g) => g.release?.id)).toEqual(["full", "new"]);
   });
 });

@@ -27,7 +27,8 @@ import type { EffectiveUser } from "@/server/auth/effective-user";
 import { boardLanes, laneKeyFor, parseBoardColumns, type BoardLane } from "@/lib/tasks/board-columns";
 import { DONE_PAGE_MAX, doneLanePage, layoutBoard, type DoneLaneKind, type DoneLanePage } from "@/lib/wiki-board-layout";
 import { BOARD_LIST_MAX, cardProgress, isProductCard } from "@/lib/tasks/product-cards";
-import { releaseLabel, sortReleases } from "@/lib/tasks/releases";
+import { releaseLabel, shownVersion, sortReleases } from "@/lib/tasks/releases";
+import { ensureReleasesForChangelog } from "@/server/release-changelog-sync";
 import {
   BOARD_LIMITS,
   cardDescription,
@@ -182,6 +183,11 @@ export function fromRequestId(metadata: unknown): string | null {
   return typeof id === "string" && id ? id : null;
 }
 
+/** Hidden from the Plan (§214): `metadata.planHiddenAt`, set by the client or the team. */
+function planHidden(metadata: unknown): boolean {
+  return Boolean(metadata && typeof metadata === "object" && !Array.isArray(metadata) && (metadata as Record<string, unknown>).planHiddenAt);
+}
+
 function addedByClient(metadata: unknown): boolean {
   return Boolean(metadata && typeof metadata === "object" && "createdByClient" in (metadata as Record<string, unknown>));
 }
@@ -252,6 +258,7 @@ function toCard(row: TaskRow, ctx: CardContext): WikiBoardCard {
     isCard,
     addedByClient: addedByClient(row.metadata),
     fromRequest: fromRequestId(row.metadata),
+    hidden: planHidden(row.metadata),
     updatedAt: row.updatedAt.toISOString(),
   };
 }
@@ -263,7 +270,18 @@ async function cardContext(
   columns: CardContext["columns"],
   rows: TaskRow[],
 ): Promise<
-  CardContext & { releases: Array<{ id: string; label: string; startDate: Date | null; endDate: Date | null; changelogVersion: string | null; hidden: boolean }> }
+  CardContext & {
+    releases: Array<{
+      id: string;
+      label: string;
+      version: string;
+      name: string | null;
+      startDate: Date | null;
+      endDate: Date | null;
+      changelogVersion: string | null;
+      hidden: boolean;
+    }>;
+  }
 > {
   const ids = rows.map((r) => r.id);
   const cardIds = rows.filter((r) => isProductCard(r)).map((r) => r.id);
@@ -301,6 +319,8 @@ async function cardContext(
   const releases = sortReleases(releaseRows).map((r) => ({
     id: r.id,
     label: releaseLabel(r),
+    version: shownVersion(r),
+    name: r.name?.trim() || null,
     startDate: r.startDate,
     endDate: r.endDate,
     changelogVersion: r.changelogVersion,
@@ -338,6 +358,8 @@ async function cardContext(
  * other tasks, with counts for the rest, so a long-running client's board stays a board.
  */
 export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection> {
+  // A version added to the Changelog before it made releases is picked up here (§214).
+  await ensureReleasesForChangelog(clientId, { onlyNewer: true });
   const all = await boardCards(clientId);
   if (!all) return EMPTY_BOARD;
   const laid = layoutBoard({
@@ -347,7 +369,14 @@ export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection>
     completedAt: all.completedAt,
   });
   const [deleted, keyDates] = await Promise.all([listDeletedBoardCards(clientId), loadBoardKeyDates(clientId)]);
-  return { ...laid, showAllTasks: all.showAllTasks, keyDates, deleted: deleted.cards, deletedTotal: deleted.total };
+  return {
+    ...laid,
+    showAllTasks: all.showAllTasks,
+    releasesUseChangelog: all.releasesUseChangelog,
+    keyDates,
+    deleted: deleted.cards,
+    deletedTotal: deleted.total,
+  };
 }
 
 /** Every live top-level card on the board, the team's copy, with what laying it out needs. Null when the Board is off. */
@@ -357,7 +386,7 @@ async function boardCards(clientId: string) {
     select: {
       boardEnabled: true,
       boardShowAllTasks: true,
-      client: { select: { workspaceId: true, taskBoardColumns: true } },
+      client: { select: { workspaceId: true, taskBoardColumns: true, releasesUseChangelog: true } },
     },
   });
   if (!wiki?.boardEnabled) return null;
@@ -369,12 +398,15 @@ async function boardCards(clientId: string) {
   const ctx = await cardContext(wiki.client.workspaceId, clientId, columns, rows);
   return {
     showAllTasks: wiki.boardShowAllTasks,
+    releasesUseChangelog: wiki.client.releasesUseChangelog,
     columns,
     cards: rows.map((r) => toCard(r, ctx)),
     completedAt: new Map(rows.map((r) => [r.id, r.completedAt?.toISOString() ?? null])),
     releases: ctx.releases.map((r) => ({
       id: r.id,
       label: r.label,
+      version: r.version,
+      name: r.name,
       startDate: r.startDate?.toISOString() ?? null,
       endDate: r.endDate?.toISOString() ?? null,
       changelogVersion: r.changelogVersion,
@@ -503,6 +535,7 @@ export function forPublicBoard(section: WikiBoardSection): WikiBoardSection {
     enabled: true,
     showAllTasks: section.showAllTasks,
     releases: section.releases,
+    releasesUseChangelog: section.releasesUseChangelog ?? false,
     areas: section.areas,
     // Copied field by field, like the cards: a field added later stays on the server until
     // someone decides the client should see it.
@@ -563,6 +596,7 @@ function publicCard(c: WikiBoardCard, visible: ReadonlySet<string>): WikiBoardCa
     isCard: c.isCard,
     addedByClient: c.addedByClient,
     fromRequest: c.fromRequest ?? null,
+    hidden: c.hidden ?? false,
     updatedAt: c.updatedAt,
   };
 }
@@ -598,6 +632,8 @@ function titleOnlyCard(c: WikiBoardCard): WikiBoardCard {
     addedByClient: false,
     // The client's own request: theirs to see, so a dev task made from it can point back to it.
     fromRequest: c.fromRequest ?? null,
+    // Hidden from the Plan by the client or the team: the client may hide a dev task too (§214).
+    hidden: c.hidden ?? false,
     updatedAt: c.updatedAt,
   };
 }
@@ -1587,4 +1623,50 @@ export async function setWikiBoardEnabled(clientId: string, enabled: boolean): P
     update: { boardEnabled: enabled },
     select: { id: true },
   });
+}
+
+/**
+ * Hide a card from the Plan, or put it back (§214). Luke wanted the Plan to show what matters to
+ * him without deleting anything, so this is a mark (`metadata.planHiddenAt`), not a removal: the
+ * card stays where it is, and "Show hidden" on the Plan brings it back for everyone.
+ *
+ * The client may hide what they can see: their cards, and the team's dev tasks while the team
+ * shows them (`showAllTasks`). Anything else is a 404, the same as a card that doesn't exist. A
+ * client's change pays into the edit quota inside the board's lock, and tells the team.
+ */
+export async function setBoardCardHidden(writer: BoardWriter, taskId: string, hidden: boolean): Promise<WikiBoardCard> {
+  const task = await prisma.task.findFirst({
+    where: { id: taskId, clientId: writer.clientId, parentId: null, archivedAt: null },
+    select: { id: true, title: true, itemType: true, metadata: true, workspaceId: true, client: { select: { slug: true } } },
+  });
+  if (!task) throw new BoardError("Not found", 404);
+  if (isClientWriter(writer) && !clientMayActOn({ isCard: isProductCard(task), addedByClient: addedByClient(task.metadata) })) {
+    const wiki = await prisma.clientWiki.findUnique({ where: { clientId: writer.clientId }, select: { boardShowAllTasks: true } });
+    if (!wiki?.boardShowAllTasks) throw new BoardError("Not found", 404);
+  }
+  const changed = await withBoardLock(writer, async (tx) => {
+    // Read inside the lock, so a write that landed meanwhile isn't overwritten with old metadata.
+    const now = await tx.task.findFirst({ where: { id: task.id, clientId: writer.clientId, archivedAt: null }, select: { metadata: true } });
+    if (!now) throw new BoardError("This card has just been deleted. Refresh to see the plan now.", 409);
+    if (planHidden(now.metadata) === hidden) return false;
+    if (isClientWriter(writer)) await consumeBoardQuota(tx, writer.wikiId, "edit");
+    const meta = metaObject(now.metadata);
+    if (hidden) meta.planHiddenAt = new Date().toISOString();
+    else delete meta.planHiddenAt;
+    await tx.task.update({ where: { id: task.id }, data: { metadata: meta } });
+    return true;
+  });
+  if (changed && isClientWriter(writer)) {
+    dispatchNotification({
+      event: "tasks.client_request",
+      workspaceId: task.workspaceId,
+      target: { kind: "clientTeam" },
+      clientId: writer.clientId,
+      title: hidden ? `${writer.name} hid "${task.title}" from the plan` : `${writer.name} put "${task.title}" back on the plan`,
+      body: hidden ? "Nothing was deleted. Tick Show hidden on the Plan to see it." : undefined,
+      actionUrl: `/app/portal/${task.client.slug}/wiki#board`,
+      groupKey: `tasks.client_card_hidden:${task.id}`,
+    });
+  }
+  return cardFor(writer, task.id);
 }

@@ -47,7 +47,16 @@ export async function listReleases(user: EffectiveUser, clientId: string): Promi
 
 export async function createRelease(
   user: EffectiveUser,
-  input: { clientId: string; version: string; name?: string | null; startDate?: string | null; endDate?: string | null; docUrl?: string | null; projectId?: string | null },
+  input: {
+    clientId: string;
+    version: string;
+    name?: string | null;
+    startDate?: string | null;
+    endDate?: string | null;
+    docUrl?: string | null;
+    projectId?: string | null;
+    changelogVersion?: string | null;
+  },
 ): Promise<ReleaseDTO> {
   await assertClientInScope(user, input.clientId);
   if (input.projectId) await assertProjectInClient(user.workspaceId, input.clientId, input.projectId);
@@ -66,6 +75,9 @@ export async function createRelease(
       endDate: input.endDate ? new Date(input.endDate) : null,
       docUrl: safeReleaseDocUrl(input.docUrl),
       projectId: input.projectId || null,
+      // The schema took it all along and this dropped it, so a release made with a changelog
+      // number showed its planning number until edited (§214).
+      changelogVersion: input.changelogVersion?.trim() || null,
       orderKey: (top?.orderKey ?? 0) + 1,
     },
     include: releaseInclude,
