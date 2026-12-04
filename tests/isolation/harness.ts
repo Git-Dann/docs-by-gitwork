@@ -110,6 +110,8 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       return victim.ticket;
     case "taskId":
       return victim.task;
+    case "releaseId":
+      return victim.release;
     case "studyId":
       return victim.study;
     case "incidentId":

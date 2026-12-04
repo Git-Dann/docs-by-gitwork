@@ -7,6 +7,7 @@
  * whole days means a bar never slips a column because of the viewer's time zone.
  */
 
+import { versionKey } from "@/lib/tasks/releases";
 import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
 
 export type TimelineScale = "weeks" | "months";
@@ -219,6 +220,12 @@ export interface TimelineFilter {
   onlyBehind: boolean;
   /** Show releases someone hid from the timeline (§179). Off by default. */
   showHidden?: boolean;
+  /**
+   * Show releases with no card in view (§214): a release just added, or made from the Changelog,
+   * has none yet and must still show. Off while searching or filtering, when only releases
+   * holding a match are wanted.
+   */
+  showEmpty?: boolean;
 }
 
 /**
@@ -252,9 +259,11 @@ export function timelineGroups(
     else byRelease.set(r.id, [...(byRelease.get(r.id) ?? []), c]);
   }
   const startOf = (r: WikiBoardRelease) => (r.startDate ? dayOf(r.startDate) : r.endDate ? dayOf(r.endDate) : Infinity);
+  const emptyShows = (r: WikiBoardRelease) =>
+    Boolean(filter?.showEmpty) && !filter?.onlyBehind && (!r.hidden || Boolean(filter?.showHidden)) && r.cards === 0;
   const ordered: TimelineGroup[] = releases
     .map((r, i) => ({ r, i }))
-    .filter(({ r }) => byRelease.has(r.id))
+    .filter(({ r }) => byRelease.has(r.id) || emptyShows(r))
     .sort((a, b) => startOf(a.r) - startOf(b.r) || a.i - b.i)
     .map(({ r }) => ({ release: r, cards: [...(byRelease.get(r.id) ?? [])].sort((a, b) => a.orderKey - b.orderKey) }));
   if (loose.length) ordered.push({ release: null, cards: [...loose].sort((a, b) => a.orderKey - b.orderKey) });
@@ -284,4 +293,77 @@ export function timelineCounts(
     else if (st === "behind") behind++;
   }
   return { completed, behind, approved: cards.filter((c) => c.signOff === "approved").length, hidden };
+}
+
+/**
+ * One row per version on the Timeline (§214). Wedge's v2.0.4 is four week-long sessions, each its
+ * own release; they were four rows reading "v2.0.4 · Q4: Refinement …", told apart only by the
+ * part the rail cut off. Now they're one v2.0.4 row with the sessions inside it.
+ *
+ * Versions are matched by `versionKey` ("v2.0.4" and "2.0.4" are one). The order is the groups'
+ * own (by start date), a version taking the place of its earliest part; "No release" stays last.
+ */
+export interface VersionRow {
+  /** "v:2.0.4", or "none" for cards with no release. */
+  key: string;
+  /** The version as shown ("v2.0.4"); null for "No release". */
+  version: string | null;
+  /** Its releases, each with its cards in view, in start order. Empty for "No release". */
+  parts: TimelineGroup[];
+  /** Cards with no release (the "No release" row only). */
+  loose: WikiBoardCard[];
+}
+
+export function versionRows(groups: readonly TimelineGroup[]): VersionRow[] {
+  const out: VersionRow[] = [];
+  const byKey = new Map<string, VersionRow>();
+  let none: VersionRow | null = null;
+  for (const g of groups) {
+    if (!g.release) {
+      none = { key: "none", version: null, parts: [], loose: g.cards };
+      continue;
+    }
+    const shown = g.release.version ?? g.release.label;
+    const key = `v:${versionKey(shown)}`;
+    const row = byKey.get(key);
+    if (row) row.parts.push(g);
+    else {
+      const fresh: VersionRow = { key, version: shown, parts: [g], loose: [] };
+      byKey.set(key, fresh);
+      out.push(fresh);
+    }
+  }
+  if (none) out.push(none);
+  return out;
+}
+
+/**
+ * A version's bar: from its earliest start to its latest end, with every part's cards counted.
+ * Hidden when every part is hidden.
+ */
+export function versionSpan(
+  parts: readonly Pick<WikiBoardRelease, "startDate" | "endDate" | "cards" | "done" | "hidden">[],
+): { startDate: string | null; endDate: string | null; cards: number; done: number; hidden: boolean } {
+  let lo: string | null = null;
+  let hi: string | null = null;
+  for (const p of parts) {
+    const a = p.startDate ?? p.endDate;
+    const b = p.endDate ?? p.startDate;
+    if (a && (!lo || dayOf(a) < dayOf(lo))) lo = a;
+    if (b && (!hi || dayOf(b) > dayOf(hi))) hi = b;
+  }
+  return {
+    startDate: lo,
+    endDate: hi,
+    cards: parts.reduce((n, p) => n + p.cards, 0),
+    done: parts.reduce((n, p) => n + p.done, 0),
+    hidden: parts.length > 0 && parts.every((p) => p.hidden),
+  };
+}
+
+/** A version's state from its parts': behind if any part is behind, complete only if all are. */
+export function combinedState(states: readonly ReleaseState[]): ReleaseState {
+  if (states.includes("behind")) return "behind";
+  if (states.length > 0 && states.every((s) => s === "complete")) return "complete";
+  return "open";
 }

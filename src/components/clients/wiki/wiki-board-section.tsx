@@ -42,8 +42,7 @@ import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/format";
 import { fuzzySearch } from "@/lib/fuzzy-search";
 import { Segmented } from "@/components/ui/segmented";
-import { apiFetch } from "@/lib/api";
-import { WikiBoardTimeline } from "@/components/clients/wiki/wiki-board-timeline";
+import { WikiBoardTimeline, type TimelineEditing } from "@/components/clients/wiki/wiki-board-timeline";
 import { WikiBoardSchedule } from "@/components/clients/wiki/wiki-board-schedule";
 import { useToast } from "@/components/ui/toast";
 import { CardProgressChip, ItemTypeChip, SignOffChip, TierChip } from "@/components/tasks/product-card-parts";
@@ -56,9 +55,12 @@ import {
   clientMayActOn,
 } from "@/lib/wiki-board";
 import {
+  addBoardReleaseApi,
   moveBoardCardApi,
   restoreBoardCardApi,
-  updateBoardReleaseDatesApi,
+  saveBoardReleaseApi,
+  setBoardCardHiddenApi,
+  updateBoardCardApi,
   useBoardRefresh,
   useSetWikiBoardShowAllTasks,
   type BoardTarget, fetchDoneLane } from "@/hooks/use-wiki-board";
@@ -203,12 +205,19 @@ export function WikiBoardSectionView({
   // Timeline), or by week (the Schedule). The view, the table's grouping and its sort are this
   // viewer's own, remembered per board in their browser.
   const boardKey = target.mode === "internal" ? `team:${target.slug}` : `link:${target.token.slice(0, 16)}`;
-  // The Plan opens on its Timeline (Dan, Dec 2026), or on the Board to show a card asked for
-  // from a request. Without the Timeline (not shared with this client) it opens on the Board.
-  const [chosenView, setViewState] = useState<BoardView>(initialView ?? (phases && !openCardId ? "phases" : "board"));
-  // A remembered Timeline view on a page without the Timeline (not shared with this client, say)
-  // opens the Board instead.
-  const view: BoardView = chosenView === "phases" && !phases ? "board" : chosenView;
+  // The Plan opens on its Timeline (§207), or on the Board to show a card asked for from a
+  // request. The Timeline is one view with two ways to draw it (§214): by release when the client
+  // has releases, else by phase. Until someone picks, the choice follows the board as it loads
+  // (its releases arrive after the summary).
+  const [chosenView, setViewState] = useState<BoardView | null>(initialView ?? (openCardId ? "board" : null));
+  const hasReleases = section.releases.length > 0;
+  const picked: BoardView = chosenView ?? (hasReleases ? "timeline" : phases ? "phases" : "board");
+  // The phases need the old Timeline page shared with this viewer; without it, by release, or
+  // the Board when there are no releases either.
+  const view: BoardView = picked === "phases" && !phases ? (hasReleases ? "timeline" : "board") : picked;
+  const onTimeline = view === "timeline" || view === "phases";
+  // Hidden cards and releases (§179, §214) are out of the way on every view until this is ticked.
+  const [showHidden, setShowHidden] = useState(false);
   const [groupBy, setGroupByState] = useState<TableGroupBy | null>(null);
   const [tableSort, setTableSortState] = useState<TableSort | null>(null);
   // Read after mount: the server render has no storage, and a different first paint would fail
@@ -228,8 +237,11 @@ export function WikiBoardSectionView({
       groupBy: (next.groupBy !== undefined ? next.groupBy : groupBy) ?? undefined,
       sort: next.sort !== undefined ? next.sort : tableSort,
     });
+  // The way the Timeline was last drawn, so leaving it and coming back keeps it.
+  const [lastTimeline, setLastTimeline] = useState<"timeline" | "phases">("timeline");
   const setView = (v: BoardView) => {
     setViewState(v);
+    if (v === "timeline" || v === "phases") setLastTimeline(v);
     remember({ view: v });
   };
   const setGroupBy = (g: TableGroupBy) => {
@@ -249,19 +261,21 @@ export function WikiBoardSectionView({
   const leftOut = (lane: WikiBoardLane) => laneLeftOut(lane, countOther, Boolean(older[lane.key]));
 
   const visible = useMemo(() => {
-    let list =
+    let list = showHidden ? cards : cards.filter((c) => !c.hidden);
+    list =
       mode === "cards"
-        ? cards.filter((c) => c.isCard)
+        ? list.filter((c) => c.isCard)
         : mode === "client"
           ? // What the client's copy carries: their cards, plus dev tasks only while the team shows them.
-            cards.filter((c) => clientMayActOn(c) || section.showAllTasks)
-          : cards;
+            list.filter((c) => clientMayActOn(c) || section.showAllTasks)
+          : list;
     if (type) list = list.filter((c) => (type === "dev" ? !c.isCard : c.itemType === type));
     if (release) list = list.filter((c) => (release === "none" ? !c.release : c.release?.id === release));
     if (area) list = list.filter((c) => c.area === area);
     if (q.trim()) list = fuzzySearch(list, q, (c) => [c.title, c.area, c.release?.label]);
     return list;
-  }, [cards, mode, type, release, area, q, section.showAllTasks]);
+  }, [cards, mode, type, release, area, q, section.showAllTasks, showHidden]);
+  const hiddenCount = cards.filter((c) => c.hidden).length + section.releases.filter((r) => r.hidden).length;
 
   const filtered = Boolean(q.trim() || type || release || area);
   const addLanes = section.lanes.filter((l) => l.canAdd);
@@ -307,6 +321,54 @@ export function WikiBoardSectionView({
     setCards((list) => (list.some((c) => c.id === card.id) ? list.map((c) => (c.id === card.id ? card : c)) : [...list, card]));
   }
 
+  // Who may change the plan from here: the client on their link, the team on the internal wiki,
+  // never the team while previewing the client's view. Both go through the same routes' code.
+  const canWrite = mode !== "client" && (audience === "client" ? target.mode === "public" : target.mode === "internal");
+  const told = audience === "client" ? " Gitwork has been told." : "";
+  const timelineEditing: TimelineEditing = canWrite
+    ? {
+        onSaveRelease: async (r, patch) => {
+          await saveBoardReleaseApi(target, r.id, patch);
+          toast.success("Release saved", `${r.label}.${told}`);
+          refresh();
+        },
+        onSetHidden: async (r, hidden) => {
+          await saveBoardReleaseApi(target, r.id, { hidden });
+          toast.success(hidden ? "Hidden from the timeline" : "Back on the timeline", hidden ? "Its cards are still on the Board. Tick Show hidden to see it." : r.label);
+          refresh();
+        },
+        onAddRelease: async (input) => {
+          const made = await addBoardReleaseApi(target, input);
+          toast.success("Release added", `${made.label}.${told}`);
+          refresh();
+        },
+        canMoveCard: actable,
+        onMoveCard: async (card, releaseId) => {
+          const to = releaseId ? section.releases.find((r) => r.id === releaseId) ?? null : null;
+          const before = cards;
+          setCards((list) => list.map((c) => (c.id === card.id ? { ...c, release: to ? { id: to.id, label: to.label } : null } : c)));
+          try {
+            place(await updateBoardCardApi(target, card.id, { releaseId }));
+            toast.success("Moved", `${card.title} → ${to?.label ?? "No release"}`);
+            refresh();
+          } catch (err) {
+            setCards(before);
+            toast.error("Couldn't move the card", err instanceof Error ? err.message : "Please try again.");
+          }
+        },
+        // Anything this viewer can see, the team's dev tasks included: hiding deletes nothing.
+        canHideCard: () => true,
+        onHideCard: async (card, hidden) => {
+          try {
+            place(await setBoardCardHiddenApi(target, card.id, hidden));
+            toast.success(hidden ? "Hidden from the plan" : "Back on the plan", hidden ? "Nothing was deleted. Tick Show hidden to see it." : card.title);
+          } catch (err) {
+            toast.error("Couldn't change that", err instanceof Error ? err.message : "Please try again.");
+          }
+        },
+      }
+    : {};
+
   const open = openId ? cards.find((c) => c.id === openId) ?? null : null;
   const waiting = cards.filter((c) => c.isCard && c.status === "IN_REVIEW" && !c.signOff).length;
   const approved = cards.filter((c) => c.signOff === "approved").length;
@@ -332,22 +394,43 @@ export function WikiBoardSectionView({
         <div className="flex flex-wrap items-center gap-2" data-board-toolbar>
           <Segmented
             label="View"
-            // Five views: on a phone the switch scrolls sideways rather than pushing the card wider.
+            // On a phone the switch scrolls sideways rather than pushing the card wider.
             className="h-9 max-w-full shrink-0 overflow-x-auto"
-            value={view}
-            onChange={setView}
+            value={onTimeline ? "timeline" : view}
+            // Back to the Timeline the way it was last drawn (by release or by phase).
+            onChange={(v) => setView(v === "timeline" ? (lastTimeline === "phases" && phases ? "phases" : hasReleases || !phases ? "timeline" : "phases") : v)}
             options={[
-              // The phases on a Gantt (the old Timeline page) and the releases on a calendar
-              // (this view's old "Timeline"): two different charts, so two names (§205). The
-              // Timeline is first because the Plan opens on it (§207).
-              ...(phases ? [{ value: "phases" as const, label: "Timeline" }] : []),
+              // One Timeline (§214): it was two, the releases ("Releases") and the phases
+              // ("Timeline"), and the phases chart had a Releases switch of its own, so the Plan
+              // drew the same releases two different ways. First, because the Plan opens on it.
+              { value: "timeline", label: "Timeline" },
               { value: "board", label: "Board" },
               { value: "table", label: "Table" },
-              { value: "timeline", label: "Releases" },
               { value: "schedule", label: "Schedule" },
             ]}
           />
-          {/* Search, filters and Add are about cards; the Timeline is phases, so it has none. */}
+          {onTimeline && phases && hasReleases ? (
+            <Segmented
+              label="Draw the timeline by"
+              className="h-9 shrink-0"
+              value={view === "phases" ? "phases" : "timeline"}
+              onChange={setView}
+              options={[
+                { value: "timeline", label: "Releases" },
+                { value: "phases", label: "Phases" },
+              ]}
+            />
+          ) : null}
+          {hiddenCount ? (
+            <label
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-2.5 text-[12px] text-[var(--text-2)] hover:bg-[var(--surface-1)]"
+              title="Cards and releases someone hid from the plan. Nothing hidden is deleted."
+            >
+              <input type="checkbox" checked={showHidden} onChange={(e) => setShowHidden(e.target.checked)} data-board-show-hidden data-timeline-show-hidden />
+              Show hidden ({hiddenCount})
+            </label>
+          ) : null}
+          {/* Search, filters and Add are about cards; the phases are not cards, so they have none. */}
           <div className={cn("flex w-full min-w-0 items-center gap-2 sm:ml-auto sm:w-auto", view === "phases" && "hidden")}>
             <input
               type="search"
@@ -414,52 +497,12 @@ export function WikiBoardSectionView({
           <WikiBoardTimeline
             cards={visible}
             searching={Boolean(q.trim())}
+            filtered={filtered}
+            showHidden={showHidden}
             releases={section.releases}
             readOnly={readOnly}
             onOpen={setOpenId}
-            onEditDates={
-              // The team, on its own wiki, moves a release's dates and its changelog number (the
-              // releases route checks access). The client, on their link, moves the dates only
-              // (§178): Big Wedge plan their own releases.
-              audience === "team" && target.mode === "internal"
-                ? async (r, dates) => {
-                    await apiFetch(`/api/releases/${encodeURIComponent(r.id)}`, {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify(dates),
-                    });
-                    toast.success("Dates saved", r.label);
-                    refresh();
-                  }
-                : audience === "client" && target.mode === "public"
-                  ? async (r, dates) => {
-                      await updateBoardReleaseDatesApi(target.token, r.id, { startDate: dates.startDate, endDate: dates.endDate });
-                      toast.success("Dates saved", `${r.label}. Gitwork has been told.`);
-                      refresh();
-                    }
-                  : undefined
-            }
-            datesOnly={audience === "client"}
-            onSetHidden={
-              // Hide a release to keep the timeline clean (§179): whoever may move its dates.
-              audience === "team" && target.mode === "internal"
-                ? async (r, hidden) => {
-                    await apiFetch(`/api/releases/${encodeURIComponent(r.id)}`, {
-                      method: "PATCH",
-                      headers: { "Content-Type": "application/json" },
-                      body: JSON.stringify({ timelineHidden: hidden }),
-                    });
-                    toast.success(hidden ? "Hidden from the timeline" : "Back on the timeline", r.label);
-                    refresh();
-                  }
-                : audience === "client" && target.mode === "public"
-                  ? async (r, hidden) => {
-                      await updateBoardReleaseDatesApi(target.token, r.id, { hidden });
-                      toast.success(hidden ? "Hidden from the timeline" : "Back on the timeline", hidden ? "Its cards are still on the Board. Tick Show hidden to see it." : r.label);
-                      refresh();
-                    }
-                  : undefined
-            }
+            editing={timelineEditing}
           />
         ) : null}
         {view === "schedule" ? (
@@ -600,6 +643,15 @@ export function WikiBoardSectionView({
           previewing={mode === "client"}
           addLanes={addLanes}
           canDelete={actable(open) && (audience === "client" ? target.mode === "public" : target.mode === "internal")}
+          onHide={
+            timelineEditing.onHideCard
+              ? async (card, hidden) => {
+                  await timelineEditing.onHideCard!(card, hidden);
+                  // Hidden, it leaves the plan, so the popup goes with it.
+                  if (hidden && !showHidden) setOpenId(null);
+                }
+              : undefined
+          }
           onMove={(card, lane) => void move(card, lane)}
           onOpenCard={setOpenId}
           onOpenRequest={onOpenRequest}

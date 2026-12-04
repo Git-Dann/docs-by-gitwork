@@ -73,6 +73,11 @@ export interface WikiBoardCard {
   addedByClient: boolean;
   /** The request it was made from (`metadata.wikiIntake.itemId`), so the card can say so (§205). */
   fromRequest?: string | null;
+  /**
+   * Hidden from the Plan (§214) by the client or the team, to keep it clean: off every view
+   * unless "Show hidden" is ticked. Nothing is deleted. Works on the team's dev tasks too.
+   */
+  hidden?: boolean;
   updatedAt: string;
 }
 
@@ -102,6 +107,14 @@ export interface WikiBoardLane {
 export interface WikiBoardRelease {
   id: string;
   label: string;
+  /**
+   * The version it's shown as ("v2.0.4": the changelog number when the client uses it, §162).
+   * Releases sharing one are one row on the Timeline (§214): Wedge's v2.0.4 is four week-long
+   * sessions. Optional only for fixtures written before it existed.
+   */
+  version?: string;
+  /** Its own name ("Q4: Refinement Session (Weeks 45 -> 46)"), or null. */
+  name?: string | null;
   startDate: string | null;
   endDate: string | null;
   /** The changelog version it ships as ("2.0.4"), or null (§162). Client-safe: a version number. */
@@ -127,6 +140,11 @@ export interface WikiBoardSection {
   lanes: WikiBoardLane[];
   /** Every release the client has, in order: for filters and the Add card form. */
   releases: WikiBoardRelease[];
+  /**
+   * The client numbers releases by their changelog (§162), so a release's Version field edits its
+   * changelog version. Client-safe: it only decides which number is shown.
+   */
+  releasesUseChangelog?: boolean;
   /** Product areas in use, for the filter. */
   areas: string[];
   /**

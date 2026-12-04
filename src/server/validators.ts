@@ -2753,11 +2753,35 @@ const keyDateFields = {
 export const boardKeyDateCreateSchema = z.object(keyDateFields).strict();
 /** The client moves a release's dates from their Board Timeline (§178), or hides it (§179): nothing else. */
 const boardDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Pick a date.").refine(isRealDay, "Pick a real date.");
+/**
+ * A release, from the Plan's Timeline (§178, §179, §214): its dates, its version, its name and
+ * whether it's hidden. `.strict()`: the changelog number goes in as Version (the server decides
+ * which column), and a document link or project is a 400, those stay the team's.
+ */
+const boardReleaseVersion = z.string().trim().min(1, "Give the release a version.").max(RELEASE_LIMITS.version);
+const boardReleaseName = z.string().trim().max(RELEASE_LIMITS.name, `Keep the name under ${RELEASE_LIMITS.name} characters.`).nullable();
 export const boardReleaseDatesSchema = z
-  .object({ startDate: boardDay.nullable().optional(), endDate: boardDay.nullable().optional(), hidden: z.boolean().optional() })
+  .object({
+    startDate: boardDay.nullable().optional(),
+    endDate: boardDay.nullable().optional(),
+    hidden: z.boolean().optional(),
+    version: boardReleaseVersion.optional(),
+    name: boardReleaseName.optional(),
+  })
   .strict()
-  .refine((b) => b.startDate !== undefined || b.endDate !== undefined || b.hidden !== undefined, "Nothing to change")
+  .refine((b) => Object.values(b).some((v) => v !== undefined), "Nothing to change")
   .refine((b) => !b.startDate || !b.endDate || b.endDate >= b.startDate, { message: "The end date is before the start.", path: ["endDate"] });
+export const boardReleaseCreateSchema = z
+  .object({
+    version: boardReleaseVersion,
+    name: boardReleaseName.optional(),
+    startDate: boardDay.nullable().optional(),
+    endDate: boardDay.nullable().optional(),
+  })
+  .strict()
+  .refine((b) => !b.startDate || !b.endDate || b.endDate >= b.startDate, { message: "The end date is before the start.", path: ["endDate"] });
+/** Hide a card from the Plan, or put it back (§214). */
+export const boardCardHiddenSchema = z.object({ hidden: z.boolean() }).strict();
 export const boardKeyDatePatchSchema = z
   .object({ title: keyDateFields.title.optional(), date: keyDateFields.date.optional(), note: keyDateFields.note })
   .strict()

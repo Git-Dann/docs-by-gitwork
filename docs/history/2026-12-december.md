@@ -1181,6 +1181,100 @@ lesson worth keeping: a runtime value a Zod schema needs belongs in a leaf modul
 `src/types/proposal.ts` beside `DOCUMENT_TYPES`, and `press-template.ts` re-exports it for the
 callers that already reach for it there.
 
+## §214 — The Plan is one Timeline the client can edit, and the Changelog feeds it
+
+Dan, on Wedge's Plan: *"I need the client to be able to edit each of these boards, hide tasks,
+releases… this is so confusing… also I added a new release in the changelog and it isn't
+showing… simpler and unified."* Four separate faults were behind that, and each is fixed here.
+
+**1. A changelog version never became a release.** The Changelog (`ClientChangelogEntry`) and the
+Plan's releases (`ClientRelease`) were two lists that never met, so 2.0.5 went on the Changelog and
+never showed on the Plan. `src/server/release-changelog-sync.ts` now makes a release for a
+changelog version that has none. The release is named after the entry and ends on its release date.
+- Matching is `releaseIsVersion` (`src/lib/tasks/releases.ts`): the version the release is shown as,
+  or the changelog version someone gave it. `versionKey` ignores case and a leading `v`, so the
+  Changelog's `2.0.4` and the Plan's `v2.0.4` are the same version.
+- ⚠️ A release's own planning number counts **only when that is the number it is shown as**. Wedge's
+  planning site's "v2.0.1" ships as 2.0.3, so a 2.0.1 changelog entry must not be read as already
+  planned. A test covers this.
+- **When it runs:**
+  - when a changelog entry is added, or its version is changed (`addChangelogEntry` /
+    `updateChangelogEntry`). Any missing version is made.
+  - when the Plan is opened (`loadWikiBoard`). Only versions above every release the client has
+    (`onlyNewer`), so the first open after this ships doesn't turn a long changelog into a wall of
+    old releases.
+- **Only for a client who already plans by release** (has at least one). A client who has never used
+  releases keeps a Plan without them.
+- Both callers take one per-client advisory lock (`release-changelog:<clientId>`) and check again
+  inside it, so the same release is never made twice. It never throws: a changelog entry or a Plan
+  must not fail to save or open because of it.
+
+**2. Wedge's v2.0.4 was four rows with one name.** Forge imports each week-long session as its own
+release. The rail cut off the part of the name that told them apart, so four rows read
+"v2.0.4 · Q4: Refinement…". The Timeline now has **one row per version** (`versionRows`,
+`versionSpan`, `combinedState` in `src/lib/wiki-board-timeline.ts`):
+- the version's bar runs from its earliest start to its latest end;
+- its parts fold inside it as indented rows with their own lighter bars;
+- it is behind if any part is behind, complete only if all parts are, and hidden only when every
+  part is.
+
+No data changed. A version with a single release is still one row, with its editor on that row.
+
+**3. Two release Gantts on one Plan.** The Plan showed the board's Timeline and the older Phases
+chart's Releases switch, so the same releases were drawn twice. Now:
+- the views are **Timeline · Board · Table · Schedule**;
+- the Timeline opens on releases when the client has any, and a **Releases | Phases** switch shows
+  only when both exist;
+- the Phases chart inside the Plan no longer has its own Releases switch (`bare`).
+
+The opening view follows the data until someone picks one.
+
+**4. The client couldn't change any of it.** From the Timeline, the client (on their wiki link)
+and the team (on Portal) now use the same forms:
+- **Edit a release** — version, name, dates, hide/show (`updateReleaseDatesForBoard`, through the
+  existing public `PATCH …/board/releases/[releaseId]` and a new team route
+  `PATCH /api/clients/[slug]/wiki/board/releases/[releaseId]`). `boardReleaseDatesSchema` now takes
+  `version` and `name`. It is still strict, so a document link or the raw `changelogVersion` is a 400.
+  ⚠️ **There is one Version field.** For a client who numbers by the changelog (§162) it writes the
+  changelog number and leaves the planning number alone; for anyone else it writes the release's
+  own number.
+- **Add a release** — `createReleaseForBoard`, at `POST …/board/releases` on both sides. Give it a
+  version that already exists and it joins that version's row as one more part.
+- **Hide a card** — an eye on the card in the Timeline rail, and Hide / Show on plan in the card
+  dialog. `setBoardCardHidden` stamps `metadata.planHiddenAt`, so no column and no schema change.
+  Nothing is deleted, and the card is still on the Board with **Show hidden (n)** ticked. A client
+  may hide a Gitwork dev task only when the board shows every task (`boardShowAllTasks`); otherwise
+  it is a 404, as with every other client write to a dev task.
+- **Move a card** — drag it onto another version or part, or pick the release in its dialog. This is
+  optimistic, with a rollback.
+
+The Board's write posture holds throughout:
+- writes are scoped to the writer's client in the WHERE, so another client's release or card is a
+  404;
+- a client's write runs inside the per-wiki board lock and pays into its quota (`keyDate` for a
+  release edit, `edit` for adding one or hiding a card);
+- the team is told, with one groupKey per release or card, so a run of edits is one ping.
+
+Deleting a release, its document link and its project are still the team's (`/api/releases/[id]`).
+
+**Also:**
+- `createRelease` (`src/server/releases.ts`) dropped the `changelogVersion` its own schema accepted,
+  so a release made with a changelog number showed its planning number until it was edited. It is
+  saved now.
+- The isolation suite seeds a release per side, snapshots `ClientRelease` for cross-writes, and fills
+  `[releaseId]`. Both Board release PATCH routes now actually run: before, the harness skipped them
+  without counting them, since it drops any write route it can't fill rather than calling it
+  uncovered. `UNCOVERED_CEILING` stays at 58, because only GETs count towards it. CI: LEAK 0, WROTE 0.
+
+Verified by unit tests:
+- `release-changelog-match.test.ts` — matching, `onlyNewer`, dedupe, unnumbered versions;
+- the `wiki-board-timeline` version rows, span, state and `showEmpty`;
+- `wiki-board-release-dates` — rename, the Version field both ways, add, and the strict schemas;
+- `wiki-board-edit` — hide/show, no-op, the dev-task 404 unless show-all, scope, team vs client.
+
+Not checked in a running browser: there is no local database (see the memory note on local
+verification). The isolation suite needs Postgres, so it runs in CI, not here.
+
 ## §215 — The Press cover, edge to edge, in the house's own type
 
 §213's cover variants were shaded paragraphs, which stop at the margins — a dark band in a white

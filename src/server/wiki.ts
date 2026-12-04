@@ -6,6 +6,7 @@
  * design-system `shareToken`).
  */
 
+import { ensureReleaseForChangelogEntry } from "@/server/release-changelog-sync";
 import { releaseLabel, releaseProgress, releaseSpan, releaseStatusCounts, safeReleaseDocUrl, sortReleases } from "@/lib/tasks/releases";
 import { publicTeamAvatarUrl } from "@/lib/wiki-team-avatar";
 import { randomBytes } from "crypto";
@@ -1664,6 +1665,8 @@ export async function addChangelogEntry(
   if (entry.status === "PENDING") {
     notifyClientSlackChangelogPending(entry);
   }
+  // A new version on the Changelog is a release on the Plan (§214).
+  await ensureReleaseForChangelogEntry(wiki.id, entry);
   return serializeEntry(entry);
 }
 
@@ -1759,6 +1762,8 @@ export async function updateChangelogEntry(
   if (approvedNow) {
     notifyClientSlackChangelogApproved({ ...entry, approvedBy: byName });
   }
+  // Renumbered: the new version is a release on the Plan too (§214).
+  if (input.version !== undefined) await ensureReleaseForChangelogEntry(entry.wikiId, entry);
   return serializeEntry(entry);
 }
 

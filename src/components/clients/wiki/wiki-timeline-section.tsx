@@ -30,9 +30,11 @@ export function WikiTimelineSection({
   bare?: boolean;
 }) {
   // Categories (what the work is about) or Releases (when it ships). The switch only shows
-  // when the client has releases.
+  // when the client has releases, and never inside the Plan (`bare`): there the Timeline draws
+  // releases itself, and this is its Phases view (§214). Two release charts on one page was the
+  // confusion.
   const [group, setGroup] = useState<"categories" | "releases">("categories");
-  const hasReleases = (timeline.releases ?? []).length > 0;
+  const hasReleases = !bare && (timeline.releases ?? []).length > 0;
   const byRelease = group === "releases" && hasReleases;
   const source = byRelease ? (timeline.releases ?? []) : timeline.blocks;
   const blocks: GanttBlock[] = source.map((b) => ({

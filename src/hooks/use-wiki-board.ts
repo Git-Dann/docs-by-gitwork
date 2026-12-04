@@ -330,20 +330,43 @@ export async function deleteKeyDateApi(target: BoardTarget, id: string): Promise
   await apiFetch(`${keyDatesUrl(target)}/${encodeURIComponent(id)}`, { method: "DELETE" });
 }
 
-/**
- * The client moves a release's dates from their Timeline (§178), or hides it (§179). The team uses
- * /api/releases/[id].
- */
-export async function updateBoardReleaseDatesApi(
-  token: string,
+/** A release's fields, as the Plan's Timeline edits them (§214). Dates are YYYY-MM-DD. */
+export interface BoardReleaseForm {
+  version: string;
+  name: string | null;
+  startDate: string | null;
+  endDate: string | null;
+}
+
+function releasesUrl(target: BoardTarget): string {
+  return target.mode === "public"
+    ? `/api/wiki/${encodeURIComponent(target.token)}/board/releases`
+    : `/api/clients/${encodeURIComponent(target.slug)}/wiki/board/releases`;
+}
+
+/** Edit a release from the Plan: the client on their link, the team on the internal wiki. */
+export async function saveBoardReleaseApi(
+  target: BoardTarget,
   releaseId: string,
-  dates: { startDate?: string | null; endDate?: string | null; hidden?: boolean },
+  patch: Partial<BoardReleaseForm> & { hidden?: boolean },
 ): Promise<void> {
-  await apiFetch(`/api/wiki/${encodeURIComponent(token)}/board/releases/${encodeURIComponent(releaseId)}`, {
+  await apiFetch(`${releasesUrl(target)}/${encodeURIComponent(releaseId)}`, {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(dates),
+    body: JSON.stringify(patch),
   });
+}
+
+/** Add a release from the Plan. A version that already exists joins its row on the Timeline. */
+export async function addBoardReleaseApi(target: BoardTarget, input: BoardReleaseForm): Promise<{ id: string; label: string }> {
+  const res = await apiFetch<{ release: { id: string; label: string } }>(releasesUrl(target), json(input));
+  return res.release;
+}
+
+/** Hide a card from the Plan, or put it back (§214). Works on the team's dev tasks too. */
+export async function setBoardCardHiddenApi(target: BoardTarget, taskId: string, hidden: boolean): Promise<WikiBoardCard> {
+  const res = await apiFetch<{ card: WikiBoardCard }>(`${cardUrl(target, taskId)}/hidden`, json({ hidden }));
+  return res.card;
 }
 
 /** The team puts back a card deleted from the board. */

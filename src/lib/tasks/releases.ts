@@ -151,3 +151,49 @@ export function findReleaseByVersion<T extends { version: string }>(releases: T[
   const loose = releases.filter((r) => norm(r.version) === norm(want));
   return loose.length === 1 ? loose[0] : null;
 }
+
+/**
+ * A version as a key to compare by: case and a leading "v" ignored ("v2.0.4", " 2.0.4" → "2.0.4").
+ * The Changelog writes "2.0.4", a release is shown as "v2.0.4": the same version (§214).
+ */
+export function versionKey(v: string): string {
+  return v.trim().toLowerCase().replace(/^v\s*(?=\d)/, "");
+}
+
+/**
+ * Whether a release IS this changelog version: the version it's shown as, or the changelog
+ * version someone gave it (§162). Its own number only counts when that's what it's shown as: on
+ * Wedge, "v2.0.1" from the planning site ships as 2.0.3, so a 2.0.1 changelog entry isn't it.
+ */
+export function releaseIsVersion(r: ReleaseLike, version: string): boolean {
+  const k = versionKey(version);
+  if (!k) return false;
+  if (versionKey(shownVersion(r)) === k) return true;
+  return Boolean(r.changelogVersion?.trim() && versionKey(r.changelogVersion) === k);
+}
+
+/**
+ * The changelog versions that have no release yet, oldest first, once each (iOS and Android ship
+ * the same version as two entries). With `onlyNewer`, only versions above every release the
+ * client has: a client who started planning by release at 2.0 doesn't get a release for each of
+ * 1.0.1 … 1.0.9 the first time their Plan is opened.
+ */
+export function changelogVersionsWithoutRelease(
+  versions: readonly string[],
+  releases: readonly ReleaseLike[],
+  opts: { onlyNewer: boolean },
+): string[] {
+  const top = releases.reduce<string | null>((best, r) => {
+    const v = versionKey(shownVersion(r));
+    return !versionParts(v).length ? best : best === null || compareVersions(v, best) > 0 ? v : best;
+  }, null);
+  const out = new Map<string, string>();
+  for (const raw of versions) {
+    const k = versionKey(raw);
+    if (!k || out.has(k) || !versionParts(k).length) continue;
+    if (releases.some((r) => releaseIsVersion(r, k))) continue;
+    if (opts.onlyNewer && top !== null && compareVersions(k, top) <= 0) continue;
+    out.set(k, k);
+  }
+  return [...out.values()].sort(compareVersions);
+}
