@@ -981,4 +981,5 @@ be resolved by reading. Do not renumber either one.
 - **§215** — The Press cover, edge to edge, in the house's own type
 - **§216** — The editor was redefining Foundry's own design tokens
 - **§217** — The Plan's Add new, and suggestions that aren't the browser's
+- **§218** — Scribe finds a client's calls by its people and its name, not only its domain
 - **§220** — MCP can put clients right: archived clients, meetings, teams, placements

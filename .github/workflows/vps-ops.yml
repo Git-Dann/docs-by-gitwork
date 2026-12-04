@@ -25,6 +25,7 @@ on:
           - inspect # read-only: crontab, cron log, nginx state, memory. Changes nothing.
           - nginx-sync # copy deploy/nginx/foundry.conf up, validate, reload
           - rollback # put an earlier image back (see the `rollback_to` input)
+          - scribe-catchup # pull Gemini notes from the last 120 days into Scribe, until none are left (§218)
       rollback_to:
         description: "rollback only: 'previous' (the image before the last deploy) or a full 40-character commit sha"
         required: false
@@ -284,3 +285,29 @@ jobs:
             printf '%s' "$FOUNDRY_SCRIPTS_B64" | base64 -d | tar xzf - -C .
             chmod +x deploy/health-check.sh deploy/rollback.sh
             bash deploy/rollback.sh "$TARGET"
+
+  # Scribe's catch-up (§218): the scheduled pass looks back two days, so calls it missed before a
+  # matching fix never reach Scribe on their own. This runs the same job with ?days=120, a few
+  # calls a run, oldest first, until a run reports nothing deferred. Each call is a Meet fetch and
+  # one light AI summary; already-summarised calls are skipped, so running it twice costs nothing.
+  scribe-catchup:
+    if: inputs.task == 'scribe-catchup'
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Run the Scribe pass over 120 days until the backlog is empty
+        uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
+        with:
+          host: ${{ secrets.VPS_HOST }}
+          username: ${{ secrets.VPS_USER }}
+          key: ${{ secrets.VPS_SSH_KEY }}
+          command_timeout: 85m
+          script: |
+            for i in $(seq 1 30); do
+              out="$(/opt/apps/foundry/run-cron.sh meet-transcripts days=120 2>&1)"; code=$?
+              echo "run $i: $(printf '%s' "$out" | cut -c1-600)"
+              [ "$code" -eq 0 ] || { echo "stopping: the job did not answer 2xx"; exit 1; }
+              if printf '%s' "$out" | grep -qE '"(dropped|processed)":0[,}]'; then echo "backlog empty after $i runs"; exit 0; fi
+              sleep 5
+            done
+            echo "still deferred after 30 runs: run the task again"
