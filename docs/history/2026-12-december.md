@@ -1523,3 +1523,42 @@ read the contents". The tools now also go by extension (`downloadableAsText`).
 
 The pure parts are in `src/lib/dispatch/drive-guide.ts`, tested by `drive-guide.test.ts`. Not run
 against a live Drive folder from here.
+
+## §220 — MCP can put clients right: archived clients, meetings, teams, placements
+
+Dan asked for MCP tools after a run of fixes that MCP couldn't make (Dec 2026). The fixes were
+moving Kernel's July check-in out of Gitwork, adding Hassaan to Wedge's and Kernel's teams, and
+finding Coachman.
+
+⚠️ **Every MCP tool that takes a client could only reach an ACTIVE one.** `resolveClient`
+called `listDerivedClients` without a status, and that defaults to ACTIVE. So `set_client_status`
+couldn't bring back an archived client, although its own description says it can. A lead couldn't
+be updated either. And `create_client` said Coachman "already exists" about a client that
+`get_client` and `list_clients` couldn't find. `resolveClient` now looks at every status. When a
+partial name matches one current client and some old ones, the current one wins.
+`list_clients` still lists current clients by default and takes `status` (one status, or `ALL`).
+
+**New tools** (`src/server/mcp/handler.ts`, in the catalog and the smoke script):
+- `move_meeting`: files a Scribe meeting under another client, or `none`. You must be able to see
+  the meeting's current client, since moving it would read its notes out, as well as the one it's
+  going to. A meeting under no client can be filed only by someone who sees every client.
+- `add_to_client_team` / `remove_from_client_team`: a `ClientAssignment`. It gives the person
+  access to the client, and Dispatch and the client's Slack channel count them as its team (§168).
+  It is not a placement, so the dev count doesn't change. `productTeam: true` also lists them on
+  the wiki header (`productTeamUserIds`); removing someone takes them off both. Both need Manage
+  clients, and a name that matches two people is refused rather than guessed.
+- `end_placement`: ends a developer's open placement on a client from today, the same thing
+  dragging them to Unassigned does. It needs Manage Code. When the name matches no one, it says
+  who is on the client.
+
+`get_client` now also returns `team`: names only, since emails stay under `list_members`' Admin
+rule.
+
+**The meeting route holds the same line.** `GET`/`PATCH /api/clients/[slug]/meetings/[id]` checked
+access to the client in the path, but not that the meeting was filed under it. It now answers
+"not found" for a meeting, or an action item, that isn't that client's. Moving a meeting to
+another client also needs access to that client.
+
+Tested by `src/server/mcp/__tests__/client-ops-tools.test.ts` through the real handler (the route
+change has no route test; it was checked by type and by reading its four callers); the
+catalog parity test covers the new names.

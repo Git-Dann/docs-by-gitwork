@@ -17,8 +17,8 @@ const TOOLS: Tool[] = [
   {
     name: "list_clients",
     blurb:
-      "List the clients you can see in Portal. Honors your existing client scoping — Developers only see clients they're assigned to.",
-    examples: ["What clients do I have in Foundry?", "Show me clients matching 'Big'."],
+      "List the clients you can see in Portal: current ones, or pass a status (ALL includes archived and leads). Honors your existing client scoping — Developers only see clients they're assigned to.",
+    examples: ["What clients do I have in Foundry?", "Show me clients matching 'Big'.", "Show me archived clients."],
   },
   {
     name: "create_client",
@@ -264,7 +264,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_client",
     blurb:
-      "Open one client's profile — contact, website, active devs, links, and counts. Financials show only if you can see them; never returns bank or credentials.",
+      "Open one client's profile — contact, website, active devs, who's on its team, links, and counts. Financials show only if you can see them; never returns bank or credentials.",
     examples: ["Give me the rundown on Big Wedge.", "Who's working on Speakify and what's the drive link?"],
   },
   {
@@ -424,6 +424,27 @@ const TOOLS: Tool[] = [
       "Show me decisions from the Big Wedge kickoff call.",
       "Search After Desk meetings for 'onboarding'.",
     ],
+  },
+  {
+    name: "move_meeting",
+    blurb: "File a Scribe meeting under a different client (or none) when it landed in the wrong place.",
+    examples: ["Kernel's July check-in is filed under Gitwork: move it to Kernel."],
+  },
+  {
+    name: "add_to_client_team",
+    blurb:
+      "Put a member on a client's team, so they can work on it and Dispatch counts them. Optionally list them as a lead on its wiki header. Requires 'Manage clients'.",
+    examples: ["Add Hassaan to Wedge's team.", "Put Harry on Kernel's team and its wiki header."],
+  },
+  {
+    name: "remove_from_client_team",
+    blurb: "Take a member off a client's team and its wiki header. Requires 'Manage clients'.",
+    examples: ["Take Nasir off Speakify's team."],
+  },
+  {
+    name: "end_placement",
+    blurb: "End a developer's placement on a client from today; their history stays. Requires 'Manage Code'.",
+    examples: ["End Abdullah's placement on KitFlare."],
   },
   {
     name: "create_document",
