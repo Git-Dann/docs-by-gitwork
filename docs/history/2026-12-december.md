@@ -1632,3 +1632,31 @@ The menu bar and formatting row sat on `--color-surface-strip` → `--surface-1`
 value as the canvas behind them, so the toolbar floated in the background with no edge. The strip
 takes the raised surface now, with a hairline under the whole block — the same figure/ground pair
 the app shell's own bars use.
+
+## §223 — A cover can be put on a document that already exists
+
+The template builds a cover when a document is CREATED (§222). There was no way to put one on a
+document already in the library, or on a client's own `.docx` opened in Press. Dan asked for it,
+on the Insert menu.
+
+`src/server/documents/press-cover.ts` does the document half. It works on the PACKED file, for the
+same reason the template does: the model cannot express a page-anchored picture or `titlePg`, and
+those two ARE the cover.
+
+Three things it gets right that a naive version would not, each with a test:
+
+- **It bleeds to THEIR page size.** A client's file is often US Letter; a cover sized to our A4
+  would leave a white band down the side. The sheet is read out of the document's own `w:pgSz`.
+- **It replaces, it does not stack.** The block is fenced by `<!--gitwork-cover-->` markers, so
+  inserting twice swaps the cover rather than putting a second one in front of the first — which
+  is exactly what a menu item invites someone to do.
+- **It quietens page one.** `titlePg` plus empty `first` bands, added to the document's existing
+  `sectPr` in schema order, so the body's running header does not print across the cover.
+
+It keeps the document's own content, declares the namespaces the drawing needs on `w:document`
+(without which the file will not open at all), and refuses anything that is not a Word document.
+
+⚠️ The MENU half is not here. The editor has no menu-extension API — the Insert menu is fixed in
+the vendor bundle — so putting "Cover" there means either injecting it into the DOM, the way the
+tick is moved (§216), or owning the editor's source. That decision is Dan's and is recorded in the
+PR rather than guessed at here.

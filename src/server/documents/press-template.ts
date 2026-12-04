@@ -34,14 +34,14 @@ import type { PressCover } from "@/types/proposal";
 
 export { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
-const OOXML_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
-const OOXML_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
-const NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
-const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
-const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
+export const OOXML_W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main";
+export const OOXML_R = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+export const NS_WP = "http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing";
+export const NS_A = "http://schemas.openxmlformats.org/drawingml/2006/main";
+export const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture";
 
 /** A4 and the body margins the house templates use, in twips. */
-const PAGE = { width: 11906, height: 16838 };
+export const PAGE = { width: 11906, height: 16838 };
 /** The panel overshoots the sheet so rounding cannot leave a hairline down an edge. */
 const BLEED = 40;
 const BODY_MARGIN = 1080; // 54pt
@@ -74,7 +74,7 @@ interface Palette {
   mark: string;
 }
 
-const PALETTES: Record<PressCover, Palette> = {
+export const PALETTES: Record<PressCover, Palette> = {
   dark: { panel: "0C0C18", ink: "F2EDE4", accent: "6B52FF", body: "C9C5BE", quiet: "A29F9A", mark: "brand/gitwork-mark-round-light.png" },
   simple: { panel: "0C0C18", ink: "F2EDE4", accent: "6B52FF", body: "C9C5BE", quiet: "A29F9A", mark: "brand/gitwork-mark-round-light.png" },
   light: { panel: "F2EDE4", ink: "0C0C18", accent: "6B52FF", body: "3D3A35", quiet: "6B6B6B", mark: "brand/gitwork-mark-round-dark.png" },
@@ -149,7 +149,7 @@ function pageNumberField(style: RunStyle): string {
 }
 
 /** The circular Gitwork mark, inline, at 30pt square. */
-function markDrawing(relId: string): string {
+export function markDrawing(relId: string): string {
   const side = Math.round((30 / 72) * 914400);
   return (
     // An inline drawing sits ON the baseline, so a 30pt mark hangs well below a 26pt wordmark's
@@ -167,6 +167,11 @@ function markDrawing(relId: string): string {
     `</pic:pic></a:graphicData></a:graphic>` +
     `</wp:inline></w:drawing></w:r>`
   );
+}
+
+/** The circular mark that reads on this ground, as bytes. */
+export function markBytes(cover: PressCover): Uint8Array {
+  return new Uint8Array(readFileSync(join(process.cwd(), "public", PALETTES[cover].mark)));
 }
 
 export interface PressTemplateOptions {
@@ -194,7 +199,7 @@ export interface PressTemplateOptions {
 }
 
 /** The cover's contents, as paragraphs inside the panel. */
-function coverBody(
+export function coverBody(
   options: Required<Pick<PressTemplateOptions, "title">> & PressTemplateOptions,
   palette: Palette,
   markRel: string,
@@ -308,7 +313,7 @@ const PAGE_EMU = { width: Math.round((PAGE.width / 1440) * 914400), height: Math
  * section and ordinary margins, `titlePg` keeps page one clean the way it always did, and the
  * picture covers the margins that the text respects.
  */
-function bleedAnchor(relId: string): string {
+export function bleedAnchor(relId: string, size: { width: number; height: number } = PAGE_EMU): string {
   return (
     `<w:r><w:drawing>` +
     `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0"` +
@@ -316,19 +321,19 @@ function bleedAnchor(relId: string): string {
     `<wp:simplePos x="0" y="0"/>` +
     `<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
     `<wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
-    `<wp:extent cx="${PAGE_EMU.width}" cy="${PAGE_EMU.height}"/>` +
+    `<wp:extent cx="${size.width}" cy="${size.height}"/>` +
     `<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
     `<wp:docPr id="2" name="Cover"/><wp:cNvGraphicFramePr/>` +
     `<a:graphic><a:graphicData uri="${NS_PIC}"><pic:pic>` +
     `<pic:nvPicPr><pic:cNvPr id="2" name="Cover"/><pic:cNvPicPr/></pic:nvPicPr>` +
     `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
-    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${PAGE_EMU.width}" cy="${PAGE_EMU.height}"/></a:xfrm>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${size.width}" cy="${size.height}"/></a:xfrm>` +
     `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
     `</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
   );
 }
 
-const REL = {
+export const REL = {
   headerDefault: "rIdHdrDefault",
   footerDefault: "rIdFtrDefault",
   mark: "rIdMark",
@@ -364,7 +369,7 @@ function sectPr(): string {
 }
 
 /** An empty band — what page one uses, via `titlePg`. */
-function blankBand(tag: "hdr" | "ftr"): string {
+export function blankBand(tag: "hdr" | "ftr"): string {
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:${tag} xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}"><w:p/></w:${tag}>`
@@ -459,7 +464,7 @@ export async function buildGitworkPressTemplate(
     sectPr() +
     `</w:body></w:document>`;
 
-  const mark = readFileSync(join(process.cwd(), "public", palette.mark));
+  const mark = markBytes(cover);
 
   const packed = zipSync({
     "[Content_Types].xml": strToU8(contentTypes),
