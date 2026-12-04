@@ -169,6 +169,28 @@ describe("Retry", () => {
   });
 });
 
+describe("a notes doc already on another meeting (§221)", () => {
+  const ingest = (calendarEventId: string) =>
+    ingestMeeting({ workspaceId: "w", clientId: "c", ownerUserId: null, client: {} as never, calendarEventId, title: "Weekly", meetingCode: "abc" });
+
+  it("⚠️ is not stored twice: the second event is saved without notes instead of failing every run", async () => {
+    db.meetings = [stored({ conferenceRecordName: "doc1", status: "SUMMARISED" })];
+    drive.find.mockResolvedValue({ docId: "doc1", text: "Notes by Gemini: …" });
+    const m = await ingest("ev1_20260818T103000Z");
+    expect(m).toMatchObject({ calendarEventId: "ev1_20260818T103000Z", status: "NO_TRANSCRIPT" });
+    expect(m?.conferenceRecordName).toBeUndefined();
+    expect(ai.complete).not.toHaveBeenCalled();
+  });
+
+  it("the meeting that owns the doc still gets it on a re-run", async () => {
+    db.meetings = [stored({ conferenceRecordName: "doc1", status: "TRANSCRIBED" })];
+    drive.find.mockResolvedValue({ docId: "doc1", text: "Notes by Gemini: …" });
+    ai.complete.mockResolvedValue(GOOD);
+    const m = await ingest("ev1");
+    expect(m).toMatchObject({ conferenceRecordName: "doc1", status: "SUMMARISED" });
+  });
+});
+
 describe("the cron's retry pass", () => {
   it("retries failed summaries, however old, and backs off the ones it just tried", async () => {
     db.meetings = [

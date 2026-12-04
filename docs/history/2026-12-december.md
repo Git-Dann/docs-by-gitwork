@@ -1563,3 +1563,25 @@ another client also needs access to that client.
 Tested by `src/server/mcp/__tests__/client-ops-tools.test.ts` through the real handler (the route
 change has no route test; it was checked by type and by reading its four callers); the
 catalog parity test covers the new names.
+
+---
+
+## §221 — One Gemini notes doc, one meeting
+
+The 120-day Scribe catch-up (§218) left three calls failing on every run with a unique-constraint
+error. Scribe finds a call's "Notes by Gemini" doc by title and time, and stores the doc's id in
+`Meeting.conferenceRecordName`, which is unique per workspace. A second calendar event for the same
+call (one was an instance of a recurring event, `…_20260818T103000Z`) found a doc already on
+another meeting, so the upsert broke the constraint. It never stopped retrying, because the event
+was never saved.
+
+`ingestMeeting` (`src/server/meetings.ts`) now checks first: when the doc is already on a different
+meeting, the new event is saved without notes (`NO_TRANSCRIPT`) and isn't summarised. The meeting
+that owns the doc is unchanged. Once the event is older than the lookback, `scribeShouldIngest`
+leaves it alone.
+
+The catch-up workflow (`vps-ops.yml`, task `scribe-catchup`) now prints each run's `errors`, which
+is how these three were found.
+
+Tested in `src/server/__tests__/scribe-summary-retry.test.ts`; the new test fails with the check
+taken out.

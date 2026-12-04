@@ -984,3 +984,4 @@ be resolved by reading. Do not renumber either one.
 - **§218** — Scribe finds a client's calls by its people and its name, not only its domain
 - **§219** — Dispatch reads the client's own guide in Drive first
 - **§220** — MCP can put clients right: archived clients, meetings, teams, placements
+- **§221** — One Gemini notes doc, one meeting
