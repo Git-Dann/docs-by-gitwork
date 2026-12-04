@@ -36,6 +36,7 @@ import {
   assertCan,
   allowedDocTypesForUser,
   canManageClients,
+  canManageCode,
   canManageDocs,
   canGenerateAi,
   canManagePulse,
@@ -107,6 +108,7 @@ import {
   createClientPlatform,
   createClientDesign,
   getDerivedClientDetail,
+  setClientProductTeam,
 } from "@/server/clients";
 import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
@@ -132,7 +134,9 @@ import {
 import { listFeatureBlocks, createFeatureBlock, updateFeatureBlock, deleteFeatureBlock } from "@/server/feature-blocks";
 import { parseBoardColumns } from "@/lib/tasks/board-columns";
 import { proposalListSelect, serializeProposalListItem } from "@/server/proposals";
-import { listClientMeetings } from "@/server/meetings";
+import { listClientMeetings, reassignMeetingClient } from "@/server/meetings";
+import { assertClientAccess } from "@/server/client-assignments";
+import { clientTeam } from "@/server/client-team";
 import { allocateDocumentNumber, updateDocument } from "@/server/documents";
 import { prisma } from "@/lib/prisma";
 import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
@@ -237,7 +241,10 @@ async function resolveClient(
   const needle = input.trim();
   if (!needle) throw new Error("Client identifier is required.");
 
-  const result = await listDerivedClients(user.workspaceId, { search: undefined });
+  // Every status, not only ACTIVE (the list's default): a tool that takes a client must be able
+  // to reach an archived one or a lead, or set_client_status can never bring one back and
+  // create_client's "already exists" points at a client nothing can find (Coachman, Dec 2026).
+  const result = await listDerivedClients(user.workspaceId, { search: undefined, status: "ALL" });
   let clients = result.clients;
   if (!canSeeAllClients(user)) {
     const allowed = new Set(await assignedClientIds(user));
@@ -264,6 +271,11 @@ async function resolveClient(
   );
   if (partial.length === 1) {
     return { id: partial[0].id, slug: partial[0].slug, name: partial[0].name };
+  }
+  // A partial match that's one current client and some old ones means the current one.
+  const activePartial = partial.filter((c) => c.status === "ACTIVE");
+  if (activePartial.length === 1) {
+    return { id: activePartial[0].id, slug: activePartial[0].slug, name: activePartial[0].name };
   }
   if (partial.length > 1) {
     throw new Error(
@@ -312,7 +324,10 @@ const TASK_LABEL = z.enum(["BACKEND", "FRONTEND", "UI_UX", "RESEARCH", "DESIGN",
 // Zod schemas — runtime validation only. JSON Schema for tools/list is
 // hand-written below to keep tooling output stable across zod versions.
 
-const listClientsSchema = z.object({ search: z.string().optional() });
+const listClientsSchema = z.object({
+  search: z.string().optional(),
+  status: z.enum(["ACTIVE", "LEAD", "PENDING_REVIEW", "INACTIVE", "ARCHIVED", "ALL"]).optional(),
+});
 
 const WORKSPACE_CLIENT_STATUS_VALUES = [
   "ACTIVE",
@@ -792,6 +807,29 @@ const findMeetingsSchema = z.object({
   q: z.string().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
+const moveMeetingSchema = z.object({ meeting: z.string().min(1), client: z.string().min(1) }).strict();
+const teamMemberSchema = z
+  .object({ client: z.string().min(1), member: z.string().min(1), productTeam: z.boolean().optional() })
+  .strict();
+const endPlacementSchema = z.object({ client: z.string().min(1), developer: z.string().min(1) }).strict();
+
+/**
+ * A current workspace member by id, email or name (exact, any case), or a name fragment that
+ * names exactly one. Guessing between two people would put the wrong person on a client.
+ */
+async function resolveMember(user: EffectiveUser, input: string): Promise<{ id: string; name: string }> {
+  const needle = input.trim().toLowerCase();
+  const members = await prisma.workspaceMember.findMany({
+    where: { workspaceId: user.workspaceId, ...ACTIVE_MEMBER },
+    select: { user: { select: { id: true, name: true, email: true } } },
+  });
+  const people = members.map((m) => ({ id: m.user.id, name: m.user.name ?? m.user.email ?? "", email: (m.user.email ?? "").trim().toLowerCase() }));
+  const exact = people.filter((p) => p.id === input.trim() || p.email === needle || p.name.toLowerCase() === needle);
+  const hits = exact.length ? exact : people.filter((p) => p.name.toLowerCase().includes(needle));
+  if (hits.length === 1) return { id: hits[0].id, name: hits[0].name };
+  if (hits.length > 1) throw new Error(`"${input}" matches ${hits.length} people (${hits.map((h) => h.name).join(", ")}). Use their email or full name.`);
+  throw new Error(`No current member matches "${input}". See list_members.`);
+}
 
 /**
  * The types an MCP client may create — every document type EXCEPT the file-backed ones.
@@ -1172,18 +1210,24 @@ const TOOLS: ToolDef[] = [
   {
     name: "list_clients",
     description:
-      "List clients visible to you. Optional `search` filters by name (substring). " +
+      "List clients visible to you. Optional `search` filters by name (substring). Current " +
+      "(ACTIVE) clients only unless you pass `status` (ALL for every one, archived included). " +
       "Honors your Foundry client-scoping (developers only see clients they're assigned to).",
     inputSchema: {
       type: "object",
       properties: {
         search: { type: "string", description: "Optional case-insensitive name substring." },
+        status: {
+          type: "string",
+          enum: ["ACTIVE", "LEAD", "PENDING_REVIEW", "INACTIVE", "ARCHIVED", "ALL"],
+          description: "Which clients: ACTIVE (default), one other status, or ALL.",
+        },
       },
       additionalProperties: false,
     },
     handler: async (user, args) => {
       const parsed = listClientsSchema.parse(args);
-      const result = await listDerivedClients(user.workspaceId, { search: parsed.search });
+      const result = await listDerivedClients(user.workspaceId, { search: parsed.search, status: parsed.status ?? "ACTIVE" });
       let clients = result.clients;
       if (!canSeeAllClients(user)) {
         const allowed = new Set(await assignedClientIds(user));
@@ -3057,6 +3101,149 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "move_meeting",
+    description:
+      "File a Scribe meeting under a different client, or under none ('none'), when the automatic " +
+      "pass put it in the wrong place. Pass the meeting id from find_meetings. You must be able to " +
+      "see both the client it's on now and the one it's going to.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        meeting: { type: "string", description: "The meeting id (from find_meetings)." },
+        client: { type: "string", description: "Client slug, name or cuid to move it to, or 'none' to leave it unfiled." },
+      },
+      required: ["meeting", "client"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = moveMeetingSchema.parse(args);
+      const meeting = await prisma.meeting.findFirst({
+        where: { id: parsed.meeting, workspaceId: user.workspaceId },
+        select: { id: true, title: true, clientId: true },
+      });
+      if (!meeting) return textResult({ error: "Meeting not found." }, "Meeting not found.");
+      // The meeting's notes are the current client's: moving one you can't see would read it out.
+      if (meeting.clientId) await assertClientAccess(user, meeting.clientId);
+      else if (!canSeeAllClients(user)) throw new ForbiddenError("Only someone who sees every client can file an unfiled meeting.");
+      const none = parsed.client.trim().toLowerCase() === "none";
+      const target = none ? null : await resolveClient(user, parsed.client);
+      await reassignMeetingClient(user.workspaceId, meeting.id, target?.id ?? null);
+      return textResult(
+        { id: meeting.id, title: meeting.title, client: target ? { id: target.id, slug: target.slug, name: target.name } : null },
+        target ? `"${meeting.title}" is now filed under ${target.name}.` : `"${meeting.title}" is no longer filed under a client.`,
+      );
+    },
+  },
+  {
+    name: "add_to_client_team",
+    description:
+      "Put a Gitwork member on a client's team: they can then see and work on that client, and " +
+      "Dispatch and the client's Slack channel count them as its team. It doesn't make them one of " +
+      "the client's developers (that's a placement, which sets the dev count). Pass productTeam: " +
+      "true to also show them on the client's wiki header as one of its leads. Requires the " +
+      "'Manage clients' permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        member: { type: "string", description: "The member's name or email (see list_members)." },
+        productTeam: { type: "boolean", description: "Also list them as a lead on the client's wiki header." },
+      },
+      required: ["client", "member"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      assertCan(user, canManageClients, "change a client's team");
+      const parsed = teamMemberSchema.parse(args);
+      const client = await resolveClient(user, parsed.client);
+      const member = await resolveMember(user, parsed.member);
+      await prisma.clientAssignment.upsert({
+        where: { clientId_userId: { clientId: client.id, userId: member.id } },
+        create: { workspaceId: user.workspaceId, clientId: client.id, userId: member.id },
+        update: {},
+      });
+      if (parsed.productTeam) {
+        const row = await prisma.workspaceClient.findFirst({ where: { id: client.id }, select: { productTeamUserIds: true } });
+        const ids = row?.productTeamUserIds ?? [];
+        if (!ids.includes(member.id)) await setClientProductTeam(user.workspaceId, client.slug, [...ids, member.id]);
+      }
+      const team = await clientTeam(user.workspaceId, client.id);
+      return textResult(
+        { client: client.slug, member: member.name, productTeam: Boolean(parsed.productTeam), team: team.map((t) => t.name) },
+        `${member.name} is on ${client.name}'s team${parsed.productTeam ? " and its wiki header" : ""}.`,
+      );
+    },
+  },
+  {
+    name: "remove_from_client_team",
+    description:
+      "Take a Gitwork member off a client's team (and off its wiki header's leads). It doesn't end a " +
+      "developer's placement; use end_placement for that. Requires the 'Manage clients' permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        member: { type: "string", description: "The member's name or email (see list_members)." },
+      },
+      required: ["client", "member"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      assertCan(user, canManageClients, "change a client's team");
+      const parsed = teamMemberSchema.parse(args);
+      const client = await resolveClient(user, parsed.client);
+      const member = await resolveMember(user, parsed.member);
+      const { count } = await prisma.clientAssignment.deleteMany({ where: { clientId: client.id, userId: member.id } });
+      const row = await prisma.workspaceClient.findFirst({ where: { id: client.id }, select: { productTeamUserIds: true } });
+      const ids = row?.productTeamUserIds ?? [];
+      const wasLead = ids.includes(member.id);
+      if (wasLead) await setClientProductTeam(user.workspaceId, client.slug, ids.filter((id) => id !== member.id));
+      return textResult(
+        { client: client.slug, member: member.name, removed: count > 0 || wasLead },
+        count > 0 || wasLead ? `${member.name} is off ${client.name}'s team.` : `${member.name} wasn't on ${client.name}'s team.`,
+      );
+    },
+  },
+  {
+    name: "end_placement",
+    description:
+      "End a developer's placement on a client from today, so they drop off its developers and dev " +
+      "count and show as unassigned in Staff. Their history on the client is kept. Requires the " +
+      "'Manage Code' permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid." },
+        developer: { type: "string", description: "The developer's name or email, as get_client lists them." },
+      },
+      required: ["client", "developer"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      assertCan(user, canManageCode, "end a developer's placement");
+      const parsed = endPlacementSchema.parse(args);
+      const client = await resolveClient(user, parsed.client);
+      const open = await prisma.placement.findMany({
+        where: { clientId: client.id, endDate: null, candidate: { workspaceId: user.workspaceId } },
+        select: { id: true, candidate: { select: { id: true, name: true, email: true } } },
+      });
+      const needle = parsed.developer.trim().toLowerCase();
+      const exact = open.filter((p) => p.candidate.name.toLowerCase() === needle || (p.candidate.email ?? "").toLowerCase() === needle);
+      const hits = exact.length ? exact : open.filter((p) => p.candidate.name.toLowerCase().includes(needle));
+      const people = [...new Set(hits.map((p) => p.candidate.id))];
+      if (people.length === 0) {
+        return textResult(
+          { error: "No open placement.", open: open.map((p) => p.candidate.name) },
+          `No open placement on ${client.name} for "${parsed.developer}".${open.length ? ` On it now: ${open.map((p) => p.candidate.name).join(", ")}.` : ""}`,
+        );
+      }
+      if (people.length > 1) throw new Error(`"${parsed.developer}" matches ${people.length} developers on ${client.name}. Use the full name or email.`);
+      await prisma.placement.updateMany({ where: { id: { in: hits.map((p) => p.id) } }, data: { endDate: new Date() } });
+      const name = hits[0].candidate.name;
+      return textResult({ client: client.slug, developer: name, ended: hits.length }, `${name}'s placement on ${client.name} has ended.`);
+    },
+  },
+  {
     name: "create_document",
     description:
       "Create a new document (proposal / SOW / SLA / NDA / MSA / CO / DSA / OTHER). " +
@@ -3892,7 +4079,7 @@ const TOOLS: ToolDef[] = [
   {
     name: "get_client",
     description:
-      "Get one client's profile — primary contact, website, notes, active developers, useful " +
+      "Get one client's profile — primary contact, website, notes, active developers, who's on its team, useful " +
       "links (Drive / ClickUp / repos), and counts (proposals, Pulse scans). Financials (monthly " +
       "cost, working days, retainer) are included only if you can view client financials. Never " +
       "returns bank details or platform credentials. Honors your client-scoping.",
@@ -3928,6 +4115,9 @@ const TOOLS: ToolDef[] = [
         },
         devCount,
         activeDevs,
+        // Who's on the client (team access plus open placements), names only: emails stay with
+        // list_members' Admin rule.
+        team: (await clientTeam(user.workspaceId, c.id)).map((t) => t.name),
         links: {
           googleDrive: c.googleDriveFolderUrl,
           repos: c.repoUrls,
