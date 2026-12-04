@@ -4,7 +4,8 @@
  * Before this, the MCP could create a document, list documents and edit one. Everything a
  * document is actually FOR — sending it to a client, getting it signed, pulling the PDF back —
  * existed only behind the browser UI, so an agent could write a proposal and then had no way to
- * do anything with it (§211).
+ * do anything with it (§211). Deleting one was the same gap in the other direction: an agent
+ * could create a document but never undo it (§212).
  *
  * Every tool here is a thin call onto the same server function the UI uses. None reimplements a
  * rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
@@ -17,6 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { allowedDocTypesForUser, canManageDocs, type EffectiveUser } from "@/server/auth/effective-user";
 import { getDocumentAnalytics } from "@/server/document-analytics";
 import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
+import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
 import { canReachDocument } from "@/server/mcp/document-scope";
 import { textResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
@@ -79,7 +81,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
     name: "share_document",
     description:
       "Turn a document's public share link on or off. Sharing mints a tokenised URL " +
-      "(`/docs/<token>`) the client opens without signing in — the token IS the credential, so " +
+      "(`/docs/<token>`) the client opens without signing in — the token alone grants access, so " +
       "treat the URL as a secret and never post it anywhere public. Turning sharing off revokes " +
       "it immediately; turning it back on issues the SAME token, so an old link starts working " +
       "again. Needs the 'Manage documents' permission.",
@@ -226,6 +228,33 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       const analytics = await getDocumentAnalytics(documentId);
       if (!analytics) return textResult({}, `No views recorded for ${doc.title} yet.`);
       return textResult(analytics, `Read activity for ${doc.title}.`);
+    },
+  },
+  {
+    name: "delete_document",
+    description:
+      "Permanently delete a document, with its sections, costs, versions and view history. This " +
+      "cannot be undone — prefer archiving (update_document with status ARCHIVED) unless the " +
+      "document is genuinely unwanted. A document that has been signed and executed is refused.",
+    inputSchema: {
+      type: "object",
+      properties: { documentId: { type: "string" } },
+      required: ["documentId"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const { documentId } = idOnly.parse(args);
+      const doc = await reachable(user, documentId);
+      assertCanManage(user, "delete a document");
+      try {
+        await deleteDocument(user, documentId, doc.workspaceId);
+      } catch (refusal) {
+        if (refusal instanceof DocumentDeleteRefused) {
+          throw new Error(`${refusal.message} ${refusal.remedy}`);
+        }
+        throw refusal;
+      }
+      return textResult({ id: documentId, deleted: true }, `Deleted ${doc.title}.`);
     },
   },
 ];

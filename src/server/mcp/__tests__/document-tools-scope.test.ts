@@ -14,6 +14,8 @@ const store = vi.hoisted(() => ({
   shareCalls: [] as string[],
   unshareCalls: [] as string[],
   exports: [] as Array<Record<string, unknown>>,
+  deleted: [] as string[],
+  executed: false,
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
@@ -24,8 +26,20 @@ vi.mock("@/lib/prisma", () => ({
       findUnique: vi.fn(async () => store.doc),
       findUniqueOrThrow: vi.fn(async () => ({ ...store.doc, isShared: false, status: "DRAFT", sections: [] })),
       findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async (args: { where: { id: string; workspaceId: string } }) =>
+        store.doc && store.doc.id === args.where.id && store.doc.workspaceId === args.where.workspaceId
+          ? { id: store.doc.id, title: store.doc.title }
+          : null,
+      ),
+      delete: vi.fn(async (args: { where: { id: string } }) => {
+        store.deleted.push(args.where.id);
+        return { id: args.where.id };
+      }),
     },
-    signatureRequest: { findMany: vi.fn(async () => []) },
+    signatureRequest: {
+      findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => (store.executed ? { id: "sr1", completedAt: new Date(0) } : null)),
+    },
     export: {
       create: vi.fn(async (args: { data: Record<string, unknown>; select: unknown }) => {
         store.exports.push(args.data);
@@ -83,6 +97,8 @@ beforeEach(() => {
   store.shareCalls = [];
   store.unshareCalls = [];
   store.exports = [];
+  store.deleted = [];
+  store.executed = false;
 });
 
 const EVERY_TOOL = DOCUMENT_TOOLS.map((tool) => tool.name);
@@ -165,5 +181,30 @@ describe("reading", () => {
     const res = await call("get_document_analytics", { documentId: "d1" });
 
     expect(res.content[0].text).toContain("No views recorded");
+  });
+});
+
+describe("delete_document", () => {
+  it("deletes a document the caller can reach", async () => {
+    const res = await call("delete_document", { documentId: "d1" });
+
+    expect(store.deleted).toEqual(["d1"]);
+    expect(res.content[0].text).toContain("Deleted Handover");
+  });
+
+  it("needs the Manage documents permission", async () => {
+    await expect(call("delete_document", { documentId: "d1" }, readOnly)).rejects.toThrow(
+      /Manage documents/,
+    );
+    expect(store.deleted).toEqual([]);
+  });
+
+  it("refuses an executed contract, and says to archive it instead", async () => {
+    store.executed = true;
+
+    await expect(call("delete_document", { documentId: "d1" })).rejects.toThrow(
+      /signed and executed[\s\S]*Archive it instead/,
+    );
+    expect(store.deleted).toEqual([]);
   });
 });

@@ -1118,3 +1118,28 @@ The DocuSeal submission logic is ~300 lines inside `POST /api/documents/[id]/doc
 server function, so it is reachable only over HTTP. Exposing it means extracting it first, which
 is a real refactor of a live signing path and wants its own change rather than being tacked on
 here. `list_signature_requests` reads the state in the meantime.
+
+## §212 — Deleting a document: one rule, two callers, and a contract you can't delete
+
+`delete_document` was the last gap in the MCP's document CRUD — an agent could create a document
+and then had no way to undo it. The rule itself lived inline in
+`DELETE /api/proposals/[id]/delete`, so adding the tool meant either restating it or moving it;
+a restated rule is a rule that drifts, so it moved to **`src/server/documents/delete.ts`** and
+both callers now go through it.
+
+Moving it was also the moment to notice what it did not do. Deletion is a **hard** delete — the
+row and its sections, costs, versions, views and signature records go by cascade — and Foundry
+archives rather than deletes almost everywhere else (§57). Nothing stopped a fully signed,
+executed contract being deleted, taking the record of its own signing with it. `deleteDocument`
+now refuses one, whoever asks (a Super Admin included, because it isn't a permission question),
+and names the remedy: archive it. The route maps that refusal to a 409; the MCP tool surfaces the
+same sentence.
+
+One trap worth recording: the first draft of the shared function guarded with
+`if (!canManageDocs(user))`. That reads correctly and is wrong — a `null` actor is a trusted
+API-key call with no per-user identity, which `assertCan` deliberately lets through, so the direct
+check would have refused every server-to-server caller. Use `assertCan`.
+
+Covered by three tests in `src/server/mcp/__tests__/document-tools-scope.test.ts`, on top of the
+existing per-tool scope sweep that picks the new tool up automatically; the executed-contract one
+was checked against the real bug by disabling the guard and watching it fail.

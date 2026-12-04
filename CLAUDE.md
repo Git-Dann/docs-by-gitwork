@@ -975,3 +975,4 @@ be resolved by reading. Do not renumber either one.
 - **§209** — Press embeds Gitwork's fonts
 - **§210** — The three Docs cards say what they do, and the template summary stops hiding
 - **§211** — The MCP can share, export and check a document, not only write one
+- **§212** — Deleting a document: one rule, two callers, and a contract you can't delete
