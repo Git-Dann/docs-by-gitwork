@@ -13,6 +13,7 @@ import { google } from "googleapis";
 import { SUMMARY_RETRY_MAX, summaryFailureReason, summaryRetryDue, type SummaryFailureKind } from "@/lib/meeting-summary";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { attributeMeeting, callInvolvesClient, clientDomains, type AttributionClient } from "@/lib/meeting-attribution";
 import { dispatchNotification } from "@/server/notifications";
 import { findGeminiNotesForEvent, extractMeetingCode } from "@/server/google-drive-notes";
 import { resolveAiConfig, completeText, parseJsonObject, type WorkspaceAiFields } from "@/server/ai-provider";
@@ -25,58 +26,33 @@ type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 // A ~60k-char transcript is roughly a 1.5–2h meeting; longer ones are truncated with a note.
 const MAX_TRANSCRIPT_CHARS = 60_000;
 
-// Domains that never identify a client (free/consumer mail) — skipped during attribution.
-const GENERIC_EMAIL_DOMAINS = new Set([
-  "gmail.com", "googlemail.com", "outlook.com", "hotmail.com", "live.com",
-  "yahoo.com", "icloud.com", "me.com", "aol.com", "proton.me", "protonmail.com",
-  "gitwork.co.uk", // our own domain — never identifies the *client*
-]);
-
-function domainOf(email: string | null | undefined): string | null {
-  if (!email) return null;
-  const at = email.lastIndexOf("@");
-  if (at === -1) return null;
-  const d = email.slice(at + 1).trim().toLowerCase();
-  return d.length > 0 ? d : null;
-}
-
-function domainOfUrl(url: string | null | undefined): string | null {
-  if (!url) return null;
-  try {
-    const host = new URL(url.includes("://") ? url : `https://${url}`).hostname.toLowerCase();
-    return host.replace(/^www\./, "") || null;
-  } catch {
-    return null;
-  }
-}
-
 /**
- * Match a meeting's external attendees to exactly one workspace client by email domain.
- * Returns the clientId, or null when there's no match or it's ambiguous.
+ * Which client a call belongs to, for the automatic (cron) pass: the client's people, then its
+ * domains, then its name in the title (src/lib/meeting-attribution.ts, §218). Null when nothing
+ * matches or two clients do; the caller reports those as unattributed.
  */
 export async function attributeToClient(
   workspaceId: string,
-  attendeeEmails: string[],
+  call: { attendees: string[]; title: string | null | undefined },
 ): Promise<string | null> {
-  const attendeeDomains = new Set(
-    attendeeEmails.map(domainOf).filter((d): d is string => !!d && !GENERIC_EMAIL_DOMAINS.has(d)),
-  );
-  if (attendeeDomains.size === 0) return null;
-
   const clients = await prisma.workspaceClient.findMany({
     where: { workspaceId, hidden: false },
-    select: { id: true, website: true, primaryContactEmail: true },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      website: true,
+      primaryContactEmail: true,
+      invoiceEmail: true,
+      crmEmailDomains: true,
+      wiki: { select: { wikiUsers: { select: { email: true } } } },
+    },
   });
-
-  const matched = new Set<string>();
-  for (const c of clients) {
-    const clientDomains = [domainOfUrl(c.website), domainOf(c.primaryContactEmail)].filter(
-      (d): d is string => !!d && !GENERIC_EMAIL_DOMAINS.has(d),
-    );
-    if (clientDomains.some((d) => attendeeDomains.has(d))) matched.add(c.id);
-  }
-
-  return matched.size === 1 ? [...matched][0] : null;
+  const matched = attributeMeeting(
+    call,
+    clients.map((c) => ({ ...c, peopleEmails: c.wiki?.wikiUsers.map((u) => u.email) ?? [] })),
+  );
+  return matched?.clientId ?? null;
 }
 
 export interface IngestMeetingArgs {
@@ -506,10 +482,13 @@ export async function reassignMeetingClient(workspaceId: string, meetingId: stri
 }
 
 /** The set of email/web domains that identify a client (used to match calendar attendees). */
-export function deriveClientDomains(client: { website: string | null; primaryContactEmail: string | null }): string[] {
-  return [domainOfUrl(client.website), domainOf(client.primaryContactEmail)].filter(
-    (d): d is string => !!d && !GENERIC_EMAIL_DOMAINS.has(d),
-  );
+export function deriveClientDomains(client: {
+  website: string | null;
+  primaryContactEmail: string | null;
+  invoiceEmail?: string | null;
+  crmEmailDomains?: readonly string[];
+}): string[] {
+  return clientDomains({ id: "", name: "", slug: "", ...client });
 }
 
 export interface CalendarCandidate {
@@ -577,35 +556,18 @@ export async function listRecentMeetCalls(client: OAuth2Client, days = 30): Prom
 }
 
 /**
- * Recent past calls that involve a given client. A call matches if an attendee is on one of the
- * client's domains OR the meeting title contains the client's name (e.g. "Speakify x Gitwork",
- * "Echo Team"). The name fallback matters because partner/agency calls often have attendees on a
- * different domain than the client record — without it the per-client "Recent calls" list comes
- * up empty even though the call (and its Gemini notes) exist.
+ * Recent past calls that involve a given client, for its page's "Recent calls": one of its people
+ * or domains attended, or the title names it ("Speakify x Gitwork", "Fellas x Gitwork - Review").
+ * The same four tests as the automatic pass (src/lib/meeting-attribution.ts, §218), so a call the
+ * cron files under a client is one its page lists too.
  */
 export async function findPastClientCalls(
   client: OAuth2Client,
-  match: { domains: string[]; name?: string | null },
+  match: AttributionClient,
   days = 90, // per-client manual "Recent calls" looks back a full quarter so older calls/notes still surface (cron uses its own shorter window)
 ): Promise<CalendarCandidate[]> {
-  const domainSet = new Set(match.domains);
-  // Normalise both sides for the name match: lowercase + drop non-alphanumerics, so a
-  // client like "After Desk" still matches a call titled "AfterDesk Catch up" — spacing
-  // and punctuation differences shouldn't break the substring check.
-  const condense = (s: string) => s.toLowerCase().replace(/[^a-z0-9]+/g, "");
-  const nameKey = match.name ? condense(match.name) : "";
-  const nameUsable = nameKey.length >= 3; // avoid noisy matches on 1–2 char names
-  if (domainSet.size === 0 && !nameUsable) return [];
-
   const calls = await listRecentMeetCalls(client, days);
-  return calls.filter((c) => {
-    const byDomain = c.attendees.some((e) => {
-      const at = e.lastIndexOf("@");
-      return at !== -1 && domainSet.has(e.slice(at + 1).toLowerCase());
-    });
-    const byName = nameUsable && condense(c.title).includes(nameKey);
-    return byDomain || byName;
-  });
+  return calls.filter((c) => callInvolvesClient(c, match));
 }
 
 // ─── The Desk: my open action items ──────────────────────────────────────────

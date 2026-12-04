@@ -1,5 +1,7 @@
 #!/usr/bin/env bash
 # Calls one scheduled job: run-cron.sh <name>  →  GET http://127.0.0.1:3000/api/cron/<name>
+# An optional second argument is one `key=value` query, for a one-off run that needs it:
+# run-cron.sh meet-transcripts days=120 (Scribe's catch-up, vps-ops.yml, §218).
 #
 # Installed at /opt/apps/foundry/run-cron.sh by the deploy, which first runs this copy once
 # against `jobs` and only replaces the box's copy when that works (CLAUDE.md §144). Every line
@@ -14,6 +16,12 @@ set -u
 name="${1:-}"
 if ! [[ "$name" =~ ^[a-z0-9-]+$ ]]; then
   echo "$(date -u +%FT%TZ) run-cron: bad job name '${name}'" >&2
+  exit 2
+fi
+
+query="${2:-}"
+if [ -n "$query" ] && ! [[ "$query" =~ ^[a-z]+=[a-z0-9-]+$ ]]; then
+  echo "$(date -u +%FT%TZ) run-cron: bad query '${query}'" >&2
   exit 2
 fi
 
@@ -33,7 +41,7 @@ fi
 # The header goes in on stdin (--config -), not the command line, so `ps` never shows it.
 body="$(printf 'header = "Authorization: Bearer %s"\n' "$secret" | \
   curl -sS --max-time 330 -w $'\n%{http_code}' --config - \
-  "${BASE_URL}/api/cron/${name}" 2>&1)"
+  "${BASE_URL}/api/cron/${name}${query:+?$query}" 2>&1)"
 code="$(printf '%s' "$body" | tail -n 1)"
 body="$(printf '%s' "$body" | sed '$d')"
 
