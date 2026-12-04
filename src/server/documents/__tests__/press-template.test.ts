@@ -152,3 +152,43 @@ describe("the running header and footer", () => {
     expect(read("word/footer2.xml")).not.toContain("PAGE");
   });
 });
+
+describe("cover variants", () => {
+  it("the light cover is the house cover: display face, brand eyebrow, no shading", async () => {
+    const doc = (await parts({ cover: "light" })).read("word/document.xml");
+
+    expect(doc).toContain("DM Serif Display");
+    expect(doc).toContain('w:val="2563EB"');
+    expect(doc).not.toContain("w:shd");
+  });
+
+  it("the dark cover shades every cover paragraph, spacers included", async () => {
+    const doc = (await parts({ cover: "dark" })).read("word/document.xml");
+
+    // A striped band is the failure mode here: a fill on the text paragraphs but not the blank
+    // ones. Count the shading elements against the paragraphs before the page break.
+    // Up to the page-break paragraph — that one belongs to the body, and is not shaded.
+    const upToBreak = doc.slice(0, doc.indexOf('w:type="page"'));
+    const cover = upToBreak.slice(0, upToBreak.lastIndexOf("<w:p>"));
+    const paragraphs = cover.match(/<w:p[ >]/g)?.length ?? 0;
+    const shaded = cover.match(/<w:shd /g)?.length ?? 0;
+
+    expect(paragraphs).toBeGreaterThan(5);
+    expect(shaded).toBe(paragraphs);
+    expect(cover).toContain('w:fill="0F172A"');
+    expect(cover).toContain('w:val="FFFFFF"'); // the title, inverted
+  });
+
+  it("the simple cover drops the display face and the brand colour", async () => {
+    const doc = (await parts({ cover: "simple" })).read("word/document.xml");
+    const cover = doc.slice(0, doc.indexOf('w:type="page"'));
+
+    expect(cover).not.toContain("DM Serif Display");
+    expect(cover).not.toContain('w:val="2563EB"');
+    expect(cover).toContain("Northwind Platform Rebuild");
+  });
+
+  it("defaults to the light cover", async () => {
+    expect((await parts()).read("word/document.xml")).not.toContain("w:shd");
+  });
+});

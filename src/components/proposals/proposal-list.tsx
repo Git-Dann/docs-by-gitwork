@@ -44,6 +44,7 @@ import {
 import type { ProposalListItem } from "@/types/proposal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { allowedDocTypes } from "@/lib/templates";
+import type { PressCover } from "@/types/proposal";
 import { deckHref, deckTemplateBySlug } from "@/lib/deck-templates";
 
 /**
@@ -130,6 +131,13 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   GRID: "Grid",
   OTHER: "Document",
 };
+/** The three Press front covers, in the order the modal offers them (§213). */
+const PRESS_COVER_CHOICES: Array<{ value: PressCover; label: string; hint: string }> = [
+  { value: "light", label: "Light", hint: "The house cover — serif title on white." },
+  { value: "dark", label: "Dark", hint: "The same cover inverted, for something that gets read on screen." },
+  { value: "simple", label: "Simple", hint: "A plain label. For an NDA or a change order." },
+];
+
 const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
   PROPOSAL: "Untitled Proposal",
   SLA: "Untitled SLA",
@@ -192,6 +200,8 @@ export function ProposalList() {
     // DECK only — the starting deck to materialise, by slug. Stored on the new
     // document's metadata; Deck builds the slides on first open.
     deckTemplate: null as string | null,
+    // PRESS only — which front cover the starting .docx is built with (§213).
+    pressCover: "light" as PressCover,
   });
 
   useEffect(() => {
@@ -403,6 +413,8 @@ export function ProposalList() {
       templateId: form.templateId ?? undefined,
       // The chosen deck rides along as metadata; the Deck app materialises it.
       deckTemplate: isDeck ? form.deckTemplate ?? undefined : undefined,
+      // Same discipline as the deck slug: only travels while PRESS is the chosen type.
+      pressCover: form.documentType === "PRESS" ? form.pressCover : undefined,
     });
 
     closeCreate();
@@ -425,6 +437,7 @@ export function ProposalList() {
       documentType: "PROPOSAL",
       templateId: null,
       deckTemplate: null,
+      pressCover: "light",
     });
   }
 
@@ -436,6 +449,7 @@ export function ProposalList() {
       documentType: "PROPOSAL",
       templateId: null,
       deckTemplate: null,
+      pressCover: "light",
     });
     setIntakeFile(null);
     setIntakeBrief("");
@@ -1036,7 +1050,9 @@ export function ProposalList() {
                 {/* Left — form */}
                 {/* px-1 (not just pr-1): overflow-y-auto forces overflow-x to `auto`, which would
                     clip an input's focus ring at the left/right edge. The side padding gives it room. */}
-                <div className="flex min-h-0 flex-col gap-4 overflow-y-auto px-1 py-0.5">
+                <div className="flex min-h-0 flex-col">
+                  {/* Scrolls; the chosen-template summary below does not. */}
+                  <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
                   <label className="block">
                     <span className="mb-1.5 block text-sm font-medium text-[var(--text-2)]">
                       {LABEL_BY_TYPE[form.documentType]} title
@@ -1138,10 +1154,46 @@ export function ProposalList() {
                     />
                   </div>
 
-                  {/* Selected template confirmation — small chip-style summary so the operator
-                      doesn't lose track of which template they picked once they scroll the
-                      right-hand gallery away from the active row. */}
-                  <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
+                  </div>
+
+                  {/* Selected template confirmation.
+                      It sits OUTSIDE the scroll area on purpose. It used to be the last block
+                      inside it, which meant the one thing that tells you what you picked was the
+                      first thing scrolled out of sight — and on a short viewport it was cut off by
+                      the modal's bottom edge entirely, which is how Dan found it (§210). Pinned
+                      here it does the job its own comment always claimed. */}
+                  {form.documentType === "PRESS" ? (
+                    <div className="mt-4 shrink-0 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
+                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
+                        Front cover
+                      </p>
+                      <div className="mt-2 flex gap-1.5">
+                        {PRESS_COVER_CHOICES.map((choice) => (
+                          <button
+                            key={choice.value}
+                            type="button"
+                            onClick={() =>
+                              setForm((previous) => ({ ...previous, pressCover: choice.value }))
+                            }
+                            aria-pressed={form.pressCover === choice.value}
+                            className={cn(
+                              "app-button app-button-xs flex-1",
+                              form.pressCover === choice.value
+                                ? "app-button-primary"
+                                : "app-button-secondary",
+                            )}
+                          >
+                            {choice.label}
+                          </button>
+                        ))}
+                      </div>
+                      <p className="mt-1.5 text-[11px] text-[var(--text-3)]">
+                        {PRESS_COVER_CHOICES.find((c) => c.value === form.pressCover)?.hint}
+                      </p>
+                    </div>
+                  ) : null}
+
+                  <div className="mt-4 shrink-0 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
                     <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
                       Template
                     </p>

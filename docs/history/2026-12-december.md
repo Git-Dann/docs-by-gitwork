@@ -949,3 +949,234 @@ Dan, the day §205 shipped: "plan needs to be first and timeline needs to be the
 had `view: "board"` saved in their browser (`foundry.board.prefs.v1.*`), so restoring it would
 have hidden the new default from exactly the people who asked for it. The Table's grouping and
 sort are still remembered.
+
+---
+
+## §208 — Grid opened into nothing, and a spreadsheet had seven blocks
+
+Dan: *"grid doesn't open either… can we just make sure everything opens as it should"*, with a
+screenshot of a Grid card reading **7 BLOCKS**. §206 had already fixed one reason a card could
+look dead — a stuck `busy` flag — and that was a real bug, but it was not this one. Guessing twice
+was enough: this time the app was built, a Postgres was started, the smoke database seeded, and
+the editor opened in a real browser with the console captured.
+
+**What it printed.** `[LocaleService]: Locale not initialized`, six times, then `Cannot
+destructure property 'type' of 'e' as it is undefined`. The route resolved, the document loaded,
+and the editor mounted into nothing: zero Univer nodes on the page.
+
+`CasualSheets`'s own type says `locales` is optional and that "Univer's default English strings
+load if omitted". They do not. The locale is a requirement, and every package whose UI is mounted
+has to be in the merge — `design`, `ui`, `docs-ui`, `sheets-ui`, `sheets-formula-ui`,
+`sheets-numfmt-ui`. A missing one does not fall back to English; the service looks each key up by
+path and throws. `UNIVER_LOCALES` in `grid-editor.tsx` now assembles all six through Univer's own
+`mergeLocales`, and the same browser run renders **21 Univer nodes**, a grid of columns and rows,
+and a "Saved" chip.
+
+**The seven blocks.** A file-backed type has no sections at all — its content is a file on the
+`Document` — but the create route's template lookup falls back to the proposal blueprint for any
+type with no seeded template of its own. So every new spreadsheet was handed seven proposal
+sections it can never render, and the library counted them. `FILE_BACKED_DOC_TYPES` is now the one
+list naming DECK, PRESS and GRID, in `src/types/proposal.ts` beside `DOCUMENT_TYPES`: the create
+route clears sections for them, and the MCP derives its "cannot create" set from it rather than
+restating the same three names — the §199 lesson, applied where it had already been ignored once.
+
+**Everything opens.** Checked in the browser, not reasoned about: the Grid card creates and opens
+a working spreadsheet; the Press card creates and opens a document showing the §201 Gitwork cover
+(`GITWORK // PRESS-2026-001`, serif title, date, "Page 1 of 2"); the Blocks card opens the New
+Document wizard. A new card's meta line reads `0 BLOCKS`.
+
+One console error survives on Grid — `Cannot destructure property 'type' of 'e' as it is
+undefined` — now that the locale throws are gone. It no longer stops the editor painting or
+saving, so it is recorded rather than chased.
+
+---
+
+## §209 — Press embeds Gitwork's fonts
+
+Dan: *"embed the fonts"*. §201 named them, which is not the same thing: a .docx carries font
+NAMES, not fonts, so a reader without Inter installed saw Word's substitute. The document looked
+like Gitwork on our screens and like something else on the client's — the opposite of the point of
+branding it.
+
+**Getting TrueType at all.** Foundry's fonts come from `@fontsource*`, which ships **WOFF2 only**,
+and Word reads TrueType; WOFF2 is Brotli plus transformed tables, so `opentype.js` (already here)
+cannot read one. The four faces were decompressed once with `wawoff2` and **committed as
+artifacts** — `scripts/build-press-fonts.mjs` regenerates them — so neither CI nor the running
+server needs a decoder. Inter comes from the NON-variable `@fontsource/inter`: the variable font
+Foundry uses on the web would embed as a variable TTF, which Word handles poorly. 241KB for all
+four, against a 25MB cap. All three families are OFL, which permits embedding; their licences are
+committed beside them.
+
+**They live in `public/fonts/press`, not `src/`.** The image is a Next **standalone** build, which
+contains only traced files, and the Dockerfile copies `public/` wholesale. A font under `src/`
+would work locally and be missing in production — the kind of difference that only shows up on the
+client's screen.
+
+**The embedding** (ECMA-376 §15.2.13) is four parts of one mechanism, and leaving any out fails
+*silently* — the reader substitutes exactly as if nothing were embedded: the `.odttf` font parts,
+their relationships, the content types (a `Default` for the extension, `Override`s for the two new
+XML parts), `fontTable.xml` naming each family with `w:embedRegular`/`w:embedBold`, and
+`<w:embedTrueTypeFonts/>` in `settings.xml`, which is the switch that makes any of it count.
+
+Two things worth keeping in mind. The obfuscation key is the GUID read **backwards in byte
+pairs** — written forwards, Word reports the file as corrupt rather than ignoring the font. And
+the fonts are added AFTER `repackDocx`, over the packed zip, because `repackDocx` owns `fontTable`
+as a known part and would re-serialise the model's version over anything written through it.
+
+`press-fonts.test.ts` reads the bytes of the package, never the code that wrote them, because
+every failure mode here is silent. It de-obfuscates `font1.odttf` with the key out of
+`fontTable.xml` and asserts the result is byte-for-byte the committed `Inter-Regular.ttf` — which
+is the only way to know the key direction is right — checks each committed file starts `00010000`
+rather than being a renamed WOFF2, checks every family the document actually asks for is embedded,
+checks the switch is on, and checks every relationship resolves. And `embedPressFonts` returns the
+document unchanged if the fonts are missing, because a substituted document beats no document; the
+test asserting they are on disk is what stops that becoming a quiet regression.
+
+Checked in a browser afterwards: Press still opens on the Gitwork cover, so the extra parts have
+not made the package unreadable.
+
+---
+
+## §210 — The three Docs cards say what they do, and the template summary stops hiding
+
+Dan, with two screenshots: *"the 3 cards at the top needs to be rewritten, and also maybe have a
+button or cta for start new, so the user knows they click it it starts a new doc"*, and of the
+Create document modal, *"we need this with a bit of a refactor now"*.
+
+**The cards.** They read as a row of descriptions until you notice they are buttons — nothing on
+one said that clicking it would make a document. Each now carries the action it performs: *New
+Press document*, *Choose a template*, *New spreadsheet*. Press's is the solid brand button,
+because Press is the default; the other two are quiet. It renders as a `span`, not a `button` —
+the whole card is already the control, and a button inside a button is invalid and unreachable
+by keyboard. `mt-auto` pins the row of actions to the bottom so the three line up whatever length
+the blurbs run to.
+
+The blurbs are rewritten to say what each product is *for* rather than what it is. Press leads
+with "Start here" and mentions the Gitwork cover, header and footer it now carries (§201, §209).
+Blocks says plainly when to choose it — *"when the numbers matter: they are the only documents
+that feed Money, e-sign and link analytics"*. Grid says it saves as .xlsx and lands in the
+client's Excel.
+
+**The modal.** The chosen-template summary sat at the bottom of the left column, inside its
+`overflow-y-auto` — so the one element whose own comment says it exists *"so the operator doesn't
+lose track of which template they picked"* was the first thing scrolled out of sight, and on a
+short viewport it was cut off by the modal's bottom edge altogether. That is what the screenshot
+caught. The left column is now a scrolling area with the summary pinned below it, outside the
+scroll. At 1280×720 — the viewport that clipped it — it sits fully in view.
+
+Checked in a browser at that height rather than reasoned about, and the strip's own tests now
+assert each card carries its action, that no `button` is nested inside the card button, and that
+only Press is marked `Default`.
+
+---
+
+## §211 — The MCP can share, export and check a document, not only write one
+
+Dan: *"Can you make sure we have a comprehensive set of MCP tools please, then get on with the
+next stage… We need exports, sharing, signing with docuseal etc."*
+
+The audit first, because it reframed the job. The MCP had **four** document tools —
+`create_document`, `list_documents`, `update_document` and `add_design`. Everything a document is
+actually *for* — sending it to a client, getting it signed, pulling the numbers back — existed
+only behind the browser UI. An agent could write a whole proposal and then had no way to do
+anything with it.
+
+What it could not do was **not** missing from the server. Sharing (`enableDocumentShare` /
+`disableDocumentShare`), exports (the `Export` model), read analytics (`getDocumentAnalytics`),
+signature requests and **DocuSeal itself** (`src/server/docuseal.ts`, with a webhook and two test
+files) were all already built. The gap was the MCP, so every tool added here is a thin call onto
+the same function the UI uses, not a second implementation.
+
+Five tools: `get_document` (one document in full, sections and all), `share_document` (mint or
+revoke the tokenised `/docs/<token>` link), `export_document`, `list_signature_requests` (who has
+been asked, who has signed) and `get_document_analytics`.
+
+**The gates are the point.** Every one takes a document id straight from the caller, so
+`reachable()` applies both of the rules `update_document` has always applied: `canReachDocument`
+is the CLIENT rule, and `allowedDocTypesForUser` is the TYPE rule — a developer may reach their
+client and still not be allowed to see a proposal. Either alone leaks. Both refuse with *"Document
+not found."*, like the existing tools, so an id outside the caller's scope reveals nothing by the
+wording of the error. Writes need `docs.manage` on top of reach; reading does not, because
+reading a document is not changing it.
+
+`document-tools-scope.test.ts` runs **every tool** through all three refusals rather than spot-
+checking one, because a tool with one gate and not the other reads identically in the source.
+Checked against the bug: deleting the type gate fails every `refuses a type the role may not see`
+case.
+
+Two things the schema settled, against what the obvious guess would have been. `ExportFormat` is
+`PRINT | PDF | SHARE_LINK` — **there is no DOCX or HTML export**, and `SHARE_LINK` is the share
+toggle wearing an export's name, so the tool routes it to the real share rather than recording a
+file that never exists. A Press document already *is* a .docx, so for Press "export" is a
+download.
+
+`ToolDef`, `textResult` and `stripHeavyMedia` moved to `src/server/mcp/tool-kit.ts` so a tool can
+live outside `handler.ts` — which is ~4,000 lines — without importing it back and making a cycle.
+
+**Not done, and it is the one thing Dan named that is still missing: *sending* for signature.**
+The DocuSeal submission logic is ~300 lines inside `POST /api/documents/[id]/docuseal`, not a
+server function, so it is reachable only over HTTP. Exposing it means extracting it first, which
+is a real refactor of a live signing path and wants its own change rather than being tacked on
+here. `list_signature_requests` reads the state in the meantime.
+
+## §212 — Deleting a document: one rule, two callers, and a contract you can't delete
+
+`delete_document` was the last gap in the MCP's document CRUD — an agent could create a document
+and then had no way to undo it. The rule itself lived inline in
+`DELETE /api/proposals/[id]/delete`, so adding the tool meant either restating it or moving it;
+a restated rule is a rule that drifts, so it moved to **`src/server/documents/delete.ts`** and
+both callers now go through it.
+
+Moving it was also the moment to notice what it did not do. Deletion is a **hard** delete — the
+row and its sections, costs, versions, views and signature records go by cascade — and Foundry
+archives rather than deletes almost everywhere else (§57). Nothing stopped a fully signed,
+executed contract being deleted, taking the record of its own signing with it. `deleteDocument`
+now refuses one, whoever asks (a Super Admin included, because it isn't a permission question),
+and names the remedy: archive it. The route maps that refusal to a 409; the MCP tool surfaces the
+same sentence.
+
+One trap worth recording: the first draft of the shared function guarded with
+`if (!canManageDocs(user))`. That reads correctly and is wrong — a `null` actor is a trusted
+API-key call with no per-user identity, which `assertCan` deliberately lets through, so the direct
+check would have refused every server-to-server caller. Use `assertCan`.
+
+Covered by three tests in `src/server/mcp/__tests__/document-tools-scope.test.ts`, on top of the
+existing per-tool scope sweep that picks the new tool up automatically; the executed-contract one
+was checked against the real bug by disabling the guard and watching it fail.
+
+## §213 — Press gets three front covers, and the MCP can make one
+
+Press started every document with one cover: mono eyebrow, serif title, the quiet facts. Right for
+a proposal, wrong for an NDA, and wrong again for something that will only ever be read on screen.
+There are now three, chosen in the New-document modal and over MCP:
+
+- **`light`** — the house cover, unchanged, and still the default.
+- **`dark`** — the same cover inverted: near-black paper, a pale blue eyebrow, white title.
+- **`simple`** — no display face, no brand colour, title set in the body face at 18pt. For the
+  documents nobody wants a statement cover on.
+
+⚠️ **`dark` is a band, not a bleed.** It shades the cover *paragraphs*, margin to margin, because
+OOXML has no per-section page background: `w:background` is document-wide, so using it would make
+page forty dark too. A true bleed needs a full-page background image, which is a larger change
+than a cover variant. Every cover paragraph carries the fill, blank spacers included — the failure
+mode otherwise is a band striped with white gaps, which is what the test counts.
+
+The same change let **PRESS move out of the MCP's uncreatable list**. DECK and GRID stay out
+because the MCP has no way to author their bytes; PRESS does not have that problem, since its
+starting .docx is built server-side from the Gitwork template. An agent asking for a Press
+document now gets exactly what the modal gives a person, cover choice included.
+
+Verified on the bytes: each variant's `word/document.xml` is unzipped and read, and the dark one's
+shading elements are counted against its cover paragraphs. The wiring from the request body
+through to those bytes has its own test, because it is one line at each end and one line is what
+gets dropped in a refactor. Not verified in a running browser — Word is where these are seen, and
+there was no Postgres in this container to create one through the UI.
+
+**Follow-up: the cover list had to move.** `PRESS_COVERS` was declared in `press-template.ts`, and
+`validators.ts` imports it — which drags that module, and the `node:fs` its font embedder uses,
+into the client bundle. The smoke build failed with
+`UnhandledSchemeError: Reading from "node:fs" is not handled by plugins`. **`tsc` and
+`npm run verify` both passed on the broken version**; only `next build` catches it, which is the
+lesson worth keeping: a runtime value a Zod schema needs belongs in a leaf module. It now lives in
+`src/types/proposal.ts` beside `DOCUMENT_TYPES`, and `press-template.ts` re-exports it for the
+callers that already reach for it there.

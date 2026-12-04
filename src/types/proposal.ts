@@ -42,6 +42,22 @@ export const DOCUMENT_TYPES = [
 
 export type DocumentType = (typeof DOCUMENT_TYPES)[number];
 
+/**
+ * The types whose content is a FILE on the Document rather than `DocumentSection` rows —
+ * `deckDoc`, `pressDoc`, `gridDoc` respectively.
+ *
+ * One list, because the same fact was being restated: the MCP refuses to create these (nothing
+ * there can write the file, so it would hand back an empty shell), and the create route must not
+ * seed them with sections. It did, because the template lookup falls back to the proposal
+ * blueprint for any type with no seeded template — so a new spreadsheet got seven proposal
+ * sections and the library drew a Grid card reading "7 BLOCKS" (§208).
+ */
+export const FILE_BACKED_DOC_TYPES = ["DECK", "PRESS", "GRID"] as const satisfies ReadonlyArray<
+  (typeof DOCUMENT_TYPES)[number]
+>;
+
+export type FileBackedDocumentType = (typeof FILE_BACKED_DOC_TYPES)[number];
+
 export type SectionKey =
   // ── Shared / proposal-original ─────────────────────────────────────────────
   | "cover"
@@ -942,3 +958,14 @@ export interface ProposalListItem {
   /** Whether this doc is currently mirrored into the client's wiki Documents section. */
   inWiki?: boolean;
 }
+
+/**
+ * The three front covers a Press document can start with (§213).
+ *
+ * Here, and not in `press-template.ts`, because that module reaches `node:fs` to embed the fonts
+ * and `validators.ts` imports this list — which puts it in the client bundle, where `node:fs` is
+ * an unhandled scheme and the build fails. `tsc` and `npm run verify` both pass on the broken
+ * version; only `next build` catches it. Keep runtime values that a validator needs in a leaf.
+ */
+export const PRESS_COVERS = ["light", "dark", "simple"] as const;
+export type PressCover = (typeof PRESS_COVERS)[number];

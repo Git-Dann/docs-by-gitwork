@@ -246,6 +246,8 @@ export async function createProposal(input: {
   documentType?: DocumentType;
   /** DECK only — the starting deck's slug, stored on metadata.deckTemplate. */
   deckTemplate?: string;
+  /** PRESS only — which front cover the starting .docx is built with (§213). */
+  pressCover?: "light" | "dark" | "simple";
 }): Promise<{ proposal: ProposalDocument }> {
   return apiFetch<{ proposal: ProposalDocument }>("/api/proposals", {
     method: "POST",

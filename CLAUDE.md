@@ -971,3 +971,9 @@ be resolved by reading. Do not renumber either one.
 - **§205** — Requests and the Plan: Board + Timeline are one page, the hand-off shows both ways, Course requests is a tab
 - **§206** — The footer's page number, and two Docs cards that did nothing
 - **§207** — Plan comes first, and opens on its Timeline
+- **§208** — Grid opened into nothing, and a spreadsheet had seven blocks
+- **§209** — Press embeds Gitwork's fonts
+- **§210** — The three Docs cards say what they do, and the template summary stops hiding
+- **§211** — The MCP can share, export and check a document, not only write one
+- **§212** — Deleting a document: one rule, two callers, and a contract you can't delete
+- **§213** — Press gets three front covers, and the MCP can make one

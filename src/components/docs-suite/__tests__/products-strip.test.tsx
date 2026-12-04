@@ -83,6 +83,36 @@ describe("creating a document", () => {
   });
 });
 
+describe("each card says what clicking it does", () => {
+  it("carries an action, not just a description", async () => {
+    // The three read as a row of descriptions until you notice they are buttons (§210).
+    const container = render();
+
+    for (const [name, cta] of [
+      ["Press", "New Press document"],
+      ["Blocks", "Choose a template"],
+      ["Grid", "New spreadsheet"],
+    ] as const) {
+      expect(card(container, name).textContent, `${name} has no call to action`).toContain(cta);
+    }
+  });
+
+  it("puts no button inside the card button", async () => {
+    // The card itself is the control. A nested <button> is invalid HTML and unreachable by
+    // keyboard, so the call to action has to be a span that only looks like one.
+    const container = render();
+
+    expect(card(container, "Press").querySelectorAll("button").length).toBe(0);
+  });
+
+  it("says which product a new document lands in", async () => {
+    const container = render();
+
+    expect(card(container, "Press").textContent).toContain("Default");
+    expect(card(container, "Grid").textContent).not.toContain("Default");
+  });
+});
+
 describe("the Blocks card", () => {
   it("opens the New Document wizard instead of navigating nowhere", async () => {
     const onOpenWizard = vi.fn();

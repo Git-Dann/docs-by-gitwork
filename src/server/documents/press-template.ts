@@ -34,6 +34,8 @@
 
 import { zipSync, strToU8 } from "fflate";
 import { parseDocx, repackDocx } from "@casualoffice/docs/headless";
+import type { PressCover } from "@/types/proposal";
+import { embedPressFonts } from "@/server/documents/press-fonts";
 
 /** 1 inch, in twips. */
 const INCH = 1440;
@@ -181,6 +183,30 @@ ${["footer1", "footer2"]
   });
 }
 
+/**
+ * The three front covers a Press document can start with.
+ *
+ * `light` is the house cover. `dark` is the same cover inverted, for a document that will be read
+ * on screen or printed on a deck-style job. `simple` drops the display face and the colour
+ * entirely — one line of body text — for the documents nobody wants a statement cover on: an NDA,
+ * a change order, anything a client just needs to sign.
+ *
+ * ⚠️ `dark` shades the cover PARAGRAPHS, margin to margin. It is not full bleed, because OOXML has
+ * no per-section page background — `w:background` is document-wide, so using it would make page
+ * forty dark too. A band is the honest version of this in a .docx; a bleed needs a background
+ * image, which is a bigger change than a cover variant. (§213)
+ */
+// Re-exported for the callers that already reach for it here; it LIVES in @/types/proposal
+// so the client bundle can have it without this module's `node:fs` (§213).
+export { PRESS_COVERS, type PressCover } from "@/types/proposal";
+
+/** Paper (where the cover is shaded) and the three ink weights, per variant. */
+const COVER_PALETTE: Record<PressCover, { fill?: string; eyebrow: string; title: string; quiet: string }> = {
+  light: { eyebrow: BRAND, title: INK, quiet: MUTED },
+  dark: { fill: INK, eyebrow: "93C5FD", title: "FFFFFF", quiet: "CBD5E1" },
+  simple: { eyebrow: MUTED, title: INK, quiet: MUTED },
+};
+
 export interface PressTemplateOptions {
   /** The document's title — on the cover, and in the running header. */
   title: string;
@@ -188,6 +214,8 @@ export interface PressTemplateOptions {
   clientName?: string;
   /** Foundry's document number (e.g. `PROP-2026-014`), in the cover eyebrow. */
   documentNumber?: string;
+  /** Which front cover to start with. Defaults to the house `light` cover. */
+  cover?: PressCover;
   /** Overrides today's date on the cover. Only so tests can assert a fixed string. */
   date?: Date;
 }
@@ -201,7 +229,7 @@ export interface PressTemplateOptions {
 export async function buildGitworkPressTemplate(
   options: PressTemplateOptions,
 ): Promise<ArrayBuffer> {
-  const { title, clientName, documentNumber, date = new Date() } = options;
+  const { title, clientName, documentNumber, cover = "light", date = new Date() } = options;
 
   const scaffold = baseScaffold();
   const doc = await parseDocx(
@@ -227,31 +255,44 @@ export async function buildGitworkPressTemplate(
   // ── The cover ───────────────────────────────────────────────────────────────────────────
   // Mono eyebrow, serif title, then the quiet facts — the same order the Blocks cover uses, so a
   // Press document and a Blocks document read as the same house.
+  const ink = COVER_PALETTE[cover];
+  // `dark` is a shaded band, so every cover paragraph carries the fill — including the blank
+  // spacers, or the band would be striped with white gaps.
+  const band = ink.fill ? { shading: { fill: { rgb: ink.fill }, pattern: "clear" as const } } : {};
+  const line = (content: Run[]) => paragraph(content, band);
+  const gap = () => line([]);
+
   packaged.document.content = [
-    spacer(),
-    spacer(),
-    spacer(),
-    paragraph([
+    gap(),
+    gap(),
+    ...(cover === "simple" ? [] : [gap()]),
+    line([
       run(documentNumber ? `GITWORK // ${documentNumber}` : "GITWORK", {
         fontFamily: { ascii: MONO, hAnsi: MONO },
         fontSize: 18,
         bold: true,
-        color: { rgb: BRAND },
+        color: { rgb: ink.eyebrow },
       }),
     ]),
-    spacer(),
-    paragraph([
+    gap(),
+    line([
       run(title, {
-        fontFamily: { ascii: DISPLAY, hAnsi: DISPLAY },
-        fontSize: 72, // 36pt
-        color: { rgb: INK },
+        // The simple cover is deliberately set in the body face at body-ish size: it is a label,
+        // not a statement.
+        fontFamily: cover === "simple"
+          ? { ascii: BODY, hAnsi: BODY }
+          : { ascii: DISPLAY, hAnsi: DISPLAY },
+        fontSize: cover === "simple" ? 36 : 72, // 18pt / 36pt
+        bold: cover === "simple",
+        color: { rgb: ink.title },
       }),
     ]),
-    spacer(),
+    gap(),
     ...(clientName
-      ? [paragraph([run(`Prepared for ${clientName}`, { fontSize: 24, color: { rgb: MUTED } })])]
+      ? [line([run(`Prepared for ${clientName}`, { fontSize: 24, color: { rgb: ink.quiet } })])]
       : []),
-    paragraph([run(printed, { fontSize: 20, color: { rgb: MUTED } })]),
+    line([run(printed, { fontSize: 20, color: { rgb: ink.quiet } })]),
+    ...(ink.fill ? [gap(), gap(), gap()] : []),
 
     // Everything above is the cover; the document proper starts on page two.
     paragraph([{ type: "run", content: [{ type: "break", breakType: "page" }], formatting: {} }]),
@@ -288,5 +329,7 @@ export async function buildGitworkPressTemplate(
     ];
   }
 
-  return repackDocx(doc);
+  // The faces go in LAST, over the packed file: `repackDocx` owns `fontTable` as a known part
+  // and would re-serialise the model's version over anything written through it (§209).
+  return embedPressFonts(await repackDocx(doc));
 }
