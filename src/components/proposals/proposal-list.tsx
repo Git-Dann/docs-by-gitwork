@@ -11,6 +11,7 @@ import {
   DocumentDuplicateIcon,
   DocumentPlusIcon,
   DocumentTextIcon,
+  EllipsisHorizontalIcon,
   FunnelIcon,
   MagnifyingGlassIcon,
   PencilSquareIcon,
@@ -24,11 +25,13 @@ import {
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { StarIcon as StarIconSolid } from "@heroicons/react/24/solid";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Button } from "@/components/ui/button";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { Modal } from "@/components/ui/modal";
 import { cn, formatDate, statusLabel } from "@/lib/format";
@@ -151,6 +154,96 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   GRID: "Grid",
   OTHER: "Document",
 };
+/** Which shelf of the library is showing. Mirrors the list's own state. */
+type DocScope = "all" | "favorites" | "archived";
+
+/**
+ * A control floating on a card's generated cover.
+ *
+ * A translucent white chip rather than a bordered button: the cover is a coloured gradient, and a
+ * `--surface-0` face with a hairline reads as a box stuck on top of the artwork. Sized to the
+ * 32px touch-ish target the rest of the app's icon buttons use, so these stay usable on a phone
+ * where the old hover-revealed row was unreachable (§221).
+ */
+const COVER_CHIP =
+  "inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-white/55 backdrop-blur-sm " +
+  "transition hover:bg-white/90 hover:text-[var(--text-1)] focus-visible:outline-none " +
+  "focus-visible:ring-2 focus-visible:ring-[var(--brand-400)]";
+
+/**
+ * The card's own actions, behind one ⋯.
+ *
+ * Duplicate, archive and delete are rare and were four outlined buttons competing with the meta
+ * line for 220px — which is why the meta clipped to "9 BLOCK…" and the time vanished. A menu
+ * costs one click for an action nobody takes on most cards, and gives the face back to the facts.
+ * Opening is not in here: the cover itself is the link, which is the big target (§221).
+ */
+function DocCardMenu({
+  proposal,
+  scope,
+  canManageDocs,
+  onDuplicate,
+  onArchive,
+  onRestore,
+  onDelete,
+}: {
+  proposal: ProposalListItem;
+  scope: DocScope;
+  canManageDocs: boolean;
+  onDuplicate: (id: string) => void;
+  onArchive: (id: string) => void;
+  onRestore: (id: string) => void;
+  onDelete: (id: string) => void;
+}) {
+  if (!canManageDocs) return null;
+  const archived = scope === "archived";
+
+  return (
+    <Menu>
+      <MenuButton className={cn(COVER_CHIP, "text-[var(--text-3)]")} aria-label={`Actions for ${proposal.title}`}>
+        <EllipsisHorizontalIcon className="h-4 w-4" />
+      </MenuButton>
+      {/* `anchor` portals the panel to <body>. The card is `overflow-hidden` so the cover can
+          bleed to its rounded corners — an in-flow panel would be clipped by exactly that. */}
+      <MenuItems anchor="bottom end" className={cn(menuPanel, "w-44")}>
+        {archived ? (
+          <MenuItem>
+            <button type="button" className={menuItem} onClick={() => onRestore(proposal.id)}>
+              <ArrowUturnLeftIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+              Restore
+            </button>
+          </MenuItem>
+        ) : (
+          <>
+            <MenuItem>
+              <button type="button" className={menuItem} onClick={() => onDuplicate(proposal.id)}>
+                <DocumentDuplicateIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+                Duplicate
+              </button>
+            </MenuItem>
+            <MenuItem>
+              <button type="button" className={menuItem} onClick={() => onArchive(proposal.id)}>
+                <ArchiveBoxIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+                Archive
+              </button>
+            </MenuItem>
+          </>
+        )}
+        <MenuItem>
+          <button
+            type="button"
+            className={cn(menuItem, "text-[#b42318] hover:bg-[#fef3f2]")}
+            onClick={() => onDelete(proposal.id)}
+          >
+            <TrashIcon className="mr-2 h-4 w-4" />
+            Delete
+          </button>
+        </MenuItem>
+      </MenuItems>
+    </Menu>
+  );
+}
+
 /** The three Press front covers, in the order the modal offers them (§215). */
 const PRESS_COVER_CHOICES: Array<{ value: PressCover; label: string; hint: string }> = [
   { value: "dark", label: "Dark", hint: "The house cover — full-bleed navy, serif title, violet clause." },
@@ -484,8 +577,10 @@ export function ProposalList() {
   const isWorkspaceEmpty = !isPending && totalCount === 0 && search === "" && scope === "all";
   const showOnboarding = isWorkspaceEmpty && !onboardingDismissed;
 
+  // `h-full` only from `lg`: below it the page must grow with its content, or the library section
+  // is clipped to the viewport while holding three times that in cards (§221).
   return (
-    <div className="flex h-full min-h-0 flex-col gap-8">
+    <div className="flex flex-col gap-8 lg:h-full lg:min-h-0">
       {showOnboarding ? (
         <section className="widget-card overflow-hidden">
           <div className="widget-header">
@@ -557,7 +652,12 @@ export function ProposalList() {
         </section>
       ) : null}
 
-      <section className="widget-card flex min-h-0 flex-1 flex-col overflow-hidden">
+      {/* Height-constrained ONLY from `lg`. Below it the pane had `min-h-0 flex-1` with nothing
+          to give it height, so it computed to 0px while holding 1761px of cards — the library
+          showed no documents at all on a phone or a tablet. Measured at 390/640/768, fine at
+          1024+, which is why it survived: the breakpoint it breaks at is the one nobody's desk
+          is set to (§221). Below `lg` everything flows and the PAGE scrolls. */}
+      <section className="widget-card flex flex-col overflow-hidden lg:min-h-0 lg:flex-1">
         <div className="widget-header">
           <span className="widget-header-label">01 // DOCUMENT LIBRARY</span>
           <span className="widget-header-right">
@@ -711,7 +811,7 @@ export function ProposalList() {
 
 
         {/* Collections rail + the active view. Rail stacks above the content below lg. */}
-        <div className="flex min-h-0 flex-1 flex-col lg:grid lg:grid-cols-[212px_minmax(0,1fr)]">
+        <div className="flex flex-col lg:grid lg:min-h-0 lg:flex-1 lg:grid-cols-[212px_minmax(0,1fr)]">
           <CollectionsRail
             scope={scope}
             onScope={setScope}
@@ -722,8 +822,8 @@ export function ProposalList() {
             allowedTypeSet={allowedTypeSet}
           />
 
-          <div className="flex min-h-0 flex-1 flex-col min-w-0 border-t border-[var(--border-2)] lg:border-l lg:border-t-0">
-            <div className="min-h-0 flex-1 overflow-auto">
+          <div className="flex min-w-0 flex-col border-t border-[var(--border-2)] lg:min-h-0 lg:flex-1 lg:border-l lg:border-t-0">
+            <div className="lg:min-h-0 lg:flex-1 lg:overflow-auto">
         {viewMode === "cards" ? (
           <DocCardGrid
             proposals={pagedProposals}
@@ -1770,6 +1870,9 @@ function DocCard({
   const fav = proposal.isFavorite ?? false;
   const blocks = proposal.sectionCount ?? 0;
   const fileMeta = FILE_BACKED_META[proposal.documentType as FileBackedDocumentType];
+  // One string, built once: what it is, then when it last moved. A file-backed document says what
+  // it is (Docx / Xlsx / Slides) because a block count on a Word file is the wrong unit (§215).
+  const metaLabel = `${fileMeta ?? `${blocks} ${blocks === 1 ? "block" : "blocks"}`} · ${formatUpdatedAt(proposal.updatedAt)}`;
   const palette = docCoverPalette(`${proposal.clientName ?? ""}|${proposal.title}`);
   const typeLabel = proposal.documentType === "CO" ? "CO" : proposal.documentType;
   return (
@@ -1781,8 +1884,11 @@ function DocCard({
             className="flex min-h-[136px] flex-col justify-between p-4"
             style={{ backgroundImage: `linear-gradient(135deg, ${palette.from}, ${palette.to})` }}
           >
+            {/* The floating star and ⋯ sit over this row, so it keeps their width clear and
+                truncates rather than running underneath them — measured at 390px, where a long
+                type + number overlapped the chips by 52px (§221). */}
             <span
-              className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em]"
+              className="block truncate pr-[72px] font-mono text-[10px] font-semibold uppercase tracking-[0.12em]"
               style={{ color: palette.ink, opacity: 0.7 }}
             >
               {typeLabel}
@@ -1804,106 +1910,41 @@ function DocCard({
             </div>
           </div>
         </DocLink>
-        <button
-          type="button"
-          onClick={() => onToggleFavorite(proposal.id, !fav)}
-          aria-label={fav ? "Unfavourite" : "Favourite"}
-          aria-pressed={fav}
-          title={fav ? "Unfavourite" : "Favourite"}
-          className={cn(
-            "absolute right-2 top-2 inline-flex h-7 w-7 items-center justify-center rounded-[6px] backdrop-blur-sm transition",
-            fav
-              ? "bg-white/70 text-[var(--brand-600)]"
-              : "bg-white/40 text-[var(--text-3)] hover:bg-white/85 hover:text-[var(--text-1)]",
-          )}
-        >
-          {fav ? <StarIconSolid className="h-4 w-4" /> : <StarIcon className="h-4 w-4" />}
-        </button>
+        {/* Floating controls — always present, never hover-gated. Hover-only actions cannot be
+            reached on a touch screen at all, and they were what squeezed the meta line (§221). */}
+        <div className="absolute right-2 top-2 flex items-center gap-1">
+          <button
+            type="button"
+            onClick={() => onToggleFavorite(proposal.id, !fav)}
+            aria-label={fav ? "Unfavourite" : "Favourite"}
+            aria-pressed={fav}
+            title={fav ? "Unfavourite" : "Favourite"}
+            className={cn(COVER_CHIP, fav ? "text-[var(--brand-600)]" : "text-[var(--text-3)]")}
+          >
+            {fav ? <StarIconSolid className="h-4 w-4" /> : <StarIcon className="h-4 w-4" />}
+          </button>
+          <DocCardMenu
+            proposal={proposal}
+            scope={scope}
+            canManageDocs={canManageDocs}
+            onDuplicate={onDuplicate}
+            onArchive={onArchive}
+            onRestore={onRestore}
+            onDelete={onDelete}
+          />
+        </div>
       </div>
 
-      {/* Body — meta readout, status + row actions. */}
-      <div className="flex flex-1 flex-col justify-between gap-2 px-3.5 py-2.5">
-        {/* Status, what it is, and when — one line. They were three stacked rows, two of which
-            said almost nothing (§215). */}
-        <div className="flex items-center justify-between gap-2">
-        <div className="flex min-w-0 items-center gap-2">
-          <StatusBadge status={proposal.status} />
-          <span className="truncate font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
-            {fileMeta ?? `${blocks} ${blocks === 1 ? "block" : "blocks"}`} · {formatUpdatedAt(proposal.updatedAt)}
-          </span>
-        </div>
-        <div className="flex items-center gap-0.5 opacity-0 transition group-hover/card:opacity-100 focus-within:opacity-100">
-          <DocLink
-            doc={proposal}
-            className={buttonStyles({ variant: "utility", size: "icon-sm", className: "text-[var(--text-3)]" })}
-            aria-label="Edit"
-            title="Edit"
-          >
-            <PencilSquareIcon className="h-4 w-4" />
-          </DocLink>
-          {canManageDocs ? (
-            scope === "archived" ? (
-              <>
-                <Button
-                  type="button"
-                  onClick={() => onRestore(proposal.id)}
-                  variant="utility"
-                  size="icon-sm"
-                  aria-label="Restore"
-                  title="Restore"
-                >
-                  <ArrowUturnLeftIcon className="h-4 w-4" />
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => onDelete(proposal.id)}
-                  variant="utility"
-                  size="icon-sm"
-                  className="text-rose-600 hover:text-rose-700"
-                  aria-label="Delete"
-                  title="Delete"
-                >
-                  <TrashIcon className="h-4 w-4" />
-                </Button>
-              </>
-            ) : (
-              <>
-                <Button
-                  type="button"
-                  onClick={() => onDuplicate(proposal.id)}
-                  variant="utility"
-                  size="icon-sm"
-                  aria-label="Duplicate"
-                  title="Duplicate"
-                >
-                  <DocumentDuplicateIcon className="h-4 w-4" />
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => onArchive(proposal.id)}
-                  variant="utility"
-                  size="icon-sm"
-                  aria-label="Archive"
-                  title="Archive"
-                >
-                  <ArchiveBoxIcon className="h-4 w-4" />
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => onDelete(proposal.id)}
-                  variant="utility"
-                  size="icon-sm"
-                  className="text-rose-600 hover:text-rose-700"
-                  aria-label="Delete"
-                  title="Delete"
-                >
-                  <TrashIcon className="h-4 w-4" />
-                </Button>
-              </>
-            )
-          ) : null}
-        </div>
-        </div>
+      {/* Body — one calm line of fact, and nothing competing with it for width.
+          It was a status badge, the meta and FOUR 36px outlined buttons on one 220px row, so the
+          meta truncated to "9 BLOCK…" and the time disappeared altogether. The four actions are
+          rare — duplicate, archive, delete — and they were hover-only, which also put them out of
+          reach on a touch screen. They now live behind one always-present ⋯ on the cover (§221). */}
+      <div className="flex items-center gap-2 px-3.5 py-2.5">
+        <StatusBadge status={proposal.status} />
+        <span className="min-w-0 flex-1 truncate text-right font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
+          {metaLabel}
+        </span>
       </div>
     </article>
   );
