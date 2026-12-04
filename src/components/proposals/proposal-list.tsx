@@ -151,7 +151,7 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   GRID: "Grid",
   OTHER: "Document",
 };
-/** The three Press front covers, in the order the modal offers them (§214). */
+/** The three Press front covers, in the order the modal offers them (§215). */
 const PRESS_COVER_CHOICES: Array<{ value: PressCover; label: string; hint: string }> = [
   { value: "dark", label: "Dark", hint: "The house cover — full-bleed navy, serif title, violet clause." },
   { value: "light", label: "Light", hint: "The same cover on cream, for something that gets printed." },

@@ -1284,3 +1284,19 @@ traces only what it can see (§209's reason for the .ttf files).
   `.app-select`, scoped to `.ep-root`. `!important` is needed and earned: the vendor writes those
   controls' padding as an inline style attribute, which beats any stylesheet rule on specificity;
   without it the computed `padding-right` stayed at 8px and the arrow never appeared.
+
+### A merge left conflict markers in CLAUDE.md, and four citations pointed at nothing
+
+Both shipped, and `npm run verify` could not see either. `CLAUDE.md` was committed and pushed with
+`<<<<<<< HEAD` still in its history index: the marker check that was run by hand covered `src/`,
+`docs/` and `scripts/` — not the repo root. And four comments cited **§214**, a section that was
+never written, because the history landed as §215 after a renumber and the citations did not move
+with it. CLAUDE.md opens by promising *"Every §N in this codebase resolves here"*, and nothing
+enforced it.
+
+`src/testing/__tests__/history-citations.test.ts` now does: no conflict marker in ANY tracked text
+file (every file git knows about, not a directory list — the one that got through was at the root),
+every `§N` cited in the code resolves to the index, and every section a month file defines is
+listed in it. Two things it deliberately tolerates: `§3` on a line mentioning an RFC is RFC 7591
+§3, not Foundry's; and CLAUDE.md's own numbered headings (`## 4. Module Map`) count as resolvable,
+because `§4` and `§11` are cited throughout and mean exactly those.

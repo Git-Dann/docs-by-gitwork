@@ -51,7 +51,7 @@ export const FACES: readonly EmbeddedFace[] = [
   { file: "Inter-Bold.ttf", family: "Inter", weight: "bold" },
   { file: "DMSerifDisplay-Regular.ttf", family: "DM Serif Display", weight: "regular" },
   { file: "JetBrainsMono-Regular.ttf", family: "JetBrains Mono", weight: "regular" },
-  // Fraunces is the cover title's face in the house template (§214); its accent clause is italic.
+  // Fraunces is the cover title's face in the house template (§215); its accent clause is italic.
   { file: "Fraunces-Regular.ttf", family: "Fraunces", weight: "regular" },
   { file: "Fraunces-Bold.ttf", family: "Fraunces", weight: "bold" },
   { file: "Fraunces-Italic.ttf", family: "Fraunces", weight: "italic" },

@@ -22,7 +22,7 @@ const JOBS = [
   ['@fontsource/inter/files/inter-latin-700-normal.woff2', 'Inter-Bold.ttf'],
   ['@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2', 'JetBrainsMono-Regular.ttf'],
   ['@fontsource/dm-serif-display/files/dm-serif-display-latin-400-normal.woff2', 'DMSerifDisplay-Regular.ttf'],
-  // Fraunces is the face the house Gitwork template sets its cover title in (§214). Three cuts:
+  // Fraunces is the face the house Gitwork template sets its cover title in (§215). Three cuts:
   // the title is bold, its accent continuation is italic, and the regular is the fallback Word
   // uses if a run asks for neither.
   ['@fontsource/fraunces/files/fraunces-latin-400-normal.woff2', 'Fraunces-Regular.ttf'],

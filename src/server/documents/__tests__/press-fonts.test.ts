@@ -49,7 +49,7 @@ describe("the document carries the faces", () => {
     const { names } = await parts();
 
     expect(names.filter((n) => n.startsWith("word/fonts/")).sort()).toEqual(
-      // One part per CUT, not per family: Fraunces alone is three (§214).
+      // One part per CUT, not per family: Fraunces alone is three (§215).
       FACES.map((_, index) => `word/fonts/font${index + 1}.odttf`).sort(),
     );
   });
