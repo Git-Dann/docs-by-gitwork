@@ -20,6 +20,16 @@ RUN npm ci
 FROM base AS builder
 WORKDIR /app
 COPY --from=deps /app/node_modules ./node_modules
+# The vendored editor's workspace tree, which carries a NESTED node_modules (§227).
+# `npm ci` puts a dependency whose version conflicts with the root's inside the workspace that
+# asked for it — here Tailwind v3, because the root is on v4 — and the line above copies ONLY
+# /app/node_modules. Without this the nested copy never reaches the builder, PostCSS resolves
+# `tailwindcss` to the root v4, and `build:editor` dies with "trying to use tailwindcss directly
+# as a PostCSS plugin". Copying the whole /app/vendor tree rather than the one package that needs
+# it today keeps this correct if another workspace gains a conflicting dep later.
+# Must come BEFORE `COPY . .` so the real sources win over the deps stage's package.json stubs;
+# `.dockerignore` excludes `**/node_modules`, so that copy cannot clobber what we just placed.
+COPY --from=deps /app/vendor ./vendor
 COPY . .
 
 # Generate Prisma client only — db push happens at container start via entrypoint

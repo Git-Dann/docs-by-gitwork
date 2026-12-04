@@ -990,3 +990,4 @@ be resolved by reading. Do not renumber either one.
 - **§224** — A cover can be put on a document that already exists
 - **§225** — The editor is ours: the Press editor forked into the repo
 - **§226** — Grid gets its chrome, and the Comments button that could never work
+- **§227** — The deploy failed on the one path nothing builds
