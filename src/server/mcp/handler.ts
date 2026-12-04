@@ -23,6 +23,8 @@ import {
   type Prisma as PrismaTypes,
 } from "@prisma/client";
 import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
+import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
+import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -216,56 +218,6 @@ const MARKDOWN_SUBSET =
   "section's own `title` for headings rather than `#`.";
 
 // ── tool shapes ────────────────────────────────────────────────────────────
-
-type ToolDef = {
-  name: string;
-  description: string;
-  /** Hand-written JSON Schema served at tools/list (matches what zod validates). */
-  inputSchema: Record<string, unknown>;
-  /** Runtime arg validation; throws ZodError on mismatch (handled as a tool error). */
-  handler: (user: EffectiveUser, args: unknown) => Promise<ToolCallResult>;
-};
-
-type ToolCallResult = {
-  content: Array<{ type: "text"; text: string }>;
-  isError?: boolean;
-};
-
-// ── helpers ────────────────────────────────────────────────────────────────
-
-// Avatars/logos are stored as base64 `data:` URL strings on some users, and a
-// task carries one per assignee + creator — so a single list_tasks response
-// ballooned to ~12.6M chars of embedded images. Claude has no use for image
-// data, so strip it from EVERY tool payload here rather than per-tool: drop
-// avatar/logo fields entirely and null out any stray `data:` URL string.
-const HEAVY_MEDIA_KEYS = new Set(["avatarUrl", "logoUri", "clientLogoUri"]);
-
-function stripHeavyMedia(value: unknown): unknown {
-  if (typeof value === "string") {
-    return value.startsWith("data:") ? null : value;
-  }
-  if (Array.isArray(value)) return value.map(stripHeavyMedia);
-  if (value && typeof value === "object") {
-    // Leave non-plain objects (Date, Buffer, class instances) untouched so
-    // JSON.stringify still serialises them correctly (e.g. Date → ISO string).
-    const proto = Object.getPrototypeOf(value);
-    if (proto !== Object.prototype && proto !== null) return value;
-    const out: Record<string, unknown> = {};
-    for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
-      if (HEAVY_MEDIA_KEYS.has(k)) continue; // drop avatar/logo fields entirely
-      out[k] = stripHeavyMedia(v);
-    }
-    return out;
-  }
-  return value;
-}
-
-function textResult(payload: unknown, summary?: string): ToolCallResult {
-  const body =
-    typeof payload === "string" ? payload : JSON.stringify(stripHeavyMedia(payload), null, 2);
-  const text = summary ? `${summary}\n\n${body}` : body;
-  return { content: [{ type: "text", text }] };
-}
 
 function errorResult(err: unknown): ToolCallResult {
   const message = err instanceof Error ? err.message : String(err);
@@ -4012,6 +3964,10 @@ const TOOLS: ToolDef[] = [
       return textResult(projected, summary);
     },
   },
+  // Reading, sharing, exporting and signature state for a document (§211). Declared in their own
+  // module because this file is already ~4,000 lines, and spread here so they are ordinary tools
+  // with no special handling anywhere else.
+  ...DOCUMENT_TOOLS,
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

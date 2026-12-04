@@ -974,3 +974,4 @@ be resolved by reading. Do not renumber either one.
 - **§208** — Grid opened into nothing, and a spreadsheet had seven blocks
 - **§209** — Press embeds Gitwork's fonts
 - **§210** — The three Docs cards say what they do, and the template summary stops hiding
+- **§211** — The MCP can share, export and check a document, not only write one

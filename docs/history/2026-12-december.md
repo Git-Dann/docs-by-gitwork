@@ -1067,3 +1067,54 @@ scroll. At 1280×720 — the viewport that clipped it — it sits fully in view.
 Checked in a browser at that height rather than reasoned about, and the strip's own tests now
 assert each card carries its action, that no `button` is nested inside the card button, and that
 only Press is marked `Default`.
+
+---
+
+## §211 — The MCP can share, export and check a document, not only write one
+
+Dan: *"Can you make sure we have a comprehensive set of MCP tools please, then get on with the
+next stage… We need exports, sharing, signing with docuseal etc."*
+
+The audit first, because it reframed the job. The MCP had **four** document tools —
+`create_document`, `list_documents`, `update_document` and `add_design`. Everything a document is
+actually *for* — sending it to a client, getting it signed, pulling the numbers back — existed
+only behind the browser UI. An agent could write a whole proposal and then had no way to do
+anything with it.
+
+What it could not do was **not** missing from the server. Sharing (`enableDocumentShare` /
+`disableDocumentShare`), exports (the `Export` model), read analytics (`getDocumentAnalytics`),
+signature requests and **DocuSeal itself** (`src/server/docuseal.ts`, with a webhook and two test
+files) were all already built. The gap was the MCP, so every tool added here is a thin call onto
+the same function the UI uses, not a second implementation.
+
+Five tools: `get_document` (one document in full, sections and all), `share_document` (mint or
+revoke the tokenised `/docs/<token>` link), `export_document`, `list_signature_requests` (who has
+been asked, who has signed) and `get_document_analytics`.
+
+**The gates are the point.** Every one takes a document id straight from the caller, so
+`reachable()` applies both of the rules `update_document` has always applied: `canReachDocument`
+is the CLIENT rule, and `allowedDocTypesForUser` is the TYPE rule — a developer may reach their
+client and still not be allowed to see a proposal. Either alone leaks. Both refuse with *"Document
+not found."*, like the existing tools, so an id outside the caller's scope reveals nothing by the
+wording of the error. Writes need `docs.manage` on top of reach; reading does not, because
+reading a document is not changing it.
+
+`document-tools-scope.test.ts` runs **every tool** through all three refusals rather than spot-
+checking one, because a tool with one gate and not the other reads identically in the source.
+Checked against the bug: deleting the type gate fails every `refuses a type the role may not see`
+case.
+
+Two things the schema settled, against what the obvious guess would have been. `ExportFormat` is
+`PRINT | PDF | SHARE_LINK` — **there is no DOCX or HTML export**, and `SHARE_LINK` is the share
+toggle wearing an export's name, so the tool routes it to the real share rather than recording a
+file that never exists. A Press document already *is* a .docx, so for Press "export" is a
+download.
+
+`ToolDef`, `textResult` and `stripHeavyMedia` moved to `src/server/mcp/tool-kit.ts` so a tool can
+live outside `handler.ts` — which is ~4,000 lines — without importing it back and making a cycle.
+
+**Not done, and it is the one thing Dan named that is still missing: *sending* for signature.**
+The DocuSeal submission logic is ~300 lines inside `POST /api/documents/[id]/docuseal`, not a
+server function, so it is reachable only over HTTP. Exposing it means extracting it first, which
+is a real refactor of a live signing path and wants its own change rather than being tacked on
+here. `list_signature_requests` reads the state in the meantime.

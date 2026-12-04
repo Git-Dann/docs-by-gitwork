@@ -1,0 +1,169 @@
+/**
+ * The new document tools, run through the REAL handler against a mocked store.
+ *
+ * Every one of these takes a document id straight from the caller, so the only thing standing
+ * between a developer and another client's contract is the pair of gates in `reachable()`. These
+ * assert both, per tool, because getting one right and the other wrong looks identical in the
+ * source: `canReachDocument` is the CLIENT rule, `allowedDocTypesForUser` is the TYPE rule, and
+ * `update_document` has always applied both (§211).
+ */
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const store = vi.hoisted(() => ({
+  doc: null as null | { id: string; workspaceId: string; clientId: string | null; ownerId: string; documentType: string; title: string },
+  shareCalls: [] as string[],
+  unshareCalls: [] as string[],
+  exports: [] as Array<Record<string, unknown>>,
+}));
+
+vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
+
+vi.mock("@/lib/prisma", () => ({
+  prisma: {
+    document: {
+      findUnique: vi.fn(async () => store.doc),
+      findUniqueOrThrow: vi.fn(async () => ({ ...store.doc, isShared: false, status: "DRAFT", sections: [] })),
+      findMany: vi.fn(async () => []),
+    },
+    signatureRequest: { findMany: vi.fn(async () => []) },
+    export: {
+      create: vi.fn(async (args: { data: Record<string, unknown>; select: unknown }) => {
+        store.exports.push(args.data);
+        return { id: "x1", format: args.data.format, status: args.data.status, requestedAt: new Date(0), completedAt: null };
+      }),
+    },
+  },
+}));
+
+vi.mock("@/server/documents", async (orig) => ({
+  ...(await orig<typeof import("@/server/documents")>()),
+  enableDocumentShare: vi.fn(async (id: string) => {
+    store.shareCalls.push(id);
+    return { shareToken: "tok", url: "https://foundry.gitwork.co.uk/docs/tok" };
+  }),
+  disableDocumentShare: vi.fn(async (id: string) => {
+    store.unshareCalls.push(id);
+  }),
+}));
+
+vi.mock("@/server/proposals", async (orig) => ({
+  ...(await orig<typeof import("@/server/proposals")>()),
+  serializeProposal: vi.fn(() => ({ id: "d1", title: "Handover" })),
+}));
+
+vi.mock("@/server/document-analytics", () => ({ getDocumentAnalytics: vi.fn(async () => null) }));
+
+vi.mock("@/server/tasks", async (orig) => ({
+  ...(await orig<typeof import("@/server/tasks")>()),
+  assignedClientIds: vi.fn(async () => ["client-mine"]),
+}));
+
+import { DOCUMENT_TOOLS } from "../document-tools";
+import type { EffectiveUser } from "@/server/auth/effective-user";
+
+const developer = {
+  id: "u2",
+  role: "DEVELOPER",
+  workspaceId: "w1",
+  permissions: ["clients", "proposals", "docs.manage"],
+} as unknown as EffectiveUser;
+const readOnly = { ...developer, permissions: ["clients", "proposals"] } as unknown as EffectiveUser;
+
+function call(name: string, args: Record<string, unknown>, user: EffectiveUser = developer) {
+  const tool = DOCUMENT_TOOLS.find((t) => t.name === name);
+  if (!tool) throw new Error(`no tool ${name}`);
+  return tool.handler(user, args);
+}
+
+/** A document the developer may reach: their own client, a type they may see. */
+const MINE = { id: "d1", workspaceId: "w1", clientId: "client-mine", ownerId: "u9", documentType: "HANDOVER", title: "Handover" };
+
+beforeEach(() => {
+  store.doc = { ...MINE };
+  store.shareCalls = [];
+  store.unshareCalls = [];
+  store.exports = [];
+});
+
+const EVERY_TOOL = DOCUMENT_TOOLS.map((tool) => tool.name);
+
+describe("every document tool refuses a document outside the caller's clients", () => {
+  it.each(EVERY_TOOL)("%s", async (name) => {
+    store.doc = { ...MINE, clientId: "client-someone-else" };
+
+    await expect(call(name, { documentId: "d1" })).rejects.toThrow("Document not found.");
+  });
+
+  it.each(EVERY_TOOL)("%s refuses a type the role may not see", async (name) => {
+    // A developer may not see proposals at all. Reaching the client is not enough.
+    store.doc = { ...MINE, documentType: "PROPOSAL" };
+
+    await expect(call(name, { documentId: "d1" })).rejects.toThrow("Document not found.");
+  });
+
+  it.each(EVERY_TOOL)("%s refuses an id that does not exist", async (name) => {
+    store.doc = null;
+
+    await expect(call(name, { documentId: "nope" })).rejects.toThrow("Document not found.");
+  });
+});
+
+describe("sharing", () => {
+  it("mints the link and says the link is a credential", async () => {
+    const res = await call("share_document", { documentId: "d1" });
+
+    expect(store.shareCalls).toEqual(["d1"]);
+    expect(res.content[0].text).toContain("/docs/tok");
+    expect(res.content[0].text).toMatch(/credential/i);
+  });
+
+  it("revokes when asked", async () => {
+    await call("share_document", { documentId: "d1", shared: false });
+
+    expect(store.unshareCalls).toEqual(["d1"]);
+    expect(store.shareCalls).toEqual([]);
+  });
+
+  it("needs the Manage documents permission", async () => {
+    await expect(call("share_document", { documentId: "d1" }, readOnly)).rejects.toThrow(
+      /Manage documents/,
+    );
+    expect(store.shareCalls).toEqual([]);
+  });
+});
+
+describe("exporting", () => {
+  it("queues a PDF as pending", async () => {
+    await call("export_document", { documentId: "d1", format: "PDF" });
+
+    expect(store.exports).toEqual([
+      expect.objectContaining({ documentId: "d1", format: "PDF", status: "PENDING" }),
+    ]);
+  });
+
+  it("routes SHARE_LINK to the real share, rather than recording a file that never exists", async () => {
+    await call("export_document", { documentId: "d1", format: "SHARE_LINK" });
+
+    expect(store.shareCalls).toEqual(["d1"]);
+    expect(store.exports).toEqual([]);
+  });
+
+  it("needs the Manage documents permission", async () => {
+    await expect(call("export_document", { documentId: "d1" }, readOnly)).rejects.toThrow(
+      /Manage documents/,
+    );
+  });
+});
+
+describe("reading", () => {
+  it("does NOT need the Manage documents permission", async () => {
+    // Reading one is not changing it; a developer on the client may read their handover.
+    await expect(call("get_document", { documentId: "d1" }, readOnly)).resolves.toBeTruthy();
+  });
+
+  it("says plainly when there are no views yet", async () => {
+    const res = await call("get_document_analytics", { documentId: "d1" });
+
+    expect(res.content[0].text).toContain("No views recorded");
+  });
+});
