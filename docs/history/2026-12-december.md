@@ -1446,7 +1446,124 @@ Verified by unit tests:
 
 Not checked in a browser: no local database, and no demo route renders the Plan.
 
-## §219 — The document cards, rebuilt, and the library that showed nothing on a phone
+## §218 — Scribe finds a client's calls by its people and its name, not only its domain
+
+A Drive audit (Dec 2026) counted Gemini notes against Scribe: **Fellas Loaded 28 vs 0, Kernel 19
+vs 0, Pollen IQ 24 vs 2, After Desk 11 vs 3.** The notes existed; Scribe never claimed them.
+
+**Why.** The automatic pass (`/api/cron/meet-transcripts`) matched a call to a client by attendee
+email **domain** only, using the client's website and primary contact. A client whose people use
+Gmail, or whose contact has no email in Foundry, matched nothing, and so did a call titled
+"Fellas x Gitwork". Unmatched calls are skipped, and with a **two-day** look-back nothing ever went
+back for them. The client page's own "Recent calls" did match on the title, but on the whole name:
+"Fellas x Gitwork" doesn't contain "Fellas Loaded".
+
+**Now** (`src/lib/meeting-attribution.ts`, pure and tested). There are four tests, strongest first,
+and the first that names exactly one client wins:
+1. **person** — an attendee is one of the client's people: primary contact, invoice email, or
+   someone who signs in to their wiki. This is what catches Gmail.
+2. **domain** — the website, contact and invoice domains, plus the CRM's `crmEmailDomains` (which
+   Scribe never read).
+3. **title** — the title contains the client's name or slug, however it's spaced ("PollenIQ",
+   "afterdesk").
+4. **titleWord** — the title contains the distinctive first word of a multi-word name. "Fellas x
+   Gitwork" is Fellas Loaded's. That word must be at least five letters and not a common one, so
+   "After the demo" isn't After Desk.
+
+Two clients at the same level count as ambiguous and nothing is guessed. ⚠️ **Gitwork is itself a
+client**, and every "Client x Gitwork" title names it, so the house client is **never** picked from
+a title. "Kernel x Gitwork" is Kernel's, and "Gitwork standup" stays out of Scribe as internal calls
+always have. Our own addresses never identify anyone.
+
+The client page's "Recent calls" (`findPastClientCalls`) now uses the same four tests
+(`callInvolvesClient`). A call the cron files under a client is therefore one that client's page
+lists.
+
+**A catch-up, not a schedule change.** The cron takes `?days=N` (up to 120) to look further back
+once, at the same six calls per run, oldest first. The schedule stays at two days. Dan approved
+running one (Dec 2026). It's **Actions → VPS ops → task `scribe-catchup`**, which calls
+`run-cron.sh meet-transcripts days=120` until a run defers nothing. `run-cron.sh` now takes one
+optional `key=value` query; anything else is refused.
+
+⚠️ **The catch-up could never have drained without one more fix.** Only `SUMMARISED` calls were
+skipped. A call with no Gemini notes is stored as `NO_TRANSCRIPT`, and it was fetched again on
+every run. With a 120-day window, oldest first, the first six such calls would have filled every
+run's batch for good. Now `scribeShouldIngest` retries a record other than `SUMMARISED` only within
+the normal two-day window, when its notes could still be arriving. Past that window the record is
+final; a failed summary already has its own retry pass.
+
+**What code can't fix:**
+- "Luke x Dan" and "Liam x Dan" name no client, and a first name isn't safe to match on ("Dan" is
+  in every call). Title them "Client x Gitwork - Topic", or add the person's email to the client,
+  and test 1 picks them up.
+- Kernel's July check-in is filed under Gitwork by hand. Move it with the meeting's client picker
+  (`reassignMeetingClient`).
+
+Verified by `meeting-attribution.test.ts` (16 tests), which uses the audit's own cases, and a `run-cron.sh` test for the query. Not run
+against live calendars from here.
+
+## §219 — Dispatch reads the client's own guide in Drive first
+
+Some clients' Drive folders now carry an `_INDEX.md` (what's where, which document is current) and
+an `AGENTS.md` (how to work on this client), written for an agent to read first. Dispatch could
+already search a client's Drive and read a file in it (`search_drive`, `read_drive_file`), but it
+didn't know these two existed, so it searched by guesswork.
+
+**`client_guide`** (`src/server/dispatch/assistant/tools.ts`) reads both files from the top of the
+client's linked folder, `_INDEX` first. It reads with the asker's own Google account, through the
+same `clientDrive` as the other Drive tools, so Drive's sharing decides what they see. Either file
+can be Markdown or a Google Doc of the same name. If there are two copies, the most recently edited
+one wins. A guide over 24,000 characters is cut, with a note saying so. A folder with no guide gets
+a short answer that suggests adding one. The system prompt tells Dispatch to call `client_guide`
+before searching Drive, or when asked where something is or how a client is organised.
+
+⚠️ **An uploaded `.md` could not be read.** Drive often stores an uploaded Markdown file as
+`application/octet-stream`, and `read_drive_file` decided by type alone, so it answered "I can't
+read the contents". The tools now also go by extension (`downloadableAsText`).
+
+The pure parts are in `src/lib/dispatch/drive-guide.ts`, tested by `drive-guide.test.ts`. Not run
+against a live Drive folder from here.
+
+## §220 — MCP can put clients right: archived clients, meetings, teams, placements
+
+Dan asked for MCP tools after a run of fixes that MCP couldn't make (Dec 2026). The fixes were
+moving Kernel's July check-in out of Gitwork, adding Hassaan to Wedge's and Kernel's teams, and
+finding Coachman.
+
+⚠️ **Every MCP tool that takes a client could only reach an ACTIVE one.** `resolveClient`
+called `listDerivedClients` without a status, and that defaults to ACTIVE. So `set_client_status`
+couldn't bring back an archived client, although its own description says it can. A lead couldn't
+be updated either. And `create_client` said Coachman "already exists" about a client that
+`get_client` and `list_clients` couldn't find. `resolveClient` now looks at every status. When a
+partial name matches one current client and some old ones, the current one wins.
+`list_clients` still lists current clients by default and takes `status` (one status, or `ALL`).
+
+**New tools** (`src/server/mcp/handler.ts`, in the catalog and the smoke script):
+- `move_meeting`: files a Scribe meeting under another client, or `none`. You must be able to see
+  the meeting's current client, since moving it would read its notes out, as well as the one it's
+  going to. A meeting under no client can be filed only by someone who sees every client.
+- `add_to_client_team` / `remove_from_client_team`: a `ClientAssignment`. It gives the person
+  access to the client, and Dispatch and the client's Slack channel count them as its team (§168).
+  It is not a placement, so the dev count doesn't change. `productTeam: true` also lists them on
+  the wiki header (`productTeamUserIds`); removing someone takes them off both. Both need Manage
+  clients, and a name that matches two people is refused rather than guessed.
+- `end_placement`: ends a developer's open placement on a client from today, the same thing
+  dragging them to Unassigned does. It needs Manage Code. When the name matches no one, it says
+  who is on the client.
+
+`get_client` now also returns `team`: names only, since emails stay under `list_members`' Admin
+rule.
+
+**The meeting route holds the same line.** `GET`/`PATCH /api/clients/[slug]/meetings/[id]` checked
+access to the client in the path, but not that the meeting was filed under it. It now answers
+"not found" for a meeting, or an action item, that isn't that client's. Moving a meeting to
+another client also needs access to that client.
+
+Tested by `src/server/mcp/__tests__/client-ops-tools.test.ts` through the real handler (the route
+change has no route test; it was checked by type and by reading its four callers); the
+catalog parity test covers the new names.
+
+## §221 — The document cards, rebuilt, and the library that showed nothing on a phone
 
 Dan: *"don't like the meta is clipped and the buttons aren't helpful or clean"*. The card's body
 was a status badge, a meta line and **four 36px outlined buttons on one 220px row**, so the meta
@@ -1476,7 +1593,7 @@ which is what a phone wants anyway. Four places had to change together — the p
 `h-full`, the widget section, the pane grid and the inner scroller — because any one of them left
 constrained re-clips the rest.
 
-## §220 — The Press cover, rebuilt again: one section, a picture, and the font it asks for
+## §222 — The Press cover, rebuilt again: one section, a picture, and the font it asks for
 
 §215's cover bled, and everything else about it was wrong. Dan, in order: *"where is my font"*,
 *"this is cut off"*, *"so is this"*, *"what the fuck"*, *"this is awful"*.

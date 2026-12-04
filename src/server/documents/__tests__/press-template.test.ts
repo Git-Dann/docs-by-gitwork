@@ -104,7 +104,7 @@ describe("the cover bleeds to the edge", () => {
   it("uses ONE section with ordinary margins", async () => {
     // The first cut gave the cover a zero-margin section of its own. That is what put the running
     // header and footer hard against the paper's edge, where they were clipped, and what made the
-    // Foundry editor stamp the body strapline across the cover (§220).
+    // Foundry editor stamp the body strapline across the cover (§222).
     const doc = (await parts()).doc();
 
     expect(doc.match(/<w:sectPr>/g)).toHaveLength(1);
@@ -186,7 +186,7 @@ describe("the running header and footer", () => {
 
   it("keeps page one clean with titlePg and EMPTY first bands", async () => {
     // `titlePg` is what the cover always needed. Referencing an empty first header costs nothing
-    // here because the margins are ordinary and the picture covers them anyway (§220).
+    // here because the margins are ordinary and the picture covers them anyway (§222).
     const { doc, read } = await parts();
 
     expect(doc()).toContain("<w:titlePg/>");
@@ -225,7 +225,7 @@ describe("the cover's own content", () => {
 
   it("sits the mark on the wordmark's line, not on the baseline", async () => {
     // An inline drawing aligns to the BASELINE, so a 30pt mark hangs below a 26pt wordmark's
-    // optical centre — which is what it did (§220).
+    // optical centre — which is what it did (§222).
     const doc = (await parts()).doc();
     const markRun = doc.slice(0, doc.indexOf("<wp:inline"));
 

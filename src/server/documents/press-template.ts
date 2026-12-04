@@ -154,7 +154,7 @@ function markDrawing(relId: string): string {
   return (
     // An inline drawing sits ON the baseline, so a 30pt mark hangs well below a 26pt wordmark's
     // optical centre. `w:position` shifts the run in HALF-points: -11 drops it 5.5pt, which puts
-    // the two centres on the same line (§220).
+    // the two centres on the same line (§222).
     `<w:r><w:rPr><w:position w:val="-11"/></w:rPr>` +
     `<w:drawing><wp:inline distT="0" distB="0" distL="0" distR="0">` +
     `<wp:extent cx="${side}" cy="${side}"/><wp:effectExtent l="0" t="0" r="0" b="0"/>` +
@@ -304,7 +304,7 @@ const PAGE_EMU = { width: Math.round((PAGE.width / 1440) * 914400), height: Math
  * This replaces the zero-margin section + full-width table of the first cut. That construction
  * did bleed, but everything else about it was wrong: a section with no margins puts the running
  * header and footer hard against the paper's edge, where they are clipped, and a second section
- * is what made the Foundry editor stamp the body's header across the cover (§220). With one
+ * is what made the Foundry editor stamp the body's header across the cover (§222). With one
  * section and ordinary margins, `titlePg` keeps page one clean the way it always did, and the
  * picture covers the margins that the text respects.
  */
@@ -344,7 +344,7 @@ const REL = {
  * carries no running band, which is what it always needed. The first cut gave the cover its own
  * ZERO-margin section so a full-width table could bleed; that is what put the header and footer
  * hard against the paper's edge, where every renderer clipped them, and a second section is what
- * made the Foundry editor stamp the body's strapline across the cover (§220). The bleed is a
+ * made the Foundry editor stamp the body's strapline across the cover (§222). The bleed is a
  * page-anchored picture now, which needs no section of its own.
  */
 function sectPr(): string {

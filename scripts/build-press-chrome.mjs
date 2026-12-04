@@ -74,7 +74,7 @@ export function absoluteFontUrls(css) {
  * A .docx names its fonts; the Foundry editor renders those names as CSS. Foundry loads Fraunces
  * under the family "Fraunces **Variable**" (that is what @fontsource-variable calls it), so a run
  * asking for plain "Fraunces" — which is the name Word needs — matched nothing and the cover title
- * came out in the browser's fallback sans (§220). These are published under the exact names the
+ * came out in the browser's fallback sans (§222). These are published under the exact names the
  * documents use.
  */
 export const DOC_FACES = [

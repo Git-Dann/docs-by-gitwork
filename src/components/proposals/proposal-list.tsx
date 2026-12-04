@@ -163,7 +163,7 @@ type DocScope = "all" | "favorites" | "archived";
  * A translucent white chip rather than a bordered button: the cover is a coloured gradient, and a
  * `--surface-0` face with a hairline reads as a box stuck on top of the artwork. Sized to the
  * 32px touch-ish target the rest of the app's icon buttons use, so these stay usable on a phone
- * where the old hover-revealed row was unreachable (§219).
+ * where the old hover-revealed row was unreachable (§221).
  */
 const COVER_CHIP =
   "inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-white/55 backdrop-blur-sm " +
@@ -176,7 +176,7 @@ const COVER_CHIP =
  * Duplicate, archive and delete are rare and were four outlined buttons competing with the meta
  * line for 220px — which is why the meta clipped to "9 BLOCK…" and the time vanished. A menu
  * costs one click for an action nobody takes on most cards, and gives the face back to the facts.
- * Opening is not in here: the cover itself is the link, which is the big target (§219).
+ * Opening is not in here: the cover itself is the link, which is the big target (§221).
  */
 function DocCardMenu({
   proposal,
@@ -578,7 +578,7 @@ export function ProposalList() {
   const showOnboarding = isWorkspaceEmpty && !onboardingDismissed;
 
   // `h-full` only from `lg`: below it the page must grow with its content, or the library section
-  // is clipped to the viewport while holding three times that in cards (§219).
+  // is clipped to the viewport while holding three times that in cards (§221).
   return (
     <div className="flex flex-col gap-8 lg:h-full lg:min-h-0">
       {showOnboarding ? (
@@ -656,7 +656,7 @@ export function ProposalList() {
           to give it height, so it computed to 0px while holding 1761px of cards — the library
           showed no documents at all on a phone or a tablet. Measured at 390/640/768, fine at
           1024+, which is why it survived: the breakpoint it breaks at is the one nobody's desk
-          is set to (§219). Below `lg` everything flows and the PAGE scrolls. */}
+          is set to (§221). Below `lg` everything flows and the PAGE scrolls. */}
       <section className="widget-card flex flex-col overflow-hidden lg:min-h-0 lg:flex-1">
         <div className="widget-header">
           <span className="widget-header-label">01 // DOCUMENT LIBRARY</span>
@@ -1886,7 +1886,7 @@ function DocCard({
           >
             {/* The floating star and ⋯ sit over this row, so it keeps their width clear and
                 truncates rather than running underneath them — measured at 390px, where a long
-                type + number overlapped the chips by 52px (§219). */}
+                type + number overlapped the chips by 52px (§221). */}
             <span
               className="block truncate pr-[72px] font-mono text-[10px] font-semibold uppercase tracking-[0.12em]"
               style={{ color: palette.ink, opacity: 0.7 }}
@@ -1911,7 +1911,7 @@ function DocCard({
           </div>
         </DocLink>
         {/* Floating controls — always present, never hover-gated. Hover-only actions cannot be
-            reached on a touch screen at all, and they were what squeezed the meta line (§219). */}
+            reached on a touch screen at all, and they were what squeezed the meta line (§221). */}
         <div className="absolute right-2 top-2 flex items-center gap-1">
           <button
             type="button"
@@ -1939,7 +1939,7 @@ function DocCard({
           It was a status badge, the meta and FOUR 36px outlined buttons on one 220px row, so the
           meta truncated to "9 BLOCK…" and the time disappeared altogether. The four actions are
           rare — duplicate, archive, delete — and they were hover-only, which also put them out of
-          reach on a touch screen. They now live behind one always-present ⋯ on the cover (§219). */}
+          reach on a touch screen. They now live behind one always-present ⋯ on the cover (§221). */}
       <div className="flex items-center gap-2 px-3.5 py-2.5">
         <StatusBadge status={proposal.status} />
         <span className="min-w-0 flex-1 truncate text-right font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">

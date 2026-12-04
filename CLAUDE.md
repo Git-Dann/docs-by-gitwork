@@ -981,5 +981,8 @@ be resolved by reading. Do not renumber either one.
 - **§215** — The Press cover, edge to edge, in the house's own type
 - **§216** — The editor was redefining Foundry's own design tokens
 - **§217** — The Plan's Add new, and suggestions that aren't the browser's
-- **§219** — The document cards, rebuilt, and the library that showed nothing on a phone
-- **§220** — The Press cover, rebuilt again: one section, a picture, and the font it asks for
+- **§218** — Scribe finds a client's calls by its people and its name, not only its domain
+- **§219** — Dispatch reads the client's own guide in Drive first
+- **§220** — MCP can put clients right: archived clients, meetings, teams, placements
+- **§221** — The document cards, rebuilt, and the library that showed nothing on a phone
+- **§222** — The Press cover, rebuilt again: one section, a picture, and the font it asks for
