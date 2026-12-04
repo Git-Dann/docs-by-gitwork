@@ -10,9 +10,10 @@
  * on hover or focus, so a column or a rail of them isn't a wall of boxed dropdowns.
  */
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { ChevronDownIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
+import { SuggestInput } from "@/components/ui/suggest-input";
 
 /** Urgent and High stand out; the rest read as plain text. -700 shades, as the chips use. */
 export const PRIORITY_TONE: Record<string, string> = {
@@ -36,18 +37,25 @@ export function PickCell({
   display,
   options,
   reveal = "cell",
+  placeholder,
   className,
 }: {
   label: string;
   value: string;
   onChange: (value: string) => void;
-  /** What the cell shows. Null reads as an empty cell (an em dash). */
+  /** What the cell shows. Null reads as an empty cell (an em dash), or as `placeholder`. */
   display: ReactNode;
+  /**
+   * Shown when empty, with the chevron, so an empty value reads as something to pick (§217):
+   * the card dialog's Release was a bare dash that nobody knew opened a list of releases.
+   */
+  placeholder?: string;
   options: PickOption[];
   reveal?: "row" | "cell";
   className?: string;
 }) {
   const current = options.find((o) => o.value === value)?.label ?? "";
+  const prompting = (display === null || display === undefined) && Boolean(placeholder);
   return (
     <span
       className={cn(
@@ -56,12 +64,13 @@ export function PickCell({
       )}
     >
       <span className="min-w-0 flex-1 truncate text-[var(--text-2)]" title={current || undefined}>
-        {display ?? <span className="text-[var(--text-4)]">—</span>}
+        {display ?? <span className="text-[var(--text-4)]">{placeholder ?? "—"}</span>}
       </span>
       <ChevronDownIcon
         aria-hidden
         className={cn(
           "h-3.5 w-3.5 shrink-0 text-[var(--text-4)] opacity-0 group-focus-within/cell:opacity-100",
+          prompting && "opacity-100",
           reveal === "row" ? "group-hover/row:opacity-100" : "group-hover/cell:opacity-100",
         )}
       />
@@ -162,7 +171,6 @@ export function TextEditor({
   const [value, setValue] = useState(initial);
   const ref = useRef<HTMLInputElement>(null);
   const done = useRef(false);
-  const listId = useMemo(() => (suggestions ? `board-sugg-${Math.random().toString(36).slice(2, 8)}` : undefined), [suggestions]);
   useEffect(() => {
     ref.current?.focus();
     ref.current?.select?.();
@@ -172,40 +180,38 @@ export function TextEditor({
     done.current = true;
     onDone(v === null || v === initial ? null : v);
   };
+  const props = {
+    "aria-label": label,
+    className: "app-input h-8 w-full px-2 text-[16px] sm:text-[13px]",
+    maxLength,
+    onBlur: () => finish(value),
+    onKeyDown: (e: React.KeyboardEvent<HTMLInputElement>) => {
+      if (e.key === "Enter") {
+        e.preventDefault();
+        finish(value);
+      }
+      if (e.key === "Escape") {
+        // The dialog closes on Escape too: this Escape only cancels the edit.
+        e.stopPropagation();
+        e.nativeEvent.stopImmediatePropagation();
+        finish(null);
+      }
+    },
+  };
+  // Suggestions are the house list, not a <datalist>: on a Mac that is a black panel the height
+  // of the window, drawn over the dialog (§217).
+  if (suggestions && type === "text") {
+    return <SuggestInput {...props} ref={ref} value={value} onValueChange={setValue} suggestions={suggestions} onPick={(v) => finish(v)} />;
+  }
   return (
-    <>
-      <input
-        ref={ref}
-        aria-label={label}
-        className="app-input h-8 w-full px-2 text-[16px] sm:text-[13px]"
-        type={type}
-        step={type === "number" ? 0.5 : undefined}
-        min={type === "number" ? 0 : undefined}
-        value={value}
-        maxLength={maxLength}
-        list={listId}
-        onChange={(e) => setValue(e.target.value)}
-        onBlur={() => finish(value)}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") {
-            e.preventDefault();
-            finish(value);
-          }
-          if (e.key === "Escape") {
-            // The dialog closes on Escape too: this Escape only cancels the edit.
-            e.stopPropagation();
-            e.nativeEvent.stopImmediatePropagation();
-            finish(null);
-          }
-        }}
-      />
-      {suggestions && listId ? (
-        <datalist id={listId}>
-          {suggestions.map((s) => (
-            <option key={s} value={s} />
-          ))}
-        </datalist>
-      ) : null}
-    </>
+    <input
+      {...props}
+      ref={ref}
+      type={type}
+      step={type === "number" ? 0.5 : undefined}
+      min={type === "number" ? 0 : undefined}
+      value={value}
+      onChange={(e) => setValue(e.target.value)}
+    />
   );
 }

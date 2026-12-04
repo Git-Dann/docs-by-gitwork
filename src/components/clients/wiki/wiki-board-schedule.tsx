@@ -506,7 +506,7 @@ function UndatedRow({
   );
 }
 
-function KeyDateDialog({
+export function KeyDateDialog({
   keyDate,
   defaultDay,
   canDelete,
