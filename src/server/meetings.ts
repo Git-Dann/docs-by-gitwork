@@ -94,7 +94,7 @@ export async function ingestMeeting(args: IngestMeetingArgs) {
   // A notes doc belongs to one call. The search is by title and time, so a second calendar event
   // (a recurring instance, a duplicate invite) can find a doc already on another meeting; storing
   // it again would break the unique doc id and fail this call on every run. Leave this one
-  // without notes instead (§221).
+  // without notes instead (§223).
   const docTaken = notes
     ? await prisma.meeting.findFirst({
         where: { workspaceId: args.workspaceId, conferenceRecordName: notes.docId, calendarEventId: { not: args.calendarEventId } },

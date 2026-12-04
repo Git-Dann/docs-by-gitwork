@@ -68,6 +68,22 @@ export function absoluteFontUrls(css) {
   return { css: out, names: [...names] }
 }
 
+/**
+ * The faces a Press DOCUMENT asks for by name, copied so the editor's canvas can render them.
+ *
+ * A .docx names its fonts; the Foundry editor renders those names as CSS. Foundry loads Fraunces
+ * under the family "Fraunces **Variable**" (that is what @fontsource-variable calls it), so a run
+ * asking for plain "Fraunces" — which is the name Word needs — matched nothing and the cover title
+ * came out in the browser's fallback sans (§222). These are published under the exact names the
+ * documents use.
+ */
+export const DOC_FACES = [
+  ['@fontsource-variable/fraunces/files/fraunces-latin-wght-normal.woff2', 'Fraunces.woff2'],
+  ['@fontsource-variable/fraunces/files/fraunces-latin-wght-italic.woff2', 'Fraunces-Italic.woff2'],
+  ['@fontsource-variable/inter/files/inter-latin-wght-normal.woff2', 'Inter.woff2'],
+  ['@fontsource-variable/jetbrains-mono/files/jetbrains-mono-latin-wght-normal.woff2', 'JetBrainsMono.woff2'],
+]
+
 export function generate() {
   const source = readFileSync(SOURCE, 'utf8')
   const { css: scoped, count } = scopeRootBlocks(source)
@@ -81,6 +97,9 @@ if (process.argv[1] && import.meta.url.endsWith(process.argv[1].split('/').pop()
   const { text, count, names } = generate()
   mkdirSync(FONT_DIR, { recursive: true })
   for (const name of names) copyFileSync(join(SOURCE, '..', 'fonts', name), join(FONT_DIR, name))
+  for (const [from, to] of DOC_FACES) {
+    copyFileSync(require.resolve(from, { paths: [process.cwd()] }), join(FONT_DIR, to))
+  }
   writeFileSync(OUT, text)
   console.log(
     `press-chrome.generated.css  ${(text.length / 1024).toFixed(0)}KB  ` +

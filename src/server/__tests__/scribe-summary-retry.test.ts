@@ -169,7 +169,7 @@ describe("Retry", () => {
   });
 });
 
-describe("a notes doc already on another meeting (§221)", () => {
+describe("a notes doc already on another meeting (§223)", () => {
   const ingest = (calendarEventId: string) =>
     ingestMeeting({ workspaceId: "w", clientId: "c", ownerUserId: null, client: {} as never, calendarEventId, title: "Weekly", meetingCode: "abc" });
 

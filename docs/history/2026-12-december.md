@@ -1564,9 +1564,78 @@ Tested by `src/server/mcp/__tests__/client-ops-tools.test.ts` through the real h
 change has no route test; it was checked by type and by reading its four callers); the
 catalog parity test covers the new names.
 
+## §221 — The document cards, rebuilt, and the library that showed nothing on a phone
+
+Dan: *"don't like the meta is clipped and the buttons aren't helpful or clean"*. The card's body
+was a status badge, a meta line and **four 36px outlined buttons on one 220px row**, so the meta
+truncated to `9 BLOCK…` and the time disappeared entirely. The four — edit, duplicate, archive,
+delete — were also hover-revealed, which on a touch screen means unreachable.
+
+- **The meta line is alone on its row now**: status left, `7 blocks · 11:49 UTC` right, nothing
+  competing for the width. Measured at 1440 and 390: nothing clipped at either.
+- **The actions moved to one `⋯` on the cover**, beside the star, always present rather than
+  hover-gated. Duplicate, archive and delete are rare; opening is not in the menu because the
+  cover itself is already the link, and it is the big target. The panel is portalled (`anchor`),
+  because the card is `overflow-hidden` so its cover can bleed to the rounded corners — an
+  in-flow panel would be clipped by exactly that.
+- **The eyebrow reserves the controls' width** and truncates. At 390px a long type + number ran
+  52px underneath them; measured, not guessed.
+
+### The library was empty on every phone and tablet
+
+Found while checking the cards at 390px: **the card grid was not visible at all below `lg`.** The
+pane was `min-h-0 flex-1` at every width, but only a tall viewport has height to give it, so the
+wrapper computed to **0px while holding 1761px of cards**. Measured at 390/640/768; fine at 1024
+and 1280, which is why it survived — the breakpoint it breaks at is not the one anyone's desk is
+set to.
+
+The height-constrained layout now starts at `lg`. Below it everything flows and the page scrolls,
+which is what a phone wants anyway. Four places had to change together — the page wrapper's
+`h-full`, the widget section, the pane grid and the inner scroller — because any one of them left
+constrained re-clips the rest.
+
+## §222 — The Press cover, rebuilt again: one section, a picture, and the font it asks for
+
+§215's cover bled, and everything else about it was wrong. Dan, in order: *"where is my font"*,
+*"this is cut off"*, *"so is this"*, *"what the fuck"*, *"this is awful"*.
+
+All of it came from one decision — giving the cover **its own zero-margin section** so a
+full-width table could reach the paper's edge:
+
+- A section with no margins puts the running header and footer **hard against the paper's edge**,
+  where every renderer clips them. The header ran off the right, the footer off the left.
+- A second section is what made the Foundry editor fall back to the only header in the package and
+  **stamp the body strapline across the cover**. §215 called that an acceptable preview quirk. It
+  was not: it is what you see every time you open a document.
+
+**The rebuild.** ONE section, ordinary 0.75in margins, `titlePg` with empty first bands — which
+is all the cover ever needed to be clean. The bleed is a **picture anchored to the PAGE at 0,0,
+sized to the whole sheet, behind the text**: it covers the margins that the text respects, so
+there is no need for a section that doesn't have any. A one-pixel PNG, written by hand
+(`solidPng`), because the alternative is a dependency for sixty bytes.
+
+Measured on the render, not reasoned about: all four corners carry the panel colour, page one has
+no header or footer, page two's bands sit inside the margins, and the document is two pages.
+
+### The font
+
+The cover titles were rendering in a fallback sans. A .docx carries font **names** and the editor
+renders those names as CSS — and Foundry loads Fraunces as **"Fraunces Variable"**, which is
+@fontsource-variable's own family name. A run asking for plain `Fraunces`, which is the name Word
+needs, matched nothing. The faces a document names are now published under the names it names
+them by (`Fraunces`, `Inter`, `JetBrains Mono`), from files
+`scripts/build-press-chrome.mjs` copies into `public/`.
+
+### The chrome
+
+The menu bar and formatting row sat on `--color-surface-strip` → `--surface-1`, all but the same
+value as the canvas behind them, so the toolbar floated in the background with no edge. The strip
+takes the raised surface now, with a hairline under the whole block — the same figure/ground pair
+the app shell's own bars use.
+
 ---
 
-## §221 — One Gemini notes doc, one meeting
+## §223 — One Gemini notes doc, one meeting
 
 The 120-day Scribe catch-up (§218) left three calls failing on every run with a unique-constraint
 error. Scribe finds a call's "Notes by Gemini" doc by title and time, and stores the doc's id in
