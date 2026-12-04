@@ -1660,3 +1660,66 @@ It keeps the document's own content, declares the namespaces the drawing needs o
 the vendor bundle — so putting "Cover" there means either injecting it into the DOM, the way the
 tick is moved (§216), or owning the editor's source. That decision is Dan's and is recorded in the
 PR rather than guessed at here.
+
+## §224 — The editor is ours: the Press editor forked into the repo
+
+Dan's call, and the reason for it in his words: *"The fact you are constantly restricted leads me
+to believe we don't have full control, which is what I asked for."* He was right. Every awkward
+thing in Press traced back to the same root — we were a CONSUMER of `@casualoffice/docs`, so each
+gap got a workaround from outside the package instead of a fix inside it:
+
+| The symptom | The workaround we had | What it really was |
+|---|---|---|
+| Menu ticks on the wrong side (§216) | a `MutationObserver` moving nodes in the DOM | no menu API |
+| Foundry's fonts and radii changed on every Press page | a generated, rescoped COPY of the built stylesheet | the package declared its tokens on a bare `:root` |
+| A cover run asking for `Fraunces` fell back to a sans | fonts copied into `public/` by a build script | the package shipped its own faces and not ours |
+| No "Cover" on the Insert menu (§223) | — (shipped without the UI half) | the menu is fixed in the bundle |
+
+So the source now lives at **`vendor/docx-editor/`** — the three packages (`core`, `docops`,
+`react`), wired in as npm **workspaces**, so `@casualoffice/docs` resolves to our tree and
+`npm run build:editor` builds it. That step is prefixed to both `build` and `verify`, so the gate
+compiles the editor it ships.
+
+### What the fork fixed at source, not around
+
+- **The token leak is gone.** `tokens.css` declared `--font-sans`, `--font-mono`, `--ease-out` and
+  the whole `--radius-*` scale on a bare `:root`. Those are names the HOST owns — Tailwind's own
+  defaults, and `--font-display` was Foundry's house serif — so every page with that stylesheet
+  live lost its serif and had `rounded-md` redefined under it. **That is the "where has my main
+  font gone" bug**, and it was never really about fonts. The block is scoped to `.ep-root` now,
+  where it was always meant to apply. The generated rescoped copy, its build script and its test
+  are deleted.
+- **Document faces are the editor's own.** Fraunces, Inter and JetBrains Mono sit in the package's
+  `src/styles/fonts/` and are declared beside the chrome's faces, so a `.docx` naming `Fraunces`
+  gets Fraunces. `public/fonts/press-chrome/` and `scripts/build-press-chrome.mjs` are gone.
+
+### Two things the published build had that our source did not
+
+Worth recording, because both were invisible until the thing actually ran:
+
+- **`@schnsrw/design-system` does not exist.** It is a dependency of `PresenceCluster`, it 404s on
+  npm, and the directory is EMPTY in the public repo. Its three components (`AvatarStack`, `Badge`,
+  `Button`) are written out in `packages/react/src/design-system/`.
+- **`Dynamic require of "fs" is not supported`, and the editor never mounted.** tsup defaults to
+  `platform: 'node'`, under which esbuild ignores each dependency's `browser` field — so pizzip
+  (via docxtemplater) resolved to `js/node-stream.js` and `js/loadFile.js`, which `require('fs')`,
+  in an eagerly-imported chunk. This is a BROWSER library: `platform: 'browser'` on the main
+  build, which is what the embed config next to it had already set for the same reason. That
+  surfaced one genuine Node-only import — core's MCP stdio server lazily `await import`s
+  `readline` — which is externalised, so a browser bundle resolves nothing and never evaluates it.
+
+### Licence, recorded rather than decided
+
+The repo's `LICENSE`/`NOTICE` say Apache 2.0, the npm `package.json` says MIT, and all 756 source
+files carry `Copyright (c) 2026 Casual Office. All rights reserved.` Those do not agree. Dan took
+the risk knowingly — *"we are not doing anything commercial right now"* — and the upstream LICENSE
+and NOTICE are vendored alongside the source. **Revisit this before Foundry is sold to anyone**
+(§86 is the multi-tenant line of work that would make it matter).
+
+### How it was checked
+
+Not by reading the build log. The app was driven at a real Press page in a browser: the editor
+mounts (`.ep-root`, a live `.ProseMirror`), `document.fonts.check('16px Fraunces')` is true, the
+console is clean, and — the thing that caused the original complaint — the HOST's
+`--font-display` is still `"DM Serif Display"` and `--radius-md` still `0.375rem` with the
+editor on screen.

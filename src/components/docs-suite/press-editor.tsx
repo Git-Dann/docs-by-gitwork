@@ -23,9 +23,9 @@ import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-posi
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
-// The chrome CSS comes from a GENERATED, rescoped copy: the package ships its tokens on a bare
-// `:root`, which re-declares Foundry's and Tailwind's own at the document root (§216).
-import "./press-chrome.generated.css";
+// Straight from the package again. The rescoped COPY this used to import is gone: the editor is
+// vendored now, and its tokens are scoped to `.ep-root` in its own source (§224).
+import "@casualoffice/docs/styles.css";
 // Foundry's skin: the token remap that turns the above into Foundry's colours, type and radii.
 import "./docs-suite.css";
 

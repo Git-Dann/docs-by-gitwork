@@ -182,44 +182,6 @@
 }
 
 /*
- * The faces a Press DOCUMENT names, under the exact names it names them by.
- *
- * A .docx carries font NAMES and the editor renders them as CSS. Foundry loads Fraunces as
- * "Fraunces Variable" — @fontsource-variable's own family name — so a cover run asking for plain
- * "Fraunces", which is the name Word needs, matched nothing and the title rendered in the
- * browser's fallback sans. Same for "Inter" and "JetBrains Mono". Declared globally rather than
- * under `.ep-root` because @font-face is not scopable, and harmless: these are the same faces
- * Foundry already uses, registered under a second name. Files come from
- * `scripts/build-press-chrome.mjs` (§222).
- */
-@font-face {
-  font-family: "Fraunces";
-  src: url("/fonts/press-chrome/Fraunces.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-style: normal;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Fraunces";
-  src: url("/fonts/press-chrome/Fraunces-Italic.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-style: italic;
-  font-display: swap;
-}
-@font-face {
-  font-family: "Inter";
-  src: url("/fonts/press-chrome/Inter.woff2") format("woff2-variations");
-  font-weight: 100 900;
-  font-display: swap;
-}
-@font-face {
-  font-family: "JetBrains Mono";
-  src: url("/fonts/press-chrome/JetBrainsMono.woff2") format("woff2-variations");
-  font-weight: 100 800;
-  font-display: swap;
-}
-
-/*
  * The chrome has to read as chrome, not as more page.
  *
  * The menu bar and the formatting row sat on `--color-surface-strip` → `--surface-1`, which is
