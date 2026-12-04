@@ -969,3 +969,14 @@ export interface ProposalListItem {
  */
 export const PRESS_COVERS = ["light", "dark", "simple"] as const;
 export type PressCover = (typeof PRESS_COVERS)[number];
+
+/**
+ * The covers as a person picks them — the labels the New-document dialog shows and the ones
+ * Insert → Cover shows in the editor (§224). One list, because two lists drift: the dialog and
+ * the menu offer the same three things and should name them the same way.
+ */
+export const PRESS_COVER_CHOICES: Array<{ value: PressCover; label: string; hint: string }> = [
+  { value: "dark", label: "Dark", hint: "The house cover — full-bleed navy, serif title, violet clause." },
+  { value: "light", label: "Light", hint: "The same cover on cream, for something that gets printed." },
+  { value: "simple", label: "Simple", hint: "Title and the facts, no standfirst. For an NDA or a change order." },
+];

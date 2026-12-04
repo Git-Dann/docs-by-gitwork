@@ -7,6 +7,13 @@ WORKDIR /app
 COPY package*.json ./
 COPY .npmrc ./
 COPY prisma ./prisma/
+# The editor is a vendored npm WORKSPACE (§225). `npm ci` needs each workspace's
+# own package.json present to link it, so these are copied before the install —
+# the sources themselves arrive with the `COPY . .` in the builder stage, which
+# keeps this layer cacheable across ordinary edits to the editor.
+COPY vendor/docx-editor/packages/core/package.json ./vendor/docx-editor/packages/core/
+COPY vendor/docx-editor/packages/docops/package.json ./vendor/docx-editor/packages/docops/
+COPY vendor/docx-editor/packages/react/package.json ./vendor/docx-editor/packages/react/
 RUN npm ci
 
 # ── builder ──────────────────────────────────────────────────────────────────

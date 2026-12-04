@@ -16,16 +16,16 @@
  */
 
 import dynamic from "next/dynamic";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
 import { useTheme } from "@/components/providers/theme-provider";
-import { startMenuTickNormaliser } from "@/components/docs-suite/menu-check-position";
+import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
-// The chrome CSS comes from a GENERATED, rescoped copy: the package ships its tokens on a bare
-// `:root`, which re-declares Foundry's and Tailwind's own at the document root (§216).
-import "./press-chrome.generated.css";
+// Straight from the package again. The rescoped COPY this used to import is gone: the editor is
+// vendored now, and its tokens are scoped to `.ep-root` in its own source (§225).
+import "@casualoffice/docs/styles.css";
 // Foundry's skin: the token remap that turns the above into Foundry's colours, type and radii.
 import "./docs-suite.css";
 
@@ -70,9 +70,6 @@ export function PressEditor({
   // is to write that key before it boots and then remount it (via `key`) whenever Foundry's theme
   // changes. `resolved` is the theme Foundry actually applied — `system` is already folded in.
   const { resolved } = useTheme();
-  // The active item in the editor's own menus is marked with a LEADING tick; Foundry puts it at
-  // the end (§216).
-  useEffect(() => startMenuTickNormaliser(), []);
   useEffect(() => {
     try {
       window.localStorage.setItem(EDITOR_THEME_KEY, resolved);
@@ -121,6 +118,47 @@ export function PressEditor({
     }
   }, []);
 
+  // Insert → Cover (§224). The cover is a page-anchored picture plus `titlePg`, neither of which
+  // the editor's document model can express, so the work happens on the server against the PACKED
+  // file and the editor is handed the result. Page one changes, so the whole buffer is replaced
+  // rather than patched. The editor could not be extended like this before it was ours (§225) —
+  // `insertMenuExtras` is the hook added for it.
+  const applyCover = useCallback(async (cover: PressCover) => {
+    const id = idRef.current;
+    if (!id) return;
+    setStatus("saving");
+    try {
+      const response = await fetch(`/api/documents/${id}/cover`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ cover }),
+      });
+      if (!response.ok) {
+        setStatus("error");
+        return;
+      }
+      setBuffer(await response.arrayBuffer());
+      setStatus("saved");
+    } catch {
+      setStatus("error");
+    }
+  }, []);
+
+  // One entry per cover rather than a submenu: there are three, they are the same three the New
+  // dialog offers, and a flat list is one click instead of two. Only when there is a document
+  // behind the editor — a scratch file has nothing to write the cover back to.
+  const insertMenuExtras = useMemo(
+    () =>
+      documentId
+        ? PRESS_COVER_CHOICES.map((choice) => ({
+            icon: "auto_stories",
+            label: `Cover: ${choice.label}`,
+            onClick: () => void applyCover(choice.value),
+          }))
+        : [],
+    [documentId, applyCover],
+  );
+
   // File → New replaces the loaded document with a blank one. Without this the menu item is
   // inert, because the editor asks the host to do it rather than doing it itself.
   const handleNew = useCallback(() => setBuffer(null), []);
@@ -141,6 +179,7 @@ export function PressEditor({
         author={author}
         onSave={documentId ? handleSave : undefined}
         onNew={handleNew}
+        insertMenuExtras={insertMenuExtras}
       />
     </div>
   );

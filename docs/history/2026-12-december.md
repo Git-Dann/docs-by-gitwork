@@ -1654,3 +1654,191 @@ is how these three were found.
 
 Tested in `src/server/__tests__/scribe-summary-retry.test.ts`; the new test fails with the check
 taken out.
+
+## §224 — A cover can be put on a document that already exists
+
+The template builds a cover when a document is CREATED (§222). There was no way to put one on a
+document already in the library, or on a client's own `.docx` opened in Press. Dan asked for it,
+on the Insert menu.
+
+`src/server/documents/press-cover.ts` does the document half. It works on the PACKED file, for the
+same reason the template does: the model cannot express a page-anchored picture or `titlePg`, and
+those two ARE the cover.
+
+Three things it gets right that a naive version would not, each with a test:
+
+- **It bleeds to THEIR page size.** A client's file is often US Letter; a cover sized to our A4
+  would leave a white band down the side. The sheet is read out of the document's own `w:pgSz`.
+- **It replaces, it does not stack.** The block is fenced by `<!--gitwork-cover-->` markers, so
+  inserting twice swaps the cover rather than putting a second one in front of the first — which
+  is exactly what a menu item invites someone to do.
+- **It quietens page one.** `titlePg` plus empty `first` bands, added to the document's existing
+  `sectPr` in schema order, so the body's running header does not print across the cover.
+
+It keeps the document's own content, declares the namespaces the drawing needs on `w:document`
+(without which the file will not open at all), and refuses anything that is not a Word document.
+
+⚠️ The MENU half is not here. The editor has no menu-extension API — the Insert menu is fixed in
+the vendor bundle — so putting "Cover" there means either injecting it into the DOM, the way the
+tick is moved (§216), or owning the editor's source. That decision is Dan's and is recorded in the
+PR rather than guessed at here. **He chose owning it — §225**, so the menu item is here after
+all: `insertMenuExtras` on the editor, and three flat entries (Cover: Dark / Light / Simple) on
+Foundry's side, behind `POST /api/documents/[id]/cover`.
+
+⚠️ **The "it replaces, it does not stack" claim above was only half true, and the test said it was
+whole.** The fence lived in `press-cover.ts`, so a cover that function had written could be found
+and replaced — but the TEMPLATE emitted its cover unfenced, and the template's is the cover nearly
+every Gitwork document has. On that path Insert → Cover put a second cover in front of the first:
+a two-page document became three. The unit test could not see it, because it inserted twice with
+the same function and so always had its own fence to find. It was caught by driving the editor and
+reading the page counter. The markers now live in `press-template.ts` and both producers use them,
+and the test that guards it builds from the TEMPLATE and then inserts — the real path.
+
+## §225 — The editor is ours: the Press editor forked into the repo
+
+Dan's call, and the reason for it in his words: *"The fact you are constantly restricted leads me
+to believe we don't have full control, which is what I asked for."* He was right. Every awkward
+thing in Press traced back to the same root — we were a CONSUMER of `@casualoffice/docs`, so each
+gap got a workaround from outside the package instead of a fix inside it:
+
+| The symptom | The workaround we had | What it really was |
+|---|---|---|
+| Menu ticks on the wrong side (§216) | a `MutationObserver` moving nodes in the DOM | the label was built `'✓ ' + text` |
+| Foundry's fonts and radii changed on every Press page | a generated, rescoped COPY of the built stylesheet | the package declared its tokens on a bare `:root` |
+| A cover run asking for `Fraunces` fell back to a sans | fonts copied into `public/` by a build script | the package shipped its own faces and not ours |
+| No "Cover" on the Insert menu (§224) | — (shipped without the UI half) | the menu is fixed in the bundle |
+
+So the source now lives at **`vendor/docx-editor/`** — the three packages (`core`, `docops`,
+`react`), wired in as npm **workspaces**, so `@casualoffice/docs` resolves to our tree and
+`npm run build:editor` builds it. That step is prefixed to both `build` and `verify`, so the gate
+compiles the editor it ships.
+
+### What the fork fixed at source, not around
+
+- **The token leak is gone.** `tokens.css` declared `--font-sans`, `--font-mono`, `--ease-out` and
+  the whole `--radius-*` scale on a bare `:root`. Those are names the HOST owns — Tailwind's own
+  defaults, and `--font-display` was Foundry's house serif — so every page with that stylesheet
+  live lost its serif and had `rounded-md` redefined under it. **That is the "where has my main
+  font gone" bug**, and it was never really about fonts. The block is scoped to `.ep-root` now,
+  where it was always meant to apply. The generated rescoped copy, its build script and its test
+  are deleted.
+- **Document faces are the editor's own.** Fraunces, Inter and JetBrains Mono sit in the package's
+  `src/styles/fonts/` and are declared beside the chrome's faces, so a `.docx` naming `Fraunces`
+  gets Fraunces. `public/fonts/press-chrome/` and `scripts/build-press-chrome.mjs` are gone.
+
+### The workarounds that are now deletions, not fixes
+
+- **The tick.** All 28 active-item labels were built `` `${on ? '✓ ' : ''}${label}` ``. They are
+  built `` `${label}${on ? ' ✓' : ''}` `` now, and `menu-check-position.ts` — the observer that
+  ran on every menu open, matching markup it did not own — is gone with its test. The replacement
+  test reads the source and fails on a leading `'✓ '` anywhere in the package: the old one could
+  only prove the mover worked on a DOM it had built itself.
+- **"Icons are missing" was not a few stragglers.** `MaterialSymbol` renders a blank,
+  correctly-sized slot for a name that is not in `iconMap`, and only console-warns in dev — so
+  **sixteen** names the menus asked for drew nothing (View's `straighten` and `restart_alt`,
+  Insert's bookmark/symbol/quote rows, Tools' search/mic/translate), and five further rows named
+  no icon at all. Every one now draws, from the official outlined Material Symbols at the same
+  viewBox. The guard fails when any icon name used in the package has no entry in the map, which
+  is the only reason the next one will not quietly repeat it.
+
+### Two things the published build had that our source did not
+
+Worth recording, because both were invisible until the thing actually ran:
+
+- **`@schnsrw/design-system` does not exist.** It is a dependency of `PresenceCluster`, it 404s on
+  npm, and the directory is EMPTY in the public repo. Its three components (`AvatarStack`, `Badge`,
+  `Button`) are written out in `packages/react/src/design-system/`.
+- **`Dynamic require of "fs" is not supported`, and the editor never mounted.** tsup defaults to
+  `platform: 'node'`, under which esbuild ignores each dependency's `browser` field — so pizzip
+  (via docxtemplater) resolved to `js/node-stream.js` and `js/loadFile.js`, which `require('fs')`,
+  in an eagerly-imported chunk. This is a BROWSER library: `platform: 'browser'` on the main
+  build, which is what the embed config next to it had already set for the same reason. That
+  surfaced one genuine Node-only import — core's MCP stdio server lazily `await import`s
+  `readline` — which is externalised, so a browser bundle resolves nothing and never evaluates it.
+
+### Licence, recorded rather than decided
+
+The repo's `LICENSE`/`NOTICE` say Apache 2.0, the npm `package.json` says MIT, and all 756 source
+files carry `Copyright (c) 2026 Casual Office. All rights reserved.` Those do not agree. Dan took
+the risk knowingly — *"we are not doing anything commercial right now"* — and the upstream LICENSE
+and NOTICE are vendored alongside the source. **Revisit this before Foundry is sold to anyone**
+(§86 is the multi-tenant line of work that would make it matter).
+
+### How it was checked
+
+Not by reading the build log. The app was driven at a real Press page in a browser: the editor
+mounts (`.ep-root`, a live `.ProseMirror`), `document.fonts.check('16px Fraunces')` is true, the
+console is clean, and — the thing that caused the original complaint — the HOST's
+`--font-display` is still `"DM Serif Display"` and `--radius-md` still `0.375rem` with the
+editor on screen.
+
+## §226 — Grid gets its chrome, and the Comments button that could never work
+
+Dan asked whether Press's problems applied to Grid. Two did, and neither was the one expected.
+
+### Grid had no menu bar because nobody had asked for one
+
+Not a missing feature, not a vendor limitation — a prop. `CasualSheets` takes
+`chrome?: 'none' | 'minimal' | 'full'`, **defaults to `'none'`**, and `grid-editor.tsx` never set
+it. So Grid was the bare grid surface while Press had a full menu bar, and the gap read like
+something that needed building.
+
+`chrome="full"` is one line, and it brings the package's own Office shell: a menu bar
+(Edit/View/Insert/Format/Data/Help), a formatting toolbar, a formula bar with a name box, a
+worksheet tab strip and a status bar with zoom.
+
+**Worth being blunt about this, because the conclusion was nearly the opposite one.** The
+recommendation on the table was to vendor `@casualoffice/sheets` the way the docs editor was
+vendored (§225). Reading the package first showed that the biggest gap needed no fork at all, and
+that the package already exposes an `extensions` surface for custom toolbar items, menu items,
+panels and dialogs — the exact affordance the docs editor had to be forked to get. Sheets is also
+cleanly Apache-2.0 (LICENSE, `package.json` and all 147 source headers agree), unlike docs, where
+the three contradict each other. It is a 1.6MB wrapper around Univer, a 67MB third-party engine,
+so a fork would buy the wrapper and not the engine. **No fork.**
+
+### The chrome is skinned, not re-styled
+
+Its colours come from `--cs-chrome-*`, which `CasualSheets` sets as INLINE STYLE on its own
+container, each one `var(--color-<x>, <fallback>)`. Those are the same `--color-*` names Press
+uses, so `docs-suite.css` maps them onto Foundry's tokens on `.foundry-grid` — the Press remap
+again, pointed at the grid, which is why the two editors read as one product. Declared on
+`.foundry-grid` and **not** `:root`: putting a vendor's token names on the document root is
+precisely what cost Foundry its serif on every Press page (§225).
+
+The strip takes `--surface-0`, the raised surface, not `--surface-1` — the figure/ground pair
+Press's chrome was moved onto in §222 after Dan said the toolbar "just sits in the background".
+Set from the start here rather than learned again from a screenshot.
+
+### The Comments button could never have worked
+
+Chasing the error that fires on every Grid mount — `Cannot destructure property 'type' of 'ctor'`
+— led somewhere worse than a dev-mode wrinkle. `registerPlugin(undefined)`, from the
+`threadComment` lazy group, which imports **`@univerjs/docs-mention-ui`**. That package **is not
+published**: 404 on npm at every version, and no installed `@univerjs/*` exports
+`UniverDocsMentionUIPlugin`. It cannot be installed, so the group can never register.
+
+Measured rather than inferred: clicking Comments opens **zero** panel nodes and raises a fresh
+page error every time. The error predates the chrome — the lazy loader runs either way — but
+turning the chrome on would have added a *button* for it, and shipping a control that throws is
+worse than not shipping it. The menu rows and the rail entry are hidden.
+
+Three things make that hiding honest rather than a smear of CSS:
+
+- It is keyed on the package's **documented** `data-testid`s (`cs-menuitem-<id>`,
+  `cs-panel-rail-<id>`), never a generated class name. The items carry no `feature` key, so the
+  package's own `features` prop cannot hide them.
+- `display: none` alone did nothing — the rail and menu rows carry their layout as inline style
+  objects, which beat any selector. Caught by reading the computed style in the browser, which
+  still said `flex`; it needs `!important`, like the vendor `<select>` fix beside it.
+- `editor-comments-hidden.test.ts` asserts BOTH halves: the rule is present, AND each id it names
+  is still produced by the vendor's source. A rule keyed on someone else's test id rots silently
+  otherwise — rename the id upstream and the dead button quietly returns. It also asserts the
+  package is still missing, so the day it ships, the test fails and the whole block goes.
+
+### Still open, and not ours
+
+Grid is **blank in `next dev`**: React StrictMode's double mount leaves Univer's plugin
+registration in a state it does not recover from. Production is unaffected — verified by loading
+one Grid, navigating away and loading a second with StrictMode off, both of which rendered — but
+Grid cannot currently be worked on locally without `reactStrictMode: false`. The fault is inside
+`@casualoffice/sheets`, which we deliberately do not own.
