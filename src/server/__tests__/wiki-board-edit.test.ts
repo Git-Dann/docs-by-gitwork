@@ -16,6 +16,7 @@ const db = vi.hoisted(() => ({
   attachments: [] as Row[],
   comments: [] as Row[],
   updateManyCalls: [] as Array<{ where: Row; data: Row }>,
+  showAllTasks: false,
 }));
 const spies = vi.hoisted(() => ({
   dispatch: vi.fn(),
@@ -66,8 +67,14 @@ vi.mock("@/lib/prisma", () => {
         for (const r of hit) Object.assign(r, data);
         return { count: hit.length };
       }),
+      update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const r = db.tasks.find((t) => t.id === where.id)!;
+        Object.assign(r, data);
+        return { id: r.id };
+      }),
       groupBy: vi.fn(async () => []),
     },
+    clientWiki: { findUnique: vi.fn(async () => ({ boardShowAllTasks: db.showAllTasks })) },
     workspaceClient: { findUnique: vi.fn(async ({ where }: { where: Row }) => db.clients.find((c) => c.id === where.id) ?? null) },
     clientRelease: {
       findFirst: vi.fn(async ({ where }: { where: Row }) => db.releases.find((r) => matches(r, where)) ?? null),
@@ -148,6 +155,7 @@ import {
   removeBoardCardImage,
   restoreBoardCard,
   restoreBoardCardImage,
+  setBoardCardHidden,
   updateBoardCard,
   type BoardWriter,
 } from "../wiki-board";
@@ -199,6 +207,7 @@ beforeEach(async () => {
   db.attachments = [];
   db.comments = [];
   db.updateManyCalls = [];
+  db.showAllTasks = false;
   spies.dispatch.mockClear();
   spies.consume.mockReset().mockResolvedValue(undefined);
   spies.lock.mockClear();
@@ -748,5 +757,54 @@ describe("sub-items, opened and edited in the card popup", () => {
       expect(card.dependsOn.map((d) => d.id)).toEqual(["bug"]);
       expect(JSON.stringify(card)).not.toContain("Backend: rounds endpoint");
     }
+  });
+});
+
+describe("hiding a card from the Plan (§214)", () => {
+  const meta = (id: string) => (db.tasks.find((t) => t.id === id)!.metadata ?? {}) as Row;
+
+  it("hides it (nothing deleted), under the lock, pays into the quota and tells the team", async () => {
+    const out = await setBoardCardHidden(client, "card", true);
+    expect(typeof meta("card").planHiddenAt).toBe("string");
+    expect(db.tasks.find((t) => t.id === "card")!.archivedAt).toBeNull();
+    expect(out.hidden).toBe(true);
+    expect(spies.lock).toHaveBeenCalled();
+    expect(spies.consume).toHaveBeenCalledWith(expect.anything(), "w1", "edit");
+    expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ title: 'Luke M. hid "Bag management" from the plan', groupKey: "tasks.client_card_hidden:card" }));
+  });
+
+  it("shows it again, and keeps the rest of its metadata", async () => {
+    db.tasks.find((t) => t.id === "card")!.metadata = { planHiddenAt: "2026-12-01T00:00:00.000Z", addedByClient: true };
+    const out = await setBoardCardHidden(client, "card", false);
+    expect(meta("card")).toEqual({ addedByClient: true });
+    expect(out.hidden).toBe(false);
+  });
+
+  it("hiding what's already hidden writes nothing and tells nobody", async () => {
+    db.tasks.find((t) => t.id === "card")!.metadata = { planHiddenAt: "2026-12-01T00:00:00.000Z" };
+    await setBoardCardHidden(client, "card", true);
+    expect(meta("card").planHiddenAt).toBe("2026-12-01T00:00:00.000Z");
+    expect(spies.consume).not.toHaveBeenCalled();
+    expect(spies.dispatch).not.toHaveBeenCalled();
+  });
+
+  it("⚠️ a team dev task is a 404 to the client unless the board shows every task", async () => {
+    await expect(setBoardCardHidden(client, "dev", true)).rejects.toMatchObject({ status: 404 });
+    expect(meta("dev").planHiddenAt).toBeUndefined();
+    db.showAllTasks = true;
+    expect((await setBoardCardHidden(client, "dev", true)).hidden).toBe(true);
+    expect(typeof meta("dev").planHiddenAt).toBe("string");
+  });
+
+  it("another client's card, or a sub-item, is a 404", async () => {
+    await expect(setBoardCardHidden(client, "elsewhere", true)).rejects.toMatchObject({ status: 404 });
+    await expect(setBoardCardHidden(client, "sub", true)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("the team hiding one: no quota, no notification", async () => {
+    await setBoardCardHidden(team, "dev", true);
+    expect(typeof meta("dev").planHiddenAt).toBe("string");
+    expect(spies.consume).not.toHaveBeenCalled();
+    expect(spies.dispatch).not.toHaveBeenCalled();
   });
 });

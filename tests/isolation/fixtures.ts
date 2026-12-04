@@ -78,6 +78,8 @@ export type SideIds = {
   notification: string;
   leadAction: string;
   project: string;
+  /** A release on the client's Plan (§214): the Board's release routes take its id. */
+  release: string;
   weeklyUpdate: string;
   integrationConnection: string;
   /** A live connect link (§193): base64url so it passes the token shape check. */
@@ -151,6 +153,7 @@ export function idsFor(side: Side): SideIds {
     notification: id(side, "notification"),
     leadAction: id(side, "lead-action"),
     project: id(side, "project"),
+    release: id(side, "release"),
     weeklyUpdate: id(side, "weekly-update"),
     integrationConnection: id(side, "integration"),
     integrationToken: `iso-${side}-integration-connect-token-${"0".repeat(13)}`,
@@ -323,6 +326,8 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.notification.create({ data: { id: i.notification, workspaceId: i.workspace, userId: i.user, event: "iso", title: m(side, "notification"), groupKey: `iso-${side}` } });
   await db.leadAction.create({ data: { id: i.leadAction, workspaceId: i.workspace, clientId: i.client, title: m(side, "lead-action") } });
   await db.project.create({ data: { id: i.project, workspaceId: i.workspace, clientId: i.client, name: m(side, "project"), status: "ACTIVE", startDate: now } });
+  // The same version as the changelog entry above, so opening the Plan makes no release of its own (§214).
+  await db.clientRelease.create({ data: { id: i.release, workspaceId: i.workspace, clientId: i.client, version: "v1.0.0", changelogVersion: "1.0.0", name: m(side, "release"), orderKey: 1 } });
   // A client's Jira connection, part-way through its connect link (§193).
   await db.integrationConnection.create({
     data: {
@@ -427,6 +432,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.teamMessage.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.leadAction.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.project.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.clientRelease.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.integrationConnection.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.wikiWeeklyUpdate.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.wikiCodeModule.findMany({
