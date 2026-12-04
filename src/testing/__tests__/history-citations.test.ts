@@ -11,7 +11,7 @@
  * Neither is a compile error, a lint error or a behaviour change, which is exactly why they
  * needed a test rather than more care (§216).
  */
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
@@ -78,6 +78,11 @@ describe("every §N citation resolves", () => {
     const dangling = new Map<number, string[]>();
 
     for (const file of tracked().filter((f) => /^(src|scripts|prisma)\/.*\.(ts|tsx|mjs|cjs|js)$/.test(f))) {
+      // `git ls-files` reads the INDEX, so a file deleted but not yet staged is still listed.
+      // That is an ordinary working state, and reading it blind made this test die with an
+      // ENOENT that named the citations test rather than the deletion — confusing, and nothing
+      // to do with citations.
+      if (!existsSync(join(ROOT, file))) continue;
       for (const line of readFileSync(join(ROOT, file), "utf8").split("\n")) {
         // `§3` next to an RFC number is RFC 7591 §3, not Foundry's §3. The codebase cites OAuth,
         // DMARC and DNS specs the same way, so the symbol alone does not mean the history.

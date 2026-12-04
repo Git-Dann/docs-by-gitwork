@@ -238,33 +238,3 @@
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
 
-/*
- * Grid: the three Comments controls are hidden, because they cannot work (§226).
- *
- * `@casualoffice/sheets` loads comments in its `threadComment` lazy group, which imports
- * `@univerjs/docs-mention-ui`. **That package is not published** — it does not exist on npm at
- * any version, and no installed `@univerjs/*` package exports `UniverDocsMentionUIPlugin`. So the
- * plugin constructor resolves to `undefined`, `univer.registerPlugin(undefined)` throws, and the
- * group never registers. Measured, not assumed: clicking Comments opens zero panel nodes and
- * raises a fresh page error every time.
- *
- * The error predates the chrome (the lazy loader runs either way); what turning the chrome on
- * (§226) added was a BUTTON for it. Shipping a control that throws is worse than not shipping it.
- *
- * These items carry no `feature` key, so the package's own `features` prop cannot hide them —
- * its keys are file/branding/tables/charts/sparklines/pivots/conditionalFormatting/filter/
- * dataValidation/help. The `data-testid`s below are the package's documented hooks
- * (`cs-menuitem-<id>`, `cs-panel-rail-<id>`), not generated class names, so an upgrade cannot
- * silently break the selector — and `editor-comments-hidden.test.ts` fails if the ids move.
- *
- * ⚠️ REMOVE ALL OF THIS when the vendor ships a `threadComment` group that loads: the feature is
- * wanted, it is only unreachable. Nothing here disables anything we could otherwise have.
- */
-.foundry-grid [data-testid="cs-menuitem-comments-panel"],
-.foundry-grid [data-testid="cs-menuitem-insert-comment"],
-.foundry-grid [data-testid="cs-panel-rail-comments"] {
-  /* `!important` because the rail and menu rows carry their layout as INLINE style objects, which
-     beat any selector — the same reason the vendor's `<select>` padding below needs it. Verified
-     in the browser: without it the computed display stayed `flex` and the button was still there. */
-  display: none !important;
-}

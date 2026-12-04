@@ -1947,3 +1947,64 @@ reason lives next to the switch in `next.config.ts`, because without it the next
 Verified in the browser: Grid renders in dev again — 2 canvases, 21 Univer containers, chrome
 present. (The one remaining page error is the unpublished `@univerjs/docs-mention-ui` from §226,
 whose controls are already hidden.)
+
+## §229 — Grid mounts in its own root, so StrictMode can stay on
+
+§228 turned React StrictMode **off for the whole app** to get Grid opening in dev. That is a
+dev-time safety net removed from all of Foundry's code to work around one vendor bug, and it
+should not have been the answer. This is the actual fix; the switch is gone.
+
+### What was really happening
+
+Not what §228 said. The first theory was the vendor's module-level plugin cache — real, and
+addressed below, but **not this**. Registering the plugins ourselves changed nothing, which is
+what sent the search somewhere else.
+
+StrictMode re-runs effects **on the same DOM nodes**. `@casualoffice/sheets` defers teardown with
+`queueMicrotask(() => univer.dispose())`. So, as an ordinary child:
+
+> mount 1 builds Univer into the container → cleanup queues its disposal → mount 2 builds a
+> **second** Univer into that **same** container → the queued microtask disposes the first and
+> takes the container down with it.
+
+The chrome survived (it is React), the canvas did not, and **nothing threw** — which is why it
+read as "Grid is broken" rather than as a lifecycle bug.
+
+### The fix is a fresh element per mount
+
+The host creates a `<div>` per effect run and mounts the editor into **its own React root** there.
+The deferred disposal can then only reach the element its own instance owned. The second root is
+also outside this tree, so the editor's own effects are not double-invoked either.
+
+The cost is that the editor no longer sees React context from the Grid page — it was already
+given everything as props. Theme changes re-render into the LIVE root rather than remounting, so
+switching theme never rebuilds the workbook.
+
+`grid-own-root.test.ts` guards it, because the indirection reads like something a tidy-minded
+person would collapse back into `<CasualSheets />`; it also asserts StrictMode has not been
+switched off again, and that the vendor still defers disposal.
+
+### And Comments works now
+
+The other half, kept from the §228 attempt because it is right on its own: the vendor's lazy
+loader keeps a module-level `loaded` set that is only ever added to, so a second mount is told
+every plugin is already registered. With `lazyPlugins={false}` the host registers the same set
+itself on whichever Univer instance it is handed — per-instance by construction.
+
+That also **fixes the dead Comments button from §226**. The vendor's `threadComment` group
+imports `@univerjs/docs-mention-ui`, which is not published; registering the group *without* it is
+something the all-or-nothing lazy loader could not do. Comments now opens and works, so the CSS
+that hid those three controls, and the test that guarded the hiding, are **deleted** — a
+workaround removed rather than maintained. `grid-plugins.test.ts` parses the vendor's `LOADERS`
+map and fails if our list drifts from it, with the one unpublished plugin asserted as the only
+omission.
+
+### Two smaller things
+
+- **`npm audit` still covers the vendored editor's dependencies.** An earlier note said otherwise;
+  it was wrong. The workspaces are real lockfile entries, nested deps included. What is genuinely
+  lost is an advisory against `@casualoffice/docs` *itself*, since Foundry no longer depends on it
+  from the registry — now written down in `docs/build-checklist.md` beside the audit it affects.
+- **`history-citations.test.ts` died with an ENOENT** when a file was deleted but not yet staged:
+  `git ls-files` reads the index, so the file was still listed. An ordinary working state should
+  not fail a test about citations, and the error named the wrong thing entirely.
