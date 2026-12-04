@@ -1445,3 +1445,25 @@ Verified by unit tests:
   with nothing highlighted is the caller's, and the first Escape only closes the list.
 
 Not checked in a browser: no local database, and no demo route renders the Plan.
+
+## §219 — Dispatch reads the client's own guide in Drive first
+
+Some clients' Drive folders now carry an `_INDEX.md` (what's where, which document is current) and
+an `AGENTS.md` (how to work on this client), written for an agent to read first. Dispatch could
+already search a client's Drive and read a file in it (`search_drive`, `read_drive_file`), but it
+didn't know these two existed, so it searched by guesswork.
+
+**`client_guide`** (`src/server/dispatch/assistant/tools.ts`) reads both files from the top of the
+client's linked folder, `_INDEX` first. It reads with the asker's own Google account, through the
+same `clientDrive` as the other Drive tools, so Drive's sharing decides what they see. Either file
+can be Markdown or a Google Doc of the same name. If there are two copies, the most recently edited
+one wins. A guide over 24,000 characters is cut, with a note saying so. A folder with no guide gets
+a short answer that suggests adding one. The system prompt tells Dispatch to call `client_guide`
+before searching Drive, or when asked where something is or how a client is organised.
+
+⚠️ **An uploaded `.md` could not be read.** Drive often stores an uploaded Markdown file as
+`application/octet-stream`, and `read_drive_file` decided by type alone, so it answered "I can't
+read the contents". The tools now also go by extension (`downloadableAsText`).
+
+The pure parts are in `src/lib/dispatch/drive-guide.ts`, tested by `drive-guide.test.ts`. Not run
+against a live Drive folder from here.

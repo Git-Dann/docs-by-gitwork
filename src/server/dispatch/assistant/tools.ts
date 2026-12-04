@@ -34,6 +34,7 @@ import { finaliseToolText } from "./redact";
 import { assertStillAllowed, openScope, type DispatchScope } from "./scope";
 import { CODE_TOOLS } from "./tools-code";
 import { DESIGN_TOOLS } from "./tools-design";
+import { clipGuide, downloadableAsText, guideQuery, pickGuides } from "@/lib/dispatch/drive-guide";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
@@ -1035,7 +1036,7 @@ const readDriveFile = tool({
     if (DRIVE_TEXT_EXPORTS[mime]) {
       const res = await d.drive.files.export({ fileId, mimeType: DRIVE_TEXT_EXPORTS[mime] }, { responseType: "text" });
       text = String(res.data ?? "");
-    } else if (/^text\/|json|markdown|csv|xml|yaml/.test(mime) && Number(meta.size ?? 0) < 2_000_000) {
+    } else if (downloadableAsText(mime, meta.name) && Number(meta.size ?? 0) < 2_000_000) {
       const res = await d.drive.files.get({ fileId, alt: "media", supportsAllDrives: true }, { responseType: "text" });
       text = String(res.data ?? "");
     }
@@ -1044,6 +1045,64 @@ const readDriveFile = tool({
       text: asSource("drive", fileId, `${meta.name}\n\n${text}`),
       sources: [{ kind: "drive", id: fileId, label: meta.name ?? "Drive file", href: `https://drive.google.com/open?id=${fileId}` }],
     };
+  },
+});
+
+// The client's own guide for agents, if they keep one (§219): `_INDEX.md` maps their Drive folder,
+// `AGENTS.md` says how to work on them. Read before searching Drive or answering how the client's
+// project is organised, so Dispatch starts from what the team wrote down rather than guessing.
+const clientGuide = tool({
+  name: "client_guide",
+  description:
+    "The client's own guide, if they keep one: _INDEX.md (a map of their Drive folder: what's where, which document is current) and AGENTS.md (how to work on this client) from the top of their Google Drive folder. Read it first when asked where something is, how the client's project is organised or how to work on them, and before searching Drive. Read with the asker's own Google account.",
+  input_schema: obj({}),
+  schema: z.object({}).strict(),
+  status: "Reading the client's guide",
+  codeSized: true,
+  async run(scope) {
+    const d = await clientDrive(scope);
+    if ("error" in d) return { text: d.error ?? "Drive isn't available.", isError: true };
+    const listed = await d.drive.files
+      .list({
+        q: guideQuery(d.root.id),
+        fields: "files(id,name,mimeType,modifiedTime,size)",
+        pageSize: 20,
+        supportsAllDrives: true,
+        includeItemsFromAllDrives: true,
+      })
+      .then((r) => r.data.files ?? [])
+      .catch(() => null);
+    if (listed === null) return { text: "Drive didn't answer when I looked for the client's guide. Try again in a minute.", isError: true };
+    const guides = pickGuides(listed);
+    if (!guides.length) {
+      return {
+        text: "This client's Drive folder has no _INDEX.md or AGENTS.md at the top. Search Drive instead, and tell the person that a short _INDEX.md (what's where) in the folder would let you find things directly.",
+      };
+    }
+    const parts: string[] = [];
+    const sources: ToolSource[] = [];
+    for (const { file } of guides) {
+      const id = file.id!;
+      const mime = file.mimeType ?? "";
+      let text: string | null = null;
+      try {
+        if (DRIVE_TEXT_EXPORTS[mime]) {
+          text = String((await d.drive.files.export({ fileId: id, mimeType: DRIVE_TEXT_EXPORTS[mime] }, { responseType: "text" })).data ?? "");
+        } else if (downloadableAsText(mime, file.name) && Number(file.size ?? 0) < 2_000_000) {
+          text = String((await d.drive.files.get({ fileId: id, alt: "media", supportsAllDrives: true }, { responseType: "text" })).data ?? "");
+        }
+      } catch {
+        text = null;
+      }
+      const edited = file.modifiedTime ? ` (edited ${day(file.modifiedTime)})` : "";
+      parts.push(
+        text === null
+          ? asSource("drive", id, `${file.name}${edited}\n\n(I couldn't read this file's text.)`)
+          : asSource("drive", id, `${file.name}${edited}\n\n${clipGuide(text)}`),
+      );
+      sources.push({ kind: "drive", id, label: file.name ?? "Drive file", href: `https://drive.google.com/open?id=${id}` });
+    }
+    return { text: parts.join("\n\n"), sources };
   },
 });
 
@@ -1275,6 +1334,7 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   listReleasesTool,
   releaseTasks,
   searchDrive,
+  clientGuide,
   readDriveFile,
   readSlack,
   proposeTasks,
