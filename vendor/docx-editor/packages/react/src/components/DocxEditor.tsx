@@ -42,6 +42,7 @@ import {
   type SelectionFormatting,
   type FormattingAction,
 } from './Toolbar';
+import type { MenuEntry } from './ui/MenuDropdown';
 import type { FontOption } from './ui/FontPicker';
 import { EditorToolbar } from './EditorToolbar';
 import { DialogActionsContext, type DialogActions } from './DialogActionsContext';
@@ -511,6 +512,13 @@ import { generateShape, type ShapeType } from '../utils/shapes';
  * DocxEditor props
  */
 export interface DocxEditorProps {
+  /**
+   * Host-supplied entries appended to the Insert menu, after a separator.
+   * FOUNDRY (§225) — see `ToolbarProps.insertMenuExtras`. Foundry uses it for
+   * Insert → Cover; the work that item does happens outside the editor, on
+   * the packed .docx, so all the editor owes is the hook.
+   */
+  insertMenuExtras?: MenuEntry[];
   /** Document data — ArrayBuffer, Uint8Array, Blob, or File */
   documentBuffer?: DocxInput | null;
   /** Pre-parsed document (alternative to documentBuffer) */
@@ -1752,6 +1760,7 @@ function findTextInPmParagraph(
 export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function DocxEditor(
   {
     documentBuffer,
+    insertMenuExtras,
     document: initialDocument,
     onSave,
     onExport,
@@ -9654,6 +9663,7 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                             onRefocusEditor={focusActiveEditor}
                             onInsertTable={handleInsertTable}
                             showTableInsert={true}
+                            insertMenuExtras={insertMenuExtras}
                             onInsertImage={handleInsertImageClick}
                             onInsertPageBreak={handleInsertPageBreak}
                             onInsertSectionBreak={handleInsertSectionBreak}

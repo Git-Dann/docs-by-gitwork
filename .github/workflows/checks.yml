@@ -40,6 +40,14 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The editor is vendored source (§225), and its build output is gitignored
+      # — so without this nothing resolves `@casualoffice/docs` and every job
+      # fails at the first import. `npm run verify` prefixes this for a local
+      # run; the jobs below call `tsc`/`next build` directly, so they need it
+      # spelled out.
+      - name: Build the vendored editor
+        run: npm run build:editor
+
       - name: Generate Prisma client
         run: npm run db:generate
 
@@ -120,6 +128,14 @@ jobs:
       - name: Install
         run: npm ci
 
+      # The editor is vendored source (§225), and its build output is gitignored
+      # — so without this nothing resolves `@casualoffice/docs` and every job
+      # fails at the first import. `npm run verify` prefixes this for a local
+      # run; the jobs below call `tsc`/`next build` directly, so they need it
+      # spelled out.
+      - name: Build the vendored editor
+        run: npm run build:editor
+
       - name: Generate Prisma client
         run: npm run db:generate
 
@@ -176,6 +192,14 @@ jobs:
           npm ci
           # Not a repo dependency (the app never ships it); pinned so the suite is repeatable.
           npm i --no-save playwright-core@1.56.1
+
+      # The editor is vendored source (§225), and its build output is gitignored
+      # — so without this nothing resolves `@casualoffice/docs` and every job
+      # fails at the first import. `npm run verify` prefixes this for a local
+      # run; the jobs below call `tsc`/`next build` directly, so they need it
+      # spelled out.
+      - name: Build the vendored editor
+        run: npm run build:editor
 
       - name: Generate Prisma client
         run: npm run db:generate

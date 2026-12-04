@@ -314,6 +314,7 @@ export function MenuBar() {
     onToggleSpellCheck,
     spellCheckEnabled,
     currentFormatting,
+    insertMenuExtras,
     onInsertImage,
     onInsertTable,
     showTableInsert = true,
@@ -987,6 +988,11 @@ export function MenuBar() {
             onClick: onOpenWatermark,
           } as MenuEntry,
         ]
+      : []),
+    // FOUNDRY (§225): host-supplied Insert entries, last and behind their own
+    // separator so they read as the host's, not as part of the editor's set.
+    ...(insertMenuExtras && insertMenuExtras.length > 0
+      ? [{ type: 'separator' as const } as MenuEntry, ...insertMenuExtras]
       : []),
   ];
 

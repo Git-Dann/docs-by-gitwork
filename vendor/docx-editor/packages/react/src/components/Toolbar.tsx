@@ -249,6 +249,16 @@ export interface ToolbarProps {
   showTableInsert?: boolean;
   /** Callback when user wants to insert an image */
   onInsertImage?: () => void;
+  /**
+   * Host-supplied entries appended to the Insert menu, after a separator.
+   *
+   * FOUNDRY (§225): the editor had no way to extend a menu, only to hide one
+   * (`features`), so a host that needed its own Insert item had to inject it
+   * into the DOM. Foundry needs "Cover" there — the document half of that
+   * lives outside the editor entirely (it rewrites the packed .docx), so the
+   * editor only has to offer the hook. Empty/unset → the menu is unchanged.
+   */
+  insertMenuExtras?: MenuEntry[];
   /** Callback when user wants to insert a page break */
   onInsertPageBreak?: () => void;
   /**
