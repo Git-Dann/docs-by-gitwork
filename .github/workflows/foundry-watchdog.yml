@@ -66,22 +66,52 @@ jobs:
           CODE: ${{ steps.probe.outputs.code }}
           STOPPED: ${{ steps.probe.outputs.stopped }}
         run: |
-          [ -z "$WEBHOOK" ] && { echo "No SLACK_OPS_WEBHOOK_URL set — GitHub's failure email is the alert."; exit 0; }
+          # `post` never fails the step — see the note on "Tell Slack (back up)" below (§228).
+          post() {
+            set +e
+            curl -sS -X POST -H 'Content-type: application/json' --max-time 15 "$@" "$WEBHOOK"
+            rc=$?
+            set -e
+            if [ "$rc" -ne 0 ]; then
+              echo "::warning::Could not post to Slack (curl exit $rc). Check SLACK_OPS_WEBHOOK_URL."
+            fi
+          }
+          if [ -z "$WEBHOOK" ]; then
+            echo "No SLACK_OPS_WEBHOOK_URL set — GitHub's failure email is the alert."
+            exit 0
+          fi
           if [ -n "$STOPPED" ]; then
             jq -n --arg jobs "$STOPPED" '{text: ("🔴 *Scheduled jobs have stopped on Foundry*\n" + $jobs + "\nThe site is up; the VPS crontab or run-cron.sh is not calling them. Check /tmp/foundry-cron.log.")}' > msg.json
-            curl -s -X POST -H 'Content-type: application/json' --data @msg.json "$WEBHOOK"
+            post --data @msg.json
             exit 0
           fi
           why=$([ "$CODE" = "000" ] && echo "no response" || echo "HTTP $CODE")
-          curl -s -X POST -H 'Content-type: application/json' --data "{\"text\":\"🔴 *Incident: Down*\n*Foundry is not responding* ($why)\nChecked from outside the server, so Foundry's own alerts can't fire. https://foundry.gitwork.co.uk/api/health\"}" "$WEBHOOK"
+          post --data "{\"text\":\"🔴 *Incident: Down*\n*Foundry is not responding* ($why)\nChecked from outside the server, so Foundry's own alerts can't fire. https://foundry.gitwork.co.uk/api/health\"}"
 
       - name: Tell Slack (back up)
         if: steps.probe.outputs.up == 'true' && steps.prev.outputs.conclusion == 'failure'
         env:
           WEBHOOK: ${{ secrets.SLACK_OPS_WEBHOOK_URL }}
         run: |
-          [ -z "$WEBHOOK" ] && exit 0
-          curl -s -X POST -H 'Content-type: application/json' --data '{"text":"✅ *Incident: Resolved*\n*Foundry is back up, and its scheduled jobs are running.*"}' "$WEBHOOK"
+          # ⚠️ A DELIVERY PROBLEM IS NOT AN OUTAGE (§228). This step used to let `curl` fail the
+          # step, and because the step only runs when the PREVIOUS run concluded `failure`, an
+          # unreachable webhook became self-sustaining: curl exits 6 → the run is red → the next
+          # run reads "there was an incident" → it posts again → red again, forever. A red
+          # watchdog reads as "Foundry is down" to whoever sees it, so the loop was manufacturing
+          # outages while the site answered HTTP 200 on the first attempt. The probe decides
+          # whether Foundry is up; "Fail when down" is the only step allowed to fail this run.
+          if [ -z "$WEBHOOK" ]; then
+            echo "No SLACK_OPS_WEBHOOK_URL set — nothing to notify."
+            exit 0
+          fi
+          set +e
+          curl -sS -X POST -H 'Content-type: application/json' --max-time 15 \
+            --data '{"text":"✅ *Incident: Resolved*\n*Foundry is back up, and its scheduled jobs are running.*"}' "$WEBHOOK"
+          rc=$?
+          set -e
+          if [ "$rc" -ne 0 ]; then
+            echo "::warning::Could not post to Slack (curl exit $rc). Foundry itself is UP — this is a webhook problem, not an incident. Check SLACK_OPS_WEBHOOK_URL."
+          fi
 
       - name: Fail when down
         if: steps.probe.outputs.up == 'false'

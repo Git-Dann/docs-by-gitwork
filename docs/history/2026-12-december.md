@@ -1889,3 +1889,61 @@ majors ever agree, at which point the copy stops being load-bearing and the whol
 
 ⚠️ **The real gap is still open:** nothing builds the image before `main`. Until something does, a
 Dockerfile change is only ever verified by the deploy that runs it.
+
+## §228 — The watchdog was inventing outages, and Grid could not be opened locally
+
+Two small things left over from §226/§227, both the same shape: a failure reported as something
+it was not.
+
+### The watchdog manufactured its own incidents
+
+`foundry-watchdog.yml` probes `/api/health?cron=1` from outside the VPS and posts to Slack. Its
+"Tell Slack (back up)" step ended in a bare `curl`, so when the webhook could not be reached the
+step failed — **exit 6, could not resolve host** — and took the whole run red with it.
+
+That is bad on its own, because a red watchdog reads as *"Foundry is down"* to whoever sees it,
+and Foundry answered **HTTP 200 on the first attempt**. It is worse than that, though, because
+the step is gated on `steps.prev.outputs.conclusion == 'failure'` — the PREVIOUS run's
+conclusion. So:
+
+> curl fails → the run is red → the next run reads "there was an incident" → it posts again →
+> curl fails → red again …
+
+**A self-sustaining false-incident loop**, running hourly, with the site up the whole time.
+
+Both Slack steps now treat delivery as best-effort: the post is wrapped so a non-zero `curl`
+becomes a `::warning::` naming the exit code, and the run carries on. **The probe decides whether
+Foundry is up, and "Fail when down" is the only step allowed to fail the run.** Checked by pulling
+the real step out of the YAML and running it under `bash -e` against an unresolvable host: the old
+line exits non-zero, the new one exits 0 and prints the warning.
+
+The webhook itself still needs replacing — that is a secret, not code. The warning now says so
+instead of pretending the platform is down.
+
+### Grid could not be opened in `next dev`
+
+`@casualoffice/sheets` keeps a module-level `loaded` set in its lazy-plugin loader which is only
+ever added to. Dispose clears the Univer pointer (`setUniverForLazyLoad(null)`) and not the set,
+so StrictMode's second mount is told every plugin is already registered, registers none on the new
+Univer instance, and `createUnit` draws no canvas. The symptom was the chrome rendering with a
+blank grid and **no error anywhere** — `univerContainers: 0`.
+
+`reactStrictMode: false`, and the honest version of why: everything else was tried first and
+measured, not assumed.
+
+- There is no reset in the package's public surface — `@casualoffice/sheets/univer` exports
+  `ensurePlugin` / `eagerLoadForSnapshot` / `setUniverForLazyLoad` and no way to clear the cache.
+- `lazyPlugins={false}` dodges the loader but drops conditional formatting, data validation,
+  tables, sort, filter and find/replace.
+- Mounting the editor one commit late **does not work**: React double-invokes effects for a
+  later-mounted child too. That looked like the clean fix and was tried and reverted.
+
+The cost is real: Foundry's own code loses StrictMode's double-invoke check in dev. So
+`grid-strictmode.test.ts` asserts the reason still holds and **fails the day the vendor clears
+that cache** — a disabled safety net otherwise stays disabled long after its reason has gone. The
+reason lives next to the switch in `next.config.ts`, because without it the next person reads
+`reactStrictMode: false` as a preference.
+
+Verified in the browser: Grid renders in dev again — 2 canvases, 21 Univer containers, chrome
+present. (The one remaining page error is the unpublished `@univerjs/docs-mention-ui` from §226,
+whose controls are already hidden.)
