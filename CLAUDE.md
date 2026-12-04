@@ -977,4 +977,7 @@ be resolved by reading. Do not renumber either one.
 - **§211** — The MCP can share, export and check a document, not only write one
 - **§212** — Deleting a document: one rule, two callers, and a contract you can't delete
 - **§213** — Press gets three front covers, and the MCP can make one
+<<<<<<< HEAD
 - **§215** — The Press cover, edge to edge, in the house's own type
+=======
+>>>>>>> origin/main
