@@ -979,5 +979,6 @@ be resolved by reading. Do not renumber either one.
 - **§213** — Press gets three front covers, and the MCP can make one
 <<<<<<< HEAD
 - **§215** — The Press cover, edge to edge, in the house's own type
+- **§216** — The editor was redefining Foundry's own design tokens
 =======
 >>>>>>> origin/main

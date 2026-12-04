@@ -1240,3 +1240,47 @@ two), so its pagination is not the thing to tune the document against.
   date instead of sitting on a line of its own.
 - The circular marks are masked to a true circle (`scripts/build-press-marks.mjs`): the originals
   are square images of a round mark, invisible on white and a pale box on the dark panel.
+
+## §216 — The editor was redefining Foundry's own design tokens
+
+Dan: *"where has my main font gone!!!!"* — a Portal client record, its name set in a geometric
+sans instead of the house serif.
+
+`@casualoffice/docs/styles.css` opens with a bare `:root { … }` block of **95 custom properties**,
+and **18 of them are names Foundry and Tailwind already own**: `--font-sans`, `--font-mono`,
+**`--font-display`**, the `--text-*` scale, `--leading-*`, `--tracking-*`, every `--radius-*`, and
+both easings. Importing that sheet re-declares the design system's primitives at the DOCUMENT
+root, not inside the editor — so `--font-display` became `"Manrope", …`, `--text-xs` became 11px
+instead of 0.75rem, `--radius-md` became 6px instead of 0.375rem, and so on. Every Foundry
+heading, and every `text-xs` / `rounded-md` / `ease-out` utility in the app, changed on any page
+while the editor's CSS was live. It has been live since the suite arrived in §194.
+
+Measured rather than reasoned about: the token values were read off `document.documentElement` on
+a Docs page and again on a Press page, and the eighteen that differ are the eighteen above.
+
+The fix is not an override war. **`scripts/build-press-chrome.mjs` generates a copy of that
+stylesheet with its bare `:root` rescoped to `.ep-root`**, the editor's own root element, and the
+wrapper imports the copy. The tokens still reach the whole editor, dialogs included, and reach
+nothing else. Three tests hold it: the committed file must equal a fresh regeneration from the
+installed package (so an upgrade that reintroduces it fails here), no bare `:root` may survive in
+it, and its tokens must still be present under `.ep-root`.
+
+⚠️ The stylesheet references its own faces **relatively** (`url(fonts/Carlito-Regular.woff2)`),
+which resolves against the sheet's location — a copy under `src/` cannot find them and the build
+fails outright. The script copies those 20 files to `public/fonts/press-chrome/` and makes the
+urls absolute, `public/` because the Dockerfile copies it wholesale while a standalone build
+traces only what it can see (§209's reason for the .ttf files).
+
+### Two smaller things in the same chrome
+
+- **The tick is at the end of the word now.** The editor marks the active menu choice by
+  PREFIXING the label with one — the text is literally `"✓ Theme: match system"`, built in the
+  bundle as `` `${active ? "✓ " : ""}…` ``. No class, no i18n key, no separate indicator element,
+  so there is nothing for CSS to reorder. `menu-check-position.ts` moves it in the DOM, on one
+  span, and leaves any item that does not start with a tick alone — so the day the vendor stops
+  prefixing, it becomes a no-op rather than a defect.
+- **The Page-setup chevrons are the house arrow.** They were bare `<select>`s with
+  `appearance: auto` — the BROWSER's chevron, jammed 8px from the edge. Same arrow and inset as
+  `.app-select`, scoped to `.ep-root`. `!important` is needed and earned: the vendor writes those
+  controls' padding as an inline style attribute, which beats any stylesheet rule on specificity;
+  without it the computed `padding-right` stayed at 8px and the arrow never appeared.
