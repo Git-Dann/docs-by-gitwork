@@ -180,7 +180,6 @@
   background-position: calc(100% - 12px) center !important;
   padding-right: 38px !important;
 }
-<<<<<<< HEAD
 
 /*
  * The faces a Press DOCUMENT names, under the exact names it names them by.
@@ -191,7 +190,7 @@
  * browser's fallback sans. Same for "Inter" and "JetBrains Mono". Declared globally rather than
  * under `.ep-root` because @font-face is not scopable, and harmless: these are the same faces
  * Foundry already uses, registered under a second name. Files come from
- * `scripts/build-press-chrome.mjs` (§218).
+ * `scripts/build-press-chrome.mjs` (§220).
  */
 @font-face {
   font-family: "Fraunces";
@@ -225,7 +224,7 @@
  *
  * The menu bar and the formatting row sat on `--color-surface-strip` → `--surface-1`, which is
  * all but the same value as the canvas behind them, so the toolbar floated in the background
- * with no edge (§218). Two changes, both token-level so nothing targets an upstream class name:
+ * with no edge (§220). Two changes, both token-level so nothing targets an upstream class name:
  * the strip takes the RAISED surface, and the canvas keeps the recessed one, which is the same
  * figure/ground pair the app shell's own bars use.
  */
@@ -243,5 +242,3 @@
   border-bottom: 1px solid var(--border-2);
   box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
 }
-=======
->>>>>>> origin/main
