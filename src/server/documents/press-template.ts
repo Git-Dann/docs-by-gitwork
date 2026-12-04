@@ -26,6 +26,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { strToU8, zipSync } from "fflate";
+import { deflateSync } from "node:zlib";
 
 import { GITWORK } from "@/lib/gitwork";
 import { embedPressFonts } from "@/server/documents/press-fonts";
@@ -189,7 +190,14 @@ export interface PressTemplateOptions {
 }
 
 /** The cover's contents, as paragraphs inside the panel. */
-function coverBody(options: Required<Pick<PressTemplateOptions, "title">> & PressTemplateOptions, palette: Palette, markRel: string, printed: string): string {
+function coverBody(
+  options: Required<Pick<PressTemplateOptions, "title">> & PressTemplateOptions,
+  palette: Palette,
+  markRel: string,
+  printed: string,
+  /** The page-anchored bleed. Rides in the cover's FIRST paragraph, behind everything. */
+  bleed: string,
+): string {
   const { title, clientName, cover = "dark", accentClause, standfirst, preparedBy, status = "Draft for discussion." } = options;
   const simple = cover === "simple";
 
@@ -205,7 +213,8 @@ function coverBody(options: Required<Pick<PressTemplateOptions, "title">> & Pres
     // the rest of the cover down the page — the house cover's whole vertical rhythm is this one
     // measurement, not a fixed row height.
     para(
-      markDrawing(markRel) +
+      bleed +
+        markDrawing(markRel) +
         run("  Gitwork", { font: DISPLAY, size: 26, color: palette.ink, bold: true }) +
         run(".", { font: DISPLAY, size: 26, color: palette.accent, bold: true }),
       { after: 240 },
@@ -234,31 +243,84 @@ function coverBody(options: Required<Pick<PressTemplateOptions, "title">> & Pres
   ].join("");
 }
 
-/** The full-width, single-cell table that IS the cover. */
-function coverTable(panel: string, contents: string): string {
+function crc32(bytes: Uint8Array): number {
+  let crc = 0xffffffff;
+  for (const byte of bytes) {
+    crc ^= byte;
+    for (let bit = 0; bit < 8; bit += 1) crc = crc & 1 ? (crc >>> 1) ^ 0xedb88320 : crc >>> 1;
+  }
+  return (crc ^ 0xffffffff) >>> 0;
+}
+
+function pngChunk(type: string, data: Uint8Array): Uint8Array {
+  const body = new Uint8Array(type.length + data.length);
+  body.set([...type].map((c) => c.charCodeAt(0)));
+  body.set(data, type.length);
+  const out = new Uint8Array(body.length + 8);
+  const view = new DataView(out.buffer);
+  view.setUint32(0, data.length);
+  out.set(body, 4);
+  view.setUint32(out.length - 4, crc32(body));
+  return out;
+}
+
+/** A one-pixel PNG of one colour. The reader scales it to the page. */
+export function solidPng(hex: string): Uint8Array {
+  const rgb = hex.replace("#", "");
+  const [r, g, b] = [0, 2, 4].map((i) => Number.parseInt(rgb.slice(i, i + 2), 16));
+  const ihdr = new Uint8Array(13);
+  const header = new DataView(ihdr.buffer);
+  header.setUint32(0, 1);
+  header.setUint32(4, 1);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 2; // truecolour
+  const idat = new Uint8Array(deflateSync(Buffer.from([0, r, g, b])));
+  const parts = [
+    new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk("IHDR", ihdr),
+    pngChunk("IDAT", idat),
+    pngChunk("IEND", new Uint8Array(0)),
+  ];
+  const png = new Uint8Array(parts.reduce((n, part) => n + part.length, 0));
+  let at = 0;
+  for (const part of parts) {
+    png.set(part, at);
+    at += part.length;
+  }
+  return png;
+}
+
+/** EMU — 914400 to the inch. A4 at 210 x 297mm. */
+const PAGE_EMU = { width: Math.round((PAGE.width / 1440) * 914400), height: Math.round((PAGE.height / 1440) * 914400) };
+
+/**
+ * The cover's colour, as a picture anchored to the PAGE at 0,0 and sized to the whole sheet,
+ * behind the text.
+ *
+ * This replaces the zero-margin section + full-width table of the first cut. That construction
+ * did bleed, but everything else about it was wrong: a section with no margins puts the running
+ * header and footer hard against the paper's edge, where they are clipped, and a second section
+ * is what made the Foundry editor stamp the body's header across the cover (§218). With one
+ * section and ordinary margins, `titlePg` keeps page one clean the way it always did, and the
+ * picture covers the margins that the text respects.
+ */
+function bleedAnchor(relId: string): string {
   return (
-    `<w:tbl><w:tblPr>` +
-    `<w:tblW w:w="${PAGE.width + BLEED}" w:type="dxa"/>` +
-    `<w:tblLayout w:type="fixed"/>` +
-    // Borders off explicitly: Word's default table style draws hairlines, which on a dark panel
-    // show up as a pale rectangle a few pixels in from each edge.
-    `<w:tblBorders>${["top", "left", "bottom", "right", "insideH", "insideV"]
-      .map((side) => `<w:${side} w:val="none" w:sz="0" w:space="0"/>`)
-      .join("")}</w:tblBorders>` +
-    `<w:tblCellMar><w:top w:w="0" w:type="dxa"/><w:left w:w="0" w:type="dxa"/>` +
-    `<w:bottom w:w="0" w:type="dxa"/><w:right w:w="0" w:type="dxa"/></w:tblCellMar>` +
-    `</w:tblPr>` +
-    `<w:tblGrid><w:gridCol w:w="${PAGE.width}"/></w:tblGrid>` +
-    // The row is pinned to the full height of the sheet. Without this the table is only as tall
-    // as its text, so the panel stops short of the bottom edge and leaves a white strip — the
-    // exact failure a "full bleed" is supposed to not have. `exact` rather than `atLeast`: if the
-    // cover ever outgrows the page, clipping is visible and a silent spill onto page two is not.
-    `<w:tr><w:trPr><w:trHeight w:val="${PAGE.height - 1}" w:hRule="exact"/></w:trPr><w:tc><w:tcPr>` +
-    `<w:tcW w:w="${PAGE.width + BLEED}" w:type="dxa"/>` +
-    `<w:shd w:val="clear" w:color="auto" w:fill="${panel}"/>` +
-    `<w:tcMar><w:top w:w="${CELL_PAD.top}" w:type="dxa"/><w:left w:w="${CELL_PAD.side}" w:type="dxa"/>` +
-    `<w:bottom w:w="${CELL_PAD.bottom}" w:type="dxa"/><w:right w:w="${CELL_PAD.side}" w:type="dxa"/></w:tcMar>` +
-    `</w:tcPr>${contents}</w:tc></w:tr></w:tbl>`
+    `<w:r><w:drawing>` +
+    `<wp:anchor distT="0" distB="0" distL="0" distR="0" simplePos="0" relativeHeight="0"` +
+    ` behindDoc="1" locked="0" layoutInCell="0" allowOverlap="1">` +
+    `<wp:simplePos x="0" y="0"/>` +
+    `<wp:positionH relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionH>` +
+    `<wp:positionV relativeFrom="page"><wp:posOffset>0</wp:posOffset></wp:positionV>` +
+    `<wp:extent cx="${PAGE_EMU.width}" cy="${PAGE_EMU.height}"/>` +
+    `<wp:effectExtent l="0" t="0" r="0" b="0"/><wp:wrapNone/>` +
+    `<wp:docPr id="2" name="Cover"/><wp:cNvGraphicFramePr/>` +
+    `<a:graphic><a:graphicData uri="${NS_PIC}"><pic:pic>` +
+    `<pic:nvPicPr><pic:cNvPr id="2" name="Cover"/><pic:cNvPicPr/></pic:nvPicPr>` +
+    `<pic:blipFill><a:blip r:embed="${relId}"/><a:stretch><a:fillRect/></a:stretch></pic:blipFill>` +
+    `<pic:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="${PAGE_EMU.width}" cy="${PAGE_EMU.height}"/></a:xfrm>` +
+    `<a:prstGeom prst="rect"><a:avLst/></a:prstGeom></pic:spPr>` +
+    `</pic:pic></a:graphicData></a:graphic></wp:anchor></w:drawing></w:r>`
   );
 }
 
@@ -266,41 +328,42 @@ const REL = {
   headerDefault: "rIdHdrDefault",
   footerDefault: "rIdFtrDefault",
   mark: "rIdMark",
+  cover: "rIdCover",
+  headerFirst: "rIdHdrFirst",
+  footerFirst: "rIdFtrFirst",
 } as const;
 
 /**
- * The cover section's properties: no margins at all, so the table can reach the paper's edge, and
- * no header or footer — page one carries its own furniture inside the panel.
+ * ONE section, ordinary margins, and `titlePg`.
+ *
+ * `titlePg` makes page one use the `first` header and footer, which are empty — so the cover
+ * carries no running band, which is what it always needed. The first cut gave the cover its own
+ * ZERO-margin section so a full-width table could bleed; that is what put the header and footer
+ * hard against the paper's edge, where every renderer clipped them, and a second section is what
+ * made the Foundry editor stamp the body's strapline across the cover (§218). The bleed is a
+ * page-anchored picture now, which needs no section of its own.
  */
-function coverSectPr(): string {
-  return (
-    `<w:sectPr><w:type w:val="nextPage"/>` +
-    // NO header or footer reference, not even an empty one. An empty part still reserves a band:
-    // Word and LibreOffice give a referenced header a minimum height, which on a zero-margin page
-    // pushes the panel down and leaves a ~13pt white strip along the top edge — measured, not
-    // assumed (§215). The cost is that the Foundry editor's own renderer falls back to the only
-    // header in the package and previews the strapline across the cover. The FILE is right, which
-    // is what gets sent; the preview is the vendor's pagination, and it already disagrees about
-    // the page count too.
-
-    `<w:pgSz w:w="${PAGE.width}" w:h="${PAGE.height}"/>` +
-    `<w:pgMar w:top="0" w:right="0" w:bottom="0" w:left="0" w:header="0" w:footer="0" w:gutter="0"/>` +
-    `</w:sectPr>`
-  );
-}
-
-/** The body section: 0.75in margins, and the running header and footer pinned to the page. */
-function bodySectPr(): string {
+function sectPr(): string {
   return (
     `<w:sectPr>` +
     `<w:headerReference w:type="default" r:id="${REL.headerDefault}"/>` +
     `<w:footerReference w:type="default" r:id="${REL.footerDefault}"/>` +
+    `<w:headerReference w:type="first" r:id="${REL.headerFirst}"/>` +
+    `<w:footerReference w:type="first" r:id="${REL.footerFirst}"/>` +
+    `<w:titlePg/>` +
     `<w:pgSz w:w="${PAGE.width}" w:h="${PAGE.height}"/>` +
-    // `w:header` / `w:footer` are the distances from the paper's edge. They are what PINS the two
-    // bands: without them Word falls back to its own default and the footer drifts with content.
+    // `w:header` / `w:footer` are the distances from the paper's edge: what PINS the two bands.
     `<w:pgMar w:top="${BODY_MARGIN}" w:right="${BODY_MARGIN}" w:bottom="${BODY_MARGIN}"` +
     ` w:left="${BODY_MARGIN}" w:header="${HEADER_MARGIN}" w:footer="${HEADER_MARGIN}" w:gutter="0"/>` +
     `</w:sectPr>`
+  );
+}
+
+/** An empty band — what page one uses, via `titlePg`. */
+function blankBand(tag: "hdr" | "ftr"): string {
+  return (
+    `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
+    `<w:${tag} xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}"><w:p/></w:${tag}>`
   );
 }
 
@@ -360,6 +423,8 @@ export async function buildGitworkPressTemplate(
     `<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>` +
     `<Override PartName="/word/header1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` +
     `<Override PartName="/word/footer1.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>` +
+    `<Override PartName="/word/header2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.header+xml"/>` +
+    `<Override PartName="/word/footer2.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.footer+xml"/>` +
     `</Types>`;
 
   const packageRels =
@@ -374,19 +439,20 @@ export async function buildGitworkPressTemplate(
     `<Relationship Id="${REL.headerDefault}" Type="${OOXML_R}/header" Target="header1.xml"/>` +
     `<Relationship Id="${REL.footerDefault}" Type="${OOXML_R}/footer" Target="footer1.xml"/>` +
     `<Relationship Id="${REL.mark}" Type="${OOXML_R}/image" Target="media/mark.png"/>` +
+    `<Relationship Id="${REL.cover}" Type="${OOXML_R}/image" Target="media/cover.png"/>` +
+    `<Relationship Id="${REL.headerFirst}" Type="${OOXML_R}/header" Target="header2.xml"/>` +
+    `<Relationship Id="${REL.footerFirst}" Type="${OOXML_R}/footer" Target="footer2.xml"/>` +
     `</Relationships>`;
 
   const document =
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:document xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}" xmlns:wp="${NS_WP}"` +
     ` xmlns:a="${NS_A}" xmlns:pic="${NS_PIC}"><w:body>` +
-    coverTable(palette.panel, coverBody({ ...options, title, cover }, palette, REL.mark, printed)) +
-    // The section break lives in the pPr of the paragraph that ENDS the section, so this empty,
-    // 1pt paragraph is what closes the cover and starts page two. Give it a real size and it
-    // adds a sliver of panel-coloured paper below the table.
-    `<w:p><w:pPr><w:spacing w:before="0" w:after="0" w:line="1" w:lineRule="exact"/><w:rPr><w:sz w:val="2"/></w:rPr>${coverSectPr()}</w:pPr></w:p>` +
+    coverBody({ ...options, title, cover }, palette, REL.mark, printed, bleedAnchor(REL.cover)) +
+    `<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>` +
+    `<w:r><w:br w:type="page"/></w:r></w:p>` +
     `<w:p/>` +
-    bodySectPr() +
+    sectPr() +
     `</w:body></w:document>`;
 
   const mark = readFileSync(join(process.cwd(), "public", palette.mark));
@@ -399,6 +465,9 @@ export async function buildGitworkPressTemplate(
     "word/header1.xml": strToU8(headerPart(title)),
     "word/footer1.xml": strToU8(footerPart()),
     "word/media/mark.png": new Uint8Array(mark) as Uint8Array<ArrayBuffer>,
+    "word/media/cover.png": solidPng(palette.panel) as Uint8Array<ArrayBuffer>,
+    "word/header2.xml": strToU8(blankBand("hdr")),
+    "word/footer2.xml": strToU8(blankBand("ftr")),
   });
 
   return embedPressFonts(

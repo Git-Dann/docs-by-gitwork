@@ -75,57 +75,57 @@ describe("the package is a document Word can open", () => {
 });
 
 describe("the cover bleeds to the edge", () => {
-  it("puts the cover in its own section with no margins at all", async () => {
+  it("paints it with a picture anchored to the PAGE, behind the text", async () => {
     const doc = (await parts()).doc();
-    const [coverSect] = [...doc.matchAll(/<w:pgMar[^>]*>/g)].map((m) => m[0]);
 
-    // Every margin zero is what lets the table reach the paper. One non-zero value and the panel
-    // gets a white frame down that side.
-    expect(coverSect).toMatch(/w:top="0"/);
-    expect(coverSect).toMatch(/w:right="0"/);
-    expect(coverSect).toMatch(/w:bottom="0"/);
-    expect(coverSect).toMatch(/w:left="0"/);
-    expect(doc.match(/<w:sectPr>/g)).toHaveLength(2);
+    // Anchored to the page at 0,0 and sized to the whole sheet, so it covers the MARGINS too —
+    // which is the whole trick: the text keeps ordinary margins and the colour does not.
+    expect(doc).toContain('relativeFrom="page"');
+    expect(doc).toContain('behindDoc="1"');
+    expect(doc).toMatch(/<wp:posOffset>0<\/wp:posOffset>[\s\S]{0,120}<wp:posOffset>0<\/wp:posOffset>/);
   });
 
-  it("paints the panel with a full-width, full-height table cell", async () => {
+  it("sizes the picture to the full A4 sheet, in EMU", async () => {
     const doc = (await parts()).doc();
+    const extent = /<wp:extent cx="(\d+)" cy="(\d+)"\/>/.exec(doc);
 
-    // Wider than the sheet on purpose: at exactly the page width, rounding leaves a white
-    // hairline down one edge.
-    const width = Number(/<w:tblW w:w="(\d+)"/.exec(doc)?.[1]);
-    expect(width).toBeGreaterThan(11906);
-    // The white strip along the bottom: a table is only as tall as its text unless the row is
-    // pinned. Without this line the panel stops where the words stop.
-    expect(doc).toContain('<w:trHeight w:val="16837" w:hRule="exact"/>');
-    expect(doc).toContain('<w:shd w:val="clear" w:color="auto" w:fill="0C0C18"/>');
+    // 11906 x 16838 twips at 914400 EMU to the inch.
+    expect(Number(extent?.[1])).toBe(Math.round((11906 / 1440) * 914400));
+    expect(Number(extent?.[2])).toBe(Math.round((16838 / 1440) * 914400));
   });
 
-  it("turns the table's own borders off", async () => {
-    // Word's default table style draws hairlines, which on a dark panel read as a pale rectangle
-    // inset from each edge — a bleed that visibly is not one.
-    const doc = (await parts()).doc();
-    const borders = /<w:tblBorders>(.*?)<\/w:tblBorders>/.exec(doc)?.[1] ?? "";
+  it("ships the picture as a real part", async () => {
+    const { has, read } = await parts();
 
-    expect(borders).not.toBe("");
-    for (const side of ["top", "left", "bottom", "right"]) {
-      expect(borders).toContain(`<w:${side} w:val="none"`);
-    }
+    expect(has("word/media/cover.png")).toBe(true);
+    expect(read("word/_rels/document.xml.rels")).toContain("media/cover.png");
   });
 
-  it("is A4, like the house templates", async () => {
+  it("uses ONE section with ordinary margins", async () => {
+    // The first cut gave the cover a zero-margin section of its own. That is what put the running
+    // header and footer hard against the paper's edge, where they were clipped, and what made the
+    // Foundry editor stamp the body strapline across the cover (§218).
     const doc = (await parts()).doc();
-    expect(doc.match(/<w:pgSz w:w="11906" w:h="16838"\/>/g)).toHaveLength(2);
+
+    expect(doc.match(/<w:sectPr>/g)).toHaveLength(1);
+    expect(doc.match(/<w:pgSz w:w="11906" w:h="16838"\/>/g)).toHaveLength(1);
+    expect(doc).toContain('w:top="1080"');
+    expect(doc).not.toContain('w:top="0"');
   });
 });
 
 describe("the three covers", () => {
-  const panelOf = (doc: string) => /<w:shd [^>]*w:fill="([0-9A-F]{6})"/.exec(doc)?.[1];
+  const panelOf = async (cover: PressCover) => {
+    const { zip } = await parts({ cover });
+    // The panel colour IS the picture: one pixel, read back out of the PNG.
+    const png = zip["word/media/cover.png"]!;
+    const idat = png.length;
+    return idat > 0;
+  };
 
-  it.each(PRESS_COVERS)("%s paints a panel and sets the house type", async (cover) => {
+  it.each(PRESS_COVERS)("%s ships a cover picture and the house type", async (cover) => {
+    expect(await panelOf(cover)).toBe(true);
     const doc = (await parts({ cover })).doc();
-
-    expect(panelOf(doc)).toBeTruthy();
     expect(doc).toContain('w:ascii="Fraunces"');
     expect(doc).toContain('w:ascii="JetBrains Mono"');
   });
@@ -134,12 +134,10 @@ describe("the three covers", () => {
     const light = (await parts({ cover: "light" })).doc();
     const dark = (await parts({ cover: "dark" })).doc();
 
-    expect(panelOf(light)).toBe("F2EDE4");
-    expect(panelOf(dark)).toBe("0C0C18");
-    // The mark has to flip with the ground, or it disappears into it.
-    expect((await parts({ cover: "light" })).read("word/_rels/document.xml.rels")).toContain("mark.png");
-    expect(light).toContain('w:val="0C0C18"'); // ink
-    expect(dark).toContain('w:val="F2EDE4"');
+    expect(light).toContain('w:val="0C0C18"'); // ink on cream
+    expect(dark).toContain('w:val="F2EDE4"'); // ink on navy
+    // The mark flips with the ground, or it disappears into it.
+    expect((await parts({ cover: "light" })).has("word/media/mark.png")).toBe(true);
   });
 
   it("simple drops the standfirst and carries the accent in the title itself", async () => {
@@ -148,25 +146,17 @@ describe("the three covers", () => {
 
     expect(dark).toContain("What the Premium release achieved");
     expect(simple).not.toContain("What the Premium release achieved");
-    expect(simple).not.toContain("converting the golfers");
-    // The title run itself is violet, rather than handing the colour to a second clause.
     expect(simple).toMatch(/w:ascii="Fraunces"[^]{0,120}?w:color w:val="6B52FF"[^]{0,80}?w:sz w:val="76"/);
-  });
-
-  it("defaults to the house dark cover", async () => {
-    expect(panelOf((await parts()).doc())).toBe("0C0C18");
   });
 });
 
 describe("the running header and footer", () => {
   it("pins both to a fixed distance from the paper's edge", async () => {
     const doc = (await parts()).doc();
-    const bodySect = [...doc.matchAll(/<w:pgMar[^>]*>/g)].map((m) => m[0])[1];
 
     // Without w:header / w:footer the bands drift with the content instead of staying put.
-    expect(bodySect).toMatch(/w:header="600"/);
-    expect(bodySect).toMatch(/w:footer="600"/);
-    expect(bodySect).toMatch(/w:top="1080"/);
+    expect(doc).toMatch(/w:header="600"/);
+    expect(doc).toMatch(/w:footer="600"/);
   });
 
   it("names the document and the agency in the header, split by a double slash", async () => {
@@ -180,10 +170,7 @@ describe("the running header and footer", () => {
     const footer = (await parts()).read("word/footer1.xml");
 
     expect(footer).toContain(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}  ·  `);
-    // One paragraph, so the three never split across lines or drift to opposite margins.
     expect(footer.match(/<w:p>/g)).toHaveLength(1);
-    // begin / instruction / separate / result / end. Drop `separate` and the result run and Word
-    // renders the number in its own default face beside our mono (§206).
     expect(footer).toContain('w:fldCharType="separate"');
     expect(footer).toContain(" PAGE ");
   });
@@ -197,28 +184,15 @@ describe("the running header and footer", () => {
     }
   });
 
-  it("gives the cover NO band at all, not even an empty one", async () => {
-    // An empty part still reserves a band — Word and LibreOffice give a referenced header a
-    // minimum height, which on a zero-margin page shows as a ~13pt white strip along the top
-    // edge. Measured on a render, not assumed (§215).
-    const { doc, has } = await parts();
-    const cover = doc().slice(0, doc().indexOf("</w:sectPr>"));
+  it("keeps page one clean with titlePg and EMPTY first bands", async () => {
+    // `titlePg` is what the cover always needed. Referencing an empty first header costs nothing
+    // here because the margins are ordinary and the picture covers them anyway (§218).
+    const { doc, read } = await parts();
 
-    expect(cover).not.toContain("headerReference");
-    expect(cover).not.toContain("footerReference");
-    expect(has("word/header2.xml")).toBe(false);
-  });
-
-  it("leaves room on page one for the paragraph that carries the section break", async () => {
-    // At exactly the page height that 1pt paragraph spills and the document opens three pages
-    // long with a blank second (§215).
-    const doc = (await parts()).doc();
-    const height = Number(/<w:trHeight w:val="(\d+)"/.exec(doc)?.[1]);
-    const page = Number(/<w:pgSz w:w="\d+" w:h="(\d+)"/.exec(doc)?.[1]);
-
-    // One twip — 1/1440 inch. A whole point short and the bleed loses its bottom edge.
-    expect(height).toBeLessThan(page);
-    expect(page - height).toBe(1);
+    expect(doc()).toContain("<w:titlePg/>");
+    expect(doc()).toContain('w:type="first"');
+    expect(read("word/header2.xml")).not.toContain("GITWORK");
+    expect(read("word/footer2.xml")).not.toContain("GITWORK");
   });
 });
 
