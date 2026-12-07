@@ -99,7 +99,7 @@ export default async function ConsentPage({
     );
   }
 
-  const scopes = parseScope(scope);
+  const scopes = parseScope(scope, clientId);
 
   return (
     <div className="mx-auto my-16 max-w-xl px-6">
@@ -141,6 +141,12 @@ export default async function ConsentPage({
                 <strong>Use Foundry MCP tools</strong> — list and create clients, tasks, and
                 related records, subject to your own Foundry permissions. Nothing this
                 connection does will exceed what you can do signed in.
+              </li>
+            )}
+            {scopes.includes("os") && (
+              <li>
+                <strong>Upload recordings from your Foundry OS phone</strong> — they become
+                meeting notes only you can see. Audio is deleted after 30 days; the notes stay.
               </li>
             )}
           </ul>

@@ -144,7 +144,7 @@ async function validateParams(raw: Partial<Params>): Promise<
       state,
     };
   }
-  const scopes = parseScope(raw.scope);
+  const scopes = parseScope(raw.scope, raw.clientId);
   return {
     ok: true,
     params: {

@@ -31,6 +31,8 @@ export async function validateMcpBearer(req: Request): Promise<EffectiveUser | n
 
   const validated = await validateAccessToken(token);
   if (!validated) return null;
+  // A Foundry OS phone token carries "os", not "mcp": it uploads recordings and nothing else.
+  if (!validated.scope.includes("mcp")) return null;
 
   // The workspace this connection was approved in. Every call resolves the person there and
   // only there, so a token can never read another workspace the person also belongs to.

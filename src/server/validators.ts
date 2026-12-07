@@ -2854,3 +2854,68 @@ export const integrationConnectProjectSchema = z
       .regex(/^[A-Za-z][A-Za-z0-9_]*$/, "That isn't a Jira project key."),
   })
   .strict();
+
+// ── Foundry OS ingest (/api/os/v1, docs/foundry-os.md) ─────────────────────
+// Mirrors CreateUploadRequest in Git-Dann/foundry-os-android
+// docs/api/foundry-os-ingest-v1.openapi.yaml. Extra fields are ignored so an older server
+// accepts a newer phone. `workspaceId` is accepted and ignored: the token decides.
+
+export const OS_MAX_SEGMENT_BYTES = 50 * 1024 * 1024;
+export const OS_MAX_SEGMENTS = 2000;
+/** About seven hours of 16 kHz mono 16-bit audio. */
+export const OS_MAX_TOTAL_BYTES = 1024 * 1024 * 1024;
+
+export const OS_RECORDING_MODES = [
+  "VOICE_NOTE", "MEETING", "INTERVIEW", "BRAIN_DUMP", "PRODUCT_IDEA", "JOURNAL",
+  "DEV_INSTRUCTION", "RESEARCH_QUESTION", "GENERAL",
+] as const;
+
+const osSha256 = z.string().regex(/^[a-f0-9]{64}$/, "must be a lowercase hex SHA-256");
+
+export const osCreateUploadSchema = z
+  .object({
+    idempotencyKey: z.string().trim().min(1).max(200),
+    clientRecordingId: z.string().uuid(),
+    title: z.string().trim().max(200).optional().nullable(),
+    mode: z.enum(OS_RECORDING_MODES).optional().nullable(),
+    workspaceId: z.string().optional().nullable(),
+    capturedAt: z.number().int().positive().optional().nullable(),
+    durationMs: z.number().int().nonnegative().max(2_147_483_647).optional().nullable(),
+    format: z
+      .object({
+        container: z.string().max(20).optional(),
+        codec: z.string().max(40).optional(),
+        sampleRateHz: z.number().int().positive().max(384_000).optional(),
+        channels: z.number().int().positive().max(8).optional(),
+        bitsPerSample: z.number().int().positive().max(64).optional(),
+      })
+      .optional()
+      .nullable(),
+    segments: z
+      .array(
+        z.object({
+          index: z.number().int().min(0).max(OS_MAX_SEGMENTS - 1),
+          bytes: z.number().int().min(1).max(OS_MAX_SEGMENT_BYTES),
+          sha256: osSha256,
+          durationMs: z.number().int().nonnegative().optional().nullable(),
+        }),
+      )
+      .min(1)
+      .max(OS_MAX_SEGMENTS),
+  })
+  .superRefine((v, ctx) => {
+    const seen = new Set<number>();
+    for (const s of v.segments) {
+      if (seen.has(s.index)) {
+        ctx.addIssue({ code: "custom", path: ["segments"], message: `index ${s.index} appears twice` });
+        return;
+      }
+      seen.add(s.index);
+    }
+    const total = v.segments.reduce((n, s) => n + s.bytes, 0);
+    if (total > OS_MAX_TOTAL_BYTES) {
+      ctx.addIssue({ code: "custom", path: ["segments"], message: "recording is larger than 1 GiB" });
+    }
+  });
+
+export type OsCreateUploadInput = z.infer<typeof osCreateUploadSchema>;
