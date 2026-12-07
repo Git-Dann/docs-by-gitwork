@@ -2033,3 +2033,24 @@ uploads verified segments to a dev server. This is the real destination. Full wr
 - Tests: `src/server/os/__tests__/ingest.test.ts` (resume, 409 on a changed manifest, 422 on a bad
   hash or header, 404 across people, one meeting however many completes, 30-day date, purge keeps
   the record) and `auth.test.ts` (scope separation both ways, revoked connection).
+
+---
+
+## §231 — Foundry OS: transcription, analysis, the assistant and remote agents
+
+Dan, 7 Dec: "Work through the other 16 steps." The Foundry side of steps 3, 4, 12–15 and 17,
+on top of §230. Full write-up: [`docs/foundry-os.md`](../foundry-os.md).
+
+- **Worker (step 3):** `deploy/os-worker/` (whisper.cpp + pyannote) behind a compose profile, so
+  no deploy starts it. Holds only `OS_WORKER_SECRET`; claims, downloads, posts timed text and
+  speaker turns. Foundry merges and stores. `bench.py` measures minutes per audio minute.
+- **Analysis (step 4):** Claude returns summary, decisions, action items with owners and due
+  dates, people, dates, follow-ups, open questions; malformed entries are dropped. The Google
+  summariser's retry no longer picks up `FOUNDRY_OS` meetings, which it would otherwise have
+  re-summarised with the wrong prompt.
+- **Assistant (12–15):** chat with 14 read tools and 3 write tools; every write is a pending
+  action the person approves on the phone (single use, 10 minutes). Memory per person. A read-only
+  morning briefing.
+- **Agents (17):** the dev relay's contract, now in Foundry with per-host hashed tokens.
+- `mcpToolByName` exported from the MCP handler so the assistant reuses its tools, not copies.
+- Tests: `intelligence.test.ts` (speaker merge, analysis guard, worker secret, approval claim).

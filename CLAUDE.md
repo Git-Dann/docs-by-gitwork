@@ -994,3 +994,4 @@ be resolved by reading. Do not renumber either one.
 - **§228** — The watchdog was inventing outages, and Grid could not be opened locally
 - **§229** — Grid mounts in its own root, so StrictMode can stay on
 - **§230** — Foundry OS, step 1: the phone signs in and uploads its recordings
+- **§231** — Foundry OS: transcription, analysis, the assistant and remote agents

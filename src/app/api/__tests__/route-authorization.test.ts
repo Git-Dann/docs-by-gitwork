@@ -105,8 +105,8 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   {
     prefix: "os/",
     api: "/api/os",
-    why: "The Foundry OS phone (§230). withOsActor → validateOsBearer accepts only an \"os\"-scoped token from the first-party client, resolves its McpConnection's workspace, and re-checks the person with resolveMcpActor (mcp.connect) on every call. Every lookup is then by that user and workspace.",
-    proof: /withOsActor\(/,
+    why: "The Foundry OS phone (§230). withOsActor → validateOsBearer accepts only an \"os\"-scoped token from the first-party client, resolves its McpConnection's workspace, and re-checks the person with resolveMcpActor (mcp.connect) on every call. Every lookup is then by that user and workspace. The transcription worker's routes (withOsWorker) need OS_WORKER_SECRET, and agent-host routes (withAgentHost) a per-host token that only ever sees its own sessions.",
+    proof: /withOsActor\(|withOsWorker\(|withAgentHost\(/,
   },
   {
     prefix: "vet/",

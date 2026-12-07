@@ -66,5 +66,32 @@ services:
         max-size: "50m"
         max-file: "5"
 
+  # Foundry OS transcription worker (docs/foundry-os.md). Behind a profile, so a deploy never
+  # starts it: build and start it by hand once the capacity benchmark says the box can take it.
+  #   docker compose --profile os-worker build --secret id=hf_token,env=HF_TOKEN os-worker
+  #   docker compose --profile os-worker up -d os-worker
+  # It talks to the app over the compose network and needs only FOUNDRY_URL + OS_WORKER_SECRET.
+  os-worker:
+    profiles: ["os-worker"]
+    build: ./deploy/os-worker
+    container_name: foundry-os-worker
+    restart: unless-stopped
+    depends_on:
+      - app
+    environment:
+      FOUNDRY_URL: http://app:3000
+      OS_WORKER_SECRET: ${OS_WORKER_SECRET:-}
+      WHISPER_THREADS: ${OS_WORKER_THREADS:-4}
+    # CPU-bound and memory-hungry (pyannote + a large whisper model). Capped so it can never
+    # starve the app or Postgres; size it from the benchmark.
+    cpus: ${OS_WORKER_CPUS:-4}
+    mem_limit: 6g
+    memswap_limit: 6g
+    logging:
+      driver: json-file
+      options:
+        max-size: "20m"
+        max-file: "3"
+
 volumes:
   postgres_data:

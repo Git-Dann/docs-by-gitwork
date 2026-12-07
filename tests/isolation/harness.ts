@@ -133,6 +133,17 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
     case "uploadId":
     case "jobId":
       return parent.startsWith("os/") ? victim.osUpload : null;
+    // Every /api/os route needs a phone, worker or host bearer this suite never sends, so these
+    // are refused before any lookup. Filled with the victim's nearest real row all the same.
+    case "meetingId":
+      return parent.startsWith("os/") ? victim.meeting : null;
+    case "itemId":
+    case "actionId":
+    case "memoryId":
+    case "hostId":
+    case "sessionId":
+    case "approvalId":
+      return parent.startsWith("os/") ? victim.osUpload : null;
     case "index":
       return parent.startsWith("os/") ? "0" : null;
     case "id":
