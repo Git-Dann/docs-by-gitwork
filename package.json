@@ -198,7 +198,8 @@
     "deepmerge-ts": "^8.0.1",
     "@univerjs/core": {
       "nanoid": "^5.1.16"
-    }
+    },
+    "unzipper": "0.12.5"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"
