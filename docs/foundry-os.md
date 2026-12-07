@@ -4,8 +4,9 @@ Foundry OS is an Android app (repo `Git-Dann/foundry-os-android`) that records o
 offline, and syncs the recordings here. This page covers Foundry's side. The full plan, steps
 1–17, is [`docs/plans/foundry-os-meeting-intelligence.md`](plans/foundry-os-meeting-intelligence.md).
 
-**Status:** step 1 (sign-in + ingest + audio retention). Nothing transcribes yet: an uploaded
-recording becomes a meeting that waits as `AWAITING_TRANSCRIPT` until step 3's worker exists.
+**Status:** steps 1, 3, 4, 12–15 and 17 are built (sign-in, ingest, retention, the transcription
+worker, Claude analysis, the assistant with tools, memory, briefings, remote agents). The worker
+container is not started by a deploy: it waits for the capacity benchmark (below).
 
 ## Sign-in
 
@@ -48,7 +49,7 @@ Contract: `docs/api/foundry-os-ingest-v1.openapi.yaml` in the Android repo. Hand
 - Segment bytes go through `src/server/blob-storage.ts`: the `OsUploadSegment.data` column with
   the default `postgres` driver, the bucket under `os-audio/<workspace>/<upload>/` with `s3`.
   Roughly 115 MB an hour of audio. Turn on the `s3` driver before heavy use.
-- The reverse proxy must allow request bodies of at least the phone's segment size.
+- The phone sends 60-second segments (about 1.9 MB), well inside nginx's 25 MB limit.
 
 ## Audio retention
 
@@ -62,3 +63,57 @@ rows (index, size, hash), as the record of what was verified.
 - `Meeting.source` (`MeetingSource`, default `GOOGLE_MEET`, so no backfill), `durationMs`, `analysis`.
 - `MeetingActionItem.dueDate`.
 - New `OsUpload` and `OsUploadSegment`, with `OsUploadStatus`.
+
+## Transcription worker (step 3)
+
+`deploy/os-worker/` (whisper.cpp + pyannote community-1, CPU). It holds no database credentials
+and no AI key, only `FOUNDRY_URL` and `OS_WORKER_SECRET`, and talks to `/api/os/v1/worker/*`:
+`claim` (oldest queued upload, compare-and-set, a 3-hour-old claim is taken again),
+`uploads/{id}/segments/{i}` (WAV bytes), `uploads/{id}/transcript` (timed text + speaker turns),
+`uploads/{id}/fail` (back to the queue, FAILED after 3 attempts), and `tick` when idle (retries
+failed analyses, backed off like Scribe's). Foundry merges speakers by largest overlap
+(`src/server/os/transcript.ts`, "Speaker 1, 2…" in order of appearance).
+
+To run it on the VPS, in this order:
+
+1. Add `OS_WORKER_SECRET` (32+ random characters, `openssl rand -hex 32`) to the VPS `.env`.
+2. Accept the pyannote community-1 terms on Hugging Face with the account whose token you use.
+3. `HF_TOKEN=… docker compose --profile os-worker build --secret id=hf_token,env=HF_TOKEN os-worker`
+4. Benchmark with a 30-minute WAV: `docker compose --profile os-worker run --rm -v /path/sample.wav:/s.wav os-worker python bench.py /s.wav`.
+   Above about 1 minute per audio minute, set `WHISPER_MODEL` to a smaller model or move the worker off the box.
+5. `docker compose --profile os-worker up -d os-worker`. It is capped at 4 CPUs and 6 GB.
+
+## Analysis (step 4)
+
+`src/server/os/analysis.ts`. After the transcript lands, Claude (the workspace's model and key,
+via `completeText`, logged as SCRIBE `analyseOsMeeting`) returns summary, decisions, action items
+(owner, ISO due date, confidence), people with evidence, dates, follow-ups and open questions.
+`normaliseAnalysis` drops anything malformed. No key → the meeting says "AI is off for this
+workspace", never a fallback. Over 1.5M characters fails plainly rather than being cut. The Google
+summariser's retry now skips `FOUNDRY_OS` meetings. Phone reads: `GET meetings`, `GET meetings/{id}`,
+`PATCH action-items/{id}` `{done}`.
+
+## Assistant, memory, briefings (steps 12–15)
+
+`src/server/os/assistant.ts`. `POST assistant` `{messages:[{role,text}]}` runs one turn with the
+workspace's Anthropic key and model (adaptive thinking, server-side fallback), logged as SCRIBE
+`osAssistant`.
+
+- **Tools:** 14 read-only MCP tools run as the person (their permissions apply): tasks, clients,
+  meetings, projects, documents, wiki, members, releases, monitors. Also `search_my_recordings`
+  and `remember`.
+- **Approvals:** `create_task`, `update_task` and `comment_task` stop the turn and return a
+  `pendingAction`. `POST assistant/actions/{id}` `{approve}` runs or declines it and carries on.
+  Single use (claimed in one write), expires after 10 minutes.
+- **Phone actions:** `set_reminder` and `start_recording` come back as `phoneActions`; the phone
+  confirms before acting.
+- **Memory:** `GET/POST memories`, `DELETE memories/{id}`. Per person, fed into the system prompt.
+- **Briefing:** `GET briefing`, read-only lookups only. The phone asks once a morning if opted in.
+
+## Remote agents (step 17)
+
+`src/server/os/agent.ts`, the production relay for the Android repo's agent contract v1, under
+`/api/os/v1/agent/*`. Device routes use the phone's `os` token. Host routes use a **per-host
+token** issued from the phone (`POST agent/hosts {name}`, shown once, stored as a SHA-256,
+revoked with `DELETE agent/hosts/{id}`). A host only sees its own sessions; approvals are single
+use and expire after 10 minutes. Foundry runs nothing.

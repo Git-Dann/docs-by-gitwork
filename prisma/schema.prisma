@@ -4683,6 +4683,10 @@ model OsUpload {
   manifest          Json
   status            OsUploadStatus  @default(RECEIVING)
   error             String?
+  /// Transcription attempts by the worker; FAILED after OS_MAX_ATTEMPTS.
+  attempts          Int             @default(0)
+  /// When the worker took it, so a crashed worker's claim can be taken again.
+  claimedAt         DateTime?
   meetingId         String?         @unique
   meeting           Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
   completedAt       DateTime?
@@ -4695,6 +4699,7 @@ model OsUpload {
 
   @@unique([userId, idempotencyKey])
   @@index([audioDeleteAfter])
+  @@index([status, createdAt])
 }
 
 /// One verified WAV segment. Bytes go through src/server/blob-storage.ts: the `data` column
@@ -4711,6 +4716,90 @@ model OsUploadSegment {
   createdAt  DateTime @default(now())
 
   @@unique([uploadId, index])
+}
+
+/// Something the Foundry OS assistant was told to remember, per person. Viewable and deletable
+/// in the app. Fed into the assistant's context; never shared across people.
+model OsMemory {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  text        String
+  createdAt   DateTime @default(now())
+
+  @@index([userId, workspaceId])
+}
+
+/// A write the assistant wants to make, waiting for the person to approve it on the phone. Holds
+/// the conversation so far so approving can carry on where it stopped. Expires after 10 minutes.
+model OsPendingAction {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  tool        String
+  input       Json
+  toolUseId   String
+  messages    Json
+  expiresAt   DateTime
+  resolvedAt  DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, expiresAt])
+}
+
+// ── Foundry OS remote agents (§231) ─────────────────────────────────────
+// The phone asks a machine the person owns (an "agent host", tools/agent-host in the Android repo)
+// to run one of the actions that host declares. The host polls out with its own token, asks the
+// phone to approve the exact command, and only then runs it. Foundry never executes anything.
+
+model OsAgentHost {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  /// SHA-256 of the host's token; the token itself is shown once, when issued.
+  tokenHash   String    @unique
+  actions     Json      @default("[]")
+  lastSeenAt  DateTime?
+  revokedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([userId, workspaceId])
+}
+
+model OsAgentSession {
+  id             String   @id @default(cuid())
+  workspaceId    String
+  userId         String
+  hostId         String
+  idempotencyKey String
+  action         String
+  args           Json
+  /// QUEUED | WORKING | WAITING_FOR_APPROVAL | COMPLETED | FAILED | CANCELLED
+  state          String   @default("QUEUED")
+  events         Json     @default("[]")
+  result         Json?
+  approvalId     String?
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([hostId, state, createdAt])
+}
+
+model OsAgentApproval {
+  id          String    @id @default(cuid())
+  sessionId   String
+  summary     String
+  detail      String
+  risk        String
+  /// PENDING | APPROVED | DENIED (EXPIRED is computed from expiresAt)
+  decision    String    @default("PENDING")
+  expiresAt   DateTime
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([sessionId])
 }
 
 // ── Backstage (internal ops): leave + expenses ──────────────────────────

@@ -168,6 +168,8 @@ export async function retryFailedSummaries(workspaceId: string, now = new Date()
   const failed = await prisma.meeting.findMany({
     where: {
       workspaceId,
+      // Foundry OS recordings are analysed by src/server/os/analysis.ts, never this summariser.
+      source: "GOOGLE_MEET",
       status: "ERROR",
       transcriptText: { not: null },
       summaryAttempts: { lt: SUMMARY_RETRY_MAX },

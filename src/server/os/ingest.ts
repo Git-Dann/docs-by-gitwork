@@ -249,6 +249,7 @@ export type JobStatus = {
   retryAfterMs?: number;
   error: string | null;
   result: null | {
+    meetingId: string | null;
     title: string;
     summary: string;
     processedBy: string;
@@ -282,6 +283,7 @@ export async function getJob(actor: OsActor, jobId: string): Promise<JobStatus> 
         state: "completed",
         error: null,
         result: {
+          meetingId: upload.meetingId,
           title: m?.title ?? upload.title ?? "Recording",
           summary: m?.summary ?? "",
           processedBy: "Foundry",

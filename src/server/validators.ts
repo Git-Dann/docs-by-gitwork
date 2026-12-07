@@ -2919,3 +2919,24 @@ export const osCreateUploadSchema = z
   });
 
 export type OsCreateUploadInput = z.infer<typeof osCreateUploadSchema>;
+
+export const osTranscriptSchema = z.object({
+  language: z.string().max(20).optional().nullable(),
+  segments: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(5000) })).max(200_000),
+  turns: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), speaker: z.string().min(1).max(40) })).max(200_000),
+});
+export const osWorkerFailSchema = z.object({ error: z.string().min(1).max(1000) });
+export const osActionItemPatchSchema = z.object({ done: z.boolean() });
+export const osChatSchema = z.object({
+  messages: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(20_000) })).min(1).max(100),
+});
+export const osApproveSchema = z.object({ approve: z.boolean() });
+export const osMemorySchema = z.object({ text: z.string().trim().min(1).max(500) });
+export const osAgentHostIssueSchema = z.object({ name: z.string().trim().min(1).max(100) });
+export const osAgentSessionSchema = z.object({
+  idempotencyKey: z.string().min(1).max(200),
+  hostId: z.string().min(1).max(100),
+  action: z.string().min(1).max(64),
+  args: z.record(z.string(), z.string().max(4000)).default({}),
+});
+export const osAgentDecisionSchema = z.object({ decision: z.enum(["APPROVE", "DENY"]) });

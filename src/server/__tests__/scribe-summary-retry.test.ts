@@ -46,7 +46,7 @@ vi.mock("@/lib/prisma", () => {
         apply(row, update);
         return row;
       }
-      const created = { ...create, id: `m${db.meetings.length + 1}` } as Row;
+      const created = { source: "GOOGLE_MEET", ...create, id: `m${db.meetings.length + 1}` } as Row;
       db.meetings.push(created);
       return created;
     },
@@ -89,6 +89,7 @@ function stored(over: Partial<Row> = {}): Row {
     workspaceId: "w",
     clientId: "c",
     calendarEventId: "ev1",
+    source: "GOOGLE_MEET", // the column's default: every Google ingest
     title: "Luke x Dan",
     transcriptText: "Notes by Gemini: …",
     attendees: [],
@@ -205,5 +206,12 @@ describe("the cron's retry pass", () => {
     expect(db.meetings.find((m) => m.id === "a")!.status).toBe("SUMMARISED");
     expect(db.meetings.find((m) => m.id === "b")!.status).toBe("ERROR");
     expect(db.meetings.find((m) => m.id === "c")!.status).toBe("ERROR");
+  });
+
+  it("leaves Foundry OS recordings to their own analysis (§231)", async () => {
+    db.meetings = [stored({ id: "os", calendarEventId: null, source: "FOUNDRY_OS" })];
+    ai.complete.mockResolvedValue(GOOD);
+    expect(await retryFailedSummaries("w")).toMatchObject({ due: 0 });
+    expect(ai.complete).not.toHaveBeenCalled();
   });
 });
