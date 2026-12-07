@@ -10,6 +10,17 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     osPendingAction: { updateMany: vi.fn(async () => ({ count: db.pendingClaims })) },
     osMemory: { deleteMany: vi.fn(async () => ({ count: db.memoriesDeleted })) },
+    osAgentHost: {
+      update: vi.fn(async () => ({})),
+      findMany: vi.fn(async () => [{ id: "h1", name: "Mac", actions: [], lastSeenAt: new Date(1_700_000_000_000) }]),
+    },
+    osAgentSession: {
+      findFirst: vi.fn(async () => ({
+        id: "s1", hostId: "h1", action: "echo", args: {}, state: "QUEUED", events: [], result: null, approvalId: null,
+        userId: "u", workspaceId: "w", idempotencyKey: "k", createdAt: new Date(1_700_000_000_000), updatedAt: new Date(1_700_000_001_000),
+      })),
+      updateMany: vi.fn(async () => ({ count: 1 })),
+    },
   },
 }));
 vi.mock("@/server/mcp/handler", () => ({ mcpToolByName: () => undefined }));
@@ -19,6 +30,7 @@ import { normaliseAnalysis } from "@/server/os/analysis";
 import { isWorker } from "@/server/os/worker";
 import { chat, deleteMemory, resolvePending } from "@/server/os/assistant";
 import { OsIngestError } from "@/server/os/ingest";
+import { listHosts, nextSession } from "@/server/os/agent";
 import type { OsActor } from "@/server/os/auth";
 
 const actor = { userId: "u", workspaceId: "w", user: { name: "Dan" } } as unknown as OsActor;
@@ -108,5 +120,16 @@ describe("assistant guards", () => {
   });
   it("forgetting someone else's memory is a 404", async () => {
     expect(await statusOf(deleteMemory(actor, "m1"))).toBe(404);
+  });
+});
+
+describe("agent wire format", () => {
+  it("sends times as epoch milliseconds, as the phone and host expect", async () => {
+    const [h] = await listHosts(actor);
+    expect(h.lastSeenAt).toBe(1_700_000_000_000);
+    const s = await nextSession({ hostId: "h1", userId: "u", workspaceId: "w" });
+    expect(s).toMatchObject({ id: "s1", state: "WORKING", createdAt: 1_700_000_000_000, updatedAt: 1_700_000_001_000, pendingApproval: null });
+    expect(s).not.toHaveProperty("userId");
+    expect(s).not.toHaveProperty("idempotencyKey");
   });
 });

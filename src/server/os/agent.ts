@@ -67,14 +67,29 @@ export async function validateHostBearer(req: Request): Promise<AgentHostActor |
 
 type SessionRow = Prisma.OsAgentSessionGetPayload<object>;
 
+// The contract's times are epoch milliseconds (the dev relay and the phone use numbers), so every
+// Date is converted on the way out rather than serialised as an ISO string.
+
 async function sessionView(s: SessionRow) {
   const a = s.approvalId ? await prisma.osAgentApproval.findUnique({ where: { id: s.approvalId } }) : null;
-  return { ...s, pendingApproval: a ? approvalView(a) : null };
+  return sessionWire(s, a ? approvalView(a) : null);
+}
+
+function sessionWire(s: SessionRow, pendingApproval: ReturnType<typeof approvalView> | null) {
+  return {
+    id: s.id, hostId: s.hostId, action: s.action, args: s.args, state: s.state,
+    createdAt: s.createdAt.getTime(), updatedAt: s.updatedAt.getTime(),
+    events: s.events, result: s.result, pendingApproval,
+  };
 }
 
 function approvalView(a: Prisma.OsAgentApprovalGetPayload<object>) {
   const expired = a.decision === "PENDING" && a.expiresAt.getTime() < Date.now();
-  return { ...a, decision: expired ? "EXPIRED" : a.decision };
+  return {
+    id: a.id, sessionId: a.sessionId, summary: a.summary, detail: a.detail, risk: a.risk,
+    decision: expired ? "EXPIRED" : a.decision,
+    requestedAt: a.createdAt.getTime(), expiresAt: a.expiresAt.getTime(), decidedAt: a.decidedAt?.getTime() ?? null,
+  };
 }
 
 function withEvent(events: Prisma.JsonValue, type: string, message: unknown): Event[] {
@@ -91,7 +106,7 @@ export async function listHosts(actor: OsActor) {
     select: { id: true, name: true, actions: true, lastSeenAt: true },
   });
   return hosts.map((h) => ({
-    hostId: h.id, name: h.name, actions: h.actions, lastSeenAt: h.lastSeenAt,
+    hostId: h.id, name: h.name, actions: h.actions, lastSeenAt: h.lastSeenAt?.getTime() ?? 0,
     online: !!h.lastSeenAt && Date.now() - h.lastSeenAt.getTime() < HOST_STALE_MS,
   }));
 }
@@ -182,7 +197,7 @@ export async function nextSession(host: AgentHostActor) {
       where: { id: s.id, state: "QUEUED" },
       data: { state: "WORKING", events: withEvent(s.events, "CLAIMED", "Picked up by host") as unknown as Prisma.InputJsonValue },
     });
-    if (taken.count === 1) return { ...s, state: "WORKING" };
+    if (taken.count === 1) return sessionWire({ ...s, state: "WORKING" }, null);
   }
   return null;
 }
