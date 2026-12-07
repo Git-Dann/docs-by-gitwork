@@ -103,6 +103,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /resolvePublicWiki|resolveWikiAccessUser|resolveWikiDriveAccess|resolveLaunchpadWriter|resolveBoardWriter|resolveCourseRequestAccess|resolveChangelogApprover|resolveWikiIdByPublicToken|verifyWikiAccessCookie|ByToken\(|\btoken\b|\bkey\b/,
   },
   {
+    prefix: "os/",
+    api: "/api/os",
+    why: "The Foundry OS phone (§230). withOsActor → validateOsBearer accepts only an \"os\"-scoped token from the first-party client, resolves its McpConnection's workspace, and re-checks the person with resolveMcpActor (mcp.connect) on every call. Every lookup is then by that user and workspace.",
+    proof: /withOsActor\(/,
+  },
+  {
     prefix: "vet/",
     api: "/api/vet",
     why: "A candidate's vetting link. The token identifies the session and is the only credential a candidate has; every handler passes it into the domain call that loads their row.",

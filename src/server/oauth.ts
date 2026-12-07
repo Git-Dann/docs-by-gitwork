@@ -26,8 +26,23 @@ export const ACCESS_TOKEN_TTL_SECONDS = 60 * 60; // 1 hour
 export const REFRESH_TOKEN_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 export const AUTH_CODE_TTL_SECONDS = 60; // RFC 6749 §4.1.2 recommends ≤10 min; 60s is plenty for Claude.
 
-export const SUPPORTED_SCOPES = ["mcp"] as const;
+// "mcp" gates /api/mcp. "os" gates /api/os/v1 (the Foundry OS phone, docs/foundry-os.md), and
+// only the first-party FOUNDRY_OS_CLIENT_ID may hold it. Each route checks for its own scope, so
+// a token for one never works on the other.
+export const SUPPORTED_SCOPES = ["mcp", "os"] as const;
 export type Scope = (typeof SUPPORTED_SCOPES)[number];
+
+/**
+ * The Foundry OS Android app: a public client (PKCE, no secret) with a fixed id, so the app can
+ * ship it. Not dynamically registered: /api/oauth/register only accepts https and loopback
+ * redirects, and an app's custom scheme is not something an arbitrary registrant should get.
+ * The row is created on first lookup (ensureFirstPartyClient), so there is nothing to seed.
+ */
+export const FOUNDRY_OS_CLIENT_ID = "foundry-os-android";
+export const FOUNDRY_OS_REDIRECT_URIS = [
+  "uk.co.gitwork.foundry.os:/oauth/callback",
+  "uk.co.gitwork.foundry.os.dev:/oauth/callback",
+] as const;
 
 const ACCESS_PREFIX = "foundry_at_";
 const REFRESH_PREFIX = "foundry_rt_";
@@ -70,10 +85,15 @@ export function verifyPkce(
 
 // ── scope helpers ──────────────────────────────────────────────────────────
 
-export function parseScope(raw: string | null | undefined): Scope[] {
+export function parseScope(raw: string | null | undefined, clientId?: string): Scope[] {
+  // The OS client gets "os" and nothing else, whatever it asks for; every other client can
+  // never get "os". So the scope a token carries follows from the client that holds it.
+  if (clientId === FOUNDRY_OS_CLIENT_ID) return ["os"];
   if (!raw) return ["mcp"]; // default
   const parts = raw.split(/\s+/).filter(Boolean);
-  const valid = parts.filter((p): p is Scope => (SUPPORTED_SCOPES as readonly string[]).includes(p));
+  const valid = parts.filter(
+    (p): p is Scope => (SUPPORTED_SCOPES as readonly string[]).includes(p) && p !== "os",
+  );
   return valid.length ? Array.from(new Set(valid)) : ["mcp"];
 }
 
@@ -84,7 +104,18 @@ export function formatScope(scopes: readonly Scope[]): string {
 // ── client lookup ──────────────────────────────────────────────────────────
 
 export async function findClientById(clientId: string): Promise<OAuthClient | null> {
+  if (clientId === FOUNDRY_OS_CLIENT_ID) return ensureFirstPartyClient();
   return prisma.oAuthClient.findUnique({ where: { id: clientId } });
+}
+
+/** The Foundry OS client row, created or brought back in line with the constants above. */
+async function ensureFirstPartyClient(): Promise<OAuthClient> {
+  const data = { clientName: "Foundry OS", redirectUris: [...FOUNDRY_OS_REDIRECT_URIS] };
+  return prisma.oAuthClient.upsert({
+    where: { id: FOUNDRY_OS_CLIENT_ID },
+    create: { id: FOUNDRY_OS_CLIENT_ID, ...data },
+    update: data,
+  });
 }
 
 const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);

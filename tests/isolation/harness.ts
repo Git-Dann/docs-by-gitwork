@@ -130,6 +130,11 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       return before.includes("code") ? victim.codeModule : null;
     case "variantId":
       return victim.codeVariant;
+    case "uploadId":
+    case "jobId":
+      return parent.startsWith("os/") ? victim.osUpload : null;
+    case "index":
+      return parent.startsWith("os/") ? "0" : null;
     case "id":
       return ID_BY_PARENT[stripParams(before)]?.(victim) ?? null;
     default:

@@ -212,6 +212,7 @@ model User {
   auditLogEntries           AuditLog[]
   meetingSummariesGenerated MeetingSummary[]        @relation("MeetingSummaryGenerator")
   meetingsOwned             Meeting[]               @relation("MeetingOwner")
+  osUploads                 OsUpload[]
   leaveRequests             LeaveRequest[]          @relation("LeaveRequester")
   leaveRequestsApproved     LeaveRequest[]          @relation("LeaveApprover")
   absences                  Absence[]               @relation("AbsenceUser")
@@ -464,6 +465,7 @@ model Workspace {
   auditLogs                   AuditLog[]
   meetingSummaries            MeetingSummary[]
   meetings                    Meeting[]
+  osUploads                   OsUpload[]
   aiResponseCache             AiResponseCache[]
   leaveRequests               LeaveRequest[]
   absences                    Absence[]
@@ -4569,8 +4571,23 @@ enum MeetingNoteStatus {
   ERROR // ingest/summarise failed
 }
 
+/// Where a Meeting came from. Everything before Foundry OS is a Google Meet ingest, hence the
+/// default: existing rows read as GOOGLE_MEET with no backfill.
+enum MeetingSource {
+  GOOGLE_MEET
+  FOUNDRY_OS // recorded on the Foundry OS phone and uploaded through /api/os/v1
+}
+
 model Meeting {
   id                   String              @id @default(cuid())
+  source               MeetingSource       @default(GOOGLE_MEET)
+  /// Length of the recording, for FOUNDRY_OS meetings. Google meetings use startedAt/endedAt.
+  durationMs           Int?
+  /// The structured analysis (people, dates, follow-ups, open questions) beyond summary,
+  /// decisions and action items. Shape owned by src/server/os/. Null until analysed.
+  analysis             Json?
+  /// The phone upload this meeting was made from (FOUNDRY_OS only).
+  osUpload             OsUpload?
   workspaceId          String
   workspace            Workspace           @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   // Attributed client. Scribe is client-scoped; unattributed meetings are not shown in Portal.
@@ -4626,9 +4643,74 @@ model MeetingActionItem {
   owner     String? // free-text owner name/email pulled from the transcript
   done      Boolean  @default(false)
   taskId    String? // the board Task created from this item (set on "Add task", cleared on remove)
+  dueDate   DateTime? // when the transcript gave one (Foundry OS analysis); null otherwise
   createdAt DateTime @default(now())
 
   @@index([meetingId])
+}
+
+// ── Foundry OS: recordings uploaded from the phone ─────────────────────
+// The phone records offline, then uploads a recording as verified WAV segments through
+// /api/os/v1 (contract: Git-Dann/foundry-os-android docs/api/foundry-os-ingest-v1.openapi.yaml).
+// One OsUpload per recording; completing it creates the FOUNDRY_OS Meeting. Audio is deleted
+// 30 days after completion (audioDeleteAfter); the meeting and its transcript stay.
+// See docs/foundry-os.md.
+
+enum OsUploadStatus {
+  RECEIVING // session open, segments arriving
+  QUEUED // every segment verified; waiting for transcription
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+model OsUpload {
+  id                String          @id @default(cuid())
+  workspaceId       String
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId            String
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+  /// Client-chosen, stable per recording. Replaying it resumes this session.
+  idempotencyKey    String
+  clientRecordingId String
+  title             String?
+  mode              String?
+  capturedAt        DateTime?
+  durationMs        Int?
+  format            Json?
+  /// The manifest the phone declared: [{ index, bytes, sha256, durationMs? }]. Every segment
+  /// must match it before the upload can complete.
+  manifest          Json
+  status            OsUploadStatus  @default(RECEIVING)
+  error             String?
+  meetingId         String?         @unique
+  meeting           Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  completedAt       DateTime?
+  /// When the audio may be deleted (completion + 30 days). The transcript is kept.
+  audioDeleteAfter  DateTime?
+  audioDeletedAt    DateTime?
+  segments          OsUploadSegment[]
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
+
+  @@unique([userId, idempotencyKey])
+  @@index([audioDeleteAfter])
+}
+
+/// One verified WAV segment. Bytes go through src/server/blob-storage.ts: the `data` column
+/// with the postgres driver, the bucket (storageKey) with s3.
+model OsUploadSegment {
+  id         String   @id @default(cuid())
+  uploadId   String
+  upload     OsUpload @relation(fields: [uploadId], references: [id], onDelete: Cascade)
+  index      Int
+  bytes      Int
+  sha256     String
+  storageKey String?
+  data       Bytes?
+  createdAt  DateTime @default(now())
+
+  @@unique([uploadId, index])
 }
 
 // ── Backstage (internal ops): leave + expenses ──────────────────────────

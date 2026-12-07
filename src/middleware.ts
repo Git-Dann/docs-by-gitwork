@@ -118,6 +118,9 @@ const PUBLIC_API_PATHS = [
   "/api/oauth",
   // MCP transport — its own bearer auth, never API_KEY. See src/server/mcp/auth.ts.
   "/api/mcp",
+  // Foundry OS phone ingest — its own bearer auth (an "os"-scoped OAuth token from the
+  // first-party client), never API_KEY. See src/server/os/auth.ts and docs/foundry-os.md.
+  "/api/os",
   // Scheduled jobs — each /api/cron/* route self-authenticates via the
   // `Authorization: Bearer ${CRON_SECRET}` header (checked in the handler), so
   // it must bypass the workspace API_KEY gate. Invoked by the VPS system crontab.

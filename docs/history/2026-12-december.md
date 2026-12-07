@@ -2008,3 +2008,28 @@ omission.
 - **`history-citations.test.ts` died with an ENOENT** when a file was deleted but not yet staged:
   `git ls-files` reads the index, so the file was still listed. An ordinary working state should
   not fail a test about citations, and the error named the wrong thing entirely.
+
+---
+
+## §230 — Foundry OS, step 1: the phone signs in and uploads its recordings
+
+Dan, 7 Dec: "I want to hit record, it then audits, determines speakers, people, tasks, summary,
+data, time etc." The Foundry OS phone (`Git-Dann/foundry-os-android`) already records offline and
+uploads verified segments to a dev server. This is the real destination. Full write-up:
+[`docs/foundry-os.md`](../foundry-os.md); the 17-step plan: `docs/plans/foundry-os-meeting-intelligence.md`.
+
+- **Sign-in is the existing OAuth server**, with a first-party public client
+  (`foundry-os-android`, custom-scheme redirects, created on first lookup) and a new `os` scope.
+  The OS client can only hold `os`, nobody else can get it, and `/api/mcp` now refuses a token
+  without `mcp`. Before this the scope was never checked, which was fine only while there was one.
+- **`/api/os/v1`** implements the phone's contract: create/resume, SHA-256-verified segments,
+  complete, job status. Completing makes a `FOUNDRY_OS` meeting owned by the recorder with no
+  client, so it is private by default.
+- **Audio is deleted after 30 days** by the daily retention job; transcripts stay.
+- **Nothing transcribes yet.** The job reports `queued` and says so, rather than inventing a
+  result. Transcription (whisper.cpp + pyannote) is step 3.
+- The isolation suite seeds an `OsUpload` per business and fills the new path params, so the three
+  new routes are covered rather than raising the uncovered count.
+- Tests: `src/server/os/__tests__/ingest.test.ts` (resume, 409 on a changed manifest, 422 on a bad
+  hash or header, 404 across people, one meeting however many completes, 30-day date, purge keeps
+  the record) and `auth.test.ts` (scope separation both ways, revoked connection).

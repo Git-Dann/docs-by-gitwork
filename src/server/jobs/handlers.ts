@@ -8,6 +8,7 @@ import type { JobHandler, JobType } from "@/server/jobs/types";
 import { runClientArchive } from "@/server/client-archive";
 import { runRetentionSweep } from "@/server/retention/sweep";
 import { purgeOldDispatchChats } from "@/server/dispatch/assistant/purge";
+import { purgeExpiredOsAudio } from "@/server/os/audio-retention";
 import { runCurator } from "@/server/curator/run";
 import { runForeman } from "@/server/foreman/run";
 import { runRecheckJob } from "@/server/provenance/recheck";
@@ -22,7 +23,9 @@ const registry: { [K in JobType]: JobHandler<K> } = {
     // Dispatch chats are deleted, not tiered to a cold store, so this runs whether or not the
     // workspace has one (runRetentionSweep skips workspaces without).
     const dispatchChats = payload.policyKey ? null : await purgeOldDispatchChats().catch((err) => ({ error: String(err).slice(0, 160) }));
-    return { ...result, dispatchChats } as unknown as Prisma.InputJsonValue;
+    // Foundry OS audio is deleted 30 days after upload (docs/foundry-os.md), cold store or not.
+    const osAudio = payload.policyKey ? null : await purgeExpiredOsAudio().catch((err) => ({ error: String(err).slice(0, 160) }));
+    return { ...result, dispatchChats, osAudio } as unknown as Prisma.InputJsonValue;
   },
   CURATOR_RUN: async (payload) => {
     const result = await runCurator({

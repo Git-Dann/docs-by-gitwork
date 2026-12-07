@@ -57,6 +57,8 @@ export type SideIds = {
   documentLink: string;
   courseRequest: string;
   meeting: string;
+  /** A Foundry OS phone upload (docs/foundry-os.md): its id is also the job id. */
+  osUpload: string;
   candidate: string;
   /** The staff record's public profile handle (/u/<slug>, CLAUDE.md §139). */
   profileSlug: string;
@@ -133,6 +135,7 @@ export function idsFor(side: Side): SideIds {
     documentLink: id(side, "document-link"),
     courseRequest: id(side, "course-request"),
     meeting: id(side, "meeting"),
+    osUpload: id(side, "os-upload"),
     candidate: id(side, "candidate"),
     profileSlug: `iso-${side}-profile`,
     staffDocument: id(side, "staff-document"),
@@ -305,6 +308,18 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.meeting.create({
     data: { id: i.meeting, workspaceId: i.workspace, clientId: i.client, title: m(side, "meeting"), summary: m(side, "meeting-summary"), actionItems: { create: [{ text: m(side, "action-item") }] } },
   });
+  await db.osUpload.create({
+    data: {
+      id: i.osUpload,
+      workspaceId: i.workspace,
+      userId: i.user,
+      idempotencyKey: `recording:iso-${side}`,
+      clientRecordingId: side === "a" ? "00000000-0000-4000-8000-00000000000a" : "00000000-0000-4000-8000-00000000000b",
+      title: m(side, "os-upload"),
+      manifest: [{ index: 0, bytes: 4, sha256: "0".repeat(64) }],
+      segments: { create: [{ index: 0, bytes: 4, sha256: "0".repeat(64), data: Buffer.from(m(side, "os-audio")) }] },
+    },
+  });
 
   await db.candidate.create({ data: { id: i.candidate, workspaceId: i.workspace, name: m(side, "candidate"), primaryStack: "TypeScript", email: `cand@iso-${side}.test`, profilePublic: true, profileSlug: i.profileSlug } });
   await db.staffDocument.create({
@@ -417,6 +432,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.clientDocumentLink.findMany({ where: { clientId: i.client }, orderBy: { id: "asc" } }),
     db.clientCourseRequest.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.meeting.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.osUpload.findMany({ where: ws, orderBy: { id: "asc" }, include: { segments: { orderBy: { id: "asc" } } } }),
     db.candidate.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.staffDocument.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.placement.findMany({ where: { candidateId: i.candidate }, orderBy: { id: "asc" } }),
