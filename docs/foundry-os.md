@@ -117,3 +117,16 @@ workspace's Anthropic key and model (adaptive thinking, server-side fallback), l
 token** issued from the phone (`POST agent/hosts {name}`, shown once, stored as a SHA-256,
 revoked with `DELETE agent/hosts/{id}`). A host only sees its own sessions; approvals are single
 use and expire after 10 minutes. Foundry runs nothing.
+
+## Push (UnifiedPush)
+The phone has no Google push service on GrapheneOS, so Foundry uses UnifiedPush, which speaks
+WebPush. `GET /api/os/v1/push` returns the VAPID public key (or `null`); the phone registers
+with its distributor (ntfy or similar) and `POST`s the endpoint plus its P-256 key and auth secret.
+`DELETE` with `{ endpoint }` forgets it.
+
+Foundry sends `meeting_ready` when analysis finishes and `approval_needed` when an agent asks.
+Payloads are `{ type, id, title }`, encrypted aes128gcm (RFC 8291), so the distributor can't read
+them. The endpoint is client-chosen: https only, checked by the SSRF guard at registration and sent
+through `fetchScannableUrl` with redirects off. 404/410 marks it dead. Five per person at most.
+VAPID keys are optional; without them most distributors still accept the message.
+Code: `src/server/os/push.ts`. Table: `OsPushSubscription` (additive).

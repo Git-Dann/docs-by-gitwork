@@ -2932,6 +2932,12 @@ export const osChatSchema = z.object({
 });
 export const osApproveSchema = z.object({ approve: z.boolean() });
 export const osMemorySchema = z.object({ text: z.string().trim().min(1).max(500) });
+export const osPushSchema = z.object({
+  endpoint: z.string().trim().url().max(2000),
+  p256dh: z.string().trim().min(40).max(200),
+  auth: z.string().trim().min(16).max(64),
+});
+export const osPushRemoveSchema = z.object({ endpoint: z.string().trim().max(2000) });
 export const osAgentHostIssueSchema = z.object({ name: z.string().trim().min(1).max(100) });
 export const osAgentSessionSchema = z.object({
   idempotencyKey: z.string().min(1).max(200),

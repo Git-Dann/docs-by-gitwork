@@ -2054,3 +2054,10 @@ on top of §230. Full write-up: [`docs/foundry-os.md`](../foundry-os.md).
 - **Agents (17):** the dev relay's contract, now in Foundry with per-host hashed tokens.
 - `mcpToolByName` exported from the MCP handler so the assistant reuses its tools, not copies.
 - Tests: `intelligence.test.ts` (speaker merge, analysis guard, worker secret, approval claim).
+
+## §232 — Foundry OS: push to the phone without Google
+
+- UnifiedPush (WebPush) for the Android app: `OsPushSubscription`, `/api/os/v1/push`
+  (GET key, POST register, DELETE). Sent when a meeting is analysed and when an agent asks for approval.
+- Encrypted with the existing `web-push` library; every send goes through the SSRF guard with redirects off.
+- Tests: `push.test.ts` (https and guard at registration, real encryption, no redirects, dead on 410).
