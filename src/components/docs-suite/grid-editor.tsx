@@ -24,7 +24,7 @@ import uiEnUS from "@univerjs/ui/locale/en-US";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/providers/theme-provider";
 // One definition of the workbook shape, shared with the server so the editor and the MCP
-// cannot drift apart on a format a third party owns (§237).
+// cannot drift apart on a format a third party owns (§238).
 import { blankWorkbook } from "@/lib/grid-workbook";
 // Univer's CSS is a separate entry the host imports (it is six `@univerjs/*` stylesheets behind
 // one re-export) and nothing imported it, so the grid rendered unstyled. Imported here, beside
@@ -78,7 +78,7 @@ const UNIVER_LOCALES = {
 /**
  * The editor holds the snapshot as a bare object, because that is what Univer's `initialData`
  * takes and what `/api/documents/[id]/file` returns. `GridWorkbook` is the same shape with names
- * on it, so this widens rather than converts — shared with `set_grid_content` over MCP (§237).
+ * on it, so this widens rather than converts — shared with `set_grid_content` over MCP (§238).
  */
 const blank = (name?: string) => blankWorkbook(name) as unknown as Record<string, unknown>;
 

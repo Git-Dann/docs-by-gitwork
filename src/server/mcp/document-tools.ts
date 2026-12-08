@@ -9,7 +9,7 @@
  *
  * Every tool here is a thin call onto the same server function the UI uses — `set_grid_content`
  * included, which composes a workbook with the editor's own `workbookFromSheets` and writes it
- * under the editor's own size ceiling (§237). None reimplements a rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
+ * under the editor's own size ceiling (§238). None reimplements a rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
  * caller may touch, exactly as `update_document` does, and a document outside it reports as "not
  * found" rather than "forbidden", so an id outside the caller's clients reveals nothing.
  */
@@ -158,7 +158,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
 
       // PDF used to record a PENDING row and say it would "complete shortly after". Nothing ever
       // completed it: no job reads `Export`, and the real PDF is rendered on demand by
-      // `/api/proposals/[id]/pdf`. So the tool reported progress that would never happen (§237).
+      // `/api/proposals/[id]/pdf`. So the tool reported progress that would never happen (§238).
       // It now either names the URL that produces the file, or says why it cannot.
       if (format === "PDF") {
         if (isFileBacked(doc.documentType)) {

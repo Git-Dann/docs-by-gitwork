@@ -5,7 +5,7 @@
  * editor to render. This started life inside the library list (§215) and was the only copy, so
  * anything else that built a document URL — the MCP's `editUrl`, a hand-typed link — sent a Press
  * document to the Blocks editor, which showed a scaffold of empty blocks over a .docx it could
- * not see and would have saved sections onto it (§237). `/app/docs/[id]` now redirects using this
+ * not see and would have saved sections onto it (§238). `/app/docs/[id]` now redirects using this
  * same map, so a wrong link is corrected rather than quietly opening the wrong editor.
  */
 

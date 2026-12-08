@@ -36,7 +36,7 @@ const render = (blocks: GanttBlock[]) =>
   );
 
 /** A full-height delivery bar. */
-const BAR = /group absolute top-2 h-7/g;
+const BAR = /class="absolute top-2 h-7"/g;
 /** The row-level expand chevron. */
 const CHEVRON = /aria-label="(Expand|Collapse) section"/g;
 

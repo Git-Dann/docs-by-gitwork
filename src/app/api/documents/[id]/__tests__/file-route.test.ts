@@ -63,7 +63,7 @@ describe("the document's own type decides the substrate", () => {
 
   it("caps both payloads, with the SAME ceilings the MCP writers use", () => {
     // The two constants used to be declared here, where only this route could see them. The MCP
-    // can now write both substrates (§237), so each ceiling lives beside its format and both
+    // can now write both substrates (§238), so each ceiling lives beside its format and both
     // writers import it — an agent must not be able to store what the editor then refuses to save.
     expect(route).toMatch(/import \{[^}]*MAX_PRESS_BYTES[^}]*\} from "@\/server\/documents\/press-body"/);
     expect(route).toMatch(/import \{[^}]*MAX_GRID_BYTES[^}]*\} from "@\/lib\/grid-workbook"/);

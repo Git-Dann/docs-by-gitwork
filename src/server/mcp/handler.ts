@@ -3329,7 +3329,7 @@ const TOOLS: ToolDef[] = [
       const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
 
       // A file-backed document's content is the file, not sections — the same split the route
-      // makes (§199). GRID joins PRESS here (§237).
+      // makes (§199). GRID joins PRESS here (§238).
       if (documentType === "PRESS" || documentType === "GRID") sectionsCreate = [];
       const pressDoc =
         documentType === "PRESS"
@@ -3400,7 +3400,7 @@ const TOOLS: ToolDef[] = [
           documentType: document.documentType,
           status: document.status,
           // Each type's own editor: a PRESS or GRID id sent to `/app/docs/<id>` opens Blocks,
-          // which cannot see a .docx or a workbook (§237).
+          // which cannot see a .docx or a workbook (§238).
           editUrl: documentHref(document),
         },
         `Created ${document.documentType} ${document.documentNumber}: "${document.title}"${

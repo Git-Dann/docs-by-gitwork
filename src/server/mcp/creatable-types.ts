@@ -21,7 +21,7 @@ import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES, type DocumentType } from "@/type
  */
 // DECK is the only file-backed type the MCP cannot author: its bytes are a vendored slide app's
 // own format and nothing here composes one. PRESS and GRID both can — PRESS from the Gitwork
-// template (§213), GRID from `blankWorkbook()` (§237) — so an agent asking for either gets what
+// template (§213), GRID from `blankWorkbook()` (§238) — so an agent asking for either gets what
 // the New-document modal gives a person, and `set_grid_content` / the Grid editor fill it in.
 const MCP_AUTHORABLE_FILE_TYPES = ["PRESS", "GRID"] as const;
 const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES.filter(

@@ -3,7 +3,7 @@
  *
  * Press documents could be created over MCP (§213) and then only edited by a person in the Press
  * editor. An agent asked to "write the handover doc" could produce the cover and nothing else —
- * which is a shell, not a document (§237).
+ * which is a shell, not a document (§238).
  *
  * The approach is deliberately narrow: this REPLACES the body between the cover and the section
  * properties, and touches nothing else in the package. The cover block (fenced by `COVER_OPEN` /

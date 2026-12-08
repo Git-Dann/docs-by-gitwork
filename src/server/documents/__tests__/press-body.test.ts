@@ -1,5 +1,5 @@
 /**
- * Writing a Press body — asserted on the BYTES, not on the code that wrote them (§237).
+ * Writing a Press body — asserted on the BYTES, not on the code that wrote them (§238).
  *
  * The thing that can go wrong here is not the markdown parsing; it is collateral damage. A body
  * writer that quietly dropped the cover, the section properties or the embedded fonts would still

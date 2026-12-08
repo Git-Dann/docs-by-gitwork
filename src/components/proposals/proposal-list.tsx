@@ -511,7 +511,7 @@ export function ProposalList() {
     // Where it opens is the type's own business — the same map the library cards use. This used
     // to special-case DECK and send everything else to the Blocks editor, so a brand-new Press
     // document or Grid spreadsheet opened in Blocks and showed an empty block list over content
-    // Blocks cannot see (§237). Deck is a full page load because it lives outside the app shell.
+    // Blocks cannot see (§238). Deck is a full page load because it lives outside the app shell.
     const href = documentHref(created.proposal);
     if (isDeck) {
       window.location.assign(href);

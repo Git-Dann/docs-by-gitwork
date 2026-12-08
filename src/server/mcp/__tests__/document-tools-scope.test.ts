@@ -169,7 +169,7 @@ describe("sharing", () => {
 
 describe("exporting", () => {
   // A PDF is rendered on demand from the SHARED view; nothing has ever completed an `Export` row.
-  // The tool used to record one as PENDING and promise it would finish (§237).
+  // The tool used to record one as PENDING and promise it would finish (§238).
   it("refuses a PDF of a document that has not been shared, rather than promising one", async () => {
     await expect(call("export_document", { documentId: "d1", format: "PDF" })).rejects.toThrow(
       /has not been shared/,

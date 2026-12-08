@@ -1,7 +1,7 @@
 /**
  * The Grid workbook snapshot — the shape `Document.gridDoc` holds.
  *
- * ONE definition, imported by the editor and by the server (§237). The editor had its own
+ * ONE definition, imported by the editor and by the server (§238). The editor had its own
  * `blankWorkbook()` and the MCP needed the same thing; two copies of a format that a third party
  * owns is a drift waiting to happen.
  *

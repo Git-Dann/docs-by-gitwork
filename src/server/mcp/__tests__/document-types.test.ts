@@ -1,6 +1,6 @@
 /**
  * Which document types the MCP may create — the guard a comment in `handler.ts` claimed for
- * months without the file existing (§237).
+ * months without the file existing (§238).
  *
  * The list is derived, not hand-typed, so the risk is not a typo: it is that a new document type
  * lands on the wrong side of the line and nobody notices, in EITHER direction. GRID sat excluded

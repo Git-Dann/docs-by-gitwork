@@ -36,7 +36,7 @@ export default async function ProposalEditorPage({ params }: ProposalEditorPageP
 
   // A file-backed document has no sections, so Blocks would render a scaffold of empty blocks
   // over a .docx or a workbook it cannot see — and saving would write sections onto it. Send it
-  // to its own editor instead of trusting every link in the product to be right (§237).
+  // to its own editor instead of trusting every link in the product to be right (§238).
   if (isFileBacked(initialProposal?.documentType)) {
     redirect(documentHref({ id, documentType: initialProposal.documentType }));
   }

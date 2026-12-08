@@ -1,5 +1,5 @@
 /**
- * Where a document opens (§237). The bug this guards is not a broken URL — it is a URL that
+ * Where a document opens (§238). The bug this guards is not a broken URL — it is a URL that
  * works and opens the WRONG editor, which looks like an empty document rather than an error.
  */
 import { describe, expect, it } from "vitest";
