@@ -2235,9 +2235,15 @@ The shape itself moved to `src/lib/grid-workbook.ts`, because the editor had its
 `blankWorkbook()` and the server needed the same thing; two copies of a format a third party owns
 is a drift waiting to happen. GRID also became creatable at all: the exclusion list was written
 when nothing could seed a workbook, and kept refusing one after `blankWorkbook()` existed. The
-comment in `handler.ts` claimed `document-types.test.ts` guarded that list. **That file did not
-exist.** It does now, and it asserts both directions — DECK out, PRESS and GRID in — because the
-failure here was a type sitting on the wrong side of the line with nobody noticing.
+comment in `handler.ts` claimed `document-types.test.ts` guarded that list, and the claim was half
+true: `src/types/__tests__/document-types.test.ts` existed, but it reconciled the type list against
+the Prisma enum and the create schema and said **nothing** about the MCP's narrowing — so the
+narrowing drifted unwatched. It asserts both directions now — DECK out, PRESS and GRID in — because
+the failure here was a type sitting on the wrong side of the line with nobody noticing.
+
+*(Corrected after the fact: the first write-up of this section, and the PR that carried it, said
+the file did not exist. It did; I had looked only in `src/server/mcp/__tests__/`. The guard was
+written as a second file with the same basename and has since been merged into the real one.)*
 
 Verified end to end: created through the MCP, written through the MCP, then opened in the real
 Grid editor, where `=SUM(B2:C2)` had computed to 26, 20 and 46 on a tab named *Hours*.

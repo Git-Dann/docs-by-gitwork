@@ -15,9 +15,10 @@ import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES, type DocumentType } from "@/type
  * composes a slide file, so creating one would hand back an empty shell the caller has no way to
  * fill. That is the whole of the narrowing, and it is DERIVED and named rather than a hand-typed
  * list that silently sat three types behind the enum.
- * `document-types.test.ts` asserts which file-backed types are creatable, so adding a fourth one
- * fails loudly instead of quietly becoming creatable — or quietly NOT becoming creatable, which
- * is how GRID sat excluded after it gained a server-side blank workbook.
+ * `src/types/__tests__/document-types.test.ts` asserts which file-backed types are creatable, so
+ * adding a fourth one fails loudly instead of quietly becoming creatable — or quietly NOT becoming
+ * creatable, which is how GRID sat excluded after it gained a server-side blank workbook. That
+ * file always existed; what it did NOT do, until §238, was assert this narrowing at all.
  */
 // DECK is the only file-backed type the MCP cannot author: its bytes are a vendored slide app's
 // own format and nothing here composes one. PRESS and GRID both can — PRESS from the Gitwork

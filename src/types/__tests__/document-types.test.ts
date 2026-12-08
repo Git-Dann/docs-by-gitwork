@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { proposalCreateSchema } from "@/server/validators";
-import { DOCUMENT_TYPES } from "@/types/proposal";
+import { MCP_CREATABLE_DOCUMENT_TYPES } from "@/server/mcp/creatable-types";
+import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 
 /**
  * The guard this file exists for.
@@ -56,5 +57,41 @@ describe("the create schema accepts every type", () => {
     // Guard against "fixing" the above by loosening the field to z.string().
     expect(proposalCreateSchema.safeParse({ title: "A document", documentType: "SPREADSHEET" }).success)
       .toBe(false);
+  });
+});
+
+/**
+ * Which of those types an MCP client may CREATE — the guard `handler.ts` has always claimed here.
+ *
+ * The claim was half true: this file existed, but it reconciled the type list with the database
+ * and the create schema and said nothing about the MCP's own narrowing. So the narrowing drifted
+ * unwatched, and GRID sat excluded long after `blankWorkbook()` could seed one (§238).
+ *
+ * The list is derived, not hand-typed, so the risk is not a typo: it is a new type landing on the
+ * wrong side of the line in EITHER direction. Both are asserted by name.
+ */
+describe("MCP creatable document types", () => {
+  it("creates everything except DECK", () => {
+    expect([...MCP_CREATABLE_DOCUMENT_TYPES].sort()).toEqual(
+      DOCUMENT_TYPES.filter((type) => type !== "DECK").sort(),
+    );
+  });
+
+  it("excludes DECK, whose bytes nothing here can compose", () => {
+    expect(MCP_CREATABLE_DOCUMENT_TYPES).not.toContain("DECK");
+  });
+
+  it("includes the file-backed types the server CAN seed", () => {
+    // Being file-backed is not the test — being fillable is. Both of these are seeded at create
+    // (`pressDoc` from the Gitwork template, `gridDoc` from `blankWorkbook`) and then writable:
+    // PRESS in the Press editor, GRID via `set_grid_content`.
+    expect(MCP_CREATABLE_DOCUMENT_TYPES).toContain("PRESS");
+    expect(MCP_CREATABLE_DOCUMENT_TYPES).toContain("GRID");
+  });
+
+  it("forces a decision about any NEW file-backed type", () => {
+    // If a fourth one is added, this fails and whoever added it has to say which side it is on —
+    // rather than it quietly inheriting whichever default the filter happens to give it.
+    expect([...FILE_BACKED_DOC_TYPES].sort()).toEqual(["DECK", "GRID", "PRESS"]);
   });
 });
