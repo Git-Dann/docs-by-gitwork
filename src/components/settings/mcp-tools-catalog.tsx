@@ -474,6 +474,59 @@ const TOOLS: Tool[] = [
     ],
   },
   {
+    name: "get_document",
+    blurb:
+      "Read one document in full — its sections and their content, status, client, and whether it has been shared, signed or exported.",
+    examples: ["Read me the scope section of the Speakify proposal.", "What's in the Big Wedge SOW?"],
+  },
+  {
+    name: "set_press_content",
+    blurb:
+      "Write the body of a Press (Word) document from markdown — headings, paragraphs, bullets and emphasis. The Gitwork cover, header and footer are kept. Requires the 'Manage documents' permission.",
+    examples: [
+      "Write up the handover notes in that Press document.",
+      "Replace the body of the Big Wedge review with these findings.",
+    ],
+  },
+  {
+    name: "set_grid_content",
+    blurb:
+      "Write the contents of a Grid spreadsheet — rows of values per sheet, formulas included. Replaces the whole workbook. Requires the 'Manage documents' permission.",
+    examples: [
+      "Put last quarter's hours into that Grid, one row per developer.",
+      "Build me a Grid budget with a SUM row at the bottom.",
+    ],
+  },
+  {
+    name: "share_document",
+    blurb:
+      "Turn a document's client share link on or off. The link is a credential — anyone holding it can read the document. Requires the 'Manage documents' permission.",
+    examples: ["Share the Speakify proposal and give me the link.", "Revoke the share on that SOW."],
+  },
+  {
+    name: "export_document",
+    blurb:
+      "Export a document as a PDF or for print, or mint its share link. Requires the 'Manage documents' permission.",
+    examples: ["Export the Big Wedge proposal as a PDF."],
+  },
+  {
+    name: "get_document_analytics",
+    blurb:
+      "How a shared document has actually been read — views, unique visitors, total time, and which sections held attention.",
+    examples: ["Has Speakify opened the proposal yet?", "Which sections did they spend longest on?"],
+  },
+  {
+    name: "list_signature_requests",
+    blurb: "Who has been asked to sign a document and who has. Read-only — sending for signature is still done in Docs.",
+    examples: ["Who still needs to sign the Big Wedge MSA?"],
+  },
+  {
+    name: "delete_document",
+    blurb:
+      "Permanently delete a document and its history. Cannot be undone, and a signed, executed document is refused. Requires the 'Manage documents' permission.",
+    examples: ["Delete that duplicate draft proposal."],
+  },
+  {
     name: "pulse_scan",
     blurb:
       "Run a Pulse production-readiness + security scan on a URL or GitHub repo and get a compact verdict — health score, confirmed issues, security/TLS/accessibility grades, and top fixes. Add a client to also save it as a full in-app scan on that client. Requires the 'Manage Pulse' permission.",

@@ -2218,3 +2218,77 @@ Tests: `src/components/tasks/__tests__/gantt-hover-tip.test.tsx` (no `title`; in
 pointer; below a bar at the top; inside the window at the left edge; gone on leave). These were
 sabotage-checked: all five fail against the old component. `qa-render.test.tsx` matched the bar by its
 old `group` class and now matches the exact class list.
+
+## §238 — The MCP can write a Press document and a Grid, and `export_document` stops promising a file
+
+Press and Grid could be *created* over MCP and then not written to. An agent asked to produce the
+handover note could make the cover and stop — a shell, not a document. Three changes, plus the
+things that fell out of looking.
+
+### Writing a spreadsheet
+
+`set_grid_content` takes rows of plain values, one list per sheet, and replaces the workbook. A
+leading `=` is a formula, `'=` escapes it to text, an empty cell is an absent cell — the rules
+every spreadsheet already uses, rather than new ones.
+
+The shape itself moved to `src/lib/grid-workbook.ts`, because the editor had its own
+`blankWorkbook()` and the server needed the same thing; two copies of a format a third party owns
+is a drift waiting to happen. GRID also became creatable at all: the exclusion list was written
+when nothing could seed a workbook, and kept refusing one after `blankWorkbook()` existed. The
+comment in `handler.ts` claimed `document-types.test.ts` guarded that list. **That file did not
+exist.** It does now, and it asserts both directions — DECK out, PRESS and GRID in — because the
+failure here was a type sitting on the wrong side of the line with nobody noticing.
+
+Verified end to end: created through the MCP, written through the MCP, then opened in the real
+Grid editor, where `=SUM(B2:C2)` had computed to 26, 20 and 46 on a tab named *Hours*.
+
+### Writing a Word document
+
+`set_press_content` takes markdown — headings, paragraphs, bullets, numbered lines, and
+bold/italic/code within a line — and replaces the body. Only the body: `press-body.ts` cuts
+between the cover fence and the `sectPr` and leaves the rest of the package untouched, so the
+cover, the running header, the footer with its page-number field, the embedded fonts and every
+relationship survive because they are never rebuilt.
+
+It refuses rather than guesses. A document with no `sectPr` is not one this made — a client's own
+.docx opened in Press — and cutting a body out of it on that assumption would destroy their file.
+
+Tables, images and links are *not* silently approximated. Word numbering lives in `numbering.xml`,
+a part this package does not have; the tool says what it supports and the rest comes through as
+text.
+
+The test asserts what SURVIVED, not what was written, and it was proved against the real bug: made
+to start from `<w:body>` instead of the cover fence, it fails with the whole cover missing.
+
+### `export_document` was promising a file nobody was making
+
+It recorded a PDF export as `PENDING` and said it would "complete shortly after". Nothing ever
+completed it: no job reads `Export`, and the real PDF is rendered on demand by
+`/api/proposals/[id]/pdf`. So the tool reported progress that would never happen.
+
+It now names the URL that produces the file, or says why it cannot — the renderer points Chromium
+at the public `/docs/<token>` view, so an unshared document has no page to render, and minting a
+share link is a decision about handing out a credential rather than something to do quietly on the
+way past. A PDF of a Press or Grid document is refused outright: its content is already a file.
+
+### Found on the way: a Press document opened in the wrong editor
+
+The MCP's `editUrl`, and the create-document modal, both sent a brand-new document to
+`/app/docs/<id>`. For PRESS and GRID that is the **Blocks** editor, which has no idea `pressDoc`
+or `gridDoc` exist: it rendered a scaffold of empty blocks over a real .docx, and saving would
+have written sections onto it. The map of where each type opens lived inside the library list
+component and was the only copy. It is `src/lib/document-href.ts` now, used by the list, the
+modal, the MCP — and by `/app/docs/[id]`, which redirects a file-backed document to its own
+editor rather than trusting every link in the product to be right.
+
+Two more copies collapsed while in there: the 25MB Press and 8MB Grid ceilings now live beside
+their formats and are imported by both writers, so an agent cannot store a document the editor
+would then refuse to save.
+
+### And the catalogue nobody was keeping
+
+`tool-catalog-parity.test.ts` reads `handler.ts` and `monitor-tools.ts`. It never read
+`document-tools.ts`, so the **seven** tools of §211 and §212 — reading, sharing, exporting,
+analytics, signatures, deletion — shipped without ever reaching the Settings page a user reads to
+decide what Claude may do with their workspace. They are listed now, and the test reads that
+module too.

@@ -1,5 +1,7 @@
 import { headers } from "next/headers";
+import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
+import { documentHref, isFileBacked } from "@/lib/document-href";
 import { ProposalEditorLayout } from "@/components/proposals/proposal-editor-layout";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
@@ -31,6 +33,13 @@ export default async function ProposalEditorPage({ params }: ProposalEditorPageP
     new Request("http://foundry.local", { headers: await headers() }),
   );
   const initialProposal = await loadDocumentForViewer(user, id).catch(() => null);
+
+  // A file-backed document has no sections, so Blocks would render a scaffold of empty blocks
+  // over a .docx or a workbook it cannot see — and saving would write sections onto it. Send it
+  // to its own editor instead of trusting every link in the product to be right (§238).
+  if (isFileBacked(initialProposal?.documentType)) {
+    redirect(documentHref({ id, documentType: initialProposal.documentType }));
+  }
 
   return (
     <AppShell

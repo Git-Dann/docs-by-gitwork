@@ -16,6 +16,8 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { MAX_GRID_BYTES } from "@/lib/grid-workbook";
+import { MAX_PRESS_BYTES } from "@/server/documents/press-body";
 import { prisma } from "@/lib/prisma";
 import {
   assertCan,
@@ -28,15 +30,6 @@ interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
-/**
- * A .docx carries its images inside the file, so this is the whole document, not a text body.
- * 25MB is generous for a document and still far below what would make `bytea` a problem — see
- * the note on `Document.pressDoc` about moving to object storage if that stops being true.
- */
-const MAX_PRESS_BYTES = 25 * 1024 * 1024;
-
-/** A workbook snapshot is JSON; the same 8MB ceiling the deck route uses, for the same reason. */
-const MAX_GRID_BYTES = 8 * 1024 * 1024;
 
 export async function GET(request: NextRequest, context: RouteContext) {
   try {

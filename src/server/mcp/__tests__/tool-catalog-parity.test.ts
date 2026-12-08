@@ -33,6 +33,9 @@ function toolNames(relative: string, indent = 4): string[] {
 const handler = [
   ...toolNames("src/server/mcp/handler.ts"),
   ...toolNames("src/server/mcp/monitor-tools.ts", 6),
+  // Spread into TOOLS from its own module (§211). It was NOT scanned here until §238, which is
+  // why seven document tools shipped and none of them ever reached the catalog a user reads.
+  ...toolNames("src/server/mcp/document-tools.ts"),
 ].sort();
 const catalog = toolNames("src/components/settings/mcp-tools-catalog.tsx");
 

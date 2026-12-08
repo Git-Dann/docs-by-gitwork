@@ -7,14 +7,22 @@
  * do anything with it (§211). Deleting one was the same gap in the other direction: an agent
  * could create a document but never undo it (§212).
  *
- * Every tool here is a thin call onto the same server function the UI uses. None reimplements a
- * rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
+ * Every tool here is a thin call onto the same server function the UI uses — `set_grid_content`
+ * included, which composes a workbook with the editor's own `workbookFromSheets` and writes it
+ * under the editor's own size ceiling (§238). None reimplements a rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
  * caller may touch, exactly as `update_document` does, and a document outside it reports as "not
  * found" rather than "forbidden", so an id outside the caller's clients reveals nothing.
  */
 
 import { z } from "zod";
+import {
+  MAX_GRID_BYTES,
+  workbookFromSheets,
+  type GridValue,
+} from "@/lib/grid-workbook";
 import { prisma } from "@/lib/prisma";
+import { isFileBacked } from "@/lib/document-href";
+import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
 import { allowedDocTypesForUser, canManageDocs, type EffectiveUser } from "@/server/auth/effective-user";
 import { getDocumentAnalytics } from "@/server/document-analytics";
 import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
@@ -113,10 +121,13 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
   {
     name: "export_document",
     description:
-      "Queue an export of a document and return the export record. PDF is produced asynchronously, " +
-      "so it comes back PENDING and completes shortly after; PRINT is ready immediately. " +
-      "SHARE_LINK is not a file — it mints the tokenised client link, the same as share_document. " +
-      "There is no DOCX export: a Press document already IS a .docx, so download it instead.",
+      "Export a document and return where to get it. PDF renders the document's shared client " +
+      "view with headless Chromium and returns the URL to download it from — the document has to " +
+      "be SHARED first (use share_document), because that shared view is what gets rendered. " +
+      "PRINT returns the printable in-app view. SHARE_LINK is not a file — it mints the tokenised " +
+      "client link, the same as share_document. There is no DOCX or XLSX export: a Press document " +
+      "already IS a .docx and a Grid IS a spreadsheet, so download those from their editors. " +
+      "Every URL returned needs your Foundry session (or, for a share link, the token itself).",
     inputSchema: {
       type: "object",
       properties: {
@@ -145,18 +156,200 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
         return textResult({ format, shareToken, url }, `${doc.title} is shared at a tokenised link.`);
       }
 
+      // PDF used to record a PENDING row and say it would "complete shortly after". Nothing ever
+      // completed it: no job reads `Export`, and the real PDF is rendered on demand by
+      // `/api/proposals/[id]/pdf`. So the tool reported progress that would never happen (§238).
+      // It now either names the URL that produces the file, or says why it cannot.
+      if (format === "PDF") {
+        if (isFileBacked(doc.documentType)) {
+          throw new Error(
+            `${doc.title} is a ${doc.documentType} document — its content is already a file, and the PDF renderer only knows how to draw a sectioned document. Download it from its own editor instead.`,
+          );
+        }
+        const shared = await prisma.document.findUniqueOrThrow({
+          where: { id: parsed.documentId },
+          select: { isShared: true, shareToken: true },
+        });
+        // The renderer points Chromium at the PUBLIC `/docs/<token>` view, because /app needs a
+        // session Chromium cannot carry. No share, no page to render — and minting one is a
+        // decision about handing out a credential, so it is asked for rather than assumed.
+        if (!shared.isShared || !shared.shareToken) {
+          throw new Error(
+            `${doc.title} has not been shared, and the PDF is rendered from its shared client view. Call share_document first — the link it mints is a credential, so only do that if the document is ready to leave the building.`,
+          );
+        }
+        const url = `/api/proposals/${parsed.documentId}/pdf`;
+        const record = await prisma.export.create({
+          data: { documentId: parsed.documentId, format, status: "READY", url, completedAt: new Date() },
+          select: { id: true, format: true, status: true, url: true, requestedAt: true, completedAt: true },
+        });
+        return textResult(
+          record,
+          `PDF of ${doc.title} is ready at ${url} — open it signed in to Foundry, and it downloads the rendered document.`,
+        );
+      }
+
+      const url = `/app/docs/${parsed.documentId}/print`;
       const record = await prisma.export.create({
-        data: {
-          documentId: parsed.documentId,
-          format,
-          status: format === "PDF" ? "PENDING" : "READY",
-          completedAt: format === "PDF" ? null : new Date(),
-        },
-        select: { id: true, format: true, status: true, requestedAt: true, completedAt: true },
+        data: { documentId: parsed.documentId, format, status: "READY", url, completedAt: new Date() },
+        select: { id: true, format: true, status: true, url: true, requestedAt: true, completedAt: true },
       });
+      return textResult(record, `${doc.title} is ready to print at ${url}.`);
+    },
+  },
+  {
+    name: "set_press_content",
+    description:
+      "Write the body of a PRESS (Word) document from markdown. The Gitwork cover, the running " +
+      "header and footer, the page size and the embedded fonts are kept exactly as they are — " +
+      "only the text after the cover is replaced, so send the WHOLE body each time, not an " +
+      "addition. Supported: `#`/`##`/`###` headings, paragraphs, `-` bullets, `1.` numbered " +
+      "lines, and `**bold**` / `*italic*` / `code` within a line. NOT supported: tables, images " +
+      "and links — those need Word parts this does not write, so write them in Press itself. " +
+      "Only works on a PRESS document made from the Gitwork template. Needs the 'Manage " +
+      "documents' permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentId: { type: "string", description: "The PRESS document's cuid." },
+        markdown: {
+          type: "string",
+          description: "The whole body, in the markdown subset above. Replaces what is there.",
+        },
+      },
+      required: ["documentId", "markdown"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = z
+        .object({ documentId: z.string().min(1), markdown: z.string().max(400_000) })
+        .parse(args);
+      const doc = await reachable(user, parsed.documentId);
+      assertCanManage(user, "write a document's contents");
+      if (doc.documentType !== "PRESS") {
+        throw new Error(
+          `${doc.title} is a ${doc.documentType} document. set_press_content only writes a PRESS (Word) document; use update_document for a proposal's sections.`,
+        );
+      }
+
+      const stored = await prisma.document.findUniqueOrThrow({
+        where: { id: parsed.documentId },
+        select: { pressDoc: true },
+      });
+      if (!stored.pressDoc) {
+        throw new Error(`${doc.title} has no Word file yet. Open it in Press once, then try again.`);
+      }
+
+      let bytes: Uint8Array;
+      try {
+        bytes = setPressBody(new Uint8Array(stored.pressDoc), parsed.markdown);
+      } catch (refusal) {
+        if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
+        throw refusal;
+      }
+      // The same ceiling the file route saves under, for the same reason: a document an agent
+      // writes has to be one the editor can then save back.
+      if (bytes.byteLength > MAX_PRESS_BYTES) {
+        throw new Error(
+          `That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB — over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`,
+        );
+      }
+
+      await prisma.document.update({
+        where: { id: parsed.documentId },
+        data: { pressDoc: Buffer.from(bytes) },
+      });
+      const words = parsed.markdown.split(/\s+/).filter(Boolean).length;
       return textResult(
-        record,
-        `${format} export of ${doc.title} is ${record.status.toLowerCase()}.`,
+        { id: parsed.documentId, words, bytes: bytes.byteLength },
+        `Wrote ${words} word${words === 1 ? "" : "s"} into ${doc.title}. Its cover, header and footer are untouched.`,
+      );
+    },
+  },
+  {
+    name: "set_grid_content",
+    description:
+      "Write the contents of a GRID (spreadsheet) document — rows of values, one list per sheet. " +
+      "This REPLACES the whole workbook, so send every sheet you want to keep, not just the " +
+      "changed one; read it back with get_document first if you are editing rather than filling " +
+      "a new one. A value starting with `=` is a formula (`=SUM(A1:A10)`); to write that as " +
+      "literal text, prefix it with an apostrophe (`'=not a formula`). An empty string or null " +
+      "leaves the cell empty. Rows are a plain grid — the first row is row 1, and nothing here " +
+      "sets fonts, colours or column widths. Only works on a GRID; use update_document for a " +
+      "proposal's sections. Needs the 'Manage documents' permission.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        documentId: { type: "string", description: "The GRID document's cuid." },
+        sheets: {
+          type: "array",
+          description: "One entry per sheet, in tab order. At least one.",
+          items: {
+            type: "object",
+            properties: {
+              name: { type: "string", description: "Tab name. Defaults to Sheet1, Sheet2, …" },
+              rows: {
+                type: "array",
+                description: "Rows of cell values, top to bottom. Ragged rows are fine.",
+                items: { type: "array", items: {} },
+              },
+            },
+            required: ["rows"],
+            additionalProperties: false,
+          },
+        },
+      },
+      required: ["documentId", "sheets"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const gridValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
+      const parsed = z
+        .object({
+          documentId: z.string().min(1),
+          sheets: z
+            .array(
+              z.object({
+                name: z.string().max(31).optional(),
+                rows: z.array(z.array(gridValue)),
+              }),
+            )
+            .min(1),
+        })
+        .parse(args);
+      const doc = await reachable(user, parsed.documentId);
+      assertCanManage(user, "write a spreadsheet's contents");
+      if (doc.documentType !== "GRID") {
+        throw new Error(
+          `${doc.title} is a ${doc.documentType} document, not a spreadsheet. set_grid_content only writes a GRID.`,
+        );
+      }
+
+      const workbook = workbookFromSheets(
+        parsed.sheets as Array<{ name?: string; rows: GridValue[][] }>,
+        doc.title,
+      );
+      // The same ceiling the editor saves under, checked BEFORE the write rather than after: a
+      // workbook too big to save from the UI should never get into the column in the first place.
+      const size = JSON.stringify(workbook).length;
+      if (size > MAX_GRID_BYTES) {
+        throw new Error(
+          `That workbook is ${(size / 1024 / 1024).toFixed(1)}MB of data — over the ${MAX_GRID_BYTES / 1024 / 1024}MB limit. Send fewer rows.`,
+        );
+      }
+
+      await prisma.document.update({
+        where: { id: parsed.documentId },
+        data: { gridDoc: workbook as unknown as object },
+      });
+      const cells = parsed.sheets.reduce(
+        (total, sheet) =>
+          total + sheet.rows.reduce((n, row) => n + row.filter((v) => v !== null && v !== "").length, 0),
+        0,
+      );
+      return textResult(
+        { id: parsed.documentId, sheets: workbook.sheetOrder.length, cells },
+        `Wrote ${cells} cell${cells === 1 ? "" : "s"} across ${workbook.sheetOrder.length} sheet${workbook.sheetOrder.length === 1 ? "" : "s"} into ${doc.title}.`,
       );
     },
   },
