@@ -40,7 +40,7 @@ import { WikiDocTabs } from "./wiki-doc-tabs";
 import { WikiMobileNav } from "./wiki-mobile-nav";
 import { clientVisibleSections } from "@/lib/wiki-client-visibility";
 import { isDocPageSection } from "@/lib/wiki-section-groups";
-import { useBoardCardIds, useSetWikiBoardEnabled, useSetWikiDashboardDefault } from "@/hooks/use-wiki-board";
+import { useBoardCardIds, useBoardReleases, useSetWikiBoardEnabled, useSetWikiDashboardDefault } from "@/hooks/use-wiki-board";
 import { usePermissions } from "@/hooks/use-permissions";
 import { WikiBlockersSection } from "./wiki-blockers-section";
 import type { CourseRequestPayload } from "./course-request-form";
@@ -1002,6 +1002,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (focus && focus.section !== activeSection) setFocus(null);
   }, [activeSection, focus]);
   const planTaskIds = useBoardCardIds({ mode: "internal", slug }, Boolean(wiki?.board.enabled) && activeSection === "intake");
+  const planReleases = useBoardReleases({ mode: "internal", slug }, Boolean(wiki?.board.enabled) && activeSection === "intake");
 
   if (isPending) {
     return (
@@ -1709,6 +1710,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
               categories={wiki!.intakeCategories}
               firstNumber={wiki!.blockers.length > 0 ? 2 : 1}
               planTaskIds={planTaskIds}
+              releases={planReleases}
               onOpenOnPlan={linkPlanAndRequests ? (taskId) => goTo("board", taskId) : undefined}
               focusItemId={focusOn("intake")}
             />

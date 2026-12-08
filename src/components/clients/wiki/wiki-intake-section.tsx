@@ -6,6 +6,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowUpTrayIcon,
   ArrowUturnLeftIcon,
+  BugAntIcon,
   ChatBubbleLeftIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -61,6 +62,8 @@ import { RequestThread } from "@/components/clients/wiki/request-thread";
 import { useToast } from "@/components/ui/toast";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { WikiPageActions } from "./wiki-page-header";
+import type { WikiBoardRelease } from "@/types/wiki-board";
+import { useBoardRefresh } from "@/hooks/use-wiki-board";
 
 /** A full-width labelled action in a request's details card. */
 const sideBtn =
@@ -192,6 +195,7 @@ export function WikiIntakeSection({
   planTaskIds,
   onOpenOnPlan,
   focusItemId,
+  releases = [],
 }: {
   slug: string;
   token?: string;
@@ -210,6 +214,8 @@ export function WikiIntakeSection({
   onOpenOnPlan?: (taskId: string) => void;
   /** Open on this request, expanded (from a card's "From a request"). */
   focusItemId?: string | null;
+  /** The plan's releases (§238): a request can be given one, and shows on the Timeline under it. */
+  releases?: WikiBoardRelease[];
 }) {
   const num = (i: number) => String(firstNumber + i).padStart(2, "0");
   const isInternal = mode === "internal";
@@ -262,6 +268,31 @@ export function WikiIntakeSection({
   /** Keyed by item id: a failed Withdraw happens with no edit panel open, so a
    *  bare string would have nowhere to render and the failure would be silent. */
   const [rowError, setRowError] = useState<{ id: string; message: string } | null>(null);
+  const releaseById = useMemo(() => new Map(releases.map((r) => [r.id, r])), [releases]);
+  const releaseLabel = (id: string | null) => {
+    const r = id ? releaseById.get(id) : undefined;
+    return r ? (r.version ?? r.label) : null;
+  };
+  /** The team can always set a request's release; the client only while they can still edit it. */
+  const canSetRelease = (item: WikiIntakeItemRecord) => isInternal || CLIENT_EDITABLE.includes(item.status);
+  const [savingReleaseId, setSavingReleaseId] = useState<string | null>(null);
+  // The Timeline shows a request under its release, so re-read the plan once one is set.
+  const refreshBoard = useBoardRefresh(isInternal ? { mode: "internal", slug } : { mode: "public", token: token ?? "" });
+  async function setItemRelease(item: WikiIntakeItemRecord, releaseId: string | null) {
+    setRowError(null);
+    setSavingReleaseId(item.id);
+    try {
+      const saved = isInternal
+        ? await updateItem.mutateAsync({ id: item.id, data: { releaseId } })
+        : await updatePublic.mutateAsync({ id: item.id, patch: { releaseId } });
+      setLocalItems((prev) => prev.map((i) => (i.id === saved.id ? { ...i, ...saved } : i)));
+      refreshBoard();
+    } catch (err) {
+      setRowError({ id: item.id, message: err instanceof Error ? err.message : "Could not set its release." });
+    } finally {
+      setSavingReleaseId(null);
+    }
+  }
   const [activeTab, setActiveTab] = useState<string>("ALL");
   const { sort: requestSort, sortBy: sortRequestsBy } = useStoredSort(
     `foundry.requests.sort.v1`,
@@ -1110,9 +1141,12 @@ export function WikiIntakeSection({
                                 375px the sub-line really does cut off mid-name, measured. */}
                             <span
                               title={item.title}
-                              className="block truncate text-[13px] font-semibold text-[var(--text-1)]"
+                              className="flex min-w-0 items-center gap-1 text-[13px] font-semibold text-[var(--text-1)]"
                             >
-                              {item.title}
+                              {item.type === "BUG" ? (
+                                <BugAntIcon className="h-3.5 w-3.5 shrink-0 text-red-600" aria-label="Bug" data-request-bug />
+                              ) : null}
+                              <span className="truncate">{item.title}</span>
                             </span>
                             {/* Below md there are no Category/Priority/From/Updated
                                 columns, so their values ride here instead. */}
@@ -1134,6 +1168,15 @@ export function WikiIntakeSection({
                               >
                                 <RectangleStackIcon className="h-3 w-3" aria-hidden />
                                 On the plan
+                              </span>
+                            ) : null}
+                            {releaseLabel(item.releaseId) ? (
+                              <span
+                                data-request-release={item.releaseId}
+                                className="mr-2 mt-0.5 inline-flex items-center rounded-[4px] border border-[var(--border-2)] px-1 text-[10px] tracking-[0.04em] text-[var(--text-2)]"
+                                style={{ fontFamily: MONO }}
+                              >
+                                {releaseLabel(item.releaseId)}
                               </span>
                             ) : null}
                             {itemComments.length > 0 && (
@@ -1447,6 +1490,32 @@ export function WikiIntakeSection({
                                     ["Stage", <StageChip key="s" stage={item.stage} />],
                                     ["Category", displayCategory(categories, item)],
                                     ["Priority", item.priority.charAt(0) + item.priority.slice(1).toLowerCase()],
+                                    releases.length > 0 || item.releaseId
+                                      ? [
+                                          "Release",
+                                          canSetRelease(item) && releases.length > 0 ? (
+                                            <select
+                                              key="rel"
+                                              value={item.releaseId && releaseById.has(item.releaseId) ? item.releaseId : ""}
+                                              disabled={savingReleaseId === item.id}
+                                              onChange={(e) => void setItemRelease(item, e.target.value || null)}
+                                              aria-label="Release"
+                                              data-request-release-picker
+                                              className="app-select-compact w-auto max-w-[180px]"
+                                            >
+                                              <option value="">No release</option>
+                                              {releases.map((r) => (
+                                                <option key={r.id} value={r.id}>
+                                                  {r.version ?? r.label}
+                                                  {r.name ? ` · ${r.name}` : ""}
+                                                </option>
+                                              ))}
+                                            </select>
+                                          ) : (
+                                            (releaseLabel(item.releaseId) ?? "—")
+                                          ),
+                                        ]
+                                      : null,
                                     ["Raised by", item.requestedBy ?? "—"],
                                     [
                                       "Logged",

@@ -20,7 +20,7 @@
  */
 
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
+import { BugAntIcon, CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
 import { menuPanel } from "@/components/ui/menu-styles";
@@ -36,6 +36,7 @@ import {
   quarterBands,
   releasePercent,
   releaseState,
+  requestsByRelease,
   spanX,
   timelineCounts,
   timelineColumns,
@@ -50,7 +51,8 @@ import {
 } from "@/lib/wiki-board-timeline";
 import type { BoardReleaseForm } from "@/hooks/use-wiki-board";
 import { SIGN_OFF_LABELS } from "@/lib/wiki-board";
-import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
+import { STAGE_LABEL } from "@/lib/wiki-request-stage";
+import type { WikiBoardCard, WikiBoardRelease, WikiBoardRequest } from "@/types/wiki-board";
 
 /** The sign-off chip on a Timeline row, short to fit (§234). */
 const SIGN_OFF_SHORT = { approved: "Approved", go_ahead: "Go ahead", changes_requested: "Changes" } as const;
@@ -93,7 +95,22 @@ interface BarSource {
 type Row =
   | { kind: "version"; key: string; title: string; version: string | null; name: string | null; single: WikiBoardRelease | null; parts: number; bar: BarSource | null; state: ReleaseState; waiting: number; hidden: boolean; count: number; dropId: string | null }
   | { kind: "part"; key: string; release: WikiBoardRelease; state: ReleaseState; waiting: number; count: number }
-  | { kind: "card"; card: WikiBoardCard; release: WikiBoardRelease | null; nested: boolean };
+  | { kind: "card"; card: WikiBoardCard; release: WikiBoardRelease | null; nested: boolean }
+  | { kind: "request"; request: WikiBoardRequest; release: WikiBoardRelease; nested: boolean };
+
+/** A request's tone on the Timeline (§238): the same families as the cards it would become. */
+const REQUEST_RAIL_TONE: Record<WikiBoardRequest["type"], string> = {
+  BUG: "text-red-700",
+  FEEDBACK: "text-amber-700",
+  TASK: "text-[var(--text-1)]",
+  DESIGN: "text-[var(--text-1)]",
+};
+const REQUEST_BAR_TONE: Record<WikiBoardRequest["type"], string> = {
+  BUG: BAR_TONE.bug,
+  FEEDBACK: BAR_TONE.feedback,
+  TASK: BAR_TONE.feature,
+  DESIGN: BAR_TONE.feature,
+};
 
 const dropKey = (releaseId: string | null) => `rel:${releaseId ?? "none"}`;
 
@@ -123,6 +140,8 @@ export function WikiBoardTimeline({
   filtered = false,
   showHidden = false,
   editing = {},
+  requests = [],
+  onOpenRequest,
 }: {
   /** The cards in view, already filtered the way the Board is (hidden cards included only when shown). */
   cards: WikiBoardCard[];
@@ -137,6 +156,10 @@ export function WikiBoardTimeline({
   /** "Show hidden" is ticked on the Plan: hidden releases show here too, dimmed. */
   showHidden?: boolean;
   editing?: TimelineEditing;
+  /** Requests with a release (§238), already filtered the way the cards are. */
+  requests?: WikiBoardRequest[];
+  /** Open a request on the Requests page. Absent, request rows are read-only. */
+  onOpenRequest?: (id: string) => void;
 }) {
   const [scale, setScale] = useState<TimelineScale>("weeks");
   const today = useMemo(() => dayOf(new Date()), []);
@@ -148,9 +171,22 @@ export function WikiBoardTimeline({
   const approvedOpen = useMemo(() => approvedOpenByRelease(cards), [cards]);
   const stateOf = (r: WikiBoardRelease) => releaseState(r, today, approvedOpen.get(r.id) ?? 0);
   const counts = useMemo(() => timelineCounts(cards, releases, today), [cards, releases, today]);
+  const shownRequests = useMemo(
+    () => requestsByRelease(requests, new Set(cards.map((c) => c.id)), { showCompleted, onlyBehind }),
+    [requests, cards, showCompleted, onlyBehind],
+  );
   const groups = useMemo(
-    () => timelineGroups(cards, releases, { today, showCompleted, showApproved, onlyBehind, showHidden, showEmpty: !filtered && !searching }),
-    [cards, releases, today, showCompleted, showApproved, onlyBehind, showHidden, filtered, searching],
+    () =>
+      timelineGroups(cards, releases, {
+        today,
+        showCompleted,
+        showApproved,
+        onlyBehind,
+        showHidden,
+        showEmpty: !filtered && !searching,
+        requestReleaseIds: new Set(shownRequests.keys()),
+      }),
+    [cards, releases, today, showCompleted, showApproved, onlyBehind, showHidden, filtered, searching, shownRequests],
   );
   const versions = useMemo(() => versionRows(groups), [groups]);
   // The calendar spans the releases shown, so hiding finished ones brings it closer to today.
@@ -223,7 +259,8 @@ export function WikiBoardTimeline({
     const single = parts.length === 1 ? parts[0] : null;
     const states = parts.filter((p) => !p.hidden || parts.every((q) => q.hidden)).map(stateOf);
     const span = versionSpan(parts);
-    const count = v.parts.reduce((n, p) => n + p.cards.length, 0);
+    const reqs = (r: WikiBoardRelease) => shownRequests.get(r.id) ?? [];
+    const count = v.parts.reduce((n, p) => n + p.cards.length + reqs(p.release!).length, 0);
     rows.push({
       kind: "version",
       key: v.key,
@@ -242,8 +279,9 @@ export function WikiBoardTimeline({
     if (!open) continue;
     for (const p of v.parts) {
       const r = p.release!;
-      if (!single) rows.push({ kind: "part", key: `p:${r.id}`, release: r, state: stateOf(r), waiting: waitingCount(r, approvedOpen.get(r.id) ?? 0), count: p.cards.length });
+      if (!single) rows.push({ kind: "part", key: `p:${r.id}`, release: r, state: stateOf(r), waiting: waitingCount(r, approvedOpen.get(r.id) ?? 0), count: p.cards.length + reqs(r).length });
       for (const c of p.cards) rows.push({ kind: "card", card: c, release: r, nested: !single });
+      for (const q of reqs(r)) rows.push({ kind: "request", request: q, release: r, nested: !single });
     }
   }
 
@@ -390,6 +428,8 @@ export function WikiBoardTimeline({
                     </div>
                     {editing.onSaveRelease ? <EditRelease release={row.release} onSave={editing.onSaveRelease} onSetHidden={editing.onSetHidden} /> : null}
                   </DropRow>
+                ) : row.kind === "request" ? (
+                  <RailRequest key={`r-${row.request.id}`} request={row.request} nested={row.nested} onOpen={onOpenRequest} />
                 ) : (
                   <RailCard
                     key={row.card.id}
@@ -446,6 +486,8 @@ export function WikiBoardTimeline({
                   <BarRow key={`vb-${row.key}`} label={row.title} bar={row.bar} isRelease={Boolean(row.version)} state={row.state} waiting={row.waiting} range={range} scale={scale} tone="version" />
                 ) : row.kind === "part" ? (
                   <BarRow key={`pb-${row.key}`} label={row.release.label} bar={row.release} isRelease state={row.state} waiting={row.waiting} range={range} scale={scale} tone="part" />
+                ) : row.kind === "request" ? (
+                  <RequestBar key={`rb-${row.request.id}`} request={row.request} release={row.release} range={range} scale={scale} onOpen={onOpenRequest} />
                 ) : (
                   <CardRow
                     key={`cb-${row.card.id}`}
@@ -527,6 +569,7 @@ function RailCard({
     <>
       {behind ? <span className="h-1.5 w-1.5 shrink-0 rounded-full bg-red-600" title="Behind schedule" aria-label="Behind schedule" /> : null}
       {card.hidden ? <EyeSlashIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" aria-label="Hidden from the plan" /> : null}
+      {t === "bug" ? <BugAntIcon className="h-3.5 w-3.5 shrink-0 text-red-600" aria-label="Bug" data-timeline-bug /> : null}
       <span className={cn("min-w-0 flex-1 truncate text-[13px]", RAIL_TONE[t] ?? "text-[var(--text-3)]", (card.status === "DONE" || card.hidden) && "opacity-60")}>{card.title}</span>
       {card.signOff ? (
         <span
@@ -689,6 +732,8 @@ function CardRow({
     <span aria-hidden>✓</span>
   ) : behind ? (
     <ExclamationTriangleIcon className="h-3 w-3 shrink-0 text-red-600" aria-label="Behind schedule" />
+  ) : t === "bug" ? (
+    <BugAntIcon className="h-3 w-3 shrink-0" aria-label="Bug" />
   ) : null;
   const tip = [card.title, behind ? "Behind schedule" : null, card.signOff ? SIGN_OFF_LABELS[card.signOff] : null].filter(Boolean).join(" · ");
   return (
@@ -870,5 +915,82 @@ export function ReleaseForm({
         </button>
       </div>
     </form>
+  );
+}
+
+/** A request's row on the rail (§238): it isn't on the board yet, so it's marked as a request. */
+function RailRequest({ request, nested, onOpen }: { request: WikiBoardRequest; nested: boolean; onOpen?: (id: string) => void }) {
+  const bug = request.type === "BUG";
+  const tip = `${request.title} · A request, not on the board yet · ${STAGE_LABEL[request.stage]}`;
+  const cls = cn("flex h-full min-w-0 flex-1 items-center gap-2 pr-1 text-left", nested ? "pl-10" : "pl-7");
+  const inner = (
+    <>
+      {bug ? <BugAntIcon className="h-3.5 w-3.5 shrink-0 text-red-600" aria-label="Bug" data-timeline-bug /> : null}
+      <span className={cn("min-w-0 flex-1 truncate text-[13px]", REQUEST_RAIL_TONE[request.type])}>{request.title}</span>
+      <span
+        className="shrink-0 rounded-[4px] border border-dashed border-[var(--border-2)] px-1 text-[9px] uppercase tracking-[0.06em] text-[var(--text-3)]"
+        style={MONO}
+      >
+        Request
+      </span>
+    </>
+  );
+  return (
+    <div className="flex w-full items-center border-b border-[var(--border-2)] bg-[var(--surface-0)] pr-1" style={{ height: ROW_H }} data-timeline-request={request.id}>
+      {onOpen ? (
+        <button type="button" className={cn(cls, "hover:bg-[var(--surface-1)]")} title={tip} onClick={() => onOpen(request.id)}>
+          {inner}
+        </button>
+      ) : (
+        <div className={cls} title={tip}>
+          {inner}
+        </div>
+      )}
+    </div>
+  );
+}
+
+/** A request's bar: its release's dates, dashed, because it isn't on the board yet (§238). */
+function RequestBar({
+  request,
+  release,
+  range,
+  scale,
+  onOpen,
+}: {
+  request: WikiBoardRequest;
+  release: WikiBoardRelease;
+  range: { start: number; end: number };
+  scale: TimelineScale;
+  onOpen?: (id: string) => void;
+}) {
+  const span = spanX(release.startDate, release.endDate, range, scale);
+  const cls = cn(
+    "absolute top-1/2 flex h-6 -translate-y-1/2 items-center gap-1 overflow-hidden rounded-[6px] border border-dashed px-2 text-[11px]",
+    REQUEST_BAR_TONE[request.type],
+  );
+  const tip = `${request.title} · Request · ${STAGE_LABEL[request.stage]}`;
+  const body = (
+    <>
+      {request.type === "BUG" ? <BugAntIcon className="h-3 w-3 shrink-0" aria-label="Bug" /> : null}
+      <span className="truncate">{span && span.width >= 60 ? request.title : ""}</span>
+    </>
+  );
+  return (
+    <div className="relative border-b border-[var(--border-2)]" style={{ height: ROW_H }}>
+      {span ? (
+        onOpen ? (
+          <button type="button" className={cn(cls, "text-left hover:brightness-95")} style={{ left: span.x, width: span.width }} title={tip} onClick={() => onOpen(request.id)}>
+            {body}
+          </button>
+        ) : (
+          <div className={cls} style={{ left: span.x, width: span.width }} title={tip}>
+            {body}
+          </div>
+        )
+      ) : (
+        <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-4)]">No dates yet</span>
+      )}
+    </div>
   );
 }

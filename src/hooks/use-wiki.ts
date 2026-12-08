@@ -785,7 +785,7 @@ export function useCreatePublicWikiIntakeItem(token: string) {
 export function useUpdateWikiIntakeItem(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: Partial<WikiIntakeItemPayload> & { status?: "NEW" | "TRIAGED" | "PROMOTED" | "CLOSED" } }) =>
+    mutationFn: ({ id, data }: { id: string; data: Parameters<typeof updateWikiIntakeItemApi>[2] }) =>
       updateWikiIntakeItemApi(slug, id, data),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
   });
