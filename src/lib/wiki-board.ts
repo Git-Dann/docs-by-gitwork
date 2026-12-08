@@ -27,6 +27,23 @@ export function isFeedbackKind(v: unknown): v is FeedbackKind {
   return typeof v === "string" && (FEEDBACK_KINDS as readonly string[]).includes(v);
 }
 
+/**
+ * What a card's sign-off button may send (§235): a kind that is stored, or "completed", which is
+ * never stored as itself. The server turns Completed into a move to the Done column and an
+ * approval, and takes a top-level card off the plan (hidden, not deleted).
+ */
+export const FEEDBACK_ACTIONS = [...FEEDBACK_KINDS, "completed"] as const;
+export type FeedbackAction = (typeof FEEDBACK_ACTIONS)[number];
+
+export function isFeedbackAction(v: unknown): v is FeedbackAction {
+  return typeof v === "string" && (FEEDBACK_ACTIONS as readonly string[]).includes(v);
+}
+
+/** The column Completed moves a card to: the board's first Done-stage column. */
+export function completedLane<L extends { stage: string }>(lanes: readonly L[]): L | null {
+  return lanes.find((l) => l.stage === "DONE") ?? null;
+}
+
 /** The item types a card can be created as from the board. A sub-item needs a parent feature card. */
 export const CLIENT_CARD_TYPES = ["feature", "subitem", "bug", "feedback"] as const;
 export type ClientCardType = (typeof CLIENT_CARD_TYPES)[number];
@@ -141,7 +158,7 @@ export function isAddressableSubItem(
  * What the feedback composer needs before it can send. A comment needs words; "Changes needed"
  * needs to say what to change, or the team has nothing to act on; "Approved" can stand alone.
  */
-export function feedbackRefusal(kind: FeedbackKind, body: string | null | undefined): string | null {
+export function feedbackRefusal(kind: FeedbackAction, body: string | null | undefined): string | null {
   const text = body?.trim() ?? "";
   if (text.length > BOARD_LIMITS.feedback) return `Keep it under ${BOARD_LIMITS.feedback.toLocaleString("en-GB")} characters.`;
   if (kind === "comment" && !text) return "Write something first.";

@@ -2110,3 +2110,42 @@ the same entry. On Wedge, 37 of 43 approved cards were in To do or Backlog.
 
 Tests: `src/lib/__tests__/wiki-board.test.ts`, `src/server/__tests__/wiki-board.test.ts`,
 `src/components/clients/wiki/__tests__/wiki-board-card-dialog.test.tsx`.
+
+## §235 — Completed: a client can mark a card done from any column
+
+Luke, on Wedge's Board: *"These are all completed but I cant mark them off, is there something I
+need to do first?"* His cards sat in an early custom column ("Technical Audit"). The dialog's only
+yes there was Go ahead (§234), and nothing on the card marked it done or took it off the board.
+Dan asked for one button with a small chevron offering **Changes needed**, **Go ahead** and
+**Completed**, where Completed *"clears it from the client wiki"*.
+
+- **The split button.** The card dialog's bottom bar has one split button. Its main half is the
+  §234 yes: Go ahead before review, Approve in review or done, shown as given once it is. The
+  chevron opens a menu (Headless UI `Menu`, anchored, so the dialog can't clip it) with three
+  choices: Changes needed (still needs a note), the same yes, and Completed. The separate Changes
+  needed button is gone.
+- **Completed is one server call.** It is a feedback action, not a stored kind (`FEEDBACK_ACTIONS`
+  in `src/lib/wiki-board.ts`), so no schema change. `addBoardFeedback` hands it to
+  `completeBoardCard`, which:
+  - moves the card to the board's first Done-stage column (`completedLane`), using the same guarded
+    write as a drag (`moveTaskForClient` with `expect`). A card someone else moved meanwhile is a
+    409, and nothing is approved or hidden;
+  - records an `approved` entry with any note;
+  - takes a top-level card off the plan with the §214 hidden mark. It is hidden, not deleted:
+    **Show hidden** on the Plan brings it back;
+  - sends the team **one** notification, *"Luke M. marked "…" completed"*, not one per step.
+    `applyPlanHidden` is the lock-and-mark part of `setBoardCardHidden`, shared so Completed doesn't
+    add a "hid from the plan" notification.
+- **A sub-item** is moved to Done and approved, but not hidden: it stays inside its feature.
+- **The board closes the popup** after Completed (`onCompleted`) and says where the card went.
+- **A sub-item has no Release field.** Dan, on a sub-item showing its own Release picker: a sub-item
+  ships with its feature, so the field is gone from the dialog (when adding one too). The Plan only
+  ever placed top-level cards by release, so nothing that was shown changes.
+- The team gets the same menu. The team's Completed is recorded as Gitwork's, like its other
+  sign-offs, and tells nobody.
+
+Tests: `src/server/__tests__/wiki-board.test.ts` (Completed: from an early column, one
+notification, already done, a 409 that leaves nothing behind, no dev tasks), and
+`src/components/clients/wiki/__tests__/wiki-board-card-dialog.test.tsx` (the menu's choices,
+Completed from Backlog, Changes needed still asks, no Release on a sub-item). Sabotage-checked:
+with the Completed branch or the sub-item rule removed, those tests fail.

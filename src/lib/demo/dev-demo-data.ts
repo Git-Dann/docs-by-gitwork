@@ -4929,7 +4929,8 @@ function resolveDemoBoard(pathname: string, init?: { method?: string; body?: unk
     const team = pathname.startsWith("/api/tasks/");
     if (method === "POST") {
       const body = bodyOf(init);
-      const kind = team ? "comment" : body.kind;
+      // Completed (§235) is recorded as the approval it stands for; the demo leaves the card where it is.
+      const kind = team ? "comment" : body.kind === "completed" ? "approved" : body.kind;
       if (!isFeedbackKind(kind)) return { error: "Unknown kind", __status: 400 };
       const refusal = feedbackRefusal(kind, typeof body.body === "string" ? body.body : "");
       if (refusal) return { error: refusal, __status: 400 };

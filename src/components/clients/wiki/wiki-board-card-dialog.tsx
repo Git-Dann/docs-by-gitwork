@@ -20,10 +20,11 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
-import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
+import { Menu, MenuButton, MenuItem, MenuItems, Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import {
   ArrowTopRightOnSquareIcon,
   CheckIcon,
+  ChevronDownIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   EyeIcon,
@@ -52,11 +53,13 @@ import {
   BOARD_LIMITS,
   CLIENT_CARD_TYPES,
   clientMayActOn,
+  completedLane,
   feedbackRefusal,
   signOffStage,
-  type FeedbackKind,
+  type FeedbackAction,
   type SignOff,
 } from "@/lib/wiki-board";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import {
   CARD_IMAGE_TYPES,
   addCardLink,
@@ -163,6 +166,8 @@ interface Props {
   onDeleted: (card: WikiBoardCard) => void;
   /** Hide the card from the Plan, or put it back (§214). Absent, the button isn't shown. */
   onHide?: (card: WikiBoardCard, hidden: boolean) => Promise<void>;
+  /** After Completed (§235) on a card: it has left the plan, so the board closes the popup. */
+  onCompleted?: (card: WikiBoardCard) => void;
   onClose: () => void;
 }
 
@@ -330,6 +335,22 @@ function CardDialogBody(props: BodyProps) {
   const fb = useCardFeedback(target, local?.id ?? "", (kind) => {
     if (!local) return;
     // Show the sign-off on the card now; the board's re-read brings the same back.
+    if (kind === "completed") {
+      // Completed (§235): moved to Done and approved; a card (not a sub-item) also leaves the plan.
+      const done = completedLane(section.lanes);
+      const next: WikiBoardCard = {
+        ...local,
+        feedbackCount: local.feedbackCount + 1,
+        signOff: "approved",
+        status: "DONE",
+        laneKey: local.status === "DONE" || !done ? local.laneKey : done.key,
+        ...(parent ? {} : { hidden: true }),
+      };
+      setLocal(next);
+      props.onSaved(next);
+      if (!parent) props.onCompleted?.(next);
+      return;
+    }
     const next = { ...local, feedbackCount: local.feedbackCount + 1, ...(kind === "comment" ? {} : { signOff: kind }) };
     setLocal(next);
     props.onSaved(next);
@@ -1014,7 +1035,9 @@ function CardDialogBody(props: BodyProps) {
                           ? "One of Gitwork’s own tasks: read only"
                           : "A dev task: edit its details on the task board"}
             </p>
-            {local ? <SignOffButtons fb={fb} signOff={local.signOff} ready={signOffStage(local.status)} audience={audience} /> : null}
+            {local ? (
+              <SignOffButtons fb={fb} signOff={local.signOff} ready={signOffStage(local.status)} subItem={Boolean(parent)} audience={audience} />
+            ) : null}
           </>
         )}
       </div>
@@ -1331,6 +1354,8 @@ function Properties({
           text(section.lanes.find((l) => l.key === values.laneKey)?.label ?? "—")
         )}
       </Row>
+      {/* A sub-item has no release of its own: it ships with its feature (§235). */}
+      {values.itemType === "subitem" ? null : (
       <Row label="Release">
         {ro ? (
           release ? text(release.label) : empty
@@ -1345,6 +1370,7 @@ function Properties({
           />
         )}
       </Row>
+      )}
       <Row label="List">
         {ro ? (
           values.list ? text(values.list) : empty
@@ -1606,12 +1632,12 @@ function DependsPicker({ initial, choices, onCommit }: { initial: string[]; choi
  * with no reload. The client has no separate Comment button; the team's sign-off is recorded as
  * Gitwork's, with their name.
  */
-function useCardFeedback(target: BoardTarget, cardId: string, onSent: (kind: FeedbackKind) => void) {
+function useCardFeedback(target: BoardTarget, cardId: string, onSent: (kind: FeedbackAction) => void) {
   const send = useSendBoardFeedback(target, cardId);
   const [body, setBody] = useState("");
   const [error, setError] = useState<string | null>(null);
-  const [sending, setSending] = useState<FeedbackKind | null>(null);
-  async function submit(kind: FeedbackKind) {
+  const [sending, setSending] = useState<FeedbackAction | null>(null);
+  async function submit(kind: FeedbackAction) {
     const refusal = feedbackRefusal(kind, body);
     if (refusal) return setError(refusal);
     setError(null);
@@ -1659,37 +1685,58 @@ function NoteBox({ fb, audience }: { fb: CardFeedback; audience: "client" | "tea
       </div>
       {fb.error ? <p className="mt-1.5 text-[12px] text-red-700">{fb.error}</p> : null}
       {audience === "client" ? (
-        <p className="mt-1.5 text-[11px] text-[var(--text-4)]">Your note goes with the button you press below.</p>
+        <p className="mt-1.5 text-[11px] text-[var(--text-4)]">Your note goes with what you choose below.</p>
       ) : null}
     </div>
   );
 }
 
 /**
- * Changes needed and the client's yes, in the card's bottom bar (§234). Before review the yes is
- * Go ahead; on a card in review or done it's Approve, which signs the work off. Either reads as
- * given once it is. The server decides the kind from the card's column too.
+ * The card's sign-off, in its bottom bar: one split button (§235). The main half is the yes, Go
+ * ahead before review and Approve in review or done (§234), and reads as given once it is. The
+ * chevron opens the three choices: Changes needed, the same yes, and Completed, which moves the
+ * card to Done, approves it and (for a card, not a sub-item) takes it off the plan. The server
+ * decides the kind from the card's column too.
  */
-function SignOffButtons({ fb, signOff, ready, audience }: { fb: CardFeedback; signOff: SignOff; ready: boolean; audience: "client" | "team" }) {
+function SignOffButtons({
+  fb,
+  signOff,
+  ready,
+  subItem,
+  audience,
+}: {
+  fb: CardFeedback;
+  signOff: SignOff;
+  ready: boolean;
+  subItem: boolean;
+  audience: "client" | "team";
+}) {
   const done = ready; // in review or done: the yes signs the work off
   const kind = ready ? "approved" : "go_ahead";
   const given = signOff === kind;
   const word = done ? "Approve" : "Go ahead";
+  const tone = audience === "client" ? "app-button-primary" : "app-button-secondary";
+  const choices: Array<{ action: FeedbackAction; label: string; hint: string; attr: string }> = [
+    { action: "changes_requested", label: "Changes needed", hint: "Say what to change in the note above", attr: "data-sign-off-changes" },
+    {
+      action: kind,
+      label: word,
+      hint: done ? "Sign off this work" : "Say yes to this work. You approve it once it's ready for review.",
+      attr: "data-sign-off-yes",
+    },
+    {
+      action: "completed",
+      label: "Completed",
+      hint: subItem ? "Mark it done" : "Mark it done and take it off the board. Show hidden brings it back.",
+      attr: "data-sign-off-complete",
+    },
+  ];
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-2" data-card-sign-off>
-      <button
-        type="button"
-        className="app-button app-button-secondary app-button-sm h-9"
-        disabled={fb.busy}
-        onClick={() => void fb.submit("changes_requested")}
-        data-sign-off-changes
-      >
-        {fb.sending === "changes_requested" ? "Sending…" : "Changes needed"}
-      </button>
+    <div className="flex shrink-0 items-center gap-px" data-card-sign-off>
       {given && !fb.body.trim() ? (
         <span
           className={cn(
-            "app-button app-button-sm pointer-events-none h-9 border",
+            "app-button app-button-sm pointer-events-none h-9 rounded-r-none border",
             done ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-sky-50 text-sky-700",
           )}
           role="status"
@@ -1701,17 +1748,50 @@ function SignOffButtons({ fb, signOff, ready, audience }: { fb: CardFeedback; si
       ) : (
         <button
           type="button"
-          className={cn("app-button app-button-sm h-9", audience === "client" ? "app-button-primary" : "app-button-secondary")}
+          className={cn("app-button app-button-sm h-9 rounded-r-none", tone)}
           disabled={fb.busy}
           onClick={() => void fb.submit(kind)}
           data-sign-off-approve={done || undefined}
           data-sign-off-go-ahead={!done || undefined}
-          title={done ? "Sign off this work" : "Say yes to this work. You approve it once it's ready for review."}
+          title={choices[1].hint}
         >
           <CheckIcon className="h-4 w-4" />
           {fb.sending === kind ? (done ? "Approving…" : "Sending…") : given ? `${word} again` : word}
         </button>
       )}
+      <Menu>
+        <MenuButton
+          className={cn("app-button app-button-sm h-9 rounded-l-none px-2", given && !fb.body.trim() ? "app-button-secondary" : tone)}
+          disabled={fb.busy}
+          aria-label="More: changes needed, go ahead or completed"
+          title="Changes needed, go ahead or completed"
+          data-sign-off-more
+        >
+          {fb.sending === "changes_requested" || fb.sending === "completed" ? (
+            <span className="text-[12px]">Sending…</span>
+          ) : (
+            <ChevronDownIcon className="h-4 w-4" />
+          )}
+        </MenuButton>
+        <MenuItems anchor="top end" className={cn(menuPanel, "mt-0 mb-1.5 w-[260px] max-w-[calc(100vw-24px)]")} data-sign-off-menu>
+          {choices.map((c) => (
+            <MenuItem key={c.attr}>
+              <button
+                type="button"
+                className={cn(menuItem, "flex-col items-start gap-0.5")}
+                onClick={() => void fb.submit(c.action)}
+                {...{ [c.attr]: true }}
+              >
+                <span className="flex items-center gap-1.5 font-medium text-[var(--text-1)]">
+                  {c.action === kind && given ? <CheckIcon className="h-3.5 w-3.5" /> : null}
+                  {c.label}
+                </span>
+                <span className="text-[11.5px] leading-snug text-[var(--text-4)]">{c.hint}</span>
+              </button>
+            </MenuItem>
+          ))}
+        </MenuItems>
+      </Menu>
     </div>
   );
 }

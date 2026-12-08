@@ -12,7 +12,7 @@
 import { useCallback, useMemo } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
-import type { FeedbackKind } from "@/lib/wiki-board";
+import type { FeedbackAction } from "@/lib/wiki-board";
 import type { DashboardLayout } from "@/lib/wiki-dashboard-layout";
 import { DONE_PAGE_MAX, type DoneLaneKind, type DoneLanePage } from "@/lib/wiki-board-layout";
 import type { TaskPriority, TaskStatus } from "@/types/tasks";
@@ -112,7 +112,7 @@ export function useSendBoardFeedback(target: BoardTarget, taskId: string) {
   const refresh = useBoardRefresh(target);
   const key = target.mode === "internal" ? target.slug : target.token;
   return useMutation({
-    mutationFn: (input: { kind: FeedbackKind; body: string }) =>
+    mutationFn: (input: { kind: FeedbackAction; body: string }) =>
       apiFetch<{ entry: WikiBoardFeedback }>(
         feedbackUrl(target, taskId),
         json(input),

@@ -692,6 +692,11 @@ export function WikiBoardSectionView({
             place(card);
             refresh();
           }}
+          onCompleted={(card) => {
+            // Completed (§235): done, approved and off the plan, so the popup goes with it.
+            if (!showHidden) setOpenId(null);
+            toast.success("Completed", `${card.title} is done and off the board. Tick Show hidden to see it.`);
+          }}
           onAdded={place}
           onDeleted={(card) => {
             setCards((list) => list.filter((c) => c.id !== card.id));

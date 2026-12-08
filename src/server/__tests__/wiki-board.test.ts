@@ -64,6 +64,12 @@ vi.mock("@/lib/prisma", () => {
         return { id: row.id };
       }),
       groupBy: vi.fn(async () => []),
+      aggregate: vi.fn(async () => ({ _max: { orderKey: 4 } })),
+      update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const row = db.tasks.find((r) => r.id === where.id)!;
+        Object.assign(row, data);
+        return row;
+      }),
     },
     workspaceClient: {
       findUnique: vi.fn(async ({ where }: { where: Row }) => db.clients.find((c) => c.id === where.id) ?? null),
@@ -79,6 +85,7 @@ vi.mock("@/lib/prisma", () => {
         return row;
       }),
       findMany: vi.fn(async () => []),
+      findFirst: vi.fn(async () => null),
     },
     $executeRaw: vi.fn(async () => 1),
   };
@@ -385,6 +392,45 @@ describe("feedback and sign-off", () => {
   it("a Go ahead sent for a card that's since been done is an approval", async () => {
     const entry = await addBoardFeedback(client, "t6", { kind: "go_ahead" });
     expect(entry.kind).toBe("approved");
+  });
+
+  describe("Completed (§235)", () => {
+    const approval = () => db.feedback.find((f) => f.kind === "approved");
+    const hiddenAt = (id: string) => (db.tasks.find((t) => t.id === id)!.metadata as Row | null)?.planHiddenAt;
+
+    it("⚠️ from an early column: moves to Done, records the approval, and takes it off the plan", async () => {
+      const entry = await addBoardFeedback(client, "t5", { kind: "completed" });
+      expect(spies.move).toHaveBeenCalledWith("t5", expect.objectContaining({ status: "DONE", orderKey: 5, expect: { clientId: "c1", fromStatus: "BACKLOG" } }));
+      expect(entry.kind).toBe("approved");
+      expect(approval()).toMatchObject({ kind: "approved", authorWikiUserId: "wu1" });
+      expect(hiddenAt("t5")).toBeTruthy();
+    });
+
+    it("tells the team once, in words, not once per step", async () => {
+      await addBoardFeedback(client, "t5", { kind: "completed", body: "All live" });
+      expect(spies.dispatch).toHaveBeenCalledTimes(1);
+      expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ title: 'Luke M. marked "Mine" completed', body: "All live" }));
+    });
+
+    it("a card already done isn't moved again, but is approved and hidden", async () => {
+      await addBoardFeedback(client, "t6", { kind: "completed" });
+      expect(spies.move).not.toHaveBeenCalled();
+      expect(approval()).toBeTruthy();
+      expect(hiddenAt("t6")).toBeTruthy();
+    });
+
+    it("a card someone moved meanwhile is a 409, and nothing is approved or hidden", async () => {
+      spies.move.mockResolvedValue(false);
+      await expect(addBoardFeedback(client, "t5", { kind: "completed" })).rejects.toMatchObject({ status: 409 });
+      expect(approval()).toBeUndefined();
+      expect(hiddenAt("t5")).toBeFalsy();
+    });
+
+    it("the client can't complete the team's dev task, or another client's card", async () => {
+      await expect(addBoardFeedback(client, "t4", { kind: "completed" })).rejects.toMatchObject({ status: 404 });
+      await expect(addBoardFeedback(client, "t2", { kind: "completed" })).rejects.toMatchObject({ status: 404 });
+      expect(spies.move).not.toHaveBeenCalled();
+    });
   });
 
   it("with nobody on the card, the client's team is told", async () => {
