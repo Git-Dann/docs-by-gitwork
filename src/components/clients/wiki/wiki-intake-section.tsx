@@ -273,6 +273,13 @@ export function WikiIntakeSection({
     const r = id ? releaseById.get(id) : undefined;
     return r ? (r.version ?? r.label) : null;
   };
+  /** A release as the picker lists it: "v2.0.4 · Week 2", since one version can span releases (§214). */
+  const releaseOptionLabel = (id: string | null) => {
+    const r = id ? releaseById.get(id) : undefined;
+    if (!r) return "No release";
+    const v = r.version ?? r.label;
+    return r.name && r.name !== v ? `${v} · ${r.name}` : v;
+  };
   /** The team can always set a request's release; the client only while they can still edit it. */
   const canSetRelease = (item: WikiIntakeItemRecord) => isInternal || CLIENT_EDITABLE.includes(item.status);
   const [savingReleaseId, setSavingReleaseId] = useState<string | null>(null);
@@ -1500,14 +1507,14 @@ export function WikiIntakeSection({
                                               disabled={savingReleaseId === item.id}
                                               onChange={(e) => void setItemRelease(item, e.target.value || null)}
                                               aria-label="Release"
+                                              title={releaseOptionLabel(item.releaseId ?? null)}
                                               data-request-release-picker
-                                              className="app-select-compact w-auto max-w-[180px]"
+                                              className="app-select-compact app-select-chevron !min-h-0 h-8 w-full truncate pl-2.5 pr-8 text-[16px] sm:text-[12px]"
                                             >
                                               <option value="">No release</option>
                                               {releases.map((r) => (
                                                 <option key={r.id} value={r.id}>
-                                                  {r.version ?? r.label}
-                                                  {r.name ? ` · ${r.name}` : ""}
+                                                  {releaseOptionLabel(r.id)}
                                                 </option>
                                               ))}
                                             </select>
@@ -1534,7 +1541,20 @@ export function WikiIntakeSection({
                                   ] as const
                                 )
                                   .filter((row): row is NonNullable<typeof row> => row !== null)
-                                  .map(([k, v]) => (
+                                  .map(([k, v]) =>
+                                    // A control can't share a row with its label in a panel this
+                                    // narrow (it was clipped), so it sits on its own line beneath.
+                                    typeof v !== "string" && k === "Release" ? (
+                                      <div key={k} className="px-3 py-2" data-request-release-row>
+                                        <dt
+                                          className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]"
+                                          style={{ fontFamily: MONO }}
+                                        >
+                                          {k}
+                                        </dt>
+                                        <dd className="mt-1.5">{v}</dd>
+                                      </div>
+                                    ) : (
                                     <div key={k} className="flex items-center justify-between gap-3 px-3 py-2">
                                       <dt
                                         className="shrink-0 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]"
@@ -1549,7 +1569,8 @@ export function WikiIntakeSection({
                                         {v}
                                       </dd>
                                     </div>
-                                  ))}
+                                    ),
+                                  )}
                                 {isInternal && taskMissing && (
                                   <p className="px-3 py-2 text-[11px] text-amber-700">
                                     Promoted, but its task can no longer be found on the board.

@@ -169,6 +169,9 @@ describe("a request's release on Requests", () => {
     render([item({})], "internal");
     const picker = host.querySelector("[data-request-release-picker]") as HTMLSelectElement;
     expect(picker).not.toBeNull();
+    // On its own line under the label, full width: beside the label it was clipped.
+    expect(picker.closest("[data-request-release-row]")).not.toBeNull();
+    expect(picker.className).toContain("w-full");
     await act(async () => {
       picker.value = "r2";
       picker.dispatchEvent(new Event("change", { bubbles: true }));
