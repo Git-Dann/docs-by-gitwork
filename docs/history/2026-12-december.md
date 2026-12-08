@@ -2083,3 +2083,30 @@ cards that are still to do, so approval alone isn't signed off.
   the tokens, so every native dropdown in dark mode opens dark.
 
 Tested in `src/lib/__tests__/wiki-board-timeline.test.ts`; the new test fails with the old rule.
+
+---
+
+## §234 — Go ahead before review, Approve once the work is ready
+
+Dan, on §233: "keep approve for signing off work." The client's one sign-off button was
+**Approve** on every card, so a yes to work not yet built and a sign-off of delivered work were
+the same entry. On Wedge, 37 of 43 approved cards were in To do or Backlog.
+
+- **Two yeses.** On a card before review (Backlog, To do, Doing, UI done) the client's button reads
+  **Go ahead** and records a `go_ahead` entry. On a card **in review or done** it reads
+  **Approve** and records `approved`. "Changes needed" is unchanged. `signOffKindFor` /
+  `signOffStage` in `src/lib/wiki-board.ts`.
+- **The server decides the kind** (`addBoardFeedback`) from the card's column, so an open dialog
+  on a card that has since moved can't mislabel it. The team's notification reads "said go ahead
+  on" or "approved".
+- **Old approvals read correctly without a rewrite.** `deriveSignOff(entries, card)` reads an
+  `approved` entry as Go ahead while the card is before review. Known limit: an old approval
+  given in To do reads as Approved if that card later reaches review with no new sign-off. Every
+  sign-off from now on is stored as the right kind.
+- **Chips:** Go ahead is sky blue, Approved green, Changes needed amber, on the Board, the
+  Timeline, the task card and the task drawer. "Waiting for the client" now counts cards in
+  review that have only a Go ahead.
+- The Timeline rule from §233 stands: only approved-and-done cards are tucked away.
+
+Tests: `src/lib/__tests__/wiki-board.test.ts`, `src/server/__tests__/wiki-board.test.ts`,
+`src/components/clients/wiki/__tests__/wiki-board-card-dialog.test.tsx`.

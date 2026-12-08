@@ -199,7 +199,7 @@ export interface WikiBoardDeletedCard {
 export interface WikiBoardFeedback {
   id: string;
   /** "change": written by the board when someone edits, moves, deletes or restores the card. */
-  kind: "comment" | "approved" | "changes_requested" | "change";
+  kind: "comment" | "approved" | "go_ahead" | "changes_requested" | "change";
   body: string | null;
   authorName: string;
   /** Who it came from: shown as "Client" or "Gitwork". */

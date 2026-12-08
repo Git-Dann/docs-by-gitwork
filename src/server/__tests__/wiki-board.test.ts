@@ -375,6 +375,18 @@ describe("feedback and sign-off", () => {
     );
   });
 
+  it("⚠️ a client's yes before review is stored as Go ahead, and the team hears it that way (§234)", async () => {
+    const entry = await addBoardFeedback(client, "t5", { kind: "approved" });
+    expect(entry.kind).toBe("go_ahead");
+    expect(db.feedback[0]).toMatchObject({ kind: "go_ahead" });
+    expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ title: expect.stringContaining("said go ahead on") }));
+  });
+
+  it("a Go ahead sent for a card that's since been done is an approval", async () => {
+    const entry = await addBoardFeedback(client, "t6", { kind: "go_ahead" });
+    expect(entry.kind).toBe("approved");
+  });
+
   it("with nobody on the card, the client's team is told", async () => {
     await addBoardFeedback(client, "t3", { kind: "comment", body: "Any news?" });
     expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ target: { kind: "clientTeam" } }));

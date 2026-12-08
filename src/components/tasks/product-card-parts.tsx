@@ -70,23 +70,22 @@ export function CardProgressChip({ progress }: { progress: TaskDTO["cardProgress
 }
 
 /**
- * The client's sign-off from their wiki Board (src/lib/wiki-board.ts): Approved or Changes needed.
- * Shown on the client's board and the team's, so both read the same thing.
+ * The client's sign-off from their wiki Board (src/lib/wiki-board.ts): Go ahead (a yes to work not
+ * done yet), Approved (Done work signed off, §234) or Changes needed. Shown on the client's board
+ * and the team's, so both read the same thing.
  */
-export function SignOffChip({ signOff, className }: { signOff: "approved" | "changes_requested" | null; className?: string }) {
+const SIGN_OFF_CHIP = {
+  approved: { tone: "border-emerald-200 bg-emerald-50 text-emerald-700", label: "Approved", title: "The client signed off this work" },
+  go_ahead: { tone: "border-sky-200 bg-sky-50 text-sky-700", label: "Go ahead", title: "The client said go ahead. Not signed off yet: that's Approve, once it's done" },
+  changes_requested: { tone: "border-amber-200 bg-amber-50 text-amber-700", label: "Changes needed", title: "The client asked for changes" },
+} as const;
+
+export function SignOffChip({ signOff, className }: { signOff: "approved" | "go_ahead" | "changes_requested" | null; className?: string }) {
   if (!signOff) return null;
-  const approved = signOff === "approved";
+  const c = SIGN_OFF_CHIP[signOff];
   return (
-    <span
-      className={cn(
-        chip,
-        approved ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700",
-        className,
-      )}
-      style={{ fontFamily: MONO }}
-      title={approved ? "The client approved this" : "The client asked for changes"}
-    >
-      {approved ? "Approved" : "Changes needed"}
+    <span className={cn(chip, c.tone, className)} style={{ fontFamily: MONO }} title={c.title}>
+      {c.label}
     </span>
   );
 }

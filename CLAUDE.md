@@ -997,3 +997,4 @@ be resolved by reading. Do not renumber either one.
 - **§231** — Foundry OS: transcription, analysis, the assistant and remote agents
 - **§232** — Foundry OS: push to the phone without Google (UnifiedPush)
 - **§233** — Approved cards still to do stay on the Timeline, and dark menus are dark
+- **§234** — Go ahead before review, Approve once the work is ready

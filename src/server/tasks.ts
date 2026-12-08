@@ -339,7 +339,7 @@ async function attachCardInfo<T extends TaskDTO>(workspaceId: string, tasks: T[]
     // The client's sign-off from their wiki Board, derived from their latest Approved / Changes
     // needed entry. One query for the whole list.
     prisma.taskClientFeedback.findMany({
-      where: { taskId: { in: allIds }, kind: { in: ["approved", "changes_requested"] } },
+      where: { taskId: { in: allIds }, kind: { in: ["approved", "go_ahead", "changes_requested"] } },
       select: { taskId: true, kind: true, createdAt: true },
     }),
   ]);
@@ -364,7 +364,7 @@ async function attachCardInfo<T extends TaskDTO>(workspaceId: string, tasks: T[]
       // A link to a card that's gone reads as no link, never as a nameless card.
       productCard: t.productCard && card ? { id: card.id, title: card.title, itemType: card.itemType } : null,
       cardProgress: isProductCard(t) ? cardProgress(statusesByCard.get(t.id) ?? []) : null,
-      clientSignOff: deriveSignOff(signOffEntries.get(t.id) ?? []),
+      clientSignOff: deriveSignOff(signOffEntries.get(t.id) ?? [], t),
     };
   });
 }

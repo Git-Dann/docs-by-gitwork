@@ -20,7 +20,7 @@
 
 import type { TaskStatus } from "@/types/tasks";
 
-export const FEEDBACK_KINDS = ["comment", "approved", "changes_requested"] as const;
+export const FEEDBACK_KINDS = ["comment", "approved", "go_ahead", "changes_requested"] as const;
 export type FeedbackKind = (typeof FEEDBACK_KINDS)[number];
 
 export function isFeedbackKind(v: unknown): v is FeedbackKind {
@@ -62,24 +62,52 @@ export const BOARD_LIMITS = {
   doneLaneCards: 50,
 } as const;
 
-export type SignOff = "approved" | "changes_requested" | null;
+/**
+ * A card's sign-off (§234). "Go ahead" is the client saying yes to work not built yet; "Approved"
+ * is them signing off work that's in review or done. They were one button, and a client approved cards still to
+ * do, so "Approved" read as finished when nothing was built (Wedge: 37 of 43 approved cards).
+ */
+export type SignOff = "approved" | "go_ahead" | "changes_requested" | null;
+
+const SIGN_OFF_KINDS: ReadonlySet<string> = new Set(["approved", "go_ahead", "changes_requested"]);
+
+/** Where a card is ready for the client to sign off: in review, or done. */
+export function signOffStage(status: string): boolean {
+  return status === "IN_REVIEW" || status === "DONE";
+}
+
+/** Which yes the client is giving: Approve on a card in review or done, Go ahead on anything earlier. */
+export function signOffKindFor(status: string): "approved" | "go_ahead" {
+  return signOffStage(status) ? "approved" : "go_ahead";
+}
 
 /**
- * A card's sign-off: the most recent Approved or Changes needed entry wins. Comments don't
+ * A card's sign-off: the most recent Go ahead, Approved or Changes needed entry wins. Comments don't
  * count, so a client saying "thanks" after approving doesn't un-approve it.
+ *
+ * With the card: an Approved counts as signed off only while the card is in review or done.
+ * Earlier than that it was a yes to the work, so it reads as Go ahead. ⚠️ This is how approvals
+ * given before Go ahead existed read correctly without rewriting them. New ones are stored as the
+ * right kind (`addBoardFeedback`).
  */
-export function deriveSignOff(entries: ReadonlyArray<{ kind: string; createdAt: Date | string }>): SignOff {
+export function deriveSignOff(
+  entries: ReadonlyArray<{ kind: string; createdAt: Date | string }>,
+  card?: { status: string },
+): SignOff {
   let latest: { kind: string; t: number } | null = null;
   for (const e of entries) {
-    if (e.kind !== "approved" && e.kind !== "changes_requested") continue;
+    if (!SIGN_OFF_KINDS.has(e.kind)) continue;
     const t = new Date(e.createdAt).getTime();
     if (!latest || t >= latest.t) latest = { kind: e.kind, t };
   }
-  return (latest?.kind as SignOff) ?? null;
+  if (!latest) return null;
+  if (latest.kind === "approved" && card && !signOffStage(card.status)) return "go_ahead";
+  return latest.kind as SignOff;
 }
 
 export const SIGN_OFF_LABELS: Record<Exclude<SignOff, null>, string> = {
   approved: "Approved",
+  go_ahead: "Go ahead",
   changes_requested: "Changes needed",
 };
 

@@ -36,10 +36,10 @@ import {
   clientMayActOn,
   deriveSignOff,
   FEEDBACK_KINDS,
+  signOffKindFor,
   feedbackRefusal,
   isAddressableSubItem,
   shortPersonName,
-  SIGN_OFF_LABELS,
   type BoardEditType,
   type ClientCardType,
   type FeedbackKind,
@@ -235,7 +235,7 @@ function toCard(row: TaskRow, ctx: CardContext): WikiBoardCard {
     progress: isCard ? cardProgress(ctx.progress.get(row.id) ?? []) : null,
     dueDate: row.dueDate?.toISOString() ?? null,
     people: peopleOf(row),
-    signOff: deriveSignOff(entries),
+    signOff: deriveSignOff(entries, { status: row.status }),
     feedbackCount: entries.length,
     description: ctx.descriptions.get(row.id) ?? null,
     subtasks: row.subtasks.map((s) => ({
@@ -1519,14 +1519,17 @@ export async function addBoardFeedback(
   // The team may sign a card off too (Dan, Nov 2026): the entry is recorded as Gitwork's, with
   // the person's name, so it never reads as the client's own approval.
   const fromTeam = Boolean(writer.userId) && !writer.wikiUserId;
-  const refusal = feedbackRefusal(input.kind, input.body);
+  // The card's column decides which yes this is (§234): Approve signs off work in review or done,
+  // anything earlier is Go ahead. Decided here, not by the button, so a stale dialog can't mislabel it.
+  const kind: FeedbackKind = input.kind === "approved" || input.kind === "go_ahead" ? signOffKindFor(task.status) : input.kind;
+  const refusal = feedbackRefusal(kind, input.body);
   if (refusal) throw new BoardError(refusal, 400);
   if (!fromTeam) await assertWithinBoardFeedbackQuota(writer.wikiId);
   const row = await prisma.taskClientFeedback.create({
     data: {
       taskId: task.id,
       wikiId: writer.wikiId,
-      kind: input.kind,
+      kind,
       body: input.body?.trim() || null,
       authorWikiUserId: writer.wikiUserId,
       authorUserId: fromTeam ? writer.userId : null,
@@ -1538,7 +1541,7 @@ export async function addBoardFeedback(
   if (!fromTeam) {
     const assigneeIds = task.assignees.length ? task.assignees.map((a) => a.id) : task.assigneeId ? [task.assigneeId] : [];
     const what =
-      input.kind === "comment" ? "left feedback on" : `marked ${SIGN_OFF_LABELS[input.kind].toLowerCase()} on`;
+      kind === "comment" ? "left feedback on" : kind === "go_ahead" ? "said go ahead on" : kind === "approved" ? "approved" : "asked for changes on";
     dispatchNotification({
       event: "tasks.client_feedback",
       workspaceId: task.workspaceId,
@@ -1548,7 +1551,7 @@ export async function addBoardFeedback(
       body: input.body?.trim().slice(0, 280) || undefined,
       actionUrl: `/app/portal/${task.client.slug}/tasks?task=${task.id}`,
       groupKey: `tasks.client_feedback:${task.id}`,
-      metadata: { taskId: task.id, kind: input.kind },
+      metadata: { taskId: task.id, kind },
     });
   }
   return feedbackRowToDTO(row);

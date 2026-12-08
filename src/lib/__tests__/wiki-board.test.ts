@@ -5,11 +5,40 @@ import {
   clientCanAddToStage,
   deriveSignOff,
   feedbackRefusal,
+  signOffKindFor,
   shortPersonName,
 } from "../wiki-board";
 import { groupByRelease, layoutBoard } from "../wiki-board-layout";
 import type { BoardColumnDef } from "../tasks/board-columns";
 import type { WikiBoardCard } from "@/types/wiki-board";
+
+describe("Go ahead before review, Approve once it's ready (§234)", () => {
+  const approvedThen = [{ kind: "approved", createdAt: "2026-11-01" }];
+
+  it("⚠️ an Approved on a card not yet in review was a yes to the work, so it reads Go ahead", () => {
+    expect(deriveSignOff(approvedThen, { status: "TODO" })).toBe("go_ahead");
+    expect(deriveSignOff(approvedThen, { status: "BACKLOG" })).toBe("go_ahead");
+    expect(deriveSignOff(approvedThen, { status: "DOING" })).toBe("go_ahead");
+  });
+
+  it("in review or done, an Approved signs the work off", () => {
+    expect(deriveSignOff(approvedThen, { status: "IN_REVIEW" })).toBe("approved");
+    expect(deriveSignOff(approvedThen, { status: "DONE" })).toBe("approved");
+  });
+
+  it("a Go ahead stays a Go ahead wherever the card goes, until the client approves", () => {
+    expect(deriveSignOff([{ kind: "go_ahead", createdAt: "2026-11-01" }], { status: "DONE" })).toBe("go_ahead");
+    expect(
+      deriveSignOff([{ kind: "go_ahead", createdAt: "2026-11-01" }, { kind: "approved", createdAt: "2026-11-09" }], { status: "DONE" }),
+    ).toBe("approved");
+  });
+
+  it("the client's button gives the right yes for the column", () => {
+    expect(["BACKLOG", "TODO", "DOING", "UI_DONE", "IN_REVIEW", "DONE"].map(signOffKindFor)).toEqual([
+      "go_ahead", "go_ahead", "go_ahead", "go_ahead", "approved", "approved",
+    ]);
+  });
+});
 
 describe("sign-off is derived from the latest Approved / Changes needed", () => {
   it("is null with no sign-off entries, whatever comments there are", () => {

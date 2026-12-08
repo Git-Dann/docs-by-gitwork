@@ -378,7 +378,7 @@ function demoTasksWithCards(): TaskDTO[] {
         ? cardProgress(demoBoardTasks.filter((d) => d.productCard?.id === t.id && !d.archivedAt).map((d) => d.status))
         : null,
       // The client's sign-off, derived from the Board's feedback like the server does.
-      clientSignOff: deriveSignOff(demoBoardFeedback.get(t.id) ?? []),
+      clientSignOff: deriveSignOff(demoBoardFeedback.get(t.id) ?? [], t),
     };
   });
 }
@@ -4786,7 +4786,7 @@ function demoBoardCard(t: TaskDTO, cols: BoardColumnDef[]): WikiBoardCard {
     progress: t.cardProgress,
     dueDate: t.dueDate,
     people: t.assignees.map((a) => shortPersonName(a.name)).filter((n): n is string => Boolean(n)),
-    signOff: deriveSignOff(entries),
+    signOff: deriveSignOff(entries, t),
     feedbackCount: entries.length,
     // Same rule as the server (`descriptionsFor`): a dev task's description never reaches the board.
     description: isCard || addedByClient ? t.description : null,

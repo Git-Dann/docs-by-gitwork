@@ -53,6 +53,7 @@ import {
   CLIENT_CARD_TYPES,
   clientMayActOn,
   feedbackRefusal,
+  signOffStage,
   type FeedbackKind,
   type SignOff,
 } from "@/lib/wiki-board";
@@ -1013,7 +1014,7 @@ function CardDialogBody(props: BodyProps) {
                           ? "One of Gitwork’s own tasks: read only"
                           : "A dev task: edit its details on the task board"}
             </p>
-            {local ? <SignOffButtons fb={fb} signOff={local.signOff} audience={audience} /> : null}
+            {local ? <SignOffButtons fb={fb} signOff={local.signOff} ready={signOffStage(local.status)} audience={audience} /> : null}
           </>
         )}
       </div>
@@ -1658,15 +1659,22 @@ function NoteBox({ fb, audience }: { fb: CardFeedback; audience: "client" | "tea
       </div>
       {fb.error ? <p className="mt-1.5 text-[12px] text-red-700">{fb.error}</p> : null}
       {audience === "client" ? (
-        <p className="mt-1.5 text-[11px] text-[var(--text-4)]">Your note goes with Approve or Changes needed, below.</p>
+        <p className="mt-1.5 text-[11px] text-[var(--text-4)]">Your note goes with the button you press below.</p>
       ) : null}
     </div>
   );
 }
 
-/** Changes needed and Approve, in the card's bottom bar. Approve reads "Approved" once it is. */
-function SignOffButtons({ fb, signOff, audience }: { fb: CardFeedback; signOff: SignOff; audience: "client" | "team" }) {
-  const approved = signOff === "approved";
+/**
+ * Changes needed and the client's yes, in the card's bottom bar (§234). Before review the yes is
+ * Go ahead; on a card in review or done it's Approve, which signs the work off. Either reads as
+ * given once it is. The server decides the kind from the card's column too.
+ */
+function SignOffButtons({ fb, signOff, ready, audience }: { fb: CardFeedback; signOff: SignOff; ready: boolean; audience: "client" | "team" }) {
+  const done = ready; // in review or done: the yes signs the work off
+  const kind = ready ? "approved" : "go_ahead";
+  const given = signOff === kind;
+  const word = done ? "Approve" : "Go ahead";
   return (
     <div className="flex shrink-0 flex-wrap items-center gap-2" data-card-sign-off>
       <button
@@ -1678,24 +1686,30 @@ function SignOffButtons({ fb, signOff, audience }: { fb: CardFeedback; signOff: 
       >
         {fb.sending === "changes_requested" ? "Sending…" : "Changes needed"}
       </button>
-      {approved && !fb.body.trim() ? (
+      {given && !fb.body.trim() ? (
         <span
-          className="app-button app-button-sm pointer-events-none h-9 border border-emerald-200 bg-emerald-50 text-emerald-700"
+          className={cn(
+            "app-button app-button-sm pointer-events-none h-9 border",
+            done ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-sky-200 bg-sky-50 text-sky-700",
+          )}
           role="status"
-          data-sign-off-approved
+          data-sign-off-approved={done || undefined}
+          data-sign-off-go-ahead-given={!done || undefined}
         >
-          <CheckIcon className="h-4 w-4" /> Approved
+          <CheckIcon className="h-4 w-4" /> {done ? "Approved" : "Go ahead given"}
         </span>
       ) : (
         <button
           type="button"
           className={cn("app-button app-button-sm h-9", audience === "client" ? "app-button-primary" : "app-button-secondary")}
           disabled={fb.busy}
-          onClick={() => void fb.submit("approved")}
-          data-sign-off-approve
+          onClick={() => void fb.submit(kind)}
+          data-sign-off-approve={done || undefined}
+          data-sign-off-go-ahead={!done || undefined}
+          title={done ? "Sign off this work" : "Say yes to this work. You approve it once it's ready for review."}
         >
           <CheckIcon className="h-4 w-4" />
-          {fb.sending === "approved" ? "Approving…" : approved ? "Approve again" : "Approve"}
+          {fb.sending === kind ? (done ? "Approving…" : "Sending…") : given ? `${word} again` : word}
         </button>
       )}
     </div>
