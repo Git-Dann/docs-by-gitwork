@@ -229,6 +229,8 @@ export interface TimelineFilter {
    * holding a match are wanted.
    */
   showEmpty?: boolean;
+  /** Releases holding a request in view (§239): they show even with no card in view. */
+  requestReleaseIds?: ReadonlySet<string>;
 }
 
 /**
@@ -268,7 +270,12 @@ export function timelineGroups(
     Boolean(filter?.showEmpty) && !filter?.onlyBehind && (!r.hidden || Boolean(filter?.showHidden)) && r.cards === 0;
   const ordered: TimelineGroup[] = releases
     .map((r, i) => ({ r, i }))
-    .filter(({ r }) => byRelease.has(r.id) || emptyShows(r))
+    .filter(
+      ({ r }) =>
+        byRelease.has(r.id) ||
+        emptyShows(r) ||
+        (Boolean(filter?.requestReleaseIds?.has(r.id)) && !filter?.onlyBehind && (!r.hidden || Boolean(filter?.showHidden))),
+    )
     .sort((a, b) => startOf(a.r) - startOf(b.r) || a.i - b.i)
     .map(({ r }) => ({ release: r, cards: [...(byRelease.get(r.id) ?? [])].sort((a, b) => a.orderKey - b.orderKey) }));
   if (loose.length) ordered.push({ release: null, cards: [...loose].sort((a, b) => a.orderKey - b.orderKey) });
@@ -372,4 +379,23 @@ export function combinedState(states: readonly ReleaseState[]): ReleaseState {
   if (states.includes("behind")) return "behind";
   if (states.length > 0 && states.every((s) => s === "complete")) return "complete";
   return "open";
+}
+
+/**
+ * The requests the Timeline shows (§239), by release: not done (unless completed work is shown),
+ * none while only late work is, and none already on the Timeline as the task it was promoted to.
+ */
+export function requestsByRelease<R extends { releaseId: string; stage: string; taskId: string | null }>(
+  requests: readonly R[],
+  shownCardIds: ReadonlySet<string>,
+  filter: { showCompleted: boolean; onlyBehind: boolean },
+): Map<string, R[]> {
+  const out = new Map<string, R[]>();
+  if (filter.onlyBehind) return out;
+  for (const r of requests) {
+    if (r.taskId && shownCardIds.has(r.taskId)) continue;
+    if (r.stage === "CLOSED" || (r.stage === "DONE" && !filter.showCompleted)) continue;
+    out.set(r.releaseId, [...(out.get(r.releaseId) ?? []), r]);
+  }
+  return out;
 }

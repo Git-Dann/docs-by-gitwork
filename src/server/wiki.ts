@@ -162,6 +162,9 @@ export interface WikiIntakeItemRecord {
   attachmentUrls: string[];
   source: string | null;
   taskId: string | null;
+  /** The Plan release this request is for (§239), or null. Shown on the Timeline under it. */
+  /** The release it's for (§239), shown on the Timeline under it. */
+  releaseId?: string | null;
   /**
    * The linked task's live board column, or null when none could be established —
    * either nothing has been promoted yet, or `taskId` points at a task that has since
@@ -625,6 +628,7 @@ function serializeWikiIntakeItem(item: {
   attachmentUrls?: unknown;
   source: string | null;
   taskId: string | null;
+  releaseId?: string | null;
   mime?: string | null;
   filename?: string | null;
   device?: string | null;
@@ -651,6 +655,7 @@ function serializeWikiIntakeItem(item: {
     attachmentUrls: Array.isArray(item.attachmentUrls) ? (item.attachmentUrls as string[]) : [],
     source: item.source,
     taskId: item.taskId,
+    releaseId: item.releaseId ?? null,
     taskStatus,
     stage: deriveRequestStage(item.status, taskStatus),
     hasImage: Boolean(item.mime),
@@ -1425,6 +1430,7 @@ const WIKI_INCLUDE = {
       attachmentUrls: true,
       source: true,
       taskId: true,
+      releaseId: true,
       mime: true,
       filename: true,
       device: true,
@@ -2397,10 +2403,12 @@ export async function updateWikiIntakeItemByShareToken(
     description?: string | null;
     priority?: TaskPriority;
     categoryId?: string | null;
+    releaseId?: string | null;
   },
 ): Promise<ClientIntakeMutation> {
   const found = await findClientMutableItem(token, itemId);
   if (!found.ok) return found;
+  const releaseId = patch.releaseId !== undefined ? await intakeRelease(found.wikiId, patch.releaseId) : undefined;
 
   const resolved =
     patch.categoryId !== undefined
@@ -2422,9 +2430,33 @@ export async function updateWikiIntakeItemByShareToken(
             categoryLabel: resolved.categoryLabel,
           }
         : {}),
+      ...(releaseId !== undefined ? { releaseId } : {}),
     },
   });
+  if (releaseId !== undefined) await syncLinkedTaskRelease(row.taskId, found.wikiId, releaseId);
   return { ok: true, item: serializeWikiIntakeItem(row) };
+}
+
+/**
+ * A request's release (§239): one of this client's releases, or null to clear it. Anything else
+ * is a 400, so a request can't be pointed at another client's release.
+ */
+async function intakeRelease(wikiId: string, releaseId: string | null): Promise<string | null> {
+  if (!releaseId) return null;
+  const wiki = await prisma.clientWiki.findUnique({ where: { id: wikiId }, select: { clientId: true } });
+  const release = wiki
+    ? await prisma.clientRelease.findFirst({ where: { id: releaseId, clientId: wiki.clientId }, select: { id: true } })
+    : null;
+  if (!release) throw Object.assign(new Error("That release isn't on this client's plan."), { status: 400 });
+  return release.id;
+}
+
+/** A promoted request and its task share a release: changing one on the request moves the task too. */
+async function syncLinkedTaskRelease(taskId: string | null, wikiId: string, releaseId: string | null): Promise<void> {
+  if (!taskId) return;
+  const wiki = await prisma.clientWiki.findUnique({ where: { id: wikiId }, select: { clientId: true } });
+  if (!wiki) return;
+  await prisma.task.updateMany({ where: { id: taskId, clientId: wiki.clientId }, data: { releaseId } });
 }
 
 /** A client withdrawing their own request. Same guard as editing. */
@@ -2623,8 +2655,14 @@ export async function setWikiIntakeCategories(
 
 export async function updateWikiIntakeItem(
   id: string,
-  data: Partial<WikiItemIngestItem> & { status?: WikiIntakeItemStatus },
+  data: Partial<WikiItemIngestItem> & { status?: WikiIntakeItemStatus; releaseId?: string | null },
 ): Promise<WikiIntakeItemRecord> {
+  let releaseId: string | null | undefined;
+  if (data.releaseId !== undefined) {
+    const current = await prisma.clientWikiIntakeItem.findUnique({ where: { id }, select: { wikiId: true } });
+    if (!current) throw Object.assign(new Error("Request not found"), { status: 404 });
+    releaseId = await intakeRelease(current.wikiId, data.releaseId);
+  }
   const row = await prisma.clientWikiIntakeItem.update({
     where: { id },
     data: {
@@ -2636,8 +2674,10 @@ export async function updateWikiIntakeItem(
       ...(data.requestedBy !== undefined ? { requestedBy: data.requestedBy?.trim() || null } : {}),
       ...(data.externalRef !== undefined ? { externalRef: data.externalRef?.trim() || null } : {}),
       ...(data.label !== undefined ? { label: data.label ?? null } : {}),
+      ...(releaseId !== undefined ? { releaseId } : {}),
     },
   });
+  if (releaseId !== undefined) await syncLinkedTaskRelease(row.taskId, row.wikiId, releaseId);
   // Tell the client's tracker their request moved on our side. Fire-and-forget:
   // never awaited, so a dead endpoint can't slow or fail the person who just
   // clicked. Deliberately NOT fired from the client's own PATCH — echoing their
@@ -3065,6 +3105,10 @@ export async function promoteWikiIntakeItemToTask(
       // Carry the client's chosen label straight onto the board, so a promoted
       // request arrives already categorised the way devs filter — no re-triage.
       label: item.label,
+      // The request's release goes with it (§239), if it's still one of this client's.
+      releaseId: item.releaseId
+        ? ((await prisma.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
+        : null,
       orderKey: await nextWikiPromotedTaskOrderKey(item.wiki.client.workspaceId, item.wiki.client.id),
       metadata: {
         wikiIntake: {

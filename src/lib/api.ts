@@ -4256,6 +4256,8 @@ export async function updatePublicWikiIntakeItem(
     description?: string | null;
     priority?: "LOW" | "MEDIUM" | "HIGH";
     categoryId?: string | null;
+    /** The release it's for (§239), or null to clear it. */
+    releaseId?: string | null;
   },
 ): Promise<WikiIntakeItemRecord> {
   return apiFetch<WikiIntakeItemRecord>(
@@ -4302,7 +4304,7 @@ export async function respondToWikiBlocker(
 export async function updateWikiIntakeItemApi(
   slug: string,
   id: string,
-  input: Partial<WikiIntakeItemPayload> & { status?: "NEW" | "TRIAGED" | "PROMOTED" | "CLOSED" },
+  input: Partial<WikiIntakeItemPayload> & { status?: "NEW" | "TRIAGED" | "PROMOTED" | "CLOSED"; releaseId?: string | null },
 ): Promise<WikiIntakeItemRecord> {
   return apiFetch<WikiIntakeItemRecord>(`/api/clients/${slug}/wiki/intake-items/${id}`, {
     method: "PATCH",

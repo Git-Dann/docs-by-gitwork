@@ -62,8 +62,10 @@ import type {
   WikiBoardDeletedCard,
   WikiBoardFeedback,
   WikiBoardKeyDate,
+  WikiBoardRequest,
   WikiBoardSection,
 } from "@/types/wiki-board";
+import { deriveRequestStage } from "@/lib/wiki-request-stage";
 
 export const EMPTY_BOARD: WikiBoardSection = { enabled: false, showAllTasks: false, lanes: [], releases: [], areas: [], keyDates: [] };
 
@@ -370,15 +372,48 @@ export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection>
     releases: all.releases,
     completedAt: all.completedAt,
   });
-  const [deleted, keyDates] = await Promise.all([listDeletedBoardCards(clientId), loadBoardKeyDates(clientId)]);
+  const [deleted, keyDates, requests] = await Promise.all([
+    listDeletedBoardCards(clientId),
+    loadBoardKeyDates(clientId),
+    loadBoardRequests(clientId),
+  ]);
   return {
     ...laid,
     showAllTasks: all.showAllTasks,
     releasesUseChangelog: all.releasesUseChangelog,
     keyDates,
+    requests,
     deleted: deleted.cards,
     deletedTotal: deleted.total,
   };
+}
+
+/**
+ * Requests planned into a release (§239), for the Timeline. Only while Requests is on, only those
+ * not dealt with, each with its live stage (the same derivation as the Requests page).
+ */
+export async function loadBoardRequests(clientId: string): Promise<WikiBoardRequest[]> {
+  const wiki = await prisma.clientWiki.findUnique({ where: { clientId }, select: { id: true, intakeEnabled: true } });
+  if (!wiki?.intakeEnabled) return [];
+  const rows = await prisma.clientWikiIntakeItem.findMany({
+    where: { wikiId: wiki.id, releaseId: { not: null }, status: { not: "CLOSED" } },
+    select: { id: true, title: true, type: true, status: true, taskId: true, releaseId: true },
+    orderBy: { createdAt: "asc" },
+    take: 500,
+  });
+  const taskIds = rows.map((r) => r.taskId).filter((id): id is string => Boolean(id));
+  const tasks = taskIds.length
+    ? await prisma.task.findMany({ where: { id: { in: taskIds }, clientId }, select: { id: true, status: true } })
+    : [];
+  const statusOf = new Map(tasks.map((t) => [t.id, t.status as TaskStatus]));
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    type: r.type,
+    stage: deriveRequestStage(r.status, r.taskId ? (statusOf.get(r.taskId) ?? null) : null),
+    releaseId: r.releaseId!,
+    taskId: r.taskId,
+  }));
 }
 
 /** Every live top-level card on the board, the team's copy, with what laying it out needs. Null when the Board is off. */
@@ -542,6 +577,7 @@ export function forPublicBoard(section: WikiBoardSection): WikiBoardSection {
     // Copied field by field, like the cards: a field added later stays on the server until
     // someone decides the client should see it.
     keyDates: (section.keyDates ?? []).map((k) => ({ id: k.id, title: k.title, date: k.date, note: k.note, imported: k.imported })),
+    requests: (section.requests ?? []).map((r) => ({ id: r.id, title: r.title, type: r.type, stage: r.stage, releaseId: r.releaseId, taskId: r.taskId })),
     lanes: section.lanes.map((l) => ({
       key: l.key,
       label: l.label,

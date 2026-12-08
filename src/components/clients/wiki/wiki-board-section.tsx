@@ -74,7 +74,7 @@ import {
   useBoardRefresh,
   useSetWikiBoardShowAllTasks,
   type BoardTarget, fetchDoneLane } from "@/hooks/use-wiki-board";
-import type { WikiBoardCard, WikiBoardDeletedCard, WikiBoardLane, WikiBoardSection } from "@/types/wiki-board";
+import type { WikiBoardCard, WikiBoardDeletedCard, WikiBoardLane, WikiBoardRequest, WikiBoardSection } from "@/types/wiki-board";
 import { WikiPageActions } from "./wiki-page-header";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
@@ -113,6 +113,11 @@ function groupsFor(cards: WikiBoardCard[], section: WikiBoardSection): ViewGroup
     range: rangeLabel(g.startDate, g.endDate),
     cards: g.cards,
   }));
+}
+
+/** The board's card type a request matches in the type filter (§239). */
+function requestItemType(t: WikiBoardRequest["type"]): string {
+  return t === "BUG" ? "bug" : t === "FEEDBACK" ? "feedback" : "request";
 }
 
 export function WikiBoardSectionView({
@@ -289,6 +294,15 @@ export function WikiBoardSectionView({
     if (q.trim()) list = fuzzySearch(list, q, (c) => [c.title, c.area, c.release?.label]);
     return list;
   }, [cards, mode, type, release, area, q, section.showAllTasks, showHidden]);
+  // Requests given a release show on the Timeline under it (§239), filtered like the cards.
+  const visibleRequests = useMemo(() => {
+    if (area) return [];
+    let list = section.requests ?? [];
+    if (type) list = list.filter((r) => requestItemType(r.type) === type);
+    if (release) list = release === "none" ? [] : list.filter((r) => r.releaseId === release);
+    if (q.trim()) list = fuzzySearch(list, q, (r) => [r.title]);
+    return list;
+  }, [section.requests, type, release, area, q]);
   const hiddenCount = cards.filter((c) => c.hidden).length + section.releases.filter((r) => r.hidden).length;
 
   const filtered = Boolean(q.trim() || type || release || area);
@@ -536,6 +550,8 @@ export function WikiBoardSectionView({
             readOnly={readOnly}
             onOpen={setOpenId}
             editing={timelineEditing}
+            requests={visibleRequests}
+            onOpenRequest={onOpenRequest}
           />
         ) : null}
         {view === "schedule" ? (

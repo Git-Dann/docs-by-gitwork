@@ -130,6 +130,21 @@ export interface WikiBoardRelease {
   done: number;
 }
 
+/**
+ * A request planned into a release (§239), for the Timeline: it shows under that release before
+ * it's on the board. Both copies carry it: the client raised it and sees it on Requests anyway.
+ */
+export interface WikiBoardRequest {
+  id: string;
+  title: string;
+  type: "BUG" | "FEEDBACK" | "TASK" | "DESIGN";
+  /** Where it has got to, in the client's words (`deriveRequestStage`). */
+  stage: "NEW" | "REVIEWING" | "SCHEDULED" | "IN_PROGRESS" | "IN_REVIEW" | "DONE" | "CLOSED";
+  releaseId: string;
+  /** The task it was promoted to, so the Timeline doesn't show it twice. */
+  taskId: string | null;
+}
+
 export interface WikiBoardSection {
   enabled: boolean;
   /**
@@ -152,6 +167,8 @@ export interface WikiBoardSection {
    * Client-facing: both copies carry them.
    */
   keyDates: WikiBoardKeyDate[];
+  /** Requests with a release, not dealt with (§239): the Timeline shows them under it. */
+  requests?: WikiBoardRequest[];
   /**
    * TEAM copy only: cards the client deleted (soft), newest first, so the team can put one back.
    * Never sent to the client.

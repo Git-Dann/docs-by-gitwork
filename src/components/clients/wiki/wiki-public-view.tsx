@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { useBoardCardIds } from "@/hooks/use-wiki-board";
+import { useBoardCardIds, useBoardReleases } from "@/hooks/use-wiki-board";
 import type { WikiDTO } from "@/lib/api";
 import { WikiSidebar, type WikiSection } from "./wiki-sidebar";
 import { WikiMobileNav } from "./wiki-mobile-nav";
@@ -117,6 +117,7 @@ export function WikiPublicView({
   // Both links need both pages, shared with this client, on this (whole-wiki) link.
   const linkPlanAndRequests = foldScope.includes("board") && foldScope.includes("intake");
   const planTaskIds = useBoardCardIds({ mode: "public", token }, linkPlanAndRequests && activeSection === "intake");
+  const planReleases = useBoardReleases({ mode: "public", token }, linkPlanAndRequests && activeSection === "intake");
 
   // The client approves a release from here. Only approving: a client never un-approves,
   // and the server ignores anything not pending (src/server/wiki-changelog-access.ts).
@@ -200,6 +201,7 @@ export function WikiPublicView({
               categories={wiki.intakeCategories}
               firstNumber={wiki.blockers.length > 0 ? 2 : 1}
               planTaskIds={planTaskIds}
+              releases={planReleases}
               onOpenOnPlan={linkPlanAndRequests ? (taskId) => goTo("board", taskId) : undefined}
               focusItemId={focusOn("intake")}
             />

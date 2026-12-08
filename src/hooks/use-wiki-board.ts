@@ -16,7 +16,7 @@ import type { FeedbackAction } from "@/lib/wiki-board";
 import type { DashboardLayout } from "@/lib/wiki-dashboard-layout";
 import { DONE_PAGE_MAX, type DoneLaneKind, type DoneLanePage } from "@/lib/wiki-board-layout";
 import type { TaskPriority, TaskStatus } from "@/types/tasks";
-import type { WikiBoardCard, WikiBoardFeedback, WikiBoardKeyDate, WikiBoardSection } from "@/types/wiki-board";
+import type { WikiBoardCard, WikiBoardFeedback, WikiBoardKeyDate, WikiBoardRelease, WikiBoardSection } from "@/types/wiki-board";
 
 export type BoardTarget = { mode: "public"; token: string } | { mode: "internal"; slug: string };
 
@@ -73,6 +73,11 @@ export function useBoardCardIds(target: BoardTarget, enabled: boolean): Readonly
     () => (board.data ? new Set(board.data.lanes.flatMap((l) => l.groups.flatMap((g) => g.cards.map((c) => c.id)))) : undefined),
     [board.data],
   );
+}
+
+/** The plan's releases, for giving a request one (§239). The same query as the cards, so no extra fetch. */
+export function useBoardReleases(target: BoardTarget, enabled: boolean): WikiBoardRelease[] | undefined {
+  return useBoardCards(target, enabled).data?.releases;
 }
 
 /** Re-read the board after a write. Both pages read the cards through a query; nothing reloads the page. */
