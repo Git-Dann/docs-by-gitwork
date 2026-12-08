@@ -1875,7 +1875,12 @@ function DocCard({
       <div className="relative">
         <DocLink doc={proposal} className="block">
           <div
-            className="flex min-h-[136px] flex-col justify-between p-4"
+            // A FIXED height, not a minimum (§236). `min-h` let the band grow with the title, so a
+            // three-line title made a taller cover than a two-line one and the cards in a row
+            // stopped lining up — the footer of one sat 30px below its neighbour's. The height is
+            // the tallest case the content can reach: `line-clamp-3` caps the title, so eyebrow +
+            // three lines + the client line is the ceiling, at any card width.
+            className="flex h-[152px] flex-col justify-between p-4"
             style={{ backgroundImage: `linear-gradient(135deg, ${palette.from}, ${palette.to})` }}
           >
             {/* The floating star and ⋯ sit over this row, so it keeps their width clear and

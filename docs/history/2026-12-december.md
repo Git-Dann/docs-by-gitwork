@@ -2150,7 +2150,52 @@ notification, already done, a 409 that leaves nothing behind, no dev tasks), and
 Completed from Backlog, Changes needed still asks, no Release on a sub-item). Sabotage-checked:
 with the Completed branch or the sub-item rule removed, those tests fail.
 
-## §236 — A Timeline bar's hover card shows where the pointer is
+## §236 — Three bits of Press and Docs polish
+
+Small things Dan spotted, each with a cause worth keeping.
+
+### The document cards were not uniform
+
+The generated cover band was `min-h-[136px]` — a **minimum**. A three-line title grew it, a
+two-line title did not, so cards in the same row had covers of different heights and their footers
+sat 30px apart. It is a fixed `h-[152px]` now: `line-clamp-3` already caps the title, so eyebrow +
+three lines + the client line is the ceiling the content can reach at any card width. The title
+group stays bottom-anchored, so a short title sits where it always did, just above the client
+line, with the spare room above it.
+
+Measured rather than eyeballed, at 1440 and 390, with a deliberately absurd title and a two-word
+one in the same grid: one band height (152) and one card height (196) across every card, and no
+title overflowing its clamp.
+
+### The formatting bar had a stroke above and below it
+
+Both came from **one rule of ours**. §222 added `border-bottom` to `.ep-root
+[class*="--doc-chrome"]` for separation, and that selector matches the outer chrome block *and*
+the menu row inside it — so it drew a line under each, which reads as two rules rather than one
+edge. Removed. The separation that was actually wanted is the other half of §222: the strip sits
+on `--surface-0` while the canvas is recessed. Confirmed by walking the computed styles of every
+element in the chrome region — nothing there carries a border or shadow now, and the only one left
+on the page is the document sheet's own.
+
+### The page number was inline, and in the wrong face
+
+Two faults in the footer, neither visible from the code that wrote it.
+
+It sat after a `·` at the end of the company line instead of on the right edge. It is on a **right
+tab stop at the text width** now — `PAGE.width - BODY_MARGIN * 2`, measured from the margins Word
+is already using, so it holds at any page size, which a table or a run of spaces would not.
+
+And it rendered in a different font because `pageNumberField` carried **its own near-copy** of the
+run properties, missing `w:cs`. There is now one `runProps()` builder used by every run, the tab,
+the field and the paragraph mark — the mark too, because a reader may format a field *result* from
+the mark rather than from the field's own runs.
+
+Checked by rendering: in the PDF, `GITWORK.CO.UK` starts at x=54.1 (the left margin) and the `2`
+ends at **x=541.4**, against a text edge of 541.3. Its glyph is 4.2pt wide, which is exactly the
+JetBrains Mono advance at 7pt, and no serif face appears on the page at all.
+`press-footer.test.ts` holds the tab stop, the single face and the `w:cs` on every `rFonts`.
+
+## §237 — A Timeline bar's hover card shows where the pointer is
 
 Dan, on a client's wiki Timeline: *"the hover is broken... it is tucked in the top left of the
 timeline and i can't see anything?!?"* The Gantt bar's hover card (`src/components/tasks/gantt-chart.tsx`)

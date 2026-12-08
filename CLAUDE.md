@@ -999,4 +999,5 @@ be resolved by reading. Do not renumber either one.
 - **§233** — Approved cards still to do stay on the Timeline, and dark menus are dark
 - **§234** — Go ahead before review, Approve once the work is ready
 - **§235** — Completed: a client can mark a card done from any column
-- **§236** — A Timeline bar's hover card shows where the pointer is
+- **§236** — Three bits of Press and Docs polish
+- **§237** — A Timeline bar's hover card shows where the pointer is

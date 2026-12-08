@@ -766,7 +766,7 @@ export function GanttChart({
                       {/* `data-full-text` as well as the hover card: the in-bar label
                           truncates (a bar is only as wide as its date range), and
                           `audit:clipping` reads the full text from it. Not `title`, which
-                          drew the browser's own tooltip on top of the card (§236). */}
+                          drew the browser's own tooltip on top of the card (§237). */}
                       {/* ⚠️ No dates, no bar. A zero-width bar still paints its
                           rounded background and its hover target, which would put a
                           smudge at the left edge of the chart and claim the work
@@ -939,7 +939,7 @@ function MilestoneMarker({
 }
 
 /**
- * A bar's hover card (§236). It was a CSS `group-hover` card centred over the WHOLE bar, inside
+ * A bar's hover card (§237). It was a CSS `group-hover` card centred over the WHOLE bar, inside
  * the chart's scroller. A long phase scrolled to today has its centre off to the left, under the
  * sticky names column, and the first row has no room above it, so the card showed as a clipped
  * scrap in the chart's top-left corner. Now it follows the pointer, renders through a portal

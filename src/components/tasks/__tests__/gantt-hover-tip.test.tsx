@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * A bar's hover card (§236). It used to be a CSS card centred over the whole bar inside the
+ * A bar's hover card (§237). It used to be a CSS card centred over the whole bar inside the
  * chart's scroller, so a long phase scrolled to today showed it as a clipped scrap in the chart's
  * top-left corner, with the browser's own `title` tooltip drawn on top. It now follows the
  * pointer, through a portal, inside the window, and opens below a bar with no room above.
@@ -51,7 +51,7 @@ function hover(el: HTMLElement, rect: Partial<DOMRect>, clientX: number) {
   });
 }
 
-describe("a Gantt bar's hover card (§236)", () => {
+describe("a Gantt bar's hover card (§237)", () => {
   it("has no browser title tooltip to draw over it, but keeps the full name for the clipping audit", () => {
     expect(bar()).not.toBeNull();
     expect(bar().getAttribute("title")).toBeNull();
