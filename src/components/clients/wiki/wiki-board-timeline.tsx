@@ -49,7 +49,11 @@ import {
   type TimelineScale,
 } from "@/lib/wiki-board-timeline";
 import type { BoardReleaseForm } from "@/hooks/use-wiki-board";
+import { SIGN_OFF_LABELS } from "@/lib/wiki-board";
 import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
+
+/** The sign-off chip on a Timeline row, short to fit (§234). */
+const SIGN_OFF_SHORT = { approved: "Approved", go_ahead: "Go ahead", changes_requested: "Changes" } as const;
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
 const HEADER_H = 56;
@@ -276,7 +280,7 @@ export function WikiBoardTimeline({
           {counts.behind} behind schedule
         </button>
       ) : null}
-      <label className={toggleClass}>
+      <label className={toggleClass} title="Cards the client approved that are also done. Approved cards still to do always show.">
         <input type="checkbox" checked={showApproved} onChange={(e) => setShowApproved(e.target.checked)} data-timeline-show-approved />
         Show approved{counts.approved ? ` (${counts.approved})` : ""}
       </label>
@@ -528,13 +532,17 @@ function RailCard({
         <span
           className={cn(
             "inline-flex shrink-0 items-center gap-0.5 rounded-[4px] border px-1 text-[9px] uppercase tracking-[0.06em]",
-            card.signOff === "approved" ? "border-emerald-200 bg-emerald-50 text-emerald-700" : "border-amber-200 bg-amber-50 text-amber-700",
+            card.signOff === "approved"
+              ? "border-emerald-200 bg-emerald-50 text-emerald-700"
+              : card.signOff === "go_ahead"
+                ? "border-sky-200 bg-sky-50 text-sky-700"
+                : "border-amber-200 bg-amber-50 text-amber-700",
           )}
           style={MONO}
           data-timeline-sign-off={card.signOff}
         >
           {card.signOff === "approved" ? <CheckIcon className="h-2.5 w-2.5" /> : null}
-          {card.signOff === "approved" ? "Approved" : "Changes"}
+          {SIGN_OFF_SHORT[card.signOff]}
         </span>
       ) : (
         <span className="hidden shrink-0 text-[9px] uppercase tracking-[0.06em] text-[var(--text-4)] sm:inline" style={MONO}>
@@ -544,7 +552,7 @@ function RailCard({
     </>
   );
   const cls = cn("flex h-full min-w-0 flex-1 items-center gap-2 pr-1 text-left", nested ? "pl-10" : "pl-7");
-  const tip = [card.title, behind ? "Behind schedule" : null, card.signOff === "approved" ? "Approved" : card.signOff ? "Changes needed" : null, draggable ? "Drag onto a release to move it" : null]
+  const tip = [card.title, behind ? "Behind schedule" : null, card.signOff ? SIGN_OFF_LABELS[card.signOff] : null, draggable ? "Drag onto a release to move it" : null]
     .filter(Boolean)
     .join(" · ");
   return (
@@ -682,7 +690,7 @@ function CardRow({
   ) : behind ? (
     <ExclamationTriangleIcon className="h-3 w-3 shrink-0 text-red-600" aria-label="Behind schedule" />
   ) : null;
-  const tip = [card.title, behind ? "Behind schedule" : null, approved ? "Approved" : card.signOff ? "Changes needed" : null].filter(Boolean).join(" · ");
+  const tip = [card.title, behind ? "Behind schedule" : null, card.signOff ? SIGN_OFF_LABELS[card.signOff] : null].filter(Boolean).join(" · ");
   return (
     <div className="relative border-b border-[var(--border-2)]" style={{ height: ROW_H }}>
       {span ? (

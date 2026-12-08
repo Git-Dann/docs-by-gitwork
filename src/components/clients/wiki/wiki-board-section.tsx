@@ -409,7 +409,8 @@ export function WikiBoardSectionView({
   ];
 
   const open = openId ? cards.find((c) => c.id === openId) ?? null : null;
-  const waiting = cards.filter((c) => c.isCard && c.status === "IN_REVIEW" && !c.signOff).length;
+  // Waiting for the client: in review and not signed off. A Go ahead was given before the work (§234).
+  const waiting = cards.filter((c) => c.isCard && c.status === "IN_REVIEW" && (!c.signOff || c.signOff === "go_ahead")).length;
   const approved = cards.filter((c) => c.signOff === "approved").length;
   const filterCount = [type, release, area].filter(Boolean).length + (mode === "all" && hasCards && hasOther ? 1 : 0);
   const readOnly = (c: WikiBoardCard) => (audience === "client" || mode === "client") && !clientMayActOn(c);

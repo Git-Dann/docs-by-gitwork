@@ -537,6 +537,17 @@ h2, h3, h4, h5 {
     color: inherit;
     text-decoration: none;
   }
+
+  /* A native select's open list is drawn by the browser in its own scheme. Nothing told it the
+     page was dark, so in dark mode the list was white while the options took the page's pale
+     text: the Board's Release picker read as blank rows (§233). */
+  [data-theme="dark"] select {
+    color-scheme: dark;
+  }
+  [data-theme="dark"] select option {
+    background-color: var(--surface-1);
+    color: var(--text-1);
+  }
 }
 
 @layer components {

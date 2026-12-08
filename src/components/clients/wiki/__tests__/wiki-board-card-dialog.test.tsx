@@ -225,9 +225,21 @@ describe("signing a card off", () => {
   const composer = () => document.querySelector("[data-card-composer]")!;
   const signOff = () => document.querySelector("[data-card-sign-off]")!;
   const labels = (el: Element) => Array.from(el.querySelectorAll("button")).map((b) => b.textContent?.trim());
+  const REVIEW: WikiBoardCard = { ...CARD, status: "IN_REVIEW" };
 
-  it("puts Changes needed and Approve in the bottom bar, and no Comment button for the client", () => {
-    open(CARD, "client");
+  it("before review the client's yes is Go ahead, not Approve (§234)", async () => {
+    const saved: WikiBoardCard[] = [];
+    open(CARD, "client", false, (c) => saved.push(c));
+    expect(labels(signOff())).toEqual(["Changes needed", "Go ahead"]);
+    await act(async () => (signOff().querySelector("[data-sign-off-go-ahead]") as HTMLButtonElement).click());
+    const post = calls.find((c) => c.init?.method === "POST" && c.url.endsWith("/board/tasks/c1/feedback"));
+    expect(JSON.parse(String(post?.init?.body))).toMatchObject({ kind: "go_ahead" });
+    expect(signOff().querySelector("[data-sign-off-go-ahead-given]")?.textContent).toContain("Go ahead given");
+    expect(saved.at(-1)).toMatchObject({ signOff: "go_ahead" });
+  });
+
+  it("puts Changes needed and Approve in the bottom bar for a card in review, and no Comment button for the client", () => {
+    open(REVIEW, "client");
     expect(document.querySelector("[data-card-dialog-footer] [data-card-sign-off]")).not.toBeNull();
     expect(labels(signOff())).toEqual(["Changes needed", "Approve"]);
     expect(labels(composer())).toEqual([]);
@@ -235,7 +247,7 @@ describe("signing a card off", () => {
 
   it("turns Approve into Approved at once, and tells the board, with no reload", async () => {
     const saved: WikiBoardCard[] = [];
-    open(CARD, "client", false, (c) => saved.push(c));
+    open(REVIEW, "client", false, (c) => saved.push(c));
     await act(async () => (signOff().querySelector("[data-sign-off-approve]") as HTMLButtonElement).click());
     expect(calls.some((c) => c.init?.method === "POST" && c.url.endsWith("/board/tasks/c1/feedback"))).toBe(true);
     expect(signOff().querySelector("[data-sign-off-approved]")?.textContent).toContain("Approved");
@@ -244,12 +256,12 @@ describe("signing a card off", () => {
   });
 
   it("opens an approved card already showing Approved", () => {
-    open({ ...CARD, signOff: "approved" }, "client");
+    open({ ...REVIEW, signOff: "approved" }, "client");
     expect(signOff().querySelector("[data-sign-off-approved]")).not.toBeNull();
   });
 
   it("gives the team Reply beside the note box, and sign-off in the bottom bar", async () => {
-    open(CARD, "team");
+    open(REVIEW, "team");
     expect(labels(composer())).toEqual(["Reply"]);
     expect(labels(signOff())).toEqual(["Changes needed", "Approve"]);
     await act(async () => (signOff().querySelector("[data-sign-off-approve]") as HTMLButtonElement).click());

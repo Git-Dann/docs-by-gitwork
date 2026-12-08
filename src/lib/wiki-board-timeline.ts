@@ -214,7 +214,10 @@ export interface TimelineFilter {
   today: number;
   /** Show releases whose cards are all done, and done cards with no release. Off by default. */
   showCompleted: boolean;
-  /** Show cards the client has approved. Off by default: they're signed off. */
+  /**
+   * Show cards that are approved AND done. Off by default: those are signed off. An approved card
+   * that isn't done always shows: it's still work in its release (§233).
+   */
   showApproved?: boolean;
   /** Only what's late: behind releases, and late cards. */
   onlyBehind: boolean;
@@ -253,7 +256,9 @@ export function timelineGroups(
       const state = r ? releaseState(r, filter.today, approved.get(r.id) ?? 0) : null;
       if (filter.onlyBehind && !(cardBehind(c, r ?? null, filter.today) || (state === "behind" && c.status !== "DONE" && c.signOff !== "approved"))) continue;
       if (!filter.showCompleted && (r ? state === "complete" : c.status === "DONE")) continue;
-      if (!filter.showApproved && c.signOff === "approved") continue;
+      // ⚠️ Approved alone isn't finished: a client approves cards still to do, and hiding those
+      // left Wedge's v2.0.5 showing 1 of its 4 cards (§233).
+      if (!filter.showApproved && c.signOff === "approved" && c.status === "DONE") continue;
     }
     if (!r) loose.push(c);
     else byRelease.set(r.id, [...(byRelease.get(r.id) ?? []), c]);
@@ -292,7 +297,8 @@ export function timelineCounts(
     if (st === "complete") completed++;
     else if (st === "behind") behind++;
   }
-  return { completed, behind, approved: cards.filter((c) => c.signOff === "approved").length, hidden };
+  // Only what Show approved brings back: approved and done.
+  return { completed, behind, approved: cards.filter((c) => c.signOff === "approved" && c.status === "DONE").length, hidden };
 }
 
 /**

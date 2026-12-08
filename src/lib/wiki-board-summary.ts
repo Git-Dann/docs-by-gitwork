@@ -10,7 +10,7 @@ export function summariseBoard(board: Pick<WikiBoardSection, "lanes">): WikiBoar
   return {
     items: board.lanes.reduce((n, l) => n + l.total.cards + l.total.other, 0),
     cards: cards.length,
-    waiting: cards.filter((c) => c.status === "IN_REVIEW" && !c.signOff).length,
+    waiting: cards.filter((c) => c.status === "IN_REVIEW" && (!c.signOff || c.signOff === "go_ahead")).length,
     approved: cards.filter((c) => c.signOff === "approved").length,
     changes: cards.filter((c) => c.signOff === "changes_requested").length,
   };

@@ -58,7 +58,7 @@ export function ClientFeedbackSection({ task, alwaysShow }: { task: TaskDTO; alw
                 {f.side === "team" ? "GITWORK" : "CLIENT"} · {f.authorName} ·{" "}
                 {new Date(f.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
               </p>
-              {f.kind === "approved" || f.kind === "changes_requested" ? <SignOffChip signOff={f.kind} className="mt-1" /> : null}
+              {f.kind === "approved" || f.kind === "go_ahead" || f.kind === "changes_requested" ? <SignOffChip signOff={f.kind} className="mt-1" /> : null}
               {f.body ? (
                 <p className={f.kind === "change" ? "mt-1 text-[12px] italic text-[var(--text-3)]" : "mt-1 whitespace-pre-wrap text-[var(--text-2)]"}>{f.body}</p>
               ) : null}
