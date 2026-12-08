@@ -233,7 +233,9 @@ npm run audit:clipping -- --self-test
   spreadsheets). They share one library and one permission — but only Blocks stores its content as
   `DocumentSection` rows; Press and Grid keep a file on the `Document` itself and save through
   `/api/documents/[id]/file`. If you are writing something that walks a document's sections, decide
-  what it should do with the two that have none.
+  what it should do with the two that have none. **Never build a document URL by hand** — call
+  `documentHref()` from `src/lib/document-href.ts`, or a Press document lands in Blocks, which
+  shows an empty block list over a .docx it cannot see (§238).
 
   **The sidebar is not the full list of surfaces.** It holds the products (Foundry HQ ·
   Pulse · Staff · Docs · Portal · Care · Monitors · Backstage) plus Handbook, and everything else has an

@@ -24,7 +24,10 @@ import {
 } from "@prisma/client";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { PRESS_COVERS } from "@/types/proposal";
-import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES } from "@/types/proposal";
+import { MCP_CREATABLE_DOCUMENT_TYPES } from "@/server/mcp/creatable-types";
+import { documentHref } from "@/lib/document-href";
+import { blankWorkbook } from "@/lib/grid-workbook";
+
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -830,26 +833,6 @@ async function resolveMember(user: EffectiveUser, input: string): Promise<{ id: 
   if (hits.length > 1) throw new Error(`"${input}" matches ${hits.length} people (${hits.map((h) => h.name).join(", ")}). Use their email or full name.`);
   throw new Error(`No current member matches "${input}". See list_members.`);
 }
-
-/**
- * The types an MCP client may create — every document type EXCEPT the file-backed ones.
- *
- * DECK, PRESS and GRID keep their content in a file on the Document (`deckDoc` / `pressDoc` /
- * `gridDoc`), and no MCP tool can write one. Creating one here would hand back an empty shell the
- * caller then has no way to fill, so the narrowing is deliberate — but it is now DERIVED and
- * named, rather than a hand-typed list that silently sat three types behind the enum.
- * `document-types.test.ts` asserts the exclusion list is exactly the file-backed set, so adding a
- * fourth file-backed type fails loudly instead of quietly becoming creatable.
- */
-// DECK and GRID are file-backed and the MCP has no way to author their bytes, so they stay out.
-// PRESS does not: its starting .docx is built server-side from the Gitwork template, so an agent
-// asking for one gets exactly what the New-document modal gives a person (§213).
-const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES.filter((type) => type !== "PRESS");
-
-export const MCP_CREATABLE_DOCUMENT_TYPES = DOCUMENT_TYPES.filter(
-  (type): type is Exclude<DocumentType, (typeof MCP_UNCREATABLE_TYPES)[number]> =>
-    !(MCP_UNCREATABLE_TYPES as readonly string[]).includes(type),
-);
 
 const DOCUMENT_TYPE = z.enum(
   MCP_CREATABLE_DOCUMENT_TYPES as unknown as [string, ...string[]],
@@ -3246,10 +3229,12 @@ const TOOLS: ToolDef[] = [
   {
     name: "create_document",
     description:
-      "Create a new document (proposal / SOW / SLA / NDA / MSA / CO / DSA / OTHER). " +
-      "Defaults to PROPOSAL — that's what you want unless asked otherwise. The doc " +
-      "is created as DRAFT with default sections, ready to edit in Foundry. Requires " +
-      "the 'Manage documents' permission.",
+      "Create a new document (proposal / SOW / SLA / NDA / MSA / CO / DSA / OTHER, or a " +
+      "PRESS Word document or a GRID spreadsheet). Defaults to PROPOSAL — that's what you want " +
+      "unless asked otherwise. The doc is created as DRAFT with default sections, ready to edit " +
+      "in Foundry. PRESS and GRID have no sections: a PRESS starts as the Gitwork Word template " +
+      "(see `pressCover`) and a GRID as an empty workbook you then fill with set_grid_content. " +
+      "Requires the 'Manage documents' permission.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3343,8 +3328,9 @@ const TOOLS: ToolDef[] = [
       const isProposal = documentType === "PROPOSAL";
       const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
 
-      // PRESS content is the .docx itself, not sections — the same split the route makes (§199).
-      if (documentType === "PRESS") sectionsCreate = [];
+      // A file-backed document's content is the file, not sections — the same split the route
+      // makes (§199). GRID joins PRESS here (§238).
+      if (documentType === "PRESS" || documentType === "GRID") sectionsCreate = [];
       const pressDoc =
         documentType === "PRESS"
           ? Buffer.from(
@@ -3355,6 +3341,15 @@ const TOOLS: ToolDef[] = [
                 cover: parsed.pressCover,
               }),
             )
+          : undefined;
+      // A new GRID opens on a blank workbook rather than nothing: the editor reads `initialData`
+      // once at mount, and `{ grid: null }` is a blank sheet to it, but seeding it means the
+      // snapshot exists from the first moment and `set_grid_content` has something to replace.
+      const gridDoc =
+        documentType === "GRID"
+          // A named shape going into an untyped Json column: Prisma wants an index signature,
+          // which `GridWorkbook` deliberately does not have.
+          ? (blankWorkbook(parsed.title) as unknown as PrismaTypes.InputJsonObject)
           : undefined;
 
       const document = await prisma.document.create({
@@ -3368,6 +3363,7 @@ const TOOLS: ToolDef[] = [
           documentType,
           documentNumber,
           pressDoc,
+          gridDoc,
           status: "DRAFT",
           title: parsed.title,
           productName: parsed.productName,
@@ -3403,7 +3399,9 @@ const TOOLS: ToolDef[] = [
           documentNumber: document.documentNumber,
           documentType: document.documentType,
           status: document.status,
-          editUrl: `/app/docs/${document.id}`,
+          // Each type's own editor: a PRESS or GRID id sent to `/app/docs/<id>` opens Blocks,
+          // which cannot see a .docx or a workbook (§238).
+          editUrl: documentHref(document),
         },
         `Created ${document.documentType} ${document.documentNumber}: "${document.title}"${
           clientName ? ` for ${clientName}` : ""

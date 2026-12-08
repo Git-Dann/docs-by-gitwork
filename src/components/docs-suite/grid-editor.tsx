@@ -23,6 +23,9 @@ import sheetsUiEnUS from "@univerjs/sheets-ui/locale/en-US";
 import uiEnUS from "@univerjs/ui/locale/en-US";
 import { useCallback, useEffect, useRef, useState } from "react";
 import { useTheme } from "@/components/providers/theme-provider";
+// One definition of the workbook shape, shared with the server so the editor and the MCP
+// cannot drift apart on a format a third party owns (§238).
+import { blankWorkbook } from "@/lib/grid-workbook";
 // Univer's CSS is a separate entry the host imports (it is six `@univerjs/*` stylesheets behind
 // one re-export) and nothing imported it, so the grid rendered unstyled. Imported here, beside
 // the dynamic import, so it stays in this route's chunk.
@@ -72,17 +75,13 @@ const UNIVER_LOCALES = {
   ),
 };
 
-/** An empty workbook — one sheet, no cells. Univer's minimum viable snapshot. */
-function blankWorkbook() {
-  return {
-    id: "grid-workbook",
-    sheetOrder: ["sheet-1"],
-    name: "Untitled",
-    sheets: {
-      "sheet-1": { id: "sheet-1", name: "Sheet1", cellData: {}, rowCount: 100, columnCount: 26 },
-    },
-  };
-}
+/**
+ * The editor holds the snapshot as a bare object, because that is what Univer's `initialData`
+ * takes and what `/api/documents/[id]/file` returns. `GridWorkbook` is the same shape with names
+ * on it, so this widens rather than converts — shared with `set_grid_content` over MCP (§238).
+ */
+const blank = (name?: string) => blankWorkbook(name) as unknown as Record<string, unknown>;
+
 
 export function GridEditor({
   documentId,
@@ -97,7 +96,7 @@ export function GridEditor({
   // workbook). So the saved snapshot has to arrive BEFORE the editor mounts — hence the loading
   // gate below rather than passing it in later, which the editor would ignore.
   const [initial, setInitial] = useState<Record<string, unknown> | null>(
-    documentId ? null : blankWorkbook(),
+    documentId ? null : blank(),
   );
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
   // Univer is not token-driven — its stylesheets are Tailwind-compiled with literal colours and a
@@ -134,9 +133,9 @@ export function GridEditor({
         const response = await fetch(`/api/documents/${documentId}/file`);
         const body = response.ok ? await response.json() : null;
         // `grid: null` is a brand-new sheet, not a failure — open a blank workbook.
-        if (!cancelled) setInitial((body?.grid as Record<string, unknown>) ?? blankWorkbook());
+        if (!cancelled) setInitial((body?.grid as Record<string, unknown>) ?? blank());
       } catch {
-        if (!cancelled) setInitial(blankWorkbook());
+        if (!cancelled) setInitial(blank());
       }
     })();
     return () => {
