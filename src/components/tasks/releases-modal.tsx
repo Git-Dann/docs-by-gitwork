@@ -120,8 +120,16 @@ export function ReleasesModal({ clientId, clientSlug, onClose }: { clientId: str
         {releases.isLoading ? (
           <li className="px-5 py-8 text-center text-[13px] text-[var(--text-4)]">Loading…</li>
         ) : list.length === 0 ? (
-          <li className="px-5 py-8 text-center text-[13px] text-[var(--text-4)]">
-            No releases yet. Add the first one below, e.g. v2.0.0.
+          // Centred in the fixed-height list, with a greyed example of what a release looks like.
+          <li className="flex h-full flex-col items-center justify-center gap-4 px-5 py-8" data-empty-sample>
+            <div
+              aria-hidden
+              className="pointer-events-none w-full max-w-sm select-none rounded-[8px] border border-dashed border-[var(--border-1)] px-4 py-3 opacity-70"
+            >
+              <p className="text-[13px] font-medium text-[var(--text-2)]">v2.0.0 · Q4 Refinement Session</p>
+              <p className="mt-0.5 font-mono text-[11px] text-[var(--text-4)]">0/12 done · 6 Jan – 27 Jan</p>
+            </div>
+            <p className="text-center text-[13px] text-[var(--text-4)]">No releases yet. Add the first one below.</p>
           </li>
         ) : (
           list.map((r) => (
