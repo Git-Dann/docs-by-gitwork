@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { cn } from "@/lib/format";
 import { safeReleaseDocUrl } from "@/lib/tasks/releases";
@@ -745,37 +745,55 @@ export function GanttChart({
                     <div className="relative" style={{ width: model.timelineWidth }}>
                       {/* Slip overlay — hatched extension from planned end → today */}
                       {isSlipping ? (
-                        <div
-                          className="group/slip absolute top-2 h-7 rounded-r-[6px] border border-dashed"
+                        <HoverTip
+                          className="absolute top-2 h-7 rounded-r-[6px] border border-dashed"
                           style={{
                             left: barRight,
                             width: slipW,
                             borderColor: slipColor,
                             background: `repeating-linear-gradient(45deg, ${slipTint} 0 2px, transparent 2px 6px)`,
                           }}
-                        >
-                          <div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-[var(--text-1)] px-2.5 py-1.5 text-left text-[11px] text-[var(--surface-0)] shadow-lg group-hover/slip:block">
-                            <span className="font-medium">{slipDays}d behind</span>
-                            <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
-                              due {dueFmt} · {b.progress}% done
-                            </span>
-                          </div>
-                        </div>
+                          tip={
+                            <>
+                              <span className="font-medium">{slipDays}d behind</span>
+                              <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
+                                due {dueFmt} · {b.progress}% done
+                              </span>
+                            </>
+                          }
+                        />
                       ) : null}
-                      {/* `title` as well as the styled hover card below: the in-bar
-                          label truncates (a bar is only as wide as its date range),
-                          and a CSS `group-hover` tooltip is invisible to assistive
-                          tech and to `audit:clipping`, which correctly reports the
-                          label as unrecoverable without this. */}
+                      {/* `data-full-text` as well as the hover card: the in-bar label
+                          truncates (a bar is only as wide as its date range), and
+                          `audit:clipping` reads the full text from it. Not `title`, which
+                          drew the browser's own tooltip on top of the card (§236). */}
                       {/* ⚠️ No dates, no bar. A zero-width bar still paints its
                           rounded background and its hover target, which would put a
                           smudge at the left edge of the chart and claim the work
                           starts there. The rail row is still rendered above — the
                           work exists, its position in time does not. */}
-                      <div
-                        className="group absolute top-2 h-7"
-                        title={b.name}
+                      <HoverTip
+                        className="absolute top-2 h-7"
+                        data-full-text={b.name}
                         style={{ left, width, display: dated ? undefined : "none" }}
+                        tip={
+                          <>
+                            <span className="font-medium">{b.name}</span>
+                            <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
+                              {b.startDate && b.endDate
+                                ? `${fmtShort(b.startDate)} – ${fmtShort(b.endDate)} · ${b.progress}%`
+                                : `No dates set · ${b.progress}%`}
+                            </span>
+                            {b.estimated ? (
+                              <span className="mt-0.5 block text-[var(--surface-0)]/75">Estimated from task due dates</span>
+                            ) : null}
+                            {b.statusCounts && statusBreakdown(b.statusCounts) ? (
+                              <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
+                                {statusBreakdown(b.statusCounts)}
+                              </span>
+                            ) : null}
+                          </>
+                        }
                       >
                         <div
                           data-estimated={b.estimated ? "true" : undefined}
@@ -801,26 +819,7 @@ export function GanttChart({
                             {width > 60 ? b.name : ""}
                           </span>
                         </div>
-                        {/* Instant styled tooltip (date range + status breakdown) */}
-                        <div className="pointer-events-none absolute bottom-full left-1/2 z-50 mb-1.5 hidden -translate-x-1/2 whitespace-nowrap rounded-md bg-[var(--text-1)] px-2.5 py-1.5 text-left text-[11px] text-[var(--surface-0)] shadow-lg group-hover:block">
-                          <span className="font-medium">{b.name}</span>
-                          <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
-                            {b.startDate && b.endDate
-                              ? `${fmtShort(b.startDate)} – ${fmtShort(b.endDate)} · ${b.progress}%`
-                              : `No dates set · ${b.progress}%`}
-                          </span>
-                          {b.estimated ? (
-                            <span className="mt-0.5 block text-[var(--surface-0)]/75">
-                              Estimated from task due dates
-                            </span>
-                          ) : null}
-                          {b.statusCounts && statusBreakdown(b.statusCounts) ? (
-                            <span className="mt-0.5 block text-[var(--surface-0)]/75" style={{ fontFamily: "var(--font-mono)" }}>
-                              {statusBreakdown(b.statusCounts)}
-                            </span>
-                          ) : null}
-                        </div>
-                      </div>
+                      </HoverTip>
                     </div>
                   </div>
                 );
@@ -936,5 +935,68 @@ function MilestoneMarker({
           document.body,
         )}
     </div>
+  );
+}
+
+/**
+ * A bar's hover card (§236). It was a CSS `group-hover` card centred over the WHOLE bar, inside
+ * the chart's scroller. A long phase scrolled to today has its centre off to the left, under the
+ * sticky names column, and the first row has no room above it, so the card showed as a clipped
+ * scrap in the chart's top-left corner. Now it follows the pointer, renders through a portal
+ * (position: fixed, so no scroller clips it), stays inside the window, and opens below the bar
+ * when there's no room above.
+ */
+function HoverTip({
+  tip,
+  children,
+  className,
+  style,
+  ...rest
+}: {
+  tip: ReactNode;
+  children?: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+  "data-full-text"?: string;
+}) {
+  const [anchor, setAnchor] = useState<{ x: number; top: number; bottom: number } | null>(null);
+  const place = (e: MouseEvent<HTMLDivElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    setAnchor({ x: e.clientX, top: r.top, bottom: r.bottom });
+  };
+  return (
+    <div {...rest} className={className} style={style} onMouseEnter={place} onMouseMove={place} onMouseLeave={() => setAnchor(null)}>
+      {children}
+      {anchor ? <FloatingTip anchor={anchor}>{tip}</FloatingTip> : null}
+    </div>
+  );
+}
+
+function FloatingTip({ anchor, children }: { anchor: { x: number; top: number; bottom: number }; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  const [pos, setPos] = useState<{ left: number; top: number } | null>(null);
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const margin = 8;
+    const gap = 8;
+    const w = el.offsetWidth;
+    const h = el.offsetHeight;
+    const left = Math.min(Math.max(anchor.x - w / 2, margin), Math.max(margin, window.innerWidth - w - margin));
+    const above = anchor.top - h - gap;
+    setPos({ left, top: above >= margin ? above : anchor.bottom + gap });
+  }, [anchor]);
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div
+      ref={ref}
+      role="tooltip"
+      data-gantt-tip
+      style={{ position: "fixed", left: pos?.left ?? 0, top: pos?.top ?? 0, visibility: pos ? "visible" : "hidden" }}
+      className="pointer-events-none z-[100] whitespace-nowrap rounded-md bg-[var(--text-1)] px-2.5 py-1.5 text-left text-[11px] text-[var(--surface-0)] shadow-lg"
+    >
+      {children}
+    </div>,
+    document.body,
   );
 }
