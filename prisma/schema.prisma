@@ -4730,6 +4730,23 @@ model OsMemory {
   @@index([userId, workspaceId])
 }
 
+/// A phone's UnifiedPush (WebPush) subscription for Foundry OS notifications. The endpoint is
+/// client-chosen, so sends go through the SSRF guard. Not @unique on endpoint alone: the pair is.
+model OsPushSubscription {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  endpoint    String
+  p256dh      String
+  auth        String
+  createdAt   DateTime  @default(now())
+  lastUsedAt  DateTime  @default(now())
+  failedAt    DateTime?
+
+  @@unique([userId, endpoint])
+  @@index([userId, workspaceId])
+}
+
 /// A write the assistant wants to make, waiting for the person to approve it on the phone. Holds
 /// the conversation so far so approving can carry on where it stopped. Expires after 10 minutes.
 model OsPendingAction {

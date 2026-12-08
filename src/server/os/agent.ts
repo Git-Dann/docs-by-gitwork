@@ -12,6 +12,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
+import { pushToOsUser } from "@/server/os/push";
 
 const APPROVAL_TTL_MS = 10 * 60_000;
 const HOST_STALE_MS = 60_000;
@@ -220,6 +221,7 @@ export async function hostEvent(host: AgentHostActor, id: string, b: Record<stri
       where: { id },
       data: { approvalId: a.id, state: "WAITING_FOR_APPROVAL", events: withEvent(s.events, "APPROVAL_REQUEST", b.summary) as unknown as Prisma.InputJsonValue },
     });
+    await pushToOsUser(host.userId, host.workspaceId, { type: "approval_needed", id, title: b.summary as string });
     return { status: 201, body: approvalView(a) };
   }
   if (b.type === "PROGRESS") {

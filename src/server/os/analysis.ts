@@ -4,6 +4,7 @@
 // recorded and nothing falls back to Gitwork's key. Spec: docs/plans/foundry-os-meeting-intelligence.md §7.
 
 import { prisma } from "@/lib/prisma";
+import { pushToOsUser } from "@/server/os/push";
 import { completeText, parseJsonObject, resolveAiConfig, type WorkspaceAiFields } from "@/server/ai-provider";
 
 /** Well inside a 1M-token context. Longer than this fails plainly rather than being cut. */
@@ -89,7 +90,7 @@ export type AnalysisOutcome = { ok: true } | { ok: false; reason: string };
 export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutcome> {
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },
-    select: { id: true, workspaceId: true, title: true, startedAt: true, transcriptText: true, source: true },
+    select: { id: true, workspaceId: true, title: true, startedAt: true, transcriptText: true, source: true, ownerUserId: true },
   });
   if (!meeting?.transcriptText || meeting.source !== "FOUNDRY_OS") return { ok: false, reason: "No transcript to analyse." };
   if (meeting.transcriptText.length > MAX_TRANSCRIPT_CHARS) {
@@ -154,6 +155,9 @@ export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutco
         ]
       : []),
   ]);
+  if (meeting.ownerUserId) {
+    await pushToOsUser(meeting.ownerUserId, meeting.workspaceId, { type: "meeting_ready", id: meetingId, title: meeting.title });
+  }
   return { ok: true };
 }
 
