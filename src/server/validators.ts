@@ -15,7 +15,7 @@ import { PRESS_COVERS } from "@/types/proposal";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { ESTIMATE_LIMITS } from "@/lib/wiki-estimates";
 import { COMPARISON_LIMITS as CMP } from "@/lib/wiki-comparisons";
-import { BOARD_EDIT_TYPES, BOARD_LIMITS, CLIENT_CARD_TYPES, FEEDBACK_KINDS } from "@/lib/wiki-board";
+import { BOARD_EDIT_TYPES, BOARD_LIMITS, CLIENT_CARD_TYPES, FEEDBACK_ACTIONS } from "@/lib/wiki-board";
 import { BOARD_LIST_MAX, TIERS } from "@/lib/tasks/product-cards";
 import { normaliseGa4PropertyId, normaliseSearchConsoleSite } from "@/lib/ai-search";
 import {
@@ -2736,7 +2736,7 @@ export const boardMoveSchema = z
 
 export const boardFeedbackSchema = z
   .object({
-    kind: z.enum(FEEDBACK_KINDS),
+    kind: z.enum(FEEDBACK_ACTIONS),
     body: z.string().max(BOARD_LIMITS.feedback).nullish(),
   })
   .strict();
@@ -2787,11 +2787,10 @@ export const boardKeyDatePatchSchema = z
   .strict()
   .refine((b) => Object.keys(b).length > 0, "Nothing to change");
 
-/** The team's reply on a card's client feedback thread: comments only. */
-/** The team's reply, approval or request for changes (`feedbackRefusal` decides when a note is needed). */
+/** The team's reply, approval, request for changes or Completed (§235) (`feedbackRefusal` decides when a note is needed). */
 export const teamFeedbackSchema = z
   .object({
-    kind: z.enum(FEEDBACK_KINDS).default("comment"),
+    kind: z.enum(FEEDBACK_ACTIONS).default("comment"),
     body: z.string().trim().max(BOARD_LIMITS.feedback).default(""),
   })
   .strict();

@@ -82,6 +82,15 @@ let host: HTMLDivElement;
 let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  // jsdom has no ResizeObserver; the sign-off menu (Headless UI, anchored) watches its button with one.
+  vi.stubGlobal(
+    "ResizeObserver",
+    class {
+      observe() {}
+      unobserve() {}
+      disconnect() {}
+    },
+  );
   document.body.innerHTML = "";
   host = document.createElement("div");
   document.body.appendChild(host);
@@ -90,7 +99,13 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-function open(card: WikiBoardCard, audience: "client" | "team", previewing = false, onSaved: (c: WikiBoardCard) => void = () => undefined) {
+function open(
+  card: WikiBoardCard,
+  audience: "client" | "team",
+  previewing = false,
+  onSaved: (c: WikiBoardCard) => void = () => undefined,
+  onCompleted?: (c: WikiBoardCard) => void,
+) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   act(() =>
     root.render(
@@ -108,6 +123,7 @@ function open(card: WikiBoardCard, audience: "client" | "team", previewing = fal
           onMove={() => undefined}
           onOpenCard={() => undefined}
           onSaved={onSaved}
+          onCompleted={onCompleted}
           onAdded={() => undefined}
           onDeleted={() => undefined}
           onClose={() => undefined}
@@ -126,6 +142,12 @@ describe("the card dialog", () => {
     expect(railSelects()).toEqual(expect.arrayContaining(["Type", "Column", "Release", "Priority", "Tier"]));
     expect(document.querySelector("[data-card-title]")).not.toBeNull();
     expect(document.querySelector("[data-board-delete]")).not.toBeNull();
+  });
+
+  it("gives a sub-item no Release of its own: it ships with its feature (§235)", () => {
+    open(SUB_ITEM, "client");
+    expect(railSelects()).not.toContain("Release");
+    expect(railSelects()).toContain("Column");
   });
 
   it("never shows the client who works on a card", () => {
@@ -224,13 +246,19 @@ describe("sub-items in the card dialog", () => {
 describe("signing a card off", () => {
   const composer = () => document.querySelector("[data-card-composer]")!;
   const signOff = () => document.querySelector("[data-card-sign-off]")!;
-  const labels = (el: Element) => Array.from(el.querySelectorAll("button")).map((b) => b.textContent?.trim());
+  const labels = (el: Element) => Array.from(el.querySelectorAll("button")).map((b) => b.textContent?.trim()).filter(Boolean);
   const REVIEW: WikiBoardCard = { ...CARD, status: "IN_REVIEW" };
+  /** Open the chevron's menu and read its choices (§235). */
+  async function openMenu(): Promise<string[]> {
+    await act(async () => (signOff().querySelector("[data-sign-off-more]") as HTMLButtonElement).click());
+    return Array.from(document.querySelectorAll("[data-sign-off-menu] button")).map((b) => b.querySelector("span")?.textContent?.trim() ?? "");
+  }
+  const choose = (attr: string) => act(async () => (document.querySelector(`[data-sign-off-menu] [${attr}]`) as HTMLButtonElement).click());
 
   it("before review the client's yes is Go ahead, not Approve (§234)", async () => {
     const saved: WikiBoardCard[] = [];
     open(CARD, "client", false, (c) => saved.push(c));
-    expect(labels(signOff())).toEqual(["Changes needed", "Go ahead"]);
+    expect(labels(signOff())).toEqual(["Go ahead"]);
     await act(async () => (signOff().querySelector("[data-sign-off-go-ahead]") as HTMLButtonElement).click());
     const post = calls.find((c) => c.init?.method === "POST" && c.url.endsWith("/board/tasks/c1/feedback"));
     expect(JSON.parse(String(post?.init?.body))).toMatchObject({ kind: "go_ahead" });
@@ -238,11 +266,41 @@ describe("signing a card off", () => {
     expect(saved.at(-1)).toMatchObject({ signOff: "go_ahead" });
   });
 
-  it("puts Changes needed and Approve in the bottom bar for a card in review, and no Comment button for the client", () => {
+  it("puts Approve in the bottom bar for a card in review, and no Comment button for the client", () => {
     open(REVIEW, "client");
     expect(document.querySelector("[data-card-dialog-footer] [data-card-sign-off]")).not.toBeNull();
-    expect(labels(signOff())).toEqual(["Changes needed", "Approve"]);
+    expect(labels(signOff())).toEqual(["Approve"]);
     expect(labels(composer())).toEqual([]);
+  });
+
+  it("offers Changes needed, the yes and Completed behind the chevron (§235)", async () => {
+    open(CARD, "client");
+    expect(await openMenu()).toEqual(["Changes needed", "Go ahead", "Completed"]);
+  });
+
+  it("in review the chevron's yes is Approve", async () => {
+    open(REVIEW, "client");
+    expect(await openMenu()).toEqual(["Changes needed", "Approve", "Completed"]);
+  });
+
+  it("⚠️ Completed works from an early column: done, approved and off the plan (§235)", async () => {
+    const saved: WikiBoardCard[] = [];
+    const completed: WikiBoardCard[] = [];
+    open(CARD, "client", false, (c) => saved.push(c), (c) => completed.push(c));
+    await openMenu();
+    await choose("data-sign-off-complete");
+    const post = calls.find((c) => c.init?.method === "POST" && c.url.endsWith("/board/tasks/c1/feedback"));
+    expect(JSON.parse(String(post?.init?.body))).toMatchObject({ kind: "completed" });
+    expect(saved.at(-1)).toMatchObject({ status: "DONE", laneKey: "DONE", signOff: "approved", hidden: true });
+    expect(completed).toHaveLength(1);
+  });
+
+  it("Changes needed from the menu still asks what to change", async () => {
+    open(CARD, "client");
+    await openMenu();
+    await choose("data-sign-off-changes");
+    expect(calls.some((c) => c.init?.method === "POST" && c.url.endsWith("/feedback"))).toBe(false);
+    expect(composer().textContent).toContain("Say what needs changing");
   });
 
   it("turns Approve into Approved at once, and tells the board, with no reload", async () => {
@@ -263,7 +321,7 @@ describe("signing a card off", () => {
   it("gives the team Reply beside the note box, and sign-off in the bottom bar", async () => {
     open(REVIEW, "team");
     expect(labels(composer())).toEqual(["Reply"]);
-    expect(labels(signOff())).toEqual(["Changes needed", "Approve"]);
+    expect(labels(signOff())).toEqual(["Approve"]);
     await act(async () => (signOff().querySelector("[data-sign-off-approve]") as HTMLButtonElement).click());
     const post = calls.find((c) => c.init?.method === "POST" && c.url.endsWith("/tasks/c1/client-feedback"));
     expect(JSON.parse(String(post?.init?.body))).toMatchObject({ kind: "approved" });

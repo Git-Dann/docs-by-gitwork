@@ -34,6 +34,7 @@ import {
   cardDescription,
   clientCanAddToStage,
   clientMayActOn,
+  completedLane,
   deriveSignOff,
   FEEDBACK_KINDS,
   signOffKindFor,
@@ -42,6 +43,7 @@ import {
   shortPersonName,
   type BoardEditType,
   type ClientCardType,
+  type FeedbackAction,
   type FeedbackKind,
 } from "@/lib/wiki-board";
 import {
@@ -1505,32 +1507,85 @@ export async function listBoardFeedback(writer: BoardWriter, taskId: string): Pr
 }
 
 /**
- * Add feedback, or sign a card off. The team's own routes may only comment: approving is the
- * client's to give. Client feedback tells the card's assignees, or the client's team when nobody
- * is on it, grouped per card so a run of comments is one notification.
+ * Add feedback, or sign a card off. Client feedback tells the card's assignees, or the client's
+ * team when nobody is on it, grouped per card so a run of comments is one notification.
  */
 export async function addBoardFeedback(
   writer: BoardWriter,
   taskId: string,
-  input: { kind: FeedbackKind; body?: string | null },
+  input: { kind: FeedbackAction; body?: string | null },
 ): Promise<WikiBoardFeedback> {
   const task = await loadOwnTask(writer.clientId, taskId);
   assertClientMayAct(writer, task);
   // The team may sign a card off too (Dan, Nov 2026): the entry is recorded as Gitwork's, with
   // the person's name, so it never reads as the client's own approval.
   const fromTeam = Boolean(writer.userId) && !writer.wikiUserId;
+  if (input.kind === "completed") return completeBoardCard(writer, task, input.body ?? null, fromTeam);
   // The card's column decides which yes this is (§234): Approve signs off work in review or done,
   // anything earlier is Go ahead. Decided here, not by the button, so a stale dialog can't mislabel it.
   const kind: FeedbackKind = input.kind === "approved" || input.kind === "go_ahead" ? signOffKindFor(task.status) : input.kind;
   const refusal = feedbackRefusal(kind, input.body);
   if (refusal) throw new BoardError(refusal, 400);
   if (!fromTeam) await assertWithinBoardFeedbackQuota(writer.wikiId);
+  const what =
+    kind === "comment" ? "left feedback on" : kind === "go_ahead" ? "said go ahead on" : kind === "approved" ? "approved" : "asked for changes on";
+  return recordFeedback(writer, task, kind, input.body, fromTeam, `${writer.name} ${what} "${task.title}"`);
+}
+
+type OwnTask = Awaited<ReturnType<typeof loadOwnTask>>;
+
+/**
+ * Completed (§235), from any column: Luke had finished cards sitting in "Technical Audit" and
+ * nothing on the card would mark them done. One press moves the card to the board's Done column,
+ * records the approval, and takes a top-level card off the plan. It is hidden, not deleted, so
+ * Show hidden brings it back. A sub-item is moved and approved only: it stays inside its feature.
+ */
+async function completeBoardCard(writer: BoardWriter, task: OwnTask, body: string | null, fromTeam: boolean): Promise<WikiBoardFeedback> {
+  const refusal = feedbackRefusal("completed", body);
+  if (refusal) throw new BoardError(refusal, 400);
+  if (!fromTeam) await assertWithinBoardFeedbackQuota(writer.wikiId);
+  if (task.status !== "DONE") {
+    const done = completedLane(boardLanes(parseBoardColumns(task.client.taskBoardColumns)));
+    if (!done) throw new BoardError("This board has no Done column to move it to.", 409);
+    if (isClientWriter(writer)) {
+      await withBoardLock(writer, (tx) => consumeBoardQuota(tx, writer.wikiId, "move"));
+      pruneBoardQuota(writer.wikiId);
+    }
+    const last = await prisma.task.aggregate({
+      where: { clientId: writer.clientId, parentId: task.parentId, status: "DONE", archivedAt: null },
+      _max: { orderKey: true },
+    });
+    // The same guarded write as a drag (moveBoardCard): it lands only if the card is still where we read it.
+    const moved = await moveTaskForClient(task.id, {
+      status: done.stage,
+      orderKey: (last._max.orderKey ?? 0) + 1,
+      boardColumnId: done.columnId,
+      movedBy: writer.name,
+      expect: { clientId: writer.clientId, fromStatus: task.status as TaskStatus },
+    });
+    if (!moved) throw new BoardError("This card has just changed. Refresh to see where it is now.", 409);
+    await writeChange(prisma, writer, task, `${writer.name} marked this completed.`);
+  }
+  const entry = await recordFeedback(writer, { ...task, status: "DONE" }, "approved", body, fromTeam, `${writer.name} marked "${task.title}" completed`);
+  // Off the plan without a second notification: the one above says it was completed.
+  if (!task.parentId) await applyPlanHidden(writer, task.id, true);
+  return entry;
+}
+
+async function recordFeedback(
+  writer: BoardWriter,
+  task: OwnTask,
+  kind: FeedbackKind,
+  body: string | null | undefined,
+  fromTeam: boolean,
+  title: string,
+): Promise<WikiBoardFeedback> {
   const row = await prisma.taskClientFeedback.create({
     data: {
       taskId: task.id,
       wikiId: writer.wikiId,
       kind,
-      body: input.body?.trim() || null,
+      body: body?.trim() || null,
       authorWikiUserId: writer.wikiUserId,
       authorUserId: fromTeam ? writer.userId : null,
       authorName: writer.name,
@@ -1540,15 +1595,13 @@ export async function addBoardFeedback(
 
   if (!fromTeam) {
     const assigneeIds = task.assignees.length ? task.assignees.map((a) => a.id) : task.assigneeId ? [task.assigneeId] : [];
-    const what =
-      kind === "comment" ? "left feedback on" : kind === "go_ahead" ? "said go ahead on" : kind === "approved" ? "approved" : "asked for changes on";
     dispatchNotification({
       event: "tasks.client_feedback",
       workspaceId: task.workspaceId,
       target: assigneeIds.length ? { kind: "users", userIds: assigneeIds } : { kind: "clientTeam" },
       clientId: writer.clientId,
-      title: `${writer.name} ${what} "${task.title}"`,
-      body: input.body?.trim().slice(0, 280) || undefined,
+      title,
+      body: body?.trim().slice(0, 280) || undefined,
       actionUrl: `/app/portal/${task.client.slug}/tasks?task=${task.id}`,
       groupKey: `tasks.client_feedback:${task.id}`,
       metadata: { taskId: task.id, kind },
@@ -1583,7 +1636,7 @@ export async function replyToTaskFeedback(
   user: EffectiveUser,
   taskId: string,
   body: string,
-  kind: FeedbackKind = "comment",
+  kind: FeedbackAction = "comment",
 ): Promise<WikiBoardFeedback> {
   const task = await prisma.task.findFirst({
     where: { id: taskId, workspaceId: user.workspaceId },
@@ -1629,6 +1682,25 @@ export async function setWikiBoardEnabled(clientId: string, enabled: boolean): P
 }
 
 /**
+ * The mark itself (§214): `metadata.planHiddenAt`, set or cleared inside the board's lock. True
+ * when it changed. A client's change pays into the edit quota. Shared by Hide and Completed (§235).
+ */
+async function applyPlanHidden(writer: BoardWriter, taskId: string, hidden: boolean): Promise<boolean> {
+  return withBoardLock(writer, async (tx) => {
+    // Read inside the lock, so a write that landed meanwhile isn't overwritten with old metadata.
+    const now = await tx.task.findFirst({ where: { id: taskId, clientId: writer.clientId, archivedAt: null }, select: { metadata: true } });
+    if (!now) throw new BoardError("This card has just been deleted. Refresh to see the plan now.", 409);
+    if (planHidden(now.metadata) === hidden) return false;
+    if (isClientWriter(writer)) await consumeBoardQuota(tx, writer.wikiId, "edit");
+    const meta = metaObject(now.metadata);
+    if (hidden) meta.planHiddenAt = new Date().toISOString();
+    else delete meta.planHiddenAt;
+    await tx.task.update({ where: { id: taskId }, data: { metadata: meta } });
+    return true;
+  });
+}
+
+/**
  * Hide a card from the Plan, or put it back (§214). Luke wanted the Plan to show what matters to
  * him without deleting anything, so this is a mark (`metadata.planHiddenAt`), not a removal: the
  * card stays where it is, and "Show hidden" on the Plan brings it back for everyone.
@@ -1647,18 +1719,7 @@ export async function setBoardCardHidden(writer: BoardWriter, taskId: string, hi
     const wiki = await prisma.clientWiki.findUnique({ where: { clientId: writer.clientId }, select: { boardShowAllTasks: true } });
     if (!wiki?.boardShowAllTasks) throw new BoardError("Not found", 404);
   }
-  const changed = await withBoardLock(writer, async (tx) => {
-    // Read inside the lock, so a write that landed meanwhile isn't overwritten with old metadata.
-    const now = await tx.task.findFirst({ where: { id: task.id, clientId: writer.clientId, archivedAt: null }, select: { metadata: true } });
-    if (!now) throw new BoardError("This card has just been deleted. Refresh to see the plan now.", 409);
-    if (planHidden(now.metadata) === hidden) return false;
-    if (isClientWriter(writer)) await consumeBoardQuota(tx, writer.wikiId, "edit");
-    const meta = metaObject(now.metadata);
-    if (hidden) meta.planHiddenAt = new Date().toISOString();
-    else delete meta.planHiddenAt;
-    await tx.task.update({ where: { id: task.id }, data: { metadata: meta } });
-    return true;
-  });
+  const changed = await applyPlanHidden(writer, task.id, hidden);
   if (changed && isClientWriter(writer)) {
     dispatchNotification({
       event: "tasks.client_request",
