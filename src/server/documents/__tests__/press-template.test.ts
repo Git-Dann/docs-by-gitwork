@@ -169,7 +169,10 @@ describe("the running header and footer", () => {
   it("puts the address, the company number and the page on ONE footer line", async () => {
     const footer = (await parts()).read("word/footer1.xml");
 
-    expect(footer).toContain(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}  ·  `);
+    // The trailing `  ·  ` this used to assert is gone: the page number moved off the end of the
+    // sentence and onto a right tab stop at the text edge (§236). Still one line, still one
+    // field — `press-footer.test.ts` owns where the number sits and what face it is in.
+    expect(footer).toContain(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}`);
     expect(footer.match(/<w:p>/g)).toHaveLength(1);
     expect(footer).toContain('w:fldCharType="separate"');
     expect(footer).toContain(" PAGE ");
