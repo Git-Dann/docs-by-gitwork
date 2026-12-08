@@ -15,7 +15,7 @@ const patchSchema = z.object({
   requestedBy: z.string().trim().max(120).optional().nullable(),
   externalRef: z.string().trim().max(180).optional().nullable(),
   label: z.enum(["BACKEND", "FRONTEND", "UI_UX", "RESEARCH", "DESIGN", "SUPPORT"]).optional().nullable(),
-  /** The Plan release it's for (§238); null clears it. Checked against this client's releases. */
+  /** The Plan release it's for (§239); null clears it. Checked against this client's releases. */
   releaseId: z.string().trim().min(1).max(64).optional().nullable(),
 });
 

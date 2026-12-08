@@ -2292,3 +2292,36 @@ would then refuse to save.
 analytics, signatures, deletion — shipped without ever reaching the Settings page a user reads to
 decide what Claude may do with their workspace. They are listed now, and the test reads that
 module too.
+
+## §239 — A request carries its release, and shows on the Timeline under it
+
+The client asked for a request to carry the same changelog version a card does ("v2.0.5"), to see
+it on the Timeline beside the cards for that version, and for bugs to be easy to pick out.
+
+**A request has a release.** `ClientWikiIntakeItem.releaseId` is a new nullable column (additive,
+safe for `prisma db push`). It is set from the request's details panel on Requests: the team can
+change it at any time, the client only while the request is still NEW or TRIAGED, the same window
+in which they can edit it at all. Both PATCH routes accept `releaseId`; the server refuses any id
+that isn't one of this client's releases (`intakeRelease` in `src/server/wiki.ts`, a 400), so a
+crafted request cannot attach itself to another client's plan. The release shows as a small mono
+chip on the request's row.
+
+**It travels with the request.** Promoting a request now creates its task in the same release, and
+changing a promoted request's release moves its task too (`syncLinkedTaskRelease`, scoped to the
+client), so the two never disagree about which version the work ships in.
+
+**The Timeline shows it.** `loadWikiBoard` returns `requests` (open requests with a release, their
+stage derived from the linked task exactly as Requests does), copied field by field for the client.
+`requestsByRelease` in `src/lib/wiki-board-timeline.ts` places each under its release, with a
+dashed bar across the release's dates and a "Request" chip, because it isn't a card yet. A request
+whose task is already on the Timeline is left out rather than drawn twice; a release holding only
+requests still shows; Show completed and Only behind treat them as they treat cards. Clicking one
+opens it on Requests, when both pages are on the link. Requests don't count toward a release's
+percentage: that figure is about the cards.
+
+**Bugs carry a bug icon**: on the Timeline's rail and bar for a bug card or bug request, and before
+the title of a bug on Requests.
+
+Tests: `request-releases.test.tsx` (grouping, the Timeline rows, the bug icon, the picker and who
+may use it) and `src/server/__tests__/wiki-intake-release.test.ts` (another client's release is
+refused; the task moves with the request). Each fails with its guard removed.

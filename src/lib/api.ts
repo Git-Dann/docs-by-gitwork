@@ -4256,7 +4256,7 @@ export async function updatePublicWikiIntakeItem(
     description?: string | null;
     priority?: "LOW" | "MEDIUM" | "HIGH";
     categoryId?: string | null;
-    /** The release it's for (§238), or null to clear it. */
+    /** The release it's for (§239), or null to clear it. */
     releaseId?: string | null;
   },
 ): Promise<WikiIntakeItemRecord> {

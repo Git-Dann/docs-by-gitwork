@@ -229,7 +229,7 @@ export interface TimelineFilter {
    * holding a match are wanted.
    */
   showEmpty?: boolean;
-  /** Releases holding a request in view (§238): they show even with no card in view. */
+  /** Releases holding a request in view (§239): they show even with no card in view. */
   requestReleaseIds?: ReadonlySet<string>;
 }
 
@@ -382,7 +382,7 @@ export function combinedState(states: readonly ReleaseState[]): ReleaseState {
 }
 
 /**
- * The requests the Timeline shows (§238), by release: not done (unless completed work is shown),
+ * The requests the Timeline shows (§239), by release: not done (unless completed work is shown),
  * none while only late work is, and none already on the Timeline as the task it was promoted to.
  */
 export function requestsByRelease<R extends { releaseId: string; stage: string; taskId: string | null }>(

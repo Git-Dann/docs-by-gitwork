@@ -75,7 +75,7 @@ export function useBoardCardIds(target: BoardTarget, enabled: boolean): Readonly
   );
 }
 
-/** The plan's releases, for giving a request one (§238). The same query as the cards, so no extra fetch. */
+/** The plan's releases, for giving a request one (§239). The same query as the cards, so no extra fetch. */
 export function useBoardReleases(target: BoardTarget, enabled: boolean): WikiBoardRelease[] | undefined {
   return useBoardCards(target, enabled).data?.releases;
 }

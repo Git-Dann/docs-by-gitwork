@@ -115,7 +115,7 @@ function groupsFor(cards: WikiBoardCard[], section: WikiBoardSection): ViewGroup
   }));
 }
 
-/** The board's card type a request matches in the type filter (§238). */
+/** The board's card type a request matches in the type filter (§239). */
 function requestItemType(t: WikiBoardRequest["type"]): string {
   return t === "BUG" ? "bug" : t === "FEEDBACK" ? "feedback" : "request";
 }
@@ -294,7 +294,7 @@ export function WikiBoardSectionView({
     if (q.trim()) list = fuzzySearch(list, q, (c) => [c.title, c.area, c.release?.label]);
     return list;
   }, [cards, mode, type, release, area, q, section.showAllTasks, showHidden]);
-  // Requests given a release show on the Timeline under it (§238), filtered like the cards.
+  // Requests given a release show on the Timeline under it (§239), filtered like the cards.
   const visibleRequests = useMemo(() => {
     if (area) return [];
     let list = section.requests ?? [];

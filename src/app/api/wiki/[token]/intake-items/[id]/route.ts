@@ -31,7 +31,7 @@ const patchSchema = z
     priority: z.enum(["LOW", "MEDIUM", "HIGH"]).optional(),
     /** One of the client's own category ids — decides `type` server-side. */
     categoryId: z.string().trim().max(64).optional().nullable(),
-    /** The Plan release it's for (§238); null clears it. Checked against this client's releases. */
+    /** The Plan release it's for (§239); null clears it. Checked against this client's releases. */
     releaseId: z.string().trim().min(1).max(64).optional().nullable(),
   })
   // An empty body would silently succeed while changing nothing.

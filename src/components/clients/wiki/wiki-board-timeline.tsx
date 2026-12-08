@@ -98,7 +98,7 @@ type Row =
   | { kind: "card"; card: WikiBoardCard; release: WikiBoardRelease | null; nested: boolean }
   | { kind: "request"; request: WikiBoardRequest; release: WikiBoardRelease; nested: boolean };
 
-/** A request's tone on the Timeline (§238): the same families as the cards it would become. */
+/** A request's tone on the Timeline (§239): the same families as the cards it would become. */
 const REQUEST_RAIL_TONE: Record<WikiBoardRequest["type"], string> = {
   BUG: "text-red-700",
   FEEDBACK: "text-amber-700",
@@ -156,7 +156,7 @@ export function WikiBoardTimeline({
   /** "Show hidden" is ticked on the Plan: hidden releases show here too, dimmed. */
   showHidden?: boolean;
   editing?: TimelineEditing;
-  /** Requests with a release (§238), already filtered the way the cards are. */
+  /** Requests with a release (§239), already filtered the way the cards are. */
   requests?: WikiBoardRequest[];
   /** Open a request on the Requests page. Absent, request rows are read-only. */
   onOpenRequest?: (id: string) => void;
@@ -918,7 +918,7 @@ export function ReleaseForm({
   );
 }
 
-/** A request's row on the rail (§238): it isn't on the board yet, so it's marked as a request. */
+/** A request's row on the rail (§239): it isn't on the board yet, so it's marked as a request. */
 function RailRequest({ request, nested, onOpen }: { request: WikiBoardRequest; nested: boolean; onOpen?: (id: string) => void }) {
   const bug = request.type === "BUG";
   const tip = `${request.title} · A request, not on the board yet · ${STAGE_LABEL[request.stage]}`;
@@ -950,7 +950,7 @@ function RailRequest({ request, nested, onOpen }: { request: WikiBoardRequest; n
   );
 }
 
-/** A request's bar: its release's dates, dashed, because it isn't on the board yet (§238). */
+/** A request's bar: its release's dates, dashed, because it isn't on the board yet (§239). */
 function RequestBar({
   request,
   release,

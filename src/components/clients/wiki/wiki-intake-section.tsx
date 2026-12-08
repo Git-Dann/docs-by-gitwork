@@ -214,7 +214,7 @@ export function WikiIntakeSection({
   onOpenOnPlan?: (taskId: string) => void;
   /** Open on this request, expanded (from a card's "From a request"). */
   focusItemId?: string | null;
-  /** The plan's releases (§238): a request can be given one, and shows on the Timeline under it. */
+  /** The plan's releases (§239): a request can be given one, and shows on the Timeline under it. */
   releases?: WikiBoardRelease[];
 }) {
   const num = (i: number) => String(firstNumber + i).padStart(2, "0");

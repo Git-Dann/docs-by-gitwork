@@ -389,7 +389,7 @@ export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection>
 }
 
 /**
- * Requests planned into a release (§238), for the Timeline. Only while Requests is on, only those
+ * Requests planned into a release (§239), for the Timeline. Only while Requests is on, only those
  * not dealt with, each with its live stage (the same derivation as the Requests page).
  */
 export async function loadBoardRequests(clientId: string): Promise<WikiBoardRequest[]> {

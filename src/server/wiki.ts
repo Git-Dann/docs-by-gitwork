@@ -162,8 +162,8 @@ export interface WikiIntakeItemRecord {
   attachmentUrls: string[];
   source: string | null;
   taskId: string | null;
-  /** The Plan release this request is for (§238), or null. Shown on the Timeline under it. */
-  /** The release it's for (§238), shown on the Timeline under it. */
+  /** The Plan release this request is for (§239), or null. Shown on the Timeline under it. */
+  /** The release it's for (§239), shown on the Timeline under it. */
   releaseId?: string | null;
   /**
    * The linked task's live board column, or null when none could be established —
@@ -2438,7 +2438,7 @@ export async function updateWikiIntakeItemByShareToken(
 }
 
 /**
- * A request's release (§238): one of this client's releases, or null to clear it. Anything else
+ * A request's release (§239): one of this client's releases, or null to clear it. Anything else
  * is a 400, so a request can't be pointed at another client's release.
  */
 async function intakeRelease(wikiId: string, releaseId: string | null): Promise<string | null> {
@@ -3105,7 +3105,7 @@ export async function promoteWikiIntakeItemToTask(
       // Carry the client's chosen label straight onto the board, so a promoted
       // request arrives already categorised the way devs filter — no re-triage.
       label: item.label,
-      // The request's release goes with it (§238), if it's still one of this client's.
+      // The request's release goes with it (§239), if it's still one of this client's.
       releaseId: item.releaseId
         ? ((await prisma.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
         : null,

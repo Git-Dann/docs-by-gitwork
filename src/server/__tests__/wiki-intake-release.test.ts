@@ -1,5 +1,5 @@
 /**
- * A request's release (§238): the team can give a request one of THIS client's releases, never
+ * A request's release (§239): the team can give a request one of THIS client's releases, never
  * another client's, and a promoted request's task moves with it.
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";

@@ -131,7 +131,7 @@ export interface WikiBoardRelease {
 }
 
 /**
- * A request planned into a release (§238), for the Timeline: it shows under that release before
+ * A request planned into a release (§239), for the Timeline: it shows under that release before
  * it's on the board. Both copies carry it: the client raised it and sees it on Requests anyway.
  */
 export interface WikiBoardRequest {
@@ -167,7 +167,7 @@ export interface WikiBoardSection {
    * Client-facing: both copies carry them.
    */
   keyDates: WikiBoardKeyDate[];
-  /** Requests with a release, not dealt with (§238): the Timeline shows them under it. */
+  /** Requests with a release, not dealt with (§239): the Timeline shows them under it. */
   requests?: WikiBoardRequest[];
   /**
    * TEAM copy only: cards the client deleted (soft), newest first, so the team can put one back.

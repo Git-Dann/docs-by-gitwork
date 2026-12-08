@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Requests carry a release (§238): a request given "v2.0.5" shows on the Timeline under v2.0.5,
+ * Requests carry a release (§239): a request given "v2.0.5" shows on the Timeline under v2.0.5,
  * bugs carry a bug icon there and on Requests, and a request can be given its release from its row.
  */
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";

@@ -2204,7 +2204,7 @@ model ClientWikiIntakeItem {
   source      String?
   taskId      String?
   /// The Plan release (ClientRelease) this request is for, so it shows on the Timeline under that
-  /// version (§238). A loose id like `taskId`: a deleted release just stops matching. Carried onto
+  /// version (§239). A loose id like `taskId`: a deleted release just stops matching. Carried onto
   /// the task when the request is promoted, and kept in step with it afterwards.
   releaseId   String?
   /// Optional screenshot/image attached to the request (client or internal).
