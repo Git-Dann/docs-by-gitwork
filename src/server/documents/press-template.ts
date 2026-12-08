@@ -100,17 +100,26 @@ interface RunStyle {
   italic?: boolean;
 }
 
-function run(text: string, style: RunStyle): string {
+/**
+ * The `<w:rPr>` for a style. One builder, used by every run, the tab, the page-number field and
+ * the paragraph mark — the page number came out in the wrong face because the field had its own
+ * near-copy of this that was missing `w:cs` (§236).
+ */
+function runProps(style: RunStyle): string {
   const font = style.font ?? BODY;
   return (
-    `<w:r><w:rPr>` +
+    `<w:rPr>` +
     `<w:rFonts w:ascii="${font}" w:hAnsi="${font}" w:cs="${font}"/>` +
     (style.bold ? `<w:b/>` : "") +
     (style.italic ? `<w:i/>` : "") +
     `<w:color w:val="${style.color}"/>` +
     `<w:sz w:val="${style.size * 2}"/><w:szCs w:val="${style.size * 2}"/>` +
-    `</w:rPr><w:t xml:space="preserve">${esc(text)}</w:t></w:r>`
+    `</w:rPr>`
   );
+}
+
+function run(text: string, style: RunStyle): string {
+  return `<w:r>${runProps(style)}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
 }
 
 interface ParaStyle {
@@ -120,25 +129,37 @@ interface ParaStyle {
   line?: number;
   align?: "left" | "right";
   tabRight?: number;
+  /**
+   * Formatting for the PARAGRAPH MARK. A field result is re-rendered by the reader, and some
+   * readers take the mark's formatting rather than the field runs' — which is how the page
+   * number came out in a different face from the line it sits on (§236).
+   */
+  mark?: RunStyle;
 }
 
 function para(runs: string, style: ParaStyle = {}): string {
-  const { after = 0, line = 100, align, tabRight } = style;
+  const { after = 0, line = 100, align, tabRight, mark } = style;
   return (
     `<w:p><w:pPr>` +
     (align === "right" ? `<w:jc w:val="right"/>` : "") +
     (tabRight ? `<w:tabs><w:tab w:val="right" w:pos="${tabRight}"/></w:tabs>` : "") +
     `<w:spacing w:before="0" w:after="${after * 20}" w:line="${Math.round((line / 100) * 240)}" w:lineRule="auto"/>` +
+    (mark ? runProps(mark) : "") +
     `</w:pPr>${runs}</w:p>`
   );
 }
 
+/** A tab character, carrying the same face as the text either side of it. */
+function tab(style: RunStyle): string {
+  return `<w:r>${runProps(style)}<w:tab/></w:r>`;
+}
+
 function pageNumberField(style: RunStyle): string {
-  const rPr =
-    `<w:rPr><w:rFonts w:ascii="${style.font ?? BODY}" w:hAnsi="${style.font ?? BODY}"/>` +
-    `<w:color w:val="${style.color}"/><w:sz w:val="${style.size * 2}"/></w:rPr>`;
+  const rPr = runProps(style);
   // Five runs. Without `separate` and a RESULT run Word has nowhere to put the number and falls
-  // back to its own default face — the mono wordmark beside a serif "2" of §206.
+  // back to its own default face — the mono wordmark beside a serif "2" of §206. The rPr is the
+  // shared builder now: this used to carry its own copy that omitted `w:cs`, which is how the
+  // number still came out in the wrong face next to the line it sits on (§236).
   return (
     `<w:r>${rPr}<w:fldChar w:fldCharType="begin"/></w:r>` +
     `<w:r>${rPr}<w:instrText xml:space="preserve"> PAGE </w:instrText></w:r>` +
@@ -407,12 +428,20 @@ function footerPart(): string {
   // One line, three things: where we are, who we are on the register, and where you are in the
   // document. The company number comes from `GITWORK` rather than being typed here — it is a
   // filed fact, and a second copy of it is a second thing to get wrong.
+  // The page number sits at the FAR RIGHT, on a right tab stop at the text width — the facts on
+  // one edge, where you are in the document on the other (§236). A tab stop rather than a table
+  // or spaces: it holds at any page size, because it is measured from the margins Word is already
+  // using. `mark` pins the paragraph mark to the same face, since a reader may format the field
+  // result from the mark rather than from the field's own runs.
+  const textWidth = PAGE.width - BODY_MARGIN * 2;
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:ftr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
     para(
-      run(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}  ·  `, style) +
+      run(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}`, style) +
+        tab(style) +
         pageNumberField(style),
+      { tabRight: textWidth, mark: style },
     ) +
     `</w:ftr>`
   );

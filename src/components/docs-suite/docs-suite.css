@@ -228,13 +228,12 @@
 }
 
 /*
- * …and a hairline under the whole chrome block. The vendor writes its face as an arbitrary
- * Tailwind class carrying the literal token name, so matching on that is the one stable hook
- * available — it is the VARIABLE's name, not a generated class, and the variable is part of the
- * package's documented theming surface.
+ * ⚠️ No hairline under the chrome (§236). §222 added `border-bottom` here for separation, and the
+ * selector matched BOTH the outer chrome block and the menu row inside it — so it drew a line
+ * above AND below the formatting bar, which read as two rules rather than one edge.
+ *
+ * The separation that was actually wanted comes from the surface above: the strip sits on
+ * `--surface-0` while the canvas is recessed, which is the same figure/ground pair the app
+ * shell's own bars use. The strokes were belt and braces on top of it. Don't add them back.
  */
-.ep-root [class*="--doc-chrome"] {
-  border-bottom: 1px solid var(--border-2);
-  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.05);
-}
 
