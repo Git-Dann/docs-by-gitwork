@@ -47,6 +47,7 @@ let root: Root;
 beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
+  Element.prototype.scrollIntoView = () => undefined;
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
@@ -180,6 +181,9 @@ describe("a request's release on Requests", () => {
   it("the client can pick it only while they can still edit the request", () => {
     render([item({ status: "NEW" })], "public");
     expect(host.querySelector("[data-request-release-picker]")).not.toBeNull();
+    // The list is the component's own state, so a different request needs a fresh mount.
+    act(() => root.unmount());
+    root = createRoot(host);
     render([item({ status: "PROMOTED", releaseId: "r1", taskId: "t1", stage: "SCHEDULED" })], "public");
     expect(host.querySelector("[data-request-release-picker]")).toBeNull();
   });
