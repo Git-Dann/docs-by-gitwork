@@ -97,8 +97,23 @@ export function BoardColumnsModal({
 
       <ul className="min-h-0 flex-1 divide-y divide-[var(--border-2)] overflow-y-auto">
         {draft.length === 0 ? (
-          <li className="px-5 py-8 text-center text-[13px] text-[var(--text-4)]">
-            Only the five status columns so far. Add one below.
+          // Centred in the fixed-height list, with a greyed example of what a column looks like.
+          <li className="flex h-full flex-col items-center justify-center gap-4 px-5 py-8" data-empty-sample>
+            <div
+              aria-hidden
+              className="pointer-events-none w-full max-w-sm select-none rounded-[8px] border border-dashed border-[var(--border-1)] px-4 py-3 opacity-70"
+            >
+              <div className="flex items-center justify-between gap-3">
+                <span className="text-[13px] font-medium text-[var(--text-2)]">QA</span>
+                <span className="rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 font-mono text-[10px] uppercase tracking-[0.06em] text-[var(--text-3)]">
+                  Counts as In review
+                </span>
+              </div>
+              <p className="mt-1 text-[11px] text-[var(--text-4)]">Example: a column between Doing and Done</p>
+            </div>
+            <p className="text-center text-[13px] text-[var(--text-4)]">
+              Only the five status columns so far. Add one below.
+            </p>
           </li>
         ) : (
           draft.map((c) => (
