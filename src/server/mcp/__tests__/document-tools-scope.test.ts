@@ -16,6 +16,7 @@ const store = vi.hoisted(() => ({
   exports: [] as Array<Record<string, unknown>>,
   deleted: [] as string[],
   executed: false,
+  isShared: false,
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
@@ -24,7 +25,13 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     document: {
       findUnique: vi.fn(async () => store.doc),
-      findUniqueOrThrow: vi.fn(async () => ({ ...store.doc, isShared: false, status: "DRAFT", sections: [] })),
+      findUniqueOrThrow: vi.fn(async () => ({
+        ...store.doc,
+        isShared: store.isShared,
+        shareToken: store.isShared ? "tok" : null,
+        status: "DRAFT",
+        sections: [],
+      })),
       findMany: vi.fn(async () => []),
       findFirst: vi.fn(async (args: { where: { id: string; workspaceId: string } }) =>
         store.doc && store.doc.id === args.where.id && store.doc.workspaceId === args.where.workspaceId
@@ -99,28 +106,40 @@ beforeEach(() => {
   store.exports = [];
   store.deleted = [];
   store.executed = false;
+  store.isShared = false;
 });
 
 const EVERY_TOOL = DOCUMENT_TOOLS.map((tool) => tool.name);
+
+/**
+ * The smallest VALID call for each tool. A tool with required arguments beyond `documentId` would
+ * otherwise fail its schema before the scope check ever ran, and the test would pass for the
+ * wrong reason — which is exactly what happened when `set_grid_content` arrived.
+ */
+const MINIMUM_ARGS: Record<string, Record<string, unknown>> = {
+  set_grid_content: { sheets: [{ rows: [["a"]] }] },
+  set_press_content: { markdown: "A body." },
+};
+const argsFor = (name: string, documentId: string) => ({ documentId, ...(MINIMUM_ARGS[name] ?? {}) });
 
 describe("every document tool refuses a document outside the caller's clients", () => {
   it.each(EVERY_TOOL)("%s", async (name) => {
     store.doc = { ...MINE, clientId: "client-someone-else" };
 
-    await expect(call(name, { documentId: "d1" })).rejects.toThrow("Document not found.");
+    await expect(call(name, argsFor(name, "d1"))).rejects.toThrow("Document not found.");
   });
 
   it.each(EVERY_TOOL)("%s refuses a type the role may not see", async (name) => {
     // A developer may not see proposals at all. Reaching the client is not enough.
     store.doc = { ...MINE, documentType: "PROPOSAL" };
 
-    await expect(call(name, { documentId: "d1" })).rejects.toThrow("Document not found.");
+    await expect(call(name, argsFor(name, "d1"))).rejects.toThrow("Document not found.");
   });
 
   it.each(EVERY_TOOL)("%s refuses an id that does not exist", async (name) => {
     store.doc = null;
 
-    await expect(call(name, { documentId: "nope" })).rejects.toThrow("Document not found.");
+    await expect(call(name, argsFor(name, "nope"))).rejects.toThrow("Document not found.");
   });
 });
 
@@ -149,11 +168,48 @@ describe("sharing", () => {
 });
 
 describe("exporting", () => {
-  it("queues a PDF as pending", async () => {
-    await call("export_document", { documentId: "d1", format: "PDF" });
+  // A PDF is rendered on demand from the SHARED view; nothing has ever completed an `Export` row.
+  // The tool used to record one as PENDING and promise it would finish (§237).
+  it("refuses a PDF of a document that has not been shared, rather than promising one", async () => {
+    await expect(call("export_document", { documentId: "d1", format: "PDF" })).rejects.toThrow(
+      /has not been shared/,
+    );
+    expect(store.exports).toEqual([]);
+  });
+
+  it("names the URL that renders the PDF once the document is shared", async () => {
+    store.isShared = true;
+
+    const res = (await call("export_document", { documentId: "d1", format: "PDF" })) as {
+      content: Array<{ text: string }>;
+    };
 
     expect(store.exports).toEqual([
-      expect.objectContaining({ documentId: "d1", format: "PDF", status: "PENDING" }),
+      expect.objectContaining({
+        documentId: "d1",
+        format: "PDF",
+        status: "READY",
+        url: "/api/proposals/d1/pdf",
+      }),
+    ]);
+    expect(JSON.stringify(res.content)).toContain("/api/proposals/d1/pdf");
+  });
+
+  it("refuses a PDF of a file-backed document, which the renderer cannot draw", async () => {
+    store.doc = { ...MINE, documentType: "PRESS" };
+    store.isShared = true;
+
+    await expect(call("export_document", { documentId: "d1", format: "PDF" })).rejects.toThrow(
+      /already a file/,
+    );
+    expect(store.exports).toEqual([]);
+  });
+
+  it("records PRINT as ready, with somewhere to go", async () => {
+    await call("export_document", { documentId: "d1", format: "PRINT" });
+
+    expect(store.exports).toEqual([
+      expect.objectContaining({ format: "PRINT", status: "READY", url: "/app/docs/d1/print" }),
     ]);
   });
 

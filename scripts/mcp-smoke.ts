@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 75 tools", tools.length === 75, `got ${tools.length}`);
+    check("returns 83 tools", tools.length === 83, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -123,6 +123,14 @@ console.log("tools/list");
       "end_placement",
       "create_document",
       "update_document",
+      "get_document",
+      "set_press_content",
+      "set_grid_content",
+      "share_document",
+      "export_document",
+      "list_signature_requests",
+      "get_document_analytics",
+      "delete_document",
       "pulse_scan",
       "pulse_scan_result",
       "whoami",

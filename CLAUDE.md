@@ -1000,3 +1000,4 @@ be resolved by reading. Do not renumber either one.
 - **§234** — Go ahead before review, Approve once the work is ready
 - **§235** — Completed: a client can mark a card done from any column
 - **§236** — Three bits of Press and Docs polish
+- **§237** — The MCP can write a Press document and a Grid, and `export_document` stops promising a file

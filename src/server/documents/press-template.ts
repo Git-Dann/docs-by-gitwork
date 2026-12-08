@@ -49,9 +49,11 @@ const HEADER_MARGIN = 600; // 30pt
 /** Cell padding: 64pt / 48pt / 60pt, as measured off the house cover. */
 const CELL_PAD = { top: 1280, bottom: 960, side: 1200 };
 
-const DISPLAY = "Fraunces";
-const BODY = "Inter";
-const MONO = "JetBrains Mono";
+// Exported because `press-body.ts` sets the document's own text in the same three faces. One
+// place names them; a second copy is a second thing to get wrong when a face changes.
+export const DISPLAY = "Fraunces";
+export const BODY = "Inter";
+export const MONO = "JetBrains Mono";
 
 /**
  * The cover palettes.
@@ -81,7 +83,7 @@ export const PALETTES: Record<PressCover, Palette> = {
 };
 
 /** The running header and footer sit in the same grey on every ground — they are on white paper. */
-const RULE_GREY = "6B6B6B";
+export const RULE_GREY = "6B6B6B";
 
 function esc(text: string): string {
   return text
@@ -91,7 +93,7 @@ function esc(text: string): string {
     .replace(/"/g, "&quot;");
 }
 
-interface RunStyle {
+export interface RunStyle {
   font?: string;
   /** Points. Halved on the way out, because `w:sz` is half-points. */
   size: number;
@@ -118,11 +120,11 @@ function runProps(style: RunStyle): string {
   );
 }
 
-function run(text: string, style: RunStyle): string {
+export function run(text: string, style: RunStyle): string {
   return `<w:r>${runProps(style)}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
 }
 
-interface ParaStyle {
+export interface ParaStyle {
   /** Points of space after the paragraph. */
   after?: number;
   /** Percent of single line spacing; 240 twips is single, so 105 becomes 252. */
@@ -137,7 +139,7 @@ interface ParaStyle {
   mark?: RunStyle;
 }
 
-function para(runs: string, style: ParaStyle = {}): string {
+export function para(runs: string, style: ParaStyle = {}): string {
   const { after = 0, line = 100, align, tabRight, mark } = style;
   return (
     `<w:p><w:pPr>` +

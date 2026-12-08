@@ -48,26 +48,8 @@ import type { FileBackedDocumentType, ProposalListItem } from "@/types/proposal"
 import { usePermissions } from "@/hooks/use-permissions";
 import { allowedDocTypes } from "@/lib/templates";
 import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
-import { deckHref, deckTemplateBySlug } from "@/lib/deck-templates";
-
-/**
- * Where a document opens.
- *
- * Every FILE-BACKED type has its own editor, because none of them has sections for the Blocks
- * editor to render. Only DECK was listed here, so a Press document and a Grid spreadsheet both
- * opened in Blocks and showed an empty block list — the editor was reading content that lives on
- * `pressDoc` / `gridDoc`, not in `DocumentSection` (§215).
- */
-const FILE_BACKED_HREF: Record<FileBackedDocumentType, (id: string) => string> = {
-  DECK: (id) => deckHref(id),
-  PRESS: (id) => `/app/docs/press/${id}`,
-  GRID: (id) => `/app/docs/grid/${id}`,
-};
-
-function docHref(doc: { id: string; documentType?: string | null }): string {
-  const open = FILE_BACKED_HREF[doc.documentType as FileBackedDocumentType];
-  return open ? open(doc.id) : `/app/docs/${doc.id}`;
-}
+import { deckTemplateBySlug } from "@/lib/deck-templates";
+import { documentHref } from "@/lib/document-href";
 
 /**
  * What a card says it IS, where a block count would say nothing. "0 blocks" on a Word document
@@ -99,7 +81,7 @@ function DocLink({
   className?: string;
   children: React.ReactNode;
 } & Omit<React.AnchorHTMLAttributes<HTMLAnchorElement>, "href">) {
-  const href = docHref(doc);
+  const href = documentHref(doc);
   if (doc.documentType === "DECK") {
     return (
       <a href={href} className={className} {...rest}>
@@ -526,11 +508,16 @@ export function ProposalList() {
 
     closeCreate();
 
+    // Where it opens is the type's own business — the same map the library cards use. This used
+    // to special-case DECK and send everything else to the Blocks editor, so a brand-new Press
+    // document or Grid spreadsheet opened in Blocks and showed an empty block list over content
+    // Blocks cannot see (§237). Deck is a full page load because it lives outside the app shell.
+    const href = documentHref(created.proposal);
     if (isDeck) {
-      window.location.assign(deckHref(created.proposal.id));
+      window.location.assign(href);
       return;
     }
-    router.push(`/app/docs/${created.proposal.id}`);
+    router.push(href);
   }
 
   function closeCreate() {
