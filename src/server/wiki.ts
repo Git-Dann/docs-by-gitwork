@@ -163,7 +163,8 @@ export interface WikiIntakeItemRecord {
   source: string | null;
   taskId: string | null;
   /** The Plan release this request is for (§238), or null. Shown on the Timeline under it. */
-  releaseId: string | null;
+  /** The release it's for (§238), shown on the Timeline under it. */
+  releaseId?: string | null;
   /**
    * The linked task's live board column, or null when none could be established —
    * either nothing has been promoted yet, or `taskId` points at a task that has since

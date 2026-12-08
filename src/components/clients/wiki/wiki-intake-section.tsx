@@ -1170,13 +1170,13 @@ export function WikiIntakeSection({
                                 On the plan
                               </span>
                             ) : null}
-                            {releaseLabel(item.releaseId) ? (
+                            {releaseLabel(item.releaseId ?? null) ? (
                               <span
                                 data-request-release={item.releaseId}
                                 className="mr-2 mt-0.5 inline-flex items-center rounded-[4px] border border-[var(--border-2)] px-1 text-[10px] tracking-[0.04em] text-[var(--text-2)]"
                                 style={{ fontFamily: MONO }}
                               >
-                                {releaseLabel(item.releaseId)}
+                                {releaseLabel(item.releaseId ?? null)}
                               </span>
                             ) : null}
                             {itemComments.length > 0 && (
@@ -1491,7 +1491,7 @@ export function WikiIntakeSection({
                                     ["Category", displayCategory(categories, item)],
                                     ["Priority", item.priority.charAt(0) + item.priority.slice(1).toLowerCase()],
                                     releases.length > 0 || item.releaseId
-                                      ? [
+                                      ? ([
                                           "Release",
                                           canSetRelease(item) && releases.length > 0 ? (
                                             <select
@@ -1512,9 +1512,9 @@ export function WikiIntakeSection({
                                               ))}
                                             </select>
                                           ) : (
-                                            (releaseLabel(item.releaseId) ?? "—")
+                                            (releaseLabel(item.releaseId ?? null) ?? "—")
                                           ),
-                                        ]
+                                        ] as const)
                                       : null,
                                     ["Raised by", item.requestedBy ?? "—"],
                                     [
