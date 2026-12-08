@@ -2194,3 +2194,27 @@ Checked by rendering: in the PDF, `GITWORK.CO.UK` starts at x=54.1 (the left mar
 ends at **x=541.4**, against a text edge of 541.3. Its glyph is 4.2pt wide, which is exactly the
 JetBrains Mono advance at 7pt, and no serif face appears on the page at all.
 `press-footer.test.ts` holds the tab stop, the single face and the `w:cs` on every `rFonts`.
+
+## §237 — A Timeline bar's hover card shows where the pointer is
+
+Dan, on a client's wiki Timeline: *"the hover is broken... it is tucked in the top left of the
+timeline and i can't see anything?!?"* The Gantt bar's hover card (`src/components/tasks/gantt-chart.tsx`)
+was a CSS `group-hover` card centred over the **whole bar**, inside the chart's horizontal
+scroller.
+
+- A long phase scrolled to today ("Build", late November to 10 December) has its centre off to the
+  left, under the sticky names column. The card opened there, not where the pointer was.
+- On the first row there is no room above the bar inside the scroller, so the card was clipped to a
+  scrap.
+- The bar also carried `title`, so the browser's own tooltip ("Build") drew as well.
+
+**Fix.** `HoverTip` + `FloatingTip`: the card follows the pointer. It renders through a portal with
+`position: fixed`, like the milestone tooltips already did, so no scroller can clip it. It stays at
+least 8px inside the window and opens below the bar when there's no room above. The slip overlay's
+"Nd behind" card uses the same component. The bar's full name moved from `title` to
+`data-full-text`, which `audit:clipping` already accepts, so there is one tooltip, not two.
+
+Tests: `src/components/tasks/__tests__/gantt-hover-tip.test.tsx` (no `title`; in the body at the
+pointer; below a bar at the top; inside the window at the left edge; gone on leave). These were
+sabotage-checked: all five fail against the old component. `qa-render.test.tsx` matched the bar by its
+old `group` class and now matches the exact class list.
