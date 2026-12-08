@@ -2061,3 +2061,25 @@ on top of §230. Full write-up: [`docs/foundry-os.md`](../foundry-os.md).
   (GET key, POST register, DELETE). Sent when a meeting is analysed and when an agent asks for approval.
 - Encrypted with the existing `web-push` library; every send goes through the SSRF guard with redirects off.
 - Tests: `push.test.ts` (https and guard at registration, real encryption, no redirects, dead on 410).
+
+---
+
+## §233 — Approved cards still to do stay on the Timeline, and dark menus are dark
+
+Dan: Wedge's client added cards to v2.0.5 "but they are not coming through". The Timeline showed 1
+of the release's 4 cards. Each card's release was set correctly and the Board grouped them all.
+The Timeline left out the other 3 because the client had **approved** them, and since the 25 Nov
+follow-up to §155 approved cards were hidden by default ("Show approved"). But a client approves
+cards that are still to do, so approval alone isn't signed off.
+
+- `timelineGroups` (`src/lib/wiki-board-timeline.ts`) now hides a card only when it is approved
+  **and** Done. An approved card still to do shows, with its ✓. **Show approved (N)** counts and
+  brings back only approved-and-done cards. Approved cards still don't make a release late
+  (`releaseState`'s `approvedOpen` is unchanged).
+- **Dark-mode menus.** The Board's pickers (`PickCell`, `board-pick.tsx`) put an invisible native
+  `<select>` over the cell, and in dark mode it took the page's pale text while the browser drew
+  the open list in its light scheme: pale rows on white. `globals.css` now sets
+  `color-scheme: dark` on every `select` under `[data-theme="dark"]`, with option colours from
+  the tokens, so every native dropdown in dark mode opens dark.
+
+Tested in `src/lib/__tests__/wiki-board-timeline.test.ts`; the new test fails with the old rule.

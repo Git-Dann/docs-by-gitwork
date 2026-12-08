@@ -996,3 +996,4 @@ be resolved by reading. Do not renumber either one.
 - **§230** — Foundry OS, step 1: the phone signs in and uploads its recordings
 - **§231** — Foundry OS: transcription, analysis, the assistant and remote agents
 - **§232** — Foundry OS: push to the phone without Google (UnifiedPush)
+- **§233** — Approved cards still to do stay on the Timeline, and dark menus are dark

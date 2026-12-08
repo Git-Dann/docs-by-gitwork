@@ -276,7 +276,7 @@ export function WikiBoardTimeline({
           {counts.behind} behind schedule
         </button>
       ) : null}
-      <label className={toggleClass}>
+      <label className={toggleClass} title="Cards the client approved that are also done. Approved cards still to do always show.">
         <input type="checkbox" checked={showApproved} onChange={(e) => setShowApproved(e.target.checked)} data-timeline-show-approved />
         Show approved{counts.approved ? ` (${counts.approved})` : ""}
       </label>

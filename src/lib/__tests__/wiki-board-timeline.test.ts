@@ -252,18 +252,26 @@ describe("hidden releases (§179)", () => {
   });
 });
 
-describe("approved cards on the timeline", () => {
+describe("approved cards on the timeline (§233)", () => {
   const today = day("2026-11-25");
-  const releases = [rel("r", "2026-11-01", "2026-12-20", 3, 0)];
-  const cards = [card("a", "r", { signOff: "approved" }), card("b", "r"), card("c", "r", { signOff: "changes_requested" })];
+  const releases = [rel("r", "2026-11-01", "2026-12-20", 4, 1)];
+  const cards = [
+    card("a", "r", { signOff: "approved" }),
+    card("b", "r"),
+    card("c", "r", { signOff: "changes_requested" }),
+    card("d", "r", { signOff: "approved", status: "DONE" }),
+  ];
   const ids = (g: ReturnType<typeof timelineGroups>) => g.flatMap((x) => x.cards.map((c) => c.id));
 
-  it("are hidden by default and shown when asked", () => {
-    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, onlyBehind: false }))).toEqual(["b", "c"]);
-    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, showApproved: true, onlyBehind: false }))).toEqual(["a", "b", "c"]);
+  it("⚠️ an approved card still to do shows: Wedge's v2.0.5 showed 1 of its 4 cards", () => {
+    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, onlyBehind: false }))).toEqual(["a", "b", "c"]);
   });
 
-  it("are counted for the toggle", () => {
+  it("approved and done is signed off: hidden by default and shown when asked", () => {
+    expect(ids(timelineGroups(cards, releases, { today, showCompleted: false, showApproved: true, onlyBehind: false }))).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("the toggle counts only what it brings back", () => {
     expect(timelineCounts(cards, releases, today).approved).toBe(1);
   });
 });
