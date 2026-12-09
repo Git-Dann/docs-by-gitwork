@@ -1,5 +1,14 @@
 import { notFound, redirect } from "next/navigation";
-import { cookies } from "next/headers";
+import { cookies, headers } from "next/headers";
+import { isUnfurlBot } from "@/lib/unfurl-bots";
+import { SIZE } from "@/lib/og/constants";
+import {
+  WIKI_SHARE_SECTION_LABELS,
+  wikiShareDescription,
+  wikiShareImagePath,
+  wikiShareTitle,
+} from "@/lib/wiki-share-preview";
+import { loadWikiSharePreview } from "@/server/wiki-share-preview";
 import { applyCommentViewer, resolvePublicWiki, resolvePublicWikiMeta } from "@/server/wiki";
 import { backfillCommentAuthors } from "@/server/wiki-intake-comment-backfill";
 import { publicCommentViewer } from "@/server/wiki-comment-viewer";
@@ -15,60 +24,40 @@ import { WikiBrandCell } from "@/components/clients/wiki/wiki-brand-cell";
 // Session/cookie-dependent (the access lockdown) — render per request.
 export const dynamic = "force-dynamic";
 
-const SECTION_LABELS: Record<string, string> = {
-  timeline: "Timeline",
-  monitors: "Monitors",
-  documents: "Resources",
-  launchpad: "Launchpad",
-  insights: "Charts",
-  costs: "Running costs",
-  estimates: "Estimates",
-  comparisons: "Comparisons",
-  pages: "Pages",
-  board: "Plan",
-  roundup: "RoundUp",
-  updates: "Updates",
-  delivery: "Delivery",
-  support: "Support",
-  metrics: "Metrics",
-  meetings: "Meetings",
-  platforms: "Platforms",
-  "design-system": "Design System",
-  ia: "Information Architecture",
-  "dev-guide": "Developer Guide",
-  "api-docs": "API Docs",
-  architecture: "Architecture",
-  runbook: "Runbook",
-  "data-model": "Data Model",
-  changelog: "Changelog",
-  "course-requests": "Course Requests",
-};
-
 export async function generateMetadata({
   params,
+  searchParams,
 }: {
   params: Promise<{ slug: string; token: string }>;
+  searchParams: Promise<{ section?: string }>;
 }): Promise<Metadata> {
-  const { token } = await params;
+  const { slug, token } = await params;
+  const { section } = await searchParams;
+  // A pasted link's preview (§240): Slack, Teams and the rest are shown the page the link opens on
+  // and its headline ("v2.0.5, due Mon 14 Dec, 8 of 12 done"). Only they ask for it, so a person's
+  // visit keeps the light read below instead of building the wiki twice (§140).
+  const ua = (await headers()).get("user-agent");
+  if (isUnfurlBot(ua)) {
+    const preview = await loadWikiSharePreview(token, section ?? null).catch(() => null);
+    if (!preview) return { title: "Not found", robots: { index: false } };
+    const title = wikiShareTitle(preview);
+    const description = wikiShareDescription(preview);
+    const image = { url: wikiShareImagePath(slug, token, preview.section), width: SIZE.width, height: SIZE.height, alt: title };
+    return {
+      title: { absolute: title },
+      description,
+      robots: { index: false },
+      openGraph: { title, description, siteName: "Foundry by Gitwork", images: [image] },
+      twitter: { card: "summary_large_image", title, description, images: [image.url] },
+    };
+  }
   // Light: the title needs the client's name, not the whole wiki (it was built twice per visit).
   const resolved = await resolvePublicWikiMeta(token);
   if (!resolved) return { title: "Not found" };
   const { clientName } = resolved;
-  const sectionLabel = resolved.onlySection
-    ? SECTION_LABELS[resolved.onlySection] ?? "Wiki"
-    : null;
+  const sectionLabel = resolved.onlySection ? WIKI_SHARE_SECTION_LABELS[resolved.onlySection] ?? "Wiki" : null;
   const title = `${clientName}${sectionLabel ? ` — ${sectionLabel}` : " — Wiki"}`;
-  // Client-relative description so the social unfurl reflects this wiki, not the
-  // generic Foundry site copy from the root layout.
-  const description = sectionLabel
-    ? `${clientName}'s ${sectionLabel}, shared from their knowledge wiki.`
-    : `${clientName}'s knowledge wiki — project timeline, documentation, changelog and updates.`;
-  return {
-    title,
-    description,
-    robots: { index: false },
-    openGraph: { title, description },
-  };
+  return { title, robots: { index: false } };
 }
 
 export default async function PublicWikiPage({
@@ -88,7 +77,7 @@ export default async function PublicWikiPage({
   // The token is the source of truth; canonicalise the readable slug in the URL
   // (forgiving of a stale or wrong slug — e.g. after a client rename).
   if (resolved.wiki.clientSlug !== slug) {
-    redirect(`/wiki/${resolved.wiki.clientSlug}/${token}`);
+    redirect(`/wiki/${resolved.wiki.clientSlug}/${token}${section ? `?section=${encodeURIComponent(section)}` : ""}`);
   }
 
   const { onlySection } = resolved;
@@ -104,7 +93,18 @@ export default async function PublicWikiPage({
   if (!isStaff) {
     const unlocked = await verifyWikiAccessCookie(resolved.wiki.id, cookieValue);
     if (!unlocked) {
-      redirect(`/portal/login?next=${encodeURIComponent(`/wiki/${slug}/${token}`)}`);
+      // A link-preview crawler stays on this page: sent to sign in, it previews every pasted link
+      // as "Client Portal — Sign in" (§240). It gets the metadata above and this, nothing more.
+      if (isUnfurlBot((await headers()).get("user-agent"))) {
+        return (
+          <main className="mx-auto max-w-xl px-6 py-24 text-[var(--text-2)]">
+            <h1 className="text-[22px] text-[var(--text-1)]">{resolved.wiki.clientName}</h1>
+            <p className="mt-2 text-[14px]">This is a private client wiki. Sign in to open it.</p>
+          </main>
+        );
+      }
+      const next = `/wiki/${slug}/${token}${section ? `?section=${encodeURIComponent(section)}` : ""}`;
+      redirect(`/portal/login?next=${encodeURIComponent(next)}`);
     }
   }
   // Old client replies predate author stamping; tie the unambiguous ones to their

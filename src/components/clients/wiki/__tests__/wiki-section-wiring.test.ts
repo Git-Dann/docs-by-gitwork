@@ -138,8 +138,8 @@ describe.each(SECTIONS)("$label — the twelve parallel allow-lists", ({ id, lab
     ).toContain(`${id}: "${label}"`);
   });
 
-  it("is in the public share page's SECTION_LABELS, else the link titles itself 'Wiki'", () => {
-    expect(declBlock(read("app/wiki/[slug]/[token]/page.tsx"), "const SECTION_LABELS")).toContain(
+  it("is in the share page's WIKI_SHARE_SECTION_LABELS, else the link titles itself 'Wiki'", () => {
+    expect(declBlock(read("lib/wiki-share-preview.ts"), "export const WIKI_SHARE_SECTION_LABELS")).toContain(
       `${id}: "${label}"`,
     );
   });
@@ -386,6 +386,7 @@ describe("Sheets is retired into the Board (CLAUDE.md §127)", () => {
     "lib/wiki-section-groups.ts",
     "lib/wiki-client-visibility.ts",
     "app/wiki/[slug]/[token]/page.tsx",
+    "lib/wiki-share-preview.ts",
   ];
 
   it.each(files)("%s doesn't offer a Sheets section", (rel) => {

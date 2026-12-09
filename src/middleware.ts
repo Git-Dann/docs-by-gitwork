@@ -1,3 +1,4 @@
+import { isUnfurlBot } from "@/lib/unfurl-bots";
 import { shouldRenewWikiAccess, wikiAccessCookieOptions, wikiAccessCookiesToRenew } from "@/lib/wiki-access-cookie";
 import { hasValidApiKeySignature, looksLikeApiKey } from "@/lib/api-key-token";
 import NextAuth from "next-auth";
@@ -171,19 +172,11 @@ function configuredApiKey() {
   return process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? null;
 }
 
-// Known link-unfurl crawlers (Slack/Twitter/Facebook/LinkedIn/WhatsApp/Discord/
-// Telegram/Mastodon/Bluesky/Skype). When one of these hits an /app/** URL, the
-// auth redirect would point it at /login and the unfurl would read /login's
-// metadata — generic platform card, never the entity. Letting bots through
-// renders the page server-side just enough that generateMetadata + the
-// colocated opengraph-image.tsx emit the right meta tags; the body is mostly
-// client-component shells which crawlers ignore.
-const UNFURL_BOT_PATTERN =
-  /\b(Slackbot|Slack-ImgProxy|Twitterbot|facebookexternalhit|LinkedInBot|WhatsApp|Discordbot|TelegramBot|SkypeUriPreview|Mastodon|bsky\.app|Embedly)\b/i;
-
-function isUnfurlBot(userAgent: string | null): boolean {
-  return !!userAgent && UNFURL_BOT_PATTERN.test(userAgent);
-}
+// Known link-unfurl crawlers (src/lib/unfurl-bots.ts). When one of these hits an /app/** URL, the
+// auth redirect would point it at /login and the unfurl would read /login's metadata: a generic
+// platform card, never the entity. Letting bots through renders the page server-side just enough
+// that generateMetadata + the colocated opengraph-image.tsx emit the right meta tags; the body is
+// mostly client-component shells which crawlers ignore.
 
 // Anywhere under /app, allow the colocated opengraph-image (and twitter-image)
 // route through unauthenticated. The image is generated from data already in
