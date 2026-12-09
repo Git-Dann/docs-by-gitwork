@@ -1003,3 +1003,4 @@ be resolved by reading. Do not renumber either one.
 - **§237** — A Timeline bar's hover card shows where the pointer is
 - **§238** — The MCP can write a Press document and a Grid, and `export_document` stops promising a file
 - **§239** — A request carries its release, and shows on the Timeline under it
+- **§240** — A pasted wiki link previews the page it opens on

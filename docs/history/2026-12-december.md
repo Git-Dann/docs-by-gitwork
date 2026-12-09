@@ -2331,3 +2331,42 @@ the title of a bug on Requests.
 Tests: `request-releases.test.tsx` (grouping, the Timeline rows, the bug icon, the picker and who
 may use it) and `src/server/__tests__/wiki-intake-release.test.ts` (another client's release is
 refused; the task moves with the request). Each fails with its guard removed.
+
+## §240 — A pasted wiki link previews the page it opens on
+
+Luke pasted a Wedge wiki link into Slack to ask about the v2.0.5 date, and Slack previewed it as
+"Client Portal — Sign in", with a cropped login image. The wiki sends anyone who isn't signed in to
+the portal login, and Slack's crawler isn't signed in, so it followed the redirect and previewed
+the login page. Every wiki link anyone pasted looked the same.
+
+**What a link previews now.** A link-preview crawler (`src/lib/unfurl-bots.ts`, the list the
+`/app` middleware already used, now shared) stays on the wiki page instead of being redirected. It
+gets the page's metadata and one line of body text. The preview names the client and the page the
+link opens on, plus that page's headline (`src/lib/wiki-share-preview.ts`):
+
+- **Plan, or the wiki as a whole:** the release that's on now or next. That's the soonest end date
+  from today that isn't finished, or else the latest unfinished one past its date. The preview
+  shows its version, name, due date, "8 of 12 done" and a progress bar. Releases sharing a version
+  count as one (§214).
+- **Changelog:** the newest version by number, and whether it's signed off.
+- **Requests:** how many are open, and how many of those are bugs.
+- **Any other page:** its name and the client's.
+
+**Only what the link shows the client.** The preview is built from the same `resolvePublicWiki` the
+page uses, limited to `clientVisibleSections` (or to the one page of a one-page share). A whole-wiki
+link without a visible Plan never mentions a release. The test "never reads the Plan when the link
+doesn't show it" holds this.
+
+**The image** is a new card (`src/lib/og/wiki-share-card.tsx`): Foundry, the client and the page,
+the headline large, the facts as chips, and a progress bar for a release. It is served by a route
+(`/wiki/[slug]/[token]/share-image?section=`), not an `opengraph-image` file, because it has to
+read the section. The old file-based image was removed: Next lets a file-based image override
+metadata, so keeping it would have hidden the new one. The metadata sets `summary_large_image`, so
+Slack shows the card full width rather than as a thumbnail.
+
+**The page goes in the address.** The share page writes the open section into `?section=` as the
+client moves around, so a link copied from the browser opens on that page and previews as it. The
+sign-in redirect and the slug fix-up now keep `?section=`, so signing in lands on the same page.
+
+**What a person's visit costs.** Nothing more. The full preview is built only when the request comes
+from a crawler. A person's visit keeps the light title read (§140).

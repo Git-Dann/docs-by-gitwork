@@ -100,6 +100,15 @@ export function WikiPublicView({
   const [activeSection, setActiveSection] = useState<WikiSection>(
     (onlySection as WikiSection) ?? deepLink ?? "dashboard",
   );
+  // The open page goes in the address (?section=), so a link copied from the browser opens on it
+  // and previews as it in Slack (§240). A one-page share is already that page.
+  useEffect(() => {
+    if (onlySection) return;
+    const url = new URL(window.location.href);
+    if (activeSection === "dashboard") url.searchParams.delete("section");
+    else url.searchParams.set("section", activeSection);
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  }, [activeSection, onlySection]);
   const [changelog, setChangelog] = useState(wiki.changelog);
   // What the folds (Timeline in Plan, Course requests in Requests, §205) may draw on: on a one-page
   // share, only that page, so a shared Timeline never opens onto a Board nobody shared.
