@@ -125,7 +125,9 @@ describe("the new columns survive the round trip", () => {
   // reading columns the database did not have — under a green deploy.
   it("does not restart the app when the migration fails", () => {
     const deploy = readFileSync(".github/workflows/deploy.yml", "utf8");
-    const migrate = deploy.slice(deploy.indexOf("docker compose pull app"), deploy.indexOf("docker image prune"));
+    // The prune AFTER the pull: the runner's own "Free disk space" step prunes images earlier in the file.
+    const start = deploy.indexOf("docker compose pull app");
+    const migrate = deploy.slice(start, deploy.indexOf("docker image prune", start));
     expect(migrate, "the db push must gate the restart").toMatch(/if !\s*docker compose run[\s\S]*db push/);
     expect(migrate.indexOf("exit 1")).toBeLessThan(migrate.indexOf("--force-recreate app"));
   });
