@@ -34,6 +34,7 @@ import { finaliseToolText } from "./redact";
 import { assertStillAllowed, openScope, type DispatchScope } from "./scope";
 import { CODE_TOOLS } from "./tools-code";
 import { DESIGN_TOOLS } from "./tools-design";
+import { FOUNDRY_TOOLS } from "./tools-foundry";
 import { clipGuide, downloadableAsText, guideQuery, pickGuides } from "@/lib/dispatch/drive-guide";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -1358,6 +1359,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   checkLinks,
   remember,
   forget,
+  // §243: Admins and Super Admins reach every Foundry action (reads straight away, changes confirmed).
+  ...FOUNDRY_TOOLS,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

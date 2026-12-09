@@ -256,6 +256,13 @@ after Foundry's message, is answered without an @mention (`isUnmentionedReply` i
 how to fix the rest. `remember` / `forget` keep the person's own notes across chats
 (`DispatchMemory`), listed under the bookmark in the panel.
 
+### Admins: all of Foundry (§243)
+
+For Admins and Super Admins (in the app or a DM, never a channel), `foundry_find` finds any of the
+MCP server's actions and `foundry` runs it as them. Reads come straight back; every change is a
+Confirm card (kind `foundry`), re-checked and audited when confirmed. Deletes say they can't be
+undone, and anything the client will see says so.
+
 ### The brief (§161)
 
 The panel opens on a brief, not an empty chat: the person's own tasks that need them and why,

@@ -14,6 +14,8 @@ export const DISPATCH_ACTION_KINDS = [
   "comment",
   "flag",
   "slack_post",
+  // §243: any Foundry action, for Admins and Super Admins, run as them when they confirm.
+  "foundry",
 ] as const;
 export type DispatchActionKind = (typeof DISPATCH_ACTION_KINDS)[number];
 

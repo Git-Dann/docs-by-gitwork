@@ -1006,3 +1006,4 @@ be resolved by reading. Do not renumber either one.
 - **§240** — A pasted wiki link previews the page it opens on
 - **§241** — The MCP reaches every page of a client's wiki
 - **§242** — The Foundry OS assistant gets the whole wiki too
+- **§243** — Dispatch for admins reaches all of Foundry

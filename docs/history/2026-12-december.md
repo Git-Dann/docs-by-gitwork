@@ -2432,3 +2432,34 @@ list stopped at tasks, documents and monitors. All 62 wiki tools from §241 are 
   cached price.
 - **The system prompt** now says a change to anything on a client's wiki needs approval, not only a
   task or a comment.
+
+## 243. Dispatch for admins reaches all of Foundry
+
+Dan, 9 Dec: "for ADMINS only I do need it to become a bit of a second brain… read it all, MCP
+anything and everything… I need Harry to be able to ask questions about anything… create, edit,
+delete etc anything, run anything." Decided with Dan: Super Admins and Admins; every change
+confirmed with a click; client-facing actions allowed, always with a click; casual, friendly,
+plain-English tone.
+
+- **Two tools, every Foundry action** (`src/server/dispatch/assistant/tools-foundry.ts`):
+  `foundry_find` looks an action up from a few words across the whole MCP catalogue
+  (`mcpToolCatalog`, the same ~150 tools Claude Desktop and the Foundry OS assistant use), and
+  `foundry` runs it as the asker, so each tool's own permission checks apply. Two tools rather than
+  150 keeps every request small and the cached prefix unchanged for everyone.
+- **Reads run straight away; everything else is a Confirm card.** `isReadAction`
+  (`src/lib/dispatch/foundry-actions.ts`) treats only `list_`/`get_`/`find_`/`summarise_`/
+  `search_` and a few named dry runs as reads; anything else (create, update, delete, publish, run)
+  becomes a pending `DispatchAction` of kind `foundry`. A delete or removal says "This can't be
+  undone"; anything the client sees (publishing an update, sharing a document, the changelog,
+  wiki pages, Launchpad, request replies) says "Your client will see this". On Confirm the
+  executor checks the role again, runs the tool as the person, and writes an audit entry
+  (`dispatch.foundry_action`, the action as its target).
+- **Who and where.** Admins and Super Admins only (`scope.isAdmin`, which follows the person
+  being previewed with "view as"); everyone else gets a plain no. Never in a Slack channel, where
+  everyone would read a whole-workspace answer: the app and direct messages only. The chat context
+  says "Full access: yes" for them, and the prompt only lets the model use the two tools then.
+- **Tone**: the prompt now also says casual and friendly, like a mate at work, never corporate or
+  AI-sounding.
+- Tests: `foundry-actions.test.ts` (every action is a read or a confirmed change; every delete is a
+  change; agrees with the OS assistant's reads; finding actions from words; who gets in). Checked
+  by breaking the read rule on purpose: two tests failed, as they should.

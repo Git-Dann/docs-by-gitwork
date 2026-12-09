@@ -157,7 +157,38 @@ async function execute(
     }
     case "slack_post":
       return postToInternalChannel(user, scope.client.id, String(payload.text ?? ""));
+    case "foundry":
+      return runFoundryAction(user, payload);
   }
+}
+
+/**
+ * Any Foundry action an Admin or Super Admin confirmed (§243). Their role is checked again now
+ * (it may have changed since the card was made), then the MCP tool runs as them, so its own
+ * permission checks apply exactly as everywhere else. Every one is written to the audit log.
+ */
+async function runFoundryAction(user: EffectiveUser, payload: Record<string, unknown>): Promise<ActionResult> {
+  const { isAtLeast } = await import("@/types/auth");
+  if (!isAtLeast(user.role, "ADMIN")) return { status: "failed", message: "Only Admins and Super Admins can do that through Dispatch." };
+  const action = String(payload.action ?? "");
+  const input = (payload.input ?? {}) as Record<string, unknown>;
+  const { mcpToolByName } = await import("@/server/mcp/handler");
+  const { isReadAction } = await import("@/lib/dispatch/foundry-actions");
+  const t = mcpToolByName(action);
+  if (!t || isReadAction(action)) return { status: "failed", message: "That isn't a Foundry change I can run." };
+  const res = await t.handler(user, input);
+  const text = res.content.map((c) => c.text).join("\n");
+  const { recordAuditEntry } = await import("@/server/audit-log");
+  await recordAuditEntry({
+    workspaceId: user.workspaceId,
+    actorId: user.id,
+    action: "dispatch.foundry_action",
+    target: action,
+    after: { input, ok: !res.isError } as Prisma.InputJsonValue,
+  });
+  // The first line of the tool's reply is its plain summary ("Deleted task "X" from Wedge.").
+  const summary = text.split("\n").find((l) => l.trim() && !l.trim().startsWith("{"))?.trim() ?? (res.isError ? "That didn't work." : "Done.");
+  return res.isError ? { status: "failed", message: summary.slice(0, 400) } : { status: "done", message: summary.slice(0, 400) };
 }
 
 /**
