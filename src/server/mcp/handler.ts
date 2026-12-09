@@ -117,6 +117,11 @@ import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
 import { MONITOR_ENVIRONMENT_VALUES } from "@/lib/monitor-environment";
 import { buildMonitorTools } from "./monitor-tools";
+import { buildRequestTools } from "./request-tools";
+import { buildResourceUpdateTools } from "./resource-update-tools";
+import { buildWikiContentTools } from "./wiki-content-tools";
+import { buildPlanningTools } from "./planning-tools";
+import { buildDeliveryKitTools } from "./delivery-kit-tools";
 import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests, addChangelogEntry, setWikiIntakeEnabled } from "@/server/wiki";
 import { setLaunchpadEnabled } from "@/server/launchpad";
 import { setWikiUpdatesEnabled } from "@/server/wiki-updates";
@@ -2182,6 +2187,14 @@ const TOOLS: ToolDef[] = [
   },
   // Monitors beyond add/list — summary, edit, check, remove, incidents (src/server/mcp/monitor-tools.ts).
   ...buildMonitorTools({ resolveClient, textResult }),
+  // The rest of a client's wiki, one module per area (§241): Requests; Resources and Updates;
+  // Changelog, Pages, Platforms, Designs and Course requests; Estimates, Charts, Metrics and the
+  // Timeline's milestones; Launchpad, Code Handover, Golf Data and the Design System.
+  ...buildRequestTools({ resolveClient, textResult }),
+  ...buildResourceUpdateTools({ resolveClient, textResult }),
+  ...buildWikiContentTools({ resolveClient, textResult }),
+  ...buildPlanningTools({ resolveClient, textResult }),
+  ...buildDeliveryKitTools({ resolveClient, textResult }),
   {
     name: "enable_wiki_section",
     description:

@@ -548,6 +548,374 @@ const TOOLS: Tool[] = [
       "List recent Pulse scans (score, status, date), optionally for one client. Requires the 'Manage Pulse' permission.",
     examples: ["What Pulse scans have we run for Big Wedge?", "Show me the latest scans and their scores."],
   },
+  {
+    name: "list_requests",
+    blurb:
+      "List a client's wiki Requests, newest first: type and category, status and the stage the client sees, priority, release, who raised it, replies, and the Board task it became. Filter by status, type, release or words.",
+    examples: ["What open requests does Big Wedge have?", "Which of Wedge's requests are for v2.0.5?"],
+  },
+  {
+    name: "get_request",
+    blurb:
+      "Read one request in full: its description, category, release, device and OS, links from the client's tracker, the Board task it became, and every reply. By id or exact title.",
+    examples: ["Show me the \"Scores don't save\" request on Big Wedge.", "What has Luke said on that request?"],
+  },
+  {
+    name: "create_request",
+    blurb:
+      "Raise a request on a client's wiki as the team, attributed to you. Pick one of the client's own categories and it sets the type.",
+    examples: ["Raise a bug on Big Wedge: \"Leaderboard shows yesterday's round\".", "Log a design request for Campfire's onboarding."],
+  },
+  {
+    name: "update_request",
+    blurb:
+      "Change a request's title, description, type, priority, status, label, release or who asked for it. Setting a release moves its Board task too, and the client's tracker is told, as in the app.",
+    examples: ["Put Wedge's \"Dark mode\" request in v2.0.5.", "Mark the login request on Campfire as closed."],
+  },
+  {
+    name: "delete_request",
+    blurb:
+      "Delete a request from a client's wiki for good, with its replies and screenshot. The Board task it became stays.",
+    examples: ["Delete the duplicate \"Crash on launch\" request on Big Wedge."],
+  },
+  {
+    name: "comment_request",
+    blurb:
+      "Reply on a request as the team, in plain text. The client sees it on their wiki and whoever raised it is emailed.",
+    examples: ["Reply on Wedge's \"Dark mode\" request: it's in 2.0.5.", "Ask Luke which device the crash happened on."],
+  },
+  {
+    name: "promote_request",
+    blurb:
+      "Put a request on the client's Board as a Backlog task, carrying its priority, label, release and screenshot, and optionally assign it. Admin or above.",
+    examples: ["Promote Wedge's \"Scores don't save\" to the Board and give it to Sam.", "Turn every high-priority bug request on Campfire into tasks."],
+  },
+  {
+    name: "list_request_categories",
+    blurb: "List a client's own Requests categories and the type each one behaves as.",
+    examples: ["What request categories does Big Wedge use?"],
+  },
+  {
+    name: "list_resources",
+    blurb:
+      "List a client wiki's Resources: links, uploaded files and Foundry documents. Files show name and size only; Foundry documents show their id, never their share link. Can also list the Foundry documents you could add.",
+    examples: ["What's in Big Wedge's Resources?", "Which Foundry docs could I add to Speakify's wiki?"],
+  },
+  {
+    name: "add_resource",
+    blurb:
+      "Add a link (http(s) only) or a Foundry document to a client's Resources. Adding a document shares it publicly and assigns it to the client if it had none; an unshared document needs 'Share documents'. No file uploads. Gitwork team only.",
+    examples: [
+      "Add the brand guide Google Doc to Fellas' Resources.",
+      "Put the Speakify handover document on their wiki.",
+    ],
+  },
+  {
+    name: "update_resource",
+    blurb: "Rename a client's resource or change a link's URL. A file's link can't be changed. Gitwork team only.",
+    examples: ["Rename 'Brand guide' to 'Brand book' on Fellas' wiki."],
+  },
+  {
+    name: "delete_resource",
+    blurb:
+      "Remove a resource from a client's Resources. An uploaded file goes with it; a Foundry document stays in Docs and stays shared. Gitwork team only.",
+    examples: ["Take the old proposal off Big Wedge's Resources."],
+  },
+  {
+    name: "list_updates",
+    blurb:
+      "List the weekly updates published to a client's wiki, newest first. Can include the client's week-by-week timeline and what's in progress, up next and waiting on them.",
+    examples: ["What updates have we sent Speakify?", "Show me Big Wedge's last few weeks as the client sees them."],
+  },
+  {
+    name: "get_update",
+    blurb: "Read one weekly update on a client's wiki in full, by id or by week.",
+    examples: ["What did we tell Fellas the week of 30 November?"],
+  },
+  {
+    name: "draft_update",
+    blurb:
+      "Draft this or last week's update email to a client from their board, releases, requests and meetings. Nothing is sent or saved. AI wording needs AI generation (admin+); otherwise you get the plain version. Gitwork team only.",
+    examples: ["Draft this week's update for Big Wedge.", "Write last week's update for Speakify."],
+  },
+  {
+    name: "publish_update",
+    blurb:
+      "Publish a weekly update to a client's wiki. It shows to the client straight away and replaces any update for that week. Nothing is emailed or posted to Slack. Requires 'Manage clients'.",
+    examples: ["Publish that draft to Fellas' wiki."],
+  },
+  {
+    name: "update_update",
+    blurb:
+      "Edit the subject or body of an update already on a client's wiki. The client sees the change straight away. Nothing is emailed. Requires 'Manage clients'.",
+    examples: ["Fix the typo in this week's Big Wedge update."],
+  },
+  {
+    name: "delete_update",
+    blurb: "Unpublish a weekly update from a client's wiki. It's archived, not destroyed. Requires 'Manage clients'.",
+    examples: ["Take last week's update off Speakify's wiki."],
+  },
+  {
+    name: "list_changelog",
+    blurb:
+      "List a client's Changelog by version, newest first: each platform's entry, whether it's approved, and who approved it and when.",
+    examples: ["What's in Campfire's changelog?", "Which Big Wedge releases are still waiting for approval?"],
+  },
+  {
+    name: "update_changelog_entry",
+    blurb:
+      "Edit a Changelog entry by id, or by version and platform: version, title, notes, release date or status. Developer or above.",
+    examples: ["Change the title of Campfire's 1.4.0 web release to \"Trends feed\".", "Set Speakify's 2.1.0 iOS entry back to pending."],
+  },
+  {
+    name: "approve_changelog_entry",
+    blurb:
+      "Approve a release on the client's behalf, as a teammate can in the app. You're recorded as the approver and their Slack hears once. A version with no platform approves every platform still waiting. Developer or above.",
+    examples: ["Approve Campfire's 1.4.0 release.", "Mark Big Wedge's 3.2.0 Android entry as approved."],
+  },
+  {
+    name: "delete_changelog_entry",
+    blurb:
+      "Delete a Changelog entry by id, or by version and platform. Can't be undone. Developer or above.",
+    examples: ["Delete the duplicate 1.4.0 web entry from Campfire's changelog."],
+  },
+  {
+    name: "upsert_text_page",
+    blurb:
+      "Write one of a client wiki's free-text Pages in markdown: change one by id or title, or add a new one. teamOnly keeps it off the client's wiki. Developer or above.",
+    examples: ["Add an FAQ page to Big Wedge's wiki.", "Update Speakify's \"Sources of truth\" page with the new API links."],
+  },
+  {
+    name: "delete_text_page",
+    blurb:
+      "Delete one of a client wiki's free-text Pages, by id or title. The team can put it back from the wiki. Developer or above.",
+    examples: ["Delete the old onboarding page from Campfire's wiki."],
+  },
+  {
+    name: "update_platform",
+    blurb:
+      "Change a client's platform by id or name: type, URLs, notes, wiki header, renewal date, extra links. Logins and passwords stay in the app. Requires 'Manage clients'.",
+    examples: ["Set Speakify's Vercel staging URL to staging.speakify.app.", "Note that Big Wedge's domain renews on 2027-03-01."],
+  },
+  {
+    name: "remove_platform",
+    blurb:
+      "Remove a platform from a client, with the logins saved on it. Can't be undone. Requires 'Manage clients'.",
+    examples: ["Remove the old Heroku platform from Campfire."],
+  },
+  {
+    name: "update_design",
+    blurb:
+      "Change a design on a client's Designs card by id or name: its name, link or notes. Requires 'Manage clients'.",
+    examples: ["Update the link for Speakify's \"Homepage v2\" design."],
+  },
+  {
+    name: "remove_design",
+    blurb:
+      "Remove a design from a client's Designs card. Can't be undone. Requires 'Manage clients'.",
+    examples: ["Remove the old moodboard from Big Wedge's designs."],
+  },
+  {
+    name: "update_course_request",
+    blurb:
+      "Change a client's course request by id or course name: status (New, Sent, Added, Rejected), name, country or notes. Requires 'Manage clients'.",
+    examples: ["Mark St Andrews as sent for Big Wedge.", "Big Wedge added Pebble Beach: set it to Added."],
+  },
+  {
+    name: "delete_course_request",
+    blurb:
+      "Delete a client's course request by id or course name. Can't be undone; to decline one, set it to Rejected. Requires 'Manage clients'.",
+    examples: ["Delete the duplicate Pebble Beach request from Big Wedge."],
+  },
+  {
+    name: "list_estimates",
+    blurb:
+      "List a client's Estimates — how long each piece of work takes with 1, 2, 3… developers — with the duration, finish date and contingency the wiki shows for each team size. Says if the section is hidden from the client.",
+    examples: ["What estimates does Speakify have?", "How long is the Big Wedge launch with two developers?"],
+  },
+  {
+    name: "get_estimate",
+    blurb:
+      "One estimate in full: its phases and effort, its assumptions, and the plan for every team size compared, phase by phase with dates.",
+    examples: ["Show me the phases of Speakify's MVP estimate.", "When does Build finish with three developers?"],
+  },
+  {
+    name: "create_estimate",
+    blurb:
+      "Add an estimate to a client's wiki from the phases of the work and their effort in developer-days. The wiki works out every duration and date. Requires 'Manage clients'.",
+    examples: ["Add an estimate for Speakify: Discovery 5 days, Build 40 days, Testing 10 days.", "Estimate Fellas' web app for teams of 1 to 3."],
+  },
+  {
+    name: "update_estimate",
+    blurb:
+      "Change an estimate's title, start date, team sizes, recommended team, coordination, contingency or phases. Only what you pass changes. Requires 'Manage clients'.",
+    examples: ["Set the start date on Speakify's MVP estimate to 5 January.", "Add 10 days of QA to the Big Wedge launch estimate."],
+  },
+  {
+    name: "delete_estimate",
+    blurb: "Remove one of a client's estimates. Cannot be undone. Requires 'Manage clients'.",
+    examples: ["Delete the old Speakify estimate."],
+  },
+  {
+    name: "list_charts",
+    blurb:
+      "List the charts and diagrams on a client's wiki — bar, pie, Venn and node — with what each holds, and whether the section is shown to the client.",
+    examples: ["What charts are on Big Wedge's wiki?"],
+  },
+  {
+    name: "get_chart",
+    blurb: "One chart or diagram in full: its values, sets and items, or branches and leaves.",
+    examples: ["Show me the platform split chart on Big Wedge's wiki."],
+  },
+  {
+    name: "upsert_chart",
+    blurb:
+      "Create a bar, pie, Venn or node chart on a client's wiki, or change one. Only what you pass changes. Requires 'Manage clients'.",
+    examples: [
+      "Add a pie chart of installs to Big Wedge's wiki: iOS 60, Android 40.",
+      "Rename the Speakify roadmap diagram to 'Phase 2'.",
+    ],
+  },
+  {
+    name: "delete_chart",
+    blurb: "Remove a chart or diagram from a client's wiki. Cannot be undone. Requires 'Manage clients'.",
+    examples: ["Delete the old sessions chart from Speakify's wiki."],
+  },
+  {
+    name: "get_metrics",
+    blurb:
+      "A client's own product numbers from their wiki's Metrics section — users, subscriptions, revenue and the rest — with last month's figure, history, which are hidden from the client, the source and how fresh it is.",
+    examples: ["How many users did Big Wedge have last month?", "What's Big Wedge's MRR?", "Which metrics are hidden from Fellas?"],
+  },
+  {
+    name: "update_metrics_settings",
+    blurb:
+      "Turn a client's Metrics section on or off, hide metrics from the client, choose up to 3 for their dashboard, or pick the API Docs endpoint to read. Requires 'Manage clients'.",
+    examples: ["Hide the debug count from Big Wedge's metrics.", "Feature users and MRR on Big Wedge's dashboard."],
+  },
+  {
+    name: "refresh_metrics",
+    blurb:
+      "Read a client's metrics from their source now, as the Refresh button does, and say what was read and what failed. Requires 'Manage clients'.",
+    examples: ["Refresh Big Wedge's metrics."],
+  },
+  {
+    name: "get_timeline",
+    blurb: "A client's Timeline as stored: its rows with dates and progress, and its milestones.",
+    examples: ["What's on Speakify's timeline?", "When is Big Wedge's next milestone?"],
+  },
+  {
+    name: "upsert_milestone",
+    blurb: "Add a milestone to a client's Timeline, or move, rename or change one.",
+    examples: ["Add a 'Beta' milestone on 1 February to Speakify.", "Move Big Wedge's launch milestone to 15 March."],
+  },
+  {
+    name: "delete_milestone",
+    blurb: "Remove a milestone from a client's Timeline. Cannot be undone.",
+    examples: ["Delete the old launch milestone from Speakify."],
+  },
+  {
+    name: "get_launchpad",
+    blurb:
+      "Read a client's Launchpad: each module, its requirements with status, link, note, owner and file names, the questions and their answers, the legal docs' status, and what's still outstanding.",
+    examples: ["What are we still waiting on from Campfire?", "Show me Speakify's Launchpad."],
+  },
+  {
+    name: "update_launchpad_item",
+    blurb:
+      "Move one Launchpad requirement: status (needed, provided, not needed), link, note, or who owns it. Adding a link marks it provided. Requires 'Manage clients'.",
+    examples: ["Mark Campfire's Apple Developer account as provided.", "Set Speakify's app icons to not needed, with a note."],
+  },
+  {
+    name: "answer_launchpad_question",
+    blurb:
+      "Fill in answers to a client's Launchpad questions, by question id or label. Each answer is checked first; if any is wrong, nothing is saved. Requires 'Manage clients'.",
+    examples: ["Set Campfire's company name on the Launchpad to Campfire Ltd."],
+  },
+  {
+    name: "add_launchpad_item",
+    blurb:
+      "Add a requirement to one client's Launchpad (never the template), in one of its modules, with a one-line why/how. Requires 'Manage clients'.",
+    examples: ["Add 'Brand photography' to Campfire's Launchpad under Foundations."],
+  },
+  {
+    name: "delete_launchpad_item",
+    blurb:
+      "Remove a requirement that was added for this client. Template requirements stay; mark one not needed instead. Anything the client sent is kept. Requires 'Manage clients'.",
+    examples: ["Remove the 'Brand photography' requirement from Campfire's Launchpad."],
+  },
+  {
+    name: "list_code_modules",
+    blurb:
+      "List a client's Code Handover modules: whether each is locked, its Master version, what's Live on each line, and its variants. No file contents.",
+    examples: ["What code have we handed over to Pollen?"],
+  },
+  {
+    name: "get_code_module",
+    blurb:
+      "Read one Code Handover module with its variants and versions. Ask for a version to see its files, capped at 20,000 characters a file and 60,000 in all.",
+    examples: ["Show me Pollen's Receiver module.", "What's in v1.2 of Pollen's Sender code?"],
+  },
+  {
+    name: "upsert_code_module",
+    blurb:
+      "Create a Code Handover module, or rename one or change its description. A locked module refuses changes.",
+    examples: ["Add a 'Receiver' code module to Pollen's wiki."],
+  },
+  {
+    name: "add_code_version",
+    blurb:
+      "Add a new version of a Code Handover module, with its files as text, to the Master line or a variant. It becomes Live unless you say not to. A locked module refuses it.",
+    examples: ["Add v1.3 of Pollen's Receiver with this sketch.", "Add a version to the Old Trafford variant, not Live yet."],
+  },
+  {
+    name: "update_code_version",
+    blurb:
+      "Change a Code Handover version's label, notes or files, or mark it Live or Master. The old copy is kept so it can be put back. A locked module refuses it.",
+    examples: ["Make v1.2 Master for Pollen's Receiver.", "Make v1.1 Live again on the Sender."],
+  },
+  {
+    name: "create_code_variant",
+    blurb:
+      "Make a variant of a Code Handover module (e.g. one venue's code) as a full copy of a Master-line version. A locked module refuses it.",
+    examples: ["Make an 'Old Trafford' variant of Pollen's Receiver from v1.2."],
+  },
+  {
+    name: "set_code_lock",
+    blurb:
+      "Lock a Code Handover module so nothing about it can change, or unlock it by typing \"Unlock Code\", as the wiki asks. Both are recorded under your name.",
+    examples: ["Lock Pollen's Receiver code.", "Unlock the Sender module: Unlock Code."],
+  },
+  {
+    name: "list_code_versions",
+    blurb:
+      "A Code Handover module's versions and its history: uploads, edits, Live and Master, locks, variants. Shows which earlier copies can be put back, without sending them.",
+    examples: ["What's changed in Pollen's Receiver code?", "Who last edited the Sender?"],
+  },
+  {
+    name: "restore_code_version",
+    blurb:
+      "Put a Code Handover version back to how it was before an edit. The current copy is kept, so it can be undone. A locked module refuses it.",
+    examples: ["Put Receiver v1.2 back to how it was before yesterday's edit."],
+  },
+  {
+    name: "get_golf_data",
+    blurb:
+      "Read Wedge's Golf Data console summary: status, headline figures, the course backend's numbers, data-quality issues, providers and datasets. Read-only; no credentials, jobs or user data.",
+    examples: ["How's Wedge's golf data looking?", "How many courses are missing GPS?"],
+  },
+  {
+    name: "get_design_system",
+    blurb:
+      "Read a client's design system: colours, typography, spacing, radius, buttons, logo rules and CSS variables, with its status. Never the public share link.",
+    examples: ["What fonts and colours does Campfire use?"],
+  },
+  {
+    name: "set_design_system",
+    blurb:
+      "Save a client's whole design system (the DesignTokens JSON), checked against the same schema Portal uses. Replaces what's there. Requires 'Manage clients'.",
+    examples: ["Save this design system JSON to Campfire.", "Change Campfire's primary colour to #E4572E."],
+  },
 ];
 
 export function McpToolsCatalog({ variant }: { variant: "admin" | "user" }) {
