@@ -13,10 +13,31 @@
  *  03 Connect more: where to set up each source that isn't fully connected.
  */
 
-import { useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
+import {
+  siAirtable,
+  siAsana,
+  siClickup,
+  siConfluence,
+  siDropbox,
+  siHubspot,
+  siIntercom,
+  siLinear,
+  siLoom,
+  siMiro,
+  siNotion,
+  siTrello,
+  siXero,
+  siZoom,
+  type SimpleIcon,
+} from "simple-icons";
+import { Segmented } from "@/components/ui/segmented";
+import { KnowledgeLibrary } from "@/components/settings/knowledge-library";
+import { PLANNED_SOURCES } from "@/lib/dispatch/sources";
+import { brandFill } from "@/lib/platform-icons";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
@@ -38,7 +59,40 @@ const TONE_STROKE = { on: "var(--brand-600)", partly: "var(--warning-500)", off:
 const TONE_DOT = { on: "bg-[var(--success-500)]", partly: "bg-[var(--warning-500)]", off: "bg-[var(--border-1)]" } as const;
 const TONE_WORD = { on: "Working", partly: "Partly connected", off: "Off or not set up" } as const;
 
+type Tab = "overview" | "library";
+
+/** Overview (how it fits together, every source, what's left to connect) and the Library of uploads (§245). */
 export function KnowledgeBasePanel() {
+  const [tab, setTab] = useState<Tab>("overview");
+  // ?tab=library opens on the Library (the Uploaded files source links there). Read once on mount,
+  // not with useSearchParams, so the page needn't sit in a Suspense boundary.
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).get("tab") === "library") setTab("library");
+  }, []);
+  function choose(next: Tab) {
+    setTab(next);
+    const url = new URL(window.location.href);
+    if (next === "library") url.searchParams.set("tab", "library");
+    else url.searchParams.delete("tab");
+    window.history.replaceState(null, "", url);
+  }
+  return (
+    <div className="space-y-5">
+      <Segmented
+        label="Knowledge base view"
+        value={tab}
+        onChange={choose}
+        options={[
+          { value: "overview", label: "Overview" },
+          { value: "library", label: "Library" },
+        ]}
+      />
+      {tab === "library" ? <KnowledgeLibrary /> : <KnowledgeOverview />}
+    </div>
+  );
+}
+
+function KnowledgeOverview() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [saving, setSaving] = useState<string | null>(null);
@@ -165,10 +219,29 @@ export function KnowledgeBasePanel() {
         ) : (
           <p className="text-sm text-[var(--text-2)]">Every source is connected.</p>
         )}
-        <p className="mt-4 text-xs text-[var(--text-3)]">
-          A new kind of source (Gmail, Notion, ClickUp, an accounting system…) needs building in. Say which one, and it can be
-          added here with its own switch.
+        <h3 className="mt-6 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-3)]" style={MONO}>
+          To be built
+        </h3>
+        <p className="mt-1 text-xs text-[var(--text-3)]">
+          Each of these needs a connection building before Dispatch can read it. Say which matters most and it can be added
+          here with its own switch.
         </p>
+        <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+          {PLANNED_SOURCES.map((p) => (
+            <li key={p.id} className="flex items-center gap-3 rounded-[8px] border border-[var(--border-2)] px-3 py-2.5">
+              <BrandTile icon={PLANNED_ICONS[p.id]} label={p.label} />
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-[var(--text-1)]">{p.label}</span>
+                <span className="block truncate text-xs text-[var(--text-3)]" title={p.brings}>
+                  {p.brings}
+                </span>
+              </span>
+              <span className="shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-3)]" style={MONO}>
+                To be built
+              </span>
+            </li>
+          ))}
+        </ul>
         <div className="mt-3">
           <Button type="button" variant="secondary" size="sm" onClick={() => void q.refetch()} loading={q.isFetching}>
             Check everything again
@@ -176,6 +249,40 @@ export function KnowledgeBasePanel() {
         </div>
       </SettingsCard>
     </div>
+  );
+}
+
+/** Each planned source's own mark, from Simple Icons. */
+const PLANNED_ICONS: Record<string, SimpleIcon | undefined> = {
+  notion: siNotion,
+  clickup: siClickup,
+  asana: siAsana,
+  linear: siLinear,
+  trello: siTrello,
+  confluence: siConfluence,
+  hubspot: siHubspot,
+  dropbox: siDropbox,
+  airtable: siAirtable,
+  miro: siMiro,
+  loom: siLoom,
+  zoom: siZoom,
+  xero: siXero,
+  intercom: siIntercom,
+};
+
+/** A brand's mark on a neutral tile: its own colour where that reads on both themes, otherwise in the text colour. */
+function BrandTile({ icon, label }: { icon: SimpleIcon | undefined; label: string }): ReactNode {
+  const fill = icon ? brandFill(icon.hex) : null;
+  return (
+    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)]" title={label}>
+      {icon ? (
+        <svg viewBox="0 0 24 24" width={18} height={18} role="img" aria-label={label} className={fill ? undefined : "text-[var(--text-1)]"}>
+          <path d={icon.path} fill={fill ?? "currentColor"} />
+        </svg>
+      ) : (
+        <span className="text-xs font-semibold text-[var(--text-2)]">{label.charAt(0)}</span>
+      )}
+    </span>
   );
 }
 

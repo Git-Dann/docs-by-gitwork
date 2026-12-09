@@ -36,12 +36,13 @@ import { CODE_TOOLS } from "./tools-code";
 import { DESIGN_TOOLS } from "./tools-design";
 import { FOUNDRY_TOOLS } from "./tools-foundry";
 import { WIDE_TOOLS } from "./tools-wide";
+import { LIBRARY_TOOLS } from "./tools-library";
 import { clipGuide, downloadableAsText, guideQuery, pickGuides } from "@/lib/dispatch/drive-guide";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
 
 export interface ToolSource {
-  kind: "task" | "meeting" | "wiki" | "document" | "drive" | "slack" | "release" | "overview" | "code" | "design" | "page";
+  kind: "task" | "meeting" | "wiki" | "document" | "drive" | "slack" | "release" | "overview" | "code" | "design" | "page" | "file" | "mail";
   id: string;
   label: string;
   href?: string;
@@ -1366,6 +1367,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   ...FOUNDRY_TOOLS,
   // §244: all of Drive and every Slack channel Foundry is in, for the same people.
   ...WIDE_TOOLS,
+  // §245: the files uploaded to the library, and the asker's own Gmail (in WIDE_TOOLS, admins only).
+  ...LIBRARY_TOOLS,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

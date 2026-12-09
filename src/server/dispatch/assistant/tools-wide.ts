@@ -15,7 +15,8 @@ import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { asSource } from "@/lib/dispatch/prompt";
 import { downloadableAsText } from "@/lib/dispatch/drive-guide";
-import { cleanChannelName, driveFullTextQuery, matchesQuery, slackMessageLink } from "@/lib/dispatch/wide-search";
+import { cleanChannelName, driveFullTextQuery, gmailBody, gmailQuery, matchesQuery, slackMessageLink, withoutQuotedReply } from "@/lib/dispatch/wide-search";
+import { gmailThreadLink, parseFrom } from "@/lib/mail-inbox";
 import type { DispatchScope } from "./scope";
 import type { DispatchTool, ToolOutcome } from "./tools";
 import { fullAccessRefusal } from "./tools-foundry";
@@ -235,4 +236,90 @@ const slackChannel = tool({
   },
 });
 
-export const WIDE_TOOLS: readonly DispatchTool[] = [driveSearch, driveRead, slackSearch, slackChannel];
+// ─── Gmail (§245): the person's OWN mailbox, read-only, never in a channel ──────────────────
+
+async function ownGmail(scope: DispatchScope) {
+  const user = await prisma.user.findUnique({ where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true, googleOAuthEmail: true } });
+  if (!user?.googleOAuthRefreshToken) return { error: "Their Google account isn't connected to Foundry, so I can't read their email. They can connect it in Account settings." } as const;
+  const { googleClientForRefreshToken } = await import("@/server/google-auth");
+  const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
+  if (!auth) return { error: "Google isn't set up on this server." } as const;
+  return { gmail: google.gmail({ version: "v1", auth }), email: user.googleOAuthEmail ?? null } as const;
+}
+
+const GMAIL_DENIED = "Google wouldn't let me read their email. Their Google connection may need renewing: sign out of Foundry on the web and back in.";
+
+const gmailSearch = tool({
+  name: "gmail_search",
+  description:
+    "Full access only. Search the asker's OWN Gmail (never anyone else's) with Gmail's search syntax, e.g. 'from:harry invoice newer_than:30d' or 'subject:\"renewal\" wedge'. Returns up to 15 messages: who, subject, date, Gmail's preview and an id; read one in full with gmail_read.",
+  input_schema: obj({ query: { type: "string", description: "Gmail search, e.g. 'from:client.com newer_than:14d'." } }, ["query"]),
+  schema: z.object({ query: z.string().min(1).max(200) }).strict(),
+  status: "Searching your email",
+  async run(scope, { query }) {
+    const refusal = fullAccessRefusal(scope);
+    if (refusal) return { text: refusal, isError: true };
+    const g = await ownGmail(scope);
+    if ("error" in g) return { text: g.error ?? "Gmail isn't available.", isError: true };
+    const list = await g.gmail.users.messages.list({ userId: "me", q: gmailQuery(query), maxResults: 15 }).catch(() => null);
+    if (!list) return { text: GMAIL_DENIED, isError: true };
+    const ids = (list.data.messages ?? []).map((m) => m.id).filter((id): id is string => !!id);
+    if (!ids.length) return { text: `No email matches "${query}".` };
+    const details = await Promise.all(
+      ids.map((id) => g.gmail.users.messages.get({ userId: "me", id, format: "metadata", metadataHeaders: ["From", "To", "Subject", "Date"] }).catch(() => null)),
+    );
+    const lines: string[] = [];
+    const sources: { kind: "mail"; id: string; label: string; href: string }[] = [];
+    for (const d of details) {
+      if (!d) continue;
+      const h = d.data.payload?.headers ?? [];
+      const get = (n: string) => h.find((x) => x.name === n)?.value ?? "";
+      const from = parseFrom(get("From"));
+      const subject = get("Subject") || "(no subject)";
+      const href = gmailThreadLink(d.data.threadId ?? "", g.email);
+      lines.push(`- [${d.data.id}] ${get("Date")} · from ${from.name || from.email} · "${subject}" · ${(d.data.snippet ?? "").slice(0, 200)}`);
+      if (sources.length < 4) sources.push({ kind: "mail", id: d.data.id ?? "", label: subject, href });
+    }
+    return { text: asSource("gmail", "search", lines.join("\n")), sources };
+  },
+});
+
+const gmailRead = tool({
+  name: "gmail_read",
+  description:
+    "Full access only. Read one of the asker's own emails in full by its id from gmail_search, with the rest of its thread (quoted replies cut so nothing is read twice). Attachments are named, not opened.",
+  input_schema: obj({ id: { type: "string" } }, ["id"]),
+  schema: z.object({ id: z.string().min(5).max(40).regex(/^[A-Za-z0-9]+$/) }).strict(),
+  status: "Reading an email",
+  codeSized: true,
+  async run(scope, { id }) {
+    const refusal = fullAccessRefusal(scope);
+    if (refusal) return { text: refusal, isError: true };
+    const g = await ownGmail(scope);
+    if ("error" in g) return { text: g.error ?? "Gmail isn't available.", isError: true };
+    const msg = await g.gmail.users.messages.get({ userId: "me", id, format: "minimal" }).catch(() => null);
+    if (!msg?.data.threadId) return { text: GMAIL_DENIED, isError: true };
+    const thread = await g.gmail.users.threads.get({ userId: "me", id: msg.data.threadId, format: "full" }).catch(() => null);
+    if (!thread) return { text: GMAIL_DENIED, isError: true };
+    let subject = "";
+    let budget = 8000;
+    const parts: string[] = [];
+    for (const m of (thread.data.messages ?? []).slice(-8)) {
+      const h = m.payload?.headers ?? [];
+      const get = (n: string) => h.find((x) => x.name === n)?.value ?? "";
+      subject ||= get("Subject");
+      const body = gmailBody(m.payload);
+      const text = withoutQuotedReply(body.text).slice(0, Math.max(500, budget));
+      budget -= text.length;
+      parts.push(`From: ${get("From")}\nTo: ${get("To")}\nDate: ${get("Date")}${body.attachments.length ? `\nAttachments: ${body.attachments.join(", ")}` : ""}\n\n${text}`);
+      if (budget <= 0) break;
+    }
+    const href = gmailThreadLink(msg.data.threadId, g.email);
+    return {
+      text: asSource("gmail", id, `Subject: ${subject || "(no subject)"}\n\n${parts.join("\n\n———\n\n")}`),
+      sources: [{ kind: "mail", id, label: subject || "Email", href }],
+    };
+  },
+});
+
+export const WIDE_TOOLS: readonly DispatchTool[] = [driveSearch, driveRead, slackSearch, slackChannel, gmailSearch, gmailRead];

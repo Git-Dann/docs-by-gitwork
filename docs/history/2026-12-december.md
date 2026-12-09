@@ -2501,3 +2501,46 @@ integrations are… add more/less integrations… a data pool".
 - Tests: `knowledge-sources.test.ts` (every tool has one source; switched-off sources refuse;
   full access only for Drive and Slack, never in a channel; the search helpers), checked by
   removing the switch check on purpose (the test failed).
+
+## 245. The library: files Dispatch can read, and Gmail
+
+Dan, 9 Dec, pointing at a Figma reference (an "upload to the knowledge base" screen from another
+product): "in the settings… a UI similar to this, where we can upload information to be used";
+"also add gmail, and then for notion clickup asana etc add a card for each, using their actual
+logos, and say to be built".
+
+- **Settings → Knowledge base → Library** (`knowledge-library.tsx`, Super Admins). Drop in PDF,
+  Word, Excel, PowerPoint, CSV, text or a picture, up to 20 MB each (nginx takes 25). Each file is
+  read straight away and cut into passages of about a page (`LibraryFile`, `LibraryPassage`, both
+  new and additive). The table shows each file's state (Ready, Reading, Needs a look, Couldn't
+  read, with the reason), who Dispatch reads it for, how often Dispatch has used it, and when it
+  changed; search, filters, Preview (exactly the text Dispatch reads, and rename), Download, Read
+  again and Delete, one at a time or for a selection. `?tab=library` opens on it.
+- **Reading** (`src/server/dispatch/library-read.ts`): what a file is comes from its own first bytes,
+  never only its name, so a renamed binary is refused. Word, Excel and PowerPoint are opened as the
+  zips they are (`fflate`); the older `file-intake.ts` searches a .docx's compressed bytes and only
+  finds text by luck. PDFs use `pdf-parse`; a PDF with almost no text is a scan, and Claude (Haiku,
+  the workspace's own key, cost recorded) transcribes it, as it does pictures. No key: the file is
+  kept and marked "Needs a look", and Read again works once a key is added. HEIC and old .doc/.xls
+  are refused with what to do instead.
+- **Same name again**: saved as a new version by default (it keeps its id, its "read for" setting
+  and its count), or kept as a second file, or the dialog asks each time ("Keep both" / "Save as
+  v3").
+- **Who it's read for**, per file: Admins only (the default; Admins and Super Admins, never in a
+  Slack channel) or Everyone at Gitwork who can use Dispatch. `library_search` and `library_read`
+  pass that rule into the query itself (`canReadForAudience`), so an admin-only file is never
+  fetched for anyone else. "Used" counts reads and quotes, written by raw SQL so it doesn't bump
+  the file's "Updated".
+- **Gmail** (`gmail_search`, `gmail_read` in `tools-wide.ts`): an Admin's or Super Admin's own
+  mailbox only, with their own Google sign-in (already granted `gmail.readonly`), never in a channel.
+  Gmail's search syntax is kept and anything else stripped; a thread is read with quoted replies cut
+  so nothing is read twice; attachments are named, not opened.
+- **Sources**: "Uploaded files" (synced) and "Gmail" (live) join the list, the diagram and the
+  switches. Under Connect more, **To be built**: Notion, ClickUp, Asana, Linear, Trello, Confluence,
+  HubSpot, Dropbox, Airtable, Miro, Loom, Zoom, Xero and Intercom, each with its own mark from Simple
+  Icons (`PLANNED_SOURCES`). Microsoft's products, Monday.com and Salesforce aren't listed: Simple
+  Icons doesn't carry their marks, and the house rule is never to redraw one.
+- Also at `/demo/knowledge?tab=library` on sample files.
+- Tests: `library.test.ts` (file detection, the three Office readers, passages, ranking, who a
+  file is read for, Gmail refusing developers and channels, the planned list never naming a built
+  source). Checked by making the library ignore who was asking (three tests failed).

@@ -25,3 +25,66 @@ export function driveFullTextQuery(query: string): string {
 export function cleanChannelName(input: string): string {
   return input.trim().replace(/^#/, "").toLowerCase();
 }
+
+// ─── Gmail (§245) ────────────────────────────────────────────────────────────
+
+/**
+ * A Gmail search Dispatch may run: Gmail's own syntax (from:, subject:, newer_than:, quotes), with
+ * anything else stripped rather than refused, capped at 200 characters. Empty → the last 30 days.
+ */
+export function gmailQuery(q: string): string {
+  const cleaned = q.replace(/[^\w\s:@.\-"()'£$€%/]/g, " ").replace(/\s+/g, " ").trim().slice(0, 200);
+  return cleaned || "newer_than:30d";
+}
+
+export interface GmailPart {
+  mimeType?: string | null;
+  filename?: string | null;
+  body?: { data?: string | null } | null;
+  parts?: GmailPart[] | null;
+}
+
+function b64url(data: string): string {
+  return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
+}
+
+/** HTML mail to readable text: drop style/script, keep line breaks, decode the common entities. */
+export function htmlToText(html: string): string {
+  return html
+    .replace(/<(style|script|head)[\s\S]*?<\/\1>/gi, "")
+    .replace(/<br\s*\/?>/gi, "\n")
+    .replace(/<\/(p|div|tr|li|h[1-6])>/gi, "\n")
+    .replace(/<[^>]+>/g, "")
+    .replace(/&nbsp;/g, " ")
+    .replace(/&amp;/g, "&")
+    .replace(/&lt;/g, "<")
+    .replace(/&gt;/g, ">")
+    .replace(/&quot;/g, '"')
+    .replace(/&#39;/g, "'")
+    .replace(/[ \t]+\n/g, "\n")
+    .replace(/\n{3,}/g, "\n\n")
+    .trim();
+}
+
+/** The readable body of a Gmail message: its text/plain part, else its HTML as text. Attachments are named, not read. */
+export function gmailBody(payload: GmailPart | null | undefined): { text: string; attachments: string[] } {
+  let plain = "";
+  let html = "";
+  const attachments: string[] = [];
+  const walk = (p: GmailPart | null | undefined) => {
+    if (!p) return;
+    if (p.filename) attachments.push(p.filename);
+    else if (p.mimeType === "text/plain" && p.body?.data && !plain) plain = b64url(p.body.data);
+    else if (p.mimeType === "text/html" && p.body?.data && !html) html = b64url(p.body.data);
+    for (const c of p.parts ?? []) walk(c);
+  };
+  walk(payload);
+  return { text: (plain || htmlToText(html)).trim(), attachments };
+}
+
+/** Quoted replies ("On Tue, … wrote:" and the "> " lines under it) cut off, so a thread isn't read twice. */
+export function withoutQuotedReply(text: string): string {
+  const cut = text.search(/\n(On .{5,200} wrote:|-{2,}\s*Original Message\s*-{2,}|From: .+\nSent: )/i);
+  const body = cut > 0 ? text.slice(0, cut) : text;
+  return body.split("\n").filter((l) => !l.startsWith(">")).join("\n").trim();
+}

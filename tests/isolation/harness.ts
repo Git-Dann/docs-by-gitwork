@@ -193,6 +193,7 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "dispatch/conversations": (v) => v.dispatchConversation,
   "dispatch/actions": (v) => v.dispatchAction,
   "dispatch/memories": (v) => v.dispatchMemory,
+  "dispatch/library": (v) => v.libraryFile,
 };
 
 export type Planned = {

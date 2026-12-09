@@ -1,0 +1,221 @@
+/**
+ * Reads an uploaded library file into plain text (§245).
+ *
+ *  - PDF: pdf-parse. A PDF with almost no text is a scan, so Claude reads the pages instead.
+ *  - Word / Excel / PowerPoint: opened as the zips they are (fflate), text taken from their XML.
+ *    (src/server/file-intake.ts searches a .docx's compressed bytes for <w:t>, which only ever
+ *    finds anything by luck; this one unzips it.)
+ *  - CSV / text: as they are.
+ *  - Images: Claude transcribes any text and describes charts or diagrams.
+ *
+ * Claude is only called for scans and pictures, with the workspace's own key, on the cheap model,
+ * and the cost is recorded like every other AI call. With no key those files are kept and marked
+ * "needs a look", never silently dropped.
+ */
+
+import Anthropic from "@anthropic-ai/sdk";
+import { strFromU8, unzipSync } from "fflate";
+import pdfParse from "pdf-parse/lib/pdf-parse.js";
+import { prisma } from "@/lib/prisma";
+import type { LibraryKind } from "@/lib/dispatch/library";
+import { DISPATCH_MODELS } from "@/server/ai-provider";
+import { aiKeyFor } from "@/server/ai-keys";
+import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+
+export interface ReadResult {
+  text: string;
+  /** "ready", or "review" with why (partly read, nothing found, needs a key). */
+  status: "ready" | "review";
+  detail: string | null;
+}
+
+/** Below this many letters a PDF is treated as a scan. */
+const SCAN_THRESHOLD = 200;
+/** Claude reads PDFs up to 100 pages and 32 MB; ours are capped at 20 MB already. */
+const MAX_SCAN_PAGES = 100;
+
+const ENTITIES: Record<string, string> = { amp: "&", lt: "<", gt: ">", quot: '"', apos: "'", nbsp: " " };
+export function decodeXml(s: string): string {
+  return s
+    .replace(/&#x([0-9a-f]+);/gi, (_, h: string) => String.fromCodePoint(parseInt(h, 16)))
+    .replace(/&#(\d+);/g, (_, d: string) => String.fromCodePoint(Number(d)))
+    .replace(/&([a-z]+);/gi, (m, n: string) => ENTITIES[n.toLowerCase()] ?? m);
+}
+
+function unzip(buf: Buffer, filter: (name: string) => boolean): Record<string, string> {
+  const files = unzipSync(new Uint8Array(buf), { filter: (f) => filter(f.name) });
+  const out: Record<string, string> = {};
+  for (const [name, bytes] of Object.entries(files)) out[name] = strFromU8(bytes);
+  return out;
+}
+
+/** Word: one line per paragraph; tabs and line breaks kept; tables read row by row. */
+export function wordText(buf: Buffer): string {
+  const files = unzip(buf, (n) => n === "word/document.xml" || /^word\/(header|footer|footnotes)\d*\.xml$/.test(n));
+  const doc = files["word/document.xml"];
+  if (!doc) throw new Error("That Word file has no document inside it.");
+  const paras = doc.split(/<\/w:p>/).map((p) =>
+    decodeXml(
+      p
+        .replace(/<w:tab\/>/g, "\t")
+        .replace(/<w:br[^>]*\/>/g, "\n")
+        .replace(/<\/w:tc>/g, " | ")
+        .match(/<w:t[^>]*>[^<]*<\/w:t>|\t|\n| \| /g)
+        ?.map((m) => m.replace(/<[^>]+>/g, ""))
+        .join("") ?? "",
+    ).trim(),
+  );
+  return paras.filter(Boolean).join("\n\n");
+}
+
+function cellRef(ref: string): number {
+  const letters = ref.match(/^[A-Z]+/)?.[0] ?? "A";
+  return letters.split("").reduce((n, c) => n * 26 + (c.charCodeAt(0) - 64), 0) - 1;
+}
+
+/** Excel: each sheet under its name, one row per line, cells separated by " | ". Formulas show their last value. */
+export function excelText(buf: Buffer, maxRows = 20_000): string {
+  const files = unzip(buf, (n) => n === "xl/workbook.xml" || n === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const shared = (files["xl/sharedStrings.xml"] ?? "").split(/<\/si>/).map((si) =>
+    decodeXml((si.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("")),
+  );
+  const names = [...(files["xl/workbook.xml"] ?? "").matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => decodeXml(m[1]));
+  const sheets = Object.keys(files)
+    .filter((n) => n.startsWith("xl/worksheets/"))
+    .sort((a, b) => Number(a.match(/\d+/)?.[0]) - Number(b.match(/\d+/)?.[0]));
+  const out: string[] = [];
+  let rows = 0;
+  sheets.forEach((name, i) => {
+    const lines: string[] = [];
+    for (const row of files[name].split(/<\/row>/)) {
+      if (rows >= maxRows) break;
+      const cells: string[] = [];
+      for (const c of row.matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+        const attrs = c[1];
+        const body = c[2] ?? "";
+        const ref = attrs.match(/\br="([A-Z]+)\d+"/)?.[1];
+        const type = attrs.match(/\bt="([^"]+)"/)?.[1];
+        const v = body.match(/<v>([^<]*)<\/v>/)?.[1];
+        let value = "";
+        if (type === "s" && v !== undefined) value = shared[Number(v)] ?? "";
+        else if (type === "inlineStr") value = decodeXml((body.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join(""));
+        else if (v !== undefined) value = decodeXml(v);
+        if (ref) {
+          const col = cellRef(ref);
+          while (cells.length < col) cells.push("");
+        }
+        cells.push(value.replace(/\s+/g, " ").trim());
+      }
+      while (cells.length && !cells[cells.length - 1]) cells.pop();
+      if (cells.length) {
+        lines.push(cells.join(" | "));
+        rows++;
+      }
+    }
+    if (lines.length) out.push(`## ${names[i] ?? `Sheet ${i + 1}`}\n${lines.join("\n")}`);
+  });
+  if (rows >= maxRows) out.push(`(Only the first ${maxRows.toLocaleString("en-GB")} rows were read.)`);
+  return out.join("\n\n");
+}
+
+/** PowerPoint: each slide's text in order, under "Slide N". */
+export function slidesText(buf: Buffer): string {
+  const files = unzip(buf, (n) => /^ppt\/slides\/slide\d+\.xml$/.test(n) || /^ppt\/notesSlides\/notesSlide\d+\.xml$/.test(n));
+  const num = (n: string) => Number(n.match(/(\d+)\.xml$/)?.[1]);
+  const slides = Object.keys(files).filter((n) => n.startsWith("ppt/slides/")).sort((a, b) => num(a) - num(b));
+  return slides
+    .map((name) => {
+      const paras = files[name]
+        .split(/<\/a:p>/)
+        .map((p) => decodeXml((p.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("")).trim())
+        .filter(Boolean);
+      const notes = files[`ppt/notesSlides/notesSlide${num(name)}.xml`];
+      const noteText = notes
+        ? (notes.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => decodeXml(t.replace(/<[^>]+>/g, ""))).join(" ").replace(/^\s*\d+\s*$/, "").trim()
+        : "";
+      return [`## Slide ${num(name)}`, ...paras, noteText ? `Notes: ${noteText}` : ""].filter(Boolean).join("\n");
+    })
+    .join("\n\n");
+}
+
+async function claudeFor(workspaceId: string): Promise<Anthropic | null> {
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { anthropicApiKey: true, platformAiKeysAllowed: true } });
+  const key = aiKeyFor("ANTHROPIC", ws, "workspace");
+  return key ? new Anthropic({ apiKey: key, maxRetries: 1, timeout: 180_000 }) : null;
+}
+
+const TRANSCRIBE =
+  "Transcribe all the text in this file exactly, in reading order, as plain text. Keep headings, lists and table rows " +
+  "(cells separated by ' | '). Where there's a chart, diagram or photo, add one short line in square brackets saying " +
+  "what it shows. Don't add commentary or a summary.";
+
+async function transcribe(workspaceId: string, block: Anthropic.ContentBlockParam): Promise<{ text: string; partial: boolean } | null> {
+  const client = await claudeFor(workspaceId);
+  if (!client) return null;
+  const t0 = Date.now();
+  const res = await client.messages.create({
+    model: DISPATCH_MODELS.everyday,
+    max_tokens: 16_000,
+    messages: [{ role: "user", content: [block, { type: "text", text: TRANSCRIBE }] }],
+  });
+  recordAiUsage({
+    module: "DISPATCH",
+    workspaceId,
+    operation: "libraryRead",
+    provider: "ANTHROPIC",
+    model: DISPATCH_MODELS.everyday,
+    usage: usageFromAnthropic(res.usage),
+    latencyMs: Date.now() - t0,
+  });
+  const text = res.content.map((b) => (b.type === "text" ? b.text : "")).join("\n").trim();
+  return { text, partial: res.stop_reason === "max_tokens" };
+}
+
+const NEEDS_KEY = "It's a scan or a picture, so it needs an Anthropic key in Settings → Integrations to be read.";
+
+/** Read a file into text. Throws only for a file that's broken; anything readable comes back. */
+export async function readLibraryFile(workspaceId: string, kind: LibraryKind, mime: string, buf: Buffer): Promise<ReadResult> {
+  const done = (text: string, partial?: string | null): ReadResult =>
+    text.trim()
+      ? { text, status: partial ? "review" : "ready", detail: partial ?? null }
+      : { text: "", status: "review", detail: "No text was found in it." };
+
+  switch (kind) {
+    case "text":
+    case "csv":
+      return done(buf.toString("utf8"));
+    case "word":
+      return done(wordText(buf));
+    case "excel":
+      return done(excelText(buf));
+    case "slides":
+      return done(slidesText(buf));
+    case "pdf": {
+      let text = "";
+      let pages = 0;
+      try {
+        const parsed = await pdfParse(buf);
+        text = parsed.text ?? "";
+        pages = parsed.numpages ?? 0;
+      } catch {
+        throw new Error("That PDF is damaged or password-protected, so it couldn't be opened.");
+      }
+      if (text.replace(/\s/g, "").length >= SCAN_THRESHOLD) return done(text);
+      if (pages > MAX_SCAN_PAGES) return { text, status: "review", detail: `It looks scanned and has ${pages} pages; scans over ${MAX_SCAN_PAGES} pages can't be read yet.` };
+      const read = await transcribe(workspaceId, { type: "document", source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") } });
+      if (!read) return { text, status: "review", detail: NEEDS_KEY };
+      return done(read.text, read.partial ? "It's long, so only the first part was read." : null);
+    }
+    case "image": {
+      // Claude takes images up to 8000px; anything over ~1600px only costs more. Re-encode to JPEG.
+      const sharp = (await import("sharp")).default;
+      const jpeg = await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
+      const read = await transcribe(workspaceId, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") } });
+      if (!read) return { text: "", status: "review", detail: NEEDS_KEY };
+      return done(read.text, read.partial ? "Only part of it was read." : null);
+    }
+    default:
+      void mime;
+      throw new Error("Dispatch can't read that kind of file.");
+  }
+}

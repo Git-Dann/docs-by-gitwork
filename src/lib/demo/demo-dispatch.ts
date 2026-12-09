@@ -115,6 +115,8 @@ function demoKnowledge() {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
   const facts: Record<string, { state: "ready" | "partly" | "setup"; detail: string; stats: { label: string; value: string }[]; lastUsedAt: string | null; uses: number; lastSyncedAt: string | null }> = {
     foundry: { state: "ready", detail: "Always on. Read as the person asking; admins reach every action.", stats: [{ label: "Active clients", value: "13" }, { label: "Open tasks", value: "412" }, { label: "Wiki pages", value: "186" }, { label: "Documents", value: "74" }, { label: "Team", value: "21" }], lastUsedAt: ago(0.2), uses: 640, lastSyncedAt: ago(5) },
+    library: { state: "partly", detail: "1 file needs a look on the Library tab.", stats: [{ label: "Files ready", value: "9 of 11" }, { label: "Open to everyone at Gitwork", value: "3" }], lastUsedAt: ago(2), uses: 41, lastSyncedAt: ago(0.5) },
+    gmail: { state: "partly", detail: "Admins and Super Admins only. Each reads only their own mailbox, and never in a Slack channel.", stats: [{ label: "People connected", value: "7 of 21" }], lastUsedAt: ago(3), uses: 18, lastSyncedAt: null },
     meetings: { state: "ready", detail: "Scribe brings in Google Meet notes as they're written.", stats: [{ label: "Meetings, last 30 days", value: "38" }], lastUsedAt: ago(26), uses: 22, lastSyncedAt: ago(3) },
     drive: { state: "partly", detail: "7 of 21 people have connected Google; it reads Drive as each of them.", stats: [{ label: "Clients with a Drive folder", value: "9 of 13" }, { label: "People connected", value: "7 of 21" }], lastUsedAt: ago(4), uses: 51, lastSyncedAt: null },
     slack: { state: "ready", detail: "Foundry's app is in 16 channels; add it to a channel to include it.", stats: [{ label: "Channels Foundry is in", value: "16" }, { label: "Clients with an internal channel", value: "11 of 13" }], lastUsedAt: ago(1), uses: 133, lastSyncedAt: null },
@@ -133,8 +135,92 @@ function demoKnowledge() {
   };
 }
 
+/** The demo library (§245): invented files, kept for the page's life so uploads and deletes show. */
+type DemoLibFile = {
+  id: string; title: string; fileName: string; kind: string; sizeBytes: number; charCount: number; status: string; statusDetail: string | null;
+  audience: string; version: number; citedCount: number; lastCitedAt: string | null; uploadedBy: string | null; createdAt: string; updatedAt: string;
+};
+let demoLibrary: DemoLibFile[] | null = null;
+function demoLib(): DemoLibFile[] {
+  if (demoLibrary) return demoLibrary;
+  const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
+  const f = (id: string, title: string, fileName: string, kind: string, mb: number, status: string, audience: string, cited: number, h: number, extra: Partial<DemoLibFile> = {}): DemoLibFile => ({
+    id, title, fileName, kind, sizeBytes: Math.round(mb * 1024 * 1024), charCount: status === "ready" ? Math.round(mb * 90_000) : 0, status, statusDetail: null,
+    audience, version: 1, citedCount: cited, lastCitedAt: cited ? ago(h / 2) : null, uploadedBy: "Alex Rivera", createdAt: ago(h * 3), updatedAt: ago(h), ...extra,
+  });
+  demoLibrary = [
+    f("lib1", "Gitwork staff handbook 2026", "gitwork-staff-handbook-2026.pdf", "pdf", 2.8, "ready", "everyone", 42, 30, { version: 3 }),
+    f("lib2", "Day rates and rate card", "rate-card-2026.xlsx", "excel", 0.3, "ready", "admins", 31, 50, { version: 2 }),
+    f("lib3", "Master services agreement template", "msa-template.docx", "word", 0.4, "ready", "admins", 12, 96),
+    f("lib4", "Holiday and leave policy", "holiday-policy.pdf", "pdf", 0.6, "ready", "everyone", 27, 120),
+    f("lib5", "Northwind contract 2025", "northwind-contract-2025.pdf", "pdf", 1.9, "ready", "admins", 6, 200),
+    f("lib6", "Supplier list", "suppliers.csv", "csv", 0.05, "ready", "admins", 3, 240),
+    f("lib7", "Brand guidelines deck", "gitwork-brand.pptx", "slides", 6.1, "ready", "everyone", 4, 300),
+    f("lib8", "Security questionnaire answers", "security-answers.docx", "word", 0.2, "ready", "admins", 9, 330),
+    f("lib9", "Signed NDA scan", "nda-acme-signed.pdf", "pdf", 3.4, "review", "admins", 0, 6, { statusDetail: "It's a scan or a picture, so it needs an Anthropic key in Settings → Integrations to be read." }),
+    f("lib10", "Whiteboard photo", "IMG_2210.heic", "image", 4.2, "failed", "admins", 0, 2, { statusDetail: "HEIC photos can't be read yet. Export it as a JPG or PDF and upload that." }),
+    f("lib11", "Onboarding checklist", "onboarding.md", "text", 0.01, "ready", "everyone", 15, 400),
+  ];
+  return demoLibrary;
+}
+function demoLibList() {
+  const files = demoLib();
+  const n = (s: string) => files.filter((x) => x.status === s).length;
+  return { files, totals: { files: files.length, ready: n("ready"), processing: n("processing"), review: n("review"), failed: n("failed"), passages: files.reduce((a, x) => a + Math.ceil(x.charCount / 1400), 0) } };
+}
+
+function resolveDemoLibrary(pathname: string, init?: RequestInit): unknown | undefined {
+  const method = (init?.method ?? "GET").toUpperCase();
+  if (pathname === "/api/dispatch/library") {
+    if (method === "GET") return demoLibList();
+    if (method === "DELETE" && typeof init?.body === "string") {
+      const { ids } = JSON.parse(init.body) as { ids: string[] };
+      demoLibrary = demoLib().filter((x) => !ids.includes(x.id));
+      return { deleted: ids.length };
+    }
+    if (method === "POST" && init?.body instanceof FormData) {
+      const file = init.body.get("file");
+      const name = file instanceof File ? file.name : "file.pdf";
+      const onMatch = init.body.get("onMatch");
+      const existing = demoLib().find((x) => x.fileName.toLowerCase() === name.toLowerCase());
+      if (existing && onMatch === "ask") return { conflict: { id: existing.id, title: existing.title, version: existing.version } };
+      const now = new Date().toISOString();
+      const kind = /\.pdf$/i.test(name) ? "pdf" : /\.docx$/i.test(name) ? "word" : /\.xlsx$/i.test(name) ? "excel" : /\.(png|jpe?g|webp|gif)$/i.test(name) ? "image" : "text";
+      if (existing && onMatch !== "both") {
+        Object.assign(existing, { version: existing.version + 1, updatedAt: now, status: "ready", statusDetail: null });
+        return { file: existing };
+      }
+      const size = file instanceof File ? file.size : 1000;
+      const row: DemoLibFile = {
+        id: `lib-${Date.now()}`, title: name.replace(/\.[a-z0-9]+$/i, "").replace(/[_-]+/g, " "), fileName: name, kind, sizeBytes: size, charCount: Math.max(400, Math.round(size / 12)),
+        status: "ready", statusDetail: null, audience: init.body.get("audience") === "everyone" ? "everyone" : "admins", version: 1, citedCount: 0, lastCitedAt: null,
+        uploadedBy: "Alex Rivera", createdAt: now, updatedAt: now,
+      };
+      demoLibrary = [row, ...demoLib()];
+      return { file: row };
+    }
+  }
+  const m = pathname.match(/^\/api\/dispatch\/library\/([^/]+)(\/reread)?$/);
+  if (m) {
+    const row = demoLib().find((x) => x.id === m[1]);
+    if (!row) return { error: "That file isn't in the library." };
+    if (m[2]) return { file: row };
+    if (method === "PATCH" && typeof init?.body === "string") {
+      Object.assign(row, JSON.parse(init.body) as Partial<DemoLibFile>, { updatedAt: new Date().toISOString() });
+      return { file: row };
+    }
+    const text =
+      row.status === "ready"
+        ? `${row.title}\n\n1. Purpose\nThis document sets out how Gitwork handles the matters below. It applies to everyone working on Gitwork projects.\n\n2. Summary\nThe key points are listed in each section, with the detail and any exceptions after them.\n\n(Sample text: the demo doesn't keep real files.)`
+        : "";
+    return { file: row, preview: { text, total: row.charCount } };
+  }
+  return undefined;
+}
+
 export function resolveDemoDispatch(pathname: string, search?: URLSearchParams, init?: RequestInit): unknown | undefined {
   if (pathname === "/api/dispatch/knowledge") return demoKnowledge();
+  if (pathname.startsWith("/api/dispatch/library")) return resolveDemoLibrary(pathname, init);
   if (pathname === "/api/dispatch/settings" && init?.method === "PATCH" && typeof init.body === "string") {
     const body = JSON.parse(init.body) as { disabledSources?: string[] };
     if (body.disabledSources) {

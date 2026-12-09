@@ -95,6 +95,7 @@ export type SideIds = {
   dispatchConversation: string;
   dispatchAction: string;
   dispatchMemory: string;
+  libraryFile: string;
 };
 
 export function idsFor(side: Side): SideIds {
@@ -169,6 +170,7 @@ export function idsFor(side: Side): SideIds {
     dispatchConversation: id(side, "dispatch-conv"),
     dispatchAction: id(side, "dispatch-action"),
     dispatchMemory: id(side, "dispatch-memory"),
+    libraryFile: id(side, "library-file"),
   };
 }
 
@@ -391,6 +393,24 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.dispatchMemory.create({
     data: { id: i.dispatchMemory, workspaceId: i.workspace, userId: i.user, text: m(side, "dispatch-memory") },
   });
+  // Dispatch's library (§245): an uploaded file and one passage of it, Super Admins' to manage.
+  await db.libraryFile.create({
+    data: {
+      id: i.libraryFile,
+      workspaceId: i.workspace,
+      title: m(side, "library-title"),
+      fileName: `iso-${side}-notes.txt`,
+      kind: "text",
+      mimeType: "text/plain",
+      sizeBytes: 32,
+      file: Buffer.from(m(side, "library-bytes")),
+      text: m(side, "library-text"),
+      charCount: 32,
+      status: "ready",
+      uploadedById: i.user,
+    },
+  });
+  await db.libraryPassage.create({ data: { fileId: i.libraryFile, workspaceId: i.workspace, position: 0, text: m(side, "library-passage") } });
 }
 
 /** Everything a write could change, read back as one string. A difference means a route wrote. */
@@ -465,6 +485,8 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.dispatchMessage.findMany({ where: { conversationId: i.dispatchConversation }, orderBy: { id: "asc" } }),
     db.dispatchAction.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchMemory.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.libraryFile.findMany({ where: ws, orderBy: { id: "asc" }, omit: { file: true } }),
+    db.libraryPassage.findMany({ where: ws, orderBy: { id: "asc" } }),
   ]);
   return JSON.stringify(parts, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
 }

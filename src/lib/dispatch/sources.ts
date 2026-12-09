@@ -9,7 +9,7 @@
  * refuse, with the reason, so the model says what it can't reach. Pure.
  */
 
-export type SourceId = "foundry" | "meetings" | "drive" | "slack" | "calendar" | "github" | "figma" | "web" | "memory";
+export type SourceId = "foundry" | "library" | "meetings" | "drive" | "gmail" | "slack" | "calendar" | "github" | "figma" | "web" | "memory";
 
 export interface KnowledgeSource {
   id: SourceId;
@@ -45,6 +45,16 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     ],
   },
   {
+    id: "library",
+    label: "Uploaded files",
+    covers: "Files uploaded here by a Super Admin: policies, contracts, price lists, manuals, handbooks, spreadsheets, scans.",
+    how: "synced",
+    readAs: "Admins and Super Admins, or everyone at Gitwork, file by file",
+    connectAt: { label: "Knowledge base → Library", href: "/app/settings/knowledge?tab=library" },
+    canSwitchOff: true,
+    tools: ["library_search", "library_read"],
+  },
+  {
     id: "meetings",
     label: "Meeting notes",
     covers: "Google Meet notes (Gemini), summarised by Scribe into each client's meetings: decisions and action items.",
@@ -63,6 +73,16 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     connectAt: { label: "Account settings → Google", href: "/app/account-settings" },
     canSwitchOff: true,
     tools: ["search_drive", "read_drive_file", "client_guide", "drive_search", "drive_read"],
+  },
+  {
+    id: "gmail",
+    label: "Gmail",
+    covers: "For admins, their own email: search it and read a thread. Never anyone else's mailbox, never in a channel.",
+    how: "live",
+    readAs: "The person's own Google account, their own mailbox only",
+    connectAt: { label: "Account settings → Google", href: "/app/account-settings" },
+    canSwitchOff: true,
+    tools: ["gmail_search", "gmail_read"],
   },
   {
     id: "slack",
@@ -145,3 +165,35 @@ export function sourceOffMessage(id: SourceId): string {
   const s = KNOWLEDGE_SOURCES.find((x) => x.id === id);
   return `${s?.label ?? id} is switched off for Dispatch (Settings → Knowledge base). Say you can't look there right now, and that a Super Admin can switch it back on.`;
 }
+
+/**
+ * Sources that aren't built yet, shown on Settings → Knowledge base as "To be built" (Dan, 9 Dec
+ * 2026: "for notion clickup asana etc add a card for each, using their actual logos"). Each logo
+ * is the brand's own mark from Simple Icons (src/lib/platform-icons.tsx's rule: never redrawn), so
+ * a brand Simple Icons doesn't carry (Microsoft's, Monday.com, Salesforce) isn't listed until it
+ * can be shown properly. Building one means a connection and tools, then moving it up into
+ * KNOWLEDGE_SOURCES.
+ */
+export interface PlannedSource {
+  id: string;
+  label: string;
+  /** What Dispatch would read from it. */
+  brings: string;
+}
+
+export const PLANNED_SOURCES: readonly PlannedSource[] = [
+  { id: "notion", label: "Notion", brings: "Docs, wikis and project notes" },
+  { id: "clickup", label: "ClickUp", brings: "Tasks, docs and goals" },
+  { id: "asana", label: "Asana", brings: "Projects and tasks" },
+  { id: "linear", label: "Linear", brings: "Issues and roadmaps" },
+  { id: "trello", label: "Trello", brings: "Boards and cards" },
+  { id: "confluence", label: "Confluence", brings: "Team wikis and specs" },
+  { id: "hubspot", label: "HubSpot", brings: "Contacts, deals and emails" },
+  { id: "dropbox", label: "Dropbox", brings: "Files and folders" },
+  { id: "airtable", label: "Airtable", brings: "Bases and records" },
+  { id: "miro", label: "Miro", brings: "Boards, workshops and flows" },
+  { id: "loom", label: "Loom", brings: "Video walkthroughs, by their transcripts" },
+  { id: "zoom", label: "Zoom", brings: "Call recordings and transcripts" },
+  { id: "xero", label: "Xero", brings: "Invoices, bills and contacts" },
+  { id: "intercom", label: "Intercom", brings: "Customer conversations" },
+];
