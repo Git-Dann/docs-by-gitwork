@@ -55,14 +55,16 @@ def join_segments(upload_id, segments, out_path):
 
 
 def transcribe(wav_path):
-    """whisper.cpp → [{start, end, text}] in seconds."""
-    prefix = wav_path[:-4]
-    subprocess.run(
-        [WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav_path, "-t", WHISPER_THREADS, "-l", LANGUAGE, "-oj", "-of", prefix, "-np"],
-        check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-    )
-    with open(prefix + ".json", encoding="utf-8") as f:
-        result = json.load(f)
+    """whisper.cpp → [{start, end, text}] in seconds. Its JSON goes to a temp dir, not next to the
+    WAV, which may sit somewhere USER 1000 cannot write (bench.py on a mounted file)."""
+    with tempfile.TemporaryDirectory() as out_dir:
+        prefix = os.path.join(out_dir, "whisper")
+        subprocess.run(
+            [WHISPER_BIN, "-m", WHISPER_MODEL, "-f", wav_path, "-t", WHISPER_THREADS, "-l", LANGUAGE, "-oj", "-of", prefix, "-np"],
+            check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        with open(prefix + ".json", encoding="utf-8") as f:
+            result = json.load(f)
     out = []
     for item in result.get("transcription", []):
         off = item.get("offsets", {})
@@ -71,6 +73,28 @@ def transcribe(wav_path):
 
 
 _pipeline = None
+
+
+def load_waveform(wav_path):
+    """PCM WAV → {"waveform": float32 tensor (1, samples), "sample_rate"}, downmixed to mono.
+    pyannote 4 would otherwise decode the file with torchcodec, whose native library does not load
+    against the CPU torch build in this image ("torchcodec is not available")."""
+    import numpy as np
+    import torch
+
+    with wave.open(wav_path, "rb") as w:
+        channels, width, rate = w.getnchannels(), w.getsampwidth(), w.getframerate()
+        raw = w.readframes(w.getnframes())
+    if width == 2:
+        samples = np.frombuffer(raw, dtype="<i2").astype(np.float32) / 32768.0
+    elif width == 4:
+        samples = np.frombuffer(raw, dtype="<i4").astype(np.float32) / 2147483648.0
+    elif width == 1:
+        samples = (np.frombuffer(raw, dtype=np.uint8).astype(np.float32) - 128.0) / 128.0
+    else:
+        raise ValueError(f"unsupported WAV sample width {width}")
+    samples = samples.reshape(-1, channels).mean(axis=1)
+    return {"waveform": torch.from_numpy(np.ascontiguousarray(samples)).unsqueeze(0), "sample_rate": rate}
 
 
 def diarize(wav_path):
@@ -82,7 +106,7 @@ def diarize(wav_path):
         from pyannote.audio import Pipeline  # imported lazily: heavy
 
         _pipeline = Pipeline.from_pretrained(os.environ.get("PYANNOTE_MODEL", "/opt/pyannote/community-1"))
-    result = _pipeline(wav_path)
+    result = _pipeline(load_waveform(wav_path))
     annotation = getattr(result, "speaker_diarization", result)
     return [{"start": t.start, "end": t.end, "speaker": str(s)} for t, _, s in annotation.itertracks(yield_label=True)]
 

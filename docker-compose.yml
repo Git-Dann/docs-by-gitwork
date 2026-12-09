@@ -68,11 +68,14 @@ services:
 
   # Foundry OS transcription worker (docs/foundry-os.md). Behind a profile, so a deploy never
   # starts it: build and start it by hand once the capacity benchmark says the box can take it.
-  #   docker compose --profile os-worker build --secret id=hf_token,env=HF_TOKEN os-worker
+  #   HF_TOKEN=… docker build --secret id=hf_token,env=HF_TOKEN -t foundry-os-worker ./deploy/os-worker
   #   docker compose --profile os-worker up -d os-worker
   # It talks to the app over the compose network and needs only FOUNDRY_URL + OS_WORKER_SECRET.
   os-worker:
     profiles: ["os-worker"]
+    # Built with plain `docker build` (above): this Compose has no `build --secret`. Named, so
+    # `up` uses that image and never tries to build one without the token.
+    image: foundry-os-worker
     build: ./deploy/os-worker
     container_name: foundry-os-worker
     restart: unless-stopped
@@ -82,6 +85,8 @@ services:
       FOUNDRY_URL: http://app:3000
       OS_WORKER_SECRET: ${OS_WORKER_SECRET:-}
       WHISPER_THREADS: ${OS_WORKER_THREADS:-4}
+      # small-q5_1 is several times faster than the default large-v3-turbo, less accurate.
+      WHISPER_MODEL: /opt/whisper/models/ggml-${OS_WORKER_MODEL:-large-v3-turbo-q5_0}.bin
     # CPU-bound and memory-hungry (pyannote + a large whisper model). Capped so it can never
     # starve the app or Postgres; size it from the benchmark.
     cpus: ${OS_WORKER_CPUS:-4}
