@@ -15,6 +15,12 @@ export const CHAT_RETENTION_DAYS = 90;
 
 export async function purgeOldDispatchChats(now: Date = new Date(), batch = 500): Promise<{ chats: number; messages: number; actions: number }> {
   const cutoff = new Date(now.getTime() - CHAT_RETENTION_DAYS * 86_400_000);
+  // When sources were used (§244): kept as long as chats are, for the Knowledge base page.
+  try {
+    await prisma.dispatchSourceUse.deleteMany({ where: { usedAt: { lt: cutoff } } });
+  } catch {
+    // Never in the way of purging chats.
+  }
   const old = await prisma.dispatchConversation.findMany({
     where: { updatedAt: { lt: cutoff } },
     select: { id: true },

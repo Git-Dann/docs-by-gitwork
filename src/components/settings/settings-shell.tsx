@@ -45,6 +45,7 @@ export type SettingsSectionId =
   | "curator"
   | "foreman"
   | "dispatch"
+  | "knowledge"
   | "appearance"
   | "mcp"
   | "agents-checks" // legacy — redirects to "agents"
@@ -173,6 +174,7 @@ const GROUPS: SectionGroup[] = [
           { id: "curator", label: "Curator", superAdminOnly: true, module: "starters" },
           { id: "foreman", label: "Foreman", adminOnly: true },
           { id: "dispatch", label: "Dispatch", superAdminOnly: true },
+          { id: "knowledge", label: "Knowledge base", superAdminOnly: true },
         ],
       },
     ],

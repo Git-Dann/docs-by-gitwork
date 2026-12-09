@@ -204,7 +204,7 @@ export async function runTurn(
   // ── The key: the workspace's own Anthropic key from Settings ──
   const ws = await prisma.workspace.findUnique({
     where: { id: scope.user.workspaceId },
-    select: { anthropicApiKey: true, platformAiKeysAllowed: true },
+    select: { anthropicApiKey: true, platformAiKeysAllowed: true, dispatchConfig: true },
   });
   const apiKey = aiKeyFor("ANTHROPIC", ws, "workspace");
   if (!apiKey) {
@@ -227,7 +227,14 @@ export async function runTurn(
   const tools = toolDefinitions() as Anthropic.Beta.BetaToolUnion[];
 
   // Shared by every tool call in this question: attached pictures already used some slots.
-  const toolCtx = { conversationId, imagesLeft: MAX_IMAGES_PER_QUESTION - attached.length };
+  const { disabledSources } = await import("@/lib/dispatch/sources");
+  const stored = ws?.dispatchConfig && typeof ws.dispatchConfig === "object" ? (ws.dispatchConfig as Record<string, unknown>) : {};
+  const toolCtx = {
+    conversationId,
+    imagesLeft: MAX_IMAGES_PER_QUESTION - attached.length,
+    // Sources a Super Admin switched off in Settings → Knowledge base (§244).
+    disabledSources: disabledSources(stored.disabledSources),
+  };
 
   // Text from an earlier round (before a lookup) and the next round's are separate paragraphs.
   let wroteText = false;

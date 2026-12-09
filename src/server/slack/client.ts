@@ -230,6 +230,8 @@ export interface SlackChannel {
   is_archived?: boolean;
   is_shared?: boolean;
   is_ext_shared?: boolean;
+  /** The bot is in it (conversations.list as the bot). */
+  is_member?: boolean;
 }
 
 export function listConversations(
@@ -275,12 +277,12 @@ export function conversationReplies(
 /** conversations.history: a channel's latest messages before `latest`, newest first. */
 export function conversationHistory(
   token: string,
-  input: { channel: string; latest?: string; limit?: number },
+  input: { channel: string; latest?: string; oldest?: string; limit?: number },
 ): Promise<SlackResponse<{ messages?: RawSlackMessage[] }>> {
   return call<{ messages?: RawSlackMessage[] }>(
     token,
     "conversations.history",
-    { channel: input.channel, latest: input.latest, limit: input.limit ?? 15, inclusive: false },
+    { channel: input.channel, latest: input.latest, oldest: input.oldest, limit: input.limit ?? 15, inclusive: false },
     { form: true },
   );
 }

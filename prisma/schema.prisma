@@ -6933,6 +6933,18 @@ model DispatchMemory {
   @@index([workspaceId, userId, createdAt])
 }
 
+/// When Dispatch used each knowledge source (§244), for Settings → Knowledge base's "last used".
+/// One row at most every few minutes per source per server process; purged after 90 days.
+model DispatchSourceUse {
+  id          String   @id @default(cuid())
+  workspaceId String
+  /// A SourceId from src/lib/dispatch/sources.ts ("drive", "slack", …).
+  source      String
+  usedAt      DateTime @default(now())
+
+  @@index([workspaceId, source, usedAt])
+}
+
 model DispatchAction {
   id             String    @id @default(cuid())
   workspaceId    String
