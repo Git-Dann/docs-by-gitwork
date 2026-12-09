@@ -2412,3 +2412,23 @@ is still sent by the team from Gmail, as in the app. The tool descriptions say s
 **The catalog check finds modules itself.** `tool-catalog-parity.test.ts` listed tool modules by
 hand, which is how §238's document tools once missed the catalog. It now reads every
 `src/server/mcp/*-tools.ts`, and fails if a module's `build…Tools` is never spread into `TOOLS`.
+
+## §242 — The Foundry OS assistant gets the whole wiki too
+
+The phone assistant (§231) reads and writes Foundry through a curated list of MCP tools, and that
+list stopped at tasks, documents and monitors. All 62 wiki tools from §241 are on it now
+(`READ_TOOLS` / `WRITE_TOOLS` in `src/server/os/assistant.ts`):
+
+- **Reads run straight away:** 20 of them, `list_`/`get_` plus `draft_update`, which writes nothing.
+- **Anything that changes something waits for approval on the phone,** as tasks always have: 42
+  tools, `refresh_metrics` included. A test fails if a name that says it changes something
+  (`create_`, `update_`, `delete_`, `publish_`, `approve_` …) is ever put on the read list,
+  sabotage-checked.
+- **The approval line says what will run.** It used to fall back to the raw tool name for anything
+  but a task. `describeWrite` now names the action, the client and the thing ("Publish update ·
+  Wedge · "Week of 7 Dec""), read from the call itself.
+- **The tool definitions are cached.** With 82 tools they're the biggest, and an unchanging, part
+  of every request, so the last one carries `cache_control` and later rounds read them at the
+  cached price.
+- **The system prompt** now says a change to anything on a client's wiki needs approval, not only a
+  task or a comment.
