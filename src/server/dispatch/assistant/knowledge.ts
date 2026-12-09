@@ -108,6 +108,15 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
   const figmaDesigns = designs.filter((d) => parseFigmaUrl(d.url)).length;
   const figmaOn = Boolean(readSecret(ws?.figmaToken));
 
+  // The library (§245): kept apart from the list above, which is positional and long enough.
+  const [libFiles, libReady, libAttention, libEveryone, libLast] = await Promise.all([
+    prisma.libraryFile.count({ where: { workspaceId } }),
+    prisma.libraryFile.count({ where: { workspaceId, status: "ready" } }),
+    prisma.libraryFile.count({ where: { workspaceId, status: { in: ["review", "failed"] } } }),
+    prisma.libraryFile.count({ where: { workspaceId, audience: "everyone" } }),
+    prisma.libraryFile.findFirst({ where: { workspaceId }, orderBy: { updatedAt: "desc" }, select: { updatedAt: true } }),
+  ]);
+
   const facts: Record<SourceId, Pick<SourceStatus, "state" | "detail" | "stats" | "lastSyncedAt">> = {
     foundry: {
       state: "ready",
@@ -126,6 +135,26 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
       detail: lastMeeting ? "Scribe brings in Google Meet notes as they're written." : "No meeting notes have come in yet.",
       stats: [{ label: "Meetings, last 30 days", value: n(meetings) }],
       lastSyncedAt: lastMeeting?.createdAt.toISOString() ?? null,
+    },
+    library: {
+      state: libFiles === 0 ? "setup" : libAttention ? "partly" : "ready",
+      detail:
+        libFiles === 0
+          ? "Nothing uploaded yet. Add files on the Library tab."
+          : libAttention
+            ? `${libAttention} file${libAttention === 1 ? " needs" : "s need"} a look on the Library tab.`
+            : "Every file is read and ready.",
+      stats: [
+        { label: "Files ready", value: `${n(libReady)} of ${n(libFiles)}` },
+        { label: "Open to everyone at Gitwork", value: n(libEveryone) },
+      ],
+      lastSyncedAt: libLast?.updatedAt.toISOString() ?? null,
+    },
+    gmail: {
+      state: googleConnected === 0 ? "setup" : googleConnected < members ? "partly" : "ready",
+      detail: "Admins and Super Admins only. Each reads only their own mailbox, and never in a Slack channel.",
+      stats: [{ label: "People connected", value: `${googleConnected} of ${members}` }],
+      lastSyncedAt: null,
     },
     drive: {
       state: googleConnected === 0 ? "setup" : googleConnected < members ? "partly" : "ready",

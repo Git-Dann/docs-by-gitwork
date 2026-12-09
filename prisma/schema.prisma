@@ -6945,6 +6945,51 @@ model DispatchSourceUse {
   @@index([workspaceId, source, usedAt])
 }
 
+/// A file a Super Admin uploaded to Dispatch's library (§245): Settings → Knowledge base → Library.
+/// ⚠️ `file` is the original upload (up to 20 MB). NEVER select it in a list: lists name their
+/// fields (see src/server/dispatch/library.ts), the avatar-blob rule. Same for `text`.
+model LibraryFile {
+  id           String    @id @default(cuid())
+  workspaceId  String
+  title        String
+  fileName     String
+  /// pdf | word | excel | slides | csv | text | image (src/lib/dispatch/library.ts).
+  kind         String
+  mimeType     String
+  sizeBytes    Int
+  file         Bytes
+  /// The text Dispatch reads, also split into LibraryPassage rows for search.
+  text         String?
+  charCount    Int       @default(0)
+  /// processing | ready | review | failed.
+  status       String    @default("processing")
+  statusDetail String?
+  /// admins (Admins and Super Admins only) | everyone (anyone at Gitwork who can use Dispatch).
+  audience     String    @default("admins")
+  version      Int       @default(1)
+  /// How many times Dispatch has read or quoted it.
+  citedCount   Int       @default(0)
+  lastCitedAt  DateTime?
+  uploadedById String?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+
+  @@index([workspaceId, updatedAt])
+  @@index([workspaceId, fileName])
+}
+
+/// About a page of a LibraryFile's text, so a search finds and quotes the right part (§245).
+model LibraryPassage {
+  id          String @id @default(cuid())
+  fileId      String
+  workspaceId String
+  position    Int
+  text        String
+
+  @@index([fileId, position])
+  @@index([workspaceId])
+}
+
 model DispatchAction {
   id             String    @id @default(cuid())
   workspaceId    String

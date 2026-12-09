@@ -270,6 +270,13 @@ Admins also get `drive_search`/`drive_read` (all of Drive they can open) and `sl
 Settings → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
 A switched-off source's tools refuse.
 
+### The library and Gmail (§245)
+
+Super Admins upload files in Settings → Knowledge base → Library; Dispatch finds them with
+`library_search` / `library_read`. Each file is read for Admins only (the default, never in a
+channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
+Never select `LibraryFile.file` or `.text` in a list.
+
 ### The brief (§161)
 
 The panel opens on a brief, not an empty chat: the person's own tasks that need them and why,
