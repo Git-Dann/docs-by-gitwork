@@ -90,12 +90,20 @@ jobs:
             deploy/crontab
             deploy/install-crontab.sh
             deploy/run-cron.sh
+            deploy/os-worker/
           sparse-checkout-cone-mode: false
 
       - name: Encode the release files
         id: release
         run: |
-          echo "bundle_b64=$(tar czf - docker-compose.yml deploy/compose-history.sha256 deploy/sync-compose.sh deploy/health-check.sh deploy/rollback.sh | base64 -w0)" >> "$GITHUB_OUTPUT"
+          # The OS worker's build context (docker-compose.yml → os-worker → build: ./deploy/os-worker)
+          # travels too, so it can be built on the box by hand. The deploy never builds or starts it.
+          for f in deploy/os-worker/Dockerfile deploy/os-worker/worker.py deploy/os-worker/bench.py; do
+            [ -s "$f" ] || { echo "::error::$f is missing or empty in the checkout (sparse-checkout list?)"; exit 1; }
+          done
+          echo "OS worker files in the bundle:"
+          (cd deploy/os-worker && find . -type f ! -path '*/__pycache__/*' | sort | xargs sha256sum)
+          echo "bundle_b64=$(tar czf - --exclude='__pycache__' docker-compose.yml deploy/compose-history.sha256 deploy/sync-compose.sh deploy/health-check.sh deploy/rollback.sh deploy/os-worker | base64 -w0)" >> "$GITHUB_OUTPUT"
 
       - name: Deploy to VPS
         uses: appleboy/ssh-action@0ff4204d59e8e51228ff73bce53f80d53301dee2 # v1
@@ -284,6 +292,18 @@ jobs:
             mkdir -p deploy
             cp "$RELEASE"/deploy/health-check.sh "$RELEASE"/deploy/rollback.sh deploy/
             chmod +x deploy/health-check.sh deploy/rollback.sh
+
+            # OS worker build context, at the path compose builds from (./deploy/os-worker). Copied
+            # over the top, so anything else kept in that folder on the box is left alone. Files
+            # only: the worker is built and started by hand, never here.
+            if mkdir -p deploy/os-worker && cp -R "$RELEASE"/deploy/os-worker/. deploy/os-worker/ &&
+              (cd "$RELEASE/deploy/os-worker" && find . -type f | sort | xargs sha256sum) | (cd deploy/os-worker && sha256sum -c --quiet -); then
+              echo "OS worker files in place at $(pwd)/deploy/os-worker:"
+              ls -l deploy/os-worker
+            else
+              # A warning, not a stop: the app release must not hang on a worker it does not use.
+              echo "::warning::OS worker files on the box do not match the release bundle. The app deploy carries on."
+            fi
 
             # Localhost-only port and log rotation live in the compose file, which CI never copied
             # up before Nov 2026. A hand-edited box file is left alone with a warning.
