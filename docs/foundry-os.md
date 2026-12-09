@@ -78,10 +78,14 @@ To run it on the VPS, in this order:
 
 1. Add `OS_WORKER_SECRET` (32+ random characters, `openssl rand -hex 32`) to the VPS `.env`.
 2. Accept the pyannote community-1 terms on Hugging Face with the account whose token you use.
-3. `HF_TOKEN=… docker compose --profile os-worker build --secret id=hf_token,env=HF_TOKEN os-worker`
-4. Benchmark with a 30-minute WAV: `docker compose --profile os-worker run --rm -v /path/sample.wav:/s.wav os-worker python bench.py /s.wav`.
-   Above about 1 minute per audio minute, set `WHISPER_MODEL` to a smaller model or move the worker off the box.
-5. `docker compose --profile os-worker up -d os-worker`. It is capped at 4 CPUs and 6 GB.
+3. `HF_TOKEN=… docker build --secret id=hf_token,env=HF_TOKEN -t foundry-os-worker ./deploy/os-worker`
+   (plain `docker build`: the VPS's Compose has no `build --secret`).
+4. Benchmark: `docker compose --profile os-worker run --rm -v /path/sample.wav:/s.wav os-worker python bench.py /s.wav`.
+   It times the first 5 minutes (a few minutes' run; add a number of minutes, or 0 for the whole file).
+   Add `-e WHISPER_MODEL=/opt/whisper/models/ggml-small-q5_1.bin` to time the faster model.
+   Above about 1 minute per audio minute, set `OS_WORKER_MODEL=small-q5_1` and/or raise
+   `OS_WORKER_CPUS` and `OS_WORKER_THREADS` in `.env`, or move the worker off the box.
+5. `docker compose --profile os-worker up -d os-worker`. Capped at `OS_WORKER_CPUS` (default 4) and 6 GB.
 
 ## Analysis (step 4)
 

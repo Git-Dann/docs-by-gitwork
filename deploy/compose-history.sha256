@@ -4,3 +4,4 @@
 a84c7ff8f266c0f5077d7858d544b4f2743afd7021c5889639e33814c67fbd09  docker-compose.yml (Nov 2026: db oom_score_adj -500)
 4ba0eecd12a627477a40519196a173af6f2f2d13bb287f127c08fd2e4817feae  docker-compose.yml (Nov 2026: app mem_limit 6g)
 d4ddf2f1470db8fa751fe8745a84f60a3615f0d50291f9684a9fe64dcf861be9  docker-compose.yml (Dec 2026: os-worker service behind a profile)
+1a50407aefd241a01c0bd0de9eddaa5725ea04069227d81ab6b4505510084825  docker-compose.yml (Dec 2026: os-worker image name and model choice)
