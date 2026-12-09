@@ -19,6 +19,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
 import {
   ForbiddenError,
   assertCan,
@@ -107,7 +108,7 @@ const ENTRY_SELECT = {
   status: true,
   approvedAt: true,
   approvedByName: true,
-} as const;
+} as const satisfies Prisma.ClientChangelogEntrySelect;
 
 type EntryRow = {
   id: string;

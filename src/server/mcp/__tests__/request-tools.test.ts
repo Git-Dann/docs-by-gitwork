@@ -274,7 +274,7 @@ describe("writes", () => {
     expect(out).toContain("Promoted \"Dark mode\" to Big Wedge Golf's Board: task task-new");
     await expect(
       tool("promote_request").handler(user(), { client: "wedge", request: "r2", assigneeIds: ["stranger"] }),
-    ).rejects.toThrow(/Not in this workspace: stranger/);
+    ).rejects.toThrow(/Not a current member of this workspace: stranger/);
   });
 
   it("promote_request is Admin or above", async () => {

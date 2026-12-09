@@ -21,6 +21,7 @@
 
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast, isExternalRole } from "@/types/auth";
 import {
@@ -627,12 +628,12 @@ export function buildRequestTools({ resolveClient, textResult }: RequestToolDeps
         const assigneeIds = [...new Set(parsed.assigneeIds ?? [])];
         if (assigneeIds.length > 0) {
           const members = await prisma.workspaceMember.findMany({
-            where: { workspaceId: user.workspaceId, userId: { in: assigneeIds } },
+            where: { workspaceId: user.workspaceId, userId: { in: assigneeIds }, ...ACTIVE_MEMBER },
             select: { userId: true },
           });
           const known = new Set(members.map((m) => m.userId));
           const unknown = assigneeIds.filter((id) => !known.has(id));
-          if (unknown.length) throw new Error(`Not in this workspace: ${unknown.join(", ")}. Use ids from list_members.`);
+          if (unknown.length) throw new Error(`Not a current member of this workspace: ${unknown.join(", ")}. Use ids from list_members.`);
         }
         const result = await promoteWikiIntakeItemToTask(found.id, user.id, { assigneeIds });
         return textResult(
