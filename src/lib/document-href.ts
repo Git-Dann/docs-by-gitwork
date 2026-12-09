@@ -7,6 +7,8 @@
  * document to the Blocks editor, which showed a scaffold of empty blocks over a .docx it could
  * not see and would have saved sections onto it (§238). `/app/docs/[id]` now redirects using this
  * same map, so a wrong link is corrected rather than quietly opening the wrong editor.
+ *
+ * It is also where a type with NO editor is answered: GRID maps to the library since §246.
  */
 
 import { deckHref, type DeckTemplateHouse } from "@/lib/deck-templates";
@@ -15,7 +17,10 @@ import type { FileBackedDocumentType } from "@/types/proposal";
 const FILE_BACKED_HREF: Record<FileBackedDocumentType, (id: string, brand?: DeckTemplateHouse) => string> = {
   DECK: (id, brand) => deckHref(id, brand),
   PRESS: (id) => `/app/docs/press/${id}`,
-  GRID: (id) => `/app/docs/grid/${id}`,
+  // Grid's editor is parked (§246). A GRID document still exists as a row and still has its
+  // `gridDoc`, so it needs somewhere to go — the library, not the Blocks editor, which would
+  // render a scaffold of empty blocks over a workbook it cannot read.
+  GRID: () => "/app/docs",
 };
 
 /** The editor URL for a document. Blocks unless its type keeps its content in a file. */

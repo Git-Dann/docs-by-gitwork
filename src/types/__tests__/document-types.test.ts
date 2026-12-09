@@ -71,22 +71,22 @@ describe("the create schema accepts every type", () => {
  * wrong side of the line in EITHER direction. Both are asserted by name.
  */
 describe("MCP creatable document types", () => {
-  it("creates everything except DECK", () => {
+  it("creates everything except DECK and GRID", () => {
     expect([...MCP_CREATABLE_DOCUMENT_TYPES].sort()).toEqual(
-      DOCUMENT_TYPES.filter((type) => type !== "DECK").sort(),
+      DOCUMENT_TYPES.filter((type) => type !== "DECK" && type !== "GRID").sort(),
     );
   });
 
-  it("excludes DECK, whose bytes nothing here can compose", () => {
+  it("excludes the two nobody could then fill", () => {
+    // DECK's bytes are a vendored slide app's own format. GRID's editor is parked (§246), so a
+    // workbook an agent wrote would have nothing to open it — which is the same failure in a
+    // different disguise, and the reason this is NOT simply "is it file-backed".
     expect(MCP_CREATABLE_DOCUMENT_TYPES).not.toContain("DECK");
+    expect(MCP_CREATABLE_DOCUMENT_TYPES).not.toContain("GRID");
   });
 
-  it("includes the file-backed types the server CAN seed", () => {
-    // Being file-backed is not the test — being fillable is. Both of these are seeded at create
-    // (`pressDoc` from the Gitwork template, `gridDoc` from `blankWorkbook`) and then writable:
-    // PRESS in the Press editor, GRID via `set_grid_content`.
+  it("includes PRESS, the one file-backed type the server can seed and an agent can write", () => {
     expect(MCP_CREATABLE_DOCUMENT_TYPES).toContain("PRESS");
-    expect(MCP_CREATABLE_DOCUMENT_TYPES).toContain("GRID");
   });
 
   it("forces a decision about any NEW file-backed type", () => {

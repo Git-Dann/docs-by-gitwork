@@ -60,7 +60,7 @@ const nextConfig: NextConfig = {
   // and next/dist/build/index.js directly — this isn't a guess.
   // Keep the headless-Chromium packages out of the bundler so their code isn't relocated.
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core", "firebase-admin", "web-tree-sitter", "passkit-generator", "node-forge"],
-  // The Docs suite's .docx/.xlsx conversion runs as WASM inside a Web Worker (`@schnsrw/core`,
+  // The Press editor's .odt/.md/.txt conversion runs as WASM inside a Web Worker (`@schnsrw/core`,
   // pulled in by @casualoffice/docs). Its worker does `import "…_bg.wasm"`, which webpack cannot
   // resolve without async WebAssembly turned on — the build fails outright with
   // "Can't resolve 's1engine_wasm_bg.wasm'". Both flags are needed: `asyncWebAssembly` for the
@@ -90,17 +90,6 @@ const nextConfig: NextConfig = {
       config.resolve.alias = { ...config.resolve.alias, "s1engine_wasm_bg.wasm": wasm };
     }
 
-    // `@casualoffice/sheets` names `@univerjs/docs-mention-ui` as a peer and dynamically imports
-    // it, but that package does not exist on npm at any version — every other Univer peer it
-    // lists resolves at ^0.25.0. Without a stub, Grid cannot build. See the stub for what is
-    // lost (@-mention autocomplete inside spreadsheet comments, nothing more).
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      "@univerjs/docs-mention-ui": path.join(
-        process.cwd(),
-        "src/lib/stubs/univer-docs-mention-ui.ts",
-      ),
-    };
     return config;
   },
   // …but Chromium's binary pack under bin/ is loaded by a computed path at runtime, so Next's

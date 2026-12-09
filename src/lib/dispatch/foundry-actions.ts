@@ -36,7 +36,6 @@ const CLIENT_VISIBLE = new Set([
   "delete_wiki_page",
   "enable_wiki_section",
   "set_press_content",
-  "set_grid_content",
   "upsert_chart",
   "add_resource",
   "update_resource",

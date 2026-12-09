@@ -66,8 +66,9 @@ describe("creating a document", () => {
     });
 
     expect(push).toHaveBeenCalledWith("/app/docs/press/doc_1");
-    // The regression: this was `true`, so Grid could not be clicked until a full reload.
-    expect((card(container, "Grid") as HTMLButtonElement).disabled).toBe(false);
+    // The regression: this was `true`, so the OTHER card could not be clicked until a full
+    // reload. Grid was the other card until §246; Blocks carries the assertion now.
+    expect((card(container, "Blocks") as HTMLButtonElement).disabled).toBe(false);
   });
 
   it("re-enables the cards after a failure, and says what went wrong", async () => {
@@ -75,23 +76,23 @@ describe("creating a document", () => {
     const container = render();
 
     await act(async () => {
-      card(container, "Grid").dispatchEvent(new MouseEvent("click", { bubbles: true }));
+      card(container, "Press").dispatchEvent(new MouseEvent("click", { bubbles: true }));
     });
 
     expect(container.textContent).toContain("Nope");
-    expect((card(container, "Grid") as HTMLButtonElement).disabled).toBe(false);
+    expect((card(container, "Press") as HTMLButtonElement).disabled).toBe(false);
   });
 });
 
 describe("each card says what clicking it does", () => {
   it("carries an action, not just a description", async () => {
-    // The three read as a row of descriptions until you notice they are buttons (§210).
+    // They read as a row of descriptions until you notice they are buttons (§210). Three cards
+    // until §246 parked Grid; two now.
     const container = render();
 
     for (const [name, cta] of [
       ["Press", "New Press document"],
       ["Blocks", "Choose a template"],
-      ["Grid", "New spreadsheet"],
     ] as const) {
       expect(card(container, name).textContent, `${name} has no call to action`).toContain(cta);
     }
@@ -109,7 +110,7 @@ describe("each card says what clicking it does", () => {
     const container = render();
 
     expect(card(container, "Press").textContent).toContain("Default");
-    expect(card(container, "Grid").textContent).not.toContain("Default");
+    expect(card(container, "Blocks").textContent).not.toContain("Default");
   });
 });
 

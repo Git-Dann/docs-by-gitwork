@@ -228,14 +228,16 @@ npm run audit:clipping -- --self-test
   `MODULE_PATHS` in **`src/server/auth/module-gate.ts`** is the source of truth for which is
   canonical, and for which permission gates each route.
 
-  **Docs holds three editors, not one** (§194): **Blocks** (`/app/docs/[id]`, the section builder),
-  **Press** (`/app/docs/press/[id]`, Word-compatible `.docx`) and **Grid** (`/app/docs/grid/[id]`,
-  spreadsheets). They share one library and one permission — but only Blocks stores its content as
-  `DocumentSection` rows; Press and Grid keep a file on the `Document` itself and save through
-  `/api/documents/[id]/file`. If you are writing something that walks a document's sections, decide
-  what it should do with the two that have none. **Never build a document URL by hand** — call
-  `documentHref()` from `src/lib/document-href.ts`, or a Press document lands in Blocks, which
-  shows an empty block list over a .docx it cannot see (§238).
+  **Docs holds two editors, not one** (§194): **Blocks** (`/app/docs/[id]`, the section builder)
+  and **Press** (`/app/docs/press/[id]`, Word-compatible `.docx`). They share one library and one
+  permission — but only Blocks stores its content as `DocumentSection` rows; Press keeps a file on
+  the `Document` itself and saves through `/api/documents/[id]/file`. If you are writing something
+  that walks a document's sections, decide what it should do with the one that has none.
+  **Never build a document URL by hand** — call `documentHref()` from `src/lib/document-href.ts`,
+  or a Press document lands in Blocks, which shows an empty block list over a .docx it cannot see
+  (§238). There was a third editor, **Grid**, until §246. `GRID` and `Document.gridDoc` still
+  exist so it can come back without a migration, but nothing reads or writes them — don't build
+  on them.
 
   **The sidebar is not the full list of surfaces.** It holds the products (Foundry HQ ·
   Pulse · Staff · Docs · Portal · Care · Monitors · Backstage) plus Handbook, and everything else has an
