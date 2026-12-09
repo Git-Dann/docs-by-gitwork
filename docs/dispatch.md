@@ -263,6 +263,13 @@ MCP server's actions and `foundry` runs it as them. Reads come straight back; ev
 Confirm card (kind `foundry`), re-checked and audited when confirmed. Deletes say they can't be
 undone, and anything the client will see says so.
 
+### The knowledge base (§244)
+
+Admins also get `drive_search`/`drive_read` (all of Drive they can open) and `slack_search`/
+`slack_channel` (every channel Foundry is in). Sources are listed in `KNOWLEDGE_SOURCES`;
+Settings → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
+A switched-off source's tools refuse.
+
 ### The brief (§161)
 
 The panel opens on a brief, not an empty chat: the person's own tasks that need them and why,

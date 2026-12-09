@@ -2463,3 +2463,41 @@ plain-English tone.
 - Tests: `foundry-actions.test.ts` (every action is a read or a confirmed change; every delete is a
   change; agrees with the OS assistant's reads; finding actions from words; who gets in). Checked
   by breaking the read rule on purpose: two tests failed, as they should.
+
+## 244. Dispatch's knowledge base: all of Drive and Slack, and a page to see it
+
+Dan, 9 Dec, the same afternoon as §243: Dispatch for admins should use "the GDrive and Foundry and
+Slack as THE knowledge base" (Slack: "channels Foundry already has access to"), and "in the
+settings of Super Admins… a knowledge base, a second brain of sorts, an ingest diagram, table and
+structure of how this is all connected and working, and when it was last synced, where its
+integrations are… add more/less integrations… a data pool".
+
+- **All of Drive, every Slack channel** (`src/server/dispatch/assistant/tools-wide.ts`), for
+  Admins and Super Admins, never in a channel (the §243 rule): `drive_search` (full-text across
+  everything in Drive the person can open, read with their own Google account) and `drive_read`;
+  `slack_search` (every channel Foundry's app is a member of, all the words, last 14 to 60 days,
+  with who, when and a link; a channel shared with a client is marked) and `slack_channel` (read
+  one by name, or list them). The prompt treats Foundry, Drive and Slack together as the knowledge
+  base and says where each fact came from.
+- **The sources, in one list** (`KNOWLEDGE_SOURCES`, `src/lib/dispatch/sources.ts`): Foundry,
+  Meeting notes (synced by Scribe), Google Drive, Slack, Google Calendar, GitHub, Figma, Client
+  websites and Memory, each with what it covers, how it's read and the tools that use it. A test
+  keeps every Dispatch tool under exactly one source.
+- **Switches.** A Super Admin can switch any source but Foundry off
+  (`Workspace.dispatchConfig.disabledSources`, saved through the Dispatch settings route); a
+  switched-off source's tools refuse and say a Super Admin can switch it back on.
+- **Last used / last synced.** `DispatchSourceUse` (new, additive) records when Dispatch used each
+  source, at most one row every 5 minutes per source and never in the way of an answer; purged
+  after 90 days with old chats. Synced sources show when something last came in.
+- **Settings → Knowledge base** (`knowledge-base-panel.tsx`, `GET /api/dispatch/knowledge`, Super
+  Admins): 01 a diagram of sources feeding Foundry (synced) or Dispatch (live) and where Dispatch
+  answers, each line coloured by its state; 02 every source with what it covers, read as whom,
+  its state and contents, last used or synced, and its switch; 03 where to connect what isn't
+  fully set up. A new kind of source is a build, and the page says so. Also at `/demo/knowledge` on
+  sample figures.
+- **Fixed in passing:** the Dispatch brief's "This task" card had a 3px coloured bar clipped by its
+  rounded corner, the curved side stroke Dan has ruled out (DESIGN.md). The existing check only
+  looks for `border-l` classes, and this was a positioned bar. It's now a dot by the label.
+- Tests: `knowledge-sources.test.ts` (every tool has one source; switched-off sources refuse;
+  full access only for Drive and Slack, never in a channel; the search helpers), checked by
+  removing the switch check on purpose (the test failed).

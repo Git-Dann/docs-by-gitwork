@@ -25,6 +25,7 @@ const CuratorPanel = dynamic(() => import("@/components/settings/curator/curator
 const AppearancePanel = dynamic(() => import("@/components/settings/appearance-panel").then((m) => ({ default: m.AppearancePanel })));
 const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman-panel").then((m) => ({ default: m.ForemanPanel })));
 const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
+const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
 const DeveloperTab = dynamic<{ apiKeyConfigured: boolean }>(() =>
   import("@/components/settings-panel").then((m) => ({ default: m.DeveloperTab })),
 );
@@ -60,6 +61,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "curator",
   "foreman",
   "dispatch",
+  "knowledge", // Dispatch's data pool: sources, state, switches (§244)
   "appearance",
   "mcp",
   "agents-checks", // legacy — redirects to "agents"
@@ -74,7 +76,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // Sections only Super Admins may open (the role matrix editor). MCP is no longer
 // here — the page itself is permission-gated (mcp.connect) and self-gates its
 // workspace-toggle section to Super Admins internally.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch"]);
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -202,6 +204,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   curator: {
     title: "Curator",
     subtitle: "Weekly background maintenance for the Starters library and Pulse checks.",
+  },
+  knowledge: {
+    title: "Knowledge base",
+    subtitle: "Dispatch's second brain: what it can read, how it's connected, when each source was last used or synced, and which are switched on.",
   },
   dispatch: {
     title: "Dispatch",
@@ -351,6 +357,7 @@ export default async function SettingsSectionPage({
         {sectionId === "curator" ? <CuratorPanel /> : null}
         {sectionId === "foreman" ? <ForemanPanel /> : null}
         {sectionId === "dispatch" ? <DispatchSettingsPanel /> : null}
+        {sectionId === "knowledge" ? <KnowledgeBasePanel /> : null}
         {sectionId === "appearance" ? <AppearancePanel /> : null}
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}

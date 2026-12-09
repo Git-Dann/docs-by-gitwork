@@ -1,0 +1,198 @@
+/**
+ * Settings → Knowledge base (§244): the state of every source in Dispatch's data pool. Whether it's
+ * connected, how much is in it, whether a Super Admin has switched it off, and when it was last
+ * used (Dispatch read it) or last synced (Scribe's meeting notes and Pulse scans come into Foundry
+ * on their own). Read-only; the switches are saved through the Dispatch settings route.
+ */
+
+import { prisma } from "@/lib/prisma";
+import { hasGithubToken } from "@/lib/github";
+import { parseFigmaUrl } from "@/lib/dispatch/figma";
+import { KNOWLEDGE_SOURCES, disabledSources, type KnowledgeSource, type SourceId } from "@/lib/dispatch/sources";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { readSecret } from "@/server/stored-secret";
+
+export interface SourceStatus extends Omit<KnowledgeSource, "tools"> {
+  enabled: boolean;
+  /** ready: connected and working; partly: some of it connected; setup: needs connecting. */
+  state: "ready" | "partly" | "setup";
+  /** One line on the connection ("4 of 9 people have connected Google"). */
+  detail: string;
+  stats: { label: string; value: string }[];
+  lastUsedAt: string | null;
+  usesLast30Days: number;
+  /** For synced sources: when something last came in. */
+  lastSyncedAt: string | null;
+  toolCount: number;
+}
+
+export interface KnowledgeStatus {
+  sources: SourceStatus[];
+  checkedAt: string;
+}
+
+const n = (x: number) => x.toLocaleString("en-GB");
+
+async function slackChannels(token: string | null): Promise<number | null> {
+  if (!token) return null;
+  const { listConversations } = await import("@/server/slack/client");
+  let count = 0;
+  let cursor: string | undefined;
+  for (let page = 0; page < 5; page++) {
+    const res = await listConversations(token, { cursor, limit: 200 }).catch(() => null);
+    if (!res?.ok) return page === 0 ? null : count;
+    count += (res.data.channels ?? []).filter((c) => c.is_member).length;
+    cursor = (res.response_metadata as { next_cursor?: string } | undefined)?.next_cursor || undefined;
+    if (!cursor) break;
+  }
+  return count;
+}
+
+export async function knowledgeStatus(workspaceId: string, now = new Date()): Promise<KnowledgeStatus> {
+  const since = new Date(now.getTime() - 30 * 86_400_000);
+  const ws = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { dispatchConfig: true, figmaToken: true, slackBotToken: true, slackBotTokenEncrypted: true },
+  });
+  const config = ws?.dispatchConfig && typeof ws.dispatchConfig === "object" ? (ws.dispatchConfig as Record<string, unknown>) : {};
+  const off = new Set<SourceId>(disabledSources(config.disabledSources));
+  const { getSlackBotToken } = await import("@/server/slack/client");
+  const slackToken = getSlackBotToken(ws);
+
+  const clientWhere = { workspaceId, status: "ACTIVE" as const };
+  const [
+    activeClients,
+    openTasks,
+    documents,
+    wikiPages,
+    members,
+    googleConnected,
+    meetings,
+    lastMeeting,
+    lastScan,
+    driveFolders,
+    internalChannels,
+    repos,
+    designs,
+    sites,
+    memories,
+    memoryPeople,
+    uses,
+    channelCount,
+  ] = await Promise.all([
+    prisma.workspaceClient.count({ where: clientWhere }),
+    prisma.task.count({ where: { workspaceId, archivedAt: null, status: { not: "DONE" } } }),
+    prisma.document.count({ where: { workspaceId, archivedAt: null } }),
+    prisma.clientWikiPage.count({ where: { wiki: { client: { workspaceId } } } }),
+    prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }),
+    prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER, user: { googleOAuthRefreshToken: { not: null } } } }),
+    prisma.meeting.count({ where: { workspaceId, createdAt: { gte: since } } }),
+    prisma.meeting.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    prisma.pulseScan.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
+    prisma.workspaceClient.count({ where: { ...clientWhere, googleDriveFolderUrl: { not: null } } }),
+    prisma.workspaceClient.count({ where: { ...clientWhere, OR: [{ slackInternalChannelId: { not: null } }, { slackChannelId: { not: null } }] } }),
+    prisma.clientPlatform.count({ where: { repoUrl: { not: null }, client: clientWhere } }),
+    prisma.clientDesign.findMany({ where: { client: clientWhere }, select: { url: true } }),
+    prisma.clientPlatform.count({ where: { client: clientWhere, OR: [{ url: { not: null } }, { stagingUrl: { not: null } }] } }),
+    prisma.dispatchMemory.count({ where: { workspaceId } }),
+    prisma.dispatchMemory.groupBy({ by: ["userId"], where: { workspaceId } }).then((r) => r.length),
+    prisma.dispatchSourceUse.groupBy({
+      by: ["source"],
+      where: { workspaceId, usedAt: { gte: since } },
+      _max: { usedAt: true },
+      _count: { _all: true },
+    }),
+    slackChannels(slackToken),
+  ]);
+  const lastUse = new Map(uses.map((u) => [u.source, { at: u._max.usedAt?.toISOString() ?? null, count: u._count._all }]));
+  const figmaDesigns = designs.filter((d) => parseFigmaUrl(d.url)).length;
+  const figmaOn = Boolean(readSecret(ws?.figmaToken));
+
+  const facts: Record<SourceId, Pick<SourceStatus, "state" | "detail" | "stats" | "lastSyncedAt">> = {
+    foundry: {
+      state: "ready",
+      detail: "Always on. Read as the person asking; admins reach every action.",
+      stats: [
+        { label: "Active clients", value: n(activeClients) },
+        { label: "Open tasks", value: n(openTasks) },
+        { label: "Wiki pages", value: n(wikiPages) },
+        { label: "Documents", value: n(documents) },
+        { label: "Team", value: n(members) },
+      ],
+      lastSyncedAt: lastScan?.createdAt.toISOString() ?? null,
+    },
+    meetings: {
+      state: lastMeeting ? "ready" : "setup",
+      detail: lastMeeting ? "Scribe brings in Google Meet notes as they're written." : "No meeting notes have come in yet.",
+      stats: [{ label: "Meetings, last 30 days", value: n(meetings) }],
+      lastSyncedAt: lastMeeting?.createdAt.toISOString() ?? null,
+    },
+    drive: {
+      state: googleConnected === 0 ? "setup" : googleConnected < members ? "partly" : "ready",
+      detail: `${googleConnected} of ${members} people have connected Google; it reads Drive as each of them.`,
+      stats: [
+        { label: "Clients with a Drive folder", value: `${driveFolders} of ${activeClients}` },
+        { label: "People connected", value: `${googleConnected} of ${members}` },
+      ],
+      lastSyncedAt: null,
+    },
+    slack: {
+      state: !slackToken ? "setup" : channelCount === null ? "partly" : "ready",
+      detail: !slackToken
+        ? "Slack isn't connected."
+        : channelCount === null
+          ? "Connected, but Slack wouldn't list its channels just now."
+          : `Foundry's app is in ${channelCount} channel${channelCount === 1 ? "" : "s"}; add it to a channel to include it.`,
+      stats: [
+        { label: "Channels Foundry is in", value: channelCount === null ? "?" : n(channelCount) },
+        { label: "Clients with an internal channel", value: `${internalChannels} of ${activeClients}` },
+      ],
+      lastSyncedAt: null,
+    },
+    calendar: {
+      state: googleConnected === 0 ? "setup" : googleConnected < members ? "partly" : "ready",
+      detail: `Each person's own calendar; ${googleConnected} of ${members} have connected Google.`,
+      stats: [{ label: "People connected", value: `${googleConnected} of ${members}` }],
+      lastSyncedAt: null,
+    },
+    github: {
+      state: !hasGithubToken() ? "setup" : repos ? "ready" : "partly",
+      detail: hasGithubToken() ? `Gitwork's GitHub account reads ${repos} linked repositor${repos === 1 ? "y" : "ies"}.` : "No GitHub token on the server.",
+      stats: [{ label: "Repositories linked", value: n(repos) }],
+      lastSyncedAt: null,
+    },
+    figma: {
+      state: !figmaOn ? "setup" : figmaDesigns ? "ready" : "partly",
+      detail: figmaOn ? `The workspace's Figma token reads ${figmaDesigns} linked design${figmaDesigns === 1 ? "" : "s"}.` : "No Figma token yet.",
+      stats: [{ label: "Figma designs linked", value: n(figmaDesigns) }],
+      lastSyncedAt: null,
+    },
+    web: {
+      state: sites ? "ready" : "partly",
+      detail: "Screenshots only of a client's own live or staging addresses.",
+      stats: [{ label: "Platforms with an address", value: n(sites) }],
+      lastSyncedAt: null,
+    },
+    memory: {
+      state: "ready",
+      detail: "Each person's notes, only ever read into their own chats.",
+      stats: [
+        { label: "Notes", value: n(memories) },
+        { label: "People using it", value: n(memoryPeople) },
+      ],
+      lastSyncedAt: null,
+    },
+  };
+
+  return {
+    checkedAt: now.toISOString(),
+    sources: KNOWLEDGE_SOURCES.map(({ tools, ...s }) => ({
+      ...s,
+      ...facts[s.id],
+      enabled: !off.has(s.id),
+      lastUsedAt: lastUse.get(s.id)?.at ?? null,
+      usesLast30Days: lastUse.get(s.id)?.count ?? 0,
+      toolCount: tools.length,
+    })),
+  };
+}

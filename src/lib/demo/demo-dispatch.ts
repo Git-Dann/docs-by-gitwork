@@ -5,6 +5,7 @@
  */
 
 import { buildBrief, type BriefTask } from "@/lib/dispatch/brief";
+import { KNOWLEDGE_SOURCES } from "@/lib/dispatch/sources";
 
 interface DemoEvent {
   event: string;
@@ -106,7 +107,42 @@ function demoBrief(taskId: string | null) {
 }
 
 /** The other Dispatch routes on the demo. */
-export function resolveDemoDispatch(pathname: string, search?: URLSearchParams): unknown | undefined {
+/** Sources switched off on the demo's Knowledge base, kept for the page's life. */
+const demoDisabled = new Set<string>(["web"]);
+
+/** Settings → Knowledge base on sample figures (§244): the real sources list, invented state. */
+function demoKnowledge() {
+  const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+  const facts: Record<string, { state: "ready" | "partly" | "setup"; detail: string; stats: { label: string; value: string }[]; lastUsedAt: string | null; uses: number; lastSyncedAt: string | null }> = {
+    foundry: { state: "ready", detail: "Always on. Read as the person asking; admins reach every action.", stats: [{ label: "Active clients", value: "13" }, { label: "Open tasks", value: "412" }, { label: "Wiki pages", value: "186" }, { label: "Documents", value: "74" }, { label: "Team", value: "21" }], lastUsedAt: ago(0.2), uses: 640, lastSyncedAt: ago(5) },
+    meetings: { state: "ready", detail: "Scribe brings in Google Meet notes as they're written.", stats: [{ label: "Meetings, last 30 days", value: "38" }], lastUsedAt: ago(26), uses: 22, lastSyncedAt: ago(3) },
+    drive: { state: "partly", detail: "7 of 21 people have connected Google; it reads Drive as each of them.", stats: [{ label: "Clients with a Drive folder", value: "9 of 13" }, { label: "People connected", value: "7 of 21" }], lastUsedAt: ago(4), uses: 51, lastSyncedAt: null },
+    slack: { state: "ready", detail: "Foundry's app is in 16 channels; add it to a channel to include it.", stats: [{ label: "Channels Foundry is in", value: "16" }, { label: "Clients with an internal channel", value: "11 of 13" }], lastUsedAt: ago(1), uses: 133, lastSyncedAt: null },
+    calendar: { state: "partly", detail: "Each person's own calendar; 7 of 21 have connected Google.", stats: [{ label: "People connected", value: "7 of 21" }], lastUsedAt: ago(30), uses: 9, lastSyncedAt: null },
+    github: { state: "ready", detail: "Gitwork's GitHub account reads 14 linked repositories.", stats: [{ label: "Repositories linked", value: "14" }], lastUsedAt: ago(52), uses: 17, lastSyncedAt: null },
+    figma: { state: "partly", detail: "The workspace's Figma token reads 6 linked designs.", stats: [{ label: "Figma designs linked", value: "6" }], lastUsedAt: null, uses: 0, lastSyncedAt: null },
+    web: { state: "ready", detail: "Screenshots only of a client's own live or staging addresses.", stats: [{ label: "Platforms with an address", value: "19" }], lastUsedAt: null, uses: 0, lastSyncedAt: null },
+    memory: { state: "ready", detail: "Each person's notes, only ever read into their own chats.", stats: [{ label: "Notes", value: "23" }, { label: "People using it", value: "8" }], lastUsedAt: ago(6), uses: 12, lastSyncedAt: null },
+  };
+  return {
+    checkedAt: new Date().toISOString(),
+    sources: KNOWLEDGE_SOURCES.map(({ tools, ...s }) => {
+      const f = facts[s.id];
+      return { ...s, state: f.state, detail: f.detail, stats: f.stats, lastUsedAt: f.lastUsedAt, usesLast30Days: f.uses, lastSyncedAt: f.lastSyncedAt, enabled: !demoDisabled.has(s.id), toolCount: tools.length };
+    }),
+  };
+}
+
+export function resolveDemoDispatch(pathname: string, search?: URLSearchParams, init?: RequestInit): unknown | undefined {
+  if (pathname === "/api/dispatch/knowledge") return demoKnowledge();
+  if (pathname === "/api/dispatch/settings" && init?.method === "PATCH" && typeof init.body === "string") {
+    const body = JSON.parse(init.body) as { disabledSources?: string[] };
+    if (body.disabledSources) {
+      demoDisabled.clear();
+      for (const id of body.disabledSources) demoDisabled.add(id);
+    }
+    return {};
+  }
   if (pathname === "/api/dispatch/brief") return demoBrief(search?.get("taskId") ?? null);
   if (pathname === "/api/dispatch/conversations") return { available: true, conversations: [] };
   if (pathname === "/api/dispatch/memories") return { memories: [{ id: "demo-m1", text: "Works on the iOS app for Northwind." }, { id: "demo-m2", text: "Prefers short answers with bullet points." }] };
