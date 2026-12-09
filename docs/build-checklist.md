@@ -303,7 +303,7 @@ npm run test:isolation
 
 The script starts the local PostgreSQL 16 cluster, recreates `foundry_isolation` and applies the
 schema. It refuses any database with another name. CI runs the same suite in its own `isolation`
-job against a Postgres service. One run takes about 100 seconds.
+job against a Postgres service on production's image (`pgvector/pgvector:pg17`, §246). One run takes about 100 seconds.
 
 Scheduled jobs have their own file, `tests/isolation/crons.test.ts`. It checks that the docs backup
 never borrows another business's Google account.

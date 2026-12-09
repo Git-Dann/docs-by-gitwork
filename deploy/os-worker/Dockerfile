@@ -18,8 +18,10 @@ RUN git clone --depth 1 --branch ${WHISPER_REF} https://github.com/ggml-org/whis
 
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg libgomp1 && rm -rf /var/lib/apt/lists/*
-RUN pip install --no-cache-dir torch torchaudio --index-url https://download.pytorch.org/whl/cpu \
- && pip install --no-cache-dir "pyannote.audio>=4.0" huggingface_hub
+# Bounded to the current majors so a rebuild can't silently jump to a new torch or pyannote major.
+# pyannote.audio 4.x needs torch and torchaudio >= 2.8.
+RUN pip install --no-cache-dir "torch>=2.8,<3" "torchaudio>=2.8,<3" --index-url https://download.pytorch.org/whl/cpu \
+ && pip install --no-cache-dir "pyannote.audio>=4.0,<5" huggingface_hub
 RUN --mount=type=secret,id=hf_token \
     python -c "import os; from huggingface_hub import snapshot_download; snapshot_download('pyannote/speaker-diarization-community-1', local_dir='/opt/pyannote/community-1', token=open('/run/secrets/hf_token').read().strip())"
 COPY --from=whisper /opt/whisper /opt/whisper

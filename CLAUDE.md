@@ -1009,3 +1009,4 @@ be resolved by reading. Do not renumber either one.
 - **§243** — Dispatch for admins reaches all of Foundry
 - **§244** — Dispatch's knowledge base: all of Drive and Slack, and a page to see it
 - **§245** — The library: files Dispatch can read, and Gmail
+- **§246** — Safe dependency updates, and CI tests on production's Postgres
