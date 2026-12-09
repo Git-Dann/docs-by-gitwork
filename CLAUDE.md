@@ -1007,3 +1007,4 @@ be resolved by reading. Do not renumber either one.
 - **§241** — The MCP reaches every page of a client's wiki
 - **§242** — The Foundry OS assistant gets the whole wiki too
 - **§243** — Dispatch for admins reaches all of Foundry
+- **§244** — Dispatch's knowledge base: all of Drive and Slack, and a page to see it

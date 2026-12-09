@@ -100,6 +100,8 @@ const patchSchema = z
     figmaToken: z.string().trim().min(10).max(200).nullable().optional(),
     /** A new Anthropic Admin key; null removes it. */
     anthropicAdminKey: z.string().trim().min(20).max(300).nullable().optional(),
+    /** Knowledge sources switched off (Settings → Knowledge base, §244); unknown ids are dropped. */
+    disabledSources: z.array(z.string().max(40)).max(20).optional(),
   })
   .strict();
 
@@ -115,6 +117,10 @@ export async function PATCH(req: Request) {
     if (body.assistantEnabled !== undefined) nextConfig.assistantEnabled = body.assistantEnabled;
     if (body.budgetUsd !== undefined) nextConfig.budgetUsd = body.budgetUsd;
     if (body.budgetSince !== undefined) nextConfig.budgetSince = body.budgetSince;
+    if (body.disabledSources !== undefined) {
+      const { disabledSources } = await import("@/lib/dispatch/sources");
+      nextConfig.disabledSources = disabledSources(body.disabledSources);
+    }
 
     const data: Prisma.WorkspaceUpdateInput = { dispatchConfig: nextConfig as Prisma.InputJsonValue };
     if (body.figmaToken !== undefined) {
@@ -156,6 +162,7 @@ export async function PATCH(req: Request) {
         ...(body.assistantEnabled !== undefined ? { assistantEnabled: body.assistantEnabled } : {}),
         ...(body.budgetUsd !== undefined ? { budgetUsd: body.budgetUsd } : {}),
         ...(body.budgetSince !== undefined ? { budgetSince: body.budgetSince } : {}),
+        ...(body.disabledSources !== undefined ? { disabledSources: nextConfig.disabledSources } : {}),
         ...(body.figmaToken !== undefined ? { figmaToken: body.figmaToken === null ? "removed" : "set" } : {}),
         ...(body.anthropicAdminKey !== undefined ? { anthropicAdminKey: body.anthropicAdminKey === null ? "removed" : "set" } : {}),
       },

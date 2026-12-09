@@ -837,10 +837,12 @@ function BriefView({
 
       {/* The task Dispatch was opened from */}
       {brief?.focus ? (
-        <div className="relative overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] py-3 pl-4 pr-3">
-          <span aria-hidden className={cn("absolute inset-y-0 left-0 w-[3px]", TONE_BAR[brief.focus.tone])} />
+        <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
+          {/* No coloured side bar: it bent round the rounded corner (Dan's rule, DESIGN.md); the
+              dot by the label carries the tone instead. */}
           <div className="flex items-start gap-2">
-            <p className="text-[10.5px] font-medium uppercase tracking-[0.8px] text-[var(--text-4)]" style={MONO}>
+            <p className="flex items-center gap-1.5 text-[10.5px] font-medium uppercase tracking-[0.8px] text-[var(--text-4)]" style={MONO}>
+              <span aria-hidden className={cn("h-1.5 w-1.5 rounded-full", TONE_BAR[brief.focus.tone])} />
               This task
             </p>
             <button type="button" onClick={onClearFocus} aria-label="Not about this task" title="Brief me on the whole client" className="-mr-1 -mt-1 ml-auto rounded-[6px] p-1 text-[var(--text-4)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">

@@ -35,6 +35,7 @@ import { assertStillAllowed, openScope, type DispatchScope } from "./scope";
 import { CODE_TOOLS } from "./tools-code";
 import { DESIGN_TOOLS } from "./tools-design";
 import { FOUNDRY_TOOLS } from "./tools-foundry";
+import { WIDE_TOOLS } from "./tools-wide";
 import { clipGuide, downloadableAsText, guideQuery, pickGuides } from "@/lib/dispatch/drive-guide";
 
 // ─── Types ──────────────────────────────────────────────────────────────────
@@ -74,6 +75,8 @@ export interface ToolContext {
   conversationId: string;
   /** Pictures this question may still bring in; tools that return one take a slot first. */
   imagesLeft: number;
+  /** Knowledge sources a Super Admin switched off (Settings → Knowledge base, §244). */
+  disabledSources?: readonly string[];
 }
 
 export interface DispatchTool<S extends z.ZodTypeAny = z.ZodTypeAny> {
@@ -1361,6 +1364,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   forget,
   // §243: Admins and Super Admins reach every Foundry action (reads straight away, changes confirmed).
   ...FOUNDRY_TOOLS,
+  // §244: all of Drive and every Slack channel Foundry is in, for the same people.
+  ...WIDE_TOOLS,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));
@@ -1378,6 +1383,27 @@ export function toolStatus(name: string): string {
  * Run one tool call as the asker. Re-checks access first, validates the input, and always
  * returns text (errors included) so the model can recover; never throws to the loop.
  */
+/** When each source was last written as used, per workspace, in this process. */
+const lastNoted = new Map<string, number>();
+const NOTE_EVERY_MS = 5 * 60 * 1000;
+
+/**
+ * Records that Dispatch used a knowledge source, for Settings → Knowledge base's "last used"
+ * (§244). At most one row every few minutes per source, and never in the way of an answer.
+ */
+function noteSourceUse(workspaceId: string, source: string): void {
+  const key = `${workspaceId}:${source}`;
+  const now = Date.now();
+  if (now - (lastNoted.get(key) ?? 0) < NOTE_EVERY_MS) return;
+  lastNoted.set(key, now);
+  try {
+    void prisma.dispatchSourceUse.create({ data: { workspaceId, source } }).catch(() => lastNoted.delete(key));
+  } catch {
+    // Recording use is never worth failing an answer for.
+    lastNoted.delete(key);
+  }
+}
+
 export async function runTool(
   scope: DispatchScope,
   name: string,
@@ -1392,7 +1418,12 @@ export async function runTool(
     if (!parsed.success) {
       return { text: `That input wasn't right: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`, isError: true };
     }
+    // A source switched off in Settings → Knowledge base (§244): its tools say so instead.
+    const { sourceOfTool, sourceOffMessage } = await import("@/lib/dispatch/sources");
+    const source = sourceOfTool(name);
+    if (ctx?.disabledSources?.includes(source)) return { text: sourceOffMessage(source), isError: true };
     const out = await t.run(scope, parsed.data, ctx);
+    if (!out.isError) noteSourceUse(scope.user.workspaceId, source);
     return { ...out, text: finaliseToolText(out.text, { canSeeMoney: scope.canSeeMoney, cap: t.codeSized ? CODE_CHAR_CAP : RESULT_CHAR_CAP }) };
   } catch (err) {
     const msg = err instanceof Error ? err.message : "Something went wrong.";
