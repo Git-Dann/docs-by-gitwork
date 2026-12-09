@@ -61,6 +61,11 @@ ENV NEXT_PUBLIC_APP_VERSION=$APP_VERSION
 # heap there would just reserve memory the app never uses.
 ENV NODE_OPTIONS=--max-old-space-size=8192
 
+# next build's own typecheck and lint are skipped here (next.config.ts): CI has already run tsc and
+# ESLint on the PR, and repeating them in this stage ran the runner out of memory — "cannot allocate
+# memory" at "Linting and checking validity of types" (9 Dec 2026), failing #1012's deploy.
+ENV NEXT_SKIP_BUILD_CHECKS=1
+
 RUN npm run build
 
 # ── runner ───────────────────────────────────────────────────────────────────
