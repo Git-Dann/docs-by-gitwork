@@ -23,6 +23,8 @@ export type AuditAction =
   | "settings.pulse_pricing.updated"
   | "settings.pulse_embed.updated"
   | "settings.dispatch.updated"
+  // An Admin or Super Admin confirmed a Foundry action Dispatch proposed (§243); target = the action.
+  | "dispatch.foundry_action"
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"
   | "platform.workspace.created"

@@ -4372,6 +4372,11 @@ function rpcError(id: JsonRpcId, code: number, message: string): JsonRpcResponse
 // Surfaced for the smoke test (and any future internal caller).
 export const _testing = { TOOLS, stripHeavyMedia };
 
+/** Every MCP tool, for first-party callers that let the model pick one (Dispatch for admins, §243). */
+export function mcpToolCatalog(): readonly ToolDef[] {
+  return TOOLS;
+}
+
 /** One MCP tool by name, for other first-party callers (the Foundry OS assistant, §231). */
 export function mcpToolByName(name: string): ToolDef | undefined {
   return TOOL_BY_NAME.get(name);

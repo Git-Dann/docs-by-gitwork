@@ -172,6 +172,8 @@ export async function runTurn(
         roleLabel: ROLES.find((r) => r.id === scope.user.role)?.label ?? scope.user.role,
         askerTitle: people.askerTitle,
         leadership: people.leadership,
+        // Not in a channel: an admin's whole-workspace view isn't for everyone reading it.
+        fullAccess: scope.isAdmin && !scope.inChannel,
         memories: memories.map((m) => m.text),
         clientName: scope.client.name,
         clientCount: own.length,
