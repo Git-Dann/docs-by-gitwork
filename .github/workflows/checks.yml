@@ -47,6 +47,10 @@ jobs:
       # spelled out.
       - name: Build the vendored editor
         run: npm run build:editor
+        # tsup's worker ran out of the default heap on GitHub's runners (9 Dec 2026, §243); the
+        # Docker build already gives Node 8 GB for the same step.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Generate Prisma client
         run: npm run db:generate
@@ -135,6 +139,10 @@ jobs:
       # spelled out.
       - name: Build the vendored editor
         run: npm run build:editor
+        # tsup's worker ran out of the default heap on GitHub's runners (9 Dec 2026, §243); the
+        # Docker build already gives Node 8 GB for the same step.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Generate Prisma client
         run: npm run db:generate
@@ -200,6 +208,10 @@ jobs:
       # spelled out.
       - name: Build the vendored editor
         run: npm run build:editor
+        # tsup's worker ran out of the default heap on GitHub's runners (9 Dec 2026, §243); the
+        # Docker build already gives Node 8 GB for the same step.
+        env:
+          NODE_OPTIONS: --max-old-space-size=6144
 
       - name: Generate Prisma client
         run: npm run db:generate
