@@ -18,7 +18,7 @@
  * handler pulls in Prisma and the whole server tree, neither of which a node test wants.
  */
 import { describe, expect, it } from "vitest";
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 
 const ROOT = process.cwd();
@@ -29,13 +29,14 @@ function toolNames(relative: string, indent = 4): string[] {
   return [...src.matchAll(new RegExp(`^ {${indent}}name: "([a-z_]+)",$`, "gm"))].map((m) => m[1]).sort();
 }
 
-// The monitor tools live in their own module (a factory spread into TOOLS), one level deeper.
+// Tools in their own modules (a factory spread into TOOLS) are found by file name: every
+// `src/server/mcp/*-tools.ts`. Listing them by hand is how seven document tools once shipped with
+// none of them in the catalog a user reads (§238): a new module was simply never added here.
+const MODULE_INDENT: Record<string, number> = { "document-tools.ts": 4 };
+const toolModules = readdirSync(join(ROOT, "src/server/mcp")).filter((f) => f.endsWith("-tools.ts"));
 const handler = [
   ...toolNames("src/server/mcp/handler.ts"),
-  ...toolNames("src/server/mcp/monitor-tools.ts", 6),
-  // Spread into TOOLS from its own module (§211). It was NOT scanned here until §238, which is
-  // why seven document tools shipped and none of them ever reached the catalog a user reads.
-  ...toolNames("src/server/mcp/document-tools.ts"),
+  ...toolModules.flatMap((f) => toolNames(`src/server/mcp/${f}`, MODULE_INDENT[f] ?? 6)),
 ].sort();
 const catalog = toolNames("src/components/settings/mcp-tools-catalog.tsx");
 
@@ -44,6 +45,16 @@ describe("MCP tool lists agree", () => {
     // Without this, a regex that matched nothing would report two empty lists as equal.
     expect(handler.length).toBeGreaterThan(20);
     expect(catalog.length).toBeGreaterThan(20);
+  });
+
+  it("every tool module is actually spread into the registry", () => {
+    // A module that's written and tested but never spread into TOOLS ships nothing.
+    const src = readFileSync(join(ROOT, "src/server/mcp/handler.ts"), "utf8");
+    for (const f of toolModules) {
+      const factory = readFileSync(join(ROOT, `src/server/mcp/${f}`), "utf8").match(/export function (build[A-Za-z]+Tools)\(/)?.[1];
+      if (!factory) continue;
+      expect(src, `${f}: ${factory} is never spread into TOOLS`).toMatch(new RegExp(`\\.\\.\\.${factory}\\(`));
+    }
   });
 
   it("every registered tool is described in the user-facing catalog", () => {

@@ -2370,3 +2370,45 @@ sign-in redirect and the slug fix-up now keep `?section=`, so signing in lands o
 
 **What a person's visit costs.** Nothing more. The full preview is built only when the request comes
 from a crawler. A person's visit keeps the light title read (§140).
+
+## §241 — The MCP reaches every page of a client's wiki
+
+Dan asked whether the MCP had tools for all the wiki pages. It didn't. The Plan, Monitors, Running
+costs, Comparisons and the doc pages were covered; Requests, Resources, Updates, Estimates, Charts,
+Metrics, Launchpad, Code Handover, Golf Data, the Design System and the Timeline's milestones had
+nothing, and the Changelog, Pages, Platforms, Designs and Course requests could be added to but not
+edited. 62 tools close that, in five modules spread into `TOOLS` (145 tools in all):
+
+| Module | Tools |
+|---|---|
+| `request-tools.ts` | `list_requests`, `get_request`, `create_request`, `update_request` (release by version, §239), `delete_request`, `comment_request`, `promote_request`, `list_request_categories` |
+| `resource-update-tools.ts` | `list_resources`, `add_resource`, `update_resource`, `delete_resource`, `list_updates`, `get_update`, `draft_update`, `publish_update`, `update_update`, `delete_update` |
+| `wiki-content-tools.ts` | `list_changelog`, `update_changelog_entry`, `approve_changelog_entry`, `delete_changelog_entry`, `upsert_text_page`, `delete_text_page`, `update_platform`, `remove_platform`, `update_design`, `remove_design`, `update_course_request`, `delete_course_request` |
+| `planning-tools.ts` | `list_estimates`, `get_estimate`, `create_estimate`, `update_estimate`, `delete_estimate`, `list_charts`, `get_chart`, `upsert_chart`, `delete_chart`, `get_metrics`, `update_metrics_settings`, `refresh_metrics`, `get_timeline`, `upsert_milestone`, `delete_milestone` |
+| `delivery-kit-tools.ts` | `get_launchpad`, `update_launchpad_item`, `answer_launchpad_question`, `add_launchpad_item`, `delete_launchpad_item`, `list_code_modules`, `get_code_module`, `upsert_code_module`, `add_code_version`, `update_code_version`, `create_code_variant`, `set_code_lock`, `list_code_versions`, `restore_code_version`, `get_golf_data`, `get_design_system`, `set_design_system` |
+
+**The same rules as the app.** Every tool resolves the client against what the caller can see
+first, and calls the server function the REST route calls, so a change made through Claude has the
+side effects a person's would (the request webhook and release sync, the changelog's Slack ping,
+the code lock). Every id passed in is looked up inside that client's own rows, so another client's
+id is "not found" and nothing is written; each module has a test for it, sabotage-checked. Writes
+refuse client guests. Extra gates follow the routes: promoting a request is Admin+, changelog and
+Pages writes are Developer rank, platforms, designs, course requests, estimates, charts, metrics,
+Launchpad, the Design System and publishing an update need 'Manage clients'.
+
+**What never comes back.** Tokens (a linked document's share link, the Design System's public link,
+the metrics API token), platform credentials, base64 images and file bytes, Golf Data's end-user
+data and integration secrets, and the internal `facts` behind a drafted update. Code Handover file
+contents come back only for a named version, capped.
+
+**Deliberately not tools.** File uploads; Golf Data's run-job and drill-downs; deleting Code
+Handover modules or versions; Launchpad legal-doc bodies and approval (a client decision); editing a
+request's category or another person's reply. Turning sections on and off stays with
+`enable_wiki_section`; the Timeline's feature blocks are the task-category tools.
+
+**Nothing in Updates sends anything.** Publishing shows the update on the client's wiki; the email
+is still sent by the team from Gmail, as in the app. The tool descriptions say so.
+
+**The catalog check finds modules itself.** `tool-catalog-parity.test.ts` listed tool modules by
+hand, which is how §238's document tools once missed the catalog. It now reads every
+`src/server/mcp/*-tools.ts`, and fails if a module's `build…Tools` is never spread into `TOOLS`.
