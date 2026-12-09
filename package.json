@@ -199,7 +199,8 @@
     "@univerjs/core": {
       "nanoid": "^5.1.16"
     },
-    "unzipper": "0.12.5"
+    "unzipper": "0.12.5",
+    "echarts": "6.1.0"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

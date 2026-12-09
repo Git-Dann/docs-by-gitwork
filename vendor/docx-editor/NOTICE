@@ -12,12 +12,29 @@ The `docx-editor/` directory is a working fork of:
   Copyright (c) 2024 EigenPal
   Licensed under the MIT License.
 
-The upstream MIT license is preserved verbatim at `docx-editor/LICENSE`
-and continues to govern the files under `docx-editor/` (parser,
-serializer, ProseMirror schema, layout-painter, React component, e2e
-suite). Our fork's modifications to those files inherit the MIT terms;
-new files added under `docx-editor/` are also MIT for consistency with
+The MIT license continues to govern the files under this directory
+(parser, serializer, ProseMirror schema, layout-painter, React
+component, e2e suite). Our fork's modifications to those files inherit
+the MIT terms; new files added here are also MIT for consistency with
 the upstream tree.
+
+  NOTE (Gitwork, Dec 2026). As Casual Office wrote it, this paragraph
+  said the upstream MIT license was "preserved verbatim at
+  `docx-editor/LICENSE`". In the tree we vendored, that path holds
+  Casual Office's own Apache-2.0 text, so the MIT notice the license
+  itself requires to be kept was not present at all. The MIT terms are
+  now carried beside this file as `LICENSE.eigenpal-MIT`, with the
+  upstream copyright line the NOTICE states. It is the standard MIT
+  text, not a byte-for-byte copy retrieved from upstream: the MIT-era
+  `LICENSE` commit is older than the history we could fetch.
+
+  Upstream has since RELICENSED. `eigenpal/docx-editor` is Apache-2.0
+  today, except `packages/editor-api/`, `packages/pro/`,
+  `packages/docx-to-pdf/` and `packages/telemetry/`, which carry the
+  "EigenPal Pro Evaluation License 1.0" — source-available, not open
+  source. Never cherry-pick from those four directories. If a fix is
+  taken from upstream, take it only from an Apache-licensed path and
+  record where it came from.
 
 Files outside `docx-editor/` — including the bundled Dockerfile,
 docker-compose configuration, CI workflows, fidelity-comparison
