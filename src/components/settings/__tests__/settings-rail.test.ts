@@ -17,7 +17,7 @@ const RENDERED_SECTIONS = [
   "integrations", "mcp",
   "agents", "checks", "curator", "foreman", "dispatch", "knowledge",
   "labs",
-  "developer",
+  "developer", "dependencies",
   "audit", "privacy",
 ] as const;
 

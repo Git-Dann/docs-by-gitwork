@@ -37,6 +37,9 @@ const LaunchpadTemplatesTab = dynamic(() =>
 const OnboardingFormsTab = dynamic(() =>
   import("@/components/settings/onboarding/forms-tab").then((m) => ({ default: m.OnboardingFormsTab })),
 );
+const DependenciesPanel = dynamic(() =>
+  import("@/components/settings/dependencies-panel").then((m) => ({ default: m.DependenciesPanel })),
+);
 const McpAdminPanel = dynamic(() =>
   import("@/components/settings/mcp-admin-panel").then((m) => ({ default: m.McpAdminPanel })),
 );
@@ -69,6 +72,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "analytics", // link-out rail entry — redirects to the full-page /app/analytics
   "audit",
   "developer",
+  "dependencies", // what Foundry runs on and what's out of date (§247), Admin+
   "privacy",
   "workspace", // legacy
 ];
@@ -91,6 +95,7 @@ const ADMIN_ONLY_SECTIONS = new Set<SettingsSectionId>([
   "launchpad",
   "foreman",
   "appearance",
+  "dependencies",
 ]);
 
 // Old standalone routes now live in different sections — redirect for back-compat.
@@ -245,6 +250,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     title: "Developer",
     subtitle: "External API key, bulk dev import, REST reference.",
   },
+  dependencies: {
+    title: "Dependencies",
+    subtitle: "What Foundry runs on, and what's out of date.",
+  },
   privacy: {
     title: "Privacy & data",
     subtitle: "Data exports, retention, workspace deletion.",
@@ -362,6 +371,7 @@ export default async function SettingsSectionPage({
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}
         {sectionId === "developer" ? <DeveloperTab apiKeyConfigured={apiKeyConfigured} /> : null}
+        {sectionId === "dependencies" ? <DependenciesPanel /> : null}
         {sectionId === "privacy" ? <PrivacySection /> : null}
         {sectionId === "workspace" ? <LegacyWorkspaceRedirect /> : null}
       </SettingsShell>

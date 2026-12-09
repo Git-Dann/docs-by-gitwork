@@ -54,6 +54,7 @@ export type SettingsSectionId =
   | "analytics"
   | "audit"
   | "developer"
+  | "dependencies"
   | "privacy"
   // Back-compat: the old "workspace" mega-section
   | "workspace";
@@ -195,9 +196,13 @@ const GROUPS: SectionGroup[] = [
       {
         id: "developer",
         label: "Developer",
-        description: "API key, REST reference.",
+        description: "API key, dependencies.",
         icon: CommandLineIcon,
-        sections: [{ id: "developer", label: "Developer", permission: "settings.developer" }],
+        sections: [
+          { id: "developer", label: "Developer", permission: "settings.developer" },
+          // What Foundry runs on and what's out of date (§247). Admins and Super Admins.
+          { id: "dependencies", label: "Dependencies", adminOnly: true },
+        ],
       },
       {
         id: "records",
