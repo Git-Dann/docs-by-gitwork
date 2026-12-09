@@ -92,9 +92,12 @@ jobs:
         # Build step only, mirroring the Dockerfile: tsc, eslint and vitest run in their own
         # processes and are nowhere near the limit, and giving them a large heap would only
         # mask a genuine regression in one of them.
+        # tsc and ESLint run as their own steps (or in the verify job); repeating them inside
+        # `next build` is what shut the runner down (9 Dec 2026). See next.config.ts.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-        run: npx next build
+          NEXT_SKIP_BUILD_CHECKS: "1"
+        run: npx next build --no-lint
 
   # Two businesses must never see or change each other's data (tests/isolation, docs/build-checklist.md §4b).
   # The one job here that needs a database: a throwaway Postgres service, created fresh per run and
@@ -218,9 +221,12 @@ jobs:
 
       # `npx next build`, never `npm run build` (that one runs prisma db push).
       - name: Build
+        # tsc and ESLint run as their own steps (or in the verify job); repeating them inside
+        # `next build` is what shut the runner down (9 Dec 2026). See next.config.ts.
         env:
           NODE_OPTIONS: --max-old-space-size=6144
-        run: npx next build
+          NEXT_SKIP_BUILD_CHECKS: "1"
+        run: npx next build --no-lint
 
       - name: Schema and seed on the throwaway database
         run: ./scripts/smoke-db.sh

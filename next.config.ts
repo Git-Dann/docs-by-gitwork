@@ -13,6 +13,11 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
 
 const nextConfig: NextConfig = {
   output: "standalone",
+  // CI only (checks.yml sets it): the verify job has already run `tsc --noEmit` and ESLint as their
+  // own steps, and `next build` repeating them in the same runner was what killed it — "The runner
+  // has received a shutdown signal" at "Linting and checking validity of types", three runs in a
+  // row on 9 Dec 2026. The Docker build that deploys never sets it, so production keeps both checks.
+  typescript: { ignoreBuildErrors: process.env.NEXT_SKIP_BUILD_CHECKS === "1" },
   // Drop the `X-Powered-By: Next.js` response header — it volunteers the framework
   // to anyone fingerprinting the stack for known CVEs, and buys nothing.
   // (`Server: nginx/1.24.0` was the matching disclosure on the proxy. The nginx

@@ -61,6 +61,11 @@ mutate whatever database `DATABASE_URL` points at. For the same reason CI never 
 script. (`next build` itself needs no database — it compiles and prerenders all 101 static pages
 without one.)
 
+In CI that build runs as `next build --no-lint` with `NEXT_SKIP_BUILD_CHECKS=1`, which skips Next's
+own typecheck: `tsc` and ESLint have already run as their own steps, and doing them twice in one
+runner shut it down (Dec 2026). A local `npx next build`, and the Docker build that deploys, still
+run both.
+
 ---
 
 ## 2. What the UI audit checks, and why each rule exists
