@@ -49,9 +49,9 @@ const UNCHECKED_LISTS: Array<{ file: string; needle: string; why: string }> = [
     why: "SHARE_SECTION_LABELS — the share toggle is filtered out without a label",
   },
   {
-    file: "app/wiki/[slug]/[token]/page.tsx",
+    file: "lib/wiki-share-preview.ts",
     needle: 'launchpad: "Launchpad"',
-    why: "SECTION_LABELS — a per-section share link would title itself 'Wiki'",
+    why: "WIKI_SHARE_SECTION_LABELS — a per-section share link would title itself 'Wiki' (§240)",
   },
   {
     file: "components/clients/wiki/wiki-workspace.tsx",

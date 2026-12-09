@@ -31,8 +31,8 @@ const LABEL_SITES = [
   "src/components/clients/wiki/wiki-access-settings.tsx",
   // The section itself — its own header, toolbar and empty states.
   "src/components/clients/wiki/documents-section.tsx",
-  // Client-facing: the share page's section heading, and the OG card's label.
-  "src/app/wiki/[slug]/[token]/page.tsx",
+  // Client-facing: the share link's title and preview (§240), and the OG card's label.
+  "src/lib/wiki-share-preview.ts",
   "src/lib/og/load-entity.ts",
 ];
 
@@ -51,7 +51,7 @@ const NEW_LABEL = /"Resources"|\/\/ RESOURCES|Search resources|No resources (yet
  * so plural-only cannot become a hole.
  */
 const SECTION_LABEL_MAPS = [
-  "src/app/wiki/[slug]/[token]/page.tsx",
+  "src/lib/wiki-share-preview.ts",
   "src/lib/og/load-entity.ts",
 ];
 
