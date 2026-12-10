@@ -152,51 +152,28 @@ export function MergeAccountsCard({ members, onMerged }: { members: ManagedMembe
     setConfirming(false);
   }
 
+  // A rare, irreversible action, so it's one quiet row here and the whole thing happens in a
+  // dialog: choose the two accounts, then confirm. The page isn't painted red for something
+  // used a few times a year.
+  const [open, setOpen] = useState(false);
+  const close = () => {
+    if (loading) return;
+    setOpen(false);
+    setConfirming(false);
+  };
+
   return (
     <SettingsCard
       title="Merge accounts"
       description="For one person with two accounts, such as an old email and their work one."
-      tone="danger"
-    >
-      <div className="grid gap-4 sm:grid-cols-2">
-        <AccountPicker
-          id="merge-keep"
-          label="Keep"
-          members={sorted}
-          choice={keepChoice}
-          onChoice={(v) => {
-            setKeepChoice(v);
-            setResult(null);
-          }}
-          email={keepOther}
-          onEmail={setKeepOther}
-        />
-        <AccountPicker
-          id="merge-from"
-          label="Merge in, then delete"
-          members={sorted}
-          choice={mergeChoice}
-          onChoice={(v) => {
-            setMergeChoice(v);
-            setResult(null);
-          }}
-          email={mergeOther}
-          onEmail={setMergeOther}
-        />
-      </div>
-      {same ? <p className="mt-2 text-xs text-[var(--danger-600)]">Choose two different accounts.</p> : null}
-      <div className="mt-4">
-        <Button type="button" variant="danger" disabled={!ready} onClick={() => setConfirming(true)}>
-          Merge accounts…
+      right={
+        <Button type="button" variant="secondary" size="xs" onClick={() => { setResult(null); setError(null); setOpen(true); }}>
+          Merge two accounts…
         </Button>
-      </div>
-      {error ? (
-        <p role="alert" className="mt-3 text-sm text-[var(--danger-600)]">
-          {error}
-        </p>
-      ) : null}
+      }
+    >
       {result ? (
-        <div className="mt-4 text-sm text-[var(--text-2)]">
+        <div className="text-sm text-[var(--text-2)]">
           <p className="font-medium text-[var(--text-1)]">
             Merged {result.merged} into {result.keep}. Moved across:
           </p>
@@ -206,26 +183,71 @@ export function MergeAccountsCard({ members, onMerged }: { members: ManagedMembe
             ))}
           </ul>
         </div>
-      ) : null}
+      ) : (
+        <p className="text-[13px] text-[var(--text-3)]">
+          Everything moves to the account you keep, then the other is deleted. Super Admins only.
+        </p>
+      )}
 
-      <Modal open={confirming} onClose={() => !loading && setConfirming(false)} title="Merge these accounts?" panelClassName="w-full max-w-md">
-        <div className="space-y-2 px-5 py-4 text-sm text-[var(--text-2)]">
-          <p>
-            Everything belonging to <strong>{mergeEmail}</strong> moves to <strong>{keepEmail}</strong>: client
-            assignments, tasks, leave, expenses and daily updates.
-          </p>
-          <p>
-            Then <strong>{mergeEmail}</strong> is deleted. This can&rsquo;t be undone.
-          </p>
-        </div>
-        <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
-          <Button type="button" variant="secondary" onClick={() => setConfirming(false)} disabled={loading}>
-            Cancel
-          </Button>
-          <Button type="button" variant="danger" onClick={run} loading={loading}>
-            Merge and delete
-          </Button>
-        </div>
+      <Modal open={open} onClose={close} title={confirming ? "MERGE THESE ACCOUNTS?" : "MERGE ACCOUNTS"} panelClassName="w-full max-w-xl">
+        {confirming ? (
+          <>
+            <div className="space-y-2 px-5 py-4 text-sm text-[var(--text-2)]">
+              <p>
+                Everything belonging to <strong>{mergeEmail}</strong> moves to <strong>{keepEmail}</strong>: client
+                assignments, tasks, leave, expenses and daily updates.
+              </p>
+              <p>
+                Then <strong>{mergeEmail}</strong> is deleted. This can&rsquo;t be undone.
+              </p>
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+              <Button type="button" variant="secondary" onClick={() => setConfirming(false)} disabled={loading}>
+                Back
+              </Button>
+              <Button type="button" variant="danger" onClick={() => void run().then(() => setOpen(false))} loading={loading}>
+                Merge and delete
+              </Button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="grid gap-4 px-5 py-4 sm:grid-cols-2">
+              <AccountPicker
+                id="merge-keep"
+                label="Keep"
+                members={sorted}
+                choice={keepChoice}
+                onChoice={setKeepChoice}
+                email={keepOther}
+                onEmail={setKeepOther}
+              />
+              <AccountPicker
+                id="merge-from"
+                label="Merge in, then delete"
+                members={sorted}
+                choice={mergeChoice}
+                onChoice={setMergeChoice}
+                email={mergeOther}
+                onEmail={setMergeOther}
+              />
+              {same ? <p className="text-xs text-[var(--danger-600)] sm:col-span-2">Choose two different accounts.</p> : null}
+              {error ? (
+                <p role="alert" className="text-sm text-[var(--danger-600)] sm:col-span-2">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+              <Button type="button" variant="secondary" onClick={close}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" disabled={!ready} onClick={() => setConfirming(true)}>
+                Merge accounts…
+              </Button>
+            </div>
+          </>
+        )}
       </Modal>
     </SettingsCard>
   );

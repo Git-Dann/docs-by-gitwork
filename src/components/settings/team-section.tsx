@@ -264,6 +264,11 @@ export function TeamSection() {
       {isAdmin ? (
         <SettingsCard
           title="Add people"
+          description={
+            addMode === "invite"
+              ? "A link for a work Google account. Anyone with it can join, unless you give an email: then only that address can."
+              : "For someone outside Gitwork. They start with no access, and Foundry never emails the password: tell them yourself."
+          }
           right={
             <Segmented
               label="Add"
@@ -278,15 +283,12 @@ export function TeamSection() {
         >
           {addMode === "invite" ? (
             <form
-              className="grid max-w-lg gap-4"
+              className="grid gap-x-5 gap-y-4 sm:grid-cols-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void createInvite();
               }}
             >
-              <p className="text-xs text-[var(--text-4)]">
-                Anyone with the link can join, unless you give an email: then only that address can.
-              </p>
               <div>
                 <label htmlFor="invite-email" className="app-field-label mb-1.5">
                   Email (optional)
@@ -330,7 +332,7 @@ export function TeamSection() {
                   className="app-input text-base sm:text-sm"
                 />
               </div>
-              <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-2)]">
+              <label className="flex cursor-pointer items-center gap-2 self-end pb-2.5 text-sm text-[var(--text-2)]">
                 <input
                   type="checkbox"
                   checked={inviteDeveloper}
@@ -340,11 +342,11 @@ export function TeamSection() {
                 List under Staff &rarr; Developers
               </label>
               {inviteError ? (
-                <p role="alert" className="text-xs text-[var(--danger-500)]">
+                <p role="alert" className="text-xs text-[var(--danger-500)] sm:col-span-2">
                   {inviteError}
                 </p>
               ) : null}
-              <div>
+              <div className="flex justify-end border-t border-[var(--border-2)] pt-4 sm:col-span-2">
                 <Button type="submit" variant="primary" loading={creating}>
                   Create link
                 </Button>
@@ -352,15 +354,12 @@ export function TeamSection() {
             </form>
           ) : (
             <form
-              className="grid max-w-lg gap-4"
+              className="grid gap-x-5 gap-y-4 sm:grid-cols-2"
               onSubmit={(e) => {
                 e.preventDefault();
                 void createGuest();
               }}
             >
-              <p className="text-xs text-[var(--text-4)]">
-                For someone outside Gitwork. They start with no access, and Foundry never emails the password: tell them yourself.
-              </p>
               <div>
                 <label htmlFor="guest-name" className="app-field-label mb-1.5">
                   Name
@@ -400,11 +399,11 @@ export function TeamSection() {
                 />
               </div>
               {guestError ? (
-                <p role="alert" className="text-xs text-[var(--danger-500)]">
+                <p role="alert" className="text-xs text-[var(--danger-500)] sm:col-span-2">
                   {guestError}
                 </p>
               ) : null}
-              <div>
+              <div className="flex justify-end border-t border-[var(--border-2)] pt-4 sm:col-span-2">
                 <Button
                   type="submit"
                   variant="primary"
