@@ -3949,3 +3949,60 @@ in the middleware, so it never appeared on the Roles page and nobody else could 
   and My work for everyone, Handbook editing for Admins, Analytics, the Curator and this page for
   Super Admins, the Platform console for platform admins, and HR, personal details and expenses
   one person at a time.
+
+## §290 — My work, calm: one list first, everything else when you want it
+
+Dan, on the live page: "This doesn't feel super intuitive to use … this whole section is just a
+bit shit and naff to use". Then: keep the options and the nice-to-haves, but make it "clean,
+minimal and just a joy". He picked, from three sketches, **one calm list** with the extras out of
+the way, over a week planner or a tidy-up of what was there.
+
+**What was wrong.** Five rows of controls stood before the first to-do: HQ's header, the rail, a
+List · Board · Calendar switch, a "Mine + client tasks / Only mine" switch, then the add box, and
+each place had a line explaining its rules. Today showed four things while Board on Today was three
+empty columns, because Board left client tasks out. The Calendar ignored the rail, so nothing in it
+was picked. An open item was a raw form: the title again in a box, a big empty Notes box, time and
+repeat greyed out until there was a day, and Delete, "Make it a client task" and "Done" (which
+closed it, not ticked it) as three equal buttons. Rename and Delete list were full buttons above
+every list. The add box drew two blue rings, and every textarea in Foundry two resize grips.
+
+**What it is now** (`src/components/my-work/my-work.tsx`).
+
+- **The page is a title and an add box.** No explainer lines. Board and Calendar sit behind a
+  small icon switch by the title; Rename list, Delete list and "Show client tasks" are in its ⋯
+  menu. "n" anywhere on the page (not while typing) jumps to the add box, and the box says what
+  it read as you type ("Fri", "3pm", "# Hiring") before you press Enter.
+- **Your to-dos first, client work after.** Your own rows, then a **Client work** section with the
+  client tasks assigned to you, capped at five with "Show all". They open their real card and are
+  never ticked here, as before. The rail counts your own to-dos only.
+- **An item opens in place, as chips.** Click a row: the title edits where it is, notes sit under
+  it with no box, and below that **Day · Time · Repeat · List** are quiet chips that read "Day",
+  "Time"… until set. Day opens Today · Tomorrow · Next week and a calendar; Time and Repeat only
+  appear once there's a day; "Make it a client task" and Delete are in the item's ⋯. There's no
+  Done button: Enter, Escape or a click anywhere else saves and closes. On Board and Calendar the
+  same editor opens in the house Modal.
+- **Rows say less, more quietly.** Day, time, repeat and list are one muted line ("3pm · # Hiring"),
+  late days in red, and on a phone they go under the title so it keeps the width.
+- **Board** shows the client tasks too, read only and dashed, in To do or Doing by their own
+  status, so Today's board isn't empty when Today isn't. Empty columns say "Nothing here".
+- **Calendar** keeps the rail: in a list it shows that list, otherwise every list's days. Week
+  titles wrap to two lines instead of cutting to a word, and Board and Calendar use the full width
+  while the list keeps a reading measure.
+- Days and times are said one way everywhere: `dayLabel`, `timeLabel` and `nextMonday` in
+  `src/lib/my-work/labels.ts`, tested (`labels.test.ts`). "15:00" reads "3pm".
+
+**Two app-wide fixes found on the way.**
+
+- **Two focus rings.** `src/app/layout.tsx` sets a global `:focus-visible` outline in an unlayered
+  `<style>`, which beats any Tailwind utility, so `outline-none` on the add box's field did nothing
+  and the field drew a ring inside the box's. Fields whose wrapper draws the ring now use
+  `!outline-none`. Written into DESIGN.md beside the focus-ring note.
+- **Two resize grips.** `.app-textarea` painted a grip as a background image on top of the one the
+  browser draws. It's gone, for every textarea.
+
+Nothing on the server changed: same routes, same privacy rules, same `?view=` and `?mode=` links.
+
+Checked in a browser against sample data (a throwaway page, not committed, since `/app/my-work`
+needs a login and a database): light and dark at 1440px, and a phone at 375px with no sideways
+scroll; opening an item, moving its day, adding with "fri 3pm #Hiring", the ⋯ menus, Board and
+Calendar.

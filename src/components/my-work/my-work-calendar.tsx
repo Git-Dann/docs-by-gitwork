@@ -15,6 +15,7 @@ import { cn } from "@/lib/format";
 import { addDays, parseQuickAdd } from "@/lib/my-work/quick-add";
 import { useCreateMyWorkItem } from "@/hooks/use-my-work";
 import { calendarRows, monthGrid, weekStart, type MyWorkRow } from "@/lib/my-work/views";
+import { timeLabel } from "@/lib/my-work/labels";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
 import type { MyWorkItemDTO, MyWorkListDTO } from "@/types/my-work";
 import type { TaskDTO } from "@/types/tasks";
@@ -108,7 +109,7 @@ export function MyWorkCalendar({
           {days.map((d) => {
             const list = byDay.get(d) ?? [];
             return (
-              <section key={d} className={cn("min-w-0 rounded-[10px] border bg-[var(--surface-0)] p-2", d === today ? "border-[var(--brand-500)]" : "border-[var(--border-1)]")}>
+              <section key={d} className={cn("min-w-0 rounded-[10px] border bg-[var(--surface-0)] p-2", d === today ? "border-[var(--brand-500)]" : "border-[var(--border-2)]")}>
                 <p className="mb-1.5 px-0.5 text-[11px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
                   {fmt(d, { weekday: "short", day: "numeric" })}
                 </p>
@@ -193,7 +194,11 @@ export function MyWorkCalendar({
 }
 
 function Entry({ row, onOpen, showTime = false }: { row: MyWorkRow; onOpen: (item: MyWorkItemDTO) => void; showTime?: boolean }) {
-  const cls = "block w-full truncate rounded-[4px] px-1.5 py-1 text-left text-xs transition";
+  // The week has room for two lines a title (§290: one line cut most to a word); the month, one.
+  const cls = cn(
+    "block w-full rounded-[6px] px-1.5 py-1 text-left text-xs leading-4 transition",
+    showTime ? "line-clamp-2 break-words" : "truncate",
+  );
   if (row.kind === "task") {
     return (
       <Link href={row.href} title={`${row.task.title} · ${row.task.client.name}`} className={cn(cls, "bg-[var(--brand-50)] text-[var(--brand-700)] hover:opacity-80")}>
@@ -209,7 +214,7 @@ function Entry({ row, onOpen, showTime = false }: { row: MyWorkRow; onOpen: (ite
       title={row.item.title}
       className={cn(cls, "bg-[var(--surface-2)] hover:bg-[var(--surface-1)]", done ? "text-[var(--text-4)] line-through" : "text-[var(--text-1)]")}
     >
-      {showTime && row.time ? <span className="mr-1 tabular-nums text-[var(--text-4)]">{row.time}</span> : null}
+      {showTime && row.time ? <span className="mr-1 tabular-nums text-[var(--text-4)]">{timeLabel(row.time)}</span> : null}
       {row.item.title}
     </button>
   );

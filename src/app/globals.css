@@ -1125,11 +1125,9 @@ h2, h3, h4, h5 {
     padding: 12px;
     font-size: 14px;
     line-height: 20px;
+    /* The browser draws the resize grip. A second one painted on top (§290 removed it) made
+       every textarea show two, offset by a few pixels. */
     resize: vertical;
-    background-image: url("data:image/svg+xml,%3Csvg width='12' height='12' viewBox='0 0 12 12' fill='none' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M10.5 1.5L1.5 10.5' stroke='%23d4d4d4' stroke-width='1.5' stroke-linecap='round'/%3E%3Cpath d='M10.5 5.5L5.5 10.5' stroke='%23d4d4d4' stroke-width='1.5' stroke-linecap='round'/%3E%3C/svg%3E");
-    background-position: calc(100% - 5px) calc(100% - 5px);
-    background-repeat: no-repeat;
-    background-size: 12px 12px;
   }
 
   .proposal-field-compact,
