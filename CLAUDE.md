@@ -1046,3 +1046,4 @@ be resolved by reading. Do not renumber either one.
 - **§288** — The knowledge base opens on its diagram, and the Library stops looking risky
 - **§289** — Starters for everyone, and a Roles page you can read
 - **§290** — My work, calm: one list first, everything else when you want it
+- **§292** — Your year in review: Dispatch reads your year and writes it to a Google Doc

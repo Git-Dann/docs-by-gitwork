@@ -126,7 +126,7 @@ async function slackSetup() {
 }
 
 /** Channels Foundry's app is a member of, with whether each is shared with a client. */
-async function memberChannels(token: string) {
+export async function memberChannels(token: string) {
   const { listConversations } = await slackSetup();
   const out: { id: string; name: string; shared: boolean }[] = [];
   let cursor: string | undefined;
@@ -140,14 +140,14 @@ async function memberChannels(token: string) {
   return out;
 }
 
-async function slackToken(scope: DispatchScope): Promise<string | null> {
+export async function slackToken(scope: Pick<DispatchScope, "user">): Promise<string | null> {
   const ws = await prisma.workspace.findUnique({ where: { id: scope.user.workspaceId }, select: { slackBotToken: true, slackBotTokenEncrypted: true } });
   const { getSlackBotToken } = await slackSetup();
   return getSlackBotToken(ws);
 }
 
 /** Slack user ids to names, best effort. */
-async function namesFor(token: string, ids: Iterable<string>): Promise<Map<string, string>> {
+export async function namesFor(token: string, ids: Iterable<string>): Promise<Map<string, string>> {
   const { usersInfo } = await import("@/server/slack/client");
   const names = new Map<string, string>();
   await Promise.all(

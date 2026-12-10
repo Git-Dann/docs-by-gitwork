@@ -40,7 +40,9 @@ export function NotificationPanel({ onClose }: { onClose: () => void }) {
     if (!n.read) markRead.mutate([n.id]);
     if (n.actionUrl) {
       onClose();
-      router.push(n.actionUrl);
+      // A Google Doc (your year in review, §292) opens in a new tab; Foundry's own pages in place.
+      if (/^https:\/\//.test(n.actionUrl)) window.open(n.actionUrl, "_blank", "noopener,noreferrer");
+      else router.push(n.actionUrl);
     }
   }
 

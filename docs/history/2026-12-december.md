@@ -4006,3 +4006,39 @@ Checked in a browser against sample data (a throwaway page, not committed, since
 needs a login and a database): light and dark at 1440px, and a phone at 375px with no sideways
 scroll; opening an item, moving its day, adding with "fri 3pm #Hiring", the ⋯ menus, Board and
 Calendar.
+
+## §292 — Your year in review: Dispatch reads your year and writes it to a Google Doc
+
+Dan, 10 Dec 2026: "have Claude also run through emails, slack etc, all of the connections, and
+do an end of year review on Google Docs." (§291 is #1060, open at the time of writing.)
+
+**Ask Dispatch for your year in review** ("write my year in review", or the new **My year in
+review** quick action) and it shows a Confirm card saying what it will read, where the Doc goes
+and what it costs. Confirm, and a few minutes later a notification links to a Google Doc in a
+"Foundry reviews" folder in your own Drive: the year in numbers, quarter by quarter, by client,
+who you worked with, what went well, what was hard, what to carry into next year, and what the
+review could and couldn't see.
+
+- **It reads what you can, as you.** Everyone: Foundry for their own clients, their own
+  calendar, and their clients' GitHub commits. Admins and Super Admins also get their Gmail, the
+  Slack channels Foundry is in and their own Drive, the same full-access sources Dispatch already
+  keeps to them (§244, §245). Gmail is read as headers only, Drive as file names only, and a Slack
+  channel shared with a client is counted, never read. No money, nothing from My work (§291), and
+  the model is told to leave out anything private.
+- **A background job, not a chat answer.** A year is too much for a chat turn, so it's a new
+  `YEAR_REVIEW` job on the queue (`src/server/jobs/`), drained every minute. It checks the
+  person's access again, checks it can save to their Drive *before* reading anything, gathers each
+  source into a capped summary (`src/server/dispatch/year-review/gather.ts`), makes one Sonnet 5.5
+  call, and saves the Markdown as a native Google Doc with the Docs backup's `uploadHtmlAsDoc`.
+- **Bounded.** About 12k tokens in (`PACK_CHARS`), 8k out, roughly $0.10 to $0.20 a review,
+  logged as DISPATCH / `year_review` in Analytics → AI usage. One review per person and year at a
+  time (the dedupe key), at most three a day, retried once. Never started from a Slack channel.
+- **Links out of the bell.** A notification whose link is outside Foundry now opens in a new
+  tab, from the bell and from a push (`push-sw.js`), instead of replacing Foundry's tab.
+- `propose_year_review` is under the Foundry source in Settings → Knowledge base, and the job
+  follows the switches there: a source switched off for Dispatch is named in the review, not read.
+
+Tested: the dates (early January means the year just ended), who gets which sources, the caps,
+that a source can't close its own `<source>` wrapper, and the Markdown tidy-up the house renderer
+needs. Each was broken on purpose to see the test fail. Not tried against real accounts before
+merge: there is no staging, so the first real run is on production.

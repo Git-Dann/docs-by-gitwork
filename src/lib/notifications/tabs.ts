@@ -50,6 +50,8 @@ export const EVENT_TAB: Record<NotificationEvent, NotificationTab> = {
   "care.connector_failing": "for-you",
   "system.ops_alert": "for-you",
   "ai.budget_alert": "for-you",
+  // Something you asked Dispatch for, finished in the background (§292)
+  "dispatch.year_review": "for-you",
 
   // What clients and the team did
   "wiki.board_activity": "clients",

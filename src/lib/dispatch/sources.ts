@@ -40,7 +40,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     tools: [
       "project_overview", "my_work", "find_tasks", "get_task", "search_project", "get_wiki_page", "get_document",
       "list_releases", "release_tasks", "my_clients", "switch_client", "person_work", "all_clients_overview",
-      "propose_tasks", "propose_subtasks", "propose_task_update", "propose_comment", "propose_flag",
+      "propose_tasks", "propose_subtasks", "propose_task_update", "propose_comment", "propose_flag", "propose_year_review",
       "foundry_find", "foundry",
       // §282: the asker's own private to-do list, read as them, never in a channel.
       "my_todos",

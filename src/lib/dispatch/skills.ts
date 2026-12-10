@@ -49,6 +49,15 @@ export const DISPATCH_SKILLS: readonly DispatchSkill[] = [
     requestedBy: "Dan",
   },
   { id: "release-notes", label: "Release notes", context: "client", group: "write", prompt: "Write client-friendly release notes for the latest release: what's new, what's fixed. Plain English.", requestedBy: "Fahad" },
+  // Dan, 10 Dec 2026 (§292): a look back over the year, from every connection, as a Google Doc.
+  {
+    id: "year-review",
+    label: "My year in review",
+    context: "client",
+    group: "write",
+    prompt: "Write my end-of-year review from everything you can see of my year, and save it as a Google Doc.",
+    requestedBy: "Dan",
+  },
   // Added 25 Nov 2026 (requests 17 and 18 on the team's list): both read the code or the Figma
   // design, so they are answered by the stronger model (src/lib/dispatch/model.ts).
   {

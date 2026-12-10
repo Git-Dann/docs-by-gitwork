@@ -78,6 +78,8 @@ export const NOTIFICATION_EVENTS = [
   "system.ops_alert",
   // AI spend has crossed 50/80/95% of the budget in Settings → Dispatch (src/server/dispatch/assistant/budget.ts)
   "ai.budget_alert",
+  // Your year in review is ready as a Google Doc, or couldn't be written (src/server/dispatch/year-review/run.ts, §292)
+  "dispatch.year_review",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
@@ -144,6 +146,7 @@ export const DEFAULT_EVENT_ROUTING: Record<NotificationEvent, NotificationChanne
   "system.ops_alert": ["inApp", "push"],
   // To Super Admins only (spend is theirs to see), once per level per budget period.
   "ai.budget_alert": ["inApp", "push"],
+  "dispatch.year_review": ["inApp", "push"],
   // Directed at one person, by name, in a conversation a client may be waiting on —
   // the same weight as being @mentioned on a task.
   "wiki.request_mention": ["inApp", "push"],

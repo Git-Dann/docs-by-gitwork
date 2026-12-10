@@ -16,6 +16,8 @@ export const DISPATCH_ACTION_KINDS = [
   "slack_post",
   // §243: any Foundry action, for Admins and Super Admins, run as them when they confirm.
   "foundry",
+  // §292: write the asker's year in review to a Google Doc in their own Drive (a background job).
+  "year_review",
 ] as const;
 export type DispatchActionKind = (typeof DISPATCH_ACTION_KINDS)[number];
 

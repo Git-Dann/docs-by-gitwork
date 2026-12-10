@@ -10,7 +10,7 @@
 import type { Prisma, BackgroundJob } from "@prisma/client";
 
 /** Registered job types. Add a member here + a handler in `handlers.ts` to introduce a new job. */
-export type JobType = "CLIENT_ARCHIVE" | "RETENTION_SWEEP" | "CURATOR_RUN" | "FOREMAN_RUN" | "COUNTERMARK_RECHECK";
+export type JobType = "CLIENT_ARCHIVE" | "RETENTION_SWEEP" | "CURATOR_RUN" | "FOREMAN_RUN" | "COUNTERMARK_RECHECK" | "YEAR_REVIEW";
 
 /** Payload shape per job type. Keep these small + serialisable (they live in a JSON column). */
 export interface JobPayloads {
@@ -44,6 +44,9 @@ export interface JobPayloads {
   COUNTERMARK_RECHECK:
     | { phase: "start"; scheduleId: string }
     | { phase: "poll"; recheckId: string; polls: number };
+  /** A person's year in review, written to a Google Doc in their own Drive (§292,
+   *  src/server/dispatch/year-review/). Runs as them, with their access checked again. */
+  YEAR_REVIEW: { userId: string; workspaceId: string; year: number };
 }
 
 /**

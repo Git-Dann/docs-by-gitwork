@@ -159,7 +159,38 @@ async function execute(
       return postToInternalChannel(user, scope.client.id, String(payload.text ?? ""));
     case "foundry":
       return runFoundryAction(user, payload);
+    case "year_review":
+      return startYearReview(user, payload);
   }
+}
+
+/**
+ * The year in review (§292): queued as a background job, because it reads a whole year. The job
+ * checks the person's access again when it runs. One at a time per person and year, and at most
+ * REVIEWS_PER_DAY a day, so a double click or a loop can't run up the AI bill.
+ */
+async function startYearReview(user: EffectiveUser, payload: Record<string, unknown>): Promise<ActionResult> {
+  const { REVIEWS_PER_DAY, isReviewableYear, reviewDedupeKey } = await import("@/lib/dispatch/year-review");
+  const year = Number(payload.year);
+  if (!isReviewableYear(year)) return { status: "failed", message: "I can only write a review for this year or the five before it." };
+  const today = await prisma.backgroundJob.count({
+    where: { type: "YEAR_REVIEW", dedupeKey: { startsWith: `year-review:${user.id}:` }, createdAt: { gte: new Date(Date.now() - 86_400_000) } },
+  });
+  if (today >= REVIEWS_PER_DAY) return { status: "failed", message: `That's ${REVIEWS_PER_DAY} reviews today, which is the most I write for one person in a day. Try again tomorrow.` };
+  const { enqueueJob } = await import("@/server/jobs/queue");
+  const job = await enqueueJob({
+    type: "YEAR_REVIEW",
+    payload: { userId: user.id, workspaceId: user.workspaceId, year },
+    workspaceId: user.workspaceId,
+    dedupeKey: reviewDedupeKey(user.id, year),
+    maxAttempts: 2,
+  });
+  return {
+    status: "done",
+    message: job.deduped
+      ? `Your ${year} review is already being written. You'll get a notification with the link.`
+      : `Started. Your ${year} review takes a few minutes; you'll get a notification with the link to the Google Doc.`,
+  };
 }
 
 /**

@@ -277,6 +277,30 @@ Super Admins upload files in Settings → Knowledge base → Library; Dispatch f
 channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
 Never select `LibraryFile.file` or `.text` in a list.
 
+### Your year in review (§292)
+
+Ask Dispatch for "my year in review" (or the **My year in review** quick action) and it proposes
+it as a Confirm card, `propose_year_review`. On Confirm, a `YEAR_REVIEW` background job
+(`src/server/dispatch/year-review/`) runs as the person, with their access checked again:
+
+1. **Somewhere to save it first.** Their Google connection with Drive file access
+   (`drive.file`). Without it the job stops before reading or paying for anything, and tells them.
+2. **Read the year** (`gather.ts`), each source summarised to counts, months and a sample of
+   titles, capped (`src/lib/dispatch/year-review.ts`, pure and tested). Everyone: Foundry (only
+   their clients: tasks done, releases, accepted documents, recorded calls), their own calendar,
+   and their clients' GitHub commits. Admins also: their Gmail (headers only, never bodies),
+   the Slack channels Foundry is in (a channel shared with a client is counted, not read) and
+   the files they own in Drive (names only). A source that can't be read is named in the review
+   instead, and so is one switched off in Settings → Knowledge base. **Never read:** money, and a
+   person's own My work list.
+3. **Write it**: one Sonnet 5.5 call on about 12k tokens, logged as module DISPATCH, operation
+   `year_review`, roughly $0.10 to $0.20.
+4. **Save it** as a native Google Doc in a "Foundry reviews" folder in their own Drive, private
+   to them, and send a `dispatch.year_review` notification whose link opens the Doc in a new tab.
+
+One at a time per person and year (the job's dedupe key), at most three a day, retried once.
+Never from a Slack channel, since it reads the person's own mail and calendar.
+
 ### The brief (§161)
 
 The panel opens on a brief, not an empty chat: the person's own tasks that need them and why,

@@ -47,6 +47,12 @@ const registry: { [K in JobType]: JobHandler<K> } = {
     const result = await runRecheckJob(payload);
     return result as unknown as Prisma.InputJsonValue;
   },
+  YEAR_REVIEW: async (payload, job) => {
+    // Imported here: it pulls in the Anthropic and Google clients, which no other job needs.
+    const { runYearReview } = await import("@/server/dispatch/year-review/run");
+    const result = await runYearReview(payload, { lastAttempt: job.attempts >= job.maxAttempts });
+    return result as unknown as Prisma.InputJsonValue;
+  },
 };
 
 export function getJobHandler(type: string): JobHandler<JobType> | null {

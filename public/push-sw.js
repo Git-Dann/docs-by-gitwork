@@ -24,6 +24,11 @@ self.addEventListener("push", (event) => {
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const target = (event.notification.data && event.notification.data.url) || "/app";
+  // A link outside Foundry (a Google Doc, §292) opens in its own window, never in place of Foundry.
+  if (/^https?:\/\//.test(target) && !target.startsWith(self.location.origin)) {
+    event.waitUntil(self.clients.openWindow(target));
+    return;
+  }
   event.waitUntil(
     self.clients.matchAll({ type: "window", includeUncontrolled: true }).then((wins) => {
       // Prefer an already-open Foundry window; focus it and route to the target.

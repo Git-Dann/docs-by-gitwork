@@ -13,6 +13,7 @@ import {
   AtSymbolIcon,
   ClipboardDocumentCheckIcon,
   DocumentCheckIcon,
+  DocumentTextIcon,
   ExclamationTriangleIcon,
   EyeIcon,
   InboxArrowDownIcon,
@@ -61,6 +62,7 @@ export const EVENT_META: Record<NotificationEvent, EventMeta> = {
   "team.message": { icon: ChatBubbleLeftEllipsisIcon, label: "Message" },
   "system.ops_alert": { icon: ExclamationTriangleIcon, label: "Platform" },
   "ai.budget_alert": { icon: ExclamationTriangleIcon, label: "AI budget" },
+  "dispatch.year_review": { icon: DocumentTextIcon, label: "Year in review" },
 };
 
 export function eventMeta(event: NotificationEvent): EventMeta {

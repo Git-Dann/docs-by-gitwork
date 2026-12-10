@@ -1367,6 +1367,28 @@ const proposeSlackPost = tool({
   },
 });
 
+// ─── Year in review (§292) ──────────────────────────────────────────────────
+
+const proposeYearReview = tool({
+  name: "propose_year_review",
+  description:
+    "Propose writing the person's end-of-year review: Dispatch reads their year across their connected tools (Foundry, their calendar and their clients' code; for Admins also their Gmail, Slack and Google Drive) and saves the write-up as a Google Doc in their own Drive. It runs in the background for a few minutes after they confirm, and they get a notification with the link. Use when they ask for a year in review, an annual review, a look back at the year, or a retrospective of their year. Never in a Slack channel.",
+  input_schema: obj({ year: { type: "integer", description: "Which year. Leave it out for the one just ending." } }),
+  schema: z.object({ year: z.number().int().min(2000).max(2100).optional() }).strict(),
+  status: "Preparing your year in review for you to confirm",
+  async run(scope, { year }, ctx) {
+    // It reads their own email and calendar: a channel is the wrong place for it.
+    if (scope.inChannel) return { text: "A year in review reads the person's own email and calendar, so I don't start one from a channel. They can ask in a direct message to Foundry or in the app.", isError: true };
+    const { defaultReviewYear, isReviewableYear, reviewCardLines } = await import("@/lib/dispatch/year-review");
+    const y = year ?? defaultReviewYear();
+    if (!isReviewableYear(y)) return { text: `I can write a review for this year or the five before it, not ${y}.`, isError: true };
+    return proposeAction(scope, ctx, "year_review", { year: y }, {
+      title: `Write your ${y} in review as a Google Doc`,
+      lines: reviewCardLines(y, scope.isAdmin),
+    });
+  },
+});
+
 // ─── Registry ───────────────────────────────────────────────────────────────
 
 /** Fixed order: the tool list is part of the cached prefix, so it must never reorder. */
@@ -1410,6 +1432,9 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   ...FOUNDRY_TOOLS,
   // §244: all of Drive and every Slack channel Foundry is in, for the same people.
   ...WIDE_TOOLS,
+  // §292: the asker's year in review, written to a Google Doc in their own Drive. (Any change to
+  // this list re-caches the prefix once, wherever it goes; it sits here to stay clear of #1060.)
+  proposeYearReview,
   // §245: the files uploaded to the library, and the asker's own Gmail (in WIDE_TOOLS, admins only).
   ...LIBRARY_TOOLS,
   // §282: the asker's own private to-do list (never in a channel).
