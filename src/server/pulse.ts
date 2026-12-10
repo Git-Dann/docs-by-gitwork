@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { assignedClientIds } from "@/server/tasks";
 import { dispatchNotification } from "@/server/notifications";
 import { ensureBaseRecords } from "@/server/bootstrap";
+import { starterTemplateFor } from "@/server/documents-scope";
 import {
   getDefaultSectionPayload,
   getDefaultCostsPayload,
@@ -1634,7 +1635,9 @@ export async function generateProposalFromScan(
   // The proposal lands in the scan's own workspace. The bootstrap owner and default template
   // are only fallbacks: the owner when there's no actor (API key), the template as the base.
   const workspace = { id: scan.workspaceId };
-  const { user, template } = await ensureBaseRecords();
+  const { user, template: gitworkTemplate } = await ensureBaseRecords();
+  // Gitwork's stock proposal template for Gitwork; another business its own, or none (§270).
+  const template = await starterTemplateFor(workspace.id, "PROPOSAL", async () => gitworkTemplate);
 
   const llm = asJson<PulseAnalysisOutput | null>(scan.llmAnalysis, null);
 
@@ -1647,7 +1650,7 @@ export async function generateProposalFromScan(
     data: {
       workspaceId: workspace.id,
       ownerId: actor?.id ?? user.id,
-      templateId: template.id,
+      templateId: template?.id ?? null,
       documentType: "PROPOSAL",
       status: "DRAFT",
       title: `${scan.projectName} — Pulse Proposal`,

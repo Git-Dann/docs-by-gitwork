@@ -73,6 +73,9 @@ describe("stored secrets are only ever read through readSecret", () => {
     // Settings → Dispatch clearing a key on Disconnect: a write of null, not a read.
     "src/app/api/dispatch/settings/route.ts:        data.figmaToken = null;",
     "src/app/api/dispatch/settings/route.ts:        data.anthropicAdminApiKey = null;",
+    // Handing the stored (sealed) value to anthropicAdminKey, which reads it through readSecret.
+    "src/app/api/dispatch/settings/route.ts:    anthropicConnected: Boolean(ws && (await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }))),",
+    "src/server/dispatch/assistant/budget.ts:  const key = ws ? await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }) : null;",
   ];
 
   it("sweep", () => {

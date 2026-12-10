@@ -39,7 +39,8 @@ describe("client-scoped page titles", () => {
     // context-less one, undoing the whole point.
     const src = readFileSync(join(ROOT, rel), "utf8");
     expect(src).toContain("titleContext=");
-    expect(src).toContain("getClientNameBySlug");
+    // Through sessionClientName, which looks the name up in the viewer's own workspace (§270).
+    expect(src).toContain("sessionClientName(");
   });
 
   it("the legacy /app/clients/[slug] redirect stub does NOT query for a title", () => {

@@ -12,12 +12,14 @@
  * in src/lib/wiki-intake-reply-notify.ts.
  */
 import { prisma } from "@/lib/prisma";
+import { ownEmailDomains } from "@/server/workspaces/home";
 import { dispatchNotification } from "@/server/notifications";
 import { sendWorkspaceEmail } from "@/server/email";
 import type { StoredMention } from "@/lib/wiki-mentions";
 import {
   buildTeamReplyEmail,
   pickRaiserEmail,
+  INTERNAL_EMAIL_DOMAINS,
   teamMentionRecipients,
 } from "@/lib/wiki-intake-reply-notify";
 
@@ -97,7 +99,11 @@ export async function emailRaiserOnTeamReply(input: {
     });
     const item = wiki?.intakeItems[0];
     if (!wiki || !item) return { sent: false, reason: "not found" };
-    const to = pickRaiserEmail(item.requestedBy, wiki.wikiUsers);
+    const to = pickRaiserEmail(
+      item.requestedBy,
+      wiki.wikiUsers,
+      await ownEmailDomains(wiki.client.workspaceId, INTERNAL_EMAIL_DOMAINS),
+    );
     if (!to) return { sent: false, reason: "no identifiable raiser" };
 
     // The client's own page — never an /app URL they would bounce off.

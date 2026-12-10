@@ -13,7 +13,7 @@ import { dispatchNotification } from "@/server/notifications";
 import { readCertificate } from "@/server/pulse-checks/tls-certificate";
 import { platformSuffixOf, registrableDomain } from "@/server/pulse-lite/registrable-domain";
 import { alertBlocks } from "@/lib/monitor-alerts";
-import { AGENCY_CLIENT_SLUG } from "@/lib/agency-client";
+import { allMonitorsPath } from "@/server/workspaces/home";
 import {
   expiryPhrase,
   expiryTier,
@@ -70,7 +70,7 @@ function appBaseUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");
 }
 
-function announce(input: {
+async function announce(input: {
   workspaceId: string;
   clientName: string;
   clientSlug: string;
@@ -105,7 +105,7 @@ function announce(input: {
         description: body,
         services: [],
         footer: "Foundry uptime monitoring · expiry checks",
-        button: { label: "View all monitors", url: `${appBaseUrl()}/app/portal/${AGENCY_CLIENT_SLUG}/wiki#monitors` },
+        button: { label: "View all monitors", url: `${appBaseUrl()}${await allMonitorsPath(input.workspaceId)}` },
       }),
     });
   } catch (err) {
@@ -163,7 +163,7 @@ async function checkCertificates(now: Date): Promise<number> {
         // One alert per certificate, naming every monitor that sits on it.
         const c = list[0].wiki.client;
         const names = [...new Set(list.map((m) => m.name))];
-        announce({
+        await announce({
           workspaceId: c.workspaceId,
           clientName: c.name,
           clientSlug: c.slug,
@@ -219,7 +219,7 @@ async function checkDomains(now: Date): Promise<number> {
       });
       if (announceIt && tier && expiresAt) {
         const c = list[0].wiki.client;
-        announce({
+        await announce({
           workspaceId: c.workspaceId,
           clientName: c.name,
           clientSlug: c.slug,

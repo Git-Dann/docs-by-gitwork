@@ -92,7 +92,7 @@ export async function budgetStatus(workspaceId: string, now: Date = new Date()):
   });
   const config = resolveDispatchConfig(ws?.dispatchConfig);
   const period = budgetPeriod(config.budgetSince, now);
-  const key = ws ? anthropicAdminKey(ws) : null;
+  const key = ws ? await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }) : null;
   const billed = key ? await billedCached(workspaceId, key, period, now) : null;
 
   const [dispatchEst, totalEst] = await Promise.all([

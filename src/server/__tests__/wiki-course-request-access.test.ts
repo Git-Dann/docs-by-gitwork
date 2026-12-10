@@ -20,7 +20,11 @@ vi.mock("@/server/wiki-access", () => ({
   wikiAccessCookieName: (id: string) => `wiki_access_${id}`,
   resolveWikiAccessUser: vi.fn(async () => (state.cookieUser ? { id: "wu1", displayName: "Luke" } : null)),
 }));
-vi.mock("@/auth", () => ({ auth: vi.fn(async () => state.session) }));
+// "ws1" is Gitwork's workspace (§270): course requests are Big Wedge's, there only.
+vi.mock("@/lib/prisma", () => ({
+  prisma: { workspace: { findUnique: vi.fn(async () => ({ id: "ws1" })) } },
+}));
+vi.mock("@/auth",() => ({ auth: vi.fn(async () => state.session) }));
 vi.mock("@/server/rate-limit", () => ({ assertWithinRateLimit: vi.fn(), clientIpFrom: () => "1.1.1.1" }));
 
 import { resolveCourseRequestAccess } from "@/server/wiki-course-request-access";
@@ -60,6 +64,13 @@ describe("course requests on the share page need a sign-in", () => {
     state.found = wedge("board");
     expect(await resolveCourseRequestAccess(req, "t")).toMatchObject({ ok: false, status: 403 });
     state.found = { ...wedge(), wiki: { ...wedge().wiki, client: { slug: "fellas", workspaceId: "ws1" } } };
+    expect(await resolveCourseRequestAccess(req, "t")).toMatchObject({ ok: false, status: 404 });
+  });
+
+  it("Gitwork's Wedge gets course requests; a `wedge` client in another business does not (§270)", async () => {
+    state.cookieUser = true;
+    expect(await resolveCourseRequestAccess(req, "t")).toMatchObject({ ok: true });
+    state.found = { ...wedge(), wiki: { ...wedge().wiki, client: { slug: "wedge", workspaceId: "ws-other" } } };
     expect(await resolveCourseRequestAccess(req, "t")).toMatchObject({ ok: false, status: 404 });
   });
 

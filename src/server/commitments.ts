@@ -22,6 +22,7 @@
 import { google, type gmail_v1 } from "googleapis";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ownEmailDomains } from "@/server/workspaces/home";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { canGenerateAi, canSeeAllClients } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -82,7 +83,7 @@ export const AUTO_SYNC_EVERY_MS = 30 * 60_000;
 /** People read per job-worker tick. */
 const AUTO_SYNC_PER_TICK = 4;
 const SLACK_API = "https://slack.com/api";
-/** Gitwork's own domains: meetings with only these attendees are internal. */
+/** Gitwork's own domains: meetings with only these attendees are internal. Another business uses its own (§270). */
 const INTERNAL_DOMAINS = ["gitwork.co.uk", "gitwork.io"];
 
 export class CommitmentError extends Error {
@@ -771,6 +772,7 @@ async function readCalendar(user: EffectiveUser, refreshToken: string | null): P
   if (!auth) return failed("Google sign-in isn't configured on this server.");
   try {
     const internalEmails = await teamEmails(user.workspaceId);
+    const internalDomains = await ownEmailDomains(user.workspaceId, INTERNAL_DOMAINS);
     const declined = await declinedFollowUps(user);
     const calendar = google.calendar({ version: "v3", auth });
     const now = new Date();
@@ -787,7 +789,7 @@ async function readCalendar(user: EffectiveUser, refreshToken: string | null): P
       if (!event.id) continue;
       const follow = followUpFromEvent(event as CalendarEventLike, {
         userEmail: user.email,
-        internalDomains: INTERNAL_DOMAINS,
+        internalDomains,
         internalEmails,
         now,
       });

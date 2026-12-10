@@ -1030,6 +1030,9 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       }),
   );
   const monitorsOn = wiki.monitors.enabled;
+  // Course requests and Golf Data are Big Wedge's, in Gitwork's workspace only (§270).
+  const courseRequestsOn = COURSE_REQUESTS_SLUGS.includes(slug) && wiki.gitworkSections !== false;
+  const golfDataOn = GOLF_DATA_SLUGS.includes(slug) && wiki.gitworkSections !== false;
   const documentsOn = wiki.documents.enabled;
   // Requests section shows when intake is enabled OR there are dev-raised blockers to surface.
   const intakeOn = wiki.intakeEnabled || wiki.blockers.length > 0;
@@ -1079,8 +1082,8 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       (item) => !hiddenSections.has(item.section) && existingDocsPageSections.has(item.section),
     ).map((item) => item.section),
     ...(changelogOn ? (["changelog"] as const) : []),
-    ...(COURSE_REQUESTS_SLUGS.includes(slug) ? (["course-requests"] as const) : []),
-    ...(GOLF_DATA_SLUGS.includes(slug) ? (["golf-data"] as const) : []),
+    ...(courseRequestsOn ? (["course-requests"] as const) : []),
+    ...(golfDataOn ? (["golf-data"] as const) : []),
     "settings",
   ];
   availableSectionsRef.current = availableSections;
@@ -1818,7 +1821,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
 
     // ── Course Requests (Wedge only)
     if (activeSection === "course-requests") {
-      if (!COURSE_REQUESTS_SLUGS.includes(slug)) {
+      if (!courseRequestsOn) {
         return (
           <div className="rounded-[10px] border border-dashed border-[rgba(0,0,0,0.12)] py-14 text-center">
             <p className="text-[13px] text-[var(--text-4)]">
@@ -1977,7 +1980,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     // ── Golf Data Console (Wedge only) — the Gitwork Golf Data platform console.
     // Renders its own numbered widget cards, so it is not wrapped in one card.
     if (activeSection === "golf-data") {
-      if (!GOLF_DATA_SLUGS.includes(slug)) {
+      if (!golfDataOn) {
         return (
           <div className="rounded-[10px] border border-dashed border-[rgba(0,0,0,0.12)] py-14 text-center">
             <p className="text-[13px] text-[var(--text-4)]">

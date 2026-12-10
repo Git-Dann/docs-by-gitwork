@@ -9,7 +9,7 @@
  */
 import type { NextRequest } from "next/server";
 import { auth } from "@/auth";
-import { COURSE_REQUESTS_SLUGS } from "@/lib/wiki-sections";
+import { hasCourseRequestsIn } from "@/server/workspaces/home";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import { teamWriterFor, wikiForToken } from "@/server/wiki-board-access";
@@ -25,7 +25,8 @@ export async function resolveCourseRequestAccess(req: NextRequest, token: string
   if (onlySection && onlySection !== "course-requests") {
     return { ok: false, status: 403, message: "This link doesn't give access to course requests." };
   }
-  if (!COURSE_REQUESTS_SLUGS.includes(wiki.client.slug)) return { ok: false, status: 404, message: "Not found" };
+  // Big Wedge's pipeline: a `wedge` client in Gitwork's workspace only (§270).
+  if (!(await hasCourseRequestsIn(wiki.client.workspaceId, wiki.client.slug))) return { ok: false, status: 404, message: "Not found" };
   const ok = { ok: true as const, clientId: wiki.clientId, wikiId: wiki.id };
   const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;
   if (await resolveWikiAccessUser(wiki.id, cookieValue)) return ok;

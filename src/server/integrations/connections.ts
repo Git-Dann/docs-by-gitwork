@@ -247,9 +247,10 @@ export async function chooseProjectForLink(token: string, input: { siteId: strin
   if (!project) throw new IntegrationError("That project isn't visible to the account you approved with.", 400);
   const me = await api.myself().catch(() => ({ displayName: null }));
 
-  // Another Foundry client already syncing this exact project would make two boards fight.
+  // Another client of this business already syncing this exact project would make two boards
+  // fight. Only this workspace's: whether another business uses the project is not ours to say (§270).
   const clash = await prisma.integrationConnection.findFirst({
-    where: { id: { not: c.id }, provider: "JIRA", siteId: site.id, scopeKey: project.key, status: { in: ["CONNECTED", "NEEDS_RECONNECT"] } },
+    where: { id: { not: c.id }, workspaceId: c.workspaceId, provider: "JIRA", siteId: site.id, scopeKey: project.key, status: { in: ["CONNECTED", "NEEDS_RECONNECT"] } },
     select: { id: true },
   });
   if (clash) throw new IntegrationError("That Jira project is already connected to Foundry elsewhere. Ask Gitwork to check.", 409);

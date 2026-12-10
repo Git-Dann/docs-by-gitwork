@@ -1,8 +1,8 @@
 import { apiOk, fromError } from "@/lib/api-response";
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { ensureBaseRecords } from "@/server/bootstrap";
-import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
 
@@ -813,7 +813,8 @@ const REPORT = {
 
 export async function POST(request: Request) {
   try {
-    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
+    // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
+    await requirePlatformAdminOrServerKey(request);
     const { workspace } = await ensureBaseRecords();
 
     // Delete existing demo study if present

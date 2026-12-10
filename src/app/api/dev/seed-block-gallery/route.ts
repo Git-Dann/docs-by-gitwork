@@ -1,8 +1,8 @@
 import { Prisma } from "@prisma/client";
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { apiOk, fromError } from "@/lib/api-response";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { prisma } from "@/lib/prisma";
-import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { allocateDocumentNumber } from "@/server/documents";
 import {
@@ -27,8 +27,8 @@ export const dynamic = "force-dynamic";
  */
 export async function POST(request: Request) {
   try {
-    const actor = await getEffectiveUserOrNull(request);
-    assertSuperAdminOrApiKey(actor);
+    // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
+    const actor = await requirePlatformAdminOrServerKey(request);
 
     const { workspace, user: workspaceOwner } = await ensureBaseRecords();
 

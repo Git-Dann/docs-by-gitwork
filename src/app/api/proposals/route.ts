@@ -29,7 +29,7 @@ import {
 import { proposalCreateSchema } from "@/server/validators";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { FILE_BACKED_DOC_TYPES } from "@/types/proposal";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { docsWorkspaceId, starterTemplateFor } from "@/server/documents-scope";
 
 export async function GET(request: NextRequest) {
   try {
@@ -146,19 +146,23 @@ export async function POST(request: NextRequest) {
     // Pick the template: if the caller passed an explicit templateId, honour it; otherwise look
     // up the default template for this doc type (seeded by bootstrap), falling back to the
     // proposal template if the per-type seed is missing.
-    let selectedTemplate = body.templateId
+    // Another business never starts from Gitwork's stock row: its own template, or none (§270).
+    const namedTemplate = body.templateId
       ? await prisma.documentTemplate.findFirst({
           where: { id: body.templateId, workspaceId: workspace.id },
         })
-      : await prisma.documentTemplate.findFirst({
-          where: { slug: TEMPLATE_SLUG_BY_TYPE[documentType] },
-        });
-
-    if (!selectedTemplate) {
-      // Fall back to the (always-present) proposal template if we couldn't find a doc-type
-      // specific one. Keeps the API call non-throwing even before bootstrap runs.
-      selectedTemplate = template;
-    }
+      : null;
+    const selectedTemplate =
+      namedTemplate ??
+      (await starterTemplateFor(workspace.id, documentType, async () =>
+        // Gitwork: the stock template for the type (or, for a named template that wasn't found,
+        // none), falling back to the (always-present) proposal template. Keeps the API call
+        // non-throwing even before bootstrap runs.
+        (body.templateId
+          ? null
+          : await prisma.documentTemplate.findFirst({ where: { slug: TEMPLATE_SLUG_BY_TYPE[documentType] } })) ??
+        template,
+      ));
 
     // Build the section + child-row payloads. Priority order:
     //   1. If the picked template has a non-empty `sections` Json (e.g. workspace-owned templates

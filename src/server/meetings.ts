@@ -13,7 +13,8 @@ import { google } from "googleapis";
 import { SUMMARY_RETRY_MAX, summaryFailureReason, summaryRetryDue, type SummaryFailureKind } from "@/lib/meeting-summary";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { attributeMeeting, callInvolvesClient, clientDomains, type AttributionClient } from "@/lib/meeting-attribution";
+import { attributeMeeting, callInvolvesClient, clientDomains, OWN_DOMAINS, type AttributionClient } from "@/lib/meeting-attribution";
+import { ownEmailDomains } from "@/server/workspaces/home";
 import { dispatchNotification } from "@/server/notifications";
 import { findGeminiNotesForEvent, extractMeetingCode } from "@/server/google-drive-notes";
 import { resolveAiConfig, completeText, parseJsonObject, type WorkspaceAiFields } from "@/server/ai-provider";
@@ -51,6 +52,7 @@ export async function attributeToClient(
   const matched = attributeMeeting(
     call,
     clients.map((c) => ({ ...c, peopleEmails: c.wiki?.wikiUsers.map((u) => u.email) ?? [] })),
+    await ownEmailDomains(workspaceId, [...OWN_DOMAINS]),
   );
   return matched?.clientId ?? null;
 }

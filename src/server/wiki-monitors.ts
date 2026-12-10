@@ -28,7 +28,7 @@ import {
   type ServiceRow,
 } from "@/lib/monitor-alerts";
 import { suggestMonitors, type MonitorSuggestion } from "@/lib/monitor-suggestions";
-import { AGENCY_CLIENT_SLUG } from "@/lib/agency-client";
+import { allMonitorsPath } from "@/server/workspaces/home";
 import { heartbeatCheckDue, inMaintenance } from "@/lib/monitor-expiry";
 import { combineLocations } from "@/lib/monitor-request";
 import {
@@ -550,8 +550,8 @@ function appBaseUrl(): string {
 }
 
 /** Every alert's button — GitHub Status's "View all updates" — opens the all-clients board. */
-function allMonitorsButton() {
-  return { label: "View all monitors", url: `${appBaseUrl()}/app/portal/${AGENCY_CLIENT_SLUG}/wiki#monitors` };
+async function allMonitorsButton(workspaceId: string) {
+  return { label: "View all monitors", url: `${appBaseUrl()}${await allMonitorsPath(workspaceId)}` };
 }
 
 /** Every monitor on the wiki with its status as of now — the post's services list. */
@@ -620,7 +620,7 @@ async function sendMonitorAlert(
         description: body,
         services: await serviceRows(monitor.wikiId),
         footer: `Foundry uptime monitoring · posted after ${ALERT_AFTER_MINUTES} minutes down · production only`,
-        button: allMonitorsButton(),
+        button: await allMonitorsButton(client.workspaceId),
       }),
     });
   } catch (err) {
@@ -678,7 +678,7 @@ export async function checkMonitorsWatchdog(now: Date = new Date()): Promise<{ s
             "These monitors have not been checked recently, so their status can't be trusted. The wiki-monitors job may have stopped.",
           services: list.map((m) => ({ name: `${m.wiki.client.name} — ${nameWithEnvironment(m.name, m.environment)}`, state: "stale" as const })),
           footer: "Foundry uptime monitoring · watchdog",
-          button: allMonitorsButton(),
+          button: await allMonitorsButton(workspaceId),
         }),
         target: { kind: "admins" },
         groupKey: "clients.monitor_alert:stale",

@@ -1,10 +1,11 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { readSecret } from "@/server/stored-secret";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 // ════════════════════════════════════════════════════════════════════════════
 // AI spend — reads REAL billed cost from the provider Cost APIs for the Super-Admin
-// "AI spend" card. Uses read-only org Admin keys (env vars take precedence over the
+// "AI spend" card. Uses read-only org Admin keys (for Gitwork the env vars take precedence over the
 // workspace-stored keys). Never throws to the caller — every failure becomes a
 // per-provider status so the card can render gracefully. The whole summary is cached
 // in AiResponseCache (~1h) so we don't hit the cost API on every render.
@@ -39,14 +40,28 @@ interface AdminKeys {
   openai: string | null;
 }
 
-function resolveAdminKeys(ws: {
+/**
+ * The env Admin keys are Gitwork's own organisation's, so only Gitwork's workspace reads with
+ * them (first, as before). Another business uses the key it saved, or reads "not connected":
+ * never Gitwork's billing (§270).
+ */
+async function resolveAdminKeys(ws: {
+  id: string;
   anthropicAdminApiKey?: string | null;
   openaiAdminApiKey?: string | null;
-}): AdminKeys {
+}): Promise<AdminKeys> {
+  const env = (await isGitworkWorkspace(ws.id))
+    ? { anthropic: process.env.ANTHROPIC_ADMIN_KEY?.trim(), openai: process.env.OPENAI_ADMIN_KEY?.trim() }
+    : { anthropic: undefined, openai: undefined };
   return {
-    anthropic: process.env.ANTHROPIC_ADMIN_KEY?.trim() || readSecret(ws.anthropicAdminApiKey)?.trim() || null,
-    openai: process.env.OPENAI_ADMIN_KEY?.trim() || readSecret(ws.openaiAdminApiKey)?.trim() || null,
+    anthropic: env.anthropic || readSecret(ws.anthropicAdminApiKey)?.trim() || null,
+    openai: env.openai || readSecret(ws.openaiAdminApiKey)?.trim() || null,
   };
+}
+
+/** Is the env ANTHROPIC_ADMIN_KEY the one this workspace reads with? Gitwork only. */
+export async function anthropicAdminKeyFromServer(workspaceId: string): Promise<boolean> {
+  return Boolean(process.env.ANTHROPIC_ADMIN_KEY?.trim()) && (await isGitworkWorkspace(workspaceId));
 }
 
 function startOfMonthUtc(now: Date): Date {
@@ -174,7 +189,7 @@ interface CostWorkspace {
 }
 
 async function buildSummary(ws: CostWorkspace): Promise<AiCostSummary> {
-  const keys = resolveAdminKeys(ws);
+  const keys = await resolveAdminKeys(ws);
   const now = new Date();
   const providers: ProviderCost[] = [];
 
@@ -294,7 +309,10 @@ export async function anthropicBilledSince(
   }
 }
 
-/** The Anthropic Admin key Foundry reads billing with (env first, then the workspace's). */
-export function anthropicAdminKey(ws: { anthropicAdminApiKey?: string | null }): string | null {
-  return resolveAdminKeys(ws).anthropic;
+/**
+ * The Anthropic Admin key Foundry reads billing with: for Gitwork env first, then the
+ * workspace's; for another business only its own (§270).
+ */
+export async function anthropicAdminKey(ws: { id: string; anthropicAdminApiKey?: string | null }): Promise<string | null> {
+  return (await resolveAdminKeys(ws)).anthropic;
 }

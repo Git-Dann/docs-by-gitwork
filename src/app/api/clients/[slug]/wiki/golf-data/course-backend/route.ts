@@ -3,6 +3,7 @@ import { assertClientReader } from "@/server/client-write-access";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getCourseBackendData } from "@/server/bigwedge-course-api";
 import { prisma } from "@/lib/prisma";
+import { hasGolfData } from "@/server/workspaces/home";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const maxDuration = 30;
@@ -16,6 +17,8 @@ export async function GET(
     const { slug } = await params;
     await assertClientReader(req, slug);
     const workspaceId = await workspaceIdForRequest(req);
+    // Big Wedge's console, in Gitwork's workspace only (§270).
+    if (!(await hasGolfData(workspaceId, slug))) return apiError("Client not found", 404);
     const client = await prisma.workspaceClient.findUnique({
       where: { workspaceId_slug: { workspaceId, slug } },
       select: { id: true },

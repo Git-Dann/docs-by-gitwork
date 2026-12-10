@@ -30,7 +30,7 @@ const IDENTITY =
 
 /** Answers WHAT they may do. */
 const AUTHORITY =
-  /\b(assertCan|assertAtLeast\w+|assertSuperAdmin\w*|assertInternal|assertCanApprove\w+|assertCanPublish\w+|requireTeamAdmin|requirePlatformAdmin|requireSupport\w+|requireDocumentInWorkspace|requireRowOf\w+|assertClient\w+|requireClientIdForSlug|requireWorkspaceClientInWorkspace|requireScanAccess|assertPulseScanAccess|assertMonitorWriter|resolveInternal\w+|resolveBoardWriter|resolveLaunchpadWriter|resolveCourseRequestAccess|resolveChangelogApprover|resolveWikiAccessUser|resolveWikiDriveAccess|requireForgeImporter|requireIntegrationAdmin|assertEntryInWiki|assertCron|assertMcpEnabled|can[A-Z]\w+|profileAccess)\s*\(/;
+  /\b(assertCan|assertAtLeast\w+|assertSuperAdmin\w*|assertInternal|assertCanApprove\w+|assertCanPublish\w+|requireTeamAdmin|requirePlatformAdmin\w*|requireSupport\w+|requireDocumentInWorkspace|requireRowOf\w+|assertClient\w+|requireClientIdForSlug|requireWorkspaceClientInWorkspace|requireScanAccess|assertPulseScanAccess|assertMonitorWriter|resolveInternal\w+|resolveBoardWriter|resolveLaunchpadWriter|resolveCourseRequestAccess|resolveChangelogApprover|resolveWikiAccessUser|resolveWikiDriveAccess|requireForgeImporter|requireIntegrationAdmin|assertEntryInWiki|assertCron|assertMcpEnabled|can[A-Z]\w+|profileAccess)\s*\(/;
 
 /**
  * Narrows to a workspace or a client. Necessary, never sufficient — listed only so the

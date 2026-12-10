@@ -47,6 +47,7 @@ import { seedHandbookArticles } from "@/server/handbook-catalog";
 import { seedGolfClubs } from "@/server/golf-clubs";
 import { isSeedAccountEmail } from "@/server/seed-accounts";
 import { resolveGeoForIp } from "@/server/ip-geo";
+import { backfillSlackTeamId } from "@/server/slack/workspace-routing";
 
 // Adds columns/tables introduced by the Portal schema extension that
 // prisma db push may not apply reliably through a pooler connection.
@@ -546,6 +547,9 @@ async function _ensureBaseRecords() {
   await backfillAvatarBlobs();
   await backfillNotificationGeo();
   await backfillDeveloperFlagsSafely();
+  // Slack requests are routed by team id now (§270). Record Gitwork's if it was never saved, in
+  // the background: it calls Slack, and start-up must not wait on (or fail with) that.
+  void backfillSlackTeamId();
 
   return {
     user,

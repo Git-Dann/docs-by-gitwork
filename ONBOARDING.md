@@ -115,7 +115,7 @@ then `npm run test:isolation` (§4b).
 not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next build`, then
 `AUTH_SECRET=smoke npm run test:smoke` (§4c). It proves pages open, not that every feature works.
 
-## 4. Nine traps that have actually bitten people here
+## 4. Ten traps that have actually bitten people here
 
 1. **Never run `npm run build`** against a real `DATABASE_URL` — it does a `prisma db push` and
    will mutate the database. Use `npx next build`.
@@ -177,6 +177,12 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
    vendored it. The source is `vendor/docx-editor/`, wired in as npm workspaces: **fix the editor
    there, not around it from Foundry.** Several of the workarounds that used to live in
    `src/components/docs-suite/` were deleted when they became one-line changes upstream.
+
+10. **Gitwork is one business on the platform, not the platform** (§270). Anything that is really
+    Gitwork's (a client slug like `wedge`, a stock template, an env key or token, Gitwork's roster
+    or email domains) must ask `isGitworkWorkspace` (`src/server/workspaces/home.ts`) and give
+    any other business its own, or nothing. A slug or a global lookup alone hands Gitwork's data
+    to whoever has a matching row. `/api/dev/**` needs a platform admin; a sweep test checks.
 
 ## 5. Verifying honestly
 

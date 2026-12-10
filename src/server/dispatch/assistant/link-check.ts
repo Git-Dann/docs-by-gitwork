@@ -9,6 +9,7 @@
  * Used by the `check_links` tool (one client) and Settings → Knowledge base's Check links (every active client).
  */
 
+import { serverGithubFor } from "@/server/workspaces/home";
 import { prisma } from "@/lib/prisma";
 import { parseFigmaUrl } from "@/lib/dispatch/figma";
 import { GitHubRequestError, githubRequest, hasGithubToken, parseGithubRepo } from "@/lib/github";
@@ -57,8 +58,16 @@ async function checkFigma(token: string | null, fileKey: string): Promise<{ ok: 
   return { ok: false, problem: `Figma refused the request (${res.status}).`, fix: "Check the Figma token in Settings → Knowledge base → Figma." };
 }
 
-async function checkRepo(owner: string, repo: string): Promise<{ ok: boolean; problem: string | null; fix: string | null }> {
+async function checkRepo(
+  workspaceId: string,
+  owner: string,
+  repo: string,
+): Promise<{ ok: boolean; problem: string | null; fix: string | null }> {
   if (!hasGithubToken()) return { ok: false, problem: "GitHub isn't connected to Foundry on this server.", fix: "Set GITHUB_TOKEN on the server." };
+  // The server's token is Gitwork's GitHub account: another business never checks with it (§270).
+  if (!(await serverGithubFor(workspaceId))) {
+    return { ok: false, problem: "GitHub isn't connected for this workspace.", fix: "Foundry can't check repository links for this workspace yet." };
+  }
   try {
     await githubRequest(`/repos/${owner}/${repo}`);
     return { ok: true, problem: null, fix: null };
@@ -120,7 +129,7 @@ export async function checkClientLinks(workspaceId: string, clientId: string): P
     const key = `${parsed.owner}/${parsed.repo}`.toLowerCase();
     if (seen.has(key)) continue;
     seen.add(key);
-    links.push({ kind: "repo", name: `${p.name} (${parsed.owner}/${parsed.repo})`, url: p.repoUrl, ...(await checkRepo(parsed.owner, parsed.repo)) });
+    links.push({ kind: "repo", name: `${p.name} (${parsed.owner}/${parsed.repo})`, url: p.repoUrl, ...(await checkRepo(workspaceId, parsed.owner, parsed.repo)) });
   }
 
   const gaps: string[] = [];

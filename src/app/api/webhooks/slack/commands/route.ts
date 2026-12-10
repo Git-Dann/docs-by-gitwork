@@ -11,10 +11,10 @@
  * (`/api/webhooks/slack` in middleware); the HMAC signature is the auth.
  */
 
+import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { decryptNullable } from "@/lib/encryption";
-import { prisma } from "@/lib/prisma";
 import { verifySlackSignature } from "@/server/slack/signature";
 import { getSlackBotToken } from "@/server/slack/client";
 import { handleDeskCommand } from "@/server/slack/commands";
@@ -36,10 +36,9 @@ export async function POST(request: NextRequest) {
   const params = new URLSearchParams(rawBody);
   const teamId = params.get("team_id") ?? undefined;
 
-  // 2. Resolve the workspace. Try the Slack team id first, but ALWAYS fall back to
-  //    the single-tenant "any workspace with a signing secret" — `Workspace.slackTeamId`
-  //    is not populated anywhere, so a team-id-only match would always miss for
-  //    slash commands (which always send a team_id).
+  // 2. Resolve the workspace by Slack team id. The only fallback is Gitwork's own workspace
+  //    while its team id is unrecorded; never "any workspace with a signing secret", which with
+  //    two businesses could be either (src/server/slack/workspace-routing.ts, §270).
   /** ⚠️ `satisfies`, not `as const`. Extracting a Prisma args object into a named
    *  const DISABLES the excess-property check that would otherwise catch a field
    *  that does not exist — `as const` does NOT restore it (a bogus key compiles
@@ -51,15 +50,7 @@ export async function POST(request: NextRequest) {
     slackBotToken: true,
     slackBotTokenEncrypted: true,
   } as const satisfies Prisma.WorkspaceSelect;
-  let ws = teamId
-    ? await prisma.workspace.findFirst({ where: { slackTeamId: teamId }, select: wsSelect })
-    : null;
-  if (!ws?.slackSigningSecretEncrypted) {
-    ws = await prisma.workspace.findFirst({
-      where: { slackSigningSecretEncrypted: { not: null } },
-      select: wsSelect,
-    });
-  }
+  const ws = await slackWorkspaceForTeam(teamId, wsSelect);
 
   // Distinct, actionable messages so a single test pinpoints the gate.
   if (!ws) {

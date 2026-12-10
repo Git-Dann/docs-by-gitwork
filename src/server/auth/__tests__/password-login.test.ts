@@ -177,9 +177,9 @@ describe("a guest only sees what they were given", () => {
     // These describe GITWORK — every scan's average health, and the email address of
     // every lead the public scanner captured. `/api/pulse/leads` enforced nothing at
     // all beyond a session, which was the same thing until GUEST existed.
-    for (const f of ["src/app/api/pulse/leads/route.ts", "src/app/api/pulse/stats/route.ts"]) {
-      expect(read(f), f).toMatch(/assertInternal\(await getEffectiveUserOrNull\(request\)\)/);
-    }
+    expect(read("src/app/api/pulse/stats/route.ts")).toMatch(/assertInternal\(await getEffectiveUserOrNull\(request\)\)/);
+    // The leads list is internal and Gitwork's alone (§270).
+    expect(read("src/app/api/pulse/leads/route.ts")).toMatch(/const user = await getEffectiveUserOrNull\(request\);\s*assertInternal\(user\);[\s\S]{0,120}?await assertGitworkCaller\(user\)/);
   });
 
   it("keeps the client-side hide honest about what it is", () => {

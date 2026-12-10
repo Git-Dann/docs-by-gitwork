@@ -64,7 +64,7 @@ import {
 import { MAX_CODE_FILE_CHARS, MAX_CODE_VERSION_CHARS, MAX_FILES_PER_VERSION } from "@/lib/code-upload";
 import { UNLOCK_PHRASE } from "@/lib/wiki-code-rules";
 import { getGolfDataConsole } from "@/server/golf-data-console";
-import { GOLF_DATA_SLUGS } from "@/lib/wiki-sections";
+import { hasGolfData } from "@/server/workspaces/home";
 import { getClientDesignSystem, saveClientDesignSystem } from "@/server/design-system";
 import type { DesignSystemDTO, DesignTokens } from "@/types/design-tokens";
 
@@ -1032,7 +1032,8 @@ export function buildDeliveryKitTools({ resolveClient, textResult }: DeliveryKit
       handler: async (user, args) => {
         const p = golfSchema.parse(args);
         const client = await resolveClient(user, p.client);
-        if (!GOLF_DATA_SLUGS.includes(client.slug)) throw new Error(`Golf Data is only on Wedge's wiki, not ${client.name}'s.`);
+        // Big Wedge's console: a `wedge` client in Gitwork's workspace only (§270).
+        if (!(await hasGolfData(user.workspaceId, client.slug))) throw new Error(`Golf Data is only on Wedge's wiki, not ${client.name}'s.`);
         const c = await getGolfDataConsole(client.id, user.workspaceId, { force: p.refresh === true });
         // A whitelist, not the whole console: aggregate figures only, no decoration, and nothing a
         // later field on the console could add (a URL, a key) reaches Claude without a decision.

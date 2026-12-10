@@ -26,7 +26,6 @@ import type {
   TouchpointType,
   WorkspaceClientStatus,
 } from "@/types/client";
-import { ensureBaseRecords } from "@/server/bootstrap";
 import { proofDocumentInclude, serializeProofDocument } from "@/server/proof";
 import { serializeProposalListItem } from "@/server/proposals";
 import {
@@ -2121,10 +2120,9 @@ export async function getClientIdBySlug(
  * Resolves the default workspace itself so a caller only needs the slug — the
  * pages calling this have the slug from the route and nothing else.
  */
-export async function getClientNameBySlug(slug: string, workspaceId?: string): Promise<string | null> {
-  const workspace = { id: workspaceId ?? (await ensureBaseRecords()).workspace.id };
+export async function getClientNameBySlug(slug: string, workspaceId: string): Promise<string | null> {
   const record = await workspaceClients.findUnique({
-    where: { workspaceId_slug: { workspaceId: workspace.id, slug } },
+    where: { workspaceId_slug: { workspaceId, slug } },
     select: { name: true },
   });
   return record?.name ?? null;

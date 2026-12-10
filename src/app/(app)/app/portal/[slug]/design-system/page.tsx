@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getClientNameBySlug } from "@/server/clients";
+import { sessionClientName } from "@/server/session-client-name";
 import { pageMetadataTitle } from "@/lib/page-title";
 import { AppShell } from "@/components/app-shell";
 import { DesignSystemWorkspace } from "@/components/clients/design-system/design-system-workspace";
@@ -14,7 +14,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const name = await getClientNameBySlug(slug);
+  const name = await sessionClientName(slug);
   return { title: pageMetadataTitle("Design System", name) };
 }
 
@@ -27,7 +27,7 @@ export default async function ClientDesignSystemPage({
   // Same lookup as generateMetadata above; AppShell syncs the tab title on the
   // client, and without this it would overwrite the server title with a
   // context-less one on hydration.
-  const clientName = await getClientNameBySlug(slug);
+  const clientName = await sessionClientName(slug);
 
   return (
     <AppShell title="Design System" titleContext={clientName ?? undefined}>

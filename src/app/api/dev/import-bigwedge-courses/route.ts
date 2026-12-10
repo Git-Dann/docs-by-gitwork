@@ -13,12 +13,11 @@
  * by externalRef + course name). since defaults to 2026-06-01.
  */
 
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
-import { requireAuthedUser } from "@/server/auth/effective-user";
 import { importBigWedgeCourseRequests } from "@/server/wiki-bigwedge-import";
-import { isAtLeast } from "@/types/auth";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -32,19 +31,10 @@ const bodySchema = z.object({
   apiToken: z.string().optional(),
 });
 
-function isWorkspaceApiKeyCall(req: Request): boolean {
-  const apiKey = process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? null;
-  if (!apiKey) return false;
-  const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/, "").trim() ?? null;
-  return bearer === apiKey;
-}
-
 export async function POST(req: Request) {
   try {
-    if (!isWorkspaceApiKeyCall(req)) {
-      const user = await requireAuthedUser(req);
-      if (!isAtLeast(user.role, "ADMIN")) return apiError("Admin only", 403);
-    }
+    // Platform admins (or the server's own env API key) only, never a workspace's admin (§270).
+    await requirePlatformAdminOrServerKey(req);
 
     const { dryRun = true, since = "2026-06-01", clientSlug = "wedge", apiToken } = bodySchema.parse(
       await req.json().catch(() => ({})),

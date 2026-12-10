@@ -17,6 +17,8 @@ const db = vi.hoisted(() => ({
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     workspace: {
+      // Gitwork's workspace is "gw" in this file (src/server/workspaces/home.ts).
+      findUnique: vi.fn(async ({ where }: { where: { slug?: string } }) => (where.slug === "gitwork" ? { id: "gw" } : null)),
       findMany: vi.fn(async ({ where }: { where?: Record<string, unknown> }) =>
         db.workspaces.filter((w) => !where || Object.entries(where).every(([k, v]) => w[k] === v)),
       ),
@@ -70,8 +72,22 @@ describe("resolveBackupAuth", () => {
     await resolveBackupAuth({ id: "b", docsBackupEnabled: true });
     expect(db.userFindFirst).toHaveBeenCalledTimes(2);
     for (const [args] of db.userFindFirst.mock.calls) {
-      expect(args.where.memberships).toEqual({ some: { workspaceId: "b" } });
+      expect(args.where.memberships.some.workspaceId).toBe("b");
     }
+  });
+
+  it("tries Gitwork's owner accounts first for Gitwork, and another business's own Super Admin for it (§270)", async () => {
+    const { resolveBackupAuth } = await import("@/server/google-drive-backup");
+    await resolveBackupAuth({ id: "gw", docsBackupEnabled: true });
+    const [gitworkFirst] = db.userFindFirst.mock.calls[0];
+    expect(gitworkFirst.where.OR).toEqual([{ email: "owner@gitwork.io" }, { email: "dan@gitwork.co.uk" }]);
+    expect(gitworkFirst.where.memberships).toEqual({ some: { workspaceId: "gw" } });
+
+    db.userFindFirst.mockClear();
+    await resolveBackupAuth({ id: "b", docsBackupEnabled: true });
+    const [otherFirst] = db.userFindFirst.mock.calls[0];
+    expect(otherFirst.where.OR).toBeUndefined();
+    expect(otherFirst.where.memberships).toEqual({ some: { workspaceId: "b", role: "SUPER_ADMIN", archivedAt: null } });
   });
 
   it("does nothing for a workspace with backup off", async () => {
