@@ -217,7 +217,7 @@ const nextConfig: NextConfig = {
         // /production-ready advertises its Markdown twin and the llms.txt that describes it
         // in an HTTP Link header as well as in <head> (llmstxt.org): agents that fetch with
         // HEAD, or read headers before deciding to parse HTML, find them without the body
-        // (§251). Exact path only, so the .md route and the OG image routes are untouched.
+        // (§253). Exact path only, so the .md route and the OG image routes are untouched.
         source: "/production-ready",
         headers: [
           {

@@ -63,7 +63,7 @@ describe("no surface hardcodes a stale count", () => {
   }
 
   it("llms.txt states the catalogue size, not a stale one", () => {
-    // Generated from the content module since §251, so it carries the derived label itself
+    // Generated from the content module since §253, so it carries the derived label itself
     // rather than a hand-typed figure that could fall behind.
     const txt = llmsTxt();
     expect(txt).toContain(`${ADVERTISED_CHECK_COUNT_LABEL} automated checks`);

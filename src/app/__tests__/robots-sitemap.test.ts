@@ -6,7 +6,7 @@ import { NAMED_CRAWLERS, PRIVATE_PATHS, PUBLIC_PATHS } from "@/lib/crawl-rules";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // robots.txt and the sitemap must agree with each other and with the middleware
-// (CLAUDE.md §251). The traps this guards:
+// (CLAUDE.md §253). The traps this guards:
 //
 //   · RFC 9309: a crawler named in its own group ignores `*`. A named group that
 //     forgot the private disallows would open the whole estate to that bot.

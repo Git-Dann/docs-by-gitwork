@@ -1,5 +1,5 @@
 /**
- * The crawl rules robots.ts publishes (§251), kept out of the route file so tests and the
+ * The crawl rules robots.ts publishes (§253), kept out of the route file so tests and the
  * sitemap can import them without importing a Next metadata route. See robots.ts for the
  * reasoning behind each list.
  */

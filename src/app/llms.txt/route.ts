@@ -1,7 +1,7 @@
 import { llmsTxt } from "../production-ready/formats";
 
 /**
- * /llms.txt (llmstxt.org) — what this host is, for LLMs and answer engines (§251).
+ * /llms.txt (llmstxt.org) — what this host is, for LLMs and answer engines (§253).
  *
  * Was a static file in public/ that described Foundry as a private platform and sent readers
  * to gitwork.co.uk, so an assistant asked "who can audit my AI-built app?" learned nothing

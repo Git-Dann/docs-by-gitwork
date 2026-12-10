@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// /pulse-overview is a public, shareable page (CLAUDE.md §4). Since §251 it is noindex and
+// /pulse-overview is a public, shareable page (CLAUDE.md §4). Since §253 it is noindex and
 // out of the sitemap (/production-ready is the page that ranks). It had drifted into being internal-facing:
 //
 //   · an "INTERNAL" badge in the header, visible to every prospect

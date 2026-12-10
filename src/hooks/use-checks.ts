@@ -51,11 +51,3 @@ export function useCheckStats() {
   });
 }
 
-export function useResetCheck() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (checkKey: string) =>
-      apiFetch(`/api/settings/checks/${encodeURIComponent(checkKey)}`, { method: "DELETE" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["settings", "checks"] }),
-  });
-}

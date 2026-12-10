@@ -2,7 +2,6 @@
 
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
-import { Button } from "@/components/ui/button";
 import { fetchTemplates } from "@/lib/api";
 
 export function TemplateManagement() {
@@ -23,10 +22,8 @@ export function TemplateManagement() {
         </p>
 
         <div className="mt-5">
-          <Link href="/app/settings">
-            <Button type="button" variant="secondary" size="sm">
-              Open settings
-            </Button>
+          <Link href="/app/settings/templates" className="app-button app-button-secondary app-button-sm">
+            Open settings
           </Link>
         </div>
       </section>

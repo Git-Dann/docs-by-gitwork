@@ -1,10 +1,13 @@
 "use client";
 
-import { Fragment, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import { Button } from "@/components/ui/button";
+import { Switch } from "@/components/ui/switch";
 import { cn } from "@/lib/format";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { SavedIndicator } from "@/components/settings/saved-indicator";
 import { useWebPush } from "@/hooks/use-web-push";
+import { DEFAULT_EVENT_ROUTING } from "@/server/notification-events";
 import {
   useNotificationPreferences,
   useUpdateNotificationPreferences,
@@ -13,11 +16,23 @@ import {
   type NotificationPreferences,
 } from "@/hooks/use-notification-preferences";
 
-const CHANNELS: { id: NotificationChannel; label: string; hint: string }[] = [
-  { id: "email", label: "Email", hint: "Sent to your sign-in address." },
-  { id: "push", label: "Push", hint: "iOS and web push (when enabled)." },
-  { id: "slack", label: "Slack", hint: "Direct message in connected Slack workspace." },
-  { id: "inApp", label: "In-app", hint: "Bell icon and inbox inside Foundry." },
+/**
+ * Settings → Notifications: only what actually works.
+ *
+ * Verified against src/server/notifications.ts (Dec 2026), the dispatcher delivers a person's
+ * notifications in-app, by browser push and to the Foundry app on their phone. So those are the
+ * only controls here. Hidden, with their storage and API left in place for when they're wired:
+ *   - Email: the dispatcher has no email sender.
+ *   - Slack: posts once to a workspace channel (Workspace.channelRoutes); a person's Slack
+ *     switch and Slack ticks are never read.
+ *   - The Push master switch: `resolveUserChannels` reads only `inAppEnabled` + `events`, so
+ *     push is controlled per event and per device ("Push on this device"), not by a master.
+ *   - Digest cadence and quiet hours: stored, never read.
+ * Ticking an event only changes the channel ticked; hidden channels in its routing are kept.
+ */
+const CHANNELS: { id: NotificationChannel; label: string }[] = [
+  { id: "inApp", label: "In-app" },
+  { id: "push", label: "Push" },
 ];
 
 const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: string; description: string }[] }[] = [
@@ -77,7 +92,7 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
       {
         id: "docs.signed",
         label: "Signed",
-        description: "A document reached SIGNED status.",
+        description: "A client signed a document.",
       },
       {
         id: "docs.accepted",
@@ -110,7 +125,7 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
       {
         id: "tasks.client_request",
         label: "Client request",
-        description: "A client submitted a request/task in their wiki for review.",
+        description: "A client sent a request from their wiki.",
       },
       {
         id: "tasks.client_feedback",
@@ -165,7 +180,7 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
       {
         id: "clients.feed_failing",
         label: "Client feed failing",
-        description: "Data Foundry pulls for a client (e.g. Big Wedge course requests) stopped arriving.",
+        description: "Data Foundry pulls for a client, such as course requests, stopped arriving.",
       },
       {
         id: "clients.monitor_alert",
@@ -183,6 +198,11 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
     module: "Team",
     events: [
       {
+        id: "team.message",
+        label: "Message to you",
+        description: "A teammate sent you a message. It also goes to the Foundry app on your phone.",
+      },
+      {
         id: "team.member_added",
         label: "Member added",
         description: "A new teammate was added to the workspace.",
@@ -191,145 +211,173 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
   },
 ];
 
-const TIMEZONES = ["Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Australia/Sydney"];
+/** Used when the browser can't list its time zones (Intl.supportedValuesOf is recent). */
+const FALLBACK_TIMEZONES = ["Europe/London", "Europe/Berlin", "America/New_York", "America/Los_Angeles", "Asia/Singapore", "Australia/Sydney"];
+
+function allTimeZones(): string[] {
+  const intl = Intl as unknown as { supportedValuesOf?: (key: "timeZone") => string[] };
+  try {
+    const zones = intl.supportedValuesOf?.("timeZone");
+    if (zones?.length) return zones;
+  } catch {
+    // Fall through to the short list.
+  }
+  return FALLBACK_TIMEZONES;
+}
+
+function deviceTimeZone(): string | null {
+  try {
+    return Intl.DateTimeFormat().resolvedOptions().timeZone || null;
+  } catch {
+    return null;
+  }
+}
+
+/** An event's channels: the person's own choice, else the default the dispatcher uses. */
+function routingFor(prefs: NotificationPreferences, event: NotificationEvent): NotificationChannel[] {
+  return prefs.events[event] ?? DEFAULT_EVENT_ROUTING[event] ?? ["inApp"];
+}
 
 export function NotificationsSection() {
   const prefsQuery = useNotificationPreferences();
-  const updatePrefs = useUpdateNotificationPreferences();
-
   const prefs = prefsQuery.data;
 
-  if (prefsQuery.isLoading || !prefs) {
-    return (
-      <div className="app-card p-6">
-        <p className="text-sm text-[var(--text-3)]">Loading your notification preferences…</p>
-      </div>
-    );
+  if (prefsQuery.isError) {
+    return <p className="text-sm text-[var(--danger-500)]">Couldn&apos;t load your notification settings. Reload to try again.</p>;
   }
-
-  function toggleChannel(channel: NotificationChannel) {
-    const key = `${channel}Enabled` as keyof NotificationPreferences;
-    updatePrefs.mutate({ [key]: !prefs![key] } as Partial<NotificationPreferences>);
-  }
-
-  function toggleEventChannel(event: NotificationEvent, channel: NotificationChannel) {
-    const current = prefs!.events[event] ?? [];
-    const next = current.includes(channel)
-      ? current.filter((c) => c !== channel)
-      : [...current, channel];
-    updatePrefs.mutate({ events: { ...prefs!.events, [event]: next } });
+  if (!prefs) {
+    return <p className="text-sm text-[var(--text-3)]">Loading your notification settings…</p>;
   }
 
   return (
     <div className="proposal-form-theme space-y-6">
-      <div className="rounded-[10px] border border-[var(--brand-300)] bg-[var(--brand-200)]/40 px-4 py-3 text-sm text-[var(--text-2)]">
-        <p>
-          <strong>In-app</strong> and <strong>push</strong> delivery are live — every event below
-          fires the bell, and (with push enabled on a device) a browser notification even when
-          Foundry is closed. <strong>Email</strong> and <strong>Slack</strong> routing through the
-          dispatcher ship next.
+      <ChannelsSection prefs={prefs} />
+      <EventsSection prefs={prefs} />
+      <TimeZoneSection prefs={prefs} />
+    </div>
+  );
+}
+
+/** One setting on a hairline: what it is on the left, its control on the right. */
+function SettingRow({
+  title,
+  detail,
+  detailTone = "muted",
+  control,
+}: {
+  title: string;
+  detail: React.ReactNode;
+  detailTone?: "muted" | "success" | "warning";
+  control: React.ReactNode;
+}) {
+  return (
+    <div className="flex items-start justify-between gap-4 border-b border-[var(--border-3)] py-3 last:border-b-0">
+      <div className="min-w-0">
+        <p className="text-sm font-medium text-[var(--text-1)]">{title}</p>
+        <p
+          className={cn(
+            "mt-0.5 text-[13px]",
+            detailTone === "success"
+              ? "text-[var(--success-500)]"
+              : detailTone === "warning"
+                ? "text-[var(--warning-500)]"
+                : "text-[var(--text-3)]",
+          )}
+        >
+          {detail}
         </p>
       </div>
+      <div className="shrink-0">{control}</div>
+    </div>
+  );
+}
 
-      <SettingsCard title="Channels">
-        <p className="text-sm leading-6 text-[var(--text-3)]">
-          Master switches per channel. Turn one off and Foundry won&apos;t send anything down it,
-          regardless of per-event routing below.
-        </p>
+function ChannelsSection({ prefs }: { prefs: NotificationPreferences }) {
+  const save = useUpdateNotificationPreferences();
+  return (
+    <SettingsCard title="Where they reach you" right={<SavedIndicator mutation={save} />}>
+      <SettingRow
+        title="In-app"
+        detail="The bell and your inbox in Foundry."
+        control={
+          <Switch
+            checked={prefs.inAppEnabled}
+            label="In-app notifications"
+            onChange={(next) => save.mutate({ inAppEnabled: next })}
+          />
+        }
+      />
+      <PushDeviceRow />
+      <PhoneRow />
+    </SettingsCard>
+  );
+}
 
-        <div className="mt-5 grid gap-3 sm:grid-cols-2">
-          {CHANNELS.map((channel) => {
-            const key = `${channel.id}Enabled` as keyof NotificationPreferences;
-            const enabled = Boolean(prefs[key]);
-            return (
-              <button
-                key={channel.id}
-                type="button"
-                onClick={() => toggleChannel(channel.id)}
-                className={cn(
-                  "flex items-start justify-between gap-3 rounded-[10px] border px-4 py-3 text-left transition",
-                  enabled
-                    ? "border-[var(--brand-300)] bg-[var(--surface-brand)] text-[var(--brand-700)]"
-                    : "border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-2)] hover:bg-[var(--surface-2)]",
-                )}
-              >
-                <div>
-                  <p className="text-sm font-semibold">{channel.label}</p>
-                  <p className="mt-0.5 text-xs text-[var(--text-4)]">{channel.hint}</p>
-                </div>
-                <span
-                  className={cn(
-                    "rounded-full px-2 py-0.5 text-[10px] font-semibold uppercase tracking-[0.08em]",
-                    enabled
-                      ? "bg-[var(--brand-600)] text-white"
-                      : "bg-[var(--surface-3)] text-[var(--text-4)]",
-                  )}
-                >
-                  {enabled ? "On" : "Off"}
-                </span>
-              </button>
-            );
-          })}
-        </div>
-      </SettingsCard>
+function EventsSection({ prefs }: { prefs: NotificationPreferences }) {
+  const save = useUpdateNotificationPreferences();
 
-      <SettingsCard title="Per-event routing" >
-        <div className="border-b border-[var(--border-2)] p-6">
-          <p className="text-sm leading-6 text-[var(--text-3)]">
-            Pick which channel(s) deliver each event. Events with no channels selected stay
-            silent.
-          </p>
-        </div>
+  function toggle(event: NotificationEvent, channel: NotificationChannel) {
+    const current = routingFor(prefs, event);
+    const next = current.includes(channel) ? current.filter((c) => c !== channel) : [...current, channel];
+    save.mutate({ events: { ...prefs.events, [event]: next } });
+  }
 
+  return (
+    <SettingsCard
+      title="What you hear about"
+      description="Tick where each one reaches you. Push needs push turned on for this device."
+      right={<SavedIndicator mutation={save} />}
+    >
+      <div className="app-table-shell">
         <div className="overflow-x-auto">
-          <table className="w-full text-sm">
-            <thead className="bg-[var(--surface-1)] text-left text-xs uppercase tracking-[0.08em] text-[var(--text-4)]">
+          <table className="app-table text-sm">
+            <thead>
               <tr>
-                <th className="px-6 py-3 font-medium">Event</th>
+                <th scope="col" className="text-left">Event</th>
                 {CHANNELS.map((channel) => (
-                  <th key={channel.id} className="px-3 py-3 text-center font-medium">
+                  <th key={channel.id} scope="col" className="w-20 text-center">
                     {channel.label}
                   </th>
                 ))}
               </tr>
             </thead>
-            <tbody className="divide-y divide-[var(--border-3)]">
-              {EVENT_GROUPS.map((group) => (
-                // Fragment needs an explicit key inside .map — React warns otherwise.
+            <tbody>
+              {EVENT_GROUPS.map((group, i) => (
                 <Fragment key={group.module}>
                   <tr>
-                    <td colSpan={1 + CHANNELS.length} className="bg-[var(--surface-1)]/60 px-6 py-2 text-xs font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]">
+                    <th
+                      scope="colgroup"
+                      colSpan={1 + CHANNELS.length}
+                      className={cn(
+                        "bg-[var(--surface-1)] px-4 py-2 text-left text-xs font-semibold text-[var(--text-2)]",
+                        i > 0 && "border-t border-[var(--border-3)]",
+                      )}
+                    >
                       {group.module}
-                    </td>
+                    </th>
                   </tr>
                   {group.events.map((event) => {
-                    const selected = prefs.events[event.id] ?? [];
+                    const selected = routingFor(prefs, event.id);
                     return (
                       <tr key={event.id}>
-                        <td className="px-6 py-3">
+                        <td>
                           <p className="font-medium text-[var(--text-1)]">{event.label}</p>
-                          <p className="mt-0.5 text-xs text-[var(--text-4)]">{event.description}</p>
+                          <p className="mt-0.5 text-xs text-[var(--text-3)]">{event.description}</p>
                         </td>
                         {CHANNELS.map((channel) => {
-                          const masterOff = !prefs[`${channel.id}Enabled` as keyof NotificationPreferences];
-                          const on = selected.includes(channel.id);
+                          // The in-app switch above mutes the whole bell, so its ticks do nothing while it's off.
+                          const off = channel.id === "inApp" && !prefs.inAppEnabled;
                           return (
-                            <td key={channel.id} className="px-3 py-3 text-center">
-                              <button
-                                type="button"
-                                onClick={() => toggleEventChannel(event.id, channel.id)}
-                                disabled={masterOff}
-                                className={cn(
-                                  "h-6 w-6 rounded-md border transition disabled:cursor-not-allowed disabled:opacity-30",
-                                  on
-                                    ? "border-[var(--brand-600)] bg-[var(--brand-600)] text-white"
-                                    : "border-[var(--border-2)] bg-white hover:bg-[var(--surface-1)]",
-                                )}
-                                aria-pressed={on}
-                                aria-label={`${on ? "Disable" : "Enable"} ${channel.label} for ${event.label}`}
-                              >
-                                {on ? "✓" : ""}
-                              </button>
+                            <td key={channel.id} className="text-center">
+                              <input
+                                type="checkbox"
+                                className="app-checkbox"
+                                checked={selected.includes(channel.id)}
+                                disabled={off}
+                                title={off ? "In-app is off" : undefined}
+                                onChange={() => toggle(event.id, channel.id)}
+                                aria-label={`${channel.label}: ${event.label}`}
+                              />
                             </td>
                           );
                         })}
@@ -341,118 +389,94 @@ export function NotificationsSection() {
             </tbody>
           </table>
         </div>
-      </SettingsCard>
+      </div>
+    </SettingsCard>
+  );
+}
 
-      <SettingsCard title="Cadence & quiet hours">
-        <p className="text-sm leading-6 text-[var(--text-3)]">
-          Roll multiple notifications into a digest, or mute non-urgent pings during quiet hours.
-        </p>
+function TimeZoneSection({ prefs }: { prefs: NotificationPreferences }) {
+  const save = useUpdateNotificationPreferences();
+  const device = useMemo(deviceTimeZone, []);
+  const zones = useMemo(() => {
+    const list = allTimeZones();
+    return prefs.timezone && !list.includes(prefs.timezone) ? [prefs.timezone, ...list] : list;
+  }, [prefs.timezone]);
 
-        <div className="mt-5 grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Digest cadence</span>
-            <select
-              value={prefs.digestCadence}
-              onChange={(event) =>
-                updatePrefs.mutate({
-                  digestCadence: event.target.value as NotificationPreferences["digestCadence"],
-                })
-              }
-              className="app-select w-full"
-            >
-              <option value="OFF">Off — send each event live</option>
-              <option value="DAILY">Daily digest</option>
-              <option value="WEEKLY">Weekly digest</option>
-            </select>
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Quiet hours start</span>
-            <input
-              type="time"
-              value={prefs.quietHoursStart ?? ""}
-              onChange={(event) =>
-                updatePrefs.mutate({ quietHoursStart: event.target.value || null })
-              }
-              // `app-input` matches every other field on the page — without it native
-              // <input type="time"> renders with browser default styling that looks broken
-              // next to the styled selects either side of it.
-              className="app-input w-full"
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Quiet hours end</span>
-            <input
-              type="time"
-              value={prefs.quietHoursEnd ?? ""}
-              onChange={(event) =>
-                updatePrefs.mutate({ quietHoursEnd: event.target.value || null })
-              }
-              className="app-input w-full"
-            />
-          </label>
-
-          <label className="block space-y-1.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Timezone</span>
-            <select
-              value={prefs.timezone ?? ""}
-              onChange={(event) =>
-                updatePrefs.mutate({ timezone: event.target.value || null })
-              }
-              className="app-select w-full"
-            >
-              <option value="">Use device timezone</option>
-              {TIMEZONES.map((tz) => (
-                <option key={tz} value={tz}>
-                  {tz}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div className="mt-5 flex items-center justify-end gap-3">
-          <span
-            className={cn(
-              "text-xs",
-              updatePrefs.isPending ? "text-[var(--text-2)]" : "text-[var(--text-4)]",
-            )}
-          >
-            {updatePrefs.isPending ? "Saving…" : "Changes save automatically"}
-          </span>
-          <Button
-            type="button"
-            variant="secondary"
-            size="sm"
-            onClick={() => updatePrefs.mutate({})}
-            disabled={updatePrefs.isPending}
-          >
-            Refresh
-          </Button>
-        </div>
-      </SettingsCard>
-
-      <PushDeviceCard />
-      <MobilePushCard />
-    </div>
+  return (
+    <SettingsCard
+      title="Time zone"
+      description="Dispatch gives you times in this zone."
+      right={<SavedIndicator mutation={save} />}
+    >
+      <label className="block max-w-sm space-y-1.5">
+        <span className="app-field-label">Your time zone</span>
+        <select
+          value={prefs.timezone ?? ""}
+          onChange={(event) => save.mutate({ timezone: event.target.value || null })}
+          className="app-select w-full"
+        >
+          <option value="">{device ? `Automatic (${device.replace(/_/g, " ")})` : "Automatic"}</option>
+          {zones.map((tz) => (
+            <option key={tz} value={tz}>
+              {tz.replace(/_/g, " ")}
+            </option>
+          ))}
+        </select>
+      </label>
+    </SettingsCard>
   );
 }
 
 /**
- * Per-device browser push toggle. Registers the service worker + PushManager
- * subscription for THIS browser (native Web Push, no third party). Hidden unless
- * the server has VAPID keys configured and the browser supports push.
+ * Browser push for THIS browser (native Web Push, no third party): registers the service worker
+ * and PushManager subscription. Hidden unless the server has VAPID keys and the browser supports
+ * push. This, plus the Push ticks, is what turns push on; there is no master switch.
  */
+function PushDeviceRow() {
+  const { supported, enabled, permission, subscribed, loading, busy, subscribe, unsubscribe } = useWebPush();
+
+  // Nothing to show until we know the server is push-enabled and the browser can do it.
+  if (loading || !enabled || !supported) return null;
+
+  const blocked = permission === "denied";
+
+  return (
+    <SettingRow
+      title="Push on this device"
+      detail={
+        blocked
+          ? "Your browser is blocking notifications. Allow them for this site, then try again."
+          : subscribed
+            ? "On. Notifications arrive here even when Foundry is closed."
+            : "Off. Turn it on to get the events ticked Push below."
+      }
+      detailTone={blocked ? "warning" : "muted"}
+      control={
+        <Button
+          type="button"
+          variant={subscribed ? "secondary" : "primary"}
+          size="sm"
+          disabled={blocked}
+          loading={busy}
+          onClick={() => (subscribed ? void unsubscribe() : void subscribe())}
+        >
+          {subscribed ? "Turn off" : "Turn on"}
+        </Button>
+      }
+    />
+  );
+}
+
 /**
  * The Foundry app on a phone, and a way to prove a push actually arrives.
  *
- * It is separate from the browser card above because they are different channels:
- * `push` is this browser, `mobile` is the app. The test reports WHICH thing went
- * wrong, because from the handset an unconfigured server, an unregistered device, a
- * dead token and an Apple rejection all look identical — nothing happens.
+ * A separate channel from browser push: `push` is this browser, `mobile` is the app. Only
+ * `team.message` routes to `mobile` (src/server/notification-events.ts), and the page has no
+ * control that adds it to anything else, so the copy says exactly that. The test reports WHICH
+ * thing went wrong, because from the handset an unconfigured server, an unregistered device, a
+ * dead token and an Apple rejection all look identical: nothing happens.
  */
-function MobilePushCard() {
+function PhoneRow() {
   const [state, setState] = useState<{ busy: boolean; detail: string | null; ok: boolean | null }>({
     busy: false,
     detail: null,
@@ -475,76 +499,15 @@ function MobilePushCard() {
   }
 
   return (
-    <SettingsCard title="Foundry app on your phone">
-      <p className="text-sm leading-6 text-[var(--text-3)]">
-        Events routed to <strong>Mobile</strong> above are delivered to the Foundry iOS app.
-        Your phone registers when you sign in to the app — nothing routes here by default, so
-        a phone stays quiet until you opt an event in.
-      </p>
-
-      <div className="mt-5 flex items-center justify-between gap-4 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-[var(--text-1)]">Send a test notification</p>
-          <p
-            className={cn(
-              "mt-0.5 text-xs",
-              state.ok === null
-                ? "text-[var(--text-4)]"
-                : state.ok
-                  ? "text-[var(--success-500)]"
-                  : "text-[var(--warning-500)]",
-            )}
-          >
-            {state.detail ?? "Goes to your own phones only."}
-          </p>
-        </div>
-        <Button type="button" variant="secondary" size="sm" disabled={state.busy} onClick={() => void sendTest()}>
-          {state.busy ? "Sending…" : "Send test"}
+    <SettingRow
+      title="Foundry app on your phone"
+      detail={state.detail ?? "Messages a teammate sends you go to the app. Sign in to the app to get them."}
+      detailTone={state.ok === null ? "muted" : state.ok ? "success" : "warning"}
+      control={
+        <Button type="button" variant="secondary" size="sm" loading={state.busy} onClick={() => void sendTest()}>
+          Send a test
         </Button>
-      </div>
-    </SettingsCard>
-  );
-}
-
-function PushDeviceCard() {
-  const { supported, enabled, permission, subscribed, loading, busy, subscribe, unsubscribe } =
-    useWebPush();
-
-  // Nothing to show until we know the server is push-enabled and the browser can do it.
-  if (loading || !enabled || !supported) return null;
-
-  const blocked = permission === "denied";
-
-  return (
-    <SettingsCard title="Push on this device">
-      <p className="text-sm leading-6 text-[var(--text-3)]">
-        Get a browser notification for events routed to <strong>Push</strong> above — even when
-        Foundry isn&apos;t open. Enable it per browser/device you want alerts on.
-      </p>
-
-      <div className="mt-5 flex items-center justify-between gap-4 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-        <div className="min-w-0">
-          <p className="text-sm font-medium text-[var(--text-1)]">
-            {subscribed ? "Push is on for this device" : "Push is off for this device"}
-          </p>
-          <p className="mt-0.5 text-xs text-[var(--text-4)]">
-            {blocked
-              ? "Notifications are blocked in your browser settings — re-allow them for this site, then try again."
-              : subscribed
-                ? "You'll see notifications here even when the tab is closed."
-                : "You'll be asked to allow notifications."}
-          </p>
-        </div>
-        <Button
-          type="button"
-          variant={subscribed ? "secondary" : "primary"}
-          size="sm"
-          disabled={busy || blocked}
-          onClick={() => (subscribed ? void unsubscribe() : void subscribe())}
-        >
-          {busy ? "Working…" : subscribed ? "Turn off" : "Enable push"}
-        </Button>
-      </div>
-    </SettingsCard>
+      }
+    />
   );
 }

@@ -27,7 +27,7 @@ The phone uses the existing OAuth 2.1 server (`src/server/oauth.ts`), PKCE, no s
   `/api/os` refuses one without `os` or from another client.
 - Same gates as MCP for now: the workspace needs MCP enabled, and the person needs
   `mcp.connect`. Re-checked on every call, as §110 does for MCP. The connection appears in
-  Settings → MCP as **Foundry OS** and is revoked there.
+  Settings → Claude (MCP) as **Foundry OS** and is revoked there.
 
 ## Ingest: `/api/os/v1`
 

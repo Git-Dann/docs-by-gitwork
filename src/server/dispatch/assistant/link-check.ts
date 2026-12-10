@@ -4,9 +4,9 @@
  * Dispatch can only read GitHub repos that are linked on a client's platforms; nobody could see
  * that without asking Dispatch and hitting the wall.
  *
- * Figma links are opened with the workspace's Figma token (Settings → Dispatch); repos with the
+ * Figma links are opened with the workspace's Figma token (Settings → Knowledge base → Figma); repos with the
  * server's GitHub token. Each link gets a status and, when it fails, the fix in plain words.
- * Used by the `check_links` tool (one client) and Settings → Dispatch (every active client).
+ * Used by the `check_links` tool (one client) and Settings → Knowledge base's Check links (every active client).
  */
 
 import { prisma } from "@/lib/prisma";
@@ -37,7 +37,7 @@ export interface ClientLinks {
 const FIGMA_API = "https://api.figma.com/v1";
 
 async function checkFigma(token: string | null, fileKey: string): Promise<{ ok: boolean; problem: string | null; fix: string | null }> {
-  if (!token) return { ok: false, problem: "Figma isn't connected to Foundry.", fix: "A Super Admin adds a Figma token in Settings → Dispatch." };
+  if (!token) return { ok: false, problem: "Figma isn't connected to Foundry.", fix: "A Super Admin adds a Figma token in Settings → Knowledge base → Figma." };
   const res = await fetch(`${FIGMA_API}/files/${fileKey}?depth=1`, {
     headers: { "X-Figma-Token": token },
     signal: AbortSignal.timeout(15_000),
@@ -54,7 +54,7 @@ async function checkFigma(token: string | null, fileKey: string): Promise<{ ok: 
     };
   }
   if (res.status === 429) return { ok: false, problem: "Figma is limiting requests right now.", fix: "Try the check again in a minute." };
-  return { ok: false, problem: `Figma refused the request (${res.status}).`, fix: "Check the Figma token in Settings → Dispatch." };
+  return { ok: false, problem: `Figma refused the request (${res.status}).`, fix: "Check the Figma token in Settings → Knowledge base → Figma." };
 }
 
 async function checkRepo(owner: string, repo: string): Promise<{ ok: boolean; problem: string | null; fix: string | null }> {

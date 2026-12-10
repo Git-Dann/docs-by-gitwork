@@ -158,7 +158,7 @@ The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`)
    that key, whatever the workspace's own model setting says: Claude Haiku 5.5 for most chats,
    Claude Sonnet 5.5 for code and design-against-build chats (see Cost below).
 3. For code questions, the server's `GITHUB_TOKEN` must be able to read the clients' repos.
-   For design questions, add a Figma token in Settings → Dispatch from an account that can see
+   For design questions, add a Figma token in Settings → Knowledge base (the Figma row) from an account that can see
    the clients' files.
 4. Switch it on in Settings → Dispatch.
 
@@ -175,8 +175,8 @@ are saved as theirs, so delete test chats afterwards.
 - **What was built:** screenshots of the client's own sites (production or staging), and
   screenshots people attach or paste in the panel (at most four per question).
 
-**Where the spend comes from (§159).** With an Anthropic Admin key (Settings → Dispatch → 04
-Anthropic billing), Anthropic's own billed spend for the whole organisation, plus Foundry's
+**Where the spend comes from (§159).** With an Anthropic Admin key (Settings → Dispatch → AI spend,
+"Use Anthropic's own billing"), Anthropic's own billed spend for the whole organisation, plus Foundry's
 estimate for today, since Anthropic reports a day behind. Without one, Foundry's estimate from
 list prices. The sidebar's AI spend card and the alerts use the same figure. The budget amount is
 always the one set here: Anthropic has no API for the credit balance.
@@ -251,8 +251,8 @@ after Foundry's message, is answered without an @mention (`isUnmentionedReply` i
 
 ### Calendar, links and memory (§173)
 
-`my_calendar` reads the asker's own Google Calendar (never in a channel). `check_links`, and card
-05 in Settings → Dispatch, say which of a client's Figma designs and GitHub repositories open and
+`my_calendar` reads the asker's own Google Calendar (never in a channel). `check_links`, and the Check
+links action on the Figma and GitHub rows of Settings → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
 how to fix the rest. `remember` / `forget` keep the person's own notes across chats
 (`DispatchMemory`), listed under the bookmark in the panel.
 

@@ -37,7 +37,7 @@ export function usePermissions() {
     isExternal: isExternalRole(role),
     isSuperAdmin: isSuperAdmin(role),
     // Field gates — rate/financial fields also respect the workspace showDevRates toggle
-    // (Settings → General → Developer rates) so admins can hide them for demos.
+    // (Settings → Privacy & data → Who sees money) so admins can hide them for demos.
     canViewRates: can("code.viewRates") && showDevRates,
     canViewCosts: can("docs.viewCosts"),
     canViewRateCard: can("rateCard.view") && showDevRates,

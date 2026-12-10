@@ -27,7 +27,7 @@ const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman
 const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
 const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
 const KnowledgeLibrary = dynamic(() => import("@/components/settings/knowledge-library").then((m) => ({ default: m.KnowledgeLibrary })));
-const DeveloperTab = dynamic<{ apiKeyConfigured: boolean }>(() =>
+const DeveloperTab = dynamic(() =>
   import("@/components/settings-panel").then((m) => ({ default: m.DeveloperTab })),
 );
 const LaunchpadTemplatesTab = dynamic(() =>
@@ -134,11 +134,11 @@ const SETTINGS_SECTION_PERMISSION: Partial<Record<SettingsSectionId, string>> = 
 const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string }> = {
   account: {
     title: "Profile",
-    subtitle: "Identity, avatar, and sign-in.",
+    subtitle: "Your photo, name and sign-in.",
   },
   notifications: {
     title: "Notifications",
-    subtitle: "Where and when Foundry pings you.",
+    subtitle: "What you're told about, and where.",
   },
   // Legacy URL — present in the meta so the type stays exhaustive; the page-level
   // redirect (PEOPLE_REDIRECTS) catches this slug before this meta is ever read.
@@ -147,12 +147,12 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     subtitle: "Merged into MCP — connect Claude from Settings → MCP.",
   },
   mcp: {
-    title: "MCP",
-    subtitle: "Connect Claude to Foundry, plus (for Super Admins) the workspace toggle and connections.",
+    title: "Claude (MCP)",
+    subtitle: "Connect Claude to Foundry.",
   },
   general: {
     title: "Document defaults",
-    subtitle: "Prepared by, team, contact details — pre-filled on every new document.",
+    subtitle: "What every new document starts with: logo, sender details, confidentiality and snippets.",
   },
   branding: {
     title: "Branding",
@@ -160,16 +160,15 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   templates: {
     title: "Templates",
-    subtitle: "Document templates and section editing.",
+    subtitle: "The starting point for each kind of document. The ticked one is the default.",
   },
   onboarding: {
     title: "Onboarding",
-    subtitle: "Customise the client onboarding forms sent at /onboarding.",
+    subtitle: "The forms clients fill in when you send them an onboarding link.",
   },
   launchpad: {
     title: "Launchpad",
-    subtitle:
-      "The accounts, assets and legal drafts we ask a client for before a build can ship.",
+    subtitle: "What we need from each client to start and ship, as a checklist they work through.",
   },
   content: {
     title: "Boilerplate copy",
@@ -181,7 +180,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   people: {
     title: "People & access",
-    subtitle: "Members, roles and what each role can do.",
+    subtitle: "Members, invites, and what each role can open.",
   },
   team: {
     title: "Team",
@@ -193,39 +192,39 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   integrations: {
     title: "Integrations",
-    subtitle: "AI providers, Google, Slack, email.",
+    subtitle: "The AI provider, Google, Slack and outbound email.",
   },
   agents: {
     title: "AI agents",
-    subtitle: "Per-agent prompt and model overrides for Pulse and Study.",
+    subtitle: "Switch each AI agent on or off, and give it its own prompt or model.",
   },
   checks: {
     title: "Pulse checks",
-    subtitle: "Enable, downgrade severity, label or add custom checks per workspace.",
+    subtitle: "Choose which Pulse checks run, and how their issues are named and graded.",
   },
   curator: {
     title: "Curator",
-    subtitle: "Weekly background maintenance for the Starters library and Pulse checks.",
+    subtitle: "Weekly tidy of the starters library and noisy checks.",
   },
   knowledge: {
     title: "Knowledge base",
-    subtitle: "Dispatch's second brain: what it can read, how it's connected, when each source was last used or synced, and which are switched on.",
+    subtitle: "What Dispatch can read, whether it's working, and what to connect.",
   },
   library: {
     title: "Library",
-    subtitle: "Files Dispatch can read and quote: policies, contracts, price lists, handbooks.",
+    subtitle: "Files Dispatch can read and quote, and who it reads them for.",
   },
   dispatch: {
     title: "Dispatch",
-    subtitle: "The assistant for the team: switch it on, set the AI budget it alerts against, and connect Figma.",
+    subtitle: "Switch the assistant on for the team, and keep an eye on AI spend.",
   },
   foreman: {
     title: "Foreman",
-    subtitle: "The daily delivery-risk watchdog — overdue and at-risk projects and developers, pushed to your Desk at 09:00.",
+    subtitle: "Morning check of projects and developers for anything late or at risk.",
   },
   appearance: {
     title: "Appearance",
-    subtitle: "Seasonal themes for the whole workspace.",
+    subtitle: "A seasonal theme for the whole workspace.",
   },
   // Legacy URL — present in the meta so the type stays exhaustive; the page-level
   // redirect (PEOPLE_REDIRECTS) catches this slug before this meta is ever read.
@@ -237,7 +236,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   // sends this slug to the full-page /app/analytics before this meta is ever read.
   labs: {
     title: "Labs",
-    subtitle: "Experimental and internal-only surfaces.",
+    subtitle: "Internal tools and experiments that aren't products.",
   },
   analytics: {
     title: "Analytics",
@@ -245,15 +244,15 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   audit: {
     title: "Audit log",
-    subtitle: "Workspace settings and access history.",
+    subtitle: "Who changed what, and when.",
   },
   developer: {
-    title: "Developer",
-    subtitle: "External API key, bulk dev import, REST reference.",
+    title: "API",
+    subtitle: "API keys and where the API lives.",
   },
   privacy: {
     title: "Privacy & data",
-    subtitle: "Data exports, retention, workspace deletion.",
+    subtitle: "Who sees money, backups, and how long we keep data.",
   },
   workspace: {
     title: "Workspace",
@@ -342,7 +341,6 @@ export default async function SettingsSectionPage({
     );
   }
 
-  const apiKeyConfigured = Boolean(process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY);
 
   return (
     <AppShell title={meta.title} subtitle={meta.subtitle}>
@@ -368,7 +366,7 @@ export default async function SettingsSectionPage({
         {sectionId === "appearance" ? <AppearancePanel /> : null}
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}
-        {sectionId === "developer" ? <DeveloperTab apiKeyConfigured={apiKeyConfigured} /> : null}
+        {sectionId === "developer" ? <DeveloperTab /> : null}
         {sectionId === "privacy" ? <PrivacySection /> : null}
         {sectionId === "workspace" ? <LegacyWorkspaceRedirect /> : null}
       </SettingsShell>

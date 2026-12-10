@@ -8,7 +8,7 @@ const BASE = "https://foundry.gitwork.co.uk";
  *
  * Short by design. This host is the platform, not the marketing site. What is listed is what
  * should be found: /production-ready, Gitwork's production-readiness audit page and the
- * host's one marketing page (§251), and the API reference.
+ * host's one marketing page (§253), and the API reference.
  *
  * Every route absent from this list is absent on purpose: session-gated (/app, /deck, /edge),
  * token-gated (/docs, /report, /sign, /onboarding, /timeline, /brand, /wiki, /vet),

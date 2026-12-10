@@ -2,7 +2,7 @@ name: IndexNow ping
 
 # Tells Bing, Yandex, Seznam, Naver and Yep (the IndexNow engines; Google does not take part)
 # that /production-ready changed, so they recrawl it promptly instead of on their own
-# schedule. Bing's index is the one Copilot answers from. §251.
+# schedule. Bing's index is the one Copilot answers from. §253.
 #
 # Separate from deploy.yml ON PURPOSE: it runs only after a deploy has SUCCEEDED (so the new
 # copy is live when the engines come for it), it uses no secrets, and nothing in it can fail

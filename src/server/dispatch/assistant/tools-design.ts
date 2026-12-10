@@ -3,7 +3,7 @@
  * words, a picture of one), and a screenshot of a page on the client's own site.
  *
  * - Figma: only files linked as this client's designs in Portal (src/lib/dispatch/figma.ts), read
- *   with the workspace's Figma token (Settings → Dispatch, encrypted with storeSecret).
+ *   with the workspace's Figma token (Settings → Knowledge base → Figma, encrypted with storeSecret).
  * - Pages: only URLs on this client's platforms (production or staging), checked by
  *   assertScannableUrl (no private addresses), and the browser refuses any navigation that
  *   leaves those hosts.
@@ -53,7 +53,7 @@ async function figmaFor(scope: DispatchScope, wanted: string | undefined): Promi
     prisma.clientDesign.findMany({ where: { clientId: scope.client.id }, select: { name: true, url: true }, orderBy: { name: "asc" } }),
   ]);
   const token = readSecret(ws?.figmaToken);
-  if (!token) return { text: "Figma isn't connected to Foundry yet (Settings → Dispatch), so I can't open designs.", isError: true };
+  if (!token) return { text: "Figma isn't connected to Foundry yet (Settings → Knowledge base → Figma), so I can't open designs.", isError: true };
   const picked = pickDesign(designChoices(designs), wanted);
   return typeof picked === "string" ? { text: picked, isError: true } : { token, design: picked };
 }

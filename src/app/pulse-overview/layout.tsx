@@ -6,7 +6,7 @@ import type { ReactNode } from "react";
  * written for the team, with an illustrative mock scan card. It used to be the one page in
  * the sitemap at priority 1, so search engines were told it was the host's main page.
  *
- * §251 made /production-ready THE marketing page. This one stays reachable (the team links
+ * §253 made /production-ready THE marketing page. This one stays reachable (the team links
  * to it, and it carries the embed snippet), but it is `noindex, follow` and out of the
  * sitemap, and it points visitors at the page that should rank. Chosen over rewriting it:
  * a second customer-facing page would compete with /production-ready for the same queries,

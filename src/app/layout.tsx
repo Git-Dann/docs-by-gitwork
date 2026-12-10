@@ -54,7 +54,7 @@ export default function RootLayout({
 }>) {
   return (
     // en-GB, not bare "en": the copy is British English, the company is UK-registered and
-    // openGraph.locale is already en_GB. Search engines and screen readers both read it (§251).
+    // openGraph.locale is already en_GB. Search engines and screen readers both read it (§253).
     <html
       lang="en-GB"
       suppressHydrationWarning
