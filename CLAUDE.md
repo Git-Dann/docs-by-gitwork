@@ -1031,3 +1031,4 @@ be resolved by reading. Do not renumber either one.
 - **§274** — A new business is shown round
 - **§275** — HQ shows less at once: four figures, Needs you, and one tabbed panel
 - **§276** — Platform moves from the sidebar into Settings → Labs
+- **§279** — The design system page: the jump nav stays put, the brand's fonts load, and logos go in from the Logo section

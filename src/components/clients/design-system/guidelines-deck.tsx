@@ -15,6 +15,7 @@ import { ensureContrast, isLightBackground, readableInk, rgba } from "@/lib/cont
 import type { DesignTokens } from "@/types/design-tokens";
 import { generateGuidelinesContent } from "@/lib/design-system/guidelines-content";
 import { formatDate } from "@/lib/format";
+import { BrandFontLoader } from "./use-brand-fonts";
 
 const mono = "var(--font-mono), 'SF Mono', Menlo, Consolas, monospace";
 
@@ -324,6 +325,8 @@ export function GuidelinesDeck({
 
   return (
     <div className="brand-guidelines-deck mx-auto flex w-full max-w-[960px] flex-col gap-5">
+      {/* Loads the brand's real fonts in the browser (§279); renders nothing. */}
+      <BrandFontLoader tokens={tokens} />
       {/* 01 — Cover */}
       <Page brandName={content.brandName} showFoundryBranding={showFoundryBranding} ink={coverInk} style={{ background: primary, color: coverInk }}>
         <div className="flex flex-1 flex-col justify-center">

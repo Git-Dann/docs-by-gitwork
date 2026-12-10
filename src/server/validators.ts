@@ -1523,6 +1523,8 @@ const typographyTokenSchema = z.object({
   lineHeight: z.number(),
   letterSpacing: z.string().optional(),
   textTransform: z.string().optional(),
+  // A wide/narrow cut of a variable font, e.g. "122%" (§279). Kept short: it lands in a style attribute.
+  fontStretch: z.string().max(12).optional(),
   usage: z.string().optional(),
   sample: z.string().optional(),
 });
