@@ -1,0 +1,118 @@
+"use client";
+
+import { useState } from "react";
+import { AuthError, AuthField, authButtonClass } from "@/components/auth/auth-card";
+import { TurnstileBox } from "@/components/pulse/turnstile-box";
+
+/** The sign-up form (§272). Nothing is created until the emailed link is followed. */
+export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | null }) {
+  const [businessName, setBusinessName] = useState("");
+  const [name, setName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  // A honeypot: hidden from people, so only a bot fills it.
+  const [website, setWebsite] = useState("");
+  const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const [sent, setSent] = useState(false);
+  const [loading, setLoading] = useState(false);
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    setError(null);
+    if (password.length < 8) return setError("Use at least 8 characters.");
+    if (turnstileSiteKey && !turnstileToken) return setError("Wait a moment for the check that you're human, then try again.");
+    setLoading(true);
+    try {
+      const res = await fetch("/api/signup", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ businessName, name, email, password, website, turnstileToken: turnstileToken ?? undefined }),
+      });
+      const data = (await res.json().catch(() => ({}))) as { error?: string };
+      if (!res.ok) {
+        setError(data.error ?? "Something went wrong. Try again.");
+        return;
+      }
+      setSent(true);
+    } catch {
+      setError("Network error. Try again.");
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  if (sent) {
+    return (
+      <div role="status" className="space-y-3 text-sm text-[var(--text-2)]">
+        <p>
+          We&rsquo;ve sent a link to <strong className="text-[var(--text-1)]">{email.trim()}</strong>. Open it to confirm your email
+          and start your trial. It works for 24 hours.
+        </p>
+        <p className="text-[var(--text-3)]">Nothing there? Check your spam folder.</p>
+      </div>
+    );
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="space-y-4">
+      <AuthField label="Business name">
+        <input
+          value={businessName}
+          onChange={(e) => setBusinessName(e.target.value)}
+          required
+          maxLength={80}
+          autoComplete="organization"
+          className="app-input w-full text-base sm:text-sm"
+        />
+      </AuthField>
+      <AuthField label="Your name">
+        <input value={name} onChange={(e) => setName(e.target.value)} required maxLength={120} autoComplete="name" className="app-input w-full text-base sm:text-sm" />
+      </AuthField>
+      <AuthField label="Work email">
+        <input
+          type="email"
+          value={email}
+          onChange={(e) => setEmail(e.target.value)}
+          required
+          autoComplete="email"
+          className="app-input w-full text-base sm:text-sm"
+        />
+      </AuthField>
+      <AuthField label="Choose a password">
+        <input
+          type="password"
+          value={password}
+          onChange={(e) => setPassword(e.target.value)}
+          required
+          minLength={8}
+          autoComplete="new-password"
+          placeholder="At least 8 characters"
+          className="app-input w-full text-base sm:text-sm"
+        />
+      </AuthField>
+      <div aria-hidden className="absolute left-[-10000px] top-auto h-px w-px overflow-hidden">
+        <label>
+          Website
+          <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
+        </label>
+      </div>
+      <TurnstileBox siteKey={turnstileSiteKey} onToken={setTurnstileToken} theme="light" />
+      {error ? <AuthError>{error}</AuthError> : null}
+      <button type="submit" disabled={loading} className={authButtonClass}>
+        {loading ? "Sending…" : "Start my free trial"}
+      </button>
+      <p className="text-center text-xs text-[var(--text-4)]">
+        By starting a trial you agree to Gitwork&rsquo;s{" "}
+        <a href="/terms" className="underline-offset-2 hover:underline">
+          terms
+        </a>{" "}
+        and{" "}
+        <a href="/privacy" className="underline-offset-2 hover:underline">
+          privacy policy
+        </a>
+        .
+      </p>
+    </form>
+  );
+}

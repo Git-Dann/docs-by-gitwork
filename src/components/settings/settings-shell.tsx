@@ -62,6 +62,8 @@ export type SettingsSectionId =
   | "developer"
   | "dependencies"
   | "privacy"
+  // A billed business's owners only (§272)
+  | "billing"
   // Back-compat: the old "workspace" mega-section
   | "workspace";
 
@@ -79,6 +81,11 @@ interface SectionDef {
    * business without the module never sees it, Super Admins included.
    */
   module?: string;
+  /**
+   * Only for the owners of a business that is billed (§272): never Gitwork, never a
+   * complimentary workspace. Read from /api/account's canManageBilling.
+   */
+  billingOnly?: boolean;
 }
 
 /**
@@ -143,7 +150,12 @@ const GROUPS: SectionGroup[] = [
         id: "people",
         label: "People & access",
         icon: UserGroupIcon,
-        sections: [{ id: "people", label: "People & access", adminOnly: true }],
+        // Billing sits here rather than in a row of its own: the rail stays at ten rows,
+        // and only a billed business's owners ever see the tab (§272).
+        sections: [
+          { id: "people", label: "People & access", adminOnly: true },
+          { id: "billing", label: "Billing", billingOnly: true },
+        ],
       },
       {
         id: "appearance",
@@ -269,6 +281,7 @@ export function SettingsShell({
 
   const canSee = (section: SectionDef) => {
     if (section.module && !workspaceHasModule(section.module, workspaceModules)) return false;
+    if (section.billingOnly) return !!account?.canManageBilling;
     if (section.superAdminOnly) return isSuper;
     if (section.permission) return isSuper || permissions.includes(section.permission);
     if (section.adminOnly) return isAdmin;

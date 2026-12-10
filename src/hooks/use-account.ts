@@ -32,6 +32,13 @@ export interface AccountProfile {
   workspaceSlug?: string | null;
   /** Gitwork's platform operators — shows the Platform console. Optional for older caches. */
   isPlatformAdmin?: boolean;
+  /**
+   * The billing banner (§272): null for a complimentary workspace (Gitwork, and every one made
+   * before billing) and while billing is off. Web only.
+   */
+  billing?: { text: string; urgent: boolean } | null;
+  /** This person owns a billed business, so Settings → Billing is theirs. */
+  canManageBilling?: boolean;
 }
 
 const ACCOUNT_KEY = ["account", "me"] as const;

@@ -2,6 +2,7 @@
 
 import { signIn } from "@/auth";
 import { businessGoogleConfigured } from "@/server/auth/business-google";
+import { signupEnabled } from "@/server/billing/config";
 
 // Server-side sign-in (Auth.js v5 recommended pattern). The client-side
 // `signIn` from next-auth/react hits the GET /api/auth/signin/google route
@@ -52,4 +53,9 @@ export async function businessGoogleAvailable(): Promise<boolean> {
 export async function signInWithBusinessGoogle(formData: FormData) {
   const callbackUrl = (formData.get("callbackUrl") as string) || "/app";
   await signIn("google-business", { redirectTo: callbackUrl });
+}
+
+/** Whether the public sign-up is live (SIGNUP_ENABLED=1 and Stripe set up, §272). */
+export async function signupAvailable(): Promise<boolean> {
+  return signupEnabled();
 }

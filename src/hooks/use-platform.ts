@@ -5,6 +5,8 @@ import { apiFetch } from "@/lib/api";
 import { platformQueryString, type PlatformWorkspaceQuery } from "@/lib/platform-rules";
 import type {
   PlatformAuditPage,
+  PlatformBillingUpdate,
+  PlatformPlan,
   PlatformWorkspace,
   PlatformWorkspacePage,
   PlatformWorkspaceUpdate,
@@ -84,6 +86,53 @@ export function useCreatePlatformBusiness() {
         body: JSON.stringify(input),
       }),
     onSuccess: () => void qc.invalidateQueries({ queryKey: ROOT }),
+  });
+}
+
+// ─── Billing (§272) ──────────────────────────────────────────────────────────
+
+/** Every plan, archived last, and whether Stripe is set up (Platform admins only). */
+export function usePlatformPlans() {
+  return useQuery({
+    queryKey: [...ROOT, "plans"],
+    queryFn: () => apiFetch<{ plans: PlatformPlan[]; billingConfigured: boolean }>("/api/platform/plans"),
+  });
+}
+
+export type PlanDraft = Pick<PlatformPlan, "name" | "priceModel" | "stripePriceId" | "seatLimit" | "modules" | "trialDays" | "isDefault">;
+
+/** Create a plan (no id) or edit one (with its updatedAt, so a stale edit is refused). */
+export function useSavePlatformPlan() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (input: { id?: string; draft: Partial<PlanDraft> & { archived?: boolean }; expectedUpdatedAt?: string }) =>
+      (
+        await apiFetch<{ plan: PlatformPlan }>(input.id ? `/api/platform/plans/${encodeURIComponent(input.id)}` : "/api/platform/plans", {
+          method: input.id ? "PATCH" : "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(input.id ? { ...input.draft, expectedUpdatedAt: input.expectedUpdatedAt } : input.draft),
+        })
+      ).plan,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ROOT }),
+  });
+}
+
+/** A business's plan, trial and complimentary flag (Platform admins only). */
+export function useSetPlatformBilling() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, update }: { id: string; update: PlatformBillingUpdate }) =>
+      (
+        await apiFetch<{ workspace: PlatformWorkspace }>(`/api/platform/workspaces/${encodeURIComponent(id)}/billing`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(update),
+        })
+      ).workspace,
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: ROOT });
+      void qc.invalidateQueries({ queryKey: ["account", "me"] });
+    },
   });
 }
 

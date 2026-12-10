@@ -6,7 +6,7 @@ import { Suspense } from "react";
 import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useSession } from "next-auth/react";
-import { businessGoogleAvailable, signInWithBusinessGoogle, signInWithGoogle, signInWithPassword } from "./actions";
+import { businessGoogleAvailable, signInWithBusinessGoogle, signInWithGoogle, signInWithPassword, signupAvailable } from "./actions";
 
 // Match the client portal login (src/components/portal/portal-login-form.tsx):
 // warm cream, violet accent (NOT the Foundry blue token), DM Serif headings,
@@ -155,6 +155,7 @@ function LoginForm() {
               </form>
               <BusinessGoogleSignIn callbackUrl={callbackUrl} />
               <GuestSignIn callbackUrl={callbackUrl} />
+              <StartTrialLink />
             </>
           )}
 
@@ -194,6 +195,29 @@ function BusinessGoogleSignIn({ callbackUrl }: { callbackUrl: string }) {
         Not at Gitwork? Sign in with your business&rsquo;s Google
       </button>
     </form>
+  );
+}
+
+/** "Start a free trial", shown only while the public sign-up is live (CLAUDE.md §272). */
+function StartTrialLink() {
+  const [available, setAvailable] = useState(false);
+  useEffect(() => {
+    let live = true;
+    signupAvailable()
+      .then((v) => live && setAvailable(v))
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, []);
+  if (!available) return null;
+  return (
+    <p className="mt-4 text-center text-[13px]" style={{ color: MUTED }}>
+      New to Foundry?{" "}
+      <a href="/signup" className="font-semibold underline-offset-2 hover:underline" style={{ color: PURPLE }}>
+        Start a free trial
+      </a>
+    </p>
   );
 }
 

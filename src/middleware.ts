@@ -113,6 +113,13 @@ const PUBLIC_API_PATHS = [
   // Inbound Slack interactivity / events — Slack-issued HMAC signature
   // (X-Slack-Signature, verified inside the handler) is the auth.
   "/api/webhooks/slack",
+  // Stripe billing events — the Stripe-Signature HMAC over the raw body, verified inside
+  // the handler with STRIPE_WEBHOOK_SECRET, is the auth (CLAUDE.md §272).
+  "/api/webhooks/stripe",
+  // The public sign-up (§272): off unless SIGNUP_ENABLED=1 and Stripe is set up, checked in
+  // the handler; Turnstile, a honeypot and a per-IP limit guard it. /api/signup/verify's
+  // one-use emailed token plus the chosen password are its auth.
+  "/api/signup",
   // OAuth 2.1 endpoints for the in-app MCP route. authorize requires a NextAuth
   // user session (not API_KEY); token/revoke/register are bearer-/PKCE-gated by
   // the OAuth spec itself. See src/server/oauth.ts.

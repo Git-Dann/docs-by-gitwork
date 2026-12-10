@@ -31,6 +31,8 @@ import { Pager } from "@/components/ui/pager";
 import { SortHeader } from "@/components/ui/sort-header";
 import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
+import { BusinessBilling } from "@/components/platform/business-billing";
+import { PlansPanelBody } from "@/components/platform/plans-panel";
 
 function Panel({
   number,
@@ -84,6 +86,18 @@ export function modulesSummary(w: Pick<PlatformWorkspace, "modulesRestricted" | 
 
 function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+const BILLING_LABELS: Record<string, string> = {
+  COMPLIMENTARY: "Complimentary",
+  TRIALING: "Free trial",
+  ACTIVE: "Active",
+  PAST_DUE: "Payment overdue",
+  CANCELED: "Cancelled",
+};
+
+function billingLabel(status: string): string {
+  return BILLING_LABELS[status] ?? status;
 }
 
 function ModulesBadge({ w }: { w: PlatformWorkspace }) {
@@ -301,12 +315,13 @@ export function draftProblem(d: Draft): string | null {
   return null;
 }
 
-type Section = "overview" | "modules" | "ai" | "signin" | "activity";
+type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "activity";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "modules", label: "Modules" },
   { id: "ai", label: "AI keys" },
   { id: "signin", label: "Sign-in" },
+  { id: "billing", label: "Billing" },
   { id: "activity", label: "Activity" },
 ];
 
@@ -431,6 +446,14 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                     <Fact label="Created">{formatDay(workspace.createdAt)}</Fact>
                     <Fact label="Modules"><ModulesBadge w={workspace} /></Fact>
                     <Fact label="AI keys"><AiBadge w={workspace} /></Fact>
+                    {workspace.billing ? (
+                      <Fact label="Billing">
+                        <Badge tone={workspace.billing.access === "read_only" ? "amber" : workspace.billing.status === "COMPLIMENTARY" ? "neutral" : "green"}>
+                          {billingLabel(workspace.billing.status)}
+                          {workspace.billing.access === "read_only" ? " · read-only" : ""}
+                        </Badge>
+                      </Fact>
+                    ) : null}
                   </dl>
                   <p className="text-[12px] text-[var(--text-4)]">Last changed {formatRelative(workspace.updatedAt)}.</p>
                 </div>
@@ -521,6 +544,8 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 </section>
               ) : section === "signin" ? (
                 <SignInDomains workspace={workspace} />
+              ) : section === "billing" ? (
+                <BusinessBilling workspace={workspace} />
               ) : (
                 <div className="space-y-3">
                   {audit.isPending ? (
@@ -593,6 +618,19 @@ export function describePlatformChange(
   const domainsAfter = (entry.after as { allowedEmailDomains?: string[] } | null)?.allowedEmailDomains;
   if (Array.isArray(domainsAfter)) {
     return domainsAfter.length ? `set its Google sign-in domains to ${domainsAfter.join(", ")}` : "removed its Google sign-in domains";
+  }
+  if (entry.action === "platform.workspace.billing_changed") {
+    const b = (entry.after ?? {}) as { billingStatus?: string; trialEndsAt?: string | null };
+    const was = (entry.before ?? {}) as { billingStatus?: string; planId?: string | null };
+    if (b.billingStatus && b.billingStatus !== was.billingStatus) return `set its billing to ${billingLabel(b.billingStatus).toLowerCase()}`;
+    if (b.trialEndsAt) return `set its trial to end on ${formatDay(b.trialEndsAt)}`;
+    return "changed its plan";
+  }
+  if (entry.action?.startsWith("platform.plan.")) {
+    const name = (entry.after as { name?: string } | null)?.name ?? "a plan";
+    if (entry.action === "platform.plan.created") return `created the plan ${name}`;
+    if (entry.action === "platform.plan.archived") return `archived the plan ${name}`;
+    return `edited the plan ${name}`;
   }
   if (entry.action === "platform.workspace.created") {
     const owner = (entry.after as { ownerEmail?: string } | null)?.ownerEmail;
@@ -670,7 +708,11 @@ export function PlatformConsole() {
     <div className="space-y-5">
       <BusinessesPanel onOpen={setOpenId} />
 
-      <Panel number="02" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
+      <Panel number="02" title="Plans">
+        <PlansPanelBody />
+      </Panel>
+
+      <Panel number="03" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
         {audit.isPending ? (
           <p className="text-sm text-[var(--text-3)]">Loading…</p>
         ) : audit.isError ? (

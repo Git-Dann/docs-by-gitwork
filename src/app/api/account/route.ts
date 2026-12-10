@@ -15,9 +15,11 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { splitAvatarInput } from "@/lib/avatar";
 import { findHomeMembership } from "@/server/auth/home-membership";
-import { isPasswordLoginAllowed } from "@/types/auth";
+import { isPasswordLoginAllowed, isSuperAdmin } from "@/types/auth";
 import { resolveWorkspaceModules } from "@/lib/workspace-modules";
 import { isPlatformAdminUserId } from "@/server/platform/admin";
+import { billingBannerFor } from "@/server/billing/workspace-billing";
+import { showsBilling } from "@/lib/billing-rules";
 
 export const dynamic = "force-dynamic";
 
@@ -115,6 +117,11 @@ export async function GET() {
         workspaceSlug: membership?.workspace.slug ?? null,
         // Gitwork's platform operators see the Platform console (src/server/platform/admin.ts).
         isPlatformAdmin: await isPlatformAdminUserId(mutableUser.id),
+        // The billing banner (§272), web only: this GET reads the browser session. Null for a
+        // complimentary workspace (Gitwork, and every one made before billing) and while
+        // billing is off. canManageBilling decides whether it links to Settings → Billing.
+        billing: billingBannerFor(membership?.workspace),
+        canManageBilling: !!membership && isSuperAdmin(membership.role) && showsBilling(membership.workspace.billingStatus),
       },
     });
   } catch (error) {

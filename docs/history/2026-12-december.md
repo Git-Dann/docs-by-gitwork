@@ -3181,3 +3181,77 @@ Press template part for part, for all three covers (`fixtures/press-template.git
 The resolver, the page titles, the accent and the report page each have a Gitwork case and another
 business's case, and `branding-sweep.test.ts` fails if a public page or an outgoing builder imports
 `gitwork.ts`. Each test was checked by breaking the code it guards and watching it fail.
+
+## §272 — Billing and a public sign-up
+
+Multi-tenant PR 4 of 5. Another business can now start a free trial on its own at `/signup`, and
+pay for Foundry through Stripe once the trial ends. Setup steps for Dan: `docs/setup/stripe.md`.
+
+### The rule that decided everything else
+
+**Gitwork, and every workspace that existed before billing, is never gated and never sees
+billing.** `Workspace.billingStatus` defaults to `COMPLIMENTARY`, so every existing row is
+complimentary the moment the column lands. Only a business made by `/signup` (or one Dan takes off
+Complimentary in the Platform console) is `TRIALING`. A complimentary workspace returns on the
+first line of the write gate, the webhook never changes one, the banner and Settings → Billing
+never show for one, and the Platform console refuses any billing change to Gitwork outright.
+
+### What it adds
+
+- **Schema, additive only, no new `@unique`:** on `Workspace`, `billingStatus`, `planId`,
+  `trialEndsAt`, `pastDueSince`, `stripeCustomerId`, `stripeSubscriptionId`, `billingSeats`. New
+  models `Plan`, `StripeEvent` (processed event ids, for idempotency) and `SignupVerification`.
+- **The rules, pure, in `src/lib/billing-rules.ts`:** a trial is full access until `trialEndsAt`,
+  then read-only. A failed payment keeps full access for 7 days from `pastDueSince`, then
+  read-only. Cancelled is read-only. The banner shows only in a trial's last 5 days, or when
+  something is wrong. No banner names a price.
+- **Read-only, enforced in `requireAuthedUser`**, from billing fields read with the membership it
+  already loads, so it costs no extra query. Reads always work. Writes get a 402, except paying
+  (`/api/billing`), signing in and out, the person's own account, and taking people out of the team
+  (so a per-seat bill can always be reduced). The iOS app's refusal is plain text with nothing to
+  follow (App Store 3.1.1, `docs/setup/app-store.md`); `/api/billing` refuses the app outright.
+- **Billing off means nobody is read-only.** Until both `STRIPE_SECRET_KEY` and
+  `STRIPE_WEBHOOK_SECRET` are set, no one could pay, so nothing is gated, and `/signup` is a 404
+  unless `SIGNUP_ENABLED=1` too. All three are synced from GitHub secrets by `deploy.yml`.
+- **Stripe without a new dependency:** `src/server/billing/stripe.ts` calls the REST API with
+  `fetch` and form encoding (Checkout in subscription mode, the customer portal, the
+  subscription's quantity), and checks the webhook signature itself: HMAC-SHA256 of `t.body`,
+  any `v1` may match, five minutes either side.
+- **`/api/webhooks/stripe`** handles the six events the guide lists. Each event id is recorded
+  after it is applied, so a redelivery is skipped and a failure is retried by Stripe.
+- **Seats follow the team.** Archiving, restoring, reinstating or accepting an invite queues a
+  quantity update on a per-seat plan. It never throws, so a Stripe outage can't stop someone being
+  removed.
+- **`/signup` and `/signup/verify`.** Step 1 stores the details (the password only as a bcrypt
+  hash) and emails a single-use link, valid 24 hours; nothing is made yet. Step 2 asks for the
+  password again, then makes the business through the same `createBusinessWorkspace` the console
+  uses, on the default plan's modules and trial, and signs the owner in. A mail scanner opening the
+  link creates nothing. An address that already has an account gets a "you already have one" email
+  and the form answers the same either way. Rate limited per IP, with a honeypot and Turnstile.
+  The login page offers "Start a free trial" only while sign-up is on.
+- **Platform console:** a **Plans** panel (name, per seat or flat, Stripe price ID, seat limit,
+  modules, trial days, default for sign-ups; archived, never deleted) and a **Billing** section on
+  each business (complimentary switch, plan, trial end, and Stripe's ids and seats read-only). The
+  demo console mirrors both.
+- **Settings → Billing** (`/app/settings/billing`), under People & access in the rail so the rail
+  stays at ten rows: plan, status, trial end, seats, and **Add card** or **Manage billing**.
+  Super Admins of a non-complimentary business only; a 404 for everyone else. The app shell shows
+  the banner, with a link only for those who can act on it.
+
+### Known gaps
+
+- **MCP writes are not gated.** The MCP resolves its caller outside `requireAuthedUser`, and a
+  tool call can't be told apart from a read by its method.
+- **A plan's seat limit is shown, not enforced** on invites.
+- Adding a card during the trial starts the paid subscription straight away; Checkout is not given
+  the rest of the trial.
+
+### Tests
+
+`src/lib/__tests__/billing-rules.test.ts`, and `stripe`, `stripe-events`, `billing-gate` and
+`signup` tests under `src/server/billing/__tests__/`. `billing-gate` runs the real
+`requireAuthedUser`: Gitwork and complimentary workspaces write freely, a lapsed trial reads but
+gets a 402 on a write. Each was proved by breaking the code it covers: removing the complimentary
+early return, a trial that never lapses, the gate not called, the webhook allowed to touch a
+complimentary workspace, no idempotency, no signature tolerance, the iOS message carrying the web
+text, a business made at step 1, and the schema default flipped. Every one failed the suite.

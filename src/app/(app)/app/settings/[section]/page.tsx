@@ -11,6 +11,8 @@ import { PrivacySection } from "@/components/settings/privacy-section";
 import { LabsPanel } from "@/components/settings/labs-panel";
 import { PeopleAccess } from "@/components/settings/people-shell";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
+import { showsBilling } from "@/lib/billing-rules";
+import { BillingPanel } from "@/components/settings/billing-panel";
 
 // Code-split the heavy (~2.3k-line) settings-panel module: each tab ships as its own
 // chunk, loaded only when that section is opened — so the default Account landing no
@@ -76,6 +78,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "developer",
   "dependencies", // what Foundry runs on and what's out of date (§252), Admin+
   "privacy",
+  "billing", // a billed business's owners only (§272); 404 for everyone else
   "workspace", // legacy
 ];
 
@@ -259,6 +262,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     title: "Dependencies",
     subtitle: "What Foundry runs on, and what's out of date.",
   },
+  billing: {
+    title: "Billing",
+    subtitle: "Your plan, your free trial, and the card that pays for Foundry.",
+  },
   privacy: {
     title: "Privacy & data",
     subtitle: "Who sees money, backups, and how long we keep data.",
@@ -300,6 +307,10 @@ export default async function SettingsSectionPage({
   const isAdmin = isAtLeast(role, "ADMIN");
   const isSuper = isSuperAdmin(role);
   const canSetting = (id: string) => isSuper || permissions.includes(id);
+
+  // Billing is only ever a billed business's owners' page. Gitwork and every complimentary
+  // workspace get a 404, as if it didn't exist (§272).
+  if (sectionId === "billing" && !(isSuper && showsBilling(member?.workspace.billingStatus))) notFound();
 
   if (SUPER_ADMIN_SECTIONS.has(sectionId) && !isSuper) {
     return (
@@ -378,6 +389,7 @@ export default async function SettingsSectionPage({
         {sectionId === "developer" ? <DeveloperTab /> : null}
         {sectionId === "dependencies" ? <DependenciesPanel /> : null}
         {sectionId === "privacy" ? <PrivacySection /> : null}
+        {sectionId === "billing" ? <BillingPanel /> : null}
         {sectionId === "workspace" ? <LegacyWorkspaceRedirect /> : null}
       </SettingsShell>
     </AppShell>

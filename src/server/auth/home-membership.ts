@@ -19,6 +19,9 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { isActiveMember } from "@/server/auth/member-status";
 
+/** The workspace's billing state, read with the membership so the write gate costs no extra query (§272). */
+const BILLING_STATE_SELECT = { billingStatus: true, trialEndsAt: true, pastDueSince: true } as const;
+
 export interface MembershipCandidate {
   workspaceId: string;
   archivedAt: Date | string | null;
@@ -57,7 +60,7 @@ export async function findHomeMembership(userId: string, preferredWorkspaceId?: 
       permissionOverrides: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true } },
+      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true, ...BILLING_STATE_SELECT } },
     },
   });
   return chooseMembership(memberships, preferredWorkspaceId);
@@ -93,7 +96,7 @@ export async function findActiveMembershipIn(userId: string, workspaceId: string
       permissionOverrides: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true } },
+      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true, ...BILLING_STATE_SELECT } },
     },
   });
   return membership && isActiveMember(membership) ? membership : null;
