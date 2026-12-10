@@ -98,6 +98,8 @@ async function announce(input: {
       target: { kind: "admins" },
       groupKey: input.groupKey,
       count: 1,
+      // An expired certificate or domain is For you; a renewal coming up is Monitoring (§285).
+      metadata: { urgent: expired },
       slackBlocks: alertBlocks({
         heading: expired ? `Incident: ${input.what} expired` : `Renewal due: ${input.what}`,
         title: title.replace(/^\S+\s+/, ""),

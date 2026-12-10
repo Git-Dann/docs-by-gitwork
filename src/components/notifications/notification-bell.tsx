@@ -54,9 +54,10 @@ export function NotificationBell({ className }: { className?: string }) {
       {/* Desktop: anchored dropdown */}
       {open && (
         <div
-          role="menu"
+          role="dialog"
           aria-label="Notifications"
-          className="absolute right-0 z-50 mt-2 hidden w-[380px] overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-white shadow-xl lg:block"
+          // Wide enough that a row's title reads in full and the tabs sit on one line (§285).
+          className="absolute right-0 z-50 mt-2 hidden w-[540px] max-w-[calc(100vw-2rem)] overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] shadow-xl lg:block"
         >
           <NotificationPanel onClose={() => setOpen(false)} />
         </div>

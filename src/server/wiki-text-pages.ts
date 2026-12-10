@@ -16,7 +16,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { dispatchNotification } from "@/server/notifications";
+import { notifyBoardActivity } from "@/server/board-activity-notify";
 import type { WikiTextPage, WikiTextPagesSection } from "@/types/wiki-text-pages";
 
 export const TEXT_PAGE_LIMITS = {
@@ -140,7 +140,7 @@ export async function createTextPage(
     },
     select: SELECT,
   });
-  if (writer.kind === "client") await notifyTeam(wikiId, `${writer.name} added the page “${row.title}”`, "added");
+  if (writer.kind === "client") await notifyTeam(wikiId, writer.name, `${writer.name} added the page “${row.title}”`, "added");
   return toDTO(row);
 }
 
@@ -179,7 +179,7 @@ export async function deleteTextPage(wikiId: string, id: string, writer: TextPag
   if (writer.kind === "client") await consumeClientWrite(wikiId);
   const page = await loadWritable(wikiId, id, writer);
   await prisma.wikiTextPage.updateMany({ where: { id, wikiId, archivedAt: null }, data: { archivedAt: new Date(), updatedByName: writer.name } });
-  if (writer.kind === "client") await notifyTeam(wikiId, `${writer.name} deleted the page “${page.title}”`, "deleted");
+  if (writer.kind === "client") await notifyTeam(wikiId, writer.name, `${writer.name} deleted the page “${page.title}”`, "deleted");
 }
 
 /** Deleted pages the team can put back, newest first. Titles only. */
@@ -201,22 +201,20 @@ export async function restoreTextPage(wikiId: string, id: string): Promise<WikiT
 }
 
 /** Tell the client's team that the client added or removed a page. Never fails the write. */
-async function notifyTeam(wikiId: string, title: string, what: "added" | "deleted"): Promise<void> {
+async function notifyTeam(wikiId: string, actorName: string, title: string, what: "added" | "deleted"): Promise<void> {
   try {
     const wiki = await prisma.clientWiki.findUnique({
       where: { id: wikiId },
       select: { client: { select: { id: true, slug: true, workspaceId: true } } },
     });
     if (!wiki) return;
-    dispatchNotification({
-      event: "tasks.client_request",
+    notifyBoardActivity({
       workspaceId: wiki.client.workspaceId,
-      target: { kind: "clientTeam" },
       clientId: wiki.client.id,
-      title,
-      body: what === "deleted" ? "It can be put back from Pages in the wiki." : undefined,
+      actorName,
+      change: title,
+      detail: what === "deleted" ? "It can be put back from Pages in the wiki." : undefined,
       actionUrl: `/app/portal/${wiki.client.slug}/wiki#pages`,
-      groupKey: `wiki.text_pages:${wiki.client.id}`,
     });
   } catch (err) {
     console.error("[wiki-text-pages] notification failed", err);

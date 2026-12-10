@@ -15,7 +15,7 @@
  * The other number is never touched.
  */
 
-import { dispatchNotification } from "@/server/notifications";
+import { notifyBoardActivity } from "@/server/board-activity-notify";
 import { BoardError, isClientWriter, withBoardLock, type BoardWriter } from "@/server/wiki-board";
 import { consumeBoardQuota } from "@/server/wiki-board-limit";
 import { changelogLabel, releaseLabel, versionKey } from "@/lib/tasks/releases";
@@ -102,35 +102,30 @@ export async function updateReleaseDatesForBoard(
 
   const label = releaseLabel(before);
   const client = isClientWriter(writer);
-  const notify = (title: string, body: string | undefined, kind: string) =>
-    dispatchNotification({
-      event: "tasks.client_request",
+  // One row a client a day in the bell's Clients tab, not a ping each (§285).
+  const notify = (title: string, body: string | undefined) =>
+    notifyBoardActivity({
       workspaceId: before.workspaceId,
-      target: { kind: "clientTeam" },
       clientId: writer.clientId,
-      title,
-      body,
+      actorName: writer.name,
+      change: title,
+      detail: body,
       actionUrl: `/app/portal/${before.client.slug}/wiki#board`,
-      groupKey: `tasks.client_release_${kind}:${before.id}`,
     });
   const renamed = releaseLabel({ ...after, client: before.client });
-  if (client && renamed !== label) notify(`${writer.name} renamed ${label} to ${renamed}`, undefined, "renamed");
+  if (client && renamed !== label) notify(`${writer.name} renamed ${label} to ${renamed}`, undefined);
   const hiddenChanged = Boolean(before.timelineHiddenAt) !== Boolean(after.timelineHiddenAt);
   if (hiddenChanged && client) {
     notify(
       after.timelineHiddenAt ? `${writer.name} hid ${label} from the timeline` : `${writer.name} put ${label} back on the timeline`,
-      after.timelineHiddenAt ? "Its cards are still on the Board. Tick Show hidden on the Timeline to see it." : undefined,
-      "hidden",
-    );
+      after.timelineHiddenAt ? "Its cards are still on the Board. Tick Show hidden on the Timeline to see it." : undefined);
   }
   const moved = dayOf(before.startDate) !== dayOf(after.startDate) || dayOf(before.endDate) !== dayOf(after.endDate);
   if (moved && client) {
     // The team plans around these dates, so a client's move is worth a ping. Grouped per release.
     notify(
       `${writer.name} moved the dates of ${label}`,
-      `Was ${shortDay(before.startDate)} – ${shortDay(before.endDate)}, now ${shortDay(after.startDate)} – ${shortDay(after.endDate)}.`,
-      "dates",
-    );
+      `Was ${shortDay(before.startDate)} – ${shortDay(before.endDate)}, now ${shortDay(after.startDate)} – ${shortDay(after.endDate)}.`);
   }
   return { id: after.id, startDate: dayOf(after.startDate), endDate: dayOf(after.endDate), hidden: Boolean(after.timelineHiddenAt) };
 }
@@ -172,15 +167,13 @@ export async function createReleaseForBoard(writer: BoardWriter, input: ReleaseC
   });
   const label = releaseLabel({ ...made.row, client: made.client });
   if (isClientWriter(writer)) {
-    dispatchNotification({
-      event: "tasks.client_request",
+    notifyBoardActivity({
       workspaceId: made.client.workspaceId,
-      target: { kind: "clientTeam" },
       clientId: writer.clientId,
-      title: `${writer.name} added ${label} to the plan`,
-      body: endDate ? `${shortDay(startDate)} – ${shortDay(endDate)}.` : undefined,
+      actorName: writer.name,
+      change: `${writer.name} added ${label} to the plan`,
+      detail: endDate ? `${shortDay(startDate)} – ${shortDay(endDate)}.` : undefined,
       actionUrl: `/app/portal/${made.client.slug}/wiki#board`,
-      groupKey: `tasks.client_release_added:${made.row.id}`,
     });
   }
   return { id: made.row.id, label };

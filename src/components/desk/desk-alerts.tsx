@@ -13,7 +13,8 @@ import { DeskBroadcast } from "./desk-broadcast";
 
 export function DeskAlerts() {
   const router = useRouter();
-  const { data, isPending } = useNotifications();
+  // For you only (§285): the bell has Clients and Monitoring tabs for the rest.
+  const { data, isPending } = useNotifications({ tab: "for-you" });
   const markRead = useMarkRead();
   const markAll = useMarkAllRead();
   const items = data ?? [];
@@ -32,14 +33,14 @@ export function DeskAlerts() {
       <EditorialRow
         title="Notifications"
         count={items.length}
-        caption="Mentions and updates addressed to you."
+        caption="Mentions, requests and decisions for you. Client activity and monitoring are in the bell."
         first
       >
         {hasUnread ? (
           <div className="mb-2 flex justify-end">
             <button
               type="button"
-              onClick={() => markAll.mutate()}
+              onClick={() => markAll.mutate("for-you")}
               disabled={markAll.isPending}
               className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--brand-700)] transition hover:text-[var(--brand-800)] disabled:text-[var(--text-4)]"
             >

@@ -14,29 +14,33 @@ import {
   markNotificationsRead,
 } from "@/lib/api";
 import type { NotificationDTO } from "@/types/notifications";
+import type { NotificationTab } from "@/lib/notifications/tabs";
+
+type UnreadState = { unread: number; byTab?: Record<NotificationTab, number> };
 
 const QK = {
-  feed: (unreadOnly: boolean) => ["notifications", "feed", unreadOnly] as const,
+  feed: (unreadOnly: boolean, tab: NotificationTab | "all") => ["notifications", "feed", unreadOnly, tab] as const,
   unread: ["notifications", "unread-count"] as const,
 };
 
 const FEED_FILTER = { queryKey: ["notifications", "feed"] as const };
 
-export function useNotifications(opts: { unreadOnly?: boolean; enabled?: boolean } = {}) {
+/** One tab of the bell (§285), or everything when `tab` is left out. */
+export function useNotifications(opts: { unreadOnly?: boolean; enabled?: boolean; tab?: NotificationTab } = {}) {
   const unreadOnly = opts.unreadOnly ?? false;
   return useQuery({
-    queryKey: QK.feed(unreadOnly),
-    queryFn: () => listNotifications({ limit: 20, unreadOnly }),
+    queryKey: QK.feed(unreadOnly, opts.tab ?? "all"),
+    queryFn: () => listNotifications({ limit: 30, unreadOnly, tab: opts.tab }),
     enabled: opts.enabled ?? true,
     staleTime: 30_000,
   });
 }
 
-/** Always-on poll that drives the bell badge. Hits the cheap count endpoint only. */
-export function useUnreadCount() {
+function useUnreadState<T>(select: (s: UnreadState) => T) {
   return useQuery({
     queryKey: QK.unread,
-    queryFn: () => getUnreadNotificationCount().then((r) => r.unread),
+    queryFn: () => getUnreadNotificationCount(),
+    select,
     staleTime: 30_000,
     refetchInterval: 45_000, // quiet poll — not a burden
     refetchIntervalInBackground: false, // don't poll hidden tabs
@@ -44,8 +48,18 @@ export function useUnreadCount() {
   });
 }
 
+/** Always-on poll that drives the bell badge: For you only (§285). */
+export function useUnreadCount() {
+  return useUnreadState((s) => s.unread);
+}
+
+/** Each tab's unread, from the same poll. */
+export function useUnreadByTab() {
+  return useUnreadState((s) => s.byTab ?? null);
+}
+
 function setUnread(qc: QueryClient, fn: (prev: number) => number) {
-  qc.setQueryData<number>(QK.unread, (prev) => Math.max(0, fn(prev ?? 0)));
+  qc.setQueryData<UnreadState>(QK.unread, (prev) => ({ ...(prev ?? { unread: 0 }), unread: Math.max(0, fn(prev?.unread ?? 0)) }));
 }
 
 function patchFeeds(qc: QueryClient, updater: (n: NotificationDTO) => NotificationDTO) {
@@ -60,18 +74,19 @@ export function useMarkRead() {
     mutationFn: (ids: string[]) => markNotificationsRead({ ids }),
     onMutate: async (ids) => {
       await qc.cancelQueries({ queryKey: ["notifications"] });
-      const prevUnread = qc.getQueryData<number>(QK.unread);
+      const prevUnread = qc.getQueryData<UnreadState>(QK.unread);
       const prevFeeds = qc.getQueriesData<NotificationDTO[]>(FEED_FILTER);
       const idSet = new Set(ids);
-      let nowRead = 0;
+      // The badge counts For you only; the same row can be in more than one cached feed.
+      const nowReadForYou = new Set<string>();
       patchFeeds(qc, (n) => {
         if (idSet.has(n.id) && !n.read) {
-          nowRead += 1;
+          if (n.tab === "for-you") nowReadForYou.add(n.id);
           return { ...n, read: true };
         }
         return n;
       });
-      setUnread(qc, (c) => c - nowRead);
+      setUnread(qc, (c) => c - nowReadForYou.size);
       return { prevUnread, prevFeeds };
     },
     onError: (_e, _ids, ctx) => {
@@ -79,7 +94,7 @@ export function useMarkRead() {
       if (ctx.prevUnread !== undefined) qc.setQueryData(QK.unread, ctx.prevUnread);
       for (const [key, data] of ctx.prevFeeds as FeedSnapshot) qc.setQueryData(key, data);
     },
-    onSuccess: (res) => qc.setQueryData(QK.unread, res.unread),
+    onSuccess: (res) => setUnread(qc, () => res.unread),
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: ["notifications", "feed"] });
       void qc.invalidateQueries({ queryKey: QK.unread });
@@ -87,16 +102,17 @@ export function useMarkRead() {
   });
 }
 
+/** Mark everything read, or just one tab's (§285). */
 export function useMarkAllRead() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: () => markNotificationsRead({ all: true }),
-    onMutate: async () => {
+    mutationFn: (tab?: NotificationTab) => markNotificationsRead(tab ? { all: true, tab } : { all: true }),
+    onMutate: async (tab) => {
       await qc.cancelQueries({ queryKey: ["notifications"] });
-      const prevUnread = qc.getQueryData<number>(QK.unread);
+      const prevUnread = qc.getQueryData<UnreadState>(QK.unread);
       const prevFeeds = qc.getQueriesData<NotificationDTO[]>(FEED_FILTER);
-      patchFeeds(qc, (n) => (n.read ? n : { ...n, read: true }));
-      qc.setQueryData(QK.unread, 0);
+      patchFeeds(qc, (n) => (n.read || (tab && n.tab !== tab) ? n : { ...n, read: true }));
+      if (!tab || tab === "for-you") setUnread(qc, () => 0);
       return { prevUnread, prevFeeds };
     },
     onError: (_e, _v, ctx) => {
@@ -104,7 +120,7 @@ export function useMarkAllRead() {
       if (ctx.prevUnread !== undefined) qc.setQueryData(QK.unread, ctx.prevUnread);
       for (const [key, data] of ctx.prevFeeds as FeedSnapshot) qc.setQueryData(key, data);
     },
-    onSuccess: (res) => qc.setQueryData(QK.unread, res.unread),
+    onSuccess: (res) => setUnread(qc, () => res.unread),
     onSettled: () => void qc.invalidateQueries({ queryKey: ["notifications"] }),
   });
 }

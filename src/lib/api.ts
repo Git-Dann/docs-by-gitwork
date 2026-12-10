@@ -66,6 +66,7 @@ import type {
 } from "@/types/devsignal";
 import type { CalibrationReport } from "@/lib/devsignal/calibration";
 import type { NoticeContent } from "@/lib/devsignal/processing-notice";
+import type { NotificationTab } from "@/lib/notifications/tabs";
 import type { NotificationDTO } from "@/types/notifications";
 import type {
   DeskActionItemDTO,
@@ -5035,20 +5036,22 @@ export async function setWikiCourseIngest(
 export async function listNotifications(params?: {
   limit?: number;
   unreadOnly?: boolean;
+  tab?: NotificationTab;
 }): Promise<NotificationDTO[]> {
   const query = new URLSearchParams();
   if (params?.limit) query.set("limit", String(params.limit));
   if (params?.unreadOnly) query.set("unreadOnly", "true");
+  if (params?.tab) query.set("tab", params.tab);
   const qs = query.toString();
   return apiFetch<NotificationDTO[]>(`/api/notifications${qs ? `?${qs}` : ""}`);
 }
 
-export async function getUnreadNotificationCount(): Promise<{ unread: number }> {
-  return apiFetch<{ unread: number }>("/api/notifications/unread-count");
+export async function getUnreadNotificationCount(): Promise<{ unread: number; byTab?: Record<NotificationTab, number> }> {
+  return apiFetch<{ unread: number; byTab?: Record<NotificationTab, number> }>("/api/notifications/unread-count");
 }
 
 export async function markNotificationsRead(
-  input: { ids: string[] } | { all: true },
+  input: { ids: string[] } | { all: true; tab?: NotificationTab },
 ): Promise<{ updated: number; unread: number }> {
   return apiFetch<{ updated: number; unread: number }>("/api/notifications/read", {
     method: "POST",

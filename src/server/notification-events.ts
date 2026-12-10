@@ -60,6 +60,10 @@ export const NOTIFICATION_EVENTS = [
   "clients.monitor_alert",
   // You were @mentioned in a reply on a client's request (src/server/wiki-intake-reply-notify.ts)
   "wiki.request_mention",
+  // A client changed their own Board or plan: renamed or moved a release, hid or deleted a card,
+  // added or removed a page. One row per client per day, in-app only (§285,
+  // src/server/board-activity-notify.ts). A NEW request or card is still tasks.client_request.
+  "wiki.board_activity",
   // Foreman (daily delivery-risk watchdog)
   "foreman.digest",
   // Provenance: a kept-current countermark was re-examined and its grade changed, or the
@@ -143,6 +147,9 @@ export const DEFAULT_EVENT_ROUTING: Record<NotificationEvent, NotificationChanne
   // Directed at one person, by name, in a conversation a client may be waiting on —
   // the same weight as being @mentioned on a task.
   "wiki.request_mention": ["inApp", "push"],
+  // The client tidying their own plan is worth knowing, not worth a ping: in-app only, grouped
+  // to one row a client a day, and in the bell's Clients tab, not For you (§285).
+  "wiki.board_activity": ["inApp"],
   // Directed at admins each morning — in-app feed + a native push so it lands on the phone,
   // plus a single post to `channelRoutes["foreman.digest"]` when one is configured, so the
   // delivery picture shows up where the team already is rather than only inside Foundry.

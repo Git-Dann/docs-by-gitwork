@@ -12,7 +12,7 @@ export async function POST(req: Request) {
   try {
     const user = await requireAuthedUser(req);
     const body = notificationReadSchema.parse(await req.json());
-    const result = body.all ? await markAllRead(user) : await markRead(user, body.ids ?? []);
+    const result = body.all ? await markAllRead(user, body.tab) : await markRead(user, body.ids ?? []);
     return apiOk(result);
   } catch (e) {
     return fromError(e);
