@@ -489,15 +489,6 @@ const TOOLS: Tool[] = [
     ],
   },
   {
-    name: "set_grid_content",
-    blurb:
-      "Write the contents of a Grid spreadsheet — rows of values per sheet, formulas included. Replaces the whole workbook. Requires the 'Manage documents' permission.",
-    examples: [
-      "Put last quarter's hours into that Grid, one row per developer.",
-      "Build me a Grid budget with a SUM row at the bottom.",
-    ],
-  },
-  {
     name: "share_document",
     blurb:
       "Turn a document's client share link on or off. The link is a credential — anyone holding it can read the document. Requires the 'Manage documents' permission.",

@@ -26,7 +26,6 @@ import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { PRESS_COVERS } from "@/types/proposal";
 import { MCP_CREATABLE_DOCUMENT_TYPES } from "@/server/mcp/creatable-types";
 import { documentHref } from "@/lib/document-href";
-import { blankWorkbook } from "@/lib/grid-workbook";
 
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
@@ -3243,11 +3242,10 @@ const TOOLS: ToolDef[] = [
     name: "create_document",
     description:
       "Create a new document (proposal / SOW / SLA / NDA / MSA / CO / DSA / OTHER, or a " +
-      "PRESS Word document or a GRID spreadsheet). Defaults to PROPOSAL — that's what you want " +
-      "unless asked otherwise. The doc is created as DRAFT with default sections, ready to edit " +
-      "in Foundry. PRESS and GRID have no sections: a PRESS starts as the Gitwork Word template " +
-      "(see `pressCover`) and a GRID as an empty workbook you then fill with set_grid_content. " +
-      "Requires the 'Manage documents' permission.",
+      "PRESS Word document). Defaults to PROPOSAL — that's what you want unless asked " +
+      "otherwise. The doc is created as DRAFT with default sections, ready to edit in Foundry. " +
+      "PRESS has no sections: it starts as the Gitwork Word template (see `pressCover`) and " +
+      "set_press_content writes its body. Requires the 'Manage documents' permission.",
     inputSchema: {
       type: "object",
       properties: {
@@ -3342,8 +3340,8 @@ const TOOLS: ToolDef[] = [
       const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
 
       // A file-backed document's content is the file, not sections — the same split the route
-      // makes (§199). GRID joins PRESS here (§238).
-      if (documentType === "PRESS" || documentType === "GRID") sectionsCreate = [];
+      // makes (§199).
+      if (documentType === "PRESS") sectionsCreate = [];
       const pressDoc =
         documentType === "PRESS"
           ? Buffer.from(
@@ -3355,16 +3353,6 @@ const TOOLS: ToolDef[] = [
               }),
             )
           : undefined;
-      // A new GRID opens on a blank workbook rather than nothing: the editor reads `initialData`
-      // once at mount, and `{ grid: null }` is a blank sheet to it, but seeding it means the
-      // snapshot exists from the first moment and `set_grid_content` has something to replace.
-      const gridDoc =
-        documentType === "GRID"
-          // A named shape going into an untyped Json column: Prisma wants an index signature,
-          // which `GridWorkbook` deliberately does not have.
-          ? (blankWorkbook(parsed.title) as unknown as PrismaTypes.InputJsonObject)
-          : undefined;
-
       const document = await prisma.document.create({
         data: {
           workspaceId: workspace.id,
@@ -3376,7 +3364,6 @@ const TOOLS: ToolDef[] = [
           documentType,
           documentNumber,
           pressDoc,
-          gridDoc,
           status: "DRAFT",
           title: parsed.title,
           productName: parsed.productName,

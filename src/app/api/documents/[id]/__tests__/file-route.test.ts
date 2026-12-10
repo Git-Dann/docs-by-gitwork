@@ -3,11 +3,15 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 /**
- * The storage contract for Press and Grid.
+ * The storage contract for Press.
  *
  * Asserted against the source because the interesting properties are structural — which gate runs,
  * which column a type writes to, and that a caller cannot choose. A request-level test would need
  * a database and would still not show that PRESS can never write `gridDoc`.
+ *
+ * It covered Grid too until §247 parked it. The `gridDoc` column is deliberately still in the
+ * schema, and the last case below keeps asserting that — a dormant column that quietly vanished
+ * would make bringing Grid back a migration rather than a revert.
  */
 
 // `__dirname` is …/src/app/api/documents/[id]/__tests__ — six levels to the repo root.
@@ -43,50 +47,49 @@ describe("the file route is gated", () => {
 });
 
 describe("the document's own type decides the substrate", () => {
-  it("PRESS writes bytes, GRID writes JSON, and neither can write the other's column", () => {
+  it("PRESS writes bytes, and writes nothing else", () => {
     const put = handler("PUT");
-    const grid = put.slice(put.indexOf('=== "GRID"'), put.indexOf('=== "PRESS"'));
     const press = put.slice(put.indexOf('=== "PRESS"'));
 
-    expect(grid).toContain("gridDoc:");
-    expect(grid).not.toContain("pressDoc:");
     expect(press).toContain("pressDoc:");
-    expect(press).not.toContain("gridDoc:");
+    // The route must not touch the dormant column (§247). It is kept in the schema so Grid can
+    // return, not so something else can write to it in the meantime.
+    expect(put).not.toContain("gridDoc:");
   });
 
-  it("refuses a document that is neither", () => {
+  it("refuses a document that is not Press", () => {
     // A PROPOSAL's content is its sections; writing a .docx onto one would be silent corruption.
+    // A GRID now lands here too, which is correct: nothing can read or write one (§247).
     for (const method of ["GET", "PUT"] as const) {
-      expect(handler(method), method).toContain("Not a Press or Grid document");
+      expect(handler(method), method).toContain("Not a Press document");
     }
   });
 
-  it("caps both payloads, with the SAME ceilings the MCP writers use", () => {
-    // The two constants used to be declared here, where only this route could see them. The MCP
-    // can now write both substrates (§238), so each ceiling lives beside its format and both
-    // writers import it — an agent must not be able to store what the editor then refuses to save.
+  it("caps the payload with the SAME ceiling the MCP writer uses", () => {
+    // The constant used to be declared here, where only this route could see it. The MCP writes
+    // the same substrate (§238), so the ceiling lives beside the format and both writers import
+    // it — an agent must not be able to store what the editor then refuses to save.
     expect(route).toMatch(/import \{[^}]*MAX_PRESS_BYTES[^}]*\} from "@\/server\/documents\/press-body"/);
-    expect(route).toMatch(/import \{[^}]*MAX_GRID_BYTES[^}]*\} from "@\/lib\/grid-workbook"/);
     expect(route).toMatch(/MAX_PRESS_BYTES/);
-    expect(route).toMatch(/MAX_GRID_BYTES/);
     expect(handler("PUT")).toContain("413");
   });
 });
 
 describe("an unsaved document is not an error", () => {
   it("answers null rather than 404 when nothing has been saved yet", () => {
-    // A brand-new Press/Grid document has no payload until its first save. Treating that as a
-    // failure would make every new document open to an error state.
+    // A brand-new Press document has no payload until its first save. Treating that as a failure
+    // would make every new document open to an error state.
     const get = handler("GET");
     expect(get).toContain("press: null");
-    expect(get).toContain("gridDoc ?? null");
   });
 });
 
 describe("the columns exist and are nullable", () => {
   it("pressDoc is Bytes and gridDoc is Json, both optional", () => {
     // Bytes for .docx (binary), Json for a workbook snapshot (already JSON) — and nullable,
-    // because a document exists before its content does.
+    // because a document exists before its content does. `gridDoc` is asserted even though
+    // nothing reads or writes it: §247 kept the column ON PURPOSE so Grid can come back as a
+    // revert rather than a migration, and a column nobody guards is a column that drifts out.
     expect(schema).toMatch(/pressDoc\s+Bytes\?/);
     expect(schema).toMatch(/gridDoc\s+Json\?/);
   });
