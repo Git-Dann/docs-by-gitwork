@@ -239,8 +239,11 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
         )}
       >
         {/* ─── Tasks ──────────────────────────────────────────────────────── */}
+        {/* One column for everything about your tasks: the header, then overdue, then doing. As
+            separate grid children they used to spread across both columns. */}
         {hasTasks ? (
-          <div className="min-w-0">
+          <div className="min-w-0 space-y-4">
+          <div>
             <SectionHeader title="Tasks" href="/app/portal" hrefLabel="Open Portal" />
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
               <span className="text-[var(--text-4)]">Standup →</span>
@@ -267,7 +270,6 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
               ) : null}
             </div>
           </div>
-        ) : null}
         {overdueTasks.length > 0 ? (
           <div className="space-y-1.5">
             <p
@@ -401,6 +403,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                 Show fewer
               </button>
             ) : null}
+          </div>
+        ) : null}
           </div>
         ) : null}
 

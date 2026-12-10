@@ -5,6 +5,7 @@ import { findSessionMembership } from "@/server/auth/home-membership";
 import { isSuperAdmin } from "@/types/auth";
 import { AppShell } from "@/components/app-shell";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
+import { HqPlacesNav } from "@/components/dashboard/hq-header";
 
 export const dynamic = "force-dynamic";
 
@@ -22,6 +23,7 @@ export default async function AnalyticsPage() {
       title="Analytics"
       subtitle="Delivery and output across the workspace — throughput, mix, and per-dev and per-client activity."
     >
+      <HqPlacesNav active="analytics" />
       <Suspense fallback={<p className="text-sm text-[var(--text-3)]">Loading analytics…</p>}>
         <AnalyticsDashboard />
       </Suspense>
