@@ -6,10 +6,11 @@
 
 import type { ReactNode } from "react";
 
-export const btnPrimary =
-  "inline-flex items-center justify-center gap-1.5 rounded-[8px] bg-[var(--brand-700)] px-3.5 py-2 text-[12px] font-semibold text-white transition hover:bg-[var(--brand-800)] disabled:opacity-50";
-export const btnSecondary =
-  "inline-flex items-center justify-center gap-1.5 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 py-2 text-[12px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]";
+// The design system's buttons (DESIGN.md: every button is `app-button` + a variant + a size).
+// Studio used to hand-roll these; these aliases keep the call sites unchanged while adopting the
+// real system (correct height, 6px radius, focus ring, press + disabled states).
+export const btnPrimary = "app-button app-button-primary app-button-sm";
+export const btnSecondary = "app-button app-button-secondary app-button-sm";
 
 export function PanelHeader({ label }: { label: string }) {
   return (
