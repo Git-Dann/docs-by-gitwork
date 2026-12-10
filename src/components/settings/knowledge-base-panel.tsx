@@ -6,40 +6,23 @@
  * and working, and when it was last synced, where its integrations are… add more/less
  * integrations… a data pool".
  *
- *  01 How it fits together: sources on the left, synced ones into Foundry, live ones straight to
- *     Dispatch, and where Dispatch answers. Each line is coloured by the source's state.
- *  02 Sources: what each covers, how it's read, its state, what's in it, last used or synced, and
- *     a switch (Foundry itself can't be switched off).
- *  03 Connect more: where to set up each source that isn't fully connected.
+ * Sources first, as a table: each source's state, what it covers, when Dispatch last used it, and a
+ * switch (Foundry itself can't be switched off). A row that isn't ready says where to fix it; a row
+ * opens to show how it's read and what's in it. Figma's token is connected here, inside its row,
+ * and Figma and GitHub rows can check every client's links. The diagram sits underneath, folded.
  */
 
-import { useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowTopRightOnSquareIcon } from "@heroicons/react/24/outline";
-import {
-  siAirtable,
-  siAsana,
-  siClickup,
-  siConfluence,
-  siDropbox,
-  siHubspot,
-  siIntercom,
-  siLinear,
-  siLoom,
-  siMiro,
-  siNotion,
-  siTrello,
-  siXero,
-  siZoom,
-  type SimpleIcon,
-} from "simple-icons";
+import { ChevronRightIcon } from "@heroicons/react/20/solid";
 import { useRouter } from "next/navigation";
 import { PLANNED_SOURCES } from "@/lib/dispatch/sources";
-import { brandFill } from "@/lib/platform-icons";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { ConnectionStatus, DISPATCH_SETTINGS_KEY } from "@/components/settings/dispatch-settings-panel";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
@@ -48,6 +31,7 @@ import type { KnowledgeStatus, SourceStatus } from "@/server/dispatch/assistant/
 
 const KEY = ["dispatch-knowledge"];
 const MONO = { fontFamily: "var(--font-mono)" } as const;
+const JSON_HEADERS = { "Content-Type": "application/json" };
 
 /** A source's colour on the diagram and its dot in the table. */
 function toneOf(s: Pick<SourceStatus, "enabled" | "state">): "on" | "partly" | "off" {
@@ -55,13 +39,15 @@ function toneOf(s: Pick<SourceStatus, "enabled" | "state">): "on" | "partly" | "
   return s.state === "partly" ? "partly" : "on";
 }
 const TONE_STROKE = { on: "var(--brand-600)", partly: "var(--warning-500)", off: "var(--text-4)" } as const;
-const TONE_DOT = { on: "bg-[var(--success-500)]", partly: "bg-[var(--warning-500)]", off: "bg-[var(--border-1)]" } as const;
+const TONE_DOT = { on: "widget-status-dot--success", partly: "widget-status-dot--warning", off: "" } as const;
 const TONE_WORD = { on: "Working", partly: "Partly connected", off: "Off or not set up" } as const;
 
+/** Sources whose links (designs, repositories) the link check opens. */
+const LINK_SOURCES = new Set(["figma", "github"]);
+
 /**
- * The overview: how it fits together, every source, what's left to connect. The Library of uploads
- * is its own Settings tab since 10 Dec 2026 (/app/settings/library); an old ?tab=library link to this
- * page is sent there.
+ * The overview: every source, then how it fits together. The Library of uploads is its own Settings
+ * tab since 10 Dec 2026 (/app/settings/library); an old ?tab=library link to this page is sent there.
  */
 export function KnowledgeBasePanel() {
   const router = useRouter();
@@ -77,14 +63,25 @@ function KnowledgeOverview() {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [saving, setSaving] = useState<string | null>(null);
+  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [linkCheckOpen, setLinkCheckOpen] = useState(false);
   const q = useQuery({ queryKey: KEY, queryFn: () => apiFetch<KnowledgeStatus>("/api/dispatch/knowledge"), staleTime: 60_000 });
+
+  function toggleOpen(id: string, force?: boolean) {
+    setOpen((prev) => {
+      const next = new Set(prev);
+      if (force ?? !next.has(id)) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }
 
   async function toggle(id: string, on: boolean) {
     if (!q.data) return;
     const off = q.data.sources.filter((s) => (s.id === id ? !on : !s.enabled) && s.canSwitchOff).map((s) => s.id);
     setSaving(id);
     try {
-      await apiFetch("/api/dispatch/settings", { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ disabledSources: off }) });
+      await apiFetch("/api/dispatch/settings", { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ disabledSources: off }) });
       await queryClient.invalidateQueries({ queryKey: KEY });
       const label = q.data.sources.find((s) => s.id === id)?.label ?? id;
       toast.success(on ? `${label} is on for Dispatch` : `${label} is off for Dispatch`);
@@ -98,172 +95,356 @@ function KnowledgeOverview() {
   if (q.isLoading) return <LoadingState label="Checking every source…" variant="block" />;
   if (q.error || !q.data) {
     return (
-      <SettingsCard title="Knowledge base">
+      <SettingsCard title="Sources">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "The knowledge base didn't load."}</p>
       </SettingsCard>
     );
   }
   const { sources, checkedAt } = q.data;
-  const needsSetup = sources.filter((s) => s.state !== "ready");
+  const planned = PLANNED_SOURCES.map((p) => p.label);
 
   return (
     <div className="space-y-5">
-      <SettingsCard title="How it fits together">
-        <p className="text-sm text-[var(--text-3)]">
-          Dispatch reads these when someone asks, as that person, so it only ever sees what they can. Meeting notes and Pulse
-          scans come into Foundry on their own first; everything else is read live. Admins and Super Admins reach all of it.
-        </p>
-        <p className="mb-4 mt-1.5 text-xs text-[var(--text-4)]">
-          Checked {formatRelative(checkedAt)} ·{" "}
-          <button type="button" className="underline-offset-2 hover:underline" onClick={() => void q.refetch()}>
-            check again
-          </button>
-        </p>
-        <IngestDiagram sources={sources} />
-        <div className="mt-3 flex flex-wrap gap-4 text-xs text-[var(--text-3)]">
-          {(["on", "partly", "off"] as const).map((t) => (
-            <span key={t} className="inline-flex items-center gap-1.5">
-              <span aria-hidden className={cn("h-2 w-2 rounded-full", TONE_DOT[t])} />
-              {TONE_WORD[t]}
-            </span>
-          ))}
+      <SettingsCard
+        title="Sources"
+        description="Dispatch reads these when someone asks, as that person, so it only sees what they can."
+        right={
+          <>
+            <span className="text-xs text-[var(--text-4)]">Checked {formatRelative(checkedAt)}</span>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void q.refetch()} loading={q.isFetching}>
+              Check again
+            </Button>
+          </>
+        }
+      >
+        <div className="app-table-shell overflow-x-auto">
+          <table className="app-table sm:min-w-[640px]">
+            <thead>
+              <tr>
+                <th className="text-left">Source</th>
+                <th className="hidden text-left sm:table-cell">Covers</th>
+                <th className="hidden w-[130px] text-left sm:table-cell">Last used</th>
+                <th className="w-[72px] text-right">On</th>
+              </tr>
+            </thead>
+            <tbody>
+              {sources.map((s) => {
+                const tone = toneOf(s);
+                const expanded = open.has(s.id);
+                const used = s.lastUsedAt ? formatRelative(s.lastUsedAt) : "Not yet";
+                return (
+                  <Fragment key={s.id}>
+                    <tr>
+                      <td className="align-top">
+                        <button
+                          type="button"
+                          aria-expanded={expanded}
+                          aria-controls={`source-${s.id}`}
+                          onClick={() => toggleOpen(s.id)}
+                          className="flex min-w-0 items-center gap-2 text-left text-sm font-medium text-[var(--text-1)]"
+                        >
+                          <ChevronRightIcon aria-hidden className={cn("h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform", expanded && "rotate-90")} />
+                          <span aria-hidden className={cn("widget-status-dot shrink-0", TONE_DOT[tone])} />
+                          <span className="sr-only">{TONE_WORD[tone]}:</span>
+                          {s.label}
+                          <span className="rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10.5px] font-medium uppercase tracking-[0.6px] text-[var(--text-3)]" style={MONO}>
+                            {s.how === "synced" ? "Synced" : "Live"}
+                          </span>
+                        </button>
+                        <p className="mt-1 pl-6 text-xs text-[var(--text-3)] sm:hidden">{s.covers}</p>
+                        <p className="mt-0.5 pl-6 text-xs text-[var(--text-4)] sm:hidden">Last used: {used}</p>
+                        <RowAction source={s} onOpen={() => toggleOpen(s.id, true)} onCheckLinks={() => setLinkCheckOpen(true)} />
+                      </td>
+                      <td className="hidden align-top text-xs text-[var(--text-3)] sm:table-cell">
+                        <span className="line-clamp-2" title={s.covers}>
+                          {s.covers}
+                        </span>
+                      </td>
+                      <td className="hidden align-top text-xs text-[var(--text-2)] sm:table-cell">{used}</td>
+                      <td className="align-top text-right">
+                        {s.canSwitchOff ? (
+                          <Switch checked={s.enabled} disabled={saving !== null} onChange={(on) => void toggle(s.id, on)} label={`${s.label} on for Dispatch`} />
+                        ) : (
+                          <span className="whitespace-nowrap text-xs text-[var(--text-4)]">Always on</span>
+                        )}
+                      </td>
+                    </tr>
+                    {expanded ? (
+                      <tr id={`source-${s.id}`}>
+                        <td colSpan={4} className="bg-[var(--surface-1)]">
+                          <SourceDetails source={s} />
+                        </td>
+                      </tr>
+                    ) : null}
+                  </Fragment>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
-      </SettingsCard>
-
-      <SettingsCard title="Sources" right={<span className="text-xs text-[var(--text-3)]">{sources.filter((s) => s.enabled).length} of {sources.length} on</span>}>
-        <ul className="divide-y divide-[var(--border-2)]">
-          {sources.map((s) => {
-            const tone = toneOf(s);
-            const when = s.how === "synced" ? s.lastSyncedAt : s.lastUsedAt;
-            return (
-              <li key={s.id} className="grid gap-3 py-4 first:pt-0 last:pb-0 md:grid-cols-[minmax(0,1.6fr)_minmax(0,1fr)_minmax(0,1fr)_auto] md:items-start">
-                <div className="min-w-0">
-                  <p className="flex items-center gap-2 text-sm font-medium text-[var(--text-1)]">
-                    <span aria-hidden className={cn("h-2 w-2 shrink-0 rounded-full", TONE_DOT[tone])} />
-                    {s.label}
-                    <span className="rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10.5px] font-medium uppercase tracking-[0.6px] text-[var(--text-3)]" style={MONO}>
-                      {s.how === "synced" ? "Synced" : "Live"}
-                    </span>
-                  </p>
-                  <p className="mt-1 text-xs text-[var(--text-3)]">{s.covers}</p>
-                  <p className="mt-1 text-xs text-[var(--text-4)]">Read as: {s.readAs}</p>
-                </div>
-                <div className="min-w-0 text-xs text-[var(--text-2)]">
-                  <p>{s.detail}</p>
-                  <dl className="mt-1.5 space-y-0.5">
-                    {s.stats.map((st) => (
-                      <div key={st.label} className="flex gap-1.5">
-                        <dt className="text-[var(--text-4)]">{st.label}:</dt>
-                        <dd className="tabular-nums" style={MONO}>
-                          {st.value}
-                        </dd>
-                      </div>
-                    ))}
-                  </dl>
-                </div>
-                <div className="text-xs text-[var(--text-2)]">
-                  <p className="text-[var(--text-4)]">{s.how === "synced" ? "Last synced" : "Last used by Dispatch"}</p>
-                  <p className="mt-0.5">{when ? formatRelative(when) : "Not yet"}</p>
-                  {s.how === "live" ? (
-                    <p className="mt-0.5 text-[var(--text-4)]">
-                      {s.usesLast30Days ? `Used in the last 30 days` : "Not used in the last 30 days"}
-                    </p>
-                  ) : null}
-                </div>
-                <div className="flex items-center gap-2 md:justify-end">
-                  {s.canSwitchOff ? (
-                    <Switch checked={s.enabled} disabled={saving !== null} onChange={(on) => void toggle(s.id, on)} label={`${s.label} on for Dispatch`} />
-                  ) : (
-                    <span className="text-xs text-[var(--text-4)]">Always on</span>
-                  )}
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      </SettingsCard>
-
-      <SettingsCard title="Connect more">
-        {needsSetup.length ? (
-          <ul className="space-y-2">
-            {needsSetup.map((s) => (
-              <li key={s.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
-                <span className="font-medium text-[var(--text-1)]">{s.label}</span>
-                <span className="text-[var(--text-3)]">{s.detail}</span>
-                <Link href={s.connectAt.href} className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-[var(--brand-700)] hover:underline">
-                  {s.connectAt.label}
-                  <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" aria-hidden />
-                </Link>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-[var(--text-2)]">Every source is connected.</p>
-        )}
-        <h3 className="mt-6 text-[11px] font-medium uppercase tracking-[0.08em] text-[var(--text-3)]" style={MONO}>
-          To be built
-        </h3>
-        <p className="mt-1 text-xs text-[var(--text-3)]">
-          Each of these needs a connection building before Dispatch can read it. Say which matters most and it can be added
-          here with its own switch.
+        <p className="mt-2 text-xs text-[var(--text-4)]">
+          Planned: {planned.slice(0, 6).join(", ")} and {planned.length - 6} more. Ask if you need one.
         </p>
-        <ul className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
-          {PLANNED_SOURCES.map((p) => (
-            <li key={p.id} className="flex items-center gap-3 rounded-[8px] border border-[var(--border-2)] px-3 py-2.5">
-              <BrandTile icon={PLANNED_ICONS[p.id]} label={p.label} />
-              <span className="min-w-0 flex-1">
-                <span className="block text-sm font-medium text-[var(--text-1)]">{p.label}</span>
-                <span className="block truncate text-xs text-[var(--text-3)]" title={p.brings}>
-                  {p.brings}
-                </span>
-              </span>
-              <span className="shrink-0 rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-3)]" style={MONO}>
-                To be built
-              </span>
-            </li>
-          ))}
-        </ul>
+      </SettingsCard>
+
+      <details className="group">
+        <summary className="flex cursor-pointer list-none items-center [&::-webkit-details-marker]:hidden gap-1.5 text-sm font-medium text-[var(--text-1)]">
+          <ChevronRightIcon aria-hidden className="h-4 w-4 text-[var(--text-4)] transition-transform group-open:rotate-90" />
+          How it fits together
+        </summary>
         <div className="mt-3">
-          <Button type="button" variant="secondary" size="sm" onClick={() => void q.refetch()} loading={q.isFetching}>
-            Check everything again
-          </Button>
+          <p className="mb-3 text-xs text-[var(--text-3)]">
+            Meeting notes and uploaded files come into Foundry first; everything else is read live when someone asks.
+          </p>
+          <IngestDiagram sources={sources} />
+          <div className="mt-3 flex flex-wrap gap-4 text-xs text-[var(--text-3)]">
+            {(["on", "partly", "off"] as const).map((t) => (
+              <span key={t} className="inline-flex items-center gap-1.5">
+                <span aria-hidden className={cn("widget-status-dot", TONE_DOT[t])} />
+                {TONE_WORD[t]}
+              </span>
+            ))}
+          </div>
         </div>
-      </SettingsCard>
+      </details>
+
+      <LinkCheckDialog open={linkCheckOpen} onClose={() => setLinkCheckOpen(false)} />
     </div>
   );
 }
 
-/** Each planned source's own mark, from Simple Icons. */
-const PLANNED_ICONS: Record<string, SimpleIcon | undefined> = {
-  notion: siNotion,
-  clickup: siClickup,
-  asana: siAsana,
-  linear: siLinear,
-  trello: siTrello,
-  confluence: siConfluence,
-  hubspot: siHubspot,
-  dropbox: siDropbox,
-  airtable: siAirtable,
-  miro: siMiro,
-  loom: siLoom,
-  zoom: siZoom,
-  xero: siXero,
-  intercom: siIntercom,
-};
+/**
+ * The one thing to do on a row, under its name: connect Figma here, check Figma's and GitHub's
+ * links, or go to where a source that isn't ready is set up.
+ */
+function RowAction({ source: s, onOpen, onCheckLinks }: { source: SourceStatus; onOpen: () => void; onCheckLinks: () => void }) {
+  const cls = "text-xs font-medium text-[var(--brand-700)] hover:underline";
+  const items: ReactNode[] = [];
+  if (s.id === "figma" && s.state === "setup") {
+    items.push(
+      <button key="connect" type="button" className={cls} onClick={onOpen}>
+        Add a Figma token
+      </button>,
+    );
+  } else if (s.state !== "ready" && s.id !== "figma") {
+    items.push(
+      <Link key="fix" href={s.connectAt.href} className={cls} title={s.detail}>
+        {s.connectAt.label}
+      </Link>,
+    );
+  }
+  if (LINK_SOURCES.has(s.id) && s.state !== "setup") {
+    items.push(
+      <button key="links" type="button" className={cls} onClick={onCheckLinks}>
+        Check links
+      </button>,
+    );
+  }
+  if (!items.length) return null;
+  return <div className="mt-1.5 flex flex-wrap gap-x-4 gap-y-1 pl-6">{items}</div>;
+}
 
-/** A brand's mark on a neutral tile: its own colour where that reads on both themes, otherwise in the text colour. */
-function BrandTile({ icon, label }: { icon: SimpleIcon | undefined; label: string }): ReactNode {
-  const fill = icon ? brandFill(icon.hex) : null;
+/** A row, opened: the connection in a line, who it's read as, what's in it, and Figma's token. */
+function SourceDetails({ source: s }: { source: SourceStatus }) {
   return (
-    <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)]" title={label}>
-      {icon ? (
-        <svg viewBox="0 0 24 24" width={18} height={18} role="img" aria-label={label} className={fill ? undefined : "text-[var(--text-1)]"}>
-          <path d={icon.path} fill={fill ?? "currentColor"} />
-        </svg>
-      ) : (
-        <span className="text-xs font-semibold text-[var(--text-2)]">{label.charAt(0)}</span>
+    <div className="space-y-3 text-xs">
+      {s.id === "figma" ? <FigmaToken connected={s.state !== "setup"} /> : null}
+      <p className="text-sm text-[var(--text-2)]">{s.detail}</p>
+      <dl className="grid gap-x-6 gap-y-1.5 sm:grid-cols-2">
+        <div className="min-w-0">
+          <dt className="text-[var(--text-4)]">Read as</dt>
+          <dd className="text-[var(--text-2)]">{s.readAs}</dd>
+        </div>
+        {s.how === "synced" ? (
+          <div>
+            <dt className="text-[var(--text-4)]">Last synced</dt>
+            <dd className="text-[var(--text-2)]">{s.lastSyncedAt ? formatRelative(s.lastSyncedAt) : "Not yet"}</dd>
+          </div>
+        ) : null}
+        <div>
+          <dt className="text-[var(--text-4)]">Used by Dispatch, last 30 days</dt>
+          <dd className="tabular-nums text-[var(--text-2)]" style={MONO}>
+            {s.usesLast30Days ? `${s.usesLast30Days.toLocaleString("en-GB")}×` : "Not used"}
+          </dd>
+        </div>
+        {s.stats.map((st) => (
+          <div key={st.label}>
+            <dt className="text-[var(--text-4)]">{st.label}</dt>
+            <dd className="tabular-nums text-[var(--text-2)]" style={MONO}>
+              {st.value}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/**
+ * The workspace's Figma token: the field and its Save while there's none; once saved, only
+ * Disconnect, which asks first because the token can't be shown again.
+ */
+function FigmaToken({ connected }: { connected: boolean }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [token, setToken] = useState("");
+  const [pending, setPending] = useState<"save" | "off" | null>(null);
+  const [confirm, setConfirm] = useState(false);
+
+  async function save(figmaToken: string | null) {
+    setPending(figmaToken ? "save" : "off");
+    try {
+      await apiFetch("/api/dispatch/settings", { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ figmaToken }) });
+      await Promise.all([queryClient.invalidateQueries({ queryKey: KEY }), queryClient.invalidateQueries({ queryKey: DISPATCH_SETTINGS_KEY })]);
+      toast.success(figmaToken ? "Figma connected" : "Figma disconnected");
+      if (figmaToken) setToken("");
+      else setConfirm(false);
+    } catch (err) {
+      toast.error("Not saved", err instanceof Error ? err.message : undefined);
+    } finally {
+      setPending(null);
+    }
+  }
+
+  return (
+    <div className="border-b border-[var(--border-2)] pb-3">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+        <p className="text-sm font-medium text-[var(--text-1)]">Figma token</p>
+        <div className="flex items-center gap-3">
+          <ConnectionStatus connected={connected} />
+          {connected ? (
+            <Button type="button" variant="secondary" size="sm" onClick={() => setConfirm(true)}>
+              Disconnect
+            </Button>
+          ) : null}
+        </div>
+      </div>
+      {connected ? null : (
+        <>
+          <p className="mt-1 text-xs text-[var(--text-3)]">Lets Dispatch read the designs linked on each client in Portal.</p>
+          <form
+            className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-end"
+            onSubmit={(e) => {
+              e.preventDefault();
+              if (token.trim()) void save(token.trim());
+            }}
+          >
+            <label className="block min-w-0 flex-1">
+              <span className="app-field-label">Personal access token</span>
+              <input className="app-input" type="password" autoComplete="off" value={token} onChange={(e) => setToken(e.target.value)} placeholder="figd_…" />
+            </label>
+            <Button type="submit" variant="secondary" size="sm" loading={pending === "save"} disabled={!token.trim()}>
+              Save token
+            </Button>
+          </form>
+          <details className="mt-2 text-xs text-[var(--text-3)]">
+            <summary className="cursor-pointer font-medium text-[var(--brand-700)]">How to get one</summary>
+            <ol className="mt-1.5 list-decimal space-y-1 pl-5">
+              <li>Sign in to Figma with an account that can see the clients&apos; files.</li>
+              <li>Open Settings → Security → Personal access tokens, and make one with &quot;File content&quot; read-only.</li>
+              <li>Paste it here. It&apos;s checked against one of those files, stored encrypted and never shown again.</li>
+            </ol>
+          </details>
+        </>
       )}
-    </span>
+      <Modal open={confirm} onClose={() => setConfirm(false)} title="Disconnect Figma?">
+        <p className="text-sm text-[var(--text-2)]">
+          Dispatch stops reading designs straight away. The token can&apos;t be shown again, so you&apos;ll need it, or a new one, to
+          connect again.
+        </p>
+        <div className="mt-5 flex justify-end gap-2">
+          <Button type="button" variant="secondary" onClick={() => setConfirm(false)}>
+            Keep
+          </Button>
+          <Button type="button" variant="danger" loading={pending === "off"} onClick={() => void save(null)}>
+            Disconnect
+          </Button>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+interface LinkCheckResult {
+  checkedAt: string;
+  clients: {
+    clientId: string;
+    clientName: string;
+    clientSlug: string;
+    links: { kind: "design" | "repo"; name: string; url: string | null; ok: boolean; problem: string | null; fix: string | null }[];
+    gaps: string[];
+  }[];
+}
+
+/**
+ * Which designs and repositories Dispatch can open, client by client, and how to fix the ones it
+ * can't (§173). Runs when opened: it opens every active client's links, which takes a moment.
+ */
+function LinkCheckDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
+  const q = useQuery({
+    queryKey: ["dispatch-links"],
+    queryFn: () => apiFetch<LinkCheckResult>("/api/dispatch/links"),
+    enabled: open,
+    staleTime: 0,
+    retry: false,
+  });
+  const result = q.data ?? null;
+  const running = q.isFetching;
+  const error = q.error ? (q.error instanceof Error ? q.error.message : "The check didn't finish.") : null;
+  const run = () => void q.refetch();
+  const broken = result ? result.clients.reduce((n, c) => n + c.links.filter((l) => !l.ok).length, 0) : 0;
+  return (
+    <Modal open={open} onClose={onClose} title="What Dispatch can open" panelClassName="max-w-[640px]">
+      <p className="text-sm text-[var(--text-3)]">Every active client&apos;s Figma designs and GitHub repositories, opened the way Dispatch does.</p>
+      {error ? <p className="mt-3 text-sm text-[var(--warning-500)]">{error}</p> : null}
+      {running && !result ? <LoadingState label="Opening every link…" variant="block" /> : null}
+      {result ? (
+        <div className="mt-4 space-y-3">
+          <p className="text-xs text-[var(--text-3)]">
+            {broken ? `${broken} link${broken === 1 ? "" : "s"} won't open.` : "Everything linked opens."} Checked{" "}
+            {new Date(result.checkedAt).toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" })}.
+          </p>
+          <ul className="max-h-[min(50vh,420px)] divide-y divide-[var(--border-2)] overflow-y-auto rounded-[10px] border border-[var(--border-2)]">
+            {result.clients.map((c) => {
+              const bad = c.links.filter((l) => !l.ok);
+              return (
+                <li key={c.clientId} className="px-3 py-2.5">
+                  <div className="flex items-center gap-2">
+                    <Link href={`/app/portal/${c.clientSlug}`} className="text-sm font-medium text-[var(--text-1)] hover:text-[var(--brand-700)]">
+                      {c.clientName}
+                    </Link>
+                    <span className={bad.length ? "ml-auto text-xs text-[var(--warning-500)]" : "ml-auto text-xs text-[var(--text-4)]"}>
+                      {c.links.length ? `${c.links.length - bad.length} of ${c.links.length} open` : "nothing linked"}
+                    </span>
+                  </div>
+                  {bad.map((l) => (
+                    <div key={`${l.kind}:${l.name}`} className="mt-1.5 text-xs text-[var(--text-2)]">
+                      <span className="font-medium">
+                        {l.kind === "design" ? "Design" : "Code"}: {l.name}.
+                      </span>{" "}
+                      {l.problem} <span className="text-[var(--text-3)]">{l.fix}</span>
+                    </div>
+                  ))}
+                  {c.gaps.map((g) => (
+                    <p key={g} className="mt-1 text-xs text-[var(--text-4)]">
+                      {g}
+                    </p>
+                  ))}
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      ) : null}
+      <div className="mt-5 flex justify-end gap-2">
+        <Button type="button" variant="secondary" loading={running} onClick={run}>
+          Check again
+        </Button>
+        <Button type="button" variant="primary" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

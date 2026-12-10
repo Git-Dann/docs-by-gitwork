@@ -4,11 +4,12 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowPathIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { apiFetch } from "@/lib/api";
-import { cn, formatDate } from "@/lib/format";
+import { formatDate } from "@/lib/format";
 
-interface AuditLogEntry {
+export interface AuditLogEntry {
   id: string;
   action: string;
   target: string | null;
@@ -29,8 +30,8 @@ interface AuditLogResponse {
 /** Nicer wording for the few ids that don't read well when humanised. */
 const ACTION_LABEL_OVERRIDES: Record<string, string> = {
   "settings.ai_provider.changed": "AI provider changed",
-  "settings.ai_key.rotated": "AI key rotated",
-  "settings.external_key.rotated": "External key rotated",
+  "settings.ai_key.rotated": "AI key changed",
+  "settings.external_key.rotated": "External key changed",
   // Shown in the business's OWN audit log too, so they can see what Gitwork changed.
   "platform.workspace.settings_changed": "Modules or AI keys changed by Gitwork",
   "integration.mcp.connected": "MCP connected",
@@ -40,15 +41,143 @@ const ACTION_LABEL_OVERRIDES: Record<string, string> = {
 };
 
 /**
- * Turn any action id into readable text — "foreman.run.completed" →
- * "Foreman run completed". Previously unknown ids fell through as the raw id,
- * which is why the feed was full of shouting FOREMAN.RUN.COMPLETED chips.
+ * Turn any action id into readable text — "foreman.run.completed" → "Foreman run completed".
+ * Used for the filter, and for any action the sentence table below doesn't know.
  */
-function actionLabel(action: string): string {
+export function actionLabel(action: string): string {
   const override = ACTION_LABEL_OVERRIDES[action];
   if (override) return override;
   const words = action.replace(/[._]/g, " ").trim();
   return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+/**
+ * The keys a `settings.ai_key.rotated` target names, in words. The target is "workspace.<field>";
+ * the map is keyed by the field alone, so it never reads as `workspace.<secret>` to the
+ * stored-secret sweep (src/server/__tests__/stored-secret.test.ts).
+ */
+const KEY_NAMES: Record<string, string> = {
+  anthropicApiKey: "the Claude key",
+  openaiApiKey: "the OpenAI key",
+  geminiApiKey: "the Gemini key",
+  externalApiKey: "the external API key",
+};
+const keyName = (target: string | null) => (target ? KEY_NAMES[target.replace(/^workspace\./, "")] : undefined);
+
+/** What the actor did, as the end of a sentence ("Dan Lindsay connected an AI app through MCP"). */
+const ACTION_PHRASES: Record<string, (target: string | null) => string> = {
+  "settings.ai_provider.changed": () => "changed the AI provider",
+  "settings.ai_key.rotated": (t) => `changed ${keyName(t) ?? "an AI key"}`,
+  "settings.external_key.rotated": () => "changed the external API key",
+  "settings.branding.updated": () => "updated the branding",
+  "settings.defaults.updated": () => "updated the workspace defaults",
+  "settings.pulse_pricing.updated": () => "updated Pulse pricing",
+  "settings.pulse_embed.updated": () => "updated the Pulse embed",
+  "settings.dispatch.updated": () => "updated Dispatch settings",
+  "api_key.created": () => "created an API key",
+  "api_key.revoked": () => "revoked an API key",
+  "platform.workspace.settings_changed": () => "changed modules or AI keys (Gitwork)",
+  "platform.workspace.created": () => "created the workspace",
+  "integration.mcp.connected": () => "connected an AI app through MCP",
+  "integration.mcp.revoked": () => "disconnected an AI app from MCP",
+  "integration.mcp.enabled": () => "switched MCP on",
+  "integration.mcp.disabled": () => "switched MCP off",
+  "integration.google.connected": () => "connected Google",
+  "integration.google.disconnected": () => "disconnected Google",
+  "integration.slack.connected": () => "connected Slack",
+  "integration.slack.disconnected": () => "disconnected Slack",
+  "integration.email.configured": () => "set up email",
+  "integrations.connection.connected": () => "connected an integration",
+  "integrations.connection.disconnected": () => "disconnected an integration",
+  "integrations.connect_link.created": () => "made a link for a client to connect a tool",
+  "team.member.invited": () => "invited a member",
+  "team.member.role_changed": (t) => (t?.endsWith(":permissions") ? "changed a member's permissions" : "changed a member's role"),
+  "team.member.removed": () => "removed a member",
+  "team.member.archived": () => "archived a member",
+  "team.member.restored": () => "restored a member",
+  "team.member.reinstated": () => "reinstated a member",
+  "team.member.purged": () => "deleted an archived member",
+  "team.password.reset": () => "reset a password",
+  "roles.matrix.updated": () => "changed what each role can do",
+  "staff.record.archived": () => "archived a staff record",
+  "staff.record.restored": () => "restored a staff record",
+  "staff.record.deleted": () => "deleted a staff record",
+  "staff.record.merged": () => "merged two staff records",
+  "template.set_default": () => "set the default template",
+  "template.duplicated": () => "duplicated a template",
+  "client.bank.revealed": () => "viewed a client's bank details",
+  "curator.run.completed": () => "ran the Curator",
+  "curator.run.restored": () => "undid a Curator run",
+  "curator.proposal.applied": () => "applied a Curator suggestion",
+  "curator.proposal.dismissed": () => "dismissed a Curator suggestion",
+  "foreman.run.completed": () => "ran Foreman",
+  "workspace.data_exported": () => "exported the workspace",
+  "workspace.deleted": () => "deleted the workspace",
+};
+
+export function actorName(entry: Pick<AuditLogEntry, "actor">): string {
+  return entry.actor?.name || entry.actor?.email || "Foundry";
+}
+
+/** One readable line: who did what. Unknown actions fall back to "Name: Action label". */
+export function summarise(entry: Pick<AuditLogEntry, "action" | "target" | "actor">): string {
+  const phrase = ACTION_PHRASES[entry.action];
+  const who = actorName(entry);
+  return phrase ? `${who} ${phrase(entry.target)}` : `${who}: ${actionLabel(entry.action)}`;
+}
+
+/**
+ * A target worth showing as a muted detail, or null. Opaque ids ("user:cm…", "oauthClient:…")
+ * mean nothing to a reader and the key names are already in the sentence.
+ */
+export function targetDetail(target: string | null): string | null {
+  if (!target) return null;
+  if (keyName(target)) return null;
+  if (/^[A-Za-z_]+:[A-Za-z0-9_-]{8,}(:[a-z]+)?$/.test(target)) return null;
+  return target;
+}
+
+function humanKey(key: string): string {
+  const words = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/[._]/g, " ").toLowerCase().trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
+}
+
+function formatValue(value: unknown): string {
+  if (value === null || value === undefined || value === "") return "none";
+  if (typeof value === "boolean") return value ? "on" : "off";
+  if (typeof value === "string" || typeof value === "number") return String(value);
+  const json = JSON.stringify(value);
+  return json.length > 120 ? `${json.slice(0, 117)}…` : json;
+}
+
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Before/after as "Field: old → new" lines. Nested values fall back to (shortened) JSON. */
+export function describeChanges(before: unknown, after: unknown): string[] {
+  const hasBefore = before !== null && before !== undefined;
+  const hasAfter = after !== null && after !== undefined;
+  if (!hasBefore && !hasAfter) return [];
+
+  if ((isPlainObject(before) || !hasBefore) && (isPlainObject(after) || !hasAfter)) {
+    const b = (hasBefore ? before : {}) as Record<string, unknown>;
+    const a = (hasAfter ? after : {}) as Record<string, unknown>;
+    const keys = Array.from(new Set([...Object.keys(b), ...Object.keys(a)]));
+    const lines: string[] = [];
+    for (const key of keys) {
+      const inB = key in b;
+      const inA = key in a;
+      if (inB && inA && JSON.stringify(b[key]) === JSON.stringify(a[key])) continue;
+      if (inB && inA) lines.push(`${humanKey(key)}: ${formatValue(b[key])} → ${formatValue(a[key])}`);
+      else if (inA) lines.push(`${humanKey(key)}: ${formatValue(a[key])}`);
+      else lines.push(`${humanKey(key)}: ${formatValue(b[key])} → none`);
+    }
+    return lines;
+  }
+
+  if (hasBefore && hasAfter) return [`${formatValue(before)} → ${formatValue(after)}`];
+  return [hasAfter ? formatValue(after) : `${formatValue(before)} → none`];
 }
 
 /**
@@ -83,16 +212,8 @@ function collapseEntries(entries: AuditLogEntry[]): EntryGroup[] {
   return groups;
 }
 
-function actionColor(action: string): string {
-  if (action.startsWith("team.")) return "bg-[var(--brand-200)] text-[var(--brand-700)]";
-  if (action.startsWith("integration.")) return "bg-[var(--brand-200)] text-[var(--brand-700)]";
-  if (action.startsWith("settings.")) return "bg-[var(--warning-50)] text-[var(--warning-500)]";
-  if (action.startsWith("workspace.")) return "bg-[var(--danger-50)] text-[var(--danger-500)]";
-  if (action.startsWith("template.")) return "bg-[var(--success-50)] text-[var(--success-500)]";
-  return "bg-[var(--surface-2)] text-[var(--text-2)]";
-}
-
 export function AuditLogSection() {
+  const { error: toastError } = useToast();
   const [filter, setFilter] = useState("");
   // Pages already loaded via "Load more" — the log was previously capped at the
   // first 50 rows with no way to reach older entries.
@@ -103,9 +224,7 @@ export function AuditLogSection() {
   const query = useQuery({
     queryKey: ["audit-log", filter],
     queryFn: async (): Promise<AuditLogResponse> => {
-      const url = filter
-        ? `/api/audit-log?action=${encodeURIComponent(filter)}`
-        : "/api/audit-log";
+      const url = filter ? `/api/audit-log?action=${encodeURIComponent(filter)}` : "/api/audit-log";
       const res = await apiFetch<AuditLogResponse>(url);
       // A fresh first page resets any accumulated pages.
       setExtraPages([]);
@@ -126,155 +245,101 @@ export function AuditLogSection() {
       const res = await apiFetch<AuditLogResponse>(`/api/audit-log?${params.toString()}`);
       setExtraPages((current) => [...current, ...res.entries]);
       setCursor(res.nextCursor);
+    } catch (e) {
+      toastError("Couldn't load older entries", e instanceof Error ? e.message : undefined);
     } finally {
       setLoadingMore(false);
     }
   }
 
   return (
-    <div className="proposal-form-theme space-y-4">
-      <SettingsCard
-    title="Workspace activity"
-    
-    right={
-     <div className="flex items-center gap-2">
-            {/* h-7 + min-h-0: the widget header is a fixed 36px box inside a
-                card with overflow:hidden, so a default 36px field exactly fills
-                it and its 4px focus ring gets clipped at the top. 28px leaves
-                room for the ring. font-mono/11px matches the header's grammar
-                rather than dropping a 14px sans control into a mono strip. */}
-            <select
-              value={filter}
-              onChange={(event) => setFilter(event.target.value)}
-              className="app-select-compact h-7 min-h-0 w-auto font-mono text-[11px]"
-              aria-label="Filter activity by action"
-            >
-              <option value="">All actions</option>
-              {actionOptions.map((option) => (
-                <option key={option.action} value={option.action}>
-                  {actionLabel(option.action)} ({option.count})
-                </option>
-              ))}
-            </select>
-            <Button
-              type="button"
-              variant="secondary"
-              size="sm"
-              onClick={() => query.refetch()}
-              loading={query.isFetching}
-              leadingIcon={<ArrowPathIcon className="h-4 w-4" />}
-            >
-              Refresh
-            </Button>
-          </div>
-        }
-      >
-        <p className="border-b border-[var(--border-2)] px-6 py-4 text-sm leading-6 text-[var(--text-3)]">
-          Settings changes, key rotations, team updates, and integration events. Read-only.
+    <SettingsCard
+      title="Activity"
+      description="Changes to settings, keys, members and connections. Nothing here can be edited."
+      right={
+        <>
+          <select
+            value={filter}
+            onChange={(event) => setFilter(event.target.value)}
+            className="app-select-compact w-auto max-w-[11rem] sm:max-w-xs"
+            aria-label="Show"
+          >
+            <option value="">Everything</option>
+            {actionOptions.map((option) => (
+              <option key={option.action} value={option.action}>
+                {actionLabel(option.action)} ({option.count})
+              </option>
+            ))}
+          </select>
+          <Button
+            type="button"
+            variant="secondary"
+            size="sm"
+            onClick={() => void query.refetch()}
+            loading={query.isFetching}
+            leadingIcon={<ArrowPathIcon className="h-4 w-4" />}
+          >
+            Refresh
+          </Button>
+        </>
+      }
+    >
+      {query.isLoading ? (
+        <p className="text-sm text-[var(--text-3)]">Loading activity…</p>
+      ) : query.isError ? (
+        <p className="text-sm text-[var(--danger-500)]">
+          Couldn&apos;t load the activity{query.error instanceof Error ? `: ${query.error.message}` : ""}.
         </p>
-
-        {query.isLoading ? (
-          <div className="p-6 text-sm text-[var(--text-3)]">Loading the audit log…</div>
-        ) : entries.length === 0 ? (
-          <div className="p-12 text-center">
-            <p className="text-sm text-[var(--text-2)]">No audit entries yet.</p>
-            <p className="mt-1 text-xs text-[var(--text-4)]">
-              Entries appear here when sensitive settings change. Try rotating an API key or
-              inviting a member to see it in action.
-            </p>
-          </div>
-        ) : (
+      ) : entries.length === 0 ? (
+        <p className="text-sm text-[var(--text-3)]">
+          Nothing recorded yet. Changing a key, a member&apos;s role or a connection shows up here.
+        </p>
+      ) : (
+        <>
           <ol className="divide-y divide-[var(--border-3)]">
             {collapseEntries(entries).map((group) => {
               const entry = group.latest;
               const repeatCount = group.entries.length;
               const oldest = group.entries[repeatCount - 1];
+              const changes = describeChanges(entry.before, entry.after);
+              const detail = targetDetail(entry.target);
               return (
-              <li
-                key={entry.id}
-                className="grid gap-3 px-6 py-4 sm:grid-cols-[180px_minmax(0,1fr)_180px]"
-              >
-                <span className="flex h-fit flex-wrap items-center gap-1.5">
-                  <span
-                    className={cn(
-                      "inline-flex h-fit items-center rounded-[4px] px-2.5 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.06em]",
-                      actionColor(entry.action),
-                    )}
-                  >
-                    {actionLabel(entry.action)}
-                  </span>
-                  {repeatCount > 1 ? (
-                    <span
-                      title={`${repeatCount} identical events collapsed`}
-                      className="inline-flex h-fit items-center rounded-full bg-[var(--surface-2)] px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[var(--text-3)]"
-                    >
-                      ×{repeatCount}
-                    </span>
-                  ) : null}
-                </span>
-
-                <div className="min-w-0">
-                  {entry.target ? (
-                    <p className="truncate font-mono text-xs text-[var(--text-3)]">
-                      {entry.target}
+                <li key={entry.id} className="grid gap-1 py-3 first:pt-0 sm:grid-cols-[minmax(0,1fr)_auto] sm:gap-4">
+                  <div className="min-w-0">
+                    <p className="text-sm text-[var(--text-1)]">
+                      {summarise(entry)}
+                      {repeatCount > 1 ? <span className="text-[var(--text-3)]"> ({repeatCount} times)</span> : null}
                     </p>
-                  ) : null}
-                  {entry.before !== null && entry.before !== undefined ? (
-                    <p className="mt-1 text-xs text-[var(--text-4)]">
-                      <span className="font-mono">before:</span>{" "}
-                      <code className="text-[var(--text-3)]">
-                        {JSON.stringify(entry.before)}
-                      </code>
-                    </p>
-                  ) : null}
-                  {entry.after !== null && entry.after !== undefined ? (
-                    <p className="mt-1 text-xs text-[var(--text-4)]">
-                      <span className="font-mono">after:</span>{" "}
-                      <code className="text-[var(--text-3)]">
-                        {JSON.stringify(entry.after)}
-                      </code>
-                    </p>
-                  ) : null}
-                </div>
-
-                <div className="text-right text-xs text-[var(--text-4)]">
-                  <p className="font-medium text-[var(--text-2)]">
-                    {entry.actor?.name ?? entry.actor?.email ?? "System"}
-                  </p>
-                  <p className="mt-0.5">{formatDate(entry.createdAt)}</p>
-                  {repeatCount > 1 ? (
-                    <p className="mt-0.5 text-[11px]">
-                      {repeatCount} events since {formatDate(oldest.createdAt)}
-                    </p>
-                  ) : null}
-                </div>
-              </li>
+                    {changes.map((line) => (
+                      <p key={line} className="mt-0.5 break-words text-xs text-[var(--text-3)]">
+                        {line}
+                      </p>
+                    ))}
+                    {detail ? <p className="mt-0.5 truncate text-xs text-[var(--text-4)]">{detail}</p> : null}
+                  </div>
+                  <div className="text-xs text-[var(--text-3)] sm:text-right">
+                    <p>{formatDate(entry.createdAt)}</p>
+                    {repeatCount > 1 ? <p className="mt-0.5">since {formatDate(oldest.createdAt)}</p> : null}
+                  </div>
+                </li>
               );
             })}
           </ol>
-        )}
 
-        {entries.length > 0 ? (
-          <div className="flex items-center justify-between gap-3 border-t border-[var(--border-3)] px-6 py-3">
-            <span className="widget-data-label">
+          <div className="mt-1 flex items-center justify-between gap-3 border-t border-[var(--border-3)] pt-3">
+            <span className="text-xs text-[var(--text-3)]">
               {entries.length} {entries.length === 1 ? "entry" : "entries"}
             </span>
             {cursor ? (
-              <Button
-                type="button"
-                variant="secondary"
-                size="sm"
-                onClick={loadMore}
-                loading={loadingMore}
-              >
+              <Button type="button" variant="secondary" size="sm" onClick={() => void loadMore()} loading={loadingMore}>
                 Load more
               </Button>
             ) : (
-              <span className="text-xs text-[var(--text-4)]">End of log</span>
+              <span className="text-xs text-[var(--text-3)]">That&apos;s everything</span>
             )}
           </div>
-        ) : null}
-      </SettingsCard>
-    </div>
+        </>
+      )}
+    </SettingsCard>
   );
 }

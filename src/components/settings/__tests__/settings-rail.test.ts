@@ -4,10 +4,9 @@ import { describe, expect, it } from "vitest";
 import { RAIL_ENTRY_COUNT, RAIL_SECTION_IDS } from "@/components/settings/settings-shell";
 
 /**
- * The rail groups related sections into one row with tabs (Oct 2026: 19 rows became
- * 9). Grouping is presentation only, so the risk is a section that silently stops
- * being reachable from the rail. Every section that renders a panel must sit in
- * exactly one row.
+ * The rail is a plain grouped list, one line per row (Dec 2026); closely related sections share
+ * a row as tabs. Grouping is presentation only, so the risk is a section that silently stops
+ * being reachable from the rail. Every section that renders a panel must sit in exactly one row.
  */
 const RENDERED_SECTIONS = [
   "account", "notifications",
@@ -38,7 +37,7 @@ describe("settings rail", () => {
     expect(new Set(RAIL_SECTION_IDS).size).toBe(RAIL_SECTION_IDS.length);
   });
 
-  it("stays at roughly half the old 19 rows", () => {
-    expect(RAIL_ENTRY_COUNT).toBeLessThanOrEqual(10);
+  it("stays short enough to scan: one line a row, no more than 15 rows", () => {
+    expect(RAIL_ENTRY_COUNT).toBeLessThanOrEqual(15);
   });
 });

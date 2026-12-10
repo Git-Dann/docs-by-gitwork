@@ -92,7 +92,7 @@ export function DocsWorkspace() {
             <Link href="/app/docs" className={buttonStyles({ variant: "primary", size: "sm" })}>
               Proposal builder
             </Link>
-            <Link href="/app/templates" className={buttonStyles({ variant: "secondary", size: "sm" })}>
+            <Link href="/app/settings/templates" className={buttonStyles({ variant: "secondary", size: "sm" })}>
               Templates
             </Link>
           </div>
