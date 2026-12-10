@@ -23,6 +23,7 @@ import { SettingsCard } from "@/components/settings/settings-card";
 import { Button } from "@/components/ui/button";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { Modal } from "@/components/ui/modal";
+import { Segmented } from "@/components/ui/segmented";
 import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
@@ -50,7 +51,12 @@ const STATUS_DOT: Record<LibraryStatus, string> = {
   review: "widget-status-dot--warning",
   failed: "widget-status-dot--danger",
 };
-const AUDIENCE_LABEL: Record<LibraryAudience, string> = { admins: "Admins", everyone: "Everyone" };
+/** Who Dispatch reads a file for: the same two words everywhere on this page. */
+const AUDIENCE_LABEL: Record<LibraryAudience, string> = { everyone: "Everyone", admins: "Admins only" };
+const AUDIENCE_OPTIONS = [
+  { value: "everyone", label: AUDIENCE_LABEL.everyone },
+  { value: "admins", label: AUDIENCE_LABEL.admins },
+] as const;
 
 type MatchMode = "version" | "both" | "ask";
 type Conflict = { file: File; existing: { id: string; title: string; version: number } };
@@ -144,7 +150,7 @@ export function KnowledgeLibrary() {
   if (q.isLoading) return <LoadingState label="Opening the library…" variant="block" />;
   if (q.error || !q.data) {
     return (
-      <SettingsCard title="Library">
+      <SettingsCard title="Files">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "The library didn't load."}</p>
       </SettingsCard>
     );
@@ -160,7 +166,7 @@ export function KnowledgeLibrary() {
   return (
     <div className="space-y-5">
       <SettingsCard
-        title="Library"
+        title="Files"
         right={
           <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
             Upload files
@@ -218,18 +224,10 @@ export function KnowledgeLibrary() {
                   </option>
                 ))}
               </select>
-              <select aria-label="Status" value={status} onChange={(e) => setStatus(e.target.value as LibraryStatus | "all")} className="app-select-compact w-auto">
-                <option value="all">Any status</option>
-                {(Object.keys(STATUS_LABEL) as LibraryStatus[]).map((s) => (
-                  <option key={s} value={s}>
-                    {STATUS_LABEL[s]}
-                  </option>
-                ))}
-              </select>
               <select aria-label="Who Dispatch reads it for" value={audience} onChange={(e) => setAudience(e.target.value as LibraryAudience | "all")} className="app-select-compact w-auto">
                 <option value="all">Read for anyone</option>
-                <option value="admins">Admins only</option>
-                <option value="everyone">Everyone at Gitwork</option>
+                <option value="everyone">{AUDIENCE_LABEL.everyone}</option>
+                <option value="admins">{AUDIENCE_LABEL.admins}</option>
               </select>
               {filtered ? (
                 <button
@@ -253,12 +251,15 @@ export function KnowledgeLibrary() {
                 <button type="button" disabled={!!busy} className="inline-flex items-center gap-1.5 hover:underline disabled:opacity-60" onClick={() => void reread([...selected])}>
                   <ArrowPathIcon className="h-4 w-4" aria-hidden /> Read again
                 </button>
-                <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "everyone")}>
-                  Open to everyone
-                </button>
-                <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "admins")}>
-                  Admins only
-                </button>
+                <span className="inline-flex items-center gap-3">
+                  <span className="opacity-70">Read for:</span>
+                  <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "everyone")}>
+                    {AUDIENCE_LABEL.everyone}
+                  </button>
+                  <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "admins")}>
+                    {AUDIENCE_LABEL.admins}
+                  </button>
+                </span>
                 <button type="button" disabled={!!busy} className="inline-flex items-center gap-1.5 hover:underline disabled:opacity-60" onClick={() => setConfirmDelete([...selected])}>
                   <TrashIcon className="h-4 w-4" aria-hidden /> Delete
                 </button>
@@ -269,7 +270,7 @@ export function KnowledgeLibrary() {
             ) : null}
 
             <div className="app-table-shell mt-3 overflow-x-auto">
-              <table className="app-table min-w-[760px]">
+              <table className="app-table min-w-[820px]">
                 <thead>
                   <tr>
                     <th className="w-[36px]">
@@ -281,7 +282,7 @@ export function KnowledgeLibrary() {
                       />
                     </th>
                     <th className="text-left">Name</th>
-                    <th className="text-left w-[152px]">Read for</th>
+                    <th className="text-left w-[212px]">Read for</th>
                     <th className="w-[80px] text-right">Used</th>
                     <th className="text-left w-[110px]">Updated</th>
                     <th className="text-left w-[130px]">Status</th>
@@ -311,16 +312,14 @@ export function KnowledgeLibrary() {
                         </button>
                       </td>
                       <td>
-                        <select
-                          aria-label={`Who Dispatch reads ${f.title} for`}
+                        <Segmented
+                          label={`Who Dispatch reads ${f.title} for`}
                           value={f.audience}
-                          disabled={!!busy}
-                          onChange={(e) => void setAudienceFor([f.id], e.target.value as LibraryAudience)}
-                          className="app-select-compact w-[136px]"
-                        >
-                          <option value="admins">Admins only</option>
-                          <option value="everyone">Everyone</option>
-                        </select>
+                          options={AUDIENCE_OPTIONS}
+                          onChange={(a) => {
+                            if (!busy && a !== f.audience) void setAudienceFor([f.id], a);
+                          }}
+                        />
                       </td>
                       <td className="text-right tabular-nums text-sm text-[var(--text-2)]" style={MONO} title={f.lastCitedAt ? `Last used ${formatRelative(f.lastCitedAt)}` : "Not used yet"}>
                         {f.citedCount ? `${f.citedCount}×` : "—"}
@@ -468,13 +467,10 @@ function UploadBox({ onDone }: { onDone: () => unknown }) {
         }}
       />
       <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <label className="block text-xs text-[var(--text-3)]">
-          Dispatch reads them for
-          <select value={audience} onChange={(e) => setAudience(e.target.value as LibraryAudience)} className="app-select-compact mt-1 w-full">
-            <option value="admins">Admins and Super Admins only</option>
-            <option value="everyone">Everyone at Gitwork</option>
-          </select>
-        </label>
+        <div className="block text-xs text-[var(--text-3)]">
+          <span className="mb-1 block">Dispatch reads them for</span>
+          <Segmented label="Who Dispatch reads them for" value={audience} options={AUDIENCE_OPTIONS} onChange={setAudience} />
+        </div>
         <label className="block text-xs text-[var(--text-3)]">
           If a file with the same name is already here
           <select value={match} onChange={(e) => setMatch(e.target.value as MatchMode)} className="app-select-compact mt-1 w-full">
