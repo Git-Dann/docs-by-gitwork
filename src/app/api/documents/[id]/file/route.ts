@@ -1,14 +1,13 @@
 /**
  * GET / PUT /api/documents/[id]/file
  *
- * The payload of a PRESS (.docx) or GRID (spreadsheet) document — the contract that makes those
- * two real Foundry documents rather than scratch editors. Mirrors `deck/route.ts`, which does the
- * same job for DECK; the three are the document types whose content is a file rather than blocks.
+ * The payload of a PRESS document — the contract that makes Press a real Foundry document rather
+ * than a scratch editor. Mirrors `deck/route.ts`, which does the same job for DECK.
  *
- * One route for both because they are one concept. They differ only in substrate, and that
- * difference is forced by the data: a .docx is binary (`pressDoc Bytes`), a workbook snapshot is
- * already JSON (`gridDoc Json`). So PRESS speaks `application/octet-stream` and GRID speaks JSON,
- * and the document's own type decides which — a caller cannot pick.
+ * It served GRID too until Grid was parked (§247). The `gridDoc` column and the `GRID` enum value
+ * are deliberately still there, so the editor can come back without a migration — but with no
+ * editor to read or write one, a route that still answered for GRID would be a contract with
+ * nobody on the other end.
  *
  * Both halves are gated: reading needs the Docs module (via `requireDocumentInWorkspace`),
  * writing needs `canManageDocs` — the same bar as editing any other document's content.
@@ -16,7 +15,6 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { MAX_GRID_BYTES } from "@/lib/grid-workbook";
 import { MAX_PRESS_BYTES } from "@/server/documents/press-body";
 import { prisma } from "@/lib/prisma";
 import {
@@ -38,15 +36,9 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     const document = await prisma.document.findUnique({
       where: { id },
-      select: { id: true, title: true, documentType: true, pressDoc: true, gridDoc: true },
+      select: { id: true, title: true, documentType: true, pressDoc: true },
     });
     if (!document) return apiError("Document not found", 404);
-
-    if (document.documentType === "GRID") {
-      // null is a legitimate answer, not an error: a brand-new Grid has no snapshot until its
-      // first save, and the editor opens a blank workbook in that case.
-      return apiOk({ grid: document.gridDoc ?? null, title: document.title });
-    }
 
     if (document.documentType === "PRESS") {
       if (!document.pressDoc) return apiOk({ press: null, title: document.title });
@@ -61,7 +53,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
       });
     }
 
-    return apiError("Not a Press or Grid document", 400);
+    return apiError("Not a Press document", 400);
   } catch (error) {
     return fromError(error);
   }
@@ -80,26 +72,6 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     });
     if (!existing) return apiError("Document not found", 404);
 
-    if (existing.documentType === "GRID") {
-      const body = (await request.json()) as { grid?: unknown };
-      if (!body?.grid || typeof body.grid !== "object") {
-        return apiError("A workbook snapshot is required", 400);
-      }
-      const size = JSON.stringify(body.grid).length;
-      if (size > MAX_GRID_BYTES) {
-        return apiError(
-          `That spreadsheet is ${(size / 1024 / 1024).toFixed(1)}MB — too large to save.`,
-          413,
-        );
-      }
-      const saved = await prisma.document.update({
-        where: { id },
-        data: { gridDoc: body.grid as object },
-        select: { id: true, updatedAt: true },
-      });
-      return apiOk({ document: saved });
-    }
-
     if (existing.documentType === "PRESS") {
       const bytes = Buffer.from(await request.arrayBuffer());
       if (bytes.byteLength === 0) return apiError("A document is required", 400);
@@ -117,7 +89,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return apiOk({ document: saved });
     }
 
-    return apiError("Not a Press or Grid document", 400);
+    return apiError("Not a Press document", 400);
   } catch (error) {
     return fromError(error);
   }

@@ -7,19 +7,13 @@
  * do anything with it (§211). Deleting one was the same gap in the other direction: an agent
  * could create a document but never undo it (§212).
  *
- * Every tool here is a thin call onto the same server function the UI uses — `set_grid_content`
- * included, which composes a workbook with the editor's own `workbookFromSheets` and writes it
- * under the editor's own size ceiling (§238). None reimplements a rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
+ * Every tool here is a thin call onto the same server function the UI uses. None reimplements a
+ * rule, and in particular none reimplements the scope rule: `canReachDocument` decides what the
  * caller may touch, exactly as `update_document` does, and a document outside it reports as "not
  * found" rather than "forbidden", so an id outside the caller's clients reveals nothing.
  */
 
 import { z } from "zod";
-import {
-  MAX_GRID_BYTES,
-  workbookFromSheets,
-  type GridValue,
-} from "@/lib/grid-workbook";
 import { prisma } from "@/lib/prisma";
 import { isFileBacked } from "@/lib/document-href";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
@@ -125,8 +119,8 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       "view with headless Chromium and returns the URL to download it from — the document has to " +
       "be SHARED first (use share_document), because that shared view is what gets rendered. " +
       "PRINT returns the printable in-app view. SHARE_LINK is not a file — it mints the tokenised " +
-      "client link, the same as share_document. There is no DOCX or XLSX export: a Press document " +
-      "already IS a .docx and a Grid IS a spreadsheet, so download those from their editors. " +
+      "client link, the same as share_document. There is no DOCX export: a Press document " +
+      "already IS a .docx, so download it from the Press editor instead. " +
       "Every URL returned needs your Foundry session (or, for a share link, the token itself).",
     inputSchema: {
       type: "object",
@@ -263,93 +257,6 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       return textResult(
         { id: parsed.documentId, words, bytes: bytes.byteLength },
         `Wrote ${words} word${words === 1 ? "" : "s"} into ${doc.title}. Its cover, header and footer are untouched.`,
-      );
-    },
-  },
-  {
-    name: "set_grid_content",
-    description:
-      "Write the contents of a GRID (spreadsheet) document — rows of values, one list per sheet. " +
-      "This REPLACES the whole workbook, so send every sheet you want to keep, not just the " +
-      "changed one; read it back with get_document first if you are editing rather than filling " +
-      "a new one. A value starting with `=` is a formula (`=SUM(A1:A10)`); to write that as " +
-      "literal text, prefix it with an apostrophe (`'=not a formula`). An empty string or null " +
-      "leaves the cell empty. Rows are a plain grid — the first row is row 1, and nothing here " +
-      "sets fonts, colours or column widths. Only works on a GRID; use update_document for a " +
-      "proposal's sections. Needs the 'Manage documents' permission.",
-    inputSchema: {
-      type: "object",
-      properties: {
-        documentId: { type: "string", description: "The GRID document's cuid." },
-        sheets: {
-          type: "array",
-          description: "One entry per sheet, in tab order. At least one.",
-          items: {
-            type: "object",
-            properties: {
-              name: { type: "string", description: "Tab name. Defaults to Sheet1, Sheet2, …" },
-              rows: {
-                type: "array",
-                description: "Rows of cell values, top to bottom. Ragged rows are fine.",
-                items: { type: "array", items: {} },
-              },
-            },
-            required: ["rows"],
-            additionalProperties: false,
-          },
-        },
-      },
-      required: ["documentId", "sheets"],
-      additionalProperties: false,
-    },
-    handler: async (user, args) => {
-      const gridValue = z.union([z.string(), z.number(), z.boolean(), z.null()]);
-      const parsed = z
-        .object({
-          documentId: z.string().min(1),
-          sheets: z
-            .array(
-              z.object({
-                name: z.string().max(31).optional(),
-                rows: z.array(z.array(gridValue)),
-              }),
-            )
-            .min(1),
-        })
-        .parse(args);
-      const doc = await reachable(user, parsed.documentId);
-      assertCanManage(user, "write a spreadsheet's contents");
-      if (doc.documentType !== "GRID") {
-        throw new Error(
-          `${doc.title} is a ${doc.documentType} document, not a spreadsheet. set_grid_content only writes a GRID.`,
-        );
-      }
-
-      const workbook = workbookFromSheets(
-        parsed.sheets as Array<{ name?: string; rows: GridValue[][] }>,
-        doc.title,
-      );
-      // The same ceiling the editor saves under, checked BEFORE the write rather than after: a
-      // workbook too big to save from the UI should never get into the column in the first place.
-      const size = JSON.stringify(workbook).length;
-      if (size > MAX_GRID_BYTES) {
-        throw new Error(
-          `That workbook is ${(size / 1024 / 1024).toFixed(1)}MB of data — over the ${MAX_GRID_BYTES / 1024 / 1024}MB limit. Send fewer rows.`,
-        );
-      }
-
-      await prisma.document.update({
-        where: { id: parsed.documentId },
-        data: { gridDoc: workbook as unknown as object },
-      });
-      const cells = parsed.sheets.reduce(
-        (total, sheet) =>
-          total + sheet.rows.reduce((n, row) => n + row.filter((v) => v !== null && v !== "").length, 0),
-        0,
-      );
-      return textResult(
-        { id: parsed.documentId, sheets: workbook.sheetOrder.length, cells },
-        `Wrote ${cells} cell${cells === 1 ? "" : "s"} across ${workbook.sheetOrder.length} sheet${workbook.sheetOrder.length === 1 ? "" : "s"} into ${doc.title}.`,
       );
     },
   },

@@ -2588,7 +2588,67 @@ packages are left for their own PRs.
 - **The OS worker's Python packages are bounded:** `pyannote.audio>=4.0,<5` and torch and
   torchaudio `>=2.8,<3`, so a rebuild can't jump a major on its own. whisper.cpp is unchanged.
 
-## §247 — Settings: Dispatch gets its own row, and sections stop floating in boxes
+## §247 — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
+
+Dan's call, after an ownership audit of Press and Grid. Press we own and build on. Grid goes.
+
+### Why
+
+Grid was never one dependency, it was two: **Univer** (the canvas grid and formula engine) and
+**`@casualoffice/sheets`** (the 35k-line wrapper around it — menus, toolbar, charts, pivots, xlsx
+I/O). Univer behaved: Apache-2.0, company-backed, weekly releases. The wrapper did not. One
+maintainer, nothing published since 12 July 2026, and it is where every Grid defect came from:
+the locale bug that opened the editor into nothing (§208), the Comments button that could never
+work (§226), the lazy-loader cache and the StrictMode disposal (§228, §229), and a peer
+(`@univerjs/docs-mention-ui`) that **does not exist on npm at any version**, which needed a stub
+and a webpack alias to build at all.
+
+And the stored format was never ours. `gridDoc` held Univer's own `IWorkbookData` snapshot plus
+the wrapper's private `__casual_sheets_*` resources, written to the column unvalidated. Any engine
+change was a data migration.
+
+Owning it properly — our own workbook format, forking the wrapper, taking Univer 1.x, replacing
+echarts — was costed at four to six weeks, with a four-to-six month in-house grid and formula
+engine behind it if Grid ever became strategic.
+
+The deciding fact: **production held zero GRID documents.** (Zero PRESS documents too — both
+shipped days earlier, so that is "new", not "rejected". But it meant nothing was holding Grid in
+place except the work already sunk into it.) The agency had also tried a spreadsheet surface once
+before: Sheets (§73), retired in §127 with its rows turned into Board cards.
+
+### What came out
+
+`@casualoffice/sheets`, **42** `@univerjs/*` packages, `echarts`, and `exceljs` with it. The
+`node_modules` tree went from 3.1 GB to 2.7 GB. `npm audit --omit=dev` went from **8 findings to
+1** — the echarts XSS and the whole glob chain under the unmaintained exceljs went with the
+packages, and the one that remains is the katex bump that is already in flight.
+
+Also out: the `@univerjs/docs-mention-ui` stub and its webpack alias — **one of the two things
+keeping this repo off Turbopack**. What is left in that hook is the Press WASM converter, and the
+next step of the audit removes it.
+
+Plus the route, the editor wrapper, the plugin registration, `grid-workbook.ts`, the Grid card on
+the products strip, the GRID half of `/api/documents/[id]/file`, the `set_grid_content` MCP tool
+(§238, six days old) and its entry in Dispatch's client-visible action list, the Grid skin in
+`docs-suite.css`, and the three tests that pinned vendor internals.
+
+### What stayed, on purpose
+
+**`GRID` is still a `DocumentType` and `Document.gridDoc` is still a column.** Dropping either
+would trip the §2 Prisma footgun on the next deploy — an all-or-nothing `db push` that silently
+skips the whole sync — and buy nothing. Left in place, Grid can come back without a migration.
+
+Two consequences worth knowing:
+
+- A GRID document now routes to the **library**, not to Blocks. `documentHref()` answers
+  `/app/docs` for it. Blocks would have rendered a scaffold of empty blocks over a workbook it
+  cannot read, and saving would have written sections onto it.
+- The MCP can no longer **create** a GRID. The narrowing in `creatable-types.ts` is not "is it
+  file-backed" but "can the server seed it and can an agent then change it" — PRESS can, DECK
+  never could, and GRID now cannot, because a workbook an agent wrote would have nothing to open
+  it. `document-types.test.ts` asserts both exclusions by name.
+
+## §248 — Settings: Dispatch gets its own row, and sections stop floating in boxes
 
 **What Dan saw.** The Knowledge base was live but he couldn't find it: it was the last of six tabs
 under Settings → Automation. And every Settings section was a numbered `01 // API KEYS` widget
@@ -2622,4 +2682,3 @@ widget card; DESIGN.md → *Settings sections* records the exception.
 **Checked.** `/demo/knowledge` (both tabs) at 1440 and 375 wide: no sideways scroll, the file
 table scrolls inside its own box. The signed-in Settings pages can't be opened locally (no DB),
 so the rest was checked by type and by reading each panel's markup.
-
