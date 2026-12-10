@@ -53,7 +53,6 @@ export function McpAdminPanel() {
     <div className="space-y-4">
       {isSuperAdmin ? (
         <SettingsCard
-          number={next()}
           title="Status"
           right={
             admin.data ? (
@@ -101,7 +100,6 @@ export function McpAdminPanel() {
       ) : null}
 
       <SettingsCard
-        number={next()}
         title="Quick start"
         right={
           my.data.setup.enabled ? (
@@ -130,12 +128,11 @@ export function McpAdminPanel() {
         )}
       </SettingsCard>
 
-      <SettingsCard number={next()} title="What you can ask Claude">
+      <SettingsCard title="What you can ask Claude">
         <McpToolsCatalog variant="user" />
       </SettingsCard>
 
       <SettingsCard
-        number={next()}
         title="Your connections"
         right={
           <span className="text-[11px] uppercase tracking-wide text-[var(--text-3)]">
@@ -155,7 +152,6 @@ export function McpAdminPanel() {
 
       {isSuperAdmin ? (
         <SettingsCard
-          number={next()}
           title="All connections"
           right={
             <span className="text-[11px] uppercase tracking-wide text-[var(--text-3)]">
@@ -175,7 +171,7 @@ export function McpAdminPanel() {
         </SettingsCard>
       ) : null}
 
-      <SettingsCard number={next()} title="About">
+      <SettingsCard title="About">
         <div className="space-y-2 text-sm text-[var(--text-2)]">
           <p>
             <strong>What this is:</strong> connecting Claude lets it use Foundry tools (list

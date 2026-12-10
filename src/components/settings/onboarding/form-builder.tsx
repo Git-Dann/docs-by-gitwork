@@ -220,7 +220,7 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         {/* ── 01 // Structure ── */}
         <div className="lg:col-span-4">
-          <SettingsCard number="01" title="Structure" bodyClassName="space-y-1">
+          <SettingsCard title="Structure" bodyClassName="space-y-1">
             <OutlineItem
               icon={SparklesIcon}
               label="Welcome screen"
@@ -267,7 +267,7 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
 
         {/* ── 02 // {selection} ── */}
         <div className="lg:col-span-8">
-          <SettingsCard number="02" title={editorTitle} bodyClassName="space-y-4">
+          <SettingsCard title={editorTitle} bodyClassName="space-y-4">
             {sel.kind === "welcome" && (
               <WelcomeEditor structure={structure} onChange={(welcome) => commitStructure({ ...structure, welcome })} />
             )}
@@ -291,7 +291,7 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
       </div>
 
       {/* ── 03 // Preview — full-width 16:9 viewport, mirrors the public flow ── */}
-      <SettingsCard number="03" title="Preview" right="LIVE">
+      <SettingsCard title="Preview" right="LIVE">
         <div className="aspect-[16/9] w-full overflow-auto rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-canvas)]">
           <div className="mx-auto max-w-2xl px-6 py-8">
             <StepPreview

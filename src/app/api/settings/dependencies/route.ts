@@ -1,5 +1,5 @@
 /**
- * Settings → Dependencies (§250): what Foundry runs on and what's out of date.
+ * Settings → Dependencies (§252): what Foundry runs on and what's out of date.
  *
  *   GET  → the report (cached up to 12 hours)
  *   POST → a fresh report (Refresh), at most once a minute

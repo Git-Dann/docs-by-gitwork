@@ -50,7 +50,7 @@ export function AppearancePanel() {
   const chosen = SEASONAL_THEMES.find((t) => t.id === theme) ?? SEASONAL_THEMES[0];
 
   return (
-    <SettingsCard number="01" title="Seasonal theme" right={<SavedIndicator mutation={save} />}>
+    <SettingsCard title="Seasonal theme" right={<SavedIndicator mutation={save} />}>
       {isLoading ? (
         <p className="text-[13px] text-[var(--text-4)]">Loading…</p>
       ) : isError ? (

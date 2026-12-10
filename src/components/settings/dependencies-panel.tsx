@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Developer → Dependencies (§250, Admins and Super Admins): what Foundry runs on and
+ * Settings → Developer → Dependencies (§252, Admins and Super Admins): what Foundry runs on and
  * what's out of date, live, so nobody has to run an audit by hand to find out.
  *
  *  01 Summary: advisories, how far behind, and any support window closing.
@@ -152,14 +152,14 @@ export function DependenciesPanel() {
 
   if (q.isLoading) {
     return (
-      <SettingsCard number="01" title="Dependencies">
+      <SettingsCard title="Dependencies">
         <LoadingState label="Asking npm about every package and checking support dates. The first look takes a few seconds…" />
       </SettingsCard>
     );
   }
   if (q.error || !q.data) {
     return (
-      <SettingsCard number="01" title="Dependencies">
+      <SettingsCard title="Dependencies">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "This didn't load."}</p>
       </SettingsCard>
     );
@@ -229,7 +229,7 @@ function Summary({ report: r }: { report: DependencyReport }) {
   const heldBack = r.packages.filter((p) => p.heldBack && p.group !== "current").length;
   const closing = r.runtime.filter((i) => i.eol && (i.eol.status === "soon" || i.eol.status === "ended"));
   return (
-    <SettingsCard number="01" title="Summary" right={<span>{s.total} direct dependencies</span>}>
+    <SettingsCard title="Summary" right={<span>{s.total} direct dependencies</span>}>
       <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
         <Stat value={s.advisories.production} label="Advisories in production" tone="danger" />
         <Stat value={s.advisories.total - s.advisories.production} label="Dev-only advisories" tone="warning" />
@@ -258,7 +258,7 @@ function Summary({ report: r }: { report: DependencyReport }) {
 
 function Runtime({ items }: { items: RuntimeItem[] }) {
   return (
-    <SettingsCard number="02" title="Runtime & infrastructure">
+    <SettingsCard title="Runtime & infrastructure">
       <ul className="divide-y divide-[var(--border-2)]">
         {items.map((i) => {
           const eol = i.eol ? eolLine(i.eol) : null;
@@ -327,7 +327,7 @@ function Security({ report: r }: { report: DependencyReport }) {
     );
 
   return (
-    <SettingsCard number="03" title="Security" right={right}>
+    <SettingsCard title="Security" right={right}>
       {r.advisoryCheck === "failed" ? (
         <p className="text-sm text-[var(--text-3)]">
           npm&apos;s advisory service didn&apos;t answer. That isn&apos;t the same as no advisories: try Refresh in a minute.
@@ -441,7 +441,7 @@ function Packages({ packages }: { packages: PackageRow[] }) {
     .map(([value, label]) => ({ value, label, count: counts[value] }));
 
   return (
-    <SettingsCard number="04" title="Packages" right={<span>{packages.length} in package.json</span>}>
+    <SettingsCard title="Packages" right={<span>{packages.length} in package.json</span>}>
       <div className="mb-3 flex flex-wrap items-center gap-3">
         <Segmented label="Show" value={filter} onChange={setFilter} options={options} className="max-w-full flex-wrap" />
         <input

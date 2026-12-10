@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DependenciesPanel } from "@/components/settings/dependencies-panel";
 import type { DependencyReport, PackageRow } from "@/server/system/types";
 
-/** Settings → Dependencies (§250): renders a report, and Refresh asks for a fresh one. */
+/** Settings → Dependencies (§252): renders a report, and Refresh asks for a fresh one. */
 
 const pkg = (p: Partial<PackageRow> & { name: string }): PackageRow => ({
   range: "^1.0.0",
@@ -114,10 +114,10 @@ async function render() {
 }
 
 describe("Settings → Dependencies", () => {
-  it("shows the four numbered sections, security first", async () => {
+  it("shows the four sections, security before packages", async () => {
     await render();
-    const headers = [...host.querySelectorAll(".widget-header__label")].map((h) => h.textContent);
-    expect(headers).toEqual(["01 // Summary", "02 // Runtime & infrastructure", "03 // Security", "04 // Packages"]);
+    const headers = [...host.querySelectorAll("section.settings-section h2")].map((h) => h.textContent);
+    expect(headers).toEqual(["Summary", "Runtime & infrastructure", "Security", "Packages"]);
     const firstRow = host.querySelector("table:last-of-type tbody tr");
     expect(host.textContent).toContain("Advisories in production");
     expect(firstRow?.textContent).toContain("@casualoffice/sheets");

@@ -14,10 +14,10 @@ const RENDERED_SECTIONS = [
   "general", "templates",
   "onboarding", "launchpad",
   "people",
-  "integrations", "mcp",
-  "agents", "checks", "curator", "foreman", "dispatch", "knowledge",
+  "integrations", "mcp", "developer", "dependencies",
+  "dispatch", "knowledge", "library",
+  "agents", "checks", "curator", "foreman",
   "labs",
-  "developer", "dependencies",
   "audit", "privacy",
 ] as const;
 

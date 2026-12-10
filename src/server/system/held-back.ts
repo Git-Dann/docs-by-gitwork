@@ -1,5 +1,5 @@
 /**
- * Packages we keep behind on purpose, and why (§250). Shown beside the row so "64 majors behind"
+ * Packages we keep behind on purpose, and why (§252). Shown beside the row so "64 majors behind"
  * reads as a list of decisions, not a list of chores. Keep it short and keep the reasons true:
  * remove an entry the day its reason stops holding.
  *

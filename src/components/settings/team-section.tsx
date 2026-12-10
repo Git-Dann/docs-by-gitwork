@@ -235,14 +235,12 @@ export function TeamSection() {
     <div className="proposal-form-theme space-y-6">
       {/* Members: the reason anyone opens this page, so it comes first. */}
       <SettingsCard
-        number={next()}
         title="Members"
         right={
           <span className="text-xs text-[var(--text-4)]">
             {members.filter((m) => m.status === "active").length} active
           </span>
         }
-        bodyClassName="p-0"
       >
         {loading ? (
           <p className="px-6 py-5 text-sm text-[var(--text-3)]">Loading…</p>
@@ -262,7 +260,6 @@ export function TeamSection() {
       {/* Add people: an invite link for a work Google account, or a guest with a password. */}
       {isAdmin ? (
         <SettingsCard
-          number={next()}
           title="Add people"
           right={
             <Segmented
@@ -391,11 +388,10 @@ export function TeamSection() {
       {/* Invites: the open ones, with the used and revoked ones folded away. */}
       {pendingInvites.length > 0 || pastInvites.length > 0 ? (
         <SettingsCard
-          number={next()}
-          title="Invites"
-          bodyClassName="p-0"
-          right={
-            pastInvites.length > 0 ? (
+     title="Invites"
+     
+     right={
+      pastInvites.length > 0 ? (
               <button
                 type="button"
                 onClick={() => setShowPastInvites((v) => !v)}
@@ -963,7 +959,7 @@ function MergeAccountsCard({ number, onMerged }: { number: string; onMerged: () 
   }
 
   return (
-    <SettingsCard number={number} title="Merge accounts">
+    <SettingsCard title="Merge accounts">
       <p className="text-sm leading-6 text-[var(--text-3)]">
         Use when a team member previously had a placeholder email and has now logged in with their{" "}
         <code className="rounded bg-[var(--surface-2)] px-1 py-0.5 text-xs">@gitwork.co.uk</code>{" "}

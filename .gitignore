@@ -78,5 +78,5 @@ tests/isolation/.report.md
 # produces this, and both `build` and `verify` run it first.
 vendor/docx-editor/packages/*/dist
 
-# Settings → Dependencies (§250): written by deploy/dependency-snapshot.ts inside the image build.
+# Settings → Dependencies (§252): written by deploy/dependency-snapshot.ts inside the image build.
 /dependency-snapshot.json

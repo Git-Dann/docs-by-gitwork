@@ -1,5 +1,5 @@
 /**
- * Support windows for what Foundry runs on (§250), from endoflife.date. Pure: the fetch lives in
+ * Support windows for what Foundry runs on (§252), from endoflife.date. Pure: the fetch lives in
  * registry.ts. The thresholds are the point: a line whose security support ends within 90 days is
  * a warning, within 180 a notice, so a date like Next 15's 31 Jan 2027 is on screen long before it
  * arrives rather than found in an audit after.

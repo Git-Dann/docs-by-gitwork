@@ -134,11 +134,10 @@ export function AuditLogSection() {
   return (
     <div className="proposal-form-theme space-y-4">
       <SettingsCard
-        number="01"
-        title="Workspace activity"
-        bodyClassName="p-0"
-        right={
-          <div className="flex items-center gap-2">
+    title="Workspace activity"
+    
+    right={
+     <div className="flex items-center gap-2">
             {/* h-7 + min-h-0: the widget header is a fixed 36px box inside a
                 card with overflow:hidden, so a default 36px field exactly fills
                 it and its 4px focus ring gets clipped at the top. 28px leaves

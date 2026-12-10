@@ -144,7 +144,7 @@ export function KnowledgeLibrary() {
   if (q.isLoading) return <LoadingState label="Opening the library…" variant="block" />;
   if (q.error || !q.data) {
     return (
-      <SettingsCard number="01" title="Library">
+      <SettingsCard title="Library">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "The library didn't load."}</p>
       </SettingsCard>
     );
@@ -160,7 +160,6 @@ export function KnowledgeLibrary() {
   return (
     <div className="space-y-5">
       <SettingsCard
-        number="01"
         title="Library"
         right={
           <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
@@ -363,7 +362,7 @@ export function KnowledgeLibrary() {
         )}
       </SettingsCard>
 
-      <SettingsCard number="02" title="How Dispatch uses them">
+      <SettingsCard title="How Dispatch uses them">
         <ul className="space-y-1.5 text-sm text-[var(--text-2)]">
           <li>Each file is read once when it&rsquo;s uploaded, and split into passages of about a page. Scans and pictures are read by Claude, on your Anthropic key.</li>
           <li>When someone asks about a policy, a price, a contract or a manual, Dispatch searches the passages and quotes the file by name.</li>

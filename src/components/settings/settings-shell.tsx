@@ -4,10 +4,10 @@ import Link from "next/link";
 import { useState } from "react";
 import {
   BuildingOffice2Icon,
+  ChatBubbleLeftRightIcon,
   ChevronDownIcon,
   ClipboardDocumentCheckIcon,
   Cog6ToothIcon,
-  CommandLineIcon,
   CpuChipIcon,
   DocumentDuplicateIcon,
   BeakerIcon,
@@ -46,6 +46,7 @@ export type SettingsSectionId =
   | "foreman"
   | "dispatch"
   | "knowledge"
+  | "library"
   | "appearance"
   | "mcp"
   | "agents-checks" // legacy — redirects to "agents"
@@ -154,28 +155,51 @@ const GROUPS: SectionGroup[] = [
         icon: UserGroupIcon,
         sections: [{ id: "people", label: "People & access", adminOnly: true }],
       },
+      // Everything that connects Foundry to the outside: providers and Slack/Google, MCP, and the
+      // REST API key (Developer moved here from System, 10 Dec 2026).
       {
         id: "integrations",
         label: "Integrations",
-        description: "AI, Google, Slack, MCP.",
+        description: "AI, Google, Slack, MCP, API, dependencies.",
         icon: Squares2X2Icon,
         sections: [
           { id: "integrations", label: "Integrations", permission: "settings.integrations" },
           { id: "mcp", label: "MCP", permission: "mcp.connect", module: "mcp" },
+          { id: "developer", label: "Developer", permission: "settings.developer" },
+          // What Foundry runs on and what's out of date (§252), beside the API key it used to share
+          // a row with. Admins and Super Admins.
+          { id: "dependencies", label: "Dependencies", adminOnly: true },
+        ],
+      },
+    ],
+  },
+  {
+    id: "ai",
+    label: "AI & automation",
+    entries: [
+      // Dispatch has its own row (10 Dec 2026): its settings, what it reads, and the files it was
+      // given. They were the last two of six tabs under Automation, and Dan couldn't find them.
+      {
+        id: "dispatch",
+        label: "Dispatch",
+        description: "Assistant, sources, files.",
+        icon: ChatBubbleLeftRightIcon,
+        sections: [
+          { id: "dispatch", label: "Dispatch", superAdminOnly: true },
+          { id: "knowledge", label: "Knowledge base", superAdminOnly: true },
+          { id: "library", label: "Library", superAdminOnly: true },
         ],
       },
       {
         id: "automation",
         label: "Automation",
-        description: "Agents, checks, Curator, Foreman, Dispatch.",
+        description: "Agents, checks, watchdogs.",
         icon: CpuChipIcon,
         sections: [
           { id: "agents", label: "AI agents", permission: "settings.agents" },
           { id: "checks", label: "Pulse checks", permission: "settings.agents", module: "pulse" },
           { id: "curator", label: "Curator", superAdminOnly: true, module: "starters" },
           { id: "foreman", label: "Foreman", adminOnly: true },
-          { id: "dispatch", label: "Dispatch", superAdminOnly: true },
-          { id: "knowledge", label: "Knowledge base", superAdminOnly: true },
         ],
       },
     ],
@@ -193,17 +217,6 @@ const GROUPS: SectionGroup[] = [
       },
       // Analytics is not here: it is a full page, reached from the HQ context
       // strip. /app/settings/analytics still redirects to it.
-      {
-        id: "developer",
-        label: "Developer",
-        description: "API key, dependencies.",
-        icon: CommandLineIcon,
-        sections: [
-          { id: "developer", label: "Developer", permission: "settings.developer" },
-          // What Foundry runs on and what's out of date (§250). Admins and Super Admins.
-          { id: "dependencies", label: "Dependencies", adminOnly: true },
-        ],
-      },
       {
         id: "records",
         label: "Audit & privacy",
