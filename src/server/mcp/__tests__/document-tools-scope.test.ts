@@ -115,7 +115,7 @@ const EVERY_TOOL = DOCUMENT_TOOLS.map((tool) => tool.name);
  * The smallest VALID call for each tool. A tool with required arguments beyond `documentId` would
  * otherwise fail its schema before the scope check ever ran, and the test would pass for the
  * wrong reason — which is exactly what happened when `set_grid_content` arrived (§238; the tool
- * itself went with Grid in §246, but the trap it sprang is worth keeping guarded).
+ * itself went with Grid in §247, but the trap it sprang is worth keeping guarded).
  */
 const MINIMUM_ARGS: Record<string, Record<string, unknown>> = {
   set_press_content: { markdown: "A body." },

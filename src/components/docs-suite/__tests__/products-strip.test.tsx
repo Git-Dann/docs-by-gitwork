@@ -67,7 +67,7 @@ describe("creating a document", () => {
 
     expect(push).toHaveBeenCalledWith("/app/docs/press/doc_1");
     // The regression: this was `true`, so the OTHER card could not be clicked until a full
-    // reload. Grid was the other card until §246; Blocks carries the assertion now.
+    // reload. Grid was the other card until §247; Blocks carries the assertion now.
     expect((card(container, "Blocks") as HTMLButtonElement).disabled).toBe(false);
   });
 
@@ -87,7 +87,7 @@ describe("creating a document", () => {
 describe("each card says what clicking it does", () => {
   it("carries an action, not just a description", async () => {
     // They read as a row of descriptions until you notice they are buttons (§210). Three cards
-    // until §246 parked Grid; two now.
+    // until §247 parked Grid; two now.
     const container = render();
 
     for (const [name, cta] of [

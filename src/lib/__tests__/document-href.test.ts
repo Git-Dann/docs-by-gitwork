@@ -17,7 +17,7 @@ describe("documentHref", () => {
 
   it("names the editors", () => {
     expect(documentHref({ id: "d1", documentType: "PRESS" })).toBe("/app/docs/press/d1");
-    // Parked (§246): a GRID row still exists, so it goes to the library rather than into Blocks.
+    // Parked (§247): a GRID row still exists, so it goes to the library rather than into Blocks.
     expect(documentHref({ id: "d1", documentType: "GRID" })).toBe("/app/docs");
     expect(documentHref({ id: "d1", documentType: "DECK" })).toBe("/deck?doc=d1");
   });

@@ -2545,7 +2545,50 @@ logos, and say to be built".
   file is read for, Gmail refusing developers and channels, the planned list never naming a built
   source). Checked by making the library ignore who was asking (three tests failed).
 
-## §246 — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
+## §246 — Safe dependency updates, and CI tests on production's Postgres
+
+A dependency audit on 9 Dec found a batch of patch and minor releases behind, two production
+advisories with a fix available, CI's `isolation` job on a different Postgres from production, and
+GitHub Actions two or three majors behind. This takes only the low-risk part. Next 16, Prisma 7,
+TypeScript 6/7, ESLint 10, Vitest 5, the Anthropic SDK 1.x and the Press/Grid editors' own
+packages are left for their own PRs.
+
+- **Patch and minor bumps, within the majors we already run:** React and React DOM 19.2.3 → 19.2.9
+  (still pinned exactly, and still 19.2: 19.3 waits for Next 16), their types to the latest 19.2,
+  Tailwind 4.2.1 → 4.3.5, TanStack Query and its devtools 5.101.0 → 5.108.7, Tiptap 3.35.1 → 3.35.2
+  (all seven together, still exact), nodemailer 10.2.1 → 10.6.6, firebase-admin 14.2.0 → 14.6.0,
+  sharp 0.35.5 → 0.35.6, postcss, tsx, and a handful of small UI and helper packages.
+- **Aligned:** `eslint-config-next` is pinned to 15.5.29, the same as `next` (it was 15.5.27);
+  ESLint is on the last 9.x patch, 9.39.5; `@types/node` is `^22`, the Node the app actually runs
+  on (it was `^20`).
+- **One production advisory cleared.** ECharts below 6.1.0 has an XSS advisory and reaches Grid
+  through `@casualoffice/sheets`, which pins 6.0.0 exactly and has no newer release, so a
+  root-level `overrides` entry moves it to 6.1.0. 6.1.0's own breaking notes are chart-option
+  details (the tooltip formatter's index argument, `startValue` no longer doubling as `min`, bars no
+  longer overflowing the grid). `npm audit --omit=dev` went from 8 (7 moderate, 1 low) to 7
+  (6 moderate, 1 low).
+- **Left for the Docs work:** the KaTeX advisory (low, up to 0.18.1) comes from the vendored Press
+  editor's own `katex ^0.17.0`, and nothing under `vendor/` changes here. It only applies when
+  KaTeX's `trust` option is used, and the editor doesn't pass it. The `glob` advisories under
+  `exceljs` have no fixed release.
+- **firebase-admin brings new Google Cloud client majors with it** (Firestore 8 → 9, Storage 7 →
+  8); that is firebase-admin's own choice in a minor release. Foundry only uses it for Care's
+  Firestore count queries.
+- **CI's `isolation` job runs on `pgvector/pgvector:pg17`**, the image production and the smoke job
+  already use, instead of plain `postgres:16`, so the suite runs on the same Postgres major with
+  pgvector present. `docker-compose.yml` and production's database are unchanged.
+- **GitHub Actions on current majors, still pinned by commit SHA:** checkout v4 → v7.0.1,
+  setup-node v4 → v7.2.0, docker login v3 → v4.8.0, setup-buildx v3 → v4.4.1, build-push v5 →
+  v7.4.0, scp v0.1.7 → v1.0.0 (ssh was already current). Each release's breaking changes were read
+  against the inputs we pass: they are the Node 24 runtime (which GitHub's runners already force),
+  removed inputs and environment variables we don't use, checkout keeping its credentials in a
+  separate file (no workflow fetches or pushes with them), and build-push writing a build summary. The
+  deploy workflow's first run on these is the merge to `main`; if it fails, the image isn't pushed
+  and the running site is untouched.
+- **The OS worker's Python packages are bounded:** `pyannote.audio>=4.0,<5` and torch and
+  torchaudio `>=2.8,<3`, so a rebuild can't jump a major on its own. whisper.cpp is unchanged.
+
+## §247 — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
 
 Dan's call, after an ownership audit of Press and Grid. Press we own and build on. Grid goes.
 
@@ -2604,3 +2647,58 @@ Two consequences worth knowing:
   file-backed" but "can the server seed it and can an agent then change it" — PRESS can, DECK
   never could, and GRID now cannot, because a workbook an agent wrote would have nothing to open
   it. `document-types.test.ts` asserts both exclusions by name.
+
+## §248 — The WASM converter and the dead on-device AI come out, and the webpack hook with them
+
+Two removals, one outcome: **`next.config.ts` has no `webpack()` hook at all.** A webpack hook is
+what keeps Next on webpack — 16 defaults to Turbopack, ignores the hook, and `next build` refuses
+outright with "custom webpack config found" — so this, with Grid's alias (§247), is what was
+standing between Foundry and Next 16's build-memory wins on an image build that already needs an
+8GB heap.
+
+### The on-device AI nobody could switch on
+
+The Press editor carried a "Writing Assistant": flan-t5-small through
+`@huggingface/transformers` for the WASM tier, and Llama-3.2-1B through `@mlc-ai/web-llm` on
+WebGPU for the better one. Both ran in `writer.worker.ts`.
+
+That worker was **never a tsup entry**, so it was never built. Nothing in Foundry calls
+`setWriterWorkerUrl()`, so the controller's `ensureWorker()` threw on every path into it. The
+dist carries the feature's metadata strings and not one byte of the libraries.
+
+What it cost: `@huggingface/transformers` pulls `onnxruntime-node` — **548MB, native, with an
+install script** — and `onnxruntime-web` at 141MB. With web-llm's 26MB that is **732MB downloaded
+on every `npm ci`, in CI and in the Docker deps stage, for code that never shipped**.
+
+The worker is gone. The controller and its UI are untouched, and still throw exactly where they
+threw before; the note at `ensureWorker()` says how to bring it back, and that Foundry's own AI
+belongs behind `ai.generate` and the budget anyway.
+
+### The WASM converter, which is why the hook existed
+
+`@schnsrw/core` — ~7MB of WebAssembly, one maintainer, last released May 2026 — turned
+`.odt`/`.md`/`.txt` into DOCX and back for File → Open and Export As. Its worker does
+`import "…_bg.wasm"`, which webpack cannot resolve without `experiments.asyncWebAssembly` +
+`layers`; and its compiled output resolves the binary relative to `dist/` while the binary ships
+in `wasm/`, so it needed a resolve alias on top of that.
+
+`format-converter.ts` **keeps its shape**: the same exports, the same signatures, so the editor's
+three call sites and the public `index.ts` re-export are untouched. `.docx` passes through exactly
+as before — it never went near the worker. A foreign format now refuses with a sentence a person
+can act on, rather than being handed to the DOCX zip parser and rendering as garbage, which is the
+bug the module was written to fix.
+
+Gone with it: the worker, its tsup entry, and both `rewriteWorkerUrls` plugins, which existed only
+to repoint its URL — once for the JS output and once more for the dts pass.
+
+⚠️ One trap on the way out: deleting the `node:fs` import from `tsup.config.ts` broke the build
+with `ReferenceError: fs is not defined`. The embed-runtime config below it still copies
+`embed.html` with it. The import stays.
+
+### What this adds up to
+
+    node_modules   3.1 GB (before §247)  ->  2.7 GB (Grid out)  ->  1.9 GB
+    npm audit --omit=dev   8 findings  ->  0
+
+And `npx next build` was run end to end **with no webpack hook** before this was raised: it
+completed, every route rendered, so the hook's removal is proven rather than assumed.

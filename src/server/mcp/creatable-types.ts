@@ -12,7 +12,7 @@ import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES, type DocumentType } from "@/type
  * `gridDoc`). The test that matters is not "is it file-backed" but "can the server put something
  * in that file and can an agent then change it": PRESS can (the Gitwork template, then the Press
  * editor). DECK cannot — nothing here composes a slide file. GRID could, until its editor was
- * parked (§246): a workbook an agent writes now has nothing that can open it, which is worse than
+ * parked (§247): a workbook an agent writes now has nothing that can open it, which is worse than
  * not offering it. Creating either would hand back a shell the caller has no way to fill. That is
  * the whole of the narrowing, and it is DERIVED and named rather than a hand-typed list that
  * silently sat three types behind the enum.
@@ -24,7 +24,7 @@ import { DOCUMENT_TYPES, FILE_BACKED_DOC_TYPES, type DocumentType } from "@/type
 // PRESS is the one file-backed type the MCP can author: the server builds its starting .docx from
 // the Gitwork template (§213) and `set_press_content` writes the body, so an agent asking for one
 // gets what the New-document modal gives a person. DECK's bytes are a vendored slide app's own
-// format and nothing here composes one. GRID's editor is parked (§246), so a workbook an agent
+// format and nothing here composes one. GRID's editor is parked (§247), so a workbook an agent
 // wrote would have nothing to open it.
 const MCP_AUTHORABLE_FILE_TYPES = ["PRESS"] as const;
 const MCP_UNCREATABLE_TYPES = FILE_BACKED_DOC_TYPES.filter(

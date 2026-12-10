@@ -4,7 +4,7 @@
  * The payload of a PRESS document — the contract that makes Press a real Foundry document rather
  * than a scratch editor. Mirrors `deck/route.ts`, which does the same job for DECK.
  *
- * It served GRID too until Grid was parked (§246). The `gridDoc` column and the `GRID` enum value
+ * It served GRID too until Grid was parked (§247). The `gridDoc` column and the `GRID` enum value
  * are deliberately still there, so the editor can come back without a migration — but with no
  * editor to read or write one, a route that still answered for GRID would be a contract with
  * nobody on the other end.
