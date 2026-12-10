@@ -63,7 +63,6 @@ const GROUPS: { title: string; entries: LabEntry[]; platformAdminOnly?: boolean 
   {
     title: "Create",
     entries: [
-      { name: "Studio", href: "/app/studio", blurb: "On-brand social posts and app store screenshots, exported at every size." },
       { name: "Deck", href: "/deck", blurb: "The slide editor on its own. A client's deck belongs in Docs." },
       { name: "Canvas", href: "/canvas", blurb: "Generative artwork tools. Export SVG, PNG or text for posts and decks." },
       { name: "Brand guidelines", href: "/guidelines", blurb: "The Gitwork brand book: logo, type, colour, and where Foundry fits." },
@@ -72,6 +71,7 @@ const GROUPS: { title: string; entries: LabEntry[]; platformAdminOnly?: boolean 
   {
     title: "Demos & boards",
     entries: [
+      { name: "Demo builder", href: "/app/studio/demo", blurb: "Configure the white-labelled sales demos served at /demo." },
       { name: "Gitwork OS", href: "/demo/os", blurb: "A Mac in the browser that sells Gitwork. Public, with sample data only." },
       { name: "Mission Control", href: "/edge", blurb: "A full-screen board for the Corsair Xeneon Edge: client health and your day." },
     ],
@@ -86,6 +86,7 @@ const GROUPS: { title: string; entries: LabEntry[]; platformAdminOnly?: boolean 
       },
       { name: "Badge studio", panel: "badges", blurb: "Foundry Approved marks and the Pulse score badge, with the code to add each one." },
       { name: "Motion library", panel: "motion", blurb: "Every shared animation, live: spinners, skeletons, entrances and toasts." },
+      { name: "Costing", href: "/app/studio/costing", blurb: "Gitwork costing and quote calculator. Super Admin only." },
     ],
   },
   {
