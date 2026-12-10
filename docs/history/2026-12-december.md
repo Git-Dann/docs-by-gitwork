@@ -2648,6 +2648,7 @@ Two consequences worth knowing:
   never could, and GRID now cannot, because a workbook an agent wrote would have nothing to open
   it. `document-types.test.ts` asserts both exclusions by name.
 
+
 ## §248 — The WASM converter and the dead on-device AI come out, and the webpack hook with them
 
 Two removals, one outcome: **`next.config.ts` has no `webpack()` hook at all.** A webpack hook is
