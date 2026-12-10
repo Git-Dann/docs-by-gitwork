@@ -256,6 +256,8 @@ const VERDICTS: Record<string, string> = {
     "Renders a share-card image from the query string alone. It reads no row, so there is nothing a caller could be scoped to.",
   "GET internal/resolve-host/route.ts":
     "Resolves a hostname for the custom-domain setup check. It takes a name and returns DNS, reading nothing from the database.",
+  "GET studio/webfont/route.ts":
+    "Serves a client's brand web-font as same-origin CSS (woff2 inlined) so Studio exports embed the real typeface. It requireAuthedUser()s (Studio is internal) but authorises nothing further — it reads no workspace row, only public Google-font bytes, and is SSRF-guarded: the family name is a letters/digits/space allow-list and it only ever fetches fonts.googleapis.com + fonts.gstatic.com.",
   "POST monitor-probe/route.ts":
     "The second check location (§107). Authorised by MONITOR_PROBE_SECRET, not a session — it 404s without the secret and reads no database at all.",
   "GET study/personas/route.ts":

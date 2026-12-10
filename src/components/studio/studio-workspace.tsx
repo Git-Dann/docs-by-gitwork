@@ -26,7 +26,7 @@ import {
   type WordmarkId,
 } from "./config";
 import { exportAllZip, exportOne } from "./export";
-import { buildSocialPreset, useStudioBrand } from "./brand";
+import { buildSocialPreset, ensureBrandFonts, useStudioBrand } from "./brand";
 import { btnPrimary, btnSecondary, Field, IconBtn, NumberInput, PanelHeader, SectionRule, Segmented, Toggle } from "./studio-ui";
 import { ArtboardBody } from "./templates";
 
@@ -200,13 +200,14 @@ export function StudioWorkspace() {
       if (!node) return;
       setBusy(true);
       try {
+        await ensureBrandFonts(brand.fontLoadSpecs);
         await document.fonts.ready;
         await exportOne({ filename: fileBase(b), node, background: b.preset.bg }, state.format, state.scale);
       } finally {
         setBusy(false);
       }
     },
-    [fileBase, state.format, state.scale],
+    [fileBase, state.format, state.scale, brand.fontLoadSpecs],
   );
 
   const doDownload = useCallback(async () => {
@@ -216,6 +217,7 @@ export function StudioWorkspace() {
     if (!targets.length) return;
     setBusy(true);
     try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
       await document.fonts.ready;
       if (targets.length === 1) {
         await exportOne(targets[0], state.format, state.scale);
@@ -227,7 +229,7 @@ export function StudioWorkspace() {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, state.format, state.scale, assetType]);
+  }, [boards, fileBase, state.format, state.scale, assetType, brand.fontLoadSpecs]);
 
   const setZoomClamped = (v: number) => setZoom(Math.min(3, Math.max(0.5, Math.round(v * 100) / 100)));
 

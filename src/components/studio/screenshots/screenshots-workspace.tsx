@@ -10,7 +10,7 @@ import { ArrowDownTrayIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon,
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportAllZip, exportOne } from "../export";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
-import { brandBackgroundSwatches, useStudioBrand } from "../brand";
+import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { btnPrimary, btnSecondary, Field, IconBtn, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
 import { Scene } from "./scene";
 import {
@@ -216,13 +216,14 @@ export function ScreenshotsWorkspace() {
       if (!node) return;
       setBusy(true);
       try {
+        await ensureBrandFonts(brand.fontLoadSpecs);
         await document.fonts.ready;
         await exportOne({ filename: fileBase(b), node, background: bgOf(b) }, state.format, 1);
       } finally {
         setBusy(false);
       }
     },
-    [fileBase, bgOf, state.format],
+    [fileBase, bgOf, state.format, brand.fontLoadSpecs],
   );
 
   const doDownload = useCallback(async () => {
@@ -232,6 +233,7 @@ export function ScreenshotsWorkspace() {
     if (!targets.length) return;
     setBusy(true);
     try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
       await document.fonts.ready;
       if (targets.length === 1) {
         await exportOne(targets[0], state.format, 1);
@@ -243,7 +245,7 @@ export function ScreenshotsWorkspace() {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, bgOf, state.format]);
+  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs]);
 
   const setZoomClamped = (v: number) => setZoom(Math.min(3, Math.max(0.5, Math.round(v * 100) / 100)));
 

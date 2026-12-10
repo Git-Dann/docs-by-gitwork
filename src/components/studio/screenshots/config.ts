@@ -28,8 +28,17 @@ export const FONT_OPTIONS: { id: string; label: string; stack: string }[] = [
   { id: "mono", label: "Mono", stack: "var(--font-mono), ui-monospace, 'SF Mono', Menlo, monospace" },
 ];
 export const DEFAULT_FONT = "sans";
+
+// Dynamically-registered client brand fonts (ids like "brand-display"), whose real family is loaded
+// at runtime from /api/studio/webfont (see src/lib/studio-fonts.ts + brand.tsx). Kept in a module
+// registry so the existing id-based renderers (text layers, Social preset) resolve a client font
+// with no plumbing changes.
+const brandFontStacks: Record<string, string> = {};
+export function registerBrandFont(id: string, stack: string): void {
+  brandFontStacks[id] = stack;
+}
 export function fontStack(id: string): string {
-  return FONT_OPTIONS.find((f) => f.id === id)?.stack ?? FONT_OPTIONS[0].stack;
+  return FONT_OPTIONS.find((f) => f.id === id)?.stack ?? brandFontStacks[id] ?? FONT_OPTIONS[0].stack;
 }
 
 // ── Canvas presets (EXACT store pixel sizes) ──────────────────────────────────
