@@ -227,7 +227,7 @@ export function LaunchpadTemplateBuilder({
         </div>
       </div>
 
-      <SettingsCard number="01" title="Template" bodyClassName="space-y-4">
+      <SettingsCard title="Template" bodyClassName="space-y-4">
         {/* Stacked, not crammed — DESIGN.md's rail rule. */}
         <label className="block">
           <span className="app-field-label">Name</span>
@@ -256,7 +256,6 @@ export function LaunchpadTemplateBuilder({
       </SettingsCard>
 
       <SettingsCard
-        number="02"
         title="Modules"
         right={
           <button

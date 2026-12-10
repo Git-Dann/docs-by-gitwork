@@ -91,7 +91,6 @@ export function CuratorPanel() {
     <div className="space-y-5">
       {/* 01 — STATUS */}
       <SettingsCard
-        number="01"
         title="Status"
         right={
           <span className="widget-data-label text-[var(--text-3)]">
@@ -153,7 +152,7 @@ export function CuratorPanel() {
       </SettingsCard>
 
       {/* 02 — PROPOSALS */}
-      <SettingsCard number="02" title="Proposals" right={<span className="widget-data-label text-[var(--text-3)]">{openProposals.length} open</span>}>
+      <SettingsCard title="Proposals" right={<span className="widget-data-label text-[var(--text-3)]">{openProposals.length} open</span>}>
         {openProposals.length === 0 ? (
           <p className="text-sm text-[var(--text-3)]">No open proposals. The LLM pass only runs when consolidation is on and there&apos;s something to review.</p>
         ) : (
@@ -199,7 +198,7 @@ export function CuratorPanel() {
       </SettingsCard>
 
       {/* 03 — LEAST-RECENTLY USED STARTERS */}
-      <SettingsCard number="03" title="Least-recently used starters">
+      <SettingsCard title="Least-recently used starters">
         {status.lruStarters.length === 0 ? (
           <p className="text-sm text-[var(--text-3)]">No workspace-authored starters yet.</p>
         ) : (
@@ -231,7 +230,7 @@ export function CuratorPanel() {
       />
 
       {/* 05 — HISTORY */}
-      <SettingsCard number="05" title="Recent runs">
+      <SettingsCard title="Recent runs">
         {runs.length === 0 ? (
           <p className="text-sm text-[var(--text-3)]">No runs recorded.</p>
         ) : (
@@ -284,7 +283,7 @@ function ConfigSection({
   }
 
   return (
-    <SettingsCard number="04" title="Settings">
+    <SettingsCard title="Settings">
       <div className="space-y-4">
         <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
           <span className="text-sm text-[var(--text-1)]">Enabled (weekly run)</span>
