@@ -1,42 +1,24 @@
 "use client";
 
-// Workspace team management — invite-link based, paired with the Google OAuth sign-in flow.
+// Settings → People & access → Members: everyone in the workspace, adding people (an
+// invite link, or a guest with a password), the open invites, and merging two accounts.
 //
-// This is the canonical Team UI. It supersedes the older email/password member modals that
-// used to live inside `settings-panel.tsx::TeamTab` (kept around there for compatibility but
-// no longer surfaced in the IA). The same data also powers `/app/team` which exists as a
-// thin redirect into this section.
+// The pieces with real weight live under ./team/: the members table, one member's Access
+// dialog, and Merge accounts.
 
 import { useCallback, useEffect, useState } from "react";
 import { useSession } from "next-auth/react";
-import {
-  CheckIcon,
-  ClipboardDocumentIcon,
-  PencilIcon,
-  TrashIcon,
-  XMarkIcon,
-} from "@heroicons/react/24/outline";
+import { CheckIcon, ClipboardDocumentIcon, PencilIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { Segmented } from "@/components/ui/segmented";
-import { PermissionLabel } from "@/components/settings/permission-label";
 import { UserManagementTable, type ManagedMember } from "@/components/settings/team/user-management-table";
+import { MemberAccessModal } from "@/components/settings/team/member-access-modal";
+import { MergeAccountsCard } from "@/components/settings/team/merge-accounts";
 import { cn } from "@/lib/format";
-import { useClientList } from "@/hooks/use-proposals";
-import { getRolePermissions, listMemberClients, setMemberClients } from "@/lib/api";
-import {
-  ALL_PERMISSION_IDS,
-  PERMISSION_CATALOG,
-  PERMISSION_PRESETS,
-  ROLES,
-  canManageRole,
-  isAtLeast,
-  isSuperAdmin,
-  type ConfigurableRoleId,
-  type PermissionPresetId,
-  type RoleId,
-  type RoleMatrix,
-} from "@/types/auth";
+import { PERMISSION_CATALOG, ROLES, canManageRole, isAtLeast, isSuperAdmin } from "@/types/auth";
 
 interface Invite {
   id: string;
@@ -53,6 +35,11 @@ interface Invite {
 
 /** The managed-member row — see ManagedMember for the lifecycle fields. */
 type Member = ManagedMember;
+
+const INVITE_STATUS_WORDS: Record<string, { label: string; tone: "success" | "muted" }> = {
+  ACCEPTED: { label: "Used", tone: "success" },
+  REVOKED: { label: "Revoked", tone: "muted" },
+};
 
 /** Member avatar: profile photo when present, initial fallback otherwise. */
 function MemberAvatar({ user, size = 32 }: { user: Member["user"]; size?: number }) {
@@ -75,6 +62,7 @@ function MemberAvatar({ user, size = 32 }: { user: Member["user"]; size?: number
 
 export function TeamSection() {
   const { data: session } = useSession();
+  const toast = useToast();
   const sessionRole = session?.user?.role ?? "";
   const sessionUserId = session?.user?.id ?? null;
   const isAdmin = isAtLeast(sessionRole, "ADMIN");
@@ -95,6 +83,8 @@ export function TeamSection() {
   const [accessMember, setAccessMember] = useState<Member | null>(null);
   const [addMode, setAddMode] = useState<"invite" | "guest">("invite");
   const [showPastInvites, setShowPastInvites] = useState(false);
+  const [revoking, setRevoking] = useState<Invite | null>(null);
+  const [revokeBusy, setRevokeBusy] = useState(false);
 
   // Guest: name + email + password, because a guest has no Gitwork Google account and
   // therefore cannot use an invite link — the flow every other member uses.
@@ -103,7 +93,6 @@ export function TeamSection() {
   const [guestPassword, setGuestPassword] = useState("");
   const [guestBusy, setGuestBusy] = useState(false);
   const [guestError, setGuestError] = useState<string | null>(null);
-  const [guestAdded, setGuestAdded] = useState<string | null>(null);
 
   const load = useCallback(async () => {
     const [membersRes, invitesRes] = await Promise.all([
@@ -121,18 +110,18 @@ export function TeamSection() {
 
   async function createGuest() {
     setGuestError(null);
-    setGuestAdded(null);
     if (guestPassword.length < 8) {
       setGuestError("The password needs to be at least 8 characters.");
       return;
     }
     setGuestBusy(true);
+    const email = guestEmail.trim().toLowerCase();
     const res = await fetch("/api/team", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
         name: guestName.trim(),
-        email: guestEmail.trim().toLowerCase(),
+        email,
         password: guestPassword,
         // A guest starts with nothing on purpose — you turn products on afterwards via
         // Access. Sending permissions here would mean forgetting to is what grants them.
@@ -142,13 +131,15 @@ export function TeamSection() {
     });
     const json = await res.json().catch(() => null);
     if (res.ok) {
-      setGuestAdded(guestEmail.trim().toLowerCase());
+      toast.success(`${email} can now sign in`, "They can't open anything yet. Choose Access in their row's menu to grant some.");
       setGuestName("");
       setGuestEmail("");
       setGuestPassword("");
       await load();
     } else {
-      setGuestError(json?.error ?? "Could not create that guest.");
+      const message = json?.error ?? "Could not create that guest.";
+      setGuestError(message);
+      toast.error("Couldn't add the guest", message);
     }
     setGuestBusy(false);
   }
@@ -171,26 +162,45 @@ export function TeamSection() {
       setInviteRole("");
       setInviteDeveloper(false);
       setInviteError(null);
+      toast.success("Invite link created", "Copy it from Invites below.");
       await load();
     } else {
       const json = await res.json().catch(() => null);
-      setInviteError(json?.error ?? "Could not create that invite.");
+      const message = json?.error ?? "Could not create that invite.";
+      setInviteError(message);
+      toast.error("Couldn't create the invite", message);
     }
     setCreating(false);
   }
 
-  async function revokeInvite(id: string) {
-    await fetch(`/api/team/invites/${id}`, { method: "DELETE" });
+  /** Revoke a live invite, or take a used / revoked one off the list (same endpoint). */
+  async function deleteInvite(invite: Invite) {
+    const res = await fetch(`/api/team/invites/${invite.id}`, { method: "DELETE" });
+    if (res.ok) {
+      toast.success(invite.status === "PENDING" ? "Invite revoked" : "Removed from the list");
+    } else {
+      const json = await res.json().catch(() => null);
+      toast.error(invite.status === "PENDING" ? "Couldn't revoke the invite" : "Couldn't remove it", json?.error);
+    }
     await load();
   }
 
-  // Member removal lives inside the Edit modal (Danger zone, two-click confirm) — see
-  // MemberAccessModal at the bottom of this file.
+  async function confirmRevoke() {
+    if (!revoking) return;
+    setRevokeBusy(true);
+    await deleteInvite(revoking);
+    setRevokeBusy(false);
+    setRevoking(null);
+  }
 
-  function copyLink(token: string, id: string) {
-    navigator.clipboard.writeText(`${baseUrl}/invite/${token}`);
-    setCopiedId(id);
-    setTimeout(() => setCopiedId(null), 2000);
+  async function copyLink(token: string, id: string) {
+    try {
+      await navigator.clipboard.writeText(`${baseUrl}/invite/${token}`);
+      setCopiedId(id);
+      setTimeout(() => setCopiedId(null), 2000);
+    } catch {
+      toast.error("Couldn't copy the link", "Select it and copy it by hand.");
+    }
   }
 
   function startEditLabel(invite: Invite) {
@@ -199,12 +209,13 @@ export function TeamSection() {
   }
 
   async function saveLabel(id: string) {
-    await fetch(`/api/team/invites/${id}`, {
+    setEditingId(null);
+    const res = await fetch(`/api/team/invites/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ label: editingLabel.trim() || null }),
     });
-    setEditingId(null);
+    if (!res.ok) toast.error("Couldn't save the note");
     await load();
   }
 
@@ -227,23 +238,15 @@ export function TeamSection() {
     return na.localeCompare(nb);
   });
 
-  // Numbered in the order they appear; cards a viewer can't use are left out, not skipped.
-  let n = 0;
-  const next = () => String(++n).padStart(2, "0");
+  // Roles an invite can carry. Blank means the default, Developer.
+  const inviteRoles = ROLES.filter((r) => r.id !== "DEVELOPER" && canManageRole(sessionRole, r.id));
 
   return (
-    <div className="proposal-form-theme space-y-6">
+    <div className="proposal-form-theme space-y-8">
       {/* Members: the reason anyone opens this page, so it comes first. */}
-      <SettingsCard
-        title="Members"
-        right={
-          <span className="text-xs text-[var(--text-4)]">
-            {members.filter((m) => m.status === "active").length} active
-          </span>
-        }
-      >
+      <SettingsCard title="Members">
         {loading ? (
-          <p className="px-6 py-5 text-sm text-[var(--text-3)]">Loading…</p>
+          <p className="text-sm text-[var(--text-3)]">Loading…</p>
         ) : (
           <UserManagementTable
             members={sortedMembers}
@@ -274,113 +277,144 @@ export function TeamSection() {
           }
         >
           {addMode === "invite" ? (
-            <>
-          <div className="flex flex-wrap gap-3">
-            <input
-              value={label}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder='Label (e.g. "For Sarah") — optional'
-              className="app-input flex-1 min-w-[200px]"
-              onKeyDown={(e) => e.key === "Enter" && createInvite()}
-            />
-            <input
-              type="email"
-              value={inviteEmail}
-              onChange={(e) => setInviteEmail(e.target.value)}
-              placeholder="Only this email can use it (optional)"
-              aria-label="Invite email"
-              className="app-input min-w-[200px] flex-1"
-            />
-            <select
-              value={inviteRole}
-              onChange={(e) => setInviteRole(e.target.value)}
-              aria-label="Role they join with"
-              className="app-select w-full sm:w-auto"
+            <form
+              className="grid max-w-lg gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createInvite();
+              }}
             >
-              <option value="">Joins as Developer</option>
-              {ROLES.filter((r) => r.id !== "DEVELOPER" && canManageRole(sessionRole, r.id)).map((r) => (
-                <option key={r.id} value={r.id}>
-                  Joins as {r.label}
-                </option>
-              ))}
-            </select>
-            <label className="flex w-full items-center gap-2 text-[13px] text-[var(--text-2)] sm:w-auto">
-              <input
-                type="checkbox"
-                checked={inviteDeveloper}
-                onChange={(e) => setInviteDeveloper(e.target.checked)}
-                className="h-4 w-4 accent-[var(--brand-600)]"
-              />
-              They&apos;re a developer
-            </label>
-            <button
-              onClick={createInvite}
-              disabled={creating}
-              className="shrink-0 rounded-[8px] bg-[var(--brand-700)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-800)] disabled:opacity-60"
-            >
-              {creating ? "Creating…" : "Generate link"}
-            </button>
-          </div>
-          <p className="mt-2 text-xs text-[var(--text-4)]">
-            Anyone with the link can join, unless you add an email: then only that address can.
-            Gitwork links are accepted with a work Google account; other businesses set a password.
-            &ldquo;They&apos;re a developer&rdquo; lists them under Code &rarr; Developers when they join. The role
-            above is what they can open in Foundry, not what they do.
-          </p>
-          {inviteError ? (
-            <p role="alert" className="mt-2 text-xs text-[var(--danger-500)]">
-              {inviteError}
-            </p>
-          ) : null}
-            </>
+              <p className="text-xs text-[var(--text-4)]">
+                Anyone with the link can join, unless you give an email: then only that address can.
+              </p>
+              <div>
+                <label htmlFor="invite-email" className="app-field-label mb-1.5">
+                  Email (optional)
+                </label>
+                <input
+                  id="invite-email"
+                  type="email"
+                  value={inviteEmail}
+                  onChange={(e) => setInviteEmail(e.target.value)}
+                  placeholder="name@gitwork.co.uk"
+                  className="app-input text-base sm:text-sm"
+                />
+              </div>
+              <div>
+                <label htmlFor="invite-role" className="app-field-label mb-1.5">
+                  Role
+                </label>
+                <select
+                  id="invite-role"
+                  value={inviteRole}
+                  onChange={(e) => setInviteRole(e.target.value)}
+                  className="app-select w-full text-base sm:text-sm"
+                >
+                  <option value="">Developer</option>
+                  {inviteRoles.map((r) => (
+                    <option key={r.id} value={r.id}>
+                      {r.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="invite-note" className="app-field-label mb-1.5">
+                  Note (optional)
+                </label>
+                <input
+                  id="invite-note"
+                  value={label}
+                  onChange={(e) => setLabel(e.target.value)}
+                  placeholder="For Sarah"
+                  className="app-input text-base sm:text-sm"
+                />
+              </div>
+              <label className="flex cursor-pointer items-center gap-2 text-sm text-[var(--text-2)]">
+                <input
+                  type="checkbox"
+                  checked={inviteDeveloper}
+                  onChange={(e) => setInviteDeveloper(e.target.checked)}
+                  className="app-checkbox"
+                />
+                List under Staff &rarr; Developers
+              </label>
+              {inviteError ? (
+                <p role="alert" className="text-xs text-[var(--danger-500)]">
+                  {inviteError}
+                </p>
+              ) : null}
+              <div>
+                <Button type="submit" variant="primary" loading={creating}>
+                  Create link
+                </Button>
+              </div>
+            </form>
           ) : (
-            <>
-          <div className="flex flex-wrap gap-3">
-            <input
-              value={guestName}
-              onChange={(e) => setGuestName(e.target.value)}
-              placeholder="Name"
-              className="app-input min-w-[160px] flex-1"
-            />
-            <input
-              type="email"
-              value={guestEmail}
-              onChange={(e) => setGuestEmail(e.target.value)}
-              placeholder="Email"
-              className="app-input min-w-[200px] flex-[2]"
-            />
-            <input
-              type="password"
-              value={guestPassword}
-              onChange={(e) => setGuestPassword(e.target.value)}
-              placeholder="Password (min 8)"
-              className="app-input min-w-[160px] flex-1"
-              onKeyDown={(e) => e.key === "Enter" && createGuest()}
-            />
-            <button
-              onClick={createGuest}
-              disabled={guestBusy || !guestName.trim() || !guestEmail.trim() || !guestPassword}
-              className="shrink-0 rounded-[8px] bg-[var(--brand-700)] px-4 py-2 text-sm font-medium text-white transition hover:bg-[var(--brand-800)] disabled:opacity-60"
+            <form
+              className="grid max-w-lg gap-4"
+              onSubmit={(e) => {
+                e.preventDefault();
+                void createGuest();
+              }}
             >
-              {guestBusy ? "Adding…" : "Add guest"}
-            </button>
-          </div>
-          {guestError ? (
-            <p className="mt-2 text-xs text-[var(--danger-500)]">{guestError}</p>
-          ) : guestAdded ? (
-            <p className="mt-2 text-xs text-[var(--success-500)]">
-              {guestAdded} can now sign in. They have <strong>no access to anything</strong> yet —
-              open <strong>Access</strong> on their row in Members to switch on the products they should
-              see.
-            </p>
-          ) : (
-            <p className="mt-2 text-xs text-[var(--text-4)]">
-              For someone outside Gitwork. They sign in with this email and password, and start
-              with no access at all — you grant products individually from Access. Tell them the
-              password yourself; Foundry never emails it.
-            </p>
-          )}
-            </>
+              <p className="text-xs text-[var(--text-4)]">
+                For someone outside Gitwork. They start with no access, and Foundry never emails the password: tell them yourself.
+              </p>
+              <div>
+                <label htmlFor="guest-name" className="app-field-label mb-1.5">
+                  Name
+                </label>
+                <input
+                  id="guest-name"
+                  value={guestName}
+                  onChange={(e) => setGuestName(e.target.value)}
+                  className="app-input text-base sm:text-sm"
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="guest-email" className="app-field-label mb-1.5">
+                  Email
+                </label>
+                <input
+                  id="guest-email"
+                  type="email"
+                  value={guestEmail}
+                  onChange={(e) => setGuestEmail(e.target.value)}
+                  className="app-input text-base sm:text-sm"
+                  autoComplete="off"
+                />
+              </div>
+              <div>
+                <label htmlFor="guest-password" className="app-field-label mb-1.5">
+                  Password (at least 8 characters)
+                </label>
+                <input
+                  id="guest-password"
+                  type="password"
+                  value={guestPassword}
+                  onChange={(e) => setGuestPassword(e.target.value)}
+                  className="app-input text-base sm:text-sm"
+                  autoComplete="new-password"
+                />
+              </div>
+              {guestError ? (
+                <p role="alert" className="text-xs text-[var(--danger-500)]">
+                  {guestError}
+                </p>
+              ) : null}
+              <div>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  loading={guestBusy}
+                  disabled={!guestName.trim() || !guestEmail.trim() || !guestPassword}
+                >
+                  Add guest
+                </Button>
+              </div>
+            </form>
           )}
         </SettingsCard>
       ) : null}
@@ -388,27 +422,20 @@ export function TeamSection() {
       {/* Invites: the open ones, with the used and revoked ones folded away. */}
       {pendingInvites.length > 0 || pastInvites.length > 0 ? (
         <SettingsCard
-     title="Invites"
-     
-     right={
-      pastInvites.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setShowPastInvites((v) => !v)}
-                className="text-xs text-[var(--text-3)] hover:text-[var(--text-1)] hover:underline"
-              >
+          title="Invites"
+          right={
+            pastInvites.length > 0 ? (
+              <Button type="button" variant="tertiary" size="xs" onClick={() => setShowPastInvites((v) => !v)}>
                 {showPastInvites ? "Hide used" : `Show used (${pastInvites.length})`}
-              </button>
+              </Button>
             ) : undefined
           }
         >
-          {pendingInvites.length === 0 ? (
-            <p className="px-5 py-4 text-sm text-[var(--text-3)]">No open invites.</p>
-          ) : null}
+          {pendingInvites.length === 0 ? <p className="text-sm text-[var(--text-3)]">No open invites.</p> : null}
           <div className="divide-y divide-[var(--border-2)]">
             {pendingInvites.map((inv) => (
-              <div key={inv.id} className="flex items-center gap-4 px-5 py-4">
-                <div className="min-w-0 flex-1">
+              <div key={inv.id} className="flex flex-wrap items-center gap-x-4 gap-y-2 py-3 first:pt-0">
+                <div className="min-w-0 flex-1 basis-60">
                   {editingId === inv.id ? (
                     <input
                       autoFocus
@@ -416,100 +443,83 @@ export function TeamSection() {
                       onChange={(e) => setEditingLabel(e.target.value)}
                       onBlur={() => saveLabel(inv.id)}
                       onKeyDown={(e) => {
-                        if (e.key === "Enter") saveLabel(inv.id);
+                        if (e.key === "Enter") void saveLabel(inv.id);
                         if (e.key === "Escape") setEditingId(null);
                       }}
-                      className="app-input mb-0.5 w-full px-2 py-1 text-sm font-medium"
-                      placeholder="Add a label…"
+                      aria-label="Note"
+                      className="app-input-compact mb-0.5 w-full text-base sm:text-sm"
+                      placeholder="Add a note…"
                     />
-                  ) : (
+                  ) : isAdmin ? (
                     <button
-                      onClick={() => isAdmin && startEditLabel(inv)}
-                      className={`group flex max-w-full items-center gap-1.5 truncate text-left text-sm font-medium text-[var(--text-1)] ${isAdmin ? "hover:text-[var(--brand-700)]" : "cursor-default"}`}
-                      title={isAdmin ? "Click to edit label" : undefined}
+                      type="button"
+                      onClick={() => startEditLabel(inv)}
+                      className="group flex max-w-full items-center gap-1.5 truncate text-left text-sm font-medium text-[var(--text-1)] hover:text-[var(--brand-700)]"
+                      title="Edit the note"
                     >
                       <span className="truncate">{inv.label ?? "Invite link"}</span>
-                      {isAdmin ? (
-                        <PencilIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)] opacity-0 transition-opacity group-hover:opacity-100" />
-                      ) : null}
+                      <PencilIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)] opacity-0 transition-opacity group-hover:opacity-100" />
                     </button>
-                  )}
-                  {inv.email || inv.role || inv.isDeveloper ? (
-                    <p className="mt-0.5 truncate text-xs text-[var(--text-3)]" title={inv.email ?? undefined}>
-                      {inv.email ? `For ${inv.email}` : "Anyone with the link"}
-                      {inv.role ? ` · joins as ${ROLES.find((r) => r.id === inv.role)?.label ?? inv.role}` : ""}
-                      {inv.isDeveloper ? " · developer" : ""}
-                    </p>
-                  ) : null}
-                  <p className="mt-0.5 truncate text-xs text-[var(--text-4)]">
-                    {`${baseUrl}/invite/${inv.token}`}
-                  </p>
-                  <p className="mt-0.5 text-xs text-[var(--text-4)]">
-                    Created by {inv.invitedBy.name ?? inv.invitedBy.email} ·{" "}
-                    {new Date(inv.createdAt).toLocaleDateString()}
-                  </p>
-                </div>
-                <button
-                  onClick={() => copyLink(inv.token, inv.id)}
-                  className="flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
-                >
-                  {copiedId === inv.id ? (
-                    <>
-                      <CheckIcon className="h-3.5 w-3.5 text-green-500" /> Copied
-                    </>
                   ) : (
-                    <>
-                      <ClipboardDocumentIcon className="h-3.5 w-3.5" /> Copy link
-                    </>
+                    <p className="truncate text-sm font-medium text-[var(--text-1)]">{inv.label ?? "Invite link"}</p>
                   )}
-                </button>
-                {isAdmin ? (
-                  <button
-                    onClick={() => revokeInvite(inv.id)}
-                    className="rounded-[6px] p-1.5 text-[var(--text-4)] transition hover:bg-[var(--danger-50)] hover:text-[var(--danger-500)]"
-                    title="Revoke invite"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                ) : null}
-              </div>
-            ))}
-            {showPastInvites ? (
-              <>
-            {pastInvites.map((inv) => (
-              <div key={inv.id} className="flex items-center gap-4 px-5 py-4">
-                <div className="min-w-0 flex-1">
-                  <p className="truncate text-sm font-medium text-[var(--text-1)]">
-                    {inv.label ?? "Invite link"}
+                  <p className="mt-0.5 truncate text-xs text-[var(--text-3)]" title={inv.email ?? undefined}>
+                    {inv.email ? `For ${inv.email}` : "Anyone with the link"}
+                    {` · joins as ${inv.role ? (ROLES.find((r) => r.id === inv.role)?.label ?? inv.role) : "Developer"}`}
+                    {inv.isDeveloper ? " · listed under Developers" : ""}
                   </p>
-                  {inv.acceptedBy ? (
-                    <p className="mt-0.5 text-xs text-[var(--text-4)]">
-                      Accepted by {inv.acceptedBy.name ?? inv.acceptedBy.email}
-                    </p>
+                  <p className="mt-0.5 truncate text-xs text-[var(--text-4)]" title={`${baseUrl}/invite/${inv.token}`}>
+                    Created by {inv.invitedBy.name ?? inv.invitedBy.email} ·{" "}
+                    {new Date(inv.createdAt).toLocaleDateString("en-GB", { day: "numeric", month: "short" })}
+                  </p>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <Button type="button" variant="secondary" size="xs" onClick={() => void copyLink(inv.token, inv.id)}>
+                    {copiedId === inv.id ? (
+                      <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" />
+                    ) : (
+                      <ClipboardDocumentIcon className="h-3.5 w-3.5" />
+                    )}
+                    {copiedId === inv.id ? "Copied" : "Copy link"}
+                  </Button>
+                  {isAdmin ? (
+                    <Button type="button" variant="tertiary" size="xs" onClick={() => setRevoking(inv)}>
+                      Revoke
+                    </Button>
                   ) : null}
                 </div>
-                <span
-                  className={`rounded-full px-2 py-0.5 text-xs font-medium ${
-                    inv.status === "ACCEPTED"
-                      ? "bg-green-50 text-green-700"
-                      : "bg-[var(--surface-2)] text-[var(--text-4)]"
-                  }`}
-                >
-                  {inv.status.charAt(0) + inv.status.slice(1).toLowerCase()}
-                </span>
-                {isAdmin ? (
-                  <button
-                    onClick={() => revokeInvite(inv.id)}
-                    className="rounded-[6px] p-1.5 text-[var(--text-4)] transition hover:bg-[var(--danger-50)] hover:text-[var(--danger-500)]"
-                    title="Remove from list"
-                  >
-                    <TrashIcon className="h-4 w-4" />
-                  </button>
-                ) : null}
               </div>
             ))}
-              </>
-            ) : null}
+            {showPastInvites
+              ? pastInvites.map((inv) => {
+                  const status = INVITE_STATUS_WORDS[inv.status] ?? { label: "Closed", tone: "muted" as const };
+                  return (
+                    <div key={inv.id} className="flex items-center gap-4 py-3 first:pt-0">
+                      <div className="min-w-0 flex-1">
+                        <p className="truncate text-sm font-medium text-[var(--text-2)]">{inv.label ?? "Invite link"}</p>
+                        <p className="mt-0.5 flex items-center gap-1.5 text-xs text-[var(--text-4)]">
+                          <span
+                            className={cn(
+                              "widget-status-dot",
+                              status.tone === "success" ? "widget-status-dot--success" : null,
+                            )}
+                            aria-hidden
+                          />
+                          <span className="truncate">
+                            {status.label}
+                            {inv.acceptedBy ? ` by ${inv.acceptedBy.name ?? inv.acceptedBy.email}` : ""}
+                          </span>
+                        </p>
+                      </div>
+                      {isAdmin ? (
+                        <Button type="button" variant="tertiary" size="xs" onClick={() => void deleteInvite(inv)}>
+                          Remove
+                        </Button>
+                      ) : null}
+                    </div>
+                  );
+                })
+              : null}
           </div>
         </SettingsCard>
       ) : null}
@@ -518,6 +528,7 @@ export function TeamSection() {
         <MemberAccessModal
           member={accessMember}
           actorRole={sessionRole}
+          avatar={<MemberAvatar user={accessMember.user} size={40} />}
           onClose={() => setAccessMember(null)}
           onSaved={async () => {
             setAccessMember(null);
@@ -526,18 +537,30 @@ export function TeamSection() {
         />
       ) : null}
 
+      <Modal
+        open={revoking != null}
+        onClose={() => !revokeBusy && setRevoking(null)}
+        title="Revoke this invite?"
+        panelClassName="w-full max-w-md"
+      >
+        <div className="px-5 py-4 text-sm text-[var(--text-2)]">
+          The link stops working straight away. Anyone who hasn&rsquo;t used it yet can&rsquo;t join with it.
+        </div>
+        <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+          <Button type="button" variant="secondary" onClick={() => setRevoking(null)} disabled={revokeBusy}>
+            Cancel
+          </Button>
+          <Button type="button" variant="danger" onClick={() => void confirmRevoke()} loading={revokeBusy}>
+            Revoke
+          </Button>
+        </div>
+      </Modal>
+
       {/* Merge accounts — Super Admin only */}
-      {isSuperAdmin(sessionRole) ? <MergeAccountsCard number={next()} onMerged={load} /> : null}
+      {isSuperAdmin(sessionRole) ? <MergeAccountsCard members={sortedMembers} onMerged={load} /> : null}
     </div>
   );
 }
-
-// ── Member edit modal ────────────────────────────────────────────────────────
-// Pick a role (gated so you can't assign at/above your own), then optionally tweak
-// individual permissions as per-person overrides on top of that role. The role
-// matrix (fetched here) provides each role's defaults so we can show what's
-// inherited vs overridden and compute the override delta on save. Save → PATCH
-// /api/team/members/[id]; delete → DELETE.
 
 const ALL_MODULE_IDS = PERMISSION_CATALOG.flatMap((g) => g.permissions)
   .filter((p) => p.category === "module")
@@ -547,479 +570,8 @@ const ALL_MODULE_IDS = PERMISSION_CATALOG.flatMap((g) => g.permissions)
 function accessSummary(role: string, permissions: string[]): string {
   if (isAtLeast(role, "ADMIN")) return "Full access";
   const moduleCount = ALL_MODULE_IDS.filter((id) => permissions.includes(id)).length;
-  const parts = [`${moduleCount} module${moduleCount === 1 ? "" : "s"}`];
-  parts.push(permissions.includes("seeAllClients") ? "all clients" : "scoped");
+  const parts = [`${moduleCount} product${moduleCount === 1 ? "" : "s"}`];
+  parts.push(permissions.includes("seeAllClients") ? "all clients" : "their clients");
   if (!permissions.includes("code.viewRates")) parts.push("no rates");
   return parts.join(" · ");
-}
-
-
-function MemberAccessModal({
-  member,
-  actorRole,
-  onClose,
-  onSaved,
-}: {
-  member: Member;
-  actorRole: string;
-  onClose: () => void;
-  onSaved: () => Promise<void> | void;
-}) {
-  const { data: session } = useSession();
-  const isSelf = member.user.email === session?.user?.email;
-
-  const [role, setRole] = useState<RoleId>((member.role as RoleId) ?? "STAFF");
-  // The member's effective (resolved) permission set — what they can actually do.
-  const [effective, setEffective] = useState<Set<string>>(new Set(member.permissions ?? []));
-  const [matrix, setMatrix] = useState<RoleMatrix | null>(null);
-  const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const isSuper = isSuperAdmin(role);
-  // Roles this actor may assign (never at or above their own).
-  const assignableRoles = ROLES.filter((r) => canManageRole(actorRole, r.id));
-
-  // Fetch the role matrix so we can show inheritance and compute the override delta.
-  useEffect(() => {
-    let cancelled = false;
-    getRolePermissions()
-      .then(({ matrix }) => {
-        if (!cancelled) setMatrix(matrix);
-      })
-      .catch(() => {
-        /* leave null — UI shows a loading note and disables save */
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, []);
-
-  /** The permissions a role grants by default (Super Admin = everything). */
-  const roleDefault = useCallback(
-    (r: RoleId): Set<string> =>
-      r === "SUPER_ADMIN"
-        ? new Set(ALL_PERMISSION_IDS)
-        : new Set(matrix ? matrix[r as ConfigurableRoleId] : []),
-    [matrix],
-  );
-
-  // Client assignments — only relevant when "See all clients" is off.
-  const clientsQuery = useClientList();
-  const workspaceClients = clientsQuery.data?.clients ?? [];
-  const [clientIds, setClientIds] = useState<Set<string>>(new Set());
-  const [clientsLoaded, setClientsLoaded] = useState(false);
-  const restrictedToClients = !isSuper && !effective.has("seeAllClients");
-
-  useEffect(() => {
-    let cancelled = false;
-    listMemberClients(member.id)
-      .then((rows) => {
-        if (!cancelled) {
-          setClientIds(new Set(rows.map((r) => r.clientId)));
-          setClientsLoaded(true);
-        }
-      })
-      .catch(() => {
-        if (!cancelled) setClientsLoaded(true);
-      });
-    return () => {
-      cancelled = true;
-    };
-  }, [member.id]);
-
-  function toggleClient(id: string) {
-    setClientIds((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  // Two-step delete: first click reveals the confirm strip, second click does it.
-
-  function togglePermission(id: string) {
-    if (isSuper) return; // Super Admin always has everything.
-    setEffective((prev) => {
-      const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
-      return next;
-    });
-  }
-
-  // Changing the role resets the permission ticks to that role's defaults (a clean
-  // slate); the admin can then re-tweak individual permissions as overrides.
-  function changeRole(next: RoleId) {
-    setRole(next);
-    setEffective(next === "SUPER_ADMIN" ? new Set(ALL_PERMISSION_IDS) : roleDefault(next));
-  }
-
-  function applyPreset(presetId: PermissionPresetId) {
-    const preset = PERMISSION_PRESETS.find((p) => p.id === presetId);
-    if (!preset) return;
-    setRole(preset.role);
-    setEffective(new Set(preset.permissions));
-  }
-
-  async function save() {
-    setSaving(true);
-    setError(null);
-    try {
-      // Overrides = the delta between the chosen effective set and the role's defaults.
-      const base = roleDefault(role);
-      const overrides = isSuper
-        ? { grant: [], revoke: [] }
-        : {
-            grant: [...effective].filter((id) => !base.has(id)),
-            revoke: [...base].filter((id) => !effective.has(id)),
-          };
-
-      const res = await fetch(`/api/team/members/${member.id}`, {
-        method: "PATCH",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ role, permissionOverrides: overrides }),
-      });
-      if (!res.ok) {
-        const data = (await res.json().catch(() => null)) as { error?: string } | null;
-        throw new Error(data?.error ?? `Save failed (${res.status})`);
-      }
-      if (restrictedToClients) {
-        await setMemberClients(member.id, Array.from(clientIds));
-      }
-      await onSaved();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  const base = roleDefault(role);
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/40 p-4"
-      onClick={onClose}
-    >
-      <div
-        className="proposal-form-theme app-dialog-fixed flex w-full max-w-5xl flex-col overflow-hidden rounded-[14px] bg-white shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex shrink-0 items-start justify-between gap-4 border-b border-[var(--border-2)] px-6 py-4">
-          <div className="flex min-w-0 items-center gap-3">
-            <MemberAvatar user={member.user} size={40} />
-            <div className="min-w-0">
-              <p className="app-eyebrow">Edit member</p>
-              <h2 className="mt-0.5 truncate text-lg font-semibold text-[var(--text-1)]">
-                {member.user.name ?? member.user.email}
-              </h2>
-              <p className="mt-0.5 truncate text-xs text-[var(--text-4)]">{member.user.email}</p>
-            </div>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="rounded-[6px] p-1.5 text-[var(--text-4)] hover:bg-[var(--surface-1)]"
-          >
-            <XMarkIcon className="h-5 w-5" />
-          </button>
-        </div>
-
-        {/* Presets — equal-height, top-aligned cards */}
-        <div className="shrink-0 border-b border-[var(--border-2)] px-6 py-4">
-          <p className="mb-2 text-xs font-medium text-[var(--text-2)]">Quick presets</p>
-          <div className="grid items-stretch gap-2 sm:grid-cols-3">
-            {PERMISSION_PRESETS.filter((p) => canManageRole(actorRole, p.role)).map((preset) => (
-              <button
-                key={preset.id}
-                type="button"
-                onClick={() => applyPreset(preset.id)}
-                className="flex h-full flex-col rounded-[10px] border border-[var(--border-2)] px-3 py-2.5 text-left text-xs transition hover:bg-[var(--surface-1)]"
-                title={preset.description}
-              >
-                <span className="font-semibold text-[var(--text-1)]">{preset.label}</span>
-                <span className="mt-1 text-[11px] leading-tight text-[var(--text-4)]">
-                  {preset.description}
-                </span>
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Body — fixed height, two independently-scrolling columns */}
-        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:divide-x md:divide-[var(--border-2)] md:overflow-hidden">
-          {/* Left column: Role + assigned clients + danger zone */}
-          <div className="shrink-0 space-y-5 border-b border-[var(--border-2)] px-6 py-5 md:w-[340px] md:overflow-y-auto md:border-b-0">
-            <div>
-              <p className="mb-2 text-xs font-medium text-[var(--text-2)]">Role</p>
-              <div className="space-y-2">
-                {assignableRoles.map((r) => (
-                  <label
-                    key={r.id}
-                    className={cn(
-                      "flex cursor-pointer items-start gap-3 rounded-[10px] border px-3 py-2.5",
-                      role === r.id
-                        ? "border-[var(--brand-600)] bg-[var(--surface-brand)]"
-                        : "border-[var(--border-2)] bg-white hover:bg-[var(--surface-1)]",
-                    )}
-                  >
-                    <input
-                      type="radio"
-                      checked={role === r.id}
-                      onChange={() => changeRole(r.id)}
-                      className="mt-0.5"
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-[var(--text-1)]">{r.label}</span>
-                      <span className="mt-0.5 block text-[11px] leading-tight text-[var(--text-4)]">
-                        {r.description}
-                      </span>
-                    </span>
-                  </label>
-                ))}
-              </div>
-            </div>
-
-            {/* Assigned clients — shown when scoped to specific clients (See all clients off). */}
-            {restrictedToClients ? (
-              <div>
-                <p className="mb-1 text-xs font-medium text-[var(--text-2)]">Assigned clients</p>
-                <p className="mb-2 text-[11px] text-[var(--text-4)]">
-                  With “See all clients” off, this member only sees these clients across Portal and
-                  the task board.
-                </p>
-                {clientsQuery.isPending || !clientsLoaded ? (
-                  <p className="text-xs text-[var(--text-4)]">Loading clients…</p>
-                ) : workspaceClients.length === 0 ? (
-                  <p className="text-xs text-[var(--text-4)]">No clients in the workspace yet.</p>
-                ) : (
-                  <div className="grid gap-1.5">
-                    {workspaceClients.map((c) => (
-                      <label
-                        key={c.id}
-                        className="flex items-center gap-2 rounded-[8px] border border-[var(--border-3)] bg-white px-3 py-2 text-sm"
-                      >
-                        <input
-                          type="checkbox"
-                          checked={clientIds.has(c.id)}
-                          onChange={() => toggleClient(c.id)}
-                        />
-                        <span className="min-w-0 truncate text-[var(--text-1)]">{c.name}</span>
-                      </label>
-                    ))}
-                  </div>
-                )}
-              </div>
-            ) : null}
-
-            {/* No removal here any more. Taking someone out is Archive, in the Members
-                table — one path, with the confirmation that shows their open work and the
-                Google Admin step. This used to DELETE the membership and said it was
-                "reversible only by sending a new invite", which was the unsafe operation:
-                see RevokedAccessError in src/server/auth/effective-user.ts. */}
-            {!isSelf ? (
-              <p className="text-[11px] leading-tight text-[var(--text-4)]">
-                To remove {member.user.name ?? member.user.email}, use Archive in the Members table.
-                They can be restored for 30 days.
-              </p>
-            ) : null}
-          </div>
-
-          {/* Right column: Permissions (effective, with per-person override badges) */}
-          <div className="min-h-0 flex-1 px-6 py-5 md:overflow-y-auto">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <p className="text-xs font-medium text-[var(--text-2)]">Permissions</p>
-              {isSuper ? (
-                <span className="text-[11px] text-[var(--text-4)]">
-                  Super Admins have everything — can&apos;t be limited.
-                </span>
-              ) : (
-                <span className="text-[11px] text-[var(--text-4)]">Ticked = allowed · outlined = override</span>
-              )}
-            </div>
-
-            {!matrix && !isSuper ? (
-              <p className="text-xs text-[var(--text-4)]">Loading role defaults…</p>
-            ) : (
-              <div className="space-y-4">
-                {PERMISSION_CATALOG.map((group) => (
-                  <div key={group.product}>
-                    <p className="app-eyebrow mb-1.5">{group.product}</p>
-                    <div className="grid gap-1.5 sm:grid-cols-2">
-                      {group.permissions.map((perm) => {
-                        const checked = isSuper || effective.has(perm.id);
-                        const inDefault = base.has(perm.id);
-                        const overridden = !isSuper && checked !== inDefault;
-                        return (
-                          <label
-                            key={perm.id}
-                            className={cn(
-                              "flex items-start gap-2 rounded-[8px] border bg-[var(--surface-0)] px-3 py-2 text-sm",
-                              overridden ? "border-[var(--brand-400)]" : "border-[var(--border-3)]",
-                              isSuper && "opacity-60",
-                            )}
-                          >
-                            <input
-                              type="checkbox"
-                              className="mt-0.5 accent-[var(--brand-700)]"
-                              checked={checked}
-                              onChange={() => togglePermission(perm.id)}
-                              disabled={isSuper}
-                            />
-                            <PermissionLabel
-                              perm={perm}
-                              note={
-                                overridden ? (
-                                  <span className="font-mono text-[10px] font-medium uppercase tracking-[0.08em] text-[var(--brand-700)]">
-                                    {checked ? "Added" : "Removed"}
-                                  </span>
-                                ) : null
-                              }
-                            />
-                          </label>
-                        );
-                      })}
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
-          </div>
-        </div>
-
-        {error ? (
-          <p className="shrink-0 border-t border-[var(--border-2)] px-6 py-3 text-sm text-[var(--danger-500)]">
-            {error}
-          </p>
-        ) : null}
-
-        {/* Footer */}
-        <div className="flex shrink-0 items-center justify-end gap-3 border-t border-[var(--border-2)] px-6 py-4">
-          <Button type="button" variant="secondary" onClick={onClose} disabled={saving}>
-            Cancel
-          </Button>
-          <Button type="button" variant="primary" onClick={save} loading={saving} disabled={!matrix && !isSuper}>
-            Save changes
-          </Button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-// ── Merge accounts (Super Admin only) ────────────────────────────────────────
-// Use when a dev had a placeholder/old email and now has a gitwork email.
-// Transfers all data from the old account into the new one, then deletes the old.
-
-function MergeAccountsCard({ number, onMerged }: { number: string; onMerged: () => void }) {
-  const [keepEmail, setKeepEmail] = useState("");
-  const [mergeEmail, setMergeEmail] = useState("");
-  const [confirm, setConfirm] = useState(false);
-  const [loading, setLoading] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-  const [error, setError] = useState<string | null>(null);
-
-  async function run() {
-    if (!confirm) { setConfirm(true); return; }
-    setLoading(true);
-    setError(null);
-    setResult(null);
-    try {
-      const res = await fetch("/api/dev/merge-accounts", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ keepEmail: keepEmail.trim(), mergeEmail: mergeEmail.trim() }),
-      });
-      const json = await res.json();
-      if (!res.ok) {
-        setError(json.error ?? "Merge failed");
-      } else {
-        const r = json.data ?? json;
-        const t = r.transferred ?? {};
-        setResult(
-          `Merged. Transferred: ${t.clientAssignments ?? 0} client assignments, ` +
-          `${(t.tasks ?? 0) + (t.taskAssignees ?? 0)} task rows, ` +
-          `${t.leaveRequests ?? 0} leave requests, ` +
-          `${t.expenses ?? 0} expenses, ` +
-          `${t.dailyUpdates ?? 0} daily updates. ` +
-          `Candidate email updated: ${t.candidateEmailUpdated ? "yes" : "no"}. ` +
-          `Membership: ${r.membershipAction}.`,
-        );
-        setKeepEmail("");
-        setMergeEmail("");
-        setConfirm(false);
-        onMerged();
-      }
-    } catch {
-      setError("Network error — check console.");
-    }
-    setLoading(false);
-  }
-
-  return (
-    <SettingsCard title="Merge accounts">
-      <p className="text-sm leading-6 text-[var(--text-3)]">
-        Use when a team member previously had a placeholder email and has now logged in with their{" "}
-        <code className="rounded bg-[var(--surface-2)] px-1 py-0.5 text-xs">@gitwork.co.uk</code>{" "}
-        address — creating two accounts. All data (client assignments, tasks, leave, standup logs)
-        is transferred from the old account to the new one, then the old account is deleted.
-      </p>
-      <div className="mt-5 grid gap-3 sm:grid-cols-2">
-        <div>
-          <label className="app-eyebrow mb-1.5 block">Keep (new gitwork email)</label>
-          <input
-            type="email"
-            value={keepEmail}
-            onChange={(e) => { setKeepEmail(e.target.value); setConfirm(false); setResult(null); }}
-            placeholder="nasir@gitwork.co.uk"
-            className="app-input w-full"
-          />
-        </div>
-        <div>
-          <label className="app-eyebrow mb-1.5 block">Merge from (old / placeholder email)</label>
-          <input
-            type="email"
-            value={mergeEmail}
-            onChange={(e) => { setMergeEmail(e.target.value); setConfirm(false); setResult(null); }}
-            placeholder="nasir@gmail.com"
-            className="app-input w-full"
-          />
-        </div>
-      </div>
-      <div className="mt-3 flex items-center gap-3">
-        <button
-          type="button"
-          disabled={loading || !keepEmail.trim() || !mergeEmail.trim()}
-          onClick={run}
-          className={cn(
-            "rounded-[8px] px-4 py-2 text-sm font-medium transition disabled:opacity-50",
-            confirm
-              ? "bg-[var(--danger-500)] text-white hover:bg-[var(--danger-600)]"
-              : "bg-[var(--brand-700)] text-white hover:bg-[var(--brand-800)]",
-          )}
-        >
-          {loading ? "Merging…" : confirm ? "Confirm merge — this is irreversible" : "Merge accounts"}
-        </button>
-        {confirm && !loading ? (
-          <button
-            type="button"
-            onClick={() => setConfirm(false)}
-            className="text-sm text-[var(--text-4)] hover:text-[var(--text-2)]"
-          >
-            Cancel
-          </button>
-        ) : null}
-      </div>
-      {result ? (
-        <p className="mt-3 rounded-[8px] border border-green-200 bg-green-50 px-4 py-3 text-sm text-green-800 dark:border-green-800 dark:bg-green-950 dark:text-green-300">
-          {result}
-        </p>
-      ) : null}
-      {error ? (
-        <p className="mt-3 text-sm text-[var(--danger-500)]">{error}</p>
-      ) : null}
-    </SettingsCard>
-  );
 }

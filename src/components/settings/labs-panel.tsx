@@ -3,13 +3,15 @@
 import { useState } from "react";
 import { ArrowsPointingOutIcon, ArrowTopRightOnSquareIcon, SparklesIcon } from "@heroicons/react/24/outline";
 
+import { SettingsCard } from "@/components/settings/settings-card";
 import { BadgeStudio } from "@/components/settings/labs/badge-studio";
 import { MotionLibrary } from "@/components/settings/labs/motion-library";
+import { Button } from "@/components/ui/button";
 
 /**
  * Labs — the home for internal and experimental surfaces that are real enough to use
  * but are not products, so they should not take a top-level sidebar item or an /app
- * namespace of their own.
+ * namespace of their own. Adding one? Put its entry point here, not in the sidebar.
  *
  * The rule this encodes: /app/<name> is for a main product. A feature of a product
  * gets an entry point inside that product (Study sits inside Pulse). An
@@ -26,6 +28,11 @@ import { MotionLibrary } from "@/components/settings/labs/motion-library";
  * dark-mode regexes (theme-provider.tsx and the inline anti-flash script in
  * layout.tsx), so relocating it means editing both in the same commit or the board
  * flashes the wrong theme on first paint.
+ *
+ * Notes for builders (not shown on the page): Badge studio codes are FA-01 … PS-04
+ * (docs/badges.md); motion is written up in docs/motion.md; Canvas is built from
+ * Git-Dann/canvas; Provenance issuing needs the `provenance.issue` permission
+ * (docs/provenance.md); Mission Control renders as the signed-in user.
  */
 
 interface LabEntry {
@@ -37,69 +44,42 @@ interface LabEntry {
   /** Runs a server action and then opens what it created. */
   action?: "block-gallery";
   blurb: string;
-  note?: string;
 }
 
-const ENTRIES: LabEntry[] = [
+const GROUPS: { title: string; entries: LabEntry[] }[] = [
   {
-    name: "Block gallery",
-    action: "block-gallery",
-    blurb: "One real document holding every block Docs can render, for checking a design or theme change.",
-    note: "Re-running replaces the previous copy.",
+    title: "Create",
+    entries: [
+      { name: "Studio", href: "/app/studio", blurb: "On-brand social posts and app store screenshots, exported at every size." },
+      { name: "Deck", href: "/deck", blurb: "The slide editor on its own. A client's deck belongs in Docs." },
+      { name: "Canvas", href: "/canvas", blurb: "Generative artwork tools. Export SVG, PNG or text for posts and decks." },
+      { name: "Brand guidelines", href: "/guidelines", blurb: "The Gitwork brand book: logo, type, colour, and where Foundry fits." },
+    ],
   },
   {
-    name: "Badge studio",
-    panel: "badges",
-    blurb: "Foundry Approved marks and the Pulse score badge, with the snippet that installs each one.",
-    note: "Codes FA-01 … PS-04. See docs/badges.md.",
+    title: "Demos & boards",
+    entries: [
+      { name: "Gitwork OS", href: "/demo/os", blurb: "A Mac in the browser that sells Gitwork. Public, with sample data only." },
+      { name: "Mission Control", href: "/edge", blurb: "A full-screen board for the Corsair Xeneon Edge: client health and your day." },
+    ],
   },
   {
-    name: "Motion library",
-    panel: "motion",
-    blurb: "Every shared piece of motion, live: spinners, skeletons, entrances, toasts, Lottie.",
-    note: "Written up in docs/motion.md.",
+    title: "Build tools",
+    entries: [
+      {
+        name: "Block gallery",
+        action: "block-gallery",
+        blurb: "Makes one document with every block Docs can show, to check a design change. Replaces the last one.",
+      },
+      { name: "Badge studio", panel: "badges", blurb: "Foundry Approved marks and the Pulse score badge, with the code to add each one." },
+      { name: "Motion library", panel: "motion", blurb: "Every shared animation, live: spinners, skeletons, entrances and toasts." },
+    ],
   },
   {
-    name: "Studio",
-    href: "/app/studio",
-    blurb: "On-brand social assets and App Store / Play Store screenshots, exported at every size.",
-    note: "Runs in the browser. Nothing is uploaded.",
-  },
-  {
-    name: "Deck",
-    href: "/deck",
-    blurb: "The slide editor on its own: build from a template, present, and save the deck as a file.",
-    note: "A client deck belongs in Docs → + New → Deck.",
-  },
-  {
-    name: "Brand guidelines",
-    href: "/guidelines",
-    blurb: "The Gitwork brand book as a 16:9 deck: logo, type, colour, and how Foundry sits under Gitwork.",
-    note: "Admins edit the copy from the ⋯ menu.",
-  },
-  {
-    name: "Canvas",
-    href: "/canvas",
-    blurb: "Thirty generative artwork tools. Export SVG, PNG or text for posts, backgrounds and decks.",
-    note: "The page is the file. Source: Git-Dann/canvas.",
-  },
-  {
-    name: "Gitwork OS",
-    href: "/demo/os",
-    blurb: "A Mac in the browser that sells Gitwork: our work, our plans, and Foundry as the hero app.",
-    note: "Public demo, sample data only. Try the G. menu.",
-  },
-  {
-    name: "Mission Control",
-    href: "/edge",
-    blurb: "A chrome-free exec board for the Corsair Xeneon Edge: client health, your desk and the day.",
-    note: "Renders as you. No key to distribute.",
-  },
-  {
-    name: "Provenance",
-    href: "/app/provenance",
-    blurb: "Strike a Countermark from a Pulse scan: a signed, expiring certificate of what was found.",
-    note: "Needs provenance.issue. See docs/provenance.md.",
+    title: "Experiments",
+    entries: [
+      { name: "Provenance", href: "/app/provenance", blurb: "Issue a signed, expiring certificate of what a Pulse scan found." },
+    ],
   },
 ];
 
@@ -131,85 +111,70 @@ export function LabsPanel() {
     }
   }
 
+  function control(entry: LabEntry) {
+    if (entry.href) {
+      return (
+        <a
+          href={entry.href}
+          target="_blank"
+          // noopener, NOT noreferrer: these are our own pages, and Deck's Back link reads the
+          // referrer to return you here. Stripping it sent Back to Docs instead.
+          rel="noopener"
+          className="app-button app-button-secondary app-button-sm shrink-0 whitespace-nowrap"
+        >
+          Open
+          <ArrowTopRightOnSquareIcon className="h-3.5 w-3.5" />
+        </a>
+      );
+    }
+    if (entry.action) {
+      return (
+        <Button
+          type="button"
+          variant="secondary"
+          loading={busy}
+          onClick={() => void createBlockGallery()}
+          trailingIcon={busy ? undefined : <SparklesIcon className="h-3.5 w-3.5" />}
+          className="whitespace-nowrap"
+        >
+          {busy ? "Creating…" : "Create"}
+        </Button>
+      );
+    }
+    return (
+      <Button
+        type="button"
+        variant="secondary"
+        onClick={() => setPanel(entry.panel ?? null)}
+        // Deliberately NOT the external-link arrow the href entries use: this one opens in place.
+        trailingIcon={<ArrowsPointingOutIcon className="h-3.5 w-3.5" />}
+        className="whitespace-nowrap"
+      >
+        Open
+      </Button>
+    );
+  }
+
   return (
-    <div className="space-y-5">
-      <div>
-        <h2 className="text-[17px] font-semibold tracking-[-0.01em] text-[var(--text-1)]">Labs</h2>
-        <p className="mt-1.5 max-w-[64ch] text-[13.5px] leading-relaxed text-[var(--text-3)]">
-          Useful internal tools that aren&apos;t products, kept out of the sidebar.
-        </p>
-      </div>
-
-      <ul className="grid gap-3 md:grid-cols-2">
-        {ENTRIES.map((entry) => (
-          // Two-up from md, every card laid out identically: name + Open on one
-          // row, a one-sentence blurb, then the mono note pinned to the bottom
-          // (mt-auto) so notes line up across a row whatever the blurb length.
-          // Keep the copy to one sentence each; the detail lives in the docs.
-          <li key={entry.href ?? entry.panel ?? entry.action} className="app-card flex flex-col p-4">
-            <div className="flex items-start justify-between gap-3">
-              <h3 className="min-w-0 text-[14.5px] font-semibold text-[var(--text-1)]">
-                {entry.name}
-              </h3>
-              {entry.href ? (
-                <a
-                  href={entry.href}
-                  target="_blank"
-                  // noopener, NOT noreferrer: these are our own pages, and Deck's
-                  // Back link reads the referrer to return you here. Stripping it
-                  // sent Back to Docs instead.
-                  rel="noopener"
-                  className="app-button app-button-secondary app-button-sm shrink-0 whitespace-nowrap"
-                >
-                  Open
-                  <ArrowTopRightOnSquareIcon className="ml-1.5 h-3.5 w-3.5" />
-                </a>
-              ) : entry.action ? (
-                <button
-                  type="button"
-                  onClick={createBlockGallery}
-                  disabled={busy}
-                  className="app-button app-button-secondary app-button-sm shrink-0 whitespace-nowrap disabled:opacity-60"
-                >
-                  {busy ? "Creating…" : "Create"}
-                  <SparklesIcon className="ml-1.5 h-3.5 w-3.5" />
-                </button>
-              ) : (
-                <button
-                  type="button"
-                  onClick={() => setPanel(entry.panel ?? null)}
-                  className="app-button app-button-secondary app-button-sm shrink-0 whitespace-nowrap"
-                >
-                  Open
-                  {/* Deliberately NOT the external-link arrow the href entries
-                      use — this one opens in place, and that glyph would promise
-                      a new tab. Same button otherwise, so the row still reads as
-                      one set. */}
-                  <ArrowsPointingOutIcon className="ml-1.5 h-3.5 w-3.5" />
-                </button>
-              )}
-            </div>
-            <p className="mt-1.5 text-[13px] leading-relaxed text-[var(--text-3)]">
-              {entry.blurb}
-            </p>
-            {entry.note ? (
-              <p className="mt-auto pt-2 font-mono text-[11px] leading-relaxed text-[var(--text-4)]">
-                {entry.note}
-              </p>
-            ) : null}
-            {entry.action && error ? (
-              <p className="mt-2 text-[12.5px] leading-relaxed text-[var(--danger-500)]">
-                {error}
-              </p>
-            ) : null}
-          </li>
-        ))}
-      </ul>
-
-      <p className="font-mono text-[11px] leading-relaxed text-[var(--text-4)]">
-        Adding one? Put the entry point here rather than in the sidebar — see the note at the
-        top of this file for where features and experiments each belong.
-      </p>
+    <div className="space-y-8">
+      {GROUPS.map((group) => (
+        <SettingsCard key={group.title} title={group.title}>
+          <ul className="divide-y divide-[var(--border-2)]">
+            {group.entries.map((entry) => (
+              <li key={entry.href ?? entry.panel ?? entry.action} className="py-3 first:pt-0">
+                <div className="flex items-center justify-between gap-4">
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-semibold text-[var(--text-1)]">{entry.name}</h3>
+                    <p className="mt-0.5 text-sm text-[var(--text-3)]">{entry.blurb}</p>
+                  </div>
+                  {control(entry)}
+                </div>
+                {entry.action && error ? <p className="mt-2 text-sm text-[var(--danger-500)]">{error}</p> : null}
+              </li>
+            ))}
+          </ul>
+        </SettingsCard>
+      ))}
 
       <BadgeStudio open={panel === "badges"} onClose={() => setPanel(null)} />
       <MotionLibrary open={panel === "motion"} onClose={() => setPanel(null)} />

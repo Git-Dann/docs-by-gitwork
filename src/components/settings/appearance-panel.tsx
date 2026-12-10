@@ -3,8 +3,10 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { SavedIndicator } from "@/components/settings/saved-indicator";
-import { Switch } from "@/components/ui/switch";
+import { Segmented } from "@/components/ui/segmented";
+import { useToast } from "@/components/ui/toast";
 import {
+  DEFAULT_SEASONAL_THEME,
   SEASONAL_CHANGED_EVENT,
   SEASONAL_THEMES,
   type SeasonalThemeSetting,
@@ -30,74 +32,57 @@ async function saveSetting(input: { enabled: boolean; theme: string }): Promise<
   return body as SeasonalThemeSetting;
 }
 
+const OFF = "off";
+
 /**
- * Settings → Appearance (Admins and Super Admins). One seasonal theme for the whole workspace:
- * a switch, and a choice of theme while it's on. Saves on change; the theme provider re-reads it.
+ * Settings → Appearance (Admins and Super Admins). One seasonal theme for the whole workspace,
+ * chosen in one control: Off or a theme. Saves on change; the theme provider re-reads it.
  */
 export function AppearancePanel() {
   const qc = useQueryClient();
+  const toast = useToast();
   const { data, isLoading, isError } = useQuery({ queryKey: KEY, queryFn: readSetting });
   const save = useMutation({
     mutationFn: saveSetting,
     onSuccess: (next) => {
       qc.setQueryData(KEY, next);
       window.dispatchEvent(new Event(SEASONAL_CHANGED_EVENT));
+      const label = SEASONAL_THEMES.find((t) => t.id === next.active)?.label;
+      toast.success(label ? `${label} theme on` : "Seasonal theme off");
     },
+    onError: (err) => toast.error("Couldn't change the theme", err instanceof Error ? err.message : "Try again."),
   });
 
-  const enabled = data?.enabled ?? false;
-  const theme = data?.theme ?? SEASONAL_THEMES[0].id;
-  const chosen = SEASONAL_THEMES.find((t) => t.id === theme) ?? SEASONAL_THEMES[0];
+  // While a save is in flight, show what was picked rather than snapping back to the old value.
+  const shown = save.isPending && save.variables ? save.variables : data;
+  const lastTheme = data?.theme ?? DEFAULT_SEASONAL_THEME;
+  const value = shown?.enabled ? shown.theme : OFF;
+  const chosen = SEASONAL_THEMES.find((t) => t.id === value);
+  const options = [{ value: OFF, label: "Off" }, ...SEASONAL_THEMES.map((t) => ({ value: t.id, label: t.label }))];
 
   return (
-    <SettingsCard title="Seasonal theme" right={<SavedIndicator mutation={save} />}>
+    <SettingsCard
+      title="Seasonal theme"
+      description="For everyone in the workspace. Client pages and sign-in are never themed."
+      right={<SavedIndicator mutation={save} />}
+    >
       {isLoading ? (
         <p className="text-[13px] text-[var(--text-4)]">Loading…</p>
       ) : isError ? (
         <p className="text-[13px] text-[var(--danger-500)]">Couldn&apos;t read the seasonal theme.</p>
       ) : (
-        <div className="flex flex-col gap-5">
-          <div className="flex items-start justify-between gap-4">
-            <div className="min-w-0">
-              <p className="text-[14px] font-medium text-[var(--text-1)]">Show a seasonal theme</p>
-              <p className="mt-0.5 text-[13px] text-[var(--text-3)]">
-                Applies to everyone in the workspace, across Foundry. Client pages and sign-in are never themed.
-              </p>
-            </div>
-            <Switch
-              checked={enabled}
-              label="Show a seasonal theme"
-              disabled={save.isPending}
-              onChange={(next) => save.mutate({ enabled: next, theme })}
-              className="mt-0.5 shrink-0"
-            />
-          </div>
-
-          {enabled ? (
-            <div className="flex flex-col gap-1.5">
-              <label htmlFor="seasonal-theme" className="text-[12px] font-medium text-[var(--text-2)]">
-                Theme
-              </label>
-              <select
-                id="seasonal-theme"
-                className="app-select app-select-chevron pr-9 sm:max-w-xs"
-                value={theme}
-                disabled={save.isPending}
-                onChange={(e) => save.mutate({ enabled: true, theme: e.target.value })}
-              >
-                {SEASONAL_THEMES.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.label}
-                  </option>
-                ))}
-              </select>
-              <p className="text-[12px] text-[var(--text-3)]">{chosen.description}</p>
-            </div>
-          ) : null}
-
-          {save.isError ? (
-            <p className="text-[12px] text-[var(--danger-500)]">{(save.error as Error).message}</p>
-          ) : null}
+        <div className="flex flex-col gap-2">
+          <Segmented
+            label="Seasonal theme"
+            options={options}
+            value={value}
+            onChange={(next) => {
+              if (next === value || save.isPending) return;
+              save.mutate(next === OFF ? { enabled: false, theme: lastTheme } : { enabled: true, theme: next });
+            }}
+            className="self-start"
+          />
+          <p className="text-[13px] text-[var(--text-3)]">{chosen ? chosen.description : "Foundry looks as it always does."}</p>
         </div>
       )}
     </SettingsCard>

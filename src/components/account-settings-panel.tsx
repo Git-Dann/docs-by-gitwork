@@ -7,7 +7,8 @@ import { useAccount, useUpdateAccount } from "@/hooks/use-account";
 import { Button } from "@/components/ui/button";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { AvatarEditModal, type AvatarEditResult } from "@/components/account/avatar-edit-modal";
-import { avatarPosition, initialsFrom, resolveAvatar } from "@/lib/avatar";
+import { resolveAvatar } from "@/lib/avatar";
+import { Avatar } from "@/components/ui/avatar";
 import { isPasswordLoginAllowed, roleLabel } from "@/types/auth";
 import Link from "next/link";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -27,13 +28,8 @@ export function AccountSettingsPanel() {
   if (oneProfile) {
     return (
       <div className="proposal-form-theme space-y-6">
-        <SettingsCard title="Profile">
-          <p className="text-sm leading-6 text-[var(--text-3)]">
-            Your photo, name, password and public page are all on your profile now, alongside your details, documents and time off.
-          </p>
-          <Link href="/app/backstage?area=me" className="app-button app-button-primary app-button-sm mt-4 inline-flex">
-            Open my profile
-          </Link>
+        <SettingsCard title="Your details" description="Your photo, name, password and public page are all on your profile.">
+          <ProfileLinkRow />
         </SettingsCard>
       </div>
     );
@@ -41,14 +37,17 @@ export function AccountSettingsPanel() {
   const ownsOwnName = isPasswordLoginAllowed(account.data?.role, account.data?.workspaceSlug);
   return (
     <div className="proposal-form-theme space-y-6">
-      <SettingsCard title="Profile">
+      <SettingsCard
+        title="Your details"
+        description={ownsOwnName ? "How you appear to everyone in Foundry." : "Your name and email come from your Google sign-in."}
+      >
         <AccountProfileBody />
       </SettingsCard>
       {/* Only an account that actually signs in with a password gets this. For a
           Google account the field is dead weight and inviting them to set one would
           imply it does something. */}
       {ownsOwnName ? (
-        <SettingsCard title="Password">
+        <SettingsCard title="Password" description="Change the one you were sent to something only you know.">
           <PasswordBody />
         </SettingsCard>
       ) : null}
@@ -113,7 +112,7 @@ export function AccountEditors({
       />
       <Modal open={detailsOpen && ownsPassword} onClose={onDetailsClose} title="YOUR ACCOUNT" panelClassName="w-full max-w-lg">
         <div className="proposal-form-theme max-h-[70vh] space-y-5 overflow-y-auto p-5">
-          <NameField initial={name} />
+          <NameField initial={name} labelled />
           <div className="border-t border-[var(--border-1)] pt-4">
             <p className="mb-2 text-sm font-medium text-[var(--text-2)]">Password</p>
             <PasswordBody />
@@ -124,10 +123,32 @@ export function AccountEditors({
   );
 }
 
+/** Who you are, in one row, and the way to your profile, where all of it is edited. */
+function ProfileLinkRow() {
+  const { data: session } = useSession();
+  const profile = useAccount().data;
+  const name = session?.user?.name || profile?.name || "";
+  const email = session?.user?.email || profile?.email || "";
+  const avatar = resolveAvatar(profile?.avatarUrl, session?.user?.image);
+  return (
+    <div className="flex flex-wrap items-center gap-4">
+      <Avatar src={avatar.isInitials ? null : avatar.src} name={name || email} size={56} />
+      <div className="min-w-0 flex-1">
+        <p className="truncate text-sm font-medium text-[var(--text-1)]">{name || "—"}</p>
+        <p className="truncate text-sm text-[var(--text-3)]">{email}</p>
+      </div>
+      <Link href="/app/backstage?area=me" className="app-button app-button-primary app-button-sm shrink-0">
+        Open my profile
+      </Link>
+    </div>
+  );
+}
+
 function AccountProfileBody() {
   const { data: session } = useSession();
   const accountQuery = useAccount();
   const updateAccount = useUpdateAccount();
+  const toast = useToast();
 
   const profile = accountQuery.data;
 
@@ -146,99 +167,40 @@ function AccountProfileBody() {
   const googleAvatarUrl = session?.user?.image ?? "";
 
   const [editing, setEditing] = useState(false);
-  const [saveError, setSaveError] = useState<string | null>(null);
 
-  // What the preview actually renders — the same resolution + cover-fit + placement the
-  // sidebar uses, so this box matches the avatar everywhere else in Foundry.
+  // The same resolution the sidebar uses, so this matches the avatar everywhere else.
+  // The served image is already cut square around the chosen focus (src/server/avatar-response.ts).
   const resolved = resolveAvatar(profile?.avatarUrl, googleAvatarUrl);
-  const position = avatarPosition(profile?.avatarPosition);
-  const initials = initialsFrom(sessionName);
 
   function handleSave(result: AvatarEditResult) {
-    setSaveError(null);
     updateAccount.mutate(result, {
-      onSuccess: () => setEditing(false),
-      onError: (err) =>
-        setSaveError(err instanceof Error ? err.message : "Couldn't save — try again."),
+      onSuccess: () => {
+        setEditing(false);
+        toast.success("Photo saved");
+      },
+      onError: (err) => toast.error("Couldn't save your photo", err instanceof Error ? err.message : "Try again."),
     });
   }
 
   return (
     <>
-        <p className="text-sm leading-6 text-[var(--text-3)]">
-          {ownsOwnName
-            ? "Your name and picture are how you appear to everyone else in Foundry. Your email is what you sign in with and cannot be changed here."
-            : "Sign-in identity is managed by Google Workspace — change your name there and it updates here automatically. The profile image below overrides your Google photo inside Foundry, including the sidebar."}
-        </p>
-
-        <div
-          className="mt-5 grid gap-5 lg:grid-cols-[200px_minmax(0,1fr)]"
+      <div className="flex items-center gap-4">
+        <Avatar src={resolved.isInitials ? null : resolved.src} name={sessionName || sessionEmail} size={80} />
+        <Button
+          type="button"
+          variant="secondary"
+          onClick={() => setEditing(true)}
+          leadingIcon={<PencilSquareIcon className="h-4 w-4" />}
         >
-          {/* Avatar column */}
-          <div className="space-y-2.5">
-            <span className="text-sm font-medium text-[var(--text-2)]">Profile image</span>
-            <div className={`aspect-square w-full max-w-[200px] overflow-hidden rounded-[12px] border border-[var(--border-2)] bg-[var(--surface-1)]`}>
-              {resolved.isInitials ? (
-                <div className="flex h-full w-full items-center justify-center bg-[var(--surface-brand)] text-4xl font-semibold text-[var(--brand-700)]">
-                  {initials}
-                </div>
-              ) : (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={resolved.src}
-                  alt="Your profile"
-                  className="h-full w-full object-cover"
-                  style={{ objectPosition: position }}
-                />
-              )}
-            </div>
-            <Button
-              type="button"
-              variant="secondary"
-              onClick={() => {
-                setSaveError(null);
-                setEditing(true);
-              }}
-              leadingIcon={<PencilSquareIcon className="h-4 w-4" />}
-              className="w-full justify-center"
-            >
-              Edit image
-            </Button>
-            {saveError ? (
-              <p className="text-xs text-[var(--danger-500)]">{saveError}</p>
-            ) : null}
-          </div>
+          Change photo
+        </Button>
+      </div>
 
-          {/* Read-only identity */}
-          <div className="space-y-4">
-            {ownsOwnName ? (
-              <NameField initial={sessionName} />
-            ) : (
-              <ReadOnlyField
-                label="Name"
-                value={sessionName}
-                hint="From Google Workspace. Change it in your Google profile to update."
-              />
-            )}
-            <ReadOnlyField
-              label="Email"
-              value={sessionEmail}
-              hint={ownsOwnName ? "You sign in with this." : "Set by your Google sign-in."}
-            />
-            {profile ? (
-              <ReadOnlyField
-                label="Role"
-                value={roleLabel(profile.role)}
-                hint="Workspace admins set roles in Settings → People & access."
-              />
-            ) : null}
-            <p className="text-xs text-[var(--text-4)]">
-              {ownsOwnName ? "Signed in as " : "Signed in via Google for "}
-              <code className="font-mono">{sessionEmail || "—"}</code>. To sign out
-              everywhere, use the account menu.
-            </p>
-          </div>
-        </div>
+      <dl className="mt-5 border-t border-[var(--border-3)]">
+        <InfoRow label="Name">{ownsOwnName ? <NameField initial={sessionName} /> : sessionName || "—"}</InfoRow>
+        <InfoRow label="Email">{sessionEmail || "—"}</InfoRow>
+        {profile ? <InfoRow label="Role">{roleLabel(profile.role)}</InfoRow> : null}
+      </dl>
 
       <AvatarEditModal
         open={editing}
@@ -254,7 +216,6 @@ function AccountProfileBody() {
   );
 }
 
-
 /**
  * Change your own password.
  *
@@ -264,20 +225,17 @@ function AccountProfileBody() {
  * should not stay the password.
  */
 function PasswordBody() {
+  const toast = useToast();
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [done, setDone] = useState(false);
 
   const tooShort = next.length > 0 && next.length < 8;
   const mismatch = confirm.length > 0 && next !== confirm;
   const ready = current.length > 0 && next.length >= 8 && next === confirm;
 
   async function submit() {
-    setError(null);
-    setDone(false);
     setBusy(true);
     try {
       const res = await fetch("/api/account/password", {
@@ -287,88 +245,72 @@ function PasswordBody() {
       });
       const json = await res.json().catch(() => null);
       if (res.ok) {
-        setDone(true);
+        toast.success("Password changed", "Use the new one next time you sign in.");
         setCurrent("");
         setNext("");
         setConfirm("");
       } else {
-        setError(json?.error ?? "Could not change your password.");
+        toast.error("Couldn't change your password", json?.error ?? "Try again.");
       }
     } catch {
-      setError("Could not reach the server. Try again.");
+      toast.error("Couldn't change your password", "Couldn't reach the server. Try again.");
     }
     setBusy(false);
   }
 
   return (
-    <>
-      <p className="text-sm leading-6 text-[var(--text-3)]">
-        You sign in with your email and this password. Change it to something only you
-        know — whoever set up your account had to send you the first one.
-      </p>
-      <div className="mt-4 grid gap-3 sm:grid-cols-3">
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Current password</span>
-          <input
-            type="password"
-            autoComplete="current-password"
-            value={current}
-            onChange={(e) => setCurrent(e.target.value)}
-            className="app-input w-full"
-          />
-        </label>
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">New password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={next}
-            onChange={(e) => setNext(e.target.value)}
-            className="app-input w-full"
-          />
-        </label>
-        <label className="space-y-1.5">
-          <span className="text-sm font-medium text-[var(--text-2)]">Confirm new password</span>
-          <input
-            type="password"
-            autoComplete="new-password"
-            value={confirm}
-            onChange={(e) => setConfirm(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && ready && !busy) void submit();
-            }}
-            className="app-input w-full"
-          />
-        </label>
-      </div>
-      <div className="mt-3 flex flex-wrap items-center gap-3">
-        <Button onClick={() => void submit()} disabled={!ready || busy}>
-          {busy ? "Changing…" : "Change password"}
+    <div className="flex max-w-sm flex-col gap-3">
+      <label className="space-y-1.5">
+        <span className="app-field-label">Current password</span>
+        <input
+          type="password"
+          autoComplete="current-password"
+          value={current}
+          onChange={(e) => setCurrent(e.target.value)}
+          className="app-input w-full"
+        />
+      </label>
+      <label className="space-y-1.5">
+        <span className="app-field-label">New password</span>
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={next}
+          onChange={(e) => setNext(e.target.value)}
+          className="app-input w-full"
+        />
+        <span className={tooShort ? "block text-xs text-[var(--danger-500)]" : "block text-xs text-[var(--text-4)]"}>
+          At least 8 characters.
+        </span>
+      </label>
+      <label className="space-y-1.5">
+        <span className="app-field-label">Confirm new password</span>
+        <input
+          type="password"
+          autoComplete="new-password"
+          value={confirm}
+          onChange={(e) => setConfirm(e.target.value)}
+          onKeyDown={(e) => {
+            if (e.key === "Enter" && ready && !busy) void submit();
+          }}
+          className="app-input w-full"
+        />
+        {mismatch ? <span className="block text-xs text-[var(--danger-500)]">The two new passwords differ.</span> : null}
+      </label>
+      <div>
+        <Button variant="primary" onClick={() => void submit()} disabled={!ready} loading={busy}>
+          Change password
         </Button>
-        {/* One line, and only one — a form that reports three things at once is a form
-            nobody reads. Local checks first, then whatever the server said. */}
-        {tooShort ? (
-          <span className="text-xs text-[var(--text-4)]">At least 8 characters.</span>
-        ) : mismatch ? (
-          <span className="text-xs text-[var(--danger-500)]">The two new passwords differ.</span>
-        ) : error ? (
-          <span className="text-xs text-[var(--danger-500)]">{error}</span>
-        ) : done ? (
-          <span className="text-xs text-[var(--success-500)]">
-            Changed. Use the new password next time you sign in.
-          </span>
-        ) : null}
       </div>
-    </>
+    </div>
   );
 }
 
 /** An editable display name, for an account with no Google profile behind it. */
-function NameField({ initial }: { initial: string }) {
+function NameField({ initial, labelled = false }: { initial: string; labelled?: boolean }) {
   const updateAccount = useUpdateAccount();
+  const toast = useToast();
   const [value, setValue] = useState(initial);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
 
   // Track the fetched value until the user starts typing, so the field fills in when
   // /api/account resolves rather than staying stuck on the empty first render.
@@ -378,63 +320,46 @@ function NameField({ initial }: { initial: string }) {
   const dirty = shown.trim().length > 0 && shown.trim() !== initial.trim();
 
   function save() {
-    setError(null);
-    setSaved(false);
     updateAccount.mutate(
       { name: shown.trim() },
       {
-        onSuccess: () => setSaved(true),
-        onError: (e) => setError(e instanceof Error ? e.message : "Couldn't save."),
+        onSuccess: () => toast.success("Name saved"),
+        onError: (e) => toast.error("Couldn't save your name", e instanceof Error ? e.message : "Try again."),
       },
     );
   }
 
   return (
     <div className="space-y-1.5">
-      <span className="text-sm font-medium text-[var(--text-2)]">Name</span>
+      {labelled ? <span className="app-field-label">Name</span> : null}
       <div className="flex flex-wrap items-center gap-2">
         <input
           value={shown}
           onChange={(e) => {
             setTouched(true);
             setValue(e.target.value);
-            setSaved(false);
           }}
           onKeyDown={(e) => {
             if (e.key === "Enter" && dirty) save();
           }}
-          className="app-input min-w-[200px] flex-1"
+          aria-label="Name"
+          className="app-input min-w-0 flex-1 basis-48"
           placeholder="Your name"
         />
-        <Button
-          type="button"
-          variant="secondary"
-          onClick={save}
-          disabled={!dirty || updateAccount.isPending}
-        >
-          {updateAccount.isPending ? "Saving…" : "Save"}
+        <Button type="button" variant="secondary" onClick={save} disabled={!dirty} loading={updateAccount.isPending}>
+          Save
         </Button>
       </div>
-      {error ? (
-        <p className="text-xs text-[var(--danger-500)]">{error}</p>
-      ) : saved ? (
-        <p className="text-xs text-[var(--success-500)]">Saved.</p>
-      ) : (
-        <p className="text-xs text-[var(--text-4)]">How you appear to everyone in Foundry.</p>
-      )}
     </div>
   );
 }
 
-
-function ReadOnlyField({ label, value, hint }: { label: string; value: string; hint?: string }) {
+/** A plain label and value on a hairline: for what this page shows but doesn't edit. */
+function InfoRow({ label, children }: { label: string; children: React.ReactNode }) {
   return (
-    <div className="space-y-1.5">
-      <span className="text-sm font-medium text-[var(--text-2)]">{label}</span>
-      <div className="w-full rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2 text-sm text-[var(--text-2)]">
-        {value || "—"}
-      </div>
-      {hint ? <p className="text-xs text-[var(--text-4)]">{hint}</p> : null}
+    <div className="grid gap-1 border-b border-[var(--border-3)] py-3 sm:grid-cols-[8rem_minmax(0,1fr)] sm:items-center sm:gap-4">
+      <dt className="text-sm text-[var(--text-3)]">{label}</dt>
+      <dd className="min-w-0 break-words text-sm text-[var(--text-1)]">{children}</dd>
     </div>
   );
 }

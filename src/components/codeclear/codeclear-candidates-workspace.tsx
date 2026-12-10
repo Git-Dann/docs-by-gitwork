@@ -44,6 +44,7 @@ import {
   type CandidateProfileValue,
 } from "@/components/codeclear/candidate-profile-form";
 import { ClientAvatar } from "@/components/codeclear/client-avatar";
+import { CandidateImportModal } from "@/components/codeclear/candidate-import-modal";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { githubLabel } from "@/lib/github-label";
 
@@ -103,6 +104,7 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
   );
   const [moveToStatus, setMoveToStatus] = useState<PipelineStatus>("CODECLEAR_COMPLETE");
   const [showCreateModal, setShowCreateModal] = useState(false);
+  const [showImportModal, setShowImportModal] = useState(false);
   const [createForm, setCreateForm] = useState<CandidateProfileValue>(emptyCandidateProfile);
 
   const candidatesQuery = useCodeClearCandidates({
@@ -281,6 +283,12 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
             ))}
           </select>
 
+          {/* Admins only, like the bulk-import route it calls. */}
+          {isAdminOrAbove ? (
+            <Button type="button" variant="secondary" size="md" onClick={() => setShowImportModal(true)}>
+              Import CSV
+            </Button>
+          ) : null}
           {canManageCode ? (
             <Button
               type="button"
@@ -555,6 +563,10 @@ export function CodeClearCandidatesWorkspace({ hideTabs = false }: { hideTabs?: 
       {/* The shared <Modal>: focus trap, Escape, scroll-lock, focus restore and
           `app-dialog-fixed`'s steady height. This was a hand-rolled panel with
           none of that and a `max-h-full` that resized with the form's content. */}
+      {isAdminOrAbove ? (
+        <CandidateImportModal open={showImportModal} onClose={() => setShowImportModal(false)} />
+      ) : null}
+
       <Modal
         open={showCreateModal}
         onClose={() => setShowCreateModal(false)}

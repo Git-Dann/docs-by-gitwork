@@ -1,27 +1,32 @@
 "use client";
 
 import { useState } from "react";
-import {
-  CpuChipIcon,
-  PencilIcon,
-  ArrowPathIcon,
-  ChevronRightIcon,
-  CheckIcon,
-  XMarkIcon,
-} from "@heroicons/react/24/outline";
+import { useQuery } from "@tanstack/react-query";
+import { ChevronRightIcon } from "@heroicons/react/24/outline";
 import { useAgents, useSaveAgent, useResetAgent, type AgentConfigRecord } from "@/hooks/use-agents";
 import { SettingsCard } from "@/components/settings/settings-card";
-import { cn } from "@/lib/format";
+import { Switch } from "@/components/ui/switch";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
+import { fetchProviderModels, getIntegrations, type ModelOption } from "@/lib/api";
+import { cn } from "@/lib/format";
 
 const PRODUCT_LABELS: Record<string, string> = {
   pulse: "Pulse",
   study: "Study",
 };
 
+function errorText(e: unknown): string | undefined {
+  return e instanceof Error ? e.message : undefined;
+}
+
 export function AgentsPanel() {
   const { data: agents = [], isLoading } = useAgents();
-  const [editing, setEditing] = useState<AgentConfigRecord | null>(null);
+  // Held by key, not as a snapshot: the row switch can change the record while the editor is open.
+  const [editingKey, setEditingKey] = useState<string | null>(null);
+  const editing = agents.find((a) => a.agentKey === editingKey) ?? null;
 
   const byProduct = agents.reduce<Record<string, AgentConfigRecord[]>>((acc, a) => {
     if (!acc[a.product]) acc[a.product] = [];
@@ -30,240 +35,250 @@ export function AgentsPanel() {
   }, {});
 
   if (isLoading) {
-    return (
-      <LoadingState label="Loading agents…" className="py-8" />
-    );
+    return <LoadingState label="Loading agents…" className="py-8" />;
   }
 
   return (
     <div className="space-y-8">
-      {Object.entries(byProduct).map(([product, productAgents], i) => (
-        <SettingsCard
-     key={product}
-     title={PRODUCT_LABELS[product] ?? product}
-     
-    >
-          <div className="divide-y divide-[var(--border-2)]">
+      {Object.entries(byProduct).map(([product, productAgents]) => (
+        <SettingsCard key={product} title={PRODUCT_LABELS[product] ?? product}>
+          <ul className="divide-y divide-[var(--border-2)]">
             {productAgents.map((agent) => (
-              <AgentRow
-                key={agent.agentKey}
-                agent={agent}
-                onEdit={() => setEditing(agent)}
-              />
+              <AgentRow key={agent.agentKey} agent={agent} onEdit={() => setEditingKey(agent.agentKey)} />
             ))}
-          </div>
+          </ul>
         </SettingsCard>
       ))}
 
-      {editing && (
-        <AgentDrawer
-          agent={editing}
-          onClose={() => setEditing(null)}
-        />
-      )}
+      {editing ? <AgentEditor key={editing.agentKey} agent={editing} onClose={() => setEditingKey(null)} /> : null}
     </div>
   );
 }
 
-function AgentRow({
-  agent,
-  onEdit,
-}: {
-  agent: AgentConfigRecord;
-  onEdit: () => void;
-}) {
-  const saveAgent = useSaveAgent();
+function Chip({ children }: { children: React.ReactNode }) {
+  return (
+    <span className="inline-flex max-w-full shrink-0 items-center truncate rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-1.5 py-0.5 text-[11px] font-medium text-[var(--text-2)]">
+      {children}
+    </span>
+  );
+}
 
-  const hasOverride = agent.systemPromptOverride !== null || agent.modelOverride !== null || !agent.enabled;
+function AgentRow({ agent, onEdit }: { agent: AgentConfigRecord; onEdit: () => void }) {
+  const saveAgent = useSaveAgent();
+  const { success, error } = useToast();
+
+  async function toggle(next: boolean) {
+    try {
+      await saveAgent.mutateAsync({ agentKey: agent.agentKey, enabled: next });
+      success(next ? `${agent.name} is on` : `${agent.name} is off`);
+    } catch (e) {
+      error(`Couldn't switch ${agent.name} ${next ? "on" : "off"}`, errorText(e));
+    }
+  }
 
   return (
-    <div className="flex items-center gap-4 px-4 py-3.5">
-      <div className={cn(
-        "flex size-8 shrink-0 items-center justify-center rounded-lg",
-        agent.enabled ? "bg-[var(--brand-50)] text-[var(--brand-600)]" : "bg-[var(--surface-2)] text-[var(--text-3)]",
-      )}>
-        <CpuChipIcon className="size-4" />
-      </div>
-
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-[var(--text-1)]">{agent.name}</span>
-          {hasOverride && (
-            <span className="rounded-[4px] bg-[var(--brand-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-600)]">
-              customised
+    <li className="flex items-center gap-3">
+      {/* The whole row opens the editor; the switch sits beside it, not inside (a button can't
+          hold a button). */}
+      <button type="button" onClick={onEdit} className="group flex min-w-0 flex-1 items-center gap-3 py-3 text-left">
+        <span className="min-w-0 flex-1">
+          <span className="flex flex-wrap items-center gap-1.5">
+            <span className={cn("text-sm font-semibold", agent.enabled ? "text-[var(--text-1)]" : "text-[var(--text-3)]")}>
+              {agent.name}
             </span>
-          )}
-          {!agent.enabled && (
-            <span className="rounded-[4px] bg-[var(--surface-2)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--text-3)]">
-              disabled
-            </span>
-          )}
-        </div>
-        <p className="mt-0.5 truncate text-xs text-[var(--text-3)]">{agent.description}</p>
-      </div>
-
-      <div className="flex items-center gap-2">
-        {/* Enable / disable toggle */}
-        <button
-          type="button"
-          onClick={() => saveAgent.mutate({ agentKey: agent.agentKey, enabled: !agent.enabled })}
-          className={cn(
-            "relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors focus:outline-none",
-            agent.enabled ? "bg-[var(--brand-600)]" : "bg-[var(--border-2)]",
-          )}
-          title={agent.enabled ? "Disable agent" : "Enable agent"}
-        >
-          <span
-            className={cn(
-              "inline-block size-4 transform rounded-full bg-white shadow transition",
-              agent.enabled ? "translate-x-4" : "translate-x-0",
-            )}
-          />
-        </button>
-
-        {/* Edit button — only for agents with a customisable prompt */}
-        {agent.hasPrompt && (
-          <button
-            type="button"
-            onClick={onEdit}
-            className="flex items-center gap-1.5 rounded-lg border border-[var(--border-2)] bg-[var(--surface-0)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:border-[var(--brand-300)] hover:text-[var(--brand-600)]"
-          >
-            <PencilIcon className="size-3.5" />
-            Edit
-          </button>
-        )}
-
-        <ChevronRightIcon className="size-4 text-[var(--text-3)]" />
-      </div>
-    </div>
+            {agent.systemPromptOverride !== null ? <Chip>Own prompt</Chip> : null}
+            {agent.modelOverride !== null ? <Chip>Model: {agent.modelOverride}</Chip> : null}
+          </span>
+          <span className="mt-0.5 block truncate text-xs text-[var(--text-3)]">{agent.description}</span>
+        </span>
+        <ChevronRightIcon className="size-4 shrink-0 text-[var(--text-4)] transition group-hover:text-[var(--text-1)]" />
+      </button>
+      <Switch
+        checked={agent.enabled}
+        disabled={saveAgent.isPending}
+        label={`${agent.name} on`}
+        onChange={(next) => void toggle(next)}
+      />
+    </li>
   );
 }
 
-function AgentDrawer({
-  agent,
-  onClose,
-}: {
-  agent: AgentConfigRecord;
-  onClose: () => void;
-}) {
+/** The workspace's provider, then its models: the same two calls Settings → AI makes. */
+function useWorkspaceModels() {
+  return useQuery<ModelOption[]>({
+    queryKey: ["settings", "agents", "models"],
+    queryFn: async () => {
+      const integrations = await getIntegrations();
+      return fetchProviderModels(integrations.aiProvider);
+    },
+    staleTime: 5 * 60_000,
+    retry: false,
+  });
+}
+
+type Confirm = null | "discard" | "reset";
+
+function AgentEditor({ agent, onClose }: { agent: AgentConfigRecord; onClose: () => void }) {
   const saveAgent = useSaveAgent();
   const resetAgent = useResetAgent();
+  const models = useWorkspaceModels();
+  const { success, error } = useToast();
   const [prompt, setPrompt] = useState(agent.systemPromptOverride ?? "");
-  const [modelOverride, setModelOverride] = useState(agent.modelOverride ?? "");
-  const [saving, setSaving] = useState(false);
+  const [model, setModel] = useState(agent.modelOverride ?? "");
+  const [confirm, setConfirm] = useState<Confirm>(null);
 
-  const isDirty =
-    prompt !== (agent.systemPromptOverride ?? "") ||
-    modelOverride !== (agent.modelOverride ?? "");
+  const promptDirty = agent.hasPrompt && prompt !== (agent.systemPromptOverride ?? "");
+  const modelDirty = model !== (agent.modelOverride ?? "");
+  const isDirty = promptDirty || modelDirty;
+  const hasOverride = agent.systemPromptOverride !== null || agent.modelOverride !== null || !agent.enabled;
+
+  // The saved model stays choosable even when the provider no longer lists it.
+  const options = models.data ?? [];
+  const listed = options.some((m) => m.id === model);
+
+  // Escape, the backdrop and Cancel all come here: a pasted prompt is never thrown away silently.
+  function requestClose() {
+    if (confirm) {
+      setConfirm(null);
+      return;
+    }
+    if (isDirty) setConfirm("discard");
+    else onClose();
+  }
 
   async function handleSave() {
-    setSaving(true);
-    await saveAgent.mutateAsync({
-      agentKey: agent.agentKey,
-      systemPromptOverride: prompt.trim() || null,
-      modelOverride: modelOverride.trim() || null,
-    });
-    setSaving(false);
-    onClose();
+    try {
+      await saveAgent.mutateAsync({
+        agentKey: agent.agentKey,
+        ...(promptDirty ? { systemPromptOverride: prompt.trim() || null } : {}),
+        ...(modelDirty ? { modelOverride: model || null } : {}),
+      });
+      success(`${agent.name} saved`);
+      onClose();
+    } catch (e) {
+      error(`Couldn't save ${agent.name}`, errorText(e));
+    }
   }
 
   async function handleReset() {
-    await resetAgent.mutateAsync(agent.agentKey);
-    onClose();
+    try {
+      await resetAgent.mutateAsync(agent.agentKey);
+      success(`${agent.name} is back to its defaults`);
+      onClose();
+    } catch (e) {
+      error(`Couldn't reset ${agent.name}`, errorText(e));
+      setConfirm(null);
+    }
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-end bg-black/30" onClick={onClose}>
-      <div
-        className="flex h-full w-full max-w-xl flex-col bg-[var(--surface-0)] shadow-2xl"
-        onClick={(e) => e.stopPropagation()}
-      >
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-[var(--border-2)] px-6 py-4">
-          <div>
-            <p className="app-eyebrow mb-0.5">{PRODUCT_LABELS[agent.product] ?? agent.product}</p>
-            <h3 className="text-base font-semibold text-[var(--text-1)]">{agent.name}</h3>
-          </div>
-          <button type="button" onClick={onClose} className="rounded-lg p-1.5 hover:bg-[var(--surface-2)]">
-            <XMarkIcon className="size-5 text-[var(--text-3)]" />
-          </button>
-        </div>
+    <Modal
+      open
+      onClose={requestClose}
+      title={agent.name}
+      panelClassName={cn("w-full max-w-xl", agent.hasPrompt && "app-dialog-fixed")}
+    >
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-5 py-4">
+        <p className="text-sm text-[var(--text-3)]">{agent.description}</p>
 
-        {/* Body */}
-        <div className="flex-1 overflow-y-auto px-6 py-5 space-y-6">
-          <p className="text-sm text-[var(--text-3)]">{agent.description}</p>
-
-          {/* System prompt override */}
+        {agent.hasPrompt ? (
           <div>
-            <label className="mb-1.5 block text-sm font-semibold text-[var(--text-2)]">
-              System prompt override
+            <label htmlFor="agent-prompt" className="app-field-label">
+              Own prompt
             </label>
-            <p className="mb-2 text-xs text-[var(--text-3)]">
-              Leave blank to use the built-in default prompt. When set, this replaces the default entirely.
-            </p>
+            <p className="mb-2 text-xs text-[var(--text-3)]">Replaces the built-in prompt. Leave it empty to use ours.</p>
             <textarea
+              id="agent-prompt"
               value={prompt}
               onChange={(e) => setPrompt(e.target.value)}
-              placeholder="Paste a custom system prompt here…"
-              className="w-full rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2.5 font-mono text-xs text-[var(--text-1)] placeholder:text-[var(--text-3)] focus:border-[var(--brand-400)] focus:outline-none"
-              rows={14}
+              placeholder="Paste a prompt here…"
+              className="app-textarea font-mono text-xs"
+              rows={12}
             />
-            {prompt && (
+            {prompt ? (
               <p className="mt-1 text-xs text-[var(--text-3)]">
                 {prompt.length.toLocaleString()} characters · {prompt.split(/\s+/).filter(Boolean).length.toLocaleString()} words
               </p>
-            )}
+            ) : null}
           </div>
+        ) : null}
 
-          {/* Model override */}
-          <div>
-            <label className="mb-1.5 block text-sm font-semibold text-[var(--text-2)]">
-              Model override
-            </label>
-            <p className="mb-2 text-xs text-[var(--text-3)]">
-              Leave blank to use the workspace default model. Example: <code className="font-mono">claude-opus-4-5</code>
+        <div>
+          <label htmlFor="agent-model" className="app-field-label">
+            Model
+          </label>
+          <select id="agent-model" value={model} onChange={(e) => setModel(e.target.value)} className="app-select">
+            <option value="">Workspace default</option>
+            {model && !listed ? <option value={model}>{model}</option> : null}
+            {options.map((m) => (
+              <option key={m.id} value={m.id}>
+                {m.name}
+              </option>
+            ))}
+          </select>
+          {models.isLoading ? (
+            <p className="mt-1 text-xs text-[var(--text-3)]">Loading models…</p>
+          ) : models.isError ? (
+            <p className="mt-1 text-xs text-[var(--text-3)]">
+              Couldn&apos;t load the model list{errorText(models.error) ? `: ${errorText(models.error)}` : ""}.
             </p>
-            <input
-              type="text"
-              value={modelOverride}
-              onChange={(e) => setModelOverride(e.target.value)}
-              placeholder="e.g. claude-opus-4-5"
-              className="w-full rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2 font-mono text-sm text-[var(--text-1)] placeholder:text-[var(--text-3)] focus:border-[var(--brand-400)] focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-[var(--border-2)] px-6 py-4">
-          <button
-            type="button"
-            onClick={handleReset}
-            disabled={resetAgent.isPending}
-            className="flex items-center gap-1.5 text-sm text-[var(--text-3)] hover:text-red-600 disabled:opacity-50"
-          >
-            <ArrowPathIcon className="size-4" />
-            Reset to default
-          </button>
-          <div className="flex gap-2">
-            <button
-              type="button"
-              onClick={onClose}
-              className="rounded-xl border border-[var(--border-2)] px-4 py-2 text-sm font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)]"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving || !isDirty}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--brand-600)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-700)] disabled:opacity-50"
-            >
-              {saving ? <ArrowPathIcon className="size-4 animate-spin" /> : <CheckIcon className="size-4" />}
-              Save
-            </button>
-          </div>
+          ) : null}
         </div>
       </div>
-    </div>
+
+      <div className="shrink-0 border-t border-[var(--border-2)] px-5 py-3">
+        {confirm === "discard" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="text-sm text-[var(--text-1)]">Discard your changes?</p>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => setConfirm(null)}>
+                Keep editing
+              </Button>
+              <Button type="button" variant="danger" onClick={onClose}>
+                Discard
+              </Button>
+            </div>
+          </div>
+        ) : confirm === "reset" ? (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <p className="min-w-0 text-sm text-[var(--text-1)]">
+              Reset {agent.name}? Its own prompt and model go, and it&apos;s switched on.
+            </p>
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={() => setConfirm(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="danger" loading={resetAgent.isPending} onClick={() => void handleReset()}>
+                Reset
+              </Button>
+            </div>
+          </div>
+        ) : (
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {hasOverride ? (
+              <Button type="button" variant="tertiary" onClick={() => setConfirm("reset")}>
+                Reset to default
+              </Button>
+            ) : (
+              <span />
+            )}
+            <div className="flex gap-2">
+              <Button type="button" variant="secondary" onClick={requestClose}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                variant="primary"
+                loading={saveAgent.isPending}
+                disabled={!isDirty}
+                onClick={() => void handleSave()}
+              >
+                Save
+              </Button>
+            </div>
+          </div>
+        )}
+      </div>
+    </Modal>
   );
 }

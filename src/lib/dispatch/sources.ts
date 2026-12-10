@@ -120,7 +120,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "The designs linked on each client in Portal: frames, their words, pictures of them.",
     how: "live",
     readAs: "The workspace's Figma token",
-    connectAt: { label: "Settings → Dispatch → Figma", href: "/app/settings/dispatch" },
+    connectAt: { label: "Settings → Knowledge base → Figma", href: "/app/settings/knowledge" },
     canSwitchOff: true,
     tools: ["figma_frames", "figma_image", "check_links"],
   },
@@ -167,12 +167,10 @@ export function sourceOffMessage(id: SourceId): string {
 }
 
 /**
- * Sources that aren't built yet, shown on Settings → Knowledge base as "To be built" (Dan, 9 Dec
- * 2026: "for notion clickup asana etc add a card for each, using their actual logos"). Each logo
- * is the brand's own mark from Simple Icons (src/lib/platform-icons.tsx's rule: never redrawn), so
- * a brand Simple Icons doesn't carry (Microsoft's, Monday.com, Salesforce) isn't listed until it
- * can be shown properly. Building one means a connection and tools, then moving it up into
- * KNOWLEDGE_SOURCES.
+ * Sources that aren't built yet. Settings → Knowledge base names them in one line under the
+ * Sources table ("Planned: Notion, ClickUp, … Ask if you need one."); they were a grid of logo
+ * tiles until the Dec 2026 Settings audit, which hid things that don't work yet. Building one means
+ * a connection and tools, then moving it up into KNOWLEDGE_SOURCES.
  */
 export interface PlannedSource {
   id: string;
