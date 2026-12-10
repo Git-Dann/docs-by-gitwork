@@ -19,6 +19,8 @@
 | Phase 3 (first slice) Businesses created by us; people sign in with a password | Done (CLAUDE.md §88). Platform console → Add business sends an owner invite; invites accept with a password; reset is an emailed link (the shared recovery key is gone). Then: Team invites with email and role, a workspace switcher, a getting-started card, Google sign-in for a business domain (second client, off until its keys are set), and the iOS password endpoint (app: Git-Dann/foundry-ios#1). Next: a public sign-up page, with billing |
 | Isolation suite: two businesses, every route, both directions | Done (`npm run test:isolation`, CI job `isolation`). Nothing crosses since Care was scoped (Nov 2026), so `tests/isolation/known-leaks.json` is empty and any new crossing fails CI. Empty was the gate before any other business signs in |
 | Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
+| Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
+| Billing (Stripe) and public sign-up | Built (CLAUDE.md §272). Off until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SIGNUP_ENABLED` are set (`docs/setup/stripe.md`). Every existing workspace, Gitwork included, is Complimentary and never gated. Gaps: MCP writes not gated, seat limits shown not enforced |
 
 ## Context
 

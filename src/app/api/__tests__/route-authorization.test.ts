@@ -206,6 +206,18 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /verifySlackSignature/,
   },
   {
+    prefix: "webhooks/stripe/",
+    api: "/api/webhooks/stripe",
+    why: "Inbound from Stripe. verifyStripeSignature checks the HMAC over the raw body, with a five-minute tolerance, before anything is parsed, and the event can never touch a complimentary workspace (§272).",
+    proof: /verifyStripeSignature/,
+  },
+  {
+    prefix: "signup/",
+    api: "/api/signup",
+    why: "Public sign-up (§272). A 404 unless SIGNUP_ENABLED and both Stripe secrets are set; rate limited per IP, with a honeypot and Turnstile. It only creates a business once a single-use emailed token is presented with the password chosen at the start.",
+    proof: /signupEnabled|assertWithinRateLimit|completeSignup/,
+  },
+  {
     prefix: "integration-connect/",
     api: "/api/integration-connect",
     why: "A client's connect link for their own tool (§193). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
@@ -274,6 +286,14 @@ const VERDICTS: Record<string, string> = {
   // --- The caller travels inside a scope object. ---
   "POST dispatch/chat/route.ts":
     "runTurn is handed the scope openScope built from the signed-in caller after assertAssistantAvailable, and every tool it runs re-checks assertClientInScope against scope.user, so the caller is carried even though the argument isn't named user.",
+
+  // --- Billing (§272): the caller and the authority both live one call down. ---
+  "GET billing/route.ts":
+    "requireWebBillingUser is requireAuthedUser with the iOS app refused, and getBillingOverview's requireBillingManager admits only a Super Admin of the caller's own business, 404 for a complimentary one (Gitwork included).",
+  "POST billing/checkout/route.ts":
+    "The same two checks as GET billing: a signed-in web Super Admin of their own non-complimentary business. The Checkout session names only that workspace.",
+  "POST billing/portal/route.ts":
+    "The same two checks as GET billing. The portal session is for the caller's own business's Stripe customer and nobody else's.",
 
   // --- Any member may read their own workspace's own settings. ---
   "GET workspace/branding/route.ts":

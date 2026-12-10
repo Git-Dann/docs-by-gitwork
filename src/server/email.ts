@@ -14,7 +14,8 @@ import { readSecret } from "@/server/stored-secret";
 type SendResult = { ok: true; id: string } | { ok: false; error: string };
 
 export type EmailMessage = {
-  workspaceId: string;
+  /** null: no workspace yet (a public sign-up, §272), so the server's own SMTP account sends it. */
+  workspaceId: string | null;
   to: string | string[];
   subject: string;
   html: string;
@@ -27,7 +28,7 @@ export type EmailMessage = {
 };
 
 export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult> {
-  const ws = await prisma.workspace.findUnique({
+  const ws = msg.workspaceId === null ? null : await prisma.workspace.findUnique({
     where: { id: msg.workspaceId },
     select: {
       emailProvider: true,

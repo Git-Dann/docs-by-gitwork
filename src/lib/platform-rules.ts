@@ -4,7 +4,7 @@
  */
 
 import { WORKSPACE_MODULE_IDS } from "@/lib/workspace-modules";
-import type { PlatformWorkspace, PlatformWorkspacePage, PlatformWorkspaceUpdate } from "@/lib/platform-types";
+import type { PlatformBillingUpdate, PlatformWorkspace, PlatformWorkspacePage, PlatformWorkspaceUpdate } from "@/lib/platform-types";
 
 /**
  * Gitwork's own workspace. Mirrors DEFAULT_WORKSPACE_SLUG in src/server/proposals.ts,
@@ -225,4 +225,64 @@ export function planNewBusiness(input: NewBusinessInput): { name: string; slug: 
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw new PlatformInputError("Enter the owner's email address.");
   const ownerName = (input.ownerName ?? "").trim().slice(0, 120) || null;
   return { name, slug: businessSlug(name), ownerName, ownerEmail };
+}
+
+// ─── Billing (§272) ──────────────────────────────────────────────────────────
+
+interface CurrentBilling {
+  slug: string;
+  updatedAt?: string;
+  billingStatus: string;
+  planId: string | null;
+  trialEndsAt: string | null;
+}
+
+/** Pure: a date the console sent, as an ISO time, or a PlatformInputError. `YYYY-MM-DD` is the end of that day (UTC). */
+export function parseTrialEnd(value: string): string {
+  const v = value.trim();
+  const t = /^\d{4}-\d{2}-\d{2}$/.test(v) ? Date.parse(`${v}T23:59:59.999Z`) : Date.parse(v);
+  if (!Number.isFinite(t)) throw new PlatformInputError("The trial end isn't a date.");
+  return new Date(t).toISOString();
+}
+
+/**
+ * Pure: what a Platform → Billing save would change. Gitwork's own workspace is refused
+ * outright: Gitwork is never billed, and no confirmation box changes that.
+ *
+ * - complimentary true → COMPLIMENTARY (never billed, never gated).
+ * - complimentary false on a complimentary business → TRIALING, ending on the date given
+ *   or `defaultTrialDays` from now.
+ * - trialEndsAt only applies while it is on a trial. Setting it in the past makes the
+ *   business read-only, which is how a lapsed trial is tested (docs/setup/stripe.md §7).
+ */
+export function planWorkspaceBillingUpdate(
+  current: CurrentBilling,
+  input: PlatformBillingUpdate,
+  ctx: { now: Date; defaultTrialDays: number; planExists: (id: string) => boolean },
+) {
+  if (input.expectedUpdatedAt && current.updatedAt && Date.parse(input.expectedUpdatedAt) !== Date.parse(current.updatedAt)) {
+    throw new PlatformConflictError("Someone else changed this business since you opened it. Reload to see their change.");
+  }
+  if (current.slug === HOME_WORKSPACE_SLUG) throw new PlatformInputError("Gitwork is never billed.");
+
+  const planId = input.planId === undefined ? current.planId : input.planId || null;
+  if (planId && planId !== current.planId && !ctx.planExists(planId)) throw new PlatformInputError("That plan doesn't exist, or is archived.");
+
+  let billingStatus = current.billingStatus;
+  let trialEndsAt = current.trialEndsAt;
+  const askedEnd = input.trialEndsAt === undefined || input.trialEndsAt === null ? input.trialEndsAt : parseTrialEnd(input.trialEndsAt);
+  if (input.complimentary === true) {
+    billingStatus = "COMPLIMENTARY";
+  } else if (input.complimentary === false && current.billingStatus === "COMPLIMENTARY") {
+    billingStatus = "TRIALING";
+    trialEndsAt = askedEnd ?? new Date(ctx.now.getTime() + ctx.defaultTrialDays * 86_400_000).toISOString();
+  } else if (askedEnd !== undefined && askedEnd !== current.trialEndsAt) {
+    if (billingStatus !== "TRIALING") throw new PlatformInputError("Only a business on a free trial has a trial end.");
+    if (askedEnd === null) throw new PlatformInputError("A trial needs an end date.");
+    trialEndsAt = askedEnd;
+  }
+
+  const before = { billingStatus: current.billingStatus, planId: current.planId, trialEndsAt: current.trialEndsAt };
+  const next = { billingStatus, planId, trialEndsAt };
+  return { changed: JSON.stringify(before) !== JSON.stringify(next), before, next };
 }

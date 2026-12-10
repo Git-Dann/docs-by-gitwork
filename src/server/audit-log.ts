@@ -31,6 +31,11 @@ export type AuditAction =
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"
   | "platform.workspace.created"
+  // Billing (§272): a business's plan, trial or complimentary flag; Platform → Plans
+  | "platform.workspace.billing_changed"
+  | "platform.plan.created"
+  | "platform.plan.updated"
+  | "platform.plan.archived"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

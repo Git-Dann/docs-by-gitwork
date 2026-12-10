@@ -1,0 +1,297 @@
+/**
+ * A business's billing (CLAUDE.md §272, docs/setup/stripe.md): what Settings → Billing
+ * shows, Checkout and the customer portal, Stripe's webhook events, and seat counts.
+ *
+ * ⚠️ Nothing here ever changes a COMPLIMENTARY workspace. That is Gitwork and every
+ * workspace that existed before billing; a webhook that names one is ignored, and the
+ * Settings page and banner never show for one.
+ */
+
+import { Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
+import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
+import { isSuperAdmin } from "@/types/auth";
+import {
+  billableSeats,
+  billingAccess,
+  showsBilling,
+  statusFromSubscription,
+  type BillingAccess,
+  type BillingStatus,
+} from "@/lib/billing-rules";
+import {
+  billingConfigured,
+  createCheckoutSession,
+  createCustomer,
+  createPortalSession,
+  updateSubscriptionQuantity,
+} from "@/server/billing/stripe";
+
+export interface BillingOverview {
+  status: BillingStatus;
+  access: BillingAccess;
+  configured: boolean;
+  planName: string | null;
+  priceModel: "PER_SEAT" | "FLAT" | null;
+  seatLimit: number | null;
+  activeMembers: number;
+  seats: number;
+  trialEndsAt: string | null;
+  /** A subscription exists, so the portal (not Checkout) is the way to change the card. */
+  subscribed: boolean;
+  /** A plan with a Stripe price is set, so Checkout can start. */
+  canCheckout: boolean;
+}
+
+/** The web banner: one line and whether it is urgent, or null. Never for a complimentary workspace. */
+export function billingBannerFor(
+  ws: { billingStatus?: string | null; trialEndsAt?: Date | string | null; pastDueSince?: Date | string | null } | null | undefined,
+  now: Date = new Date(),
+): { text: string; urgent: boolean } | null {
+  if (!ws || !showsBilling(ws.billingStatus) || !billingConfigured()) return null;
+  const access = billingAccess({ status: ws.billingStatus!, trialEndsAt: ws.trialEndsAt, pastDueSince: ws.pastDueSince }, now);
+  return access.banner ? { text: access.banner, urgent: access.urgent } : null;
+}
+
+async function loadWorkspace(workspaceId: string) {
+  return prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: {
+      id: true,
+      name: true,
+      slug: true,
+      billingStatus: true,
+      planId: true,
+      trialEndsAt: true,
+      pastDueSince: true,
+      stripeCustomerId: true,
+      stripeSubscriptionId: true,
+      billingSeats: true,
+    },
+  });
+}
+
+/** Settings → Billing is for the business's owners (Super Admins), and never for a complimentary workspace. */
+async function requireBillingManager(user: EffectiveUser) {
+  if (!isSuperAdmin(user.role)) throw new ForbiddenError("Only the business's owners can manage billing.");
+  const ws = await loadWorkspace(user.workspaceId);
+  if (!ws || ws.slug === HOME_WORKSPACE_SLUG || !showsBilling(ws.billingStatus)) {
+    throw Object.assign(new Error("This workspace isn't billed."), { status: 404 });
+  }
+  return ws;
+}
+
+export async function getBillingOverview(user: EffectiveUser): Promise<BillingOverview> {
+  const ws = await requireBillingManager(user);
+  const plan = ws.planId ? await prisma.plan.findUnique({ where: { id: ws.planId } }) : null;
+  const activeMembers = await prisma.workspaceMember.count({ where: { workspaceId: ws.id, ...ACTIVE_MEMBER } });
+  return {
+    status: ws.billingStatus,
+    access: billingAccess({ status: ws.billingStatus, trialEndsAt: ws.trialEndsAt, pastDueSince: ws.pastDueSince }),
+    configured: billingConfigured(),
+    planName: plan?.name ?? null,
+    priceModel: plan?.priceModel ?? null,
+    seatLimit: plan?.seatLimit ?? null,
+    activeMembers,
+    seats: billableSeats(plan?.priceModel, activeMembers),
+    trialEndsAt: ws.trialEndsAt?.toISOString() ?? null,
+    subscribed: !!ws.stripeSubscriptionId && ws.billingStatus !== "CANCELED",
+    canCheckout: !!plan?.stripePriceId && !plan.archivedAt,
+  };
+}
+
+/** Start Checkout for the business's plan. Creates the Stripe customer the first time. */
+export async function startCheckout(user: EffectiveUser): Promise<{ url: string }> {
+  const ws = await requireBillingManager(user);
+  if (!billingConfigured()) throw Object.assign(new Error("Billing isn't set up yet."), { status: 409 });
+  const plan = ws.planId ? await prisma.plan.findUnique({ where: { id: ws.planId } }) : null;
+  if (!plan?.stripePriceId || plan.archivedAt) {
+    throw Object.assign(new Error("This business has no plan to pay for yet. Contact Foundry support."), { status: 409 });
+  }
+  let customerId = ws.stripeCustomerId;
+  if (!customerId) {
+    customerId = (await createCustomer({ workspaceId: ws.id, name: ws.name, email: user.email })).id;
+    await prisma.workspace.update({ where: { id: ws.id }, data: { stripeCustomerId: customerId } });
+  }
+  const activeMembers = await prisma.workspaceMember.count({ where: { workspaceId: ws.id, ...ACTIVE_MEMBER } });
+  const session = await createCheckoutSession({
+    workspaceId: ws.id,
+    customerId,
+    priceId: plan.stripePriceId,
+    quantity: billableSeats(plan.priceModel, activeMembers),
+  });
+  return { url: session.url };
+}
+
+export async function openBillingPortal(user: EffectiveUser): Promise<{ url: string }> {
+  const ws = await requireBillingManager(user);
+  if (!billingConfigured()) throw Object.assign(new Error("Billing isn't set up yet."), { status: 409 });
+  if (!ws.stripeCustomerId) throw Object.assign(new Error("Add a card first."), { status: 409 });
+  return createPortalSession({ customerId: ws.stripeCustomerId });
+}
+
+/**
+ * Keep a per-seat subscription's quantity equal to the business's active members. Called
+ * after someone joins, is archived, restored or reinstated. Best-effort: it never throws, so
+ * a Stripe hiccup can never block a team change; the next change corrects it.
+ */
+export async function syncBillingSeats(workspaceId: string): Promise<void> {
+  try {
+    if (!billingConfigured()) return;
+    const ws = await loadWorkspace(workspaceId);
+    if (!ws || ws.billingStatus === "COMPLIMENTARY" || !ws.stripeSubscriptionId || !ws.planId) return;
+    const plan = await prisma.plan.findUnique({ where: { id: ws.planId }, select: { priceModel: true } });
+    if (plan?.priceModel !== "PER_SEAT") return;
+    const seats = billableSeats("PER_SEAT", await prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }));
+    if (seats === ws.billingSeats) return;
+    await updateSubscriptionQuantity({ subscriptionId: ws.stripeSubscriptionId, quantity: seats });
+    await prisma.workspace.update({ where: { id: workspaceId }, data: { billingSeats: seats } });
+  } catch (error) {
+    console.error("[billing] seat sync failed", { workspaceId, error: error instanceof Error ? error.message : error });
+  }
+}
+
+/** Fire-and-forget seat sync for the team paths. */
+export function queueSeatSync(workspaceId: string | null | undefined): void {
+  if (workspaceId) void syncBillingSeats(workspaceId);
+}
+
+// ─── Webhook events ──────────────────────────────────────────────────────────
+
+export interface StripeEventLike {
+  id: string;
+  type: string;
+  data: { object: Record<string, unknown> };
+}
+
+export const HANDLED_STRIPE_EVENTS = [
+  "checkout.session.completed",
+  "customer.subscription.created",
+  "customer.subscription.updated",
+  "customer.subscription.deleted",
+  "invoice.paid",
+  "invoice.payment_failed",
+] as const;
+
+interface WorkspaceBillingRow {
+  billingStatus: string;
+  pastDueSince: Date | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+}
+
+export interface EventRefs {
+  workspaceId: string | null;
+  customerId: string | null;
+  subscriptionId: string | null;
+}
+
+function str(v: unknown): string | null {
+  if (typeof v === "string" && v) return v;
+  if (v && typeof v === "object" && typeof (v as { id?: unknown }).id === "string") return (v as { id: string }).id;
+  return null;
+}
+
+/** Pure: the ids an event names, so the workspace can be found. Exported for tests. */
+export function eventRefs(event: StripeEventLike): EventRefs {
+  const o = event.data.object;
+  const metadata = (o.metadata ?? {}) as Record<string, unknown>;
+  const subDetails = ((o.parent as { subscription_details?: { subscription?: unknown; metadata?: Record<string, unknown> } } | undefined)
+    ?.subscription_details ?? {}) as { subscription?: unknown; metadata?: Record<string, unknown> };
+  const isSubscription = event.type.startsWith("customer.subscription.");
+  return {
+    workspaceId: str(o.client_reference_id) ?? str(metadata.workspaceId) ?? str(subDetails.metadata?.workspaceId),
+    customerId: str(o.customer),
+    subscriptionId: isSubscription ? str(o.id) : (str(o.subscription) ?? str(subDetails.subscription)),
+  };
+}
+
+/**
+ * Pure: the update an event makes to a workspace's billing, or null for none. A complimentary
+ * workspace is never changed. Exported for tests.
+ */
+export function planEventUpdate(
+  event: StripeEventLike,
+  ws: WorkspaceBillingRow,
+  now: Date,
+): Prisma.WorkspaceUpdateInput | null {
+  if (ws.billingStatus === "COMPLIMENTARY") return null;
+  const refs = eventRefs(event);
+  const ids = {
+    ...(refs.customerId && refs.customerId !== ws.stripeCustomerId ? { stripeCustomerId: refs.customerId } : {}),
+    ...(refs.subscriptionId && refs.subscriptionId !== ws.stripeSubscriptionId ? { stripeSubscriptionId: refs.subscriptionId } : {}),
+  };
+  const active = { billingStatus: "ACTIVE" as const, pastDueSince: null };
+  switch (event.type) {
+    case "checkout.session.completed":
+      return { ...ids, ...active };
+    case "invoice.paid":
+      return { ...ids, ...active };
+    case "invoice.payment_failed":
+      return { ...ids, billingStatus: "PAST_DUE", pastDueSince: ws.pastDueSince ?? now };
+    case "customer.subscription.deleted":
+      return { ...ids, billingStatus: "CANCELED" };
+    case "customer.subscription.created":
+    case "customer.subscription.updated": {
+      const quantity = ((event.data.object.items as { data?: { quantity?: number }[] } | undefined)?.data ?? [])[0]?.quantity;
+      const seats = typeof quantity === "number" ? { billingSeats: quantity } : {};
+      const mapped = statusFromSubscription(String(event.data.object.status ?? ""));
+      if (mapped === "ACTIVE") return { ...ids, ...seats, ...active };
+      if (mapped === "PAST_DUE") return { ...ids, ...seats, billingStatus: "PAST_DUE", pastDueSince: ws.pastDueSince ?? now };
+      if (mapped === "CANCELED") return { ...ids, ...seats, billingStatus: "CANCELED" };
+      return Object.keys(ids).length || Object.keys(seats).length ? { ...ids, ...seats } : null;
+    }
+    default:
+      return null;
+  }
+}
+
+async function findWorkspaceFor(refs: EventRefs) {
+  const select = { id: true, billingStatus: true, pastDueSince: true, stripeCustomerId: true, stripeSubscriptionId: true } as const;
+  if (refs.workspaceId) {
+    const byId = await prisma.workspace.findUnique({ where: { id: refs.workspaceId }, select });
+    if (byId) return byId;
+  }
+  if (refs.subscriptionId) {
+    const bySub = await prisma.workspace.findFirst({ where: { stripeSubscriptionId: refs.subscriptionId }, select });
+    if (bySub) return bySub;
+  }
+  if (refs.customerId) return prisma.workspace.findFirst({ where: { stripeCustomerId: refs.customerId }, select });
+  return null;
+}
+
+export type WebhookOutcome = "duplicate" | "ignored" | "no_workspace" | "updated" | "unchanged";
+
+/**
+ * Apply one verified Stripe event. Idempotent: an event id already in StripeEvent is
+ * skipped, and the row is written only once the event has been applied, so a failure part
+ * way through is retried by Stripe rather than lost.
+ */
+export async function handleStripeEvent(event: StripeEventLike, now: Date = new Date()): Promise<WebhookOutcome> {
+  if (await prisma.stripeEvent.findUnique({ where: { id: event.id }, select: { id: true } })) return "duplicate";
+  let outcome: WebhookOutcome = "ignored";
+  if ((HANDLED_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
+    const ws = await findWorkspaceFor(eventRefs(event));
+    if (!ws) {
+      outcome = "no_workspace";
+    } else {
+      const data = planEventUpdate(event, ws, now);
+      if (data) {
+        await prisma.workspace.update({ where: { id: ws.id }, data });
+        outcome = "updated";
+      } else {
+        outcome = "unchanged";
+      }
+    }
+  }
+  try {
+    await prisma.stripeEvent.create({ data: { id: event.id, type: event.type } });
+  } catch (error) {
+    // A concurrent delivery of the same event got there first: fine, it was applied once each
+    // and every update above is idempotent.
+    if (!(error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002")) throw error;
+  }
+  return outcome;
+}

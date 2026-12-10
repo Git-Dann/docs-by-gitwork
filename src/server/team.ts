@@ -13,6 +13,7 @@ import { dispatchNotification } from "@/server/notifications";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { ForbiddenError } from "@/server/auth/effective-user";
 import { recomputeMember } from "@/server/permissions";
+import { queueSeatSync } from "@/server/billing/workspace-billing";
 import { applyInviteDeveloperFlag } from "@/server/staff";
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
 import { canManageRole, normalizeOverrides, type PermissionOverrides, type RoleId } from "@/types/auth";
@@ -139,10 +140,13 @@ export async function archiveMember(memberId: string, actor: MemberActor) {
     await assertNotLastSuperAdmin(existing.workspaceId, memberId);
   }
 
-  return prisma.workspaceMember.update({
+  const archived = await prisma.workspaceMember.update({
     where: { id: memberId },
     data: { archivedAt: new Date(), archivedById: actor.id },
   });
+  // A per-seat bill drops a seat (best-effort, never blocks the archive; §272).
+  queueSeatSync(existing.workspaceId);
+  return archived;
 }
 
 /**
@@ -175,6 +179,7 @@ export async function restoreMember(memberId: string, actor: MemberActor) {
   // Their cached effective permissions are recomputed in case the role matrix
   // changed while they were away.
   await recomputeMember(memberId);
+  queueSeatSync(actor.workspaceId);
   return restored;
 }
 
@@ -220,6 +225,7 @@ export async function reinstateMemberByEmail(email: string, role: RoleId, actor:
       },
     });
     await recomputeMember(existing.id);
+    queueSeatSync(workspace.id);
     return { status: "reinstated" as const, memberId: existing.id };
   }
 
@@ -227,6 +233,7 @@ export async function reinstateMemberByEmail(email: string, role: RoleId, actor:
     data: { workspaceId: workspace.id, userId: user.id, role, permissions: [] },
   });
   await recomputeMember(member.id);
+  queueSeatSync(workspace.id);
   return { status: "reinstated" as const, memberId: member.id };
 }
 
@@ -498,6 +505,7 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
   if (!alreadyMember) {
     await recomputeMember(member.id).catch(() => undefined);
     await announceJoin(invite.workspaceId, userId);
+    queueSeatSync(invite.workspaceId);
   }
   await prisma.workspaceInvite.update({
     where: { id: invite.id },
@@ -561,6 +569,7 @@ export async function acceptInviteWithPassword(input: {
   });
   await applyInviteDeveloperFlag(invite, user.memberships[0]?.id);
   await announceJoin(invite.workspaceId, user.id);
+  queueSeatSync(invite.workspaceId);
   return { ok: true, email: user.email };
 }
 

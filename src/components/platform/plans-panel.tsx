@@ -1,0 +1,259 @@
+"use client";
+
+/**
+ * Platform → Plans (CLAUDE.md §272, docs/setup/stripe.md §6): the plans businesses can be on.
+ * Each names a Stripe price, Per seat or Flat, a seat limit, the modules it includes and its
+ * trial length; one is the default for sign-ups. Plans are archived, never deleted. The rules
+ * are planPlanInput's (src/lib/billing-rules.ts), checked here before saving and again on the server.
+ */
+
+import { useState } from "react";
+import { Modal } from "@/components/ui/modal";
+import { Button } from "@/components/ui/button";
+import { cn } from "@/lib/format";
+import { DEFAULT_BUSINESS_MODULES, WORKSPACE_MODULES, WORKSPACE_MODULE_IDS } from "@/lib/workspace-modules";
+import { DEFAULT_TRIAL_DAYS, planPlanInput } from "@/lib/billing-rules";
+import type { PlatformPlan } from "@/lib/platform-types";
+import { usePlatformPlans, useSavePlatformPlan, type PlanDraft } from "@/hooks/use-platform";
+
+const EMPTY: PlanDraft = {
+  name: "",
+  priceModel: "PER_SEAT",
+  stripePriceId: "",
+  seatLimit: null,
+  modules: [...DEFAULT_BUSINESS_MODULES],
+  trialDays: DEFAULT_TRIAL_DAYS,
+  isDefault: false,
+};
+
+/** The draft's problem in the server's own words, or null. */
+function draftProblem(d: PlanDraft): string | null {
+  try {
+    planPlanInput(d, WORKSPACE_MODULE_IDS);
+    return null;
+  } catch (e) {
+    return e instanceof Error ? e.message : "Check the plan.";
+  }
+}
+
+function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: () => void }) {
+  const save = useSavePlatformPlan();
+  const [draft, setDraft] = useState<PlanDraft>(
+    plan === "new"
+      ? EMPTY
+      : {
+          name: plan.name,
+          priceModel: plan.priceModel,
+          stripePriceId: plan.stripePriceId ?? "",
+          seatLimit: plan.seatLimit,
+          modules: plan.modules,
+          trialDays: plan.trialDays,
+          isDefault: plan.isDefault,
+        },
+  );
+  const problem = draftProblem(draft);
+  const field = "app-input w-full text-base sm:text-sm";
+  const label = "block text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-4)]";
+  const set = (patch: Partial<PlanDraft>) => setDraft((d) => ({ ...d, ...patch }));
+
+  async function submit(e: React.FormEvent) {
+    e.preventDefault();
+    if (problem) return;
+    try {
+      await save.mutateAsync(
+        plan === "new"
+          ? { draft: { ...draft, stripePriceId: draft.stripePriceId || null } }
+          : { id: plan.id, draft: { ...draft, stripePriceId: draft.stripePriceId || null }, expectedUpdatedAt: plan.updatedAt },
+      );
+      onClose();
+    } catch {
+      // Shown from save.error below.
+    }
+  }
+
+  async function setArchived(archived: boolean) {
+    if (plan === "new") return;
+    try {
+      await save.mutateAsync({ id: plan.id, draft: { archived }, expectedUpdatedAt: plan.updatedAt });
+      onClose();
+    } catch {
+      // Shown below.
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={plan === "new" ? "New plan" : "Edit plan"} panelClassName="w-full max-w-lg">
+      <form onSubmit={submit} className="space-y-4 p-5">
+        <label className="block space-y-1.5">
+          <span className={label}>Name</span>
+          <input className={field} value={draft.name} onChange={(e) => set({ name: e.target.value })} required maxLength={60} placeholder="Team" />
+        </label>
+        <fieldset className="space-y-1.5">
+          <legend className={label}>Charged</legend>
+          <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Charged">
+            {(
+              [
+                { value: "PER_SEAT", label: "Per seat" },
+                { value: "FLAT", label: "Flat" },
+              ] as const
+            ).map((opt) => (
+              <button
+                key={opt.value}
+                type="button"
+                role="radio"
+                aria-checked={draft.priceModel === opt.value}
+                onClick={() => set({ priceModel: opt.value })}
+                className={cn("app-button app-button-sm", draft.priceModel === opt.value ? "app-button-primary" : "app-button-secondary")}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+        <label className="block space-y-1.5">
+          <span className={label}>Stripe price ID</span>
+          <input
+            className={cn(field, "font-mono")}
+            value={draft.stripePriceId ?? ""}
+            onChange={(e) => set({ stripePriceId: e.target.value.trim() })}
+            placeholder="price_…"
+            autoComplete="off"
+          />
+        </label>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <label className="block space-y-1.5">
+            <span className={label}>Seat limit</span>
+            <input
+              className={field}
+              type="number"
+              min={1}
+              inputMode="numeric"
+              value={draft.seatLimit ?? ""}
+              placeholder="No limit"
+              onChange={(e) => set({ seatLimit: e.target.value === "" ? null : Number(e.target.value) })}
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className={label}>Trial (days)</span>
+            <input
+              className={field}
+              type="number"
+              min={0}
+              max={90}
+              inputMode="numeric"
+              value={draft.trialDays}
+              onChange={(e) => set({ trialDays: e.target.value === "" ? 0 : Number(e.target.value) })}
+            />
+          </label>
+        </div>
+        <fieldset className="space-y-1.5">
+          <legend className={label}>Modules</legend>
+          <ul className="grid gap-1.5 sm:grid-cols-2">
+            {WORKSPACE_MODULES.map((m) => (
+              <li key={m.id}>
+                <label className="flex items-center gap-2 text-sm text-[var(--text-2)]">
+                  <input
+                    type="checkbox"
+                    className="app-checkbox shrink-0"
+                    checked={draft.modules.includes(m.id)}
+                    onChange={() =>
+                      set({ modules: draft.modules.includes(m.id) ? draft.modules.filter((x) => x !== m.id) : [...draft.modules, m.id] })
+                    }
+                  />
+                  <span className="min-w-0 truncate">{m.label}</span>
+                </label>
+              </li>
+            ))}
+          </ul>
+        </fieldset>
+        <label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
+          <input type="checkbox" className="app-checkbox mt-0.5 shrink-0" checked={draft.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} />
+          <span>Default for sign-ups (a new sign-up starts its trial on this plan)</span>
+        </label>
+        {problem && draft.name ? <p className="text-[13px] text-[var(--danger-500)]">{problem}</p> : null}
+        {save.error ? (
+          <p role="alert" className="text-sm text-[var(--danger-500)]">
+            {save.error instanceof Error ? save.error.message : "Couldn't save the plan."}
+          </p>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-end gap-2">
+          {plan !== "new" ? (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              className="mr-auto"
+              disabled={save.isPending}
+              onClick={() => setArchived(!plan.archivedAt)}
+            >
+              {plan.archivedAt ? "Restore" : "Archive"}
+            </Button>
+          ) : null}
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={Boolean(problem) || save.isPending}>
+            {save.isPending ? "Saving…" : plan === "new" ? "Create plan" : "Save plan"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+export function PlansPanelBody() {
+  const plans = usePlatformPlans();
+  const [editing, setEditing] = useState<PlatformPlan | "new" | null>(null);
+  const data = plans.data;
+
+  return (
+    <div className="space-y-4">
+      {editing ? <PlanDialog plan={editing} onClose={() => setEditing(null)} /> : null}
+      {data && !data.billingConfigured ? (
+        <p className="rounded-[6px] border border-amber-200 bg-amber-50 px-3 py-2 text-[13px] text-amber-800">
+          Billing isn&rsquo;t set up yet: STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET aren&rsquo;t both set. Trials are still
+          tracked, but nobody is asked to pay or made read-only, and the sign-up page stays hidden.
+        </p>
+      ) : null}
+      <div className="flex flex-wrap items-center gap-2">
+        <button type="button" className="app-button app-button-primary app-button-sm sm:ml-auto" onClick={() => setEditing("new")}>
+          New plan
+        </button>
+      </div>
+      {plans.isPending ? (
+        <p className="text-sm text-[var(--text-3)]">Loading plans…</p>
+      ) : plans.isError ? (
+        <p role="alert" className="text-sm text-[var(--danger-500)]">Could not load plans.</p>
+      ) : !data?.plans.length ? (
+        <p className="text-sm text-[var(--text-3)]">No plans yet. Make one for each Stripe price you sell.</p>
+      ) : (
+        <ul className="divide-y divide-[var(--border-3)]" aria-label="Plans">
+          {data.plans.map((p) => (
+            <li key={p.id}>
+              <button type="button" onClick={() => setEditing(p)} className={cn("flex w-full flex-col gap-1 py-3 text-left", p.archivedAt && "opacity-60")}>
+                <span className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="truncate font-medium text-[var(--text-1)]">{p.name}</span>
+                  {p.isDefault ? (
+                    <span className="rounded-[4px] border border-blue-200 bg-blue-50 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-blue-700">
+                      Default
+                    </span>
+                  ) : null}
+                  {p.archivedAt ? (
+                    <span className="rounded-[4px] border border-slate-300 bg-slate-100 px-2 py-0.5 text-[11px] font-semibold uppercase tracking-wide text-slate-600">
+                      Archived
+                    </span>
+                  ) : null}
+                </span>
+                <span className="font-mono text-[11px] text-[var(--text-4)]">
+                  {p.priceModel === "PER_SEAT" ? "Per seat" : "Flat"} · {p.stripePriceId ?? "no price"} · {p.modules.length} modules ·{" "}
+                  {p.trialDays}-day trial{p.seatLimit ? ` · up to ${p.seatLimit} seats` : ""} · {p.workspaces} business
+                  {p.workspaces === 1 ? "" : "es"}
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  );
+}

@@ -7,6 +7,7 @@ import { resolveApiKey } from "@/server/api-keys";
 import { recordWorkspaceShadow } from "@/server/auth/request-workspace";
 import { getRequestUser } from "@/server/auth/request-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { assertBillingAllowsRequest } from "@/server/billing/enforce";
 import { allowedDocTypes } from "@/lib/templates";
 import { resolveWorkspaceModules, workspaceAllowsPath } from "@/lib/workspace-modules";
 import type { DocumentType } from "@/types/proposal";
@@ -210,6 +211,10 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
     served: membership.workspaceId,
     via: claimedWorkspace.via,
   });
+
+  // Billing (§272): a lapsed trial or unpaid business is read-only. Complimentary workspaces
+  // (Gitwork, and every one made before billing) return on the gate's first line.
+  assertBillingAllowsRequest(req, membership.workspace, claimedWorkspace.via === "mobile");
 
   return applyViewAs(req, real);
 }

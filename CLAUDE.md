@@ -1023,3 +1023,4 @@ be resolved by reading. Do not renumber either one.
 - **§256** — Pulse looks for site-wide files at the root, whatever page it scans
 - **§270** — Foundry is safe for a second business
 - **§271** — Branding for every business
+- **§272** — Billing and a public sign-up

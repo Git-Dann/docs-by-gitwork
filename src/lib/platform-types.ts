@@ -18,6 +18,48 @@ export interface PlatformWorkspace {
   platformAiKeysAllowed: boolean;
   /** Domains whose people may sign in with Google and join as Developers. */
   allowedEmailDomains: string[];
+  /** Billing (§272). Optional so older fixtures still type-check; the server always sends them. */
+  billing?: PlatformWorkspaceBilling;
+}
+
+/** A business's billing, as the Platform console shows it. Stripe ids are read-only. */
+export interface PlatformWorkspaceBilling {
+  status: "COMPLIMENTARY" | "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELED";
+  planId: string | null;
+  planName: string | null;
+  trialEndsAt: string | null;
+  pastDueSince: string | null;
+  stripeCustomerId: string | null;
+  stripeSubscriptionId: string | null;
+  billingSeats: number | null;
+  /** "full" or "read_only" right now, from src/lib/billing-rules.ts. */
+  access: "full" | "read_only";
+}
+
+/** A change to a business's billing from the Platform console. */
+export interface PlatformBillingUpdate {
+  planId?: string | null;
+  /** true makes it complimentary (never billed); false starts a trial. */
+  complimentary?: boolean;
+  /** ISO date or YYYY-MM-DD. Only while it is on a trial. */
+  trialEndsAt?: string | null;
+  expectedUpdatedAt?: string;
+}
+
+/** A plan, as Platform → Plans lists it. */
+export interface PlatformPlan {
+  id: string;
+  name: string;
+  priceModel: "PER_SEAT" | "FLAT";
+  stripePriceId: string | null;
+  seatLimit: number | null;
+  modules: string[];
+  trialDays: number;
+  isDefault: boolean;
+  archivedAt: string | null;
+  updatedAt: string;
+  /** Businesses on it now. */
+  workspaces: number;
 }
 
 export interface PlatformAuditItem {

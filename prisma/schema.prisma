@@ -307,6 +307,19 @@ model Workspace {
   /// Email domains whose people may sign in with Google and join this business as Developers
   /// (multi-tenant Phase 3, src/lib/email-domains.ts). Never a public mail domain, never Gitwork's.
   allowedEmailDomains         String[]                   @default([])
+  /// Billing (CLAUDE.md §272, docs/setup/stripe.md). COMPLIMENTARY is the default, so
+  /// Gitwork and every workspace that existed before billing are never billed or gated.
+  /// Only a business made by the public sign-up (or set in Platform) is TRIALING.
+  billingStatus               WorkspaceBillingStatus     @default(COMPLIMENTARY)
+  /// The Plan it is on (a loose id, no relation: a plan is archived, never deleted).
+  planId                      String?
+  trialEndsAt                 DateTime?
+  /// When a payment first failed; read-only follows a grace period (src/lib/billing-rules.ts).
+  pastDueSince                DateTime?
+  stripeCustomerId            String?
+  stripeSubscriptionId        String?
+  /// Seats last sent to Stripe for a per-seat plan.
+  billingSeats                Int?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")
@@ -6747,6 +6760,63 @@ model WorkspaceApiKey {
 
   @@index([workspaceId])
   @@index([tokenHash])
+}
+
+/// How a Plan is charged: per active member, or one price for the business.
+enum PlanPriceModel {
+  PER_SEAT
+  FLAT
+}
+
+enum WorkspaceBillingStatus {
+  COMPLIMENTARY
+  TRIALING
+  ACTIVE
+  PAST_DUE
+  CANCELED
+}
+
+/// A plan businesses can be on (Platform → Plans, CLAUDE.md §272). Global, managed by
+/// platform admins. Archived, never deleted, because a workspace keeps its planId.
+model Plan {
+  id            String         @id @default(cuid())
+  name          String
+  priceModel    PlanPriceModel @default(PER_SEAT)
+  /// The Stripe price (`price_…`). Null while the plan is not for sale yet.
+  stripePriceId String?
+  seatLimit     Int?
+  /// Workspace module ids (src/lib/workspace-modules.ts) a business on this plan gets.
+  modules       String[]       @default([])
+  trialDays     Int            @default(14)
+  /// The plan a public sign-up starts on. One at most, enforced in code (no unique, §2).
+  isDefault     Boolean        @default(false)
+  archivedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+/// A Stripe webhook event already handled. The id is Stripe's own event id, so a retried
+/// delivery finds its row and is skipped.
+model StripeEvent {
+  id          String   @id
+  type        String
+  processedAt DateTime @default(now())
+}
+
+/// A public sign-up waiting for its email to be confirmed (src/server/billing/signup.ts).
+/// Only the SHA-256 of the link's token is stored; `payload` holds the business name, the
+/// owner's name and a bcrypt hash of their password, never the password itself.
+model SignupVerification {
+  id        String    @id @default(cuid())
+  email     String
+  tokenHash String
+  payload   Json
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime  @default(now())
+
+  @@index([tokenHash])
+  @@index([email])
 }
 
 /// A single-use password reset link (multi-tenant Phase 3). Only a SHA-256 of the token

@@ -7,7 +7,16 @@
  * There are enough businesses (45) to show paging, search and the filters working.
  */
 
-import type { PlatformAuditItem, PlatformWorkspace, PlatformWorkspaceUpdate } from "@/lib/platform-types";
+import type {
+  PlatformAuditItem,
+  PlatformBillingUpdate,
+  PlatformPlan,
+  PlatformWorkspace,
+  PlatformWorkspaceBilling,
+  PlatformWorkspaceUpdate,
+} from "@/lib/platform-types";
+import { BillingInputError, DEFAULT_TRIAL_DAYS, billingAccess, planPlanInput } from "@/lib/billing-rules";
+import { WORKSPACE_MODULE_IDS } from "@/lib/workspace-modules";
 import { DEFAULT_BUSINESS_MODULES } from "@/lib/workspace-modules";
 import {
   PlatformConflictError,
@@ -17,6 +26,7 @@ import {
   parsePlatformWorkspaceQuery,
   planWorkspaceUpdate,
   planNewBusiness,
+  planWorkspaceBillingUpdate,
   type NewBusinessInput,
 } from "@/lib/platform-rules";
 
@@ -34,6 +44,49 @@ const NAMES = [
   "Willow Care", "Yarrow Botanics", "Zephyr Travel", "Anvil Fabrication",
 ];
 
+const plans: PlatformPlan[] = [
+  {
+    id: "plan-team",
+    name: "Team",
+    priceModel: "PER_SEAT",
+    stripePriceId: "price_demoTeam01",
+    seatLimit: null,
+    modules: [...DEFAULT_BUSINESS_MODULES],
+    trialDays: DEFAULT_TRIAL_DAYS,
+    isDefault: true,
+    archivedAt: null,
+    updatedAt: daysAgo(10),
+    workspaces: 0,
+  },
+  {
+    id: "plan-studio",
+    name: "Studio",
+    priceModel: "FLAT",
+    stripePriceId: "price_demoStudio1",
+    seatLimit: 10,
+    modules: [...DEFAULT_BUSINESS_MODULES],
+    trialDays: DEFAULT_TRIAL_DAYS,
+    isDefault: false,
+    archivedAt: null,
+    updatedAt: daysAgo(10),
+    workspaces: 0,
+  },
+];
+
+function demoBilling(status: PlatformWorkspaceBilling["status"], planId: string | null, trialEndsAt: string | null): PlatformWorkspaceBilling {
+  return {
+    status,
+    planId,
+    planName: planId === "plan-team" ? "Team" : planId === "plan-studio" ? "Studio" : null,
+    trialEndsAt,
+    pastDueSince: null,
+    stripeCustomerId: status === "ACTIVE" ? "cus_demo" : null,
+    stripeSubscriptionId: status === "ACTIVE" ? "sub_demo" : null,
+    billingSeats: null,
+    access: billingAccess({ status, trialEndsAt, pastDueSince: null }).access,
+  };
+}
+
 const slugify = (s: string) => s.toLowerCase().replace(/&/g, "and").replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
 
 const workspaces: PlatformWorkspace[] = [
@@ -49,6 +102,7 @@ const workspaces: PlatformWorkspace[] = [
     enabledModules: [],
     platformAiKeysAllowed: true,
     allowedEmailDomains: [],
+    billing: demoBilling("COMPLIMENTARY", null, null),
   },
   // Deterministic, so the demo looks the same on every load and screenshots compare.
   ...NAMES.map((name, i): PlatformWorkspace => {
@@ -69,6 +123,13 @@ const workspaces: PlatformWorkspace[] = [
         : [],
       platformAiKeysAllowed: i % 6 === 2,
       allowedEmailDomains: [],
+      // Most businesses that predate billing are complimentary; a few are on trials or paying.
+      billing:
+        i % 7 === 0
+          ? demoBilling("TRIALING", "plan-team", daysAgo(-(3 + i)))
+          : i % 7 === 4
+            ? demoBilling("ACTIVE", "plan-team", null)
+            : demoBilling("COMPLIMENTARY", null, null),
     };
   }),
 ];
@@ -102,7 +163,7 @@ const refuse = (err: unknown) => {
   // The interceptor answers 200 for anything returned, so surface a refusal the way
   // the hook reads it: an error field plus the status the server would send.
   if (err instanceof PlatformConflictError) return { error: err.message, __status: 409 };
-  if (err instanceof PlatformInputError) return { error: err.message, __status: 400 };
+  if (err instanceof PlatformInputError || err instanceof BillingInputError) return { error: err.message, __status: 400 };
   throw err;
 };
 
@@ -144,6 +205,7 @@ export function resolveDemoPlatform(
       enabledModules: [...DEFAULT_BUSINESS_MODULES],
       platformAiKeysAllowed: false,
       allowedEmailDomains: [],
+      billing: demoBilling("COMPLIMENTARY", null, null),
     };
     workspaces.splice(1, 0, ws);
     audit.unshift({
@@ -180,6 +242,63 @@ export function resolveDemoPlatform(
       page,
       pageSize: q.pageSize,
     };
+  }
+
+  // Plans (§272): the same rules as the server's planPlanInput.
+  if (pathname === "/api/platform/plans" && method === "GET") {
+    return {
+      plans: plans.map((p) => ({ ...p, workspaces: workspaces.filter((w) => w.billing?.planId === p.id).length })),
+      billingConfigured: true,
+    };
+  }
+  if (pathname === "/api/platform/plans" && method === "POST") {
+    try {
+      const checked = planPlanInput(JSON.parse(String(init?.body ?? "{}")), WORKSPACE_MODULE_IDS);
+      if (checked.isDefault) plans.forEach((p) => (p.isDefault = false));
+      const plan: PlatformPlan = { id: `plan-${plans.length + 1}`, ...checked, archivedAt: null, updatedAt: new Date().toISOString(), workspaces: 0 };
+      plans.push(plan);
+      return { plan };
+    } catch (err) {
+      return refuse(err);
+    }
+  }
+  const planMatch = pathname.match(/^\/api\/platform\/plans\/([^/]+)$/);
+  if (planMatch && method === "PATCH") {
+    const plan = plans.find((p) => p.id === decodeURIComponent(planMatch[1]));
+    if (!plan) return { error: "Plan not found", __status: 404 };
+    try {
+      const body = JSON.parse(String(init?.body ?? "{}")) as Partial<PlatformPlan> & { archived?: boolean };
+      const checked = planPlanInput({ ...plan, ...body }, WORKSPACE_MODULE_IDS);
+      if (checked.isDefault) plans.forEach((p) => (p.isDefault = false));
+      const archivedAt = body.archived === undefined ? plan.archivedAt : body.archived ? new Date().toISOString() : null;
+      Object.assign(plan, checked, { archivedAt, isDefault: checked.isDefault && !archivedAt, updatedAt: new Date().toISOString() });
+      return { plan: { ...plan } };
+    } catch (err) {
+      return refuse(err);
+    }
+  }
+  const billingMatch = pathname.match(/^\/api\/platform\/workspaces\/([^/]+)\/billing$/);
+  if (billingMatch && method === "PATCH") {
+    const target = workspaces.find((w) => w.id === decodeURIComponent(billingMatch[1]));
+    if (!target?.billing) return { error: "Business not found", __status: 404 };
+    try {
+      const input = JSON.parse(String(init?.body ?? "{}")) as PlatformBillingUpdate;
+      const { next, changed } = planWorkspaceBillingUpdate(
+        { slug: target.slug, updatedAt: target.updatedAt, billingStatus: target.billing.status, planId: target.billing.planId, trialEndsAt: target.billing.trialEndsAt },
+        input,
+        { now: new Date(), defaultTrialDays: DEFAULT_TRIAL_DAYS, planExists: (id) => plans.some((p) => p.id === id && !p.archivedAt) },
+      );
+      if (changed) {
+        target.billing = {
+          ...demoBilling(next.billingStatus as PlatformWorkspaceBilling["status"], next.planId, next.trialEndsAt),
+          planName: plans.find((p) => p.id === next.planId)?.name ?? null,
+        };
+        target.updatedAt = new Date().toISOString();
+      }
+      return { workspace: { ...target } };
+    } catch (err) {
+      return refuse(err);
+    }
   }
 
   const match = pathname.match(/^\/api\/platform\/workspaces\/([^/]+)$/);

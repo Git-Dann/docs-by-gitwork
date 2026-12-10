@@ -52,6 +52,7 @@ import { UpdateWatcher } from "@/components/update-watcher";
 import { CommandMenu, CommandMenuButton } from "@/components/command-menu";
 import { HalloweenFogFront, HalloweenLogoBadge, HalloweenScene, HalloweenSpiderSlot } from "@/components/seasonal/halloween";
 import { ChristmasLogoBadge, ChristmasSnow } from "@/components/seasonal/christmas";
+import { BillingBanner } from "@/components/billing/billing-banner";
 import { PushPromptBanner } from "@/components/notifications/push-prompt-banner";
 
 // The Desk is a client-only interactive drawer that pulls in a heavy subtree
@@ -515,6 +516,7 @@ export function AppShell({
             </header>
           )}
           <PushPromptBanner />
+          <BillingBanner billing={account.data?.billing} canManage={!!account.data?.canManageBilling} />
           <main
             className={
               mainClassName ??

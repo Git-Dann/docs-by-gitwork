@@ -9,7 +9,7 @@
  * requirePlatformAdmin first; nothing here checks it again.
  */
 
-import type { Prisma } from "@prisma/client";
+import type { Prisma, WorkspaceBillingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { recordAuditEntry } from "@/server/audit-log";
@@ -17,11 +17,13 @@ import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import type {
   PlatformAuditItem,
   PlatformAuditPage,
+  PlatformBillingUpdate,
   PlatformWorkspace,
   PlatformWorkspacePage,
   PlatformWorkspaceUpdate,
 } from "@/lib/platform-types";
-import { planNewBusiness, planWorkspaceUpdate, type NewBusinessInput, type PlatformWorkspaceQuery } from "@/lib/platform-rules";
+import { planNewBusiness, planWorkspaceBillingUpdate, planWorkspaceUpdate, type NewBusinessInput, type PlatformWorkspaceQuery } from "@/lib/platform-rules";
+import { DEFAULT_TRIAL_DAYS, billingAccess } from "@/lib/billing-rules";
 import { DEFAULT_BUSINESS_MODULES } from "@/lib/workspace-modules";
 import { normaliseAllowedDomains } from "@/lib/email-domains";
 import { HOME_WORKSPACE_SLUG, PlatformInputError } from "@/lib/platform-rules";
@@ -41,12 +43,19 @@ const WORKSPACE_SELECT = {
   enabledModules: true,
   platformAiKeysAllowed: true,
   allowedEmailDomains: true,
+  billingStatus: true,
+  planId: true,
+  trialEndsAt: true,
+  pastDueSince: true,
+  stripeCustomerId: true,
+  stripeSubscriptionId: true,
+  billingSeats: true,
   _count: { select: { members: { where: { ...ACTIVE_MEMBER } } } },
 } as const satisfies Prisma.WorkspaceSelect;
 
 type WorkspaceRow = Prisma.WorkspaceGetPayload<{ select: typeof WORKSPACE_SELECT }>;
 
-function toPlatformWorkspace(w: WorkspaceRow): PlatformWorkspace {
+function toPlatformWorkspace(w: WorkspaceRow, planNames: Map<string, string> = new Map()): PlatformWorkspace {
   return {
     id: w.id,
     name: w.name,
@@ -59,7 +68,25 @@ function toPlatformWorkspace(w: WorkspaceRow): PlatformWorkspace {
     enabledModules: w.enabledModules,
     platformAiKeysAllowed: w.platformAiKeysAllowed,
     allowedEmailDomains: w.allowedEmailDomains,
+    billing: {
+      status: w.billingStatus,
+      planId: w.planId,
+      planName: w.planId ? (planNames.get(w.planId) ?? null) : null,
+      trialEndsAt: w.trialEndsAt?.toISOString() ?? null,
+      pastDueSince: w.pastDueSince?.toISOString() ?? null,
+      stripeCustomerId: w.stripeCustomerId,
+      stripeSubscriptionId: w.stripeSubscriptionId,
+      billingSeats: w.billingSeats,
+      access: billingAccess({ status: w.billingStatus, trialEndsAt: w.trialEndsAt, pastDueSince: w.pastDueSince }).access,
+    },
   };
+}
+
+async function planNamesFor(rows: { planId: string | null }[]): Promise<Map<string, string>> {
+  const ids = [...new Set(rows.map((r) => r.planId).filter((id): id is string => !!id))];
+  if (!ids.length) return new Map();
+  const plans = await prisma.plan.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } });
+  return new Map(plans.map((p) => [p.id, p.name]));
 }
 
 /** Pure: the query as a Prisma filter. Exported for tests. */
@@ -102,12 +129,13 @@ export async function listPlatformWorkspaces(q: PlatformWorkspaceQuery): Promise
     take: q.pageSize,
     select: WORKSPACE_SELECT,
   });
-  return { workspaces: rows.map(toPlatformWorkspace), total, page, pageSize: q.pageSize };
+  const names = await planNamesFor(rows);
+  return { workspaces: rows.map((r) => toPlatformWorkspace(r, names)), total, page, pageSize: q.pageSize };
 }
 
 export async function getPlatformWorkspace(id: string): Promise<PlatformWorkspace | null> {
   const row = await prisma.workspace.findUnique({ where: { id }, select: WORKSPACE_SELECT });
-  return row ? toPlatformWorkspace(row) : null;
+  return row ? toPlatformWorkspace(row, await planNamesFor([row])) : null;
 }
 
 export async function updatePlatformWorkspace(
@@ -192,29 +220,48 @@ function appUrl(): string {
 }
 
 /**
+ * The one way a business's workspace is made, shared by the Platform console and the public
+ * sign-up (§272), so both get the same modules and AI settings. A business never gets
+ * Gitwork's AI keys. With a plan, it gets that plan's modules instead of the default bundle.
+ * Billing is COMPLIMENTARY unless a trial is asked for (the column's default).
+ */
+export async function createBusinessWorkspace(input: {
+  name: string;
+  baseSlug: string;
+  modules?: readonly string[] | null;
+  billing?: { planId: string | null; trialEndsAt: Date };
+}): Promise<{ id: string; slug: string; modules: string[] }> {
+  // A free slug: the name's, else the name's with -2, -3 …
+  let slug = input.baseSlug;
+  for (let n = 2; await prisma.workspace.findUnique({ where: { slug }, select: { id: true } }); n += 1) {
+    slug = `${input.baseSlug}-${n}`;
+  }
+  const modules = input.modules?.length ? [...input.modules] : [...DEFAULT_BUSINESS_MODULES];
+  const workspace = await prisma.workspace.create({
+    data: {
+      name: input.name,
+      slug,
+      modulesRestricted: true,
+      enabledModules: modules,
+      platformAiKeysAllowed: false,
+      ...(input.billing
+        ? { billingStatus: "TRIALING" as const, planId: input.billing.planId, trialEndsAt: input.billing.trialEndsAt }
+        : {}),
+    },
+    select: { id: true, slug: true },
+  });
+  return { ...workspace, modules };
+}
+
+/**
  * Create a business for a customer (multi-tenant Phase 3, "created by us"). The workspace
  * gets the default module bundle and only its own AI keys; its owner gets an invite,
  * addressed to them, that makes them its Super Admin. Nothing is copied from Gitwork.
  */
 export async function createPlatformBusiness(actorId: string, input: NewBusinessInput): Promise<NewBusinessResult> {
   const plan = planNewBusiness(input);
-
-  // A free slug: the name's, else the name's with -2, -3 …
-  let slug = plan.slug;
-  for (let n = 2; await prisma.workspace.findUnique({ where: { slug }, select: { id: true } }); n += 1) {
-    slug = `${plan.slug}-${n}`;
-  }
-
-  const workspace = await prisma.workspace.create({
-    data: {
-      name: plan.name,
-      slug,
-      modulesRestricted: true,
-      enabledModules: [...DEFAULT_BUSINESS_MODULES],
-      platformAiKeysAllowed: false,
-    },
-    select: { id: true },
-  });
+  const workspace = await createBusinessWorkspace({ name: plan.name, baseSlug: plan.slug });
+  const slug = workspace.slug;
   const invite = await prisma.workspaceInvite.create({
     data: {
       workspaceId: workspace.id,
@@ -232,7 +279,7 @@ export async function createPlatformBusiness(actorId: string, input: NewBusiness
     actorId,
     action: "platform.workspace.created",
     target: `workspace.${slug}`,
-    after: { name: plan.name, slug, ownerEmail: plan.ownerEmail, modules: [...DEFAULT_BUSINESS_MODULES] },
+    after: { name: plan.name, slug, ownerEmail: plan.ownerEmail, modules: workspace.modules },
   });
 
   const inviteUrl = `${appUrl()}/invite/${invite.token}`;
@@ -279,6 +326,61 @@ export async function setPlatformWorkspaceDomains(actorId: string, workspaceId: 
       target: `workspace.${current.slug}`,
       before: { allowedEmailDomains: current.allowedEmailDomains },
       after: { allowedEmailDomains: next },
+    });
+  }
+  return (await getPlatformWorkspace(workspaceId))!;
+}
+
+/**
+ * Platform → a business → Billing (§272): its plan, complimentary or on a trial, and the
+ * trial's end. Gitwork's own workspace is refused in planWorkspaceBillingUpdate. Choosing a
+ * plan also gives the business that plan's modules; the Modules section can still adjust them.
+ */
+export async function updatePlatformWorkspaceBilling(
+  actorId: string,
+  workspaceId: string,
+  input: PlatformBillingUpdate,
+): Promise<PlatformWorkspace> {
+  const current = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { id: true, slug: true, updatedAt: true, billingStatus: true, planId: true, trialEndsAt: true },
+  });
+  if (!current) throw Object.assign(new Error("Workspace not found"), { status: 404 });
+  const livePlans = await prisma.plan.findMany({ where: { archivedAt: null }, select: { id: true, trialDays: true, modules: true } });
+  const chosen = livePlans.find((p) => p.id === (input.planId ?? current.planId));
+  const { changed, before, next } = planWorkspaceBillingUpdate(
+    {
+      slug: current.slug,
+      updatedAt: current.updatedAt.toISOString(),
+      billingStatus: current.billingStatus,
+      planId: current.planId,
+      trialEndsAt: current.trialEndsAt?.toISOString() ?? null,
+    },
+    input,
+    {
+      now: new Date(),
+      defaultTrialDays: chosen?.trialDays ?? DEFAULT_TRIAL_DAYS,
+      planExists: (id) => livePlans.some((p) => p.id === id),
+    },
+  );
+  if (changed) {
+    const planModules = next.planId && next.planId !== current.planId ? livePlans.find((p) => p.id === next.planId)?.modules : undefined;
+    await prisma.workspace.update({
+      where: { id: workspaceId },
+      data: {
+        billingStatus: next.billingStatus as WorkspaceBillingStatus,
+        planId: next.planId,
+        trialEndsAt: next.trialEndsAt ? new Date(next.trialEndsAt) : null,
+        ...(planModules?.length ? { modulesRestricted: true, enabledModules: planModules } : {}),
+      },
+    });
+    await recordAuditEntry({
+      workspaceId,
+      actorId,
+      action: "platform.workspace.billing_changed",
+      target: `workspace.${current.slug}`,
+      before,
+      after: { ...next, ...(planModules?.length ? { enabledModules: planModules } : {}) },
     });
   }
   return (await getPlatformWorkspace(workspaceId))!;
