@@ -1013,3 +1013,5 @@ be resolved by reading. Do not renumber either one.
 - **§247** — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
 - **§248** — The WASM converter and the dead on-device AI come out, and the webpack hook with them
 - **§249** — The editor could call Anthropic straight from the browser; it can't now
+- **§250** — A missing optional feature took the whole editor down
+- **§251** — The inherited AI comes out: 17,924 lines nobody could reach
