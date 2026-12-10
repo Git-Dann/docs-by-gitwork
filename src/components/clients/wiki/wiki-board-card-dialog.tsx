@@ -20,6 +20,7 @@
  */
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { createPortal } from "react-dom";
 import { Menu, MenuButton, MenuItem, MenuItems, Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import {
   ArrowTopRightOnSquareIcon,
@@ -1796,7 +1797,14 @@ function SignOffButtons({
   );
 }
 
-/** A card's image at full size, over the dialog: ← and → step, Escape closes it (not the dialog). */
+/**
+ * A card's image at full size: ← and → step, Escape closes it (not the dialog).
+ *
+ * It fills the whole window, not the dialog. Drawn inside the dialog it was capped at the dialog's
+ * size, so a client's phone screenshot came out a few inches tall (Dan, 10 Dec 2026). It is
+ * portalled to <body> and sits above the Modal (z-50). A click on the dark area around the image
+ * closes it.
+ */
 function Lightbox({
   target,
   card,
@@ -1832,8 +1840,9 @@ function Lightbox({
     return () => window.removeEventListener("keydown", onKey, true);
   }, [index, count, onIndex, onClose]);
   const img = card.images[index];
-  return (
-    <div className="absolute inset-0 z-10 flex flex-col bg-black/85" role="group" aria-label={`Image ${index + 1} of ${count}`} data-card-lightbox>
+  if (typeof document === "undefined") return null;
+  return createPortal(
+    <div className="fixed inset-0 z-[60] flex flex-col bg-black/90" role="dialog" aria-modal="true" aria-label={`Image ${index + 1} of ${count}`} data-card-lightbox>
       <div className="flex shrink-0 items-center justify-between px-4 py-2 text-[12px] text-white/80" style={MONO}>
         <span>
           {index + 1} / {count}
@@ -1877,7 +1886,12 @@ function Lightbox({
           </button>
         </span>
       </div>
-      <div className="relative flex min-h-0 flex-1 items-center justify-center p-4">
+      <div
+        className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-4 sm:px-14 sm:pb-8"
+        onClick={(e) => {
+          if (e.target === e.currentTarget) onClose();
+        }}
+      >
         {/* eslint-disable-next-line @next/next/no-img-element */}
         <img src={boardImageUrl(target, card.id, img, false)} alt={`Image ${index + 1} on ${card.title}`} className="max-h-full max-w-full object-contain" />
         {count > 1 ? (
@@ -1891,6 +1905,7 @@ function Lightbox({
           </>
         ) : null}
       </div>
-    </div>
+    </div>,
+    document.body,
   );
 }
