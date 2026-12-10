@@ -3,28 +3,38 @@
  */
 
 /**
- * Main-thread shim over `format-converter.worker.ts`. Lazy-loads the worker
- * (and the 7 MB WASM behind it) on first call.
+ * Foreign-format handling for File → Open and File → Export As.
  *
- * Use this for two flows only:
- *   - Open: foreign format bytes → DOCX bytes → feed our existing parser.
- *   - Export-as: our existing serializer → DOCX bytes → foreign format bytes/string.
+ * ⚠️ Gitwork (§247): the WASM converter behind this is GONE from this fork.
  *
- * In-editor live operations stay on the existing TS pipeline — this file
- * is convert-as-bytes only.
+ * It was `@schnsrw/core` — ~7MB of WebAssembly, one maintainer, last released May 2026 — run
+ * from a worker to turn `.odt` / `.md` / `.txt` into DOCX and back. It was also **the only
+ * reason this repo had a `webpack()` hook in `next.config.ts`**: its worker does
+ * `import "…_bg.wasm"`, which needs `experiments.asyncWebAssembly` + `layers`, and its compiled
+ * output resolves the binary relative to the wrong directory, so it needed an alias on top. A
+ * webpack hook is what keeps Next off Turbopack, and Turbopack is where Next 16's build-memory
+ * wins are — on an image build that already needs an 8GB heap, that is not a small thing.
+ *
+ * What it bought: opening a client's `.odt`, and "Export as" to those three formats. Foundry's
+ * Press documents are `.docx` from the Gitwork template; nothing in Foundry calls any export
+ * below, and a client sending an `.odt` has not happened.
+ *
+ * So the module keeps its SHAPE — the same exports, the same signatures — and the editor's three
+ * call sites are untouched. DOCX still passes through exactly as before (it never went near the
+ * worker). A foreign format now fails with a sentence a person can act on, instead of silently
+ * being fed to the DOCX zip parser and rendering as garbage, which is the bug this module was
+ * written to fix in the first place.
+ *
+ * Bringing it back: restore the worker from history, re-add `@schnsrw/core`, its tsup entry and
+ * the two `rewriteWorkerUrls` plugins, and the webpack experiments + alias. Better: convert
+ * `.md`/`.txt` with `src/server/documents/press-body.ts`, which is OURS and already turns
+ * markdown into OOXML (§238) — no WASM, and no bundler hook.
  */
 
-import type { Format } from '@schnsrw/core';
-import type {
-  ConvertRequest,
-  DetectRequest,
-  WorkerRequest,
-  WorkerResponse,
-} from './format-converter.worker';
+/** The formats the editor knows about. Was `@schnsrw/core`'s own union; now stated here. */
+export type Format = 'docx' | 'odt' | 'md' | 'txt' | 'pdf';
 
-export type { Format };
-
-/** Format we route through the converter. DOCX stays on the native path. */
+/** Format that is NOT the native path. DOCX stays on it. */
 export type ForeignFormat = Exclude<Format, 'docx' | 'pdf'>;
 
 const FOREIGN_FORMATS: ReadonlySet<ForeignFormat> = new Set(['odt', 'md', 'txt']);
@@ -33,122 +43,53 @@ export function isForeignFormat(ext: string): ext is ForeignFormat {
   return FOREIGN_FORMATS.has(ext as ForeignFormat);
 }
 
-let worker: Worker | null = null;
-let nextId = 1;
-const pending = new Map<number, (r: WorkerResponse) => void>();
-
-function getWorker(): Worker {
-  if (worker) return worker;
-  worker = new Worker(new URL('./format-converter.worker.ts', import.meta.url), {
-    type: 'module',
-  });
-  worker.addEventListener('message', (e: MessageEvent<WorkerResponse>) => {
-    const resolver = pending.get(e.data.id);
-    if (!resolver) return;
-    pending.delete(e.data.id);
-    resolver(e.data);
-  });
-  return worker;
-}
-
-function send<T extends WorkerResponse>(req: WorkerRequest, transfer: Transferable[]): Promise<T> {
-  return new Promise<T>((resolve, reject) => {
-    pending.set(req.id, (r) => {
-      if (r.ok) resolve(r as T);
-      else reject(new Error(r.error));
-    });
-    getWorker().postMessage(req, transfer);
-  });
+/** One message, so the three call sites all say the same thing. */
+function unsupported(format: string): Error {
+  return new Error(
+    `This build opens and saves Word documents (.docx) only — ${format} conversion was removed with its WebAssembly converter. Convert the file to .docx first.`,
+  );
 }
 
 /**
- * Convert from any supported format to DOCX bytes. Used by File → Open
- * when the user picks a .odt/.md/.txt file — we hand the result to the
- * existing DOCX parser.
+ * Convert from a foreign format to DOCX bytes. File → Open routes here when the file is not a
+ * `.docx`. Always refuses now; see the note at the top of this file.
  */
-export async function convertToDocx(bytes: Uint8Array, from: ForeignFormat): Promise<Uint8Array> {
-  const req: ConvertRequest = {
-    id: nextId++,
-    kind: 'convert',
-    bytes,
-    from,
-    to: 'docx',
-  };
-  const reply = await send<{
-    id: number;
-    ok: true;
-    kind: 'convert';
-    bytes?: Uint8Array;
-  }>(req, [bytes.buffer]);
-  if (!reply.bytes) throw new Error('Converter returned no bytes');
-  return reply.bytes;
+export async function convertToDocx(_bytes: Uint8Array, from: ForeignFormat): Promise<Uint8Array> {
+  throw unsupported(`.${from}`);
 }
 
 /**
- * Normalize opened-file bytes to DOCX bytes for the editor's DOCX parser.
+ * Bytes for the editor to parse.
  *
- * If `fileName` names a foreign format we can convert (.odt / .md / .markdown /
- * .txt / config sources), route the bytes through the WASM converter; otherwise
- * return them unchanged (DOCX and unknown types feed the parser as before).
- *
- * This is the shared entry point for EVERY file-open path. The in-editor
- * File → Open picker already did this inline; the FileSource / home-screen open
- * path did not, so a stored/recent `.md` was handed straight to the DOCX zip
- * parser and rendered as garbage. Both paths now funnel through here.
- *
- * Note: on the conversion branch the input buffer is transferred to the worker
- * (neutered); callers must use the returned buffer and not the original. The
- * pass-through branch leaves the input untouched.
+ * DOCX (and anything with no recognised foreign extension) passes through untouched — which is
+ * what happened before too: "DOCX passes through, no worker spun up".
  */
 export async function toDocxBytes(bytes: ArrayBuffer, fileName?: string): Promise<ArrayBuffer> {
   const fmt = fileName ? formatFromFilename(fileName) : null;
-  if (fmt && isForeignFormat(fmt)) {
-    const out = await convertToDocx(new Uint8Array(bytes), fmt);
-    // Own exactly the converter's output slice.
-    return out.buffer.slice(out.byteOffset, out.byteOffset + out.byteLength) as ArrayBuffer;
-  }
+  if (fmt && isForeignFormat(fmt)) throw unsupported(`.${fmt}`);
   return bytes;
 }
 
-/**
- * Convert DOCX bytes to a foreign format. Used by File → Export As — the
- * existing serializer produces the DOCX bytes, we hand them off here.
- *
- * Returns either `Uint8Array` (for `odt`) or `string` (for `md`/`txt`).
- */
+/** Convert DOCX bytes to a foreign format, for File → Export As. Always refuses now. */
 export async function exportDocxAs(
-  docxBytes: Uint8Array,
-  to: ForeignFormat
+  _docxBytes: Uint8Array,
+  to: ForeignFormat,
 ): Promise<Uint8Array | string> {
-  const req: ConvertRequest = {
-    id: nextId++,
-    kind: 'convert',
-    bytes: docxBytes,
-    from: 'docx',
-    to,
-  };
-  const reply = await send<{
-    id: number;
-    ok: true;
-    kind: 'convert';
-    bytes?: Uint8Array;
-    text?: string;
-  }>(req, [docxBytes.buffer]);
-  if (reply.text !== undefined) return reply.text;
-  if (reply.bytes !== undefined) return reply.bytes;
-  throw new Error('Converter returned neither bytes nor text');
+  throw unsupported(`.${to}`);
 }
 
-/** Sniff the format of a file by its bytes. Falls back to the extension. */
+/**
+ * Sniff a file's format from its bytes.
+ *
+ * The WASM core did this; a zip magic number is enough for the one case that matters, since a
+ * `.docx` is a zip. Anything else is left to `formatFromFilename`.
+ */
 export async function detectFormat(bytes: Uint8Array): Promise<Format | null> {
-  const req: DetectRequest = { id: nextId++, kind: 'detect', bytes };
-  const reply = await send<{ id: number; ok: true; kind: 'detect'; format: Format | null }>(req, [
-    bytes.buffer,
-  ]);
-  return reply.format;
+  const zip = bytes.length >= 4 && bytes[0] === 0x50 && bytes[1] === 0x4b;
+  return zip ? 'docx' : null;
 }
 
-/** Viewer-only formats that bypass the WASM converter. */
+/** Viewer-only formats, which never went through the converter. */
 export type ViewerFormat = 'rtf' | 'eml';
 
 /** Best-effort guess of the format from a filename. */

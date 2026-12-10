@@ -4,64 +4,15 @@
 
 import { promises as fs } from 'node:fs';
 
-import { defineConfig, type Plugin } from 'tsup';
+import { defineConfig } from 'tsup';
 
-/**
- * The format-converter source constructs a Worker via
- *
- *   new Worker(new URL('./format-converter.worker.ts', import.meta.url), { type: 'module' });
- *
- * which is the canonical Vite pattern but breaks for any downstream
- * consumer that ships the compiled output (the .ts source isn't in
- * node_modules). Rewriting the URL during bundle so it points at the
- * compiled sibling .mjs makes the published artifact resolvable in
- * any Vite/webpack/esbuild consumer.
- *
- * The worker is also added as its own entry below so dist/ actually
- * carries the file the URL points at.
+/*
+ * The two `rewriteWorkerUrls` plugins that used to live here are gone with the WASM converter
+ * (§247). They existed solely to repoint `new Worker(new URL('./format-converter.worker.ts', …))`
+ * at the compiled sibling, once for the JS output and once more for the dts pass. No source in
+ * this package constructs a Worker any more, so there is nothing left to rewrite. (`node:fs`
+ * stays: the embed-runtime config below still copies `embed.html` with it.)
  */
-const rewriteWorkerUrls: Plugin = {
-  name: 'rewrite-worker-urls',
-  async renderChunk(code) {
-    // Only the format-converter chunk references the worker URL. Point it at
-    // the compiled sibling for THIS output's format: tsup emits the worker as
-    // `.mjs` for esm and `.js` for cjs. Previously this always rewrote to
-    // `.mjs`, so a `require()` (CJS) consumer got an ESM-only worker URL and
-    // foreign-format open (.odt/.md/.txt) broke at runtime.
-    if (!code.includes('format-converter.worker.ts')) return null;
-    const ext = this.format === 'cjs' ? 'js' : 'mjs';
-    const rewritten = code.replace(
-      /["']\.\/format-converter\.worker\.ts["']/g,
-      `'./format-converter.worker.${ext}'`,
-    );
-    return { code: rewritten };
-  },
-};
-
-// During the dts build, esbuild + the TypeScript compiler walk the
-// `new URL('./...ts', import.meta.url)` literal trying to resolve the
-// .ts source for the worker entry. It's a tsup-side artefact that
-// doesn't affect the runtime URL (renderChunk above rewrites the
-// JS output). Short-circuit it with the same trick used for the JS
-// output so the dts pass succeeds.
-const rewriteWorkerUrlsInSource: Plugin = {
-  name: 'rewrite-worker-urls-in-source',
-  esbuildPlugins: [
-    {
-      name: 'inline-rewrite-worker-url',
-      setup(build) {
-        build.onLoad({ filter: /format-converter\.ts$/ }, async (args) => {
-          const text = await fs.readFile(args.path, 'utf8');
-          const rewritten = text.replace(
-            /'\.\/format-converter\.worker\.ts'/g,
-            `'./format-converter.worker.mjs'`,
-          );
-          return { contents: rewritten, loader: 'ts' };
-        });
-      },
-    },
-  ],
-};
 
 // Main library entries — code-split as before. Adding the embed-runtime
 // here would mean it shares chunks with `dist/`, which is fine for npm
@@ -77,11 +28,6 @@ const mainConfig = defineConfig({
     'headless-reexport': 'src/headless-reexport.ts',
     'core-plugins-reexport': 'src/core-plugins-reexport.ts',
     'mcp-reexport': 'src/mcp-reexport.ts',
-    // Worker entry — emits dist/format-converter.worker.mjs +
-    // dist/format-converter.worker.cjs. The runtime URL in
-    // format-converter.ts is rewritten to point at the .mjs sibling
-    // via the plugin above so consumer bundlers can resolve it.
-    'format-converter.worker': 'src/lib/format-converter.worker.ts',
   },
   format: ['cjs', 'esm'],
   dts: true,
@@ -121,7 +67,6 @@ const mainConfig = defineConfig({
   // npm and was empty in the public repo; its three components now live in
   // `src/design-system/`, so there is nothing left to force-bundle.
   injectStyle: false,
-  plugins: [rewriteWorkerUrls, rewriteWorkerUrlsInSource],
 });
 
 // Embed-runtime — the in-iframe entry. Doc 16 §6. One self-contained
@@ -155,8 +100,6 @@ const embedRuntimeConfig = defineConfig({
   target: 'es2020',
   injectStyle: false,
   plugins: [
-    rewriteWorkerUrls,
-    rewriteWorkerUrlsInSource,
     // Copy the static embed.html as a sibling so consumers ship two
     // files only: embed.html + embed-runtime.js. The HTML's script tag
     // points at `./embed-runtime.js` — the relative path resolves once
