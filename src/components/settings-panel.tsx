@@ -117,7 +117,6 @@ export function GeneralTab() {
   return (
     <div className="proposal-form-theme space-y-6">
       <SettingsCard
-        number="01"
         title="Proposal defaults"
         right={<SavedIndicator mutation={updateDefaults} />}
       >
@@ -149,7 +148,6 @@ export function GeneralTab() {
       </SettingsCard>
 
       <SettingsCard
-        number="02"
         title="Workspace logo"
         right={<SavedIndicator mutation={updateBranding} />}
       >
@@ -176,7 +174,6 @@ export function GeneralTab() {
       </SettingsCard>
 
       <SettingsCard
-        number="03"
         title="Confidentiality defaults"
         right={<SavedIndicator mutation={updateBranding} />}
       >
@@ -204,7 +201,6 @@ export function GeneralTab() {
       </SettingsCard>
 
       <SettingsCard
-        number="04"
         title="Objective snippets"
         right={
           <div className="flex items-center gap-3">
@@ -277,7 +273,7 @@ export function GeneralTab() {
         )}
       </SettingsCard>
 
-      <SettingsCard number="05" title="Developer rates">
+      <SettingsCard title="Developer rates">
         <p className="text-sm leading-6 text-[var(--text-3)]">
           When off, developer rates and the cashflow summary in On Your Desk are hidden for
           everyone — useful when sharing your screen or running demos with the team.
@@ -310,7 +306,7 @@ export function GeneralTab() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="06" title="Drive backup">
+      <SettingsCard title="Drive backup">
         <p className="text-sm leading-6 text-[var(--text-3)]">
           When on, documents auto-mirror to Google Drive and the per-client{" "}
           <span className="font-medium text-[var(--text-2)]">Archive to Drive</span> action works
@@ -518,7 +514,6 @@ export function RateCardTab() {
   return (
     <div className="space-y-6">
       <SettingsCard
-        number="01"
         title="People & Rates"
         right={
           <div className="flex flex-wrap items-center gap-2">
@@ -1147,7 +1142,7 @@ export function IntegrationsTab() {
 
   return (
     <div className="space-y-6">
-      <SettingsCard number="01" title="AI analysis engine">
+      <SettingsCard title="AI analysis engine">
         <p className="max-w-2xl text-sm leading-6 text-[var(--text-3)]">
           Select the AI provider Pulse uses for all scans. Only the selected provider is used — no fallbacks.
           Add its API key and model below.
@@ -1289,7 +1284,6 @@ function GoogleServiceAccountSection({
 
   return (
     <SettingsCard
-      number="02"
       title="Google Workspace"
       right={
         <>
@@ -1548,7 +1542,7 @@ function SlackSection({
   }));
 
   return (
-    <SettingsCard number="03" title="Slack">
+    <SettingsCard title="Slack">
       <p className="max-w-2xl text-sm leading-6 text-[var(--text-3)]">
         Foundry posts standups, doc events, and the daily roll-up to Slack via an{" "}
         <strong>internal Slack app</strong> (one app, paste credentials, no OAuth). The same app
@@ -1978,7 +1972,7 @@ function EmailOutboundSection({
   }
 
   return (
-    <SettingsCard number="04" title="Outbound email">
+    <SettingsCard title="Outbound email">
       <p className="max-w-2xl text-sm leading-6 text-[var(--text-3)]">
         Used for proposal sends, Care replies, and notification emails. Pick a provider, set the
         From identity, and Foundry will route outgoing mail through it.
@@ -2156,7 +2150,7 @@ export function DeveloperTab({
 }) {
   return (
     <div className="space-y-6">
-      <ApiKeysCard number="01" />
+      <ApiKeysCard />
       <CandidateBulkImportSection />
       <ApiSection apiKeyConfigured={apiKeyConfigured} />
     </div>
@@ -2320,7 +2314,7 @@ function CandidateBulkImportSection() {
   }
 
   return (
-    <SettingsCard number="02" title="Bulk import candidates">
+    <SettingsCard title="Bulk import candidates">
       <p className="max-w-2xl text-sm leading-6 text-[var(--text-3)]">
         Upload a CSV or paste a JSON array to add up to 500 devs in one go.
         Dedupes by GitHub handle within this workspace. New rows are marked{" "}
@@ -2750,7 +2744,6 @@ function ApiSection({
 
   return (
     <SettingsCard
-      number="03"
       title="API access"
       right={
         <Link
@@ -3182,11 +3175,10 @@ export function TemplatesTab() {
   return (
     <div className="space-y-6">
       <SettingsCard
-        number="01"
-        title="Document templates"
-        right={`${templates.length} total`}
-        bodyClassName="space-y-5"
-      >
+    title="Document templates"
+    right={`${templates.length} total`}
+    bodyClassName="space-y-5"
+   >
           <p className="text-sm leading-6 text-[var(--text-3)]">
             Every new Document is spun up from a template. The seed templates here are bundled with
             Foundry — duplicate one to make a workspace-owned variant you can tweak per client.
@@ -3712,11 +3704,10 @@ function SlackDocNotificationsSection() {
 
   return (
     <SettingsCard
-      number="05"
-      title="Doc notifications · Slack"
-      right={`${subs?.length ?? 0} configured`}
-      bodyClassName="space-y-5"
-    >
+   title="Doc notifications · Slack"
+   right={`${subs?.length ?? 0} configured`}
+   bodyClassName="space-y-5"
+  >
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Post a message to a Slack channel whenever a doc event happens &mdash; share link minted,
           public viewer opens it, signers sign or decline, comments come in. Create an{" "}
@@ -3966,11 +3957,10 @@ function CustomHostnameSection() {
 
   return (
     <SettingsCard
-      number="06"
-      title="Branded share domain"
-      right={state?.verified ? "VERIFIED" : state?.hostname ? "PENDING" : "DEFAULT"}
-      bodyClassName="space-y-5"
-    >
+   title="Branded share domain"
+   right={state?.verified ? "VERIFIED" : state?.hostname ? "PENDING" : "DEFAULT"}
+   bodyClassName="space-y-5"
+  >
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Replace <code className="font-mono text-[12px] text-[var(--text-2)]">foundry.gitwork.co.uk/docs/&hellip;</code>{" "}
           on public share links with your own subdomain &mdash;{" "}

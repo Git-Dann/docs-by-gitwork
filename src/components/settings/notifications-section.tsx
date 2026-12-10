@@ -231,7 +231,7 @@ export function NotificationsSection() {
         </p>
       </div>
 
-      <SettingsCard number="01" title="Channels">
+      <SettingsCard title="Channels">
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Master switches per channel. Turn one off and Foundry won&apos;t send anything down it,
           regardless of per-event routing below.
@@ -273,7 +273,7 @@ export function NotificationsSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="02" title="Per-event routing" bodyClassName="p-0">
+      <SettingsCard title="Per-event routing" >
         <div className="border-b border-[var(--border-2)] p-6">
           <p className="text-sm leading-6 text-[var(--text-3)]">
             Pick which channel(s) deliver each event. Events with no channels selected stay
@@ -343,7 +343,7 @@ export function NotificationsSection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="03" title="Cadence & quiet hours">
+      <SettingsCard title="Cadence & quiet hours">
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Roll multiple notifications into a digest, or mute non-urgent pings during quiet hours.
         </p>
@@ -475,7 +475,7 @@ function MobilePushCard() {
   }
 
   return (
-    <SettingsCard number="05" title="Foundry app on your phone">
+    <SettingsCard title="Foundry app on your phone">
       <p className="text-sm leading-6 text-[var(--text-3)]">
         Events routed to <strong>Mobile</strong> above are delivered to the Foundry iOS app.
         Your phone registers when you sign in to the app — nothing routes here by default, so
@@ -516,7 +516,7 @@ function PushDeviceCard() {
   const blocked = permission === "denied";
 
   return (
-    <SettingsCard number="04" title="Push on this device">
+    <SettingsCard title="Push on this device">
       <p className="text-sm leading-6 text-[var(--text-3)]">
         Get a browser notification for events routed to <strong>Push</strong> above — even when
         Foundry isn&apos;t open. Enable it per browser/device you want alerts on.

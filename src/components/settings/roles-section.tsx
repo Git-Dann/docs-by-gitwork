@@ -119,7 +119,6 @@ export function RolesSection() {
   return (
     <div className="proposal-form-theme space-y-6">
       <SettingsCard
-        number="01"
         title="Roles & permissions"
         right={
           <span className="flex shrink-0 items-center gap-2">

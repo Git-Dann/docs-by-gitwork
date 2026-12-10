@@ -2727,9 +2727,9 @@ All three transports are gone. `DirectTransport` for the reason above; `CollabTr
 websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
 us either. `createDocOpsTransport()` no longer silently picks one.
 
-> ⚠️ **This paragraph used to say it THROWS, and that was wrong — see §250.** It returned a throw
+> ⚠️ **This paragraph used to say it THROWS, and that was wrong — see §251.** It returned a throw
 > for a few hours and broke Press in production, because `DocxEditor` calls it in a mount effect.
-> It returns `null`, and §251 removed the whole surface anyway.
+> It returns `null`, and §252 removed the whole surface anyway.
 
 The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
 posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
@@ -2744,9 +2744,43 @@ directories scanned, and a server route calling a provider is the correct shape 
 `src/server/ai-provider.ts` is where that belongs. The guard was proved by reverting the fix: with
 the old transport back, it fails on exactly that line.
 
+## §250 — Settings: Dispatch gets its own row, and sections stop floating in boxes
+
+**What Dan saw.** The Knowledge base was live but he couldn't find it: it was the last of six tabs
+under Settings → Automation. And every Settings section was a numbered `01 // API KEYS` widget
+card, which on a settings page reads as boxes floating in space.
+
+**The rail, audited.** Still 10 rows (the `settings-rail.test.ts` cap), now in four groups:
+
+| Group | Row | Tabs |
+|---|---|---|
+| My account | Account | Account · Notifications |
+| Workspace | Documents · Client forms · Appearance · People & access | as before |
+| Workspace | Integrations | Integrations · MCP · **Developer** (moved from System: it is the REST API key, which is an integration) |
+| AI & automation | **Dispatch** (new row) | Dispatch · Knowledge base · **Library** |
+| AI & automation | Automation | AI agents · Pulse checks · Curator · Foreman |
+| System | Labs · Audit & privacy | as before |
+
+- **The Library is its own tab** at `/app/settings/library` (Super Admin, like the rest of
+  Dispatch). The Knowledge base page is the overview only; an old `/app/settings/knowledge?tab=library`
+  link is sent to the new URL, and the "Uploaded files" source card links there.
+- **Every URL still works.** Grouping is presentation; each section keeps its id, permission and
+  module gate. `/app/settings/developer` is unchanged, it just sits under Integrations.
+- **Found in the audit, left alone:** `/app/settings/rate-card` still renders a panel but has had
+  no rail entry since it was dropped from the nav (`a51bbe67`). Nothing links to it. It is
+  financial data behind the Developer-rates switch, so whether it comes back is Dan's call.
+
+**Sections, not cards.** `SettingsCard` now renders a plain heading on a hairline with the content
+flush under it: no box, no `NN //` number. 71 section numbers and every padding override went
+from 21 files. A danger zone keeps a tinted box. The rest of the platform keeps the numbered
+widget card; DESIGN.md → *Settings sections* records the exception.
+
+**Checked.** `/demo/knowledge` (both tabs) at 1440 and 375 wide: no sideways scroll, the file
+table scrolls inside its own box. The signed-in Settings pages can't be opened locally (no DB),
+so the rest was checked by type and by reading each panel's markup.
 ---
 
-## §250 — A missing optional feature took the whole editor down
+## §251 — A missing optional feature took the whole editor down
 
 §249 made `createDocOpsTransport()` **throw**, on the stated reasoning that a throw "names itself
 at the call site rather than surfacing later as an empty panel". That reasoning was written
@@ -2769,16 +2803,16 @@ throw. Where the check runs on mount, a throw is not a loud failure — it is an
 
 ---
 
-## §251 — The inherited AI comes out: 17,924 lines nobody could reach
+## §252 — The inherited AI comes out: 17,924 lines nobody could reach
 
 The fork arrived with a complete local-LLM writing stack. **None of it had ever run in Foundry.**
 The DocOps panel gates on `window.__casualFeatures__.docops` or the Tauri desktop shell; nothing
 sets that flag and we are not Tauri. `press-editor.tsx` passes six props and neither `ai` nor
 `features` is among them. The writer pipeline was equally unreachable — its worker went in §248
 and `setWriterWorkerUrl` is never called, so `ensureWorker()` throws the moment anything reaches
-it, the same landmine as §250 with a click in front of it instead of a mount.
+it, the same landmine as §251 with a click in front of it instead of a mount.
 
-So §250 was a crash in code whose only job was deciding whether to light up a button that could
+So §251 was a crash in code whose only job was deciding whether to light up a button that could
 not light up. That is the argument for removing it rather than fixing it.
 
 **What went.** `docops/` (panel, bridge, tool catalog, transports). `lib/writer/` entire (intents,

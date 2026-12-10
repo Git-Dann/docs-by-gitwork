@@ -50,7 +50,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "Files uploaded here by a Super Admin: policies, contracts, price lists, manuals, handbooks, spreadsheets, scans.",
     how: "synced",
     readAs: "Admins and Super Admins, or everyone at Gitwork, file by file",
-    connectAt: { label: "Knowledge base → Library", href: "/app/settings/knowledge?tab=library" },
+    connectAt: { label: "Settings → Dispatch → Library", href: "/app/settings/library" },
     canSwitchOff: true,
     tools: ["library_search", "library_read"],
   },

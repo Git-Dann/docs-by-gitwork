@@ -89,7 +89,7 @@ export function DispatchSettingsPanel() {
 
   return (
     <div className="space-y-5">
-      <SettingsCard number="01" title="The assistant">
+      <SettingsCard title="The assistant">
         <div className="flex items-start justify-between gap-4">
           <div className="min-w-0">
             <p className="text-sm font-medium text-[var(--text-1)]">Switch Dispatch on for the team</p>
@@ -107,7 +107,7 @@ export function DispatchSettingsPanel() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="02" title="AI budget">
+      <SettingsCard title="AI budget">
         <p className="text-sm text-[var(--text-3)]">
           Every AI feature on the Anthropic key counts, not only Dispatch. Super Admins are told at 50%, 80% and 95%. Nothing is
           switched off at 100%.
@@ -170,7 +170,7 @@ export function DispatchSettingsPanel() {
         </form>
       </SettingsCard>
 
-      <SettingsCard number="03" title="Figma" right={<span className="text-xs text-[var(--text-3)]">{data.figmaConnected ? "Connected" : "Not connected"}</span>}>
+      <SettingsCard title="Figma" right={<span className="text-xs text-[var(--text-3)]">{data.figmaConnected ? "Connected" : "Not connected"}</span>}>
         <p className="text-sm text-[var(--text-3)]">
           A Figma personal access token lets Dispatch read the designs linked on each client in Portal, to compare them with
           what was built. In Figma, go to Settings → Security → Personal access tokens, and give it &quot;File content&quot;
@@ -204,7 +204,6 @@ export function DispatchSettingsPanel() {
       </SettingsCard>
 
       <SettingsCard
-        number="04"
         title="Anthropic billing"
         right={<span className="text-xs text-[var(--text-3)]">{data.anthropicConnected ? "Connected" : "Not connected"}</span>}
       >
@@ -277,7 +276,6 @@ function LinkCheckCard() {
   const broken = result ? result.clients.reduce((n, c) => n + c.links.filter((l) => !l.ok).length, 0) : 0;
   return (
     <SettingsCard
-      number="05"
       title="What Dispatch can open"
       right={
         <Button type="button" variant="secondary" size="sm" loading={running} onClick={run}>

@@ -56,7 +56,7 @@ export function PrivacySection() {
         </p>
       </div>
 
-      <SettingsCard number="01" title="Data export" right={<RoadmapBadge />}>
+      <SettingsCard title="Data export" right={<RoadmapBadge />}>
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Export every workspace record as JSON — clients, proposals, Pulse scans, Study reports,
           Care conversations, rate cards, settings. Useful for GDPR, audits, or moving data
@@ -71,7 +71,7 @@ export function PrivacySection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="02" title="Retention" right={<RoadmapBadge />}>
+      <SettingsCard title="Retention" right={<RoadmapBadge />}>
         <p className="text-sm leading-6 text-[var(--text-3)]">
           What we keep, and for how long. Per-domain retention windows aren&apos;t enforced yet —
           this table shows what&apos;s coming.
@@ -99,7 +99,7 @@ export function PrivacySection() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="03" title="Danger zone" tone="danger" right={<RoadmapBadge />}>
+      <SettingsCard title="Danger zone" tone="danger" right={<RoadmapBadge />}>
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Permanently removes every record in this workspace — proposals, clients, Pulse scans,
           Study reports, Care conversations, rate cards, team. Cannot be undone. Sign-in is

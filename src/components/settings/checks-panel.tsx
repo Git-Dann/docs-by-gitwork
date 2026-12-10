@@ -82,7 +82,6 @@ export function ChecksPanel() {
 
   return (
     <SettingsCard
-      number="01"
       title="Pulse checks"
       right={
         <span className="flex items-center gap-4 normal-case tracking-normal">

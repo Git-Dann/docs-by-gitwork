@@ -39,11 +39,10 @@ export function AgentsPanel() {
     <div className="space-y-8">
       {Object.entries(byProduct).map(([product, productAgents], i) => (
         <SettingsCard
-          key={product}
-          number={String(i + 1).padStart(2, "0")}
-          title={PRODUCT_LABELS[product] ?? product}
-          bodyClassName="p-0"
-        >
+     key={product}
+     title={PRODUCT_LABELS[product] ?? product}
+     
+    >
           <div className="divide-y divide-[var(--border-2)]">
             {productAgents.map((agent) => (
               <AgentRow
