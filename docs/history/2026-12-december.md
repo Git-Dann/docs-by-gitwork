@@ -3857,3 +3857,21 @@ between them redrew the top of the page while it loaded.
   /app is GuestOverview with its own header. The no-login demo's developer HQ still draws its own
   header (`DevOverview showHeader`).
 - The sidebar keeps Foundry HQ lit on all five. §284's `HqPlacesNav` is gone.
+
+## §287 — Settings: your profile banner, Appearance in pictures, and a calmer People & access
+
+Four Settings pages that read as unfinished.
+
+- **Profile** shows the banner from the top of your own profile (`settings-profile.tsx`), so the
+  basics are done in place: change your photo from the camera, edit your public page, and, for
+  a password sign-in, your name and password from the ⋯ menu. "Edit your full profile" goes to
+  Backstage → Me for the rest. With no Staff record yet, a plain row links there instead.
+- **Appearance** draws each choice as a small picture of Foundry in that look. It now holds your
+  own mode too (Light, System, Dark, with the switch's sound), the same setting as the switch in
+  the profile menu, beside the workspace's seasonal theme (Off, Halloween, Christmas).
+- **People & access**: Add people says what it's for in its heading and lays its fields out in
+  two columns, with the button on a footer row. Merge accounts is one quiet row whose button opens
+  a dialog to choose the two accounts and then confirm, instead of a red box filling the page
+  for something used a few times a year.
+- **Roles & permissions**: the role columns are wider, each label sits on one line in the house's
+  small caps, and Super Admin carries a padlock instead of a second line saying "always all".

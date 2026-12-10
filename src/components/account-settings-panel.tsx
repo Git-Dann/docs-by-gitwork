@@ -10,10 +10,10 @@ import { AvatarEditModal, type AvatarEditResult } from "@/components/account/ava
 import { resolveAvatar } from "@/lib/avatar";
 import { Avatar } from "@/components/ui/avatar";
 import { isPasswordLoginAllowed, roleLabel } from "@/types/auth";
-import Link from "next/link";
 import { usePermissions } from "@/hooks/use-permissions";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
+import { SettingsProfile } from "@/components/settings/settings-profile";
 
 /**
  * Settings → Profile. Where a business has Staff, a person's photo, name, password and public
@@ -26,11 +26,10 @@ export function AccountSettingsPanel() {
   const account = useAccount();
   const oneProfile = !perms.isPending && !perms.isExternal && perms.hasModule("codeclear") && perms.can("backstage");
   if (oneProfile) {
+    // The banner from your own profile (§287): the basics here, the rest one click away.
     return (
       <div className="proposal-form-theme space-y-6">
-        <SettingsCard title="Your details" description="Your photo, name, password and public page are all on your profile.">
-          <ProfileLinkRow />
-        </SettingsCard>
+        <SettingsProfile />
       </div>
     );
   }
@@ -120,27 +119,6 @@ export function AccountEditors({
         </div>
       </Modal>
     </>
-  );
-}
-
-/** Who you are, in one row, and the way to your profile, where all of it is edited. */
-function ProfileLinkRow() {
-  const { data: session } = useSession();
-  const profile = useAccount().data;
-  const name = session?.user?.name || profile?.name || "";
-  const email = session?.user?.email || profile?.email || "";
-  const avatar = resolveAvatar(profile?.avatarUrl, session?.user?.image);
-  return (
-    <div className="flex flex-wrap items-center gap-4">
-      <Avatar src={avatar.isInitials ? null : avatar.src} name={name || email} size={56} />
-      <div className="min-w-0 flex-1">
-        <p className="truncate text-sm font-medium text-[var(--text-1)]">{name || "—"}</p>
-        <p className="truncate text-sm text-[var(--text-3)]">{email}</p>
-      </div>
-      <Link href="/app/backstage?area=me" className="app-button app-button-primary app-button-sm shrink-0">
-        Open my profile
-      </Link>
-    </div>
   );
 }
 

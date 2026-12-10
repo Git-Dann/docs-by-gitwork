@@ -7,7 +7,7 @@
 // every member's effective permissions server-side.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronRightIcon, LockClosedIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -32,7 +32,7 @@ const COLUMNS = ROLES.filter((r) => r.id === "SUPER_ADMIN" || (CONFIGURABLE as s
 const ROLE_LABEL = new Map<string, string>(ROLES.map((r) => [r.id, r.label]));
 
 // Shared column template: permission label + one column per role shown.
-const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,64px)] items-center gap-x-2";
+const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,96px)] items-center gap-x-2";
 
 function sameMatrix(a: RoleMatrix, b: RoleMatrix): boolean {
   return CONFIGURABLE.every(
@@ -158,16 +158,21 @@ export function RolesSection() {
           </p>
         ) : (
           <div className="overflow-x-auto">
-            <div className="min-w-[560px]">
-              {/* Role-column header */}
-              <div className={cn(GRID, "border-b border-[var(--border-2)] bg-[var(--surface-0)] px-3 pb-2")}>
-                <span className="text-xs font-medium text-[var(--text-4)]">Permission</span>
+            <div className="min-w-[640px]">
+              {/* Role-column header: one line each, in the house's small caps, lined up with the
+                  groups below (same 1px border box, transparent). Super Admin is locked: always
+                  everything, said by a padlock and its tooltip rather than a second line. */}
+              <div className={cn(GRID, "border border-transparent px-3 pb-2")}>
+                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">Permission</span>
                 {COLUMNS.map((r) => (
-                  <span key={r.id} className="text-center">
-                    <span className="block text-xs font-semibold text-[var(--text-1)]">{r.label}</span>
-                    {!r.configurable ? (
-                      <span className="block text-[10px] leading-tight text-[var(--text-4)]">always all</span>
-                    ) : null}
+                  <span
+                    key={r.id}
+                    className="inline-flex items-center justify-center gap-1 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-2)]"
+                    title={r.configurable ? undefined : "Super Admins always have everything"}
+                  >
+                    {!r.configurable ? <LockClosedIcon aria-hidden className="h-3 w-3 text-[var(--text-4)]" /> : null}
+                    {r.label}
+                    {!r.configurable ? <span className="sr-only"> (always everything)</span> : null}
                   </span>
                 ))}
               </div>

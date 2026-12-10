@@ -232,7 +232,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   appearance: {
     title: "Appearance",
-    subtitle: "A seasonal theme for the whole workspace.",
+    subtitle: "Your light or dark mode, and a seasonal theme for the whole workspace.",
   },
   // Legacy URL — present in the meta so the type stays exhaustive; the page-level
   // redirect (PEOPLE_REDIRECTS) catches this slug before this meta is ever read.

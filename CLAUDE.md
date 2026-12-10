@@ -1042,3 +1042,4 @@ be resolved by reading. Do not renumber either one.
 - **§284** — Back to the Dashboard from Money, the Desk's empty half, and adding on a calendar day
 - **§285** — The bell has tabs, and only what's for you counts
 - **§286** — HQ's five places share one header, drawn once
+- **§287** — Settings: your profile banner, Appearance in pictures, and a calmer People & access
