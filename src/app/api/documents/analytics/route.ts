@@ -20,6 +20,7 @@ import { requestWorkspaceId } from "@/server/workspaces/scope";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { canViewAdminDocTypes, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { documentVisibleWhere } from "@/lib/document-access";
 import {
   getWorkspaceDocumentAnalytics,
   type WorkspaceDocAnalyticsOptions,
@@ -61,7 +62,12 @@ export async function GET(request: NextRequest) {
       if (!Number.isNaN(d.getTime())) to = d;
     }
 
-    const analytics = await getWorkspaceDocumentAnalytics(workspaceId, { documentType, from, to });
+    const analytics = await getWorkspaceDocumentAnalytics(workspaceId, {
+      documentType,
+      from,
+      to,
+      visibleWhere: documentVisibleWhere(user),
+    });
     return apiOk({ analytics });
   } catch (error) {
     return fromError(error);

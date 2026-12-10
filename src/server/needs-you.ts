@@ -22,6 +22,7 @@ import { getClientQueueSummaries } from "@/server/support";
 import { getPulseProjects } from "@/server/pulse";
 import { SOURCE_LABEL as COMMITMENT_SOURCE_LABEL, SUGGESTION_TTL_DAYS, type CommitmentSource } from "@/lib/commitments";
 import { pruneHolds, readHolds } from "@/server/needs-you-state";
+import { documentVisibleWhere } from "@/lib/document-access";
 import {
   MAX_REQUEST_ITEMS,
   applyHolds,
@@ -200,6 +201,7 @@ export async function loadNeedsYou(
           acceptedAt: null,
           declinedAt: null,
           sharedAt: { gte: new Date(now.getTime() - 60 * 86_400_000) },
+          AND: [documentVisibleWhere(user)],
         },
         orderBy: { sharedAt: "asc" },
         take: 30,

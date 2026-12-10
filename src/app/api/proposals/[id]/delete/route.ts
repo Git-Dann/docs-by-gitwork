@@ -22,9 +22,10 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     } catch (refusal) {
       if (refusal instanceof DocumentDeleteRefused) {
         const notFound = refusal.message === "Document not found.";
+        const notYours = refusal.message.startsWith("Only the owner");
         return apiError(
           notFound ? "Proposal not found" : `${refusal.message} ${refusal.remedy}`,
-          notFound ? 404 : 409,
+          notFound ? 404 : notYours ? 403 : 409,
         );
       }
       throw refusal;

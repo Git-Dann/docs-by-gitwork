@@ -84,7 +84,9 @@ import type {
 } from "@/lib/proof";
 import type {
   CostingSectionData,
+  DocumentAccessDetails,
   DocumentType,
+  DocumentVisibility,
   ProposalDocument,
   ProposalListItem,
   TemplateSummary,
@@ -289,6 +291,22 @@ export async function archiveProposal(
 export async function deleteProposal(id: string): Promise<{ ok: boolean }> {
   return apiFetch<{ ok: boolean }>(`/api/proposals/${id}/delete`, {
     method: "DELETE",
+  });
+}
+
+/** Who inside the workspace can open a document (§279). Not the public client link. */
+export async function getDocumentAccess(id: string): Promise<{ access: DocumentAccessDetails }> {
+  return apiFetch<{ access: DocumentAccessDetails }>(`/api/documents/${id}/access`);
+}
+
+export async function setDocumentAccess(
+  id: string,
+  body: { visibility: DocumentVisibility; memberIds: string[] },
+): Promise<{ access: DocumentAccessDetails }> {
+  return apiFetch<{ access: DocumentAccessDetails }>(`/api/documents/${id}/access`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(body),
   });
 }
 

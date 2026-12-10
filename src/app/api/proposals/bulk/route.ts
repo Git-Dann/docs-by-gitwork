@@ -11,6 +11,8 @@ import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
+import { docsWorkspaceId, requireDocumentManager } from "@/server/documents-scope";
 
 const bulkSchema = z.object({
   ids: z.array(z.string().min(1)).min(1).max(100),
@@ -22,13 +24,25 @@ export async function POST(request: NextRequest) {
     // Gate: these are destructive/sharing mutations (delete, archive, revoke public link).
     // Without this any authenticated member — including a scoped developer with no docs.manage —
     // could mass-delete every document. Mirrors the single-doc delete/PATCH gate.
-    assertCan(await getEffectiveUserOrNull(request), canManageDocs, "manage documents");
+    const actor = await getEffectiveUserOrNull(request);
+    assertCan(actor, canManageDocs, "manage documents");
     const body = bulkSchema.parse(await request.json());
+    const workspaceId = await docsWorkspaceId(actor);
 
     const results: Array<{ id: string; ok: boolean; error?: string }> = [];
 
     for (const id of body.ids) {
       try {
+        // Every id is checked on its own: in the caller's workspace and visible to them (else
+        // "not found"), and theirs or they're an admin (§279). This route used to take ids bare,
+        // so one request could archive or delete any document in the database.
+        if (body.action === "delete") {
+          // The single delete rule, so a signed contract can't be bulk-deleted either (§212).
+          await deleteDocument(actor, id, workspaceId);
+          results.push({ id, ok: true });
+          continue;
+        }
+        await requireDocumentManager(id, actor, body.action === "revoke-share" ? "turn off its link" : "archive it");
         if (body.action === "archive") {
           await prisma.document.update({
             where: { id },
@@ -44,12 +58,14 @@ export async function POST(request: NextRequest) {
             where: { id },
             data: { isShared: false },
           });
-        } else if (body.action === "delete") {
-          await prisma.document.delete({ where: { id } });
         }
         results.push({ id, ok: true });
       } catch (err) {
-        results.push({ id, ok: false, error: (err as Error).message });
+        const message =
+          err instanceof DocumentDeleteRefused && err.message !== "Document not found."
+            ? `${err.message} ${err.remedy}`
+            : (err as Error).message;
+        results.push({ id, ok: false, error: message });
       }
     }
 

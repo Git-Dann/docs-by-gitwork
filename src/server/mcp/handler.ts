@@ -140,7 +140,7 @@ import {
 } from "@/server/tasks";
 import { listFeatureBlocks, createFeatureBlock, updateFeatureBlock, deleteFeatureBlock } from "@/server/feature-blocks";
 import { parseBoardColumns } from "@/lib/tasks/board-columns";
-import { proposalListSelect, serializeProposalListItem } from "@/server/proposals";
+import { proposalListSelectFor, serializeProposalListItem } from "@/server/proposals";
 import { listClientMeetings, reassignMeetingClient } from "@/server/meetings";
 import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
@@ -1360,7 +1360,7 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       const parsed = listPlatformsSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
-      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug);
+      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug, user);
       if (!detail) return textResult({ error: "Client not found." }, "Client not found.");
       const platforms = detail.platforms.map((p) => ({
         id: p.id,
@@ -3478,7 +3478,7 @@ const TOOLS: ToolDef[] = [
       // as "not found", like the type gate, so ids outside their scope reveal nothing.
       const target = await prisma.document.findUnique({
         where: { id: documentId },
-        select: { workspaceId: true, clientId: true, ownerId: true },
+        select: { id: true, workspaceId: true, clientId: true, ownerId: true, visibility: true },
       });
       if (!target || !(await canReachDocument(user, target))) {
         throw new Error("Document not found.");
@@ -4037,10 +4037,10 @@ const TOOLS: ToolDef[] = [
         where,
         orderBy: { updatedAt: "desc" },
         take: cap + 1,
-        select: proposalListSelect,
+        select: proposalListSelectFor(user.id),
       });
       const hasMore = rows.length > cap;
-      const docs = rows.slice(0, cap).map((d) => serializeProposalListItem(d));
+      const docs = rows.slice(0, cap).map((d) => serializeProposalListItem(d, user.id));
       const summary = `${docs.length} document${docs.length === 1 ? "" : "s"}${clientLabel}${
         parsed.documentType ? ` (${parsed.documentType})` : ""
       }${hasMore ? " (more available — raise limit)" : ""}.`;
@@ -4104,7 +4104,7 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       const parsed = getClientSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
-      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug);
+      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug, user);
       if (!detail) return textResult({ error: "Client not found." }, "Client not found.");
       const c = detail.client;
       // Same rule as Portal: Off Bench (pro bono) devs aren't on the client's team.
