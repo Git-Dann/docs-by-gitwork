@@ -154,7 +154,8 @@
     },
     "uuid": "11.1.1",
     "deepmerge-ts": "^8.0.1",
-    "unzipper": "0.12.5"
+    "unzipper": "0.12.5",
+    "protobufjs": "^7.6.6"
   },
   "prisma": {
     "seed": "tsx prisma/seed.ts"

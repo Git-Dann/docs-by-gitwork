@@ -1011,4 +1011,6 @@ be resolved by reading. Do not renumber either one.
 - **§245** — The library: files Dispatch can read, and Gmail
 - **§246** — Safe dependency updates, and CI tests on production's Postgres
 - **§247** — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
-- **§247** — Settings shows what Foundry runs on, and what's out of date
+- **§248** — The WASM converter and the dead on-device AI come out, and the webpack hook with them
+- **§249** — The editor could call Anthropic straight from the browser; it can't now
+- **§250** — Settings shows what Foundry runs on, and what's out of date

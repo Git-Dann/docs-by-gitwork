@@ -200,7 +200,7 @@ const GROUPS: SectionGroup[] = [
         icon: CommandLineIcon,
         sections: [
           { id: "developer", label: "Developer", permission: "settings.developer" },
-          // What Foundry runs on and what's out of date (§248). Admins and Super Admins.
+          // What Foundry runs on and what's out of date (§250). Admins and Super Admins.
           { id: "dependencies", label: "Dependencies", adminOnly: true },
         ],
       },

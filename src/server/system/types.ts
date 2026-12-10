@@ -1,5 +1,5 @@
 /**
- * The shape of Settings → Dependencies (§248), shared by the server that builds it and the panel
+ * The shape of Settings → Dependencies (§250), shared by the server that builds it and the panel
  * that draws it. Types only.
  */
 import type { Bump } from "@/server/system/semver";

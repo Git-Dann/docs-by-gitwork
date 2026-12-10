@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Developer → Dependencies (§248, Admins and Super Admins): what Foundry runs on and
+ * Settings → Developer → Dependencies (§250, Admins and Super Admins): what Foundry runs on and
  * what's out of date, live, so nobody has to run an audit by hand to find out.
  *
  *  01 Summary: advisories, how far behind, and any support window closing.

@@ -491,7 +491,7 @@ export const CasualEditor = forwardRef<CasualEditorRef, CasualEditorProps>(
         features={features}
         editorExtensions={editorExtensions}
         renderTitleBarRight={renderCollabPresence}
-        docopsTransport={createDocOpsTransport({ collabWsUrl: collabBackend, room: collabRoom })}
+        docopsTransport={createDocOpsTransport({ collabWsUrl: collabBackend, room: collabRoom }) ?? undefined}
         ai={ai}
         {...docxEditorProps}
       />

@@ -3100,6 +3100,9 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
   // Transport precedence: explicit `docopsTransport` prop → `ai.transport` →
   // auto-selected. Resolved lazily at panel-mount time (see below).
   const docOpsTransport = docopsTransport ?? ai?.transport;
+  // §250 — may be null: there is no built-in transport any more, so the panel
+  // is simply not rendered when nothing supplies one.
+  const docOpsPanelTransport = docOpsTransport ?? createDocOpsTransport();
 
   // Wrap the bridge so `ai.onAction` fires after each write-tool run. The
   // wrapper is a no-op passthrough when no callback is supplied.
@@ -3264,6 +3267,13 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     // (collab server holds one), or if the user has already saved a key for
     // the direct path.
     const effectiveTransport = docopsTransport ?? createDocOpsTransport();
+    // §250 — no transport means no AI in this build. Never throw here: this
+    // effect runs on mount for every document, so a throw takes the whole
+    // editor down and Press renders nothing at all.
+    if (!effectiveTransport) {
+      setAiEnabled(false);
+      return;
+    }
     if (!effectiveTransport.requiresApiKey) {
       setAiEnabled(true);
     } else {
@@ -10684,11 +10694,11 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                       deprecated window.__casualFeatures__.docops global).
                       Uses the Anthropic API directly (user-supplied key) with the
                       JSON DocOps IR tool catalog. No WebLLM, no server inference. */}
-                    {showDocOpsPanel && docOpsEnabled && notifyingBridge && (
+                    {showDocOpsPanel && docOpsEnabled && notifyingBridge && docOpsPanelTransport && (
                       <DocOpsPanel
                         bridge={notifyingBridge}
                         onClose={() => openRightPanel('none')}
-                        transport={docOpsTransport ?? createDocOpsTransport()}
+                        transport={docOpsPanelTransport}
                         maxToolRounds={docopsMaxToolRounds}
                       />
                     )}

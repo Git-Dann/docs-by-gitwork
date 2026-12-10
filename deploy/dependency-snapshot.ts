@@ -1,6 +1,6 @@
 /**
  * Writes dependency-snapshot.json: every dependency at the version the lockfile resolved, for
- * Settings → Dependencies (§248). Run in the Dockerfile's builder stage, where package-lock.json
+ * Settings → Dependencies (§250). Run in the Dockerfile's builder stage, where package-lock.json
  * is the file `npm ci` just installed from, and copied into the runtime image, which has no
  * lockfile of its own.
  *

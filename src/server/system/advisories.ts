@@ -1,5 +1,5 @@
 /**
- * Advisories against what is actually installed (§248): every package in the lockfile, direct or
+ * Advisories against what is actually installed (§250): every package in the lockfile, direct or
  * not, because the ones that matter usually arrive transitively (echarts via
  * @casualoffice/sheets, effect via prisma). Pure: the network call lives in registry.ts.
  */
