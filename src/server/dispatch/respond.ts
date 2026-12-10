@@ -54,7 +54,7 @@ export interface AnswerQuestionArgs {
   /** True when the channel is externally shared (Slack Connect). Never answered. */
   isExternalChannel?: boolean;
   /** Slack's channel_type: "im" is a direct message. Anything else may be posted where others read
-   *  it, so only documents set to everyone are mentioned (§275). */
+   *  it, so only documents set to everyone are mentioned (§277). */
   channelType?: string;
   /** The Foundry member asking, resolved from their Slack account. Null = no match: refused. */
   asker: EffectiveUser | null;

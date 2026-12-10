@@ -135,7 +135,7 @@ export async function updateDocument(
 
   // Only the caller's own workspace's document (multi-tenant Phase 2.2b): another business's id
   // reads as not found.
-  // And since §275 only one the actor can see: shared people and "everyone" may edit, a private
+  // And since §277 only one the actor can see: shared people and "everyone" may edit, a private
   // document of someone else's reads as not found.
   const existing = await prisma.document.findFirst({
     where: await documentForViewerWhere(id, actor),

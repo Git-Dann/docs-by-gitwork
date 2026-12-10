@@ -619,7 +619,7 @@ export function useDeleteProposal() {
  * Toggle a document's workspace favourite. Optimistic — flips the flag across every cached
  * ["proposals", …] list immediately, then reconciles on settle. The star never blocks the UI.
  */
-/** Who can see a document (§275). Fetched when the dialog opens, never with the list. */
+/** Who can see a document (§277). Fetched when the dialog opens, never with the list. */
 export function useDocumentAccess(id: string | null) {
   return useQuery({
     queryKey: ["document-access", id],

@@ -3380,7 +3380,137 @@ to true, the Gitwork slug check removed, the eligibility check removed from `req
 the Super Admin check removed, the welcome email call removed from the sign-up, and
 `onboardingRequired` left off `createBusinessWorkspace`. Every one failed the suite.
 
-## §275 — Docs: your own, shared with you, or everyone, and cards that scale
+## §275 — HQ shows less at once: four figures, Needs you, and one tabbed panel
+
+Dan, 10 Dec 2026, with a screenshot of `/app`: "so much going on in here, I just can't see it
+all". Shown three layouts, he picked the one that keeps every card: "I don't mind the cards etc
+... just there is so much it just doesn't become useful". So nothing left HQ. It stopped being on
+screen all at once.
+
+### What an admin's HQ is now
+
+1. The context strip (date, greeting, who's off, Money · Analytics · Starters), unchanged.
+2. **Four plain figures**: My tasks, Care waiting, Pulse health, Next meeting. The Standups
+   figure moved into the Standups tab. The coloured side strokes are gone: four of five tiles
+   carried one, so none of them stood out. A small dot by the label marks a figure that needs
+   you (danger or warning); success and brand stay quiet.
+3. **`01 // NEEDS YOU`**, unchanged.
+4. **One tabbed panel**: Desk · Standups · Clients · Mail & calendar · Workspace. Its cards
+   number from `02`, whichever tab is open.
+   - **Desk** is the On your desk card. With nothing waiting it now says so (`whenEmpty`)
+     instead of vanishing, which would leave a tab opening on a blank panel.
+   - **Standups** is the Daily roll-up and the DevOps broadcast (only for those who could see
+     them before: Admin+ or `tasks.publish`).
+   - **Clients** and **Mail & calendar** are the old feed tiles; **Workspace** is the summary
+     tiles (Pulse, Care, Docs, Launchpad, Team leave, Expenses, HR) and the Agentic workflow
+     card. Each tab shows only when it has something the viewer may see.
+
+The open tab is remembered per browser (`foundry.hq.tab.v1`, behind try/catch). Arrow keys move
+between tabs. The **My tasks** figure still links to `#hq-desk`, which now opens the Desk tab
+from any other; `#hq-rollup` opens Standups.
+
+### What it loads
+
+**Only the open tab is mounted**, so a closed tab's cards make no request. The page used to
+fetch for every card at once. Now Gmail, the roll-up roster and its end-of-day preview, the
+broadcast history, the Pulse scan list, the Care client list, the HR overview and the automation
+data wait for their tab. Some tabs share queries with what is always on screen and still load
+up front: the calendar (Next meeting), the client list (HQ reads it for Launchpad), and the
+leave, expenses and Docs lists (the Desk). Switching back to a tab is a cache hit. No query was
+added. On the demo, the cards on screen at load went from 19 to 6.
+
+### Two things worth knowing
+
+- **An in-page `#` link on a figure tile is a plain `<a>`, not Next's `<Link>`.** `<Link>` moves
+  the hash through the router and never fires `hashchange`, so the tab never opened. Found in
+  the browser; nothing in the gate would have.
+- **The figure row's columns are data** (`TODAY_BAND_GRID` in `src/lib/hq-rows.ts`). The old
+  rule put four tiles in three columns between 1024 and 1279px, leaving an empty cell. Four is
+  now two-up below `xl` (a 2×2 block on a phone rather than ~450px of stacked figures) and one
+  row from `xl`.
+
+### Not changed
+
+The developer HQ (`DevOverview`) keeps its layout and gets the calmer figure tiles. The guest
+HQ and the Needs you card are unchanged. `/demo/hq` renders the real `AppOverview`, so the demo
+follows on its own.
+
+### The dock bar is hidden on HQ
+
+Dan, asked whether the pinned On Your Desk dock should stay on HQ now that the Desk tab repeats
+it: "Hide it on HQ". **Only the collapsed bar goes**, on `/app` and `/demo/hq`
+(`isDeskTabPage` in `src/lib/hq-rows.ts`). The drawer itself stays mounted, so **⌘J still
+opens it on HQ** for Inbox, Meetings, Alerts and the Brief, and every other page keeps the bar.
+On a phone this also frees the 48px the bar covered at the bottom of HQ.
+
+Checking that in the demo turned up a crash: the demo's fake desk-attention response has no
+`purgeReview`, so `PurgeReviewBanner` threw and the error boundary swallowed the whole drawer
+for an admin. The real API always sends it; the banner now reads it with `?.`.
+
+### Tests
+
+`src/lib/__tests__/hq-today-grid.test.ts`: every tile count fills its rows at every width, each
+column count is written into the class it applies, and no figure tile has a side stroke. Proved
+by putting the old four-tile rule back (`lg:grid-cols-3`): it failed on the empty cell.
+Checked in the browser on `/demo/hq` at 1440 and 1280 (light and dark) and 375 (light and dark):
+every tab, numbering, the remembered tab across a reload, the `#hq-desk` link from two other
+tabs, and no sideways scroll on the phone. `/demo/dev` was checked for the shared figure row.
+The dock: no bar on `/demo/hq` at 1280 and 375, ⌘J opens and closes the drawer there (dark),
+and the bar still shows on `/demo/dev`. `isDeskTabPage` is tested, and a source check that only
+the bar (not the panel or the phone sheet) depends on it fails if the bar is shown again.
+
+## §276 — Platform moves from the sidebar into Settings → Labs
+
+Dan, 10 Dec 2026: the Platform item in the sidebar footer ("Platform · All businesses", under the
+AI spend card and Handbook) should live in Settings instead of cluttering the sidebar.
+
+### Where it went, and why Labs rather than a rail row
+
+**Settings → Labs, in a group of its own at the top, shown only to platform admins.** Two homes
+were possible: a row in the Settings rail that links through to `/app/platform`, or an entry in
+Labs. Labs won on both rules that apply:
+
+- **CLAUDE.md §4a.** `/app/<name>` with a sidebar item is for a main product. Platform is not one a
+  business uses; it is Gitwork's own internal console, and "an experiment or internal-only
+  surface → Settings → Labs" is exactly the rule. It keeps its route; Labs is the entry point.
+- **The rail is already at its cap.** `settings-rail.test.ts` holds it to 15 rows and it has 15
+  (`RAIL_ENTRY_COUNT` counts every row, gated or not). A sixteenth row would break a rule Dan set
+  for the rail, and a rail row is meant to open a Settings section, not leave Settings.
+
+The entry follows the other Labs rows: **Open** with the external-link arrow, opening in a new tab.
+
+### What changed
+
+- `src/components/app-shell.tsx`: both sidebar entries are gone (the desktop footer and the
+  mobile drawer), with the `BuildingOffice2Icon` import and the `isPlatformAdmin` read they used.
+- `src/components/settings/labs-panel.tsx`: a **Platform** group with one entry, **Platform
+  console**, linking to `/app/platform`. The group carries `platformAdminOnly` and is filtered on
+  `/api/account`'s `isPlatformAdmin`, so a workspace Super Admin who is not a platform admin
+  doesn't see it, nor does an older cached account without the flag.
+- **The gate is unchanged.** `/app/platform` still 404s anyone who isn't a platform admin on a
+  live `isPlatformAdminUserId` read, every `/api/platform` route still calls
+  `requirePlatformAdmin`, and the path stays in `UNGATED_APP_PREFIXES`. Hiding the Labs row is
+  tidiness, not access control.
+- **⌘K never had it.** The command menu's "Go to" list is `primaryNav`, and Platform was in the
+  footer, so nothing there changes. Nothing else in `src/` linked to `/app/platform`.
+- CLAUDE.md §4 gains a Platform row and §4a names it; ONBOARDING.md's list of where surfaces live
+  mentions it; `docs/multi-tenant-roadmap.md` no longer calls it a sidebar item.
+
+### Known gap
+
+Labs is itself Super-Admin-only and part of the `labs` workspace module. A platform admin switched
+into a business where they are not a Super Admin, or which doesn't have Labs, has no Settings route
+to Platform there; they switch back to Gitwork, where both always hold. `/app/platform` itself
+still opens from any workspace.
+
+### Tests
+
+`src/components/settings/__tests__/labs-platform.test.tsx`: a platform admin sees the entry and its
+link to `/app/platform`; a Super Admin who isn't one, and an account without the flag, see neither;
+and `app-shell.tsx` no longer contains `/app/platform`. Proved by breaking the filter (every group
+shown): both hiding tests failed.
+
+## §277 — Docs: your own, shared with you, or everyone, and cards that scale
 
 Dan, 10 Dec 2026: "these cards are going to need to have a redesign, i think the more we had the
 more unwieldy this is going to become, also make it so that only your created documents are here,

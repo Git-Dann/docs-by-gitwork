@@ -4,7 +4,8 @@ import { GettingStartedCard } from "@/components/dashboard/getting-started-card"
 import { MemberTourCard } from "@/components/dashboard/member-tour-card";
 import Link from "next/link";
 
-import { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
 import { rowHeight, rowsOf } from "@/lib/hq-rows";
 import dynamic from "next/dynamic";
 import PulseWidget from "@/components/dashboard/pulse-widget";
@@ -59,6 +60,8 @@ type GridEntry = {
   size: WidgetSize;
   /** Module permission required to see this widget (undefined = always shown). */
   module?: string;
+  /** Which HQ tab it lives under (§275). */
+  tab: Exclude<HqTab, "desk" | "standups">;
 };
 
 const ROW_HEIGHT = 220;
@@ -73,23 +76,23 @@ const TILE_GAP = 12;
 // fill the full width (3→2-span, 2→3-span, 1→6-span), so there is never a
 // blank cell — and numbering stays sequential because the parent assigns it.
 const GRID: GridEntry[] = [
-  { component: ClientsWidget,   band: "feed",    size: "md", module: "clients" },
+  { component: ClientsWidget,   band: "feed",    size: "md", module: "clients", tab: "clients" },
   // Gmail and Calendar are client-work feeds, so they come with Portal. Someone who runs
   // the team rather than client work (People & office) doesn't get them (Nov 2026).
-  { component: GmailWidget,     band: "feed",    size: "md", module: "clients", requires: "google" },
-  { component: CalendarWidget,  band: "feed",    size: "md", module: "clients", requires: "google" },
-  { component: PulseWidget,     band: "summary", size: "sm", module: "pulse" },
-  { component: CareWidget,      band: "summary", size: "sm", module: "support" },
-  { component: ProposalsWidget, band: "summary", size: "sm", module: "proposals" },
+  { component: GmailWidget,     band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
+  { component: CalendarWidget,  band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
+  { component: PulseWidget,     band: "summary", size: "sm", module: "pulse", tab: "workspace" },
+  { component: CareWidget,      band: "summary", size: "sm", module: "support", tab: "workspace" },
+  { component: ProposalsWidget, band: "summary", size: "sm", module: "proposals", tab: "workspace" },
   // Gated on `clients` (it reads the Portal client list), and the component itself
   // returns null when no client has a Launchpad — so the tile is absent rather than
   // reporting a healthy-looking 0 for a workspace that has never used the feature.
-  { component: LaunchpadWidget, band: "summary", size: "sm", module: "clients", requires: "launchpad" },
+  { component: LaunchpadWidget, band: "summary", size: "sm", module: "clients", requires: "launchpad", tab: "workspace" },
   // For leave approvers and HR. The server scopes both to Gitwork staff for an approver
   // who isn't an Admin.
-  { component: TeamLeaveWidget, band: "summary", size: "sm", module: "backstage.approve" },
-  { component: ExpensesWidget,  band: "summary", size: "sm", module: "backstage.expenses" },
-  { component: HrWidget,        band: "summary", size: "sm", module: "hr.manage" },
+  { component: TeamLeaveWidget, band: "summary", size: "sm", module: "backstage.approve", tab: "workspace" },
+  { component: ExpensesWidget,  band: "summary", size: "sm", module: "backstage.expenses", tab: "workspace" },
+  { component: HrWidget,        band: "summary", size: "sm", module: "hr.manage", tab: "workspace" },
 ];
 
 type NumberedTile = GridEntry & { number: number };
@@ -278,12 +281,39 @@ export function AppOverview() {
   const clientList = useClientList();
   const isAdmin = isAtLeast(account.data?.role ?? "", "ADMIN");
   const { viewAs, viewAsUser, effectivePermissions } = useViewAs(isAdmin);
-  // "On your desk" self-hides on an empty desk; it reports its render state so
-  // the dashboard numbering below stays gap-free (declared before any early
-  // return to respect the rules of hooks).
-  const [deskVisible, setDeskVisible] = useState(false);
-  // "Needs you" hides when the viewer can read none of its sources; same reporting as the desk.
+  // "Needs you" hides when the viewer can read none of its sources; it reports that so the
+  // numbering below stays gap-free (declared before any early return, for the rules of hooks).
   const [needsVisible, setNeedsVisible] = useState(true);
+  // The one tab of the HQ panel that is open (§275), remembered per browser.
+  const [tab, setTabState] = useState<HqTab>("desk");
+  const setTab = useCallback((next: HqTab) => {
+    setTabState(next);
+    try {
+      window.localStorage.setItem(HQ_TAB_KEY, next);
+    } catch {
+      /* blocked storage: the choice lasts this visit */
+    }
+  }, []);
+  useEffect(() => {
+    try {
+      const saved = window.localStorage.getItem(HQ_TAB_KEY);
+      if (saved && (HQ_TABS as readonly string[]).includes(saved)) setTabState(saved as HqTab);
+    } catch {
+      /* blocked storage: Desk */
+    }
+    // The figure row's "My tasks" links to #hq-desk: open that tab and bring it into view.
+    // The hash is cleared afterwards so a second click fires again.
+    const onHash = () => {
+      const target = HASH_TAB[window.location.hash];
+      if (!target) return;
+      setTabState(target);
+      history.replaceState(null, "", window.location.pathname + window.location.search);
+      requestAnimationFrame(() => document.getElementById("hq-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+    };
+    onHash();
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
 
   // Wait for role/permissions so a restricted developer never flashes the full
   // agency grid before their task-focused view loads.
@@ -377,26 +407,26 @@ export function AppOverview() {
   }
 
 
-  // ── Sequential numbering, computed from what actually renders so there are
-  //    never holes (01, 02, 03 …). The desk card is always slot 1 when shown;
-  //    the roll-up follows; then the bento feeds, then the bento summaries. ──
-  const needsNumber = needsVisible ? 1 : 0;
-  const deskNumber = needsNumber + 1;
-  let counter = needsNumber + (deskVisible ? 1 : 0);
-  const rollupNumber = canPublishRollup ? (counter += 1) : 0;
-  const broadcastNumber = canBroadcast ? (counter += 1) : 0;
-  const feeds = widgets
-    .filter((w) => w.band === "feed")
-    .map((w) => ({ ...w, number: (counter += 1) }));
-  const summaries = widgets
-    .filter((w) => w.band === "summary")
-    .map((w) => ({ ...w, number: (counter += 1) }));
+  // ── Sequential numbering, computed from what actually renders so there are never
+  //    holes (01, 02, 03 …). Needs you is 01; the open tab's cards follow it. Only one
+  //    tab is drawn at a time, so each tab numbers from the same starting point. ──
+  const base = needsVisible ? 2 : 1;
+  const canSeeAgentic = canSeeTasks && canSeeSignoff && canManageClientRecords;
+  const numbered = (t: HqTab) => widgets.filter((w) => w.tab === t).map((w, i) => ({ ...w, number: base + i }));
+  const clientTiles = numbered("clients");
+  const inboxTiles = numbered("inbox");
+  const workspaceTiles = numbered("workspace");
 
-  // The today band is two-up only when the desk card AND a right-column card
-  // (roll-up and/or broadcast, stacked) are both present, else the lone card
-  // spans full width — no half-empty row.
-  const hasRightColumn = canPublishRollup || canBroadcast;
-  const todayTwoUp = deskVisible && hasRightColumn;
+  // A tab shows only when it has something this viewer may see. Desk always shows: it says
+  // so when nothing is waiting.
+  const available: HqTab[] = HQ_TABS.filter((t) => {
+    if (t === "desk") return true;
+    if (t === "standups") return canPublishRollup || canBroadcast;
+    if (t === "clients") return clientTiles.length > 0;
+    if (t === "inbox") return inboxTiles.length > 0;
+    return workspaceTiles.length > 0 || canSeeAgentic;
+  });
+  const activeTab: HqTab = available.includes(tab) ? tab : "desk";
 
   return (
     <div className="space-y-5">
@@ -426,13 +456,12 @@ export function AppOverview() {
       {/* A new achievement tier is announced wherever you land; no UI of its own. */}
       {previewPerms === null ? <AchievementCelebrator /> : null}
 
-      {/* What needs me now: a few figures, each a link to where it's dealt with. Every
-          tile reads a query a card below already makes, and only shows to someone who
-          can see that card. */}
+      {/* What needs me now: four plain figures, each a link to where it's dealt with. The
+          standups figure lives in the Standups tab now (§275), so the row is four, not five. */}
       <HqTodayBand
         access={{
           tasks: canSeeTasks,
-          rollup: canPublishRollup,
+          rollup: false,
           care: showAll || resolvedPermissions.includes("support"),
           pulse: showAll || resolvedPermissions.includes("pulse"),
           calendar: canSeeTasks,
@@ -441,45 +470,108 @@ export function AppOverview() {
 
       {/* Needs you: one ranked list of what every watcher found, each a link to where it's
           dealt with (src/lib/needs-you.ts). */}
-      <NeedsYouCard index={needsNumber || 1} onVisibilityChange={setNeedsVisible} />
+      <NeedsYouCard index={1} onVisibilityChange={setNeedsVisible} />
 
-      {/* Today band — "On your desk" (personal to-do, auto-hides when empty)
-          and the DevOps lead's "Daily roll-up". Side-by-side only when both
-          render; otherwise the present card fills the row. */}
-      <div className={todayTwoUp ? "grid items-stretch gap-3 xl:grid-cols-2" : ""}>
-        <div
-          id="hq-desk"
-          className={cn("scroll-mt-4", todayTwoUp && "xl:relative xl:min-h-[420px]", !deskVisible && "contents")}
-        >
-        <OnYourDeskCard
-          index={deskNumber}
-          onVisibilityChange={setDeskVisible}
-          canApprove={canApprove}
-          canSeeTasks={canSeeTasks}
-          canSeeSignoff={canSeeSignoff}
-          // Side by side, the desk card fills the row and scrolls inside, so the row ends
-          // level with the roll-up column however long the desk is: no gap under either.
-          className={todayTwoUp ? "xl:absolute xl:inset-0" : undefined}
-        />
-        </div>
-        {hasRightColumn ? (
-          <div id="hq-rollup" className="flex scroll-mt-4 flex-col gap-3">
-            {canPublishRollup ? <DailyRollup index={rollupNumber} canPublish={canActuallyPublish} className="flex-1" /> : null}
-            {canBroadcast ? <BroadcastComposer index={broadcastNumber} enabled /> : null}
-          </div>
+      {/* Everything else, one tab at a time (§275). Dan, Dec 2026: "there is so much it
+          just doesn't become useful". Nothing left HQ; it stopped being on screen at once.
+          Only the open tab is mounted, so a closed tab costs no requests. */}
+      <section id="hq-panel" className="scroll-mt-4 space-y-3" aria-label="More on HQ">
+        {available.length > 1 ? (
+          <HqTabBar tabs={available} active={activeTab} onChange={setTab} />
         ) : null}
-      </div>
-
-      {/* Module bento — two gap-free bands, filtered to the user's access. */}
-      {(feeds.length > 0 || summaries.length > 0) && (
-        <div className="space-y-3">
-          {feeds.length > 0 && <BentoBand tiles={feeds} band="feed" />}
-          {summaries.length > 0 && <BentoBand tiles={summaries} band="summary" />}
+        <div
+          role={available.length > 1 ? "tabpanel" : undefined}
+          id={`hq-tabpanel-${activeTab}`}
+          aria-labelledby={available.length > 1 ? `hq-tab-${activeTab}` : undefined}
+        >
+          {activeTab === "desk" ? (
+            <OnYourDeskCard
+              index={base}
+              canApprove={canApprove}
+              canSeeTasks={canSeeTasks}
+              canSeeSignoff={canSeeSignoff}
+              whenEmpty={<DeskEmpty index={base} />}
+            />
+          ) : null}
+          {activeTab === "standups" ? (
+            <div className="space-y-3">
+              {canPublishRollup ? <DailyRollup index={base} canPublish={canActuallyPublish} /> : null}
+              {canBroadcast ? <BroadcastComposer index={canPublishRollup ? base + 1 : base} enabled /> : null}
+            </div>
+          ) : null}
+          {activeTab === "clients" ? <BentoBand tiles={clientTiles} band="feed" /> : null}
+          {activeTab === "inbox" ? <BentoBand tiles={inboxTiles} band="feed" /> : null}
+          {activeTab === "workspace" ? (
+            <div className="space-y-3">
+              {workspaceTiles.length > 0 ? <BentoBand tiles={workspaceTiles} band="summary" /> : null}
+              {canSeeAgentic ? <AgenticWorkflowCard index={base + workspaceTiles.length} /> : null}
+            </div>
+          ) : null}
         </div>
-      )}
-
-      {canSeeTasks && canSeeSignoff && canManageClientRecords ? <AgenticWorkflowCard index={counter + 1} /> : null}
+      </section>
     </div>
+  );
+}
+
+/** The HQ panel's tabs. Order is fixed; a tab the viewer can't use is left out. */
+const HQ_TABS = ["desk", "standups", "clients", "inbox", "workspace"] as const;
+type HqTab = (typeof HQ_TABS)[number];
+const HQ_TAB_LABEL: Record<HqTab, string> = {
+  desk: "Desk",
+  standups: "Standups",
+  clients: "Clients",
+  inbox: "Mail & calendar",
+  workspace: "Workspace",
+};
+const HQ_TAB_KEY = "foundry.hq.tab.v1";
+/** In-page links that open a tab: the figure row's "My tasks" and older bookmarks. */
+const HASH_TAB: Record<string, HqTab> = { "#hq-desk": "desk", "#hq-rollup": "standups" };
+
+/** The settings tab bar's segmented control, as tabs; arrow keys move between them. */
+function HqTabBar({ tabs, active, onChange }: { tabs: HqTab[]; active: HqTab; onChange: (t: HqTab) => void }) {
+  const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key !== "ArrowRight" && e.key !== "ArrowLeft") return;
+    e.preventDefault();
+    const i = tabs.indexOf(active);
+    const next = tabs[(i + (e.key === "ArrowRight" ? 1 : tabs.length - 1)) % tabs.length];
+    onChange(next);
+    document.getElementById(`hq-tab-${next}`)?.focus();
+  };
+  return (
+    <div role="tablist" aria-label="HQ" className={segmentedTabsClass} onKeyDown={onKeyDown} data-hq-tabs>
+      {tabs.map((t) => (
+        <button
+          key={t}
+          id={`hq-tab-${t}`}
+          type="button"
+          role="tab"
+          aria-selected={t === active}
+          aria-controls={`hq-tabpanel-${t}`}
+          tabIndex={t === active ? 0 : -1}
+          onClick={() => onChange(t)}
+          className={segmentedTabClass(t === active)}
+        >
+          {HQ_TAB_LABEL[t]}
+        </button>
+      ))}
+    </div>
+  );
+}
+
+/** The Desk tab with nothing on it: said once, plainly, in the card's own frame. */
+function DeskEmpty({ index }: { index: number }) {
+  return (
+    <section className="widget-card" data-hq-card="desk">
+      <div className="widget-header">
+        <span className="widget-header__label">
+          <span className="widget-header__label--number">{String(index).padStart(2, "0")}</span>
+          {" // ON YOUR DESK"}
+        </span>
+      </div>
+      <p className="widget-body text-sm text-[var(--text-3)]">
+        Nothing waiting on you: no overdue tasks, approvals or sign-offs.
+      </p>
+    </section>
   );
 }
 

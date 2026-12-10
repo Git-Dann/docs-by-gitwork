@@ -787,7 +787,7 @@ const searchProject = tool({
               documentType: { in: scope.documentTypes },
               title: contains,
             },
-            // Visibility (§275): the asker's own reach, or only "everyone" docs in a channel.
+            // Visibility (§277): the asker's own reach, or only "everyone" docs in a channel.
             dispatchDocumentWhere(scope.user, scope.inChannel),
           ],
         },

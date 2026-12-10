@@ -23,7 +23,7 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    // In the caller's workspace AND visible to them (§275); a private doc reads as missing.
+    // In the caller's workspace AND visible to them (§277); a private doc reads as missing.
     const document = await prisma.document.findFirst({
       where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
       include: proposalInclude,

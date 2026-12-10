@@ -32,7 +32,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
     const doc = await prisma.document.findFirst({
-      // In the caller's workspace AND visible to them (§275).
+      // In the caller's workspace AND visible to them (§277).
       where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
       select: {
         id: true,

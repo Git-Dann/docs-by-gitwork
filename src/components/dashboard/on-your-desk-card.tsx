@@ -33,6 +33,7 @@ import type { LeaveType, StaffingAlert } from "@/types/backstage";
 import { formatDateRange, formatDay } from "@/components/backstage/format";
 import { CalendarDaysIcon, GlobeAltIcon } from "@heroicons/react/24/solid";
 import { useEffect, useState } from "react";
+import { SkeletonBlock } from "@/components/ui/motion/skeleton";
 
 const LEAVE_LABEL: Record<LeaveType, string> = {
   ANNUAL: "Annual leave",
@@ -65,9 +66,15 @@ interface OnYourDeskCardProps {
   onVisibilityChange?: (visible: boolean) => void;
   /** Extra classes on the card root (e.g. h-full to match a sibling's height). */
   className?: string;
+  /**
+   * Drawn in place of nothing once everything has loaded and the desk is empty. HQ's Desk tab
+   * passes one (§275): a tab that opens on a blank panel reads as broken. While loading, a
+   * caller with a `whenEmpty` gets a skeleton rather than a flash of the empty line.
+   */
+  whenEmpty?: React.ReactNode;
 }
 
-export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, onVisibilityChange, className }: OnYourDeskCardProps) {
+export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, onVisibilityChange, className, whenEmpty }: OnYourDeskCardProps) {
   // Tasks — scoped to the current user's assignments. A super admin/admin doesn't
   // want the whole workspace's 242 overdue bleeding into their "On your desk"
   // (that's a Portal-level concern); they want what THEY own.
@@ -189,7 +196,15 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
     onVisibilityChange?.(hasAnything);
   }, [hasAnything, onVisibilityChange]);
 
-  if (!hasAnything) return null;
+  if (!hasAnything) {
+    if (whenEmpty === undefined) return null;
+    const loading =
+      (canSeeTasks && taskAttention.isPending) ||
+      staffingAlerts.isPending ||
+      (canApprove && (leaveQuery.isPending || expensesQuery.isPending)) ||
+      (canSeeSignoff && proposalQuery.isPending);
+    return loading ? <SkeletonBlock /> : <>{whenEmpty}</>;
+  }
 
   return (
     <section className={cn("widget-card", className)} data-hq-card="desk">

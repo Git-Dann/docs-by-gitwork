@@ -1,5 +1,5 @@
 /**
- * Docs visibility, the pure part (§275): no Prisma client, no Next runtime, so the list
+ * Docs visibility, the pure part (§277): no Prisma client, no Next runtime, so the list
  * serializer in `server/proposals.ts` (imported by plain unit tests) and the browser can both use
  * it. The query side of the rule lives in `server/documents-scope.ts`.
  */
@@ -19,13 +19,13 @@ export type DocsViewer = Pick<EffectiveUser, "id" | "workspaceId" | "role"> | nu
 /**
  * Admins and Super Admins see every document in the workspace, whatever its visibility (Dan,
  * 10 Dec 2026). Everyone else sees their own, the ones set to everyone, and the ones shared with
- * them (§275). The API key (null) sees everything, as it always has.
+ * them (§277). The API key (null) sees everything, as it always has.
  */
 export function seesEveryDocument(user: DocsViewer): boolean {
   return !user || isAtLeast(user.role, "ADMIN");
 }
 
-/** The documents a person can reach on their own account, admin or not (§275). */
+/** The documents a person can reach on their own account, admin or not (§277). */
 export function documentReachWhere(userId: string): Prisma.DocumentWhereInput {
   return {
     OR: [
@@ -47,7 +47,7 @@ export function documentVisibleWhere(user: DocsViewer): Prisma.DocumentWhereInpu
 
 /**
  * Changing who can see a document, archiving it and deleting it belong to its owner, and to
- * Admins and Super Admins. People it is shared with can edit it but not do these (§275).
+ * Admins and Super Admins. People it is shared with can edit it but not do these (§277).
  */
 export function canManageDocumentAccess(user: DocsViewer, ownerId: string): boolean {
   return seesEveryDocument(user) || user!.id === ownerId;
@@ -103,7 +103,7 @@ export function visibilityLabel(
 }
 
 /**
- * Dispatch's document reads (§275). In a direct message it answers as the asker, so it sees what
+ * Dispatch's document reads (§277). In a direct message it answers as the asker, so it sees what
  * they see. In a channel the answer is read by everyone there, whatever they can open, so it only
  * mentions documents set to everyone: a private or named-share document's title must not reach a
  * room through the assistant.

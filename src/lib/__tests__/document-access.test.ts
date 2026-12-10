@@ -1,5 +1,5 @@
 /**
- * Docs visibility (§275): who sees a document, who may change that, and what the card says.
+ * Docs visibility (§277): who sees a document, who may change that, and what the card says.
  * The query half (`documentVisibleWhere`) and the in-memory half (`rowVisibleTo`) must agree, so
  * both are run over the same table of cases.
  */

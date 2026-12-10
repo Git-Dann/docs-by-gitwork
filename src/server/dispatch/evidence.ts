@@ -102,7 +102,7 @@ export interface GatherArgs {
   /** Document types the asker may see (`allowedDocTypesForUser`). A developer is not shown that a
    *  proposal or contract exists. Omitted = every type (server callers only). */
   documentTypes?: DocumentType[];
-  /** Docs visibility (§275): who the answer is for. Omitted = every document (server callers only). */
+  /** Docs visibility (§277): who the answer is for. Omitted = every document (server callers only). */
   documentWhere?: Prisma.DocumentWhereInput;
 }
 

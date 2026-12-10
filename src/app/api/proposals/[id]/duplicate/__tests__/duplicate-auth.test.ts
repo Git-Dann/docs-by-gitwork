@@ -104,7 +104,7 @@ function documentRow(overrides: Record<string, unknown> = {}) {
  * Stand-in for Prisma's own `where` handling: return the row only when every filter matches.
  * That's what makes `where: { id, workspaceId }` meaningful in these tests — an out-of-workspace
  * id resolves to null exactly as the database would return no row. It understands the AND / OR
- * and `members: { some: { userId } }` that the visibility rule (§275) adds.
+ * and `members: { some: { userId } }` that the visibility rule (§277) adds.
  */
 function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([key, value]) => {
@@ -189,7 +189,7 @@ describe("POST /api/proposals/[id]/duplicate — workspace scoping", () => {
   });
 });
 
-describe("POST /api/proposals/[id]/duplicate — visibility (§275)", () => {
+describe("POST /api/proposals/[id]/duplicate — visibility (§277)", () => {
   it("404s someone else's private document, as if it did not exist", async () => {
     seed([documentRow({ id: "private", documentType: "HANDOVER", visibility: "PRIVATE", ownerId: "user-9" })]);
     getEffectiveUserOrNull.mockResolvedValue(member({ permissions: ["docs.manage"] }));

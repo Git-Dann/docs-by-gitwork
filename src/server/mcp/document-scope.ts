@@ -14,7 +14,7 @@
  *    client that they own. A client-less document is someone's own internal draft; one owned
  *    by somebody else is not theirs to read.
  *
- * And on top of that, since §275, the same visibility rule the Docs library applies: a document
+ * And on top of that, since §277, the same visibility rule the Docs library applies: a document
  * is private to its owner unless it is set to everyone or shared with them by name, and Admins and
  * Super Admins see every one. Both rules must pass. The client rule alone would hand a developer
  * a colleague's private draft for a client they both work on.
@@ -55,7 +55,7 @@ export function documentInScope(
   return doc.ownerId === user.id;
 }
 
-/** The client rule AND the visibility rule (§275), as one `where` for a list. */
+/** The client rule AND the visibility rule (§277), as one `where` for a list. */
 export async function documentScopeWhere(user: EffectiveUser): Promise<Prisma.DocumentWhereInput> {
   const all = canSeeAllClients(user);
   return {
@@ -64,7 +64,7 @@ export async function documentScopeWhere(user: EffectiveUser): Promise<Prisma.Do
 }
 
 /**
- * The visibility rule (§275) for one row. Needs the database only for a SHARED document that
+ * The visibility rule (§277) for one row. Needs the database only for a SHARED document that
  * isn't theirs, to ask whether they are one of the people it's shared with.
  */
 export async function visibleToUser(

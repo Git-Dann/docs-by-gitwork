@@ -34,7 +34,7 @@ export async function loadDocumentForViewer(
   id: string,
 ): Promise<ProposalDocument | null> {
   // Type-agnostic: any document type is fetched by id — the editor is generic. id is a cuid.
-  // In the viewer's workspace AND visible to them (§275): a private document is "not found".
+  // In the viewer's workspace AND visible to them (§277): a private document is "not found".
   const document = await prisma.document.findFirst({
     where: await documentForViewerWhere(id, user),
     include: proposalInclude,

@@ -83,7 +83,7 @@ function notFound(what: string): Error {
 
 /**
  * The guard every `documents/[id]/*` and `proposals/[id]/*` route runs before anything else:
- * the document must be in the caller's workspace AND visible to them (§275), or the request ends
+ * the document must be in the caller's workspace AND visible to them (§277), or the request ends
  * as a 404. A private document reads as missing, not forbidden, so its id can't be probed.
  * Throws, so a route's existing `fromError` turns it into the response.
  */

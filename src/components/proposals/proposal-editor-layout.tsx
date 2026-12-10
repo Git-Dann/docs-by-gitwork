@@ -1351,7 +1351,7 @@ export function ProposalEditorLayout({
                 six lookalike buttons in a row. Row 2 keeps only what you touch WHILE writing:
                 the pane toggles and undo/redo. */}
             <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
-              {/* Who inside the workspace can open it (§275). Not the client link: that's Share. */}
+              {/* Who inside the workspace can open it (§277). Not the client link: that's Share. */}
               <DocumentAccessButton documentId={proposalId} documentTitle={draft?.title} className={TOOL_BTN} />
               <Link
                 href={`/app/docs/${proposalId}/preview`}

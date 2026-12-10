@@ -25,7 +25,7 @@ enum DocumentType {
   OTHER // Blank / freeform document
 }
 
-// Who inside the workspace may open a document (§275). Not the public client link: that is
+// Who inside the workspace may open a document (§277). Not the public client link: that is
 // `Document.isShared` + `shareToken`. Admins and Super Admins see every document whatever this says.
 enum DocumentVisibility {
   PRIVATE // The owner only
@@ -720,10 +720,10 @@ model Document {
   documentNumber    String?            @unique // e.g. PROP-2026-014, SLA-2026-003
   // ── Organisation (P0) ───────────────────────────────────────────────
   labels            Json? // Array of workspace-defined label strings (["Q2", "Renewal", …])
-  // RETIRED (§275): the old workspace-wide star. Stars are per person now (DocumentFavorite).
+  // RETIRED (§277): the old workspace-wide star. Stars are per person now (DocumentFavorite).
   // Kept, unread, so the deploy is purely additive; no document had it set when it was retired.
   isFavorite        Boolean            @default(false)
-  // Who inside the workspace may open it (§275). Defaults to the owner only: every existing
+  // Who inside the workspace may open it (§277). Defaults to the owner only: every existing
   // document landed PRIVATE on deploy, at Dan's request (10 Dec 2026).
   visibility        DocumentVisibility @default(PRIVATE)
   members           DocumentMember[]
@@ -773,7 +773,7 @@ model Document {
   @@index([documentType, updatedAt])
 }
 
-/// The people a SHARED document is shared with (§275). The owner is never a row here.
+/// The people a SHARED document is shared with (§277). The owner is never a row here.
 /// One row per (document, person) is enforced in code (`setDocumentAccess` replaces the whole
 /// set), not by a unique constraint: Prisma refuses any new unique as possible data loss (§2).
 model DocumentMember {
@@ -789,7 +789,7 @@ model DocumentMember {
   @@index([userId])
 }
 
-/// A person's own star on a document (§275). Replaces the workspace-wide `Document.isFavorite`.
+/// A person's own star on a document (§277). Replaces the workspace-wide `Document.isFavorite`.
 /// One row per (document, person), enforced in code for the same reason as DocumentMember.
 model DocumentFavorite {
   id         String   @id @default(cuid())

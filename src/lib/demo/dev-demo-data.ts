@@ -5773,7 +5773,7 @@ export function resolveDemoApi(
 
   // Docs.
   if (pathname === "/api/proposals") return demoProposals;
-  // Who can see a document (§275): the demo viewer owns it unless the list says otherwise.
+  // Who can see a document (§277): the demo viewer owns it unless the list says otherwise.
   {
     const am = pathname.match(/^\/api\/documents\/([^/?#]+)\/access$/);
     if (am) {

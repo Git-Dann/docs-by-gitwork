@@ -16,7 +16,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { slug } = await context.params;
     const viewer = await getEffectiveUserOrNull(request);
-    // The viewer cuts the client's documents list to the ones they may see (§275).
+    // The viewer cuts the client's documents list to the ones they may see (§277).
     const client = await getDerivedClientDetail(await workspaceIdForRequest(request), slug, viewer);
 
     if (!client) {

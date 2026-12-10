@@ -322,7 +322,7 @@ export interface WorkspaceDocAnalyticsOptions {
   documentType?: DocumentType | "ALL";
   from?: Date;
   to?: Date;
-  /** Docs visibility (§275): the documents the viewer can see. Omitted = all (server callers). */
+  /** Docs visibility (§277): the documents the viewer can see. Omitted = all (server callers). */
   visibleWhere?: Prisma.DocumentWhereInput;
 }
 

@@ -1,5 +1,5 @@
 /**
- * Who inside the workspace may open a document (§275): read it, and change it.
+ * Who inside the workspace may open a document (§277): read it, and change it.
  *
  * The rule itself (who sees what) lives in `documents-scope.ts`, next to the workspace guard every
  * Docs route already runs, so a route cannot check one and forget the other. This module is the
@@ -124,7 +124,7 @@ export async function setDocumentAccess(
 }
 
 /**
- * Star or unstar a document for one person (§275). Stars used to be one flag for the whole team.
+ * Star or unstar a document for one person (§277). Stars used to be one flag for the whole team.
  * Delete-then-create keeps one row per person without a unique constraint.
  */
 export async function setDocumentFavorite(documentId: string, userId: string, isFavorite: boolean): Promise<void> {

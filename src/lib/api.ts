@@ -294,7 +294,7 @@ export async function deleteProposal(id: string): Promise<{ ok: boolean }> {
   });
 }
 
-/** Who inside the workspace can open a document (§275). Not the public client link. */
+/** Who inside the workspace can open a document (§277). Not the public client link. */
 export async function getDocumentAccess(id: string): Promise<{ access: DocumentAccessDetails }> {
   return apiFetch<{ access: DocumentAccessDetails }>(`/api/documents/${id}/access`);
 }
