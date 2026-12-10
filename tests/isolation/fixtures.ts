@@ -76,6 +76,8 @@ export type SideIds = {
   onboardingToken: string;
   onboarding: string;
   reminder: string;
+  myWorkList: string;
+  myWorkItem: string;
   message: string;
   notification: string;
   leadAction: string;
@@ -153,6 +155,8 @@ export function idsFor(side: Side): SideIds {
     onboardingToken: id(side, "onboarding-token"),
     onboarding: id(side, "onboarding"),
     reminder: id(side, "reminder"),
+    myWorkList: id(side, "my-work-list"),
+    myWorkItem: id(side, "my-work-item"),
     message: id(side, "message"),
     notification: id(side, "notification"),
     leadAction: id(side, "lead-action"),
@@ -339,6 +343,8 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.study.create({ data: { id: i.study, workspaceId: i.workspace, title: m(side, "study"), problemStatement: m(side, "study-problem") } });
   await db.clientOnboarding.create({ data: { id: i.onboarding, workspaceId: i.workspace, accessToken: i.onboardingToken, companyName: m(side, "onboarding") } });
   await db.deskReminder.create({ data: { id: i.reminder, workspaceId: i.workspace, userId: i.user, body: m(side, "reminder") } });
+  await db.myWorkList.create({ data: { id: i.myWorkList, workspaceId: i.workspace, userId: i.user, name: m(side, "my-work-list") } });
+  await db.myWorkItem.create({ data: { id: i.myWorkItem, workspaceId: i.workspace, userId: i.user, listId: i.myWorkList, title: m(side, "my-work-item"), note: m(side, "my-work-note") } });
   await db.teamMessage.create({ data: { id: i.message, workspaceId: i.workspace, authorId: i.user, subject: m(side, "team-message"), body: m(side, "team-message-body") } });
   await db.notification.create({ data: { id: i.notification, workspaceId: i.workspace, userId: i.user, event: "iso", title: m(side, "notification"), groupKey: `iso-${side}` } });
   await db.leadAction.create({ data: { id: i.leadAction, workspaceId: i.workspace, clientId: i.client, title: m(side, "lead-action") } });

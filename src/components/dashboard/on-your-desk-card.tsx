@@ -229,10 +229,18 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
         </span>
       </div>
 
-      <div className="widget-body min-h-0 flex-1 space-y-5 overflow-y-auto">
+      {/* Two columns when there is something on both sides (§282): your tasks on the left,
+          approvals, sign-offs and who's away on the right. Full-width, one column of rows
+          stretched each task to 1,800px with its date at the far end. */}
+      <div
+        className={cn(
+          "widget-body grid min-h-0 flex-1 grid-cols-1 items-start gap-x-8 gap-y-5 overflow-y-auto",
+          hasTasks && (hasApprovals || hasSignoff || hasUpcoming) && "lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]",
+        )}
+      >
         {/* ─── Tasks ──────────────────────────────────────────────────────── */}
         {hasTasks ? (
-          <div>
+          <div className="min-w-0">
             <SectionHeader title="Tasks" href="/app/portal" hrefLabel="Open Portal" />
             <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px]">
               <span className="text-[var(--text-4)]">Standup →</span>
@@ -396,6 +404,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
           </div>
         ) : null}
 
+        {hasApprovals || hasSignoff || hasUpcoming ? (
+        <div className="min-w-0 space-y-5">
         {/* ─── Approvals ──────────────────────────────────────────────────── */}
         {hasApprovals ? (
           <SectionHeader title="Approvals" href="/app/backstage" hrefLabel="Backstage" />
@@ -515,6 +525,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
           <button type="button" onClick={toggleExpanded} className="w-full text-center text-[11px] text-[var(--brand-700)] hover:underline">
             {expanded ? "Show fewer" : `Show ${Math.min(upcomingAlerts.length, 6) - SHORT_CAP} more upcoming`}
           </button>
+        ) : null}
+        </div>
         ) : null}
       </div>
     </section>

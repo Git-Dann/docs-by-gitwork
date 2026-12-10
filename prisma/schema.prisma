@@ -250,6 +250,8 @@ model User {
   oauthTokens               OAuthToken[]
   mcpConnections            McpConnection[]
   deskReminders             DeskReminder[]
+  myWorkItems               MyWorkItem[]
+  myWorkLists               MyWorkList[]
   broadcastsCreated         Broadcast[]             @relation("BroadcastCreator")
   handbookArticles          HandbookArticle[]       @relation("HandbookAuthor")
   aiUsageLogs               AiUsageLog[]            @relation("AiUsageUser")
@@ -530,6 +532,8 @@ model Workspace {
   slackUpdateLogs             SlackUpdateLog[]
   broadcasts                  Broadcast[]
   deskReminders               DeskReminder[]
+  myWorkItems                 MyWorkItem[]
+  myWorkLists                 MyWorkList[]
   devSignalAssessments        DevSignalAssessment[]
   devSignalConfigs            DevSignalPipelineConfig[]
   devSignalOutcomeLinks       DevSignalOutcomeLink[]
@@ -5600,6 +5604,57 @@ model DeskReminder {
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([workspaceId, userId, createdAt])
+}
+
+/// My work (§282): one person's own to-dos, private to them. Deliberately NOT a Task: a Task
+/// belongs to a client and feeds its board, wiki, Timeline, budget, Dispatch and the daily Slack
+/// update, so a client-less Task would need filtering out of every one of those, and one missed
+/// filter would put someone's personal list on a client's wiki. Every read and write is scoped
+/// to userId + workspaceId (src/server/my-work.ts).
+model MyWorkItem {
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  listId      String?
+  title       String
+  note        String?   @db.Text
+  /// The day it's for, as the owner's own calendar date "YYYY-MM-DD" (no timezone to drift).
+  /// Null = no day (Inbox, or just in a list).
+  dueDate     String?
+  /// "HH:MM", 24-hour. Only meaningful with a dueDate.
+  dueTime     String?
+  /// TODO | DOING | DONE
+  status      String    @default("TODO")
+  orderKey    Float     @default(0)
+  completedAt DateTime?
+  /// MANUAL (typed in My work) | DESK (the drawer) | SLACK (/desk).
+  source      String    @default("MANUAL")
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  workspace Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  list      MyWorkList? @relation(fields: [listId], references: [id], onDelete: SetNull)
+
+  @@index([workspaceId, userId, status])
+  @@index([listId])
+}
+
+/// A list someone keeps in My work (Admin, Hiring, Personal). Private to its owner, like its items.
+model MyWorkList {
+  id          String   @id @default(cuid())
+  workspaceId String
+  userId      String
+  name        String
+  orderKey    Float    @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  workspace Workspace    @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user      User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items     MyWorkItem[]
+
+  @@index([workspaceId, userId])
 }
 
 /// A workspace-wide announcement banner shown in "On Your Desk" to everyone.

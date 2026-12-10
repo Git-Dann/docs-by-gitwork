@@ -1,5 +1,6 @@
 "use client";
 
+import { DeskMyWork } from "@/components/my-work/desk-my-work";
 import Link from "next/link";
 import { CheckCircleIcon } from "@heroicons/react/24/outline";
 import { useAccount } from "@/hooks/use-account";
@@ -151,6 +152,9 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
           />
         </div>
       </EditorialRow>
+
+      {/* My work (§282): quick add + today's own to-dos; the full list is its own page. */}
+      <DeskMyWork />
 
       {/* Needs you today — summarised: the top few things tagged / awaiting your reply. */}
       <DeskNeedsReply />

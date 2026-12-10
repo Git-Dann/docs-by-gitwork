@@ -249,8 +249,8 @@ npm run audit:clipping -- --self-test
   **The sidebar is not the full list of surfaces.** It holds the products (Foundry HQ ·
   Pulse · Staff · Docs · Portal · Monitors · Backstage · Studio) plus Handbook (Care's screens are hidden for now, §277), and everything else has an
   entry point instead — the labs in **Settings → Labs** (and, for platform admins
-  only, the Platform console of every business), Analytics, Starters and Money
-  as mono links in the **HQ context strip** (Money only for Super Admins and `clients.viewFinancials`), Settings and view-as in the **profile flyout**. Adding
+  only, the Platform console of every business), Analytics, Starters, Money and My work
+  as cards in **HQ's header** (Money only for Super Admins and `clients.viewFinancials`; My work for everyone, and private to each person, §282), Settings and view-as in the **profile flyout**. Adding
   a surface? CLAUDE.md §4a decides where it goes; a new sidebar item is almost never the answer.
 
 **Schema changes:** the deploy runs `prisma db push` *without* `--accept-data-loss`, and Prisma's

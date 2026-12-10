@@ -1819,6 +1819,39 @@ export const deskReminderUpdateSchema = z
     message: "Nothing to update",
   });
 
+// ─── My work (§282): a person's own to-dos ───────────────────────────────────
+
+const myWorkDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
+const myWorkTime = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, "Use HH:MM");
+
+export const myWorkItemCreateSchema = z.object({
+  title: z.string().trim().min(1, "Write something first").max(500),
+  note: z.string().max(20_000).optional(),
+  listId: z.string().min(1).max(64).nullable().optional(),
+  dueDate: myWorkDate.nullable().optional(),
+  dueTime: myWorkTime.nullable().optional(),
+});
+
+export const myWorkItemUpdateSchema = z
+  .object({
+    title: z.string().trim().min(1).max(500).optional(),
+    note: z.string().max(20_000).nullable().optional(),
+    listId: z.string().min(1).max(64).nullable().optional(),
+    dueDate: myWorkDate.nullable().optional(),
+    dueTime: myWorkTime.nullable().optional(),
+    status: z.enum(["TODO", "DOING", "DONE"]).optional(),
+    orderKey: z.number().finite().optional(),
+  })
+  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
+
+export const myWorkListCreateSchema = z.object({
+  name: z.string().trim().min(1, "Name the list").max(60),
+});
+
+export const myWorkListUpdateSchema = z.object({
+  name: z.string().trim().min(1, "Name the list").max(60),
+});
+
 export const broadcastCreateSchema = z.object({
   message: z.string().trim().min(1, "Message can't be empty").max(500),
   durationDays: z.union([
