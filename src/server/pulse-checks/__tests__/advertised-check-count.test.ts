@@ -1,7 +1,8 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import { ADVERTISED_CHECK_COUNT, ADVERTISED_CHECK_COUNT_LABEL, CHECKS_REGISTRY, LIVE_CHECKS } from "@/server/checks-registry";
 import { WITHHELD } from "@/server/pulse-checks/check-relevance-data";
+import { llmsTxt } from "@/app/production-ready/formats";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The same product was simultaneously advertised as "150+", "450+", "500+",
@@ -62,13 +63,11 @@ describe("no surface hardcodes a stale count", () => {
   }
 
   it("llms.txt states the catalogue size, not a stale one", () => {
-    const txt = readFileSync("public/llms.txt", "utf8");
-    const m = txt.match(/over ([\d,]+)\s*\n?\s*automated checks/);
-    expect(m, "llms.txt should advertise the catalogue size").not.toBeNull();
-    const claimed = Number(m![1].replace(/,/g, ""));
-    // Static file, so it cannot import the constant — but it must not overstate,
-    // and must not fall more than a hundred behind.
-    expect(claimed).toBeLessThanOrEqual(LIVE_CHECKS.length);
-    expect(LIVE_CHECKS.length - claimed).toBeLessThan(200);
+    // Generated from the content module since §253, so it carries the derived label itself
+    // rather than a hand-typed figure that could fall behind.
+    const txt = llmsTxt();
+    expect(txt).toContain(`${ADVERTISED_CHECK_COUNT_LABEL} automated checks`);
+    expect(txt.split(ADVERTISED_CHECK_COUNT_LABEL).join("")).not.toMatch(/\d[\d,]*\+?\s+(?:automated\s+)?checks\b/i);
+    expect(existsSync("public/llms.txt"), "a static llms.txt would shadow the route").toBe(false);
   });
 });

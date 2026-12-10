@@ -34,6 +34,11 @@ COPY . .
 # Generate Prisma client only — db push happens at container start via entrypoint
 RUN npx prisma generate
 
+# What this image is built with, for Settings → Dependencies (§252): every dependency at the
+# version package-lock.json resolved, read at runtime because the standalone output carries no
+# lockfile. Never fails the build; on any problem it writes a placeholder the panel explains.
+RUN npx tsx deploy/dependency-snapshot.ts --out /app/dependency-snapshot.json
+
 ENV NEXT_TELEMETRY_DISABLED=1
 
 # Dummy vars so next build doesn't crash without real env at build time
@@ -109,6 +114,8 @@ RUN adduser --system --uid 1001 nextjs
 COPY --from=builder /app/public ./public
 COPY --from=builder --chown=nextjs:nodejs /app/.next/standalone ./
 COPY --from=builder --chown=nextjs:nodejs /app/.next/static ./.next/static
+# Settings → Dependencies (§252): the snapshot written in the builder stage above.
+COPY --from=builder --chown=nextjs:nodejs /app/dependency-snapshot.json ./dependency-snapshot.json
 
 # Generated Prisma client for runtime queries. The `prisma` CLI is NOT included —
 # schema changes are applied manually via `docker exec` (see docker-entrypoint.sh),
