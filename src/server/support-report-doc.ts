@@ -12,6 +12,8 @@
  * "generate a Document from module data" pattern.
  */
 
+import { rebrandValue } from "@/lib/workspace-identity";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { resolveDocumentOwnerName, type DocumentOwnerIdentity } from "@/lib/document-owner";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
@@ -153,7 +155,11 @@ export async function generateSupportReportDocument(
 
   const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
-  const sections = buildReportSections(client.name, periodLabel, today, data);
+  // A blueprint written in Gitwork's voice; another business gets its own name in it (§271).
+  const sections = rebrandValue(
+    buildReportSections(client.name, periodLabel, today, data),
+    await loadWorkspaceIdentity(client.workspaceId),
+  );
 
   const document = await prisma.document.create({
     data: {

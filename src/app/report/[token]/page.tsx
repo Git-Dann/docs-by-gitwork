@@ -2,7 +2,9 @@ import { notFound } from "next/navigation";
 import { unstable_cache } from "next/cache";
 import { prisma } from "@/lib/prisma";
 import { serializePulseScan, pulseInclude } from "@/server/pulse";
-import { parseWorkspaceBranding } from "@/server/documents";
+import { poweredByLabel } from "@/lib/workspace-identity";
+import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
+import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import type { PulseScanRecord } from "@/types/pulse";
 import { PulseReportView } from "@/components/pulse/pulse-report-view";
 
@@ -23,6 +25,13 @@ const loadSharedReport = (token: string): Promise<PulseScanRecord | null> =>
     { tags: [`pulse-report-${token}`], revalidate: 300 },
   )();
 
+/** The workspace a shared scan belongs to. */
+async function scanWorkspaceId(token: string): Promise<string | null> {
+  if (!token) return null;
+  const row = await prisma.pulseScan.findUnique({ where: { shareToken: token }, select: { workspaceId: true } });
+  return row?.workspaceId ?? null;
+}
+
 // ─── Metadata ───────────────────────────────────────────────────────────────
 
 export async function generateMetadata({ params }: { params: Promise<{ token: string }> }) {
@@ -31,6 +40,15 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
   // Share links are private — never let them get indexed.
   const robots = { index: false, follow: false } as const;
   if (!scan) return { title: "Report not found — Gitwork Pulse", robots };
+  // The business that shared it (§271). Gitwork's report reads exactly as before.
+  const { identity } = await loadWorkspaceBrand(await scanWorkspaceId(token));
+  if (!identity.isGitwork) {
+    return {
+      title: `${scan.projectName} — ${identity.companyName} Pulse Report`,
+      description: `Technical audit for ${scan.projectName}. Health score: ${scan.healthScore ?? "—"}/100.`,
+      robots,
+    };
+  }
   return {
     title: `${scan.projectName} — Gitwork Pulse Report`,
     description: `Technical audit for ${scan.projectName}. Health score: ${scan.healthScore ?? "—"}/100. Powered by Gitwork Pulse.`,
@@ -49,9 +67,23 @@ export default async function PublicReportPage({
   const scan = await loadSharedReport(token);
   if (!scan) notFound();
 
-  // Brand the cover (+ the PDF, which renders this page) with the workspace logo if set.
-  const ws = await prisma.workspace.findFirst({ select: { branding: true } });
-  const brandLogoUrl = (parseWorkspaceBranding(ws?.branding).brandLogoUrl ?? "").trim() || undefined;
+  // Brand the cover (+ the PDF, which renders this page) with the logo of the workspace the SCAN
+  // belongs to. This read `prisma.workspace.findFirst()` with no `where`, i.e. whichever workspace
+  // the database returned first, so every business's report wore the same logo (§271).
+  const { identity, documentBranding } = await loadWorkspaceBrand(await scanWorkspaceId(token));
+  const brandLogoUrl = (documentBranding.brandLogoUrl ?? "").trim() || undefined;
+  const brand = identity.isGitwork
+    ? undefined
+    : {
+        companyName: identity.companyName,
+        href: identity.legal.url || (identity.legal.email ? `mailto:${identity.legal.email}` : ""),
+        poweredBy: poweredByLabel(identity),
+      };
 
-  return <PulseReportView scan={scan} brandLogoUrl={brandLogoUrl} />;
+  return (
+    <>
+      <BrandAccentStyle css={accentCssFor(identity)} />
+      <PulseReportView scan={scan} brandLogoUrl={brandLogoUrl} brand={brand} />
+    </>
+  );
 }

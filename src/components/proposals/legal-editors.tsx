@@ -17,7 +17,8 @@
 
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
-import { GITWORK, registeredPartyDetailLines } from "@/lib/gitwork";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { placeholderEmail, registeredPartyDetailLinesFor } from "@/lib/workspace-identity";
 import {
   EmptyHint,
   FieldLabel,
@@ -53,6 +54,8 @@ export function PartiesEditor({
 }) {
   const parties = data.parties ?? [];
   const move = makeMover(parties, (next) => onChange({ ...data, parties: next }));
+  // Examples are the workspace's own details (§271); Gitwork's read exactly as they always did.
+  const identity = useWorkspaceIdentity();
 
   function patch(index: number, patch: Partial<PartyItem>) {
     onChange({
@@ -119,7 +122,7 @@ export function PartiesEditor({
                     value={party.name}
                     onChange={(e) => patch(index, { name: e.target.value })}
                     className="app-input-compact"
-                    placeholder={GITWORK.legalName}
+                    placeholder={identity.legal.legalName}
                   />
                 </label>
                 <label className="space-y-1.5">
@@ -138,7 +141,7 @@ export function PartiesEditor({
                     value={party.definedTerm ?? ""}
                     onChange={(e) => patch(index, { definedTerm: e.target.value })}
                     className="app-input-compact"
-                    placeholder="Gitwork"
+                    placeholder={identity.companyName}
                   />
                   <span className="block text-xs leading-5 text-[var(--text-4)]">
                     Quoted at the end of the clause. Defaults to the role (&ldquo;the Client&rdquo;),
@@ -156,7 +159,7 @@ export function PartiesEditor({
                     className="app-textarea"
                     rows={3}
                     placeholder={
-                      registeredPartyDetailLines().join("\n")
+                      registeredPartyDetailLinesFor(identity).join("\n")
                     }
                   />
                   <span className="block text-xs leading-5 text-[var(--text-4)]">
@@ -170,7 +173,7 @@ export function PartiesEditor({
                     value={party.organization}
                     onChange={(e) => patch(index, { organization: e.target.value })}
                     className="app-input-compact"
-                    placeholder={GITWORK.legalName}
+                    placeholder={identity.legal.legalName}
                   />
                 </label>
                 <label className="space-y-1.5">
@@ -180,7 +183,7 @@ export function PartiesEditor({
                     value={party.email}
                     onChange={(e) => patch(index, { email: e.target.value })}
                     className="app-input-compact"
-                    placeholder={GITWORK.email}
+                    placeholder={placeholderEmail(identity)}
                   />
                 </label>
                 <label className="flex items-center gap-2 text-sm text-[var(--text-2)] @[26rem]:col-span-2">
@@ -736,6 +739,7 @@ export function SignaturesEditor({
 }) {
   const blocks = data.blocks ?? [];
   const move = makeMover(blocks, (next) => onChange({ ...data, blocks: next }));
+  const identity = useWorkspaceIdentity();
 
   function patch(index: number, patch: Partial<SignatureBlockItem>) {
     onChange({
@@ -867,7 +871,7 @@ export function SignaturesEditor({
                     value={block.partyName}
                     onChange={(e) => patch(index, { partyName: e.target.value })}
                     className="app-input-compact"
-                    placeholder={GITWORK.legalName}
+                    placeholder={identity.legal.legalName}
                   />
                 </label>
                 <label className="space-y-1.5">

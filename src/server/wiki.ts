@@ -3748,20 +3748,24 @@ export async function resolvePublicWiki(
 }
 
 /** Just enough to title a share page: the client's name and which section the link is for. */
-export async function resolvePublicWikiMeta(token: string): Promise<{ clientName: string; onlySection: string | null } | null> {
+export async function resolvePublicWikiMeta(
+  token: string,
+): Promise<{ clientName: string; onlySection: string | null; workspaceId: string } | null> {
   const whole = await prisma.clientWiki.findFirst({
     where: { shareToken: token, shareEnabled: true },
-    select: { client: { select: { name: true } } },
+    select: { client: { select: { name: true, workspaceId: true } } },
   });
-  if (whole) return { clientName: whole.client.name, onlySection: null };
+  if (whole) return { clientName: whole.client.name, onlySection: null, workspaceId: whole.client.workspaceId };
   const bySection = await prisma.clientWiki.findFirst({
     where: { pageShareTokens: { has: token } },
-    select: { pageShares: true, client: { select: { name: true } } },
+    select: { pageShares: true, client: { select: { name: true, workspaceId: true } } },
   });
   if (!bySection) return null;
   const map = bySection.pageShares && typeof bySection.pageShares === "object" ? (bySection.pageShares as Record<string, string>) : {};
   const section = Object.keys(map).find((k) => map[k] === token) ?? null;
-  return section ? { clientName: bySection.client.name, onlySection: section } : null;
+  return section
+    ? { clientName: bySection.client.name, onlySection: section, workspaceId: bySection.client.workspaceId }
+    : null;
 }
 
 /**

@@ -63,8 +63,13 @@ function wrap(text: string, font: PDFFont, size: number, maxWidth: number): stri
 
 export async function buildOnboardingPdf(
   session: OnboardingPublicPayload,
-  opts: { generatedOn: string },
+  opts: {
+    generatedOn: string;
+    /** The business the client onboarded with (§271). Omitted: Gitwork, as before. */
+    brand?: { companyName: string; website: string };
+  },
 ): Promise<Uint8Array> {
+  const brand = opts.brand ?? { companyName: "Gitwork", website: "gitwork.co.uk" };
   const { structure, answers } = session;
   const doc = await PDFDocument.create();
   const helv = await doc.embedFont(StandardFonts.Helvetica);
@@ -97,7 +102,7 @@ export async function buildOnboardingPdf(
   page.drawEllipse({ x: W - 26, y: H - 16, xScale: 92, yScale: 92, borderColor: WHITE, borderWidth: 1, borderOpacity: 0.1 });
 
   // Eyebrow
-  page.drawText("GITWORK // ONBOARDING", {
+  page.drawText(`${brand.companyName.toUpperCase()} // ONBOARDING`, {
     x: M,
     y: H - 52,
     size: 10,
@@ -180,7 +185,7 @@ export async function buildOnboardingPdf(
     for (const field of visible) {
       if (field.type === "static") continue;
       if (field.type === "bank_details") {
-        para("Provided securely and stored encrypted by Gitwork. Omitted from this copy for your security.");
+        para(`Provided securely and stored encrypted by ${brand.companyName}. Omitted from this copy for your security.`);
         continue;
       }
       const value = displayValue(field, answers);
@@ -201,7 +206,7 @@ export async function buildOnboardingPdf(
   page.drawLine({ start: { x: M, y: footY + 16 }, end: { x: W - M, y: footY + 16 }, thickness: 0.6, color: HAIRLINE });
   const stamp = `Generated ${opts.generatedOn}`;
   page.drawText(stamp, { x: W - M - mono.widthOfTextAtSize(stamp, 9), y: footY, size: 9, font: mono, color: MUTED });
-  page.drawText("gitwork.co.uk", { x: M, y: footY, size: 9, font: mono, color: MUTED });
+  if (brand.website) page.drawText(brand.website, { x: M, y: footY, size: 9, font: mono, color: MUTED });
 
   return doc.save();
 }

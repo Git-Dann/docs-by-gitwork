@@ -5,6 +5,8 @@ import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { resolveDocumentOwnerName, templateOwnerName } from "@/lib/document-owner";
 import { TEMPLATE_SLUG_BY_TYPE, getTemplateBlueprintsForType } from "@/lib/templates";
+import { rebrandValue } from "@/lib/workspace-identity";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
@@ -212,6 +214,12 @@ export async function POST(request: NextRequest) {
     // clone. No-op when clientName is empty.
     sectionsCreate = applyClientNameToSections(sectionsCreate, body.clientName) as typeof sectionsCreate;
 
+    // The blueprints are written as Gitwork, the supplier. Another business's document names that
+    // business instead: its legal name, registration, address and email (§271). For Gitwork this
+    // is a no-op, so its documents start exactly as before.
+    const identity = await loadWorkspaceIdentity(workspace.id);
+    sectionsCreate = rebrandValue(sectionsCreate, identity);
+
     // A file-backed type has NO sections, ever. Its content is a file on the Document
     // (`deckDoc` / `pressDoc` / `gridDoc`), and the template lookup above falls back to the
     // proposal blueprint whenever a type has no seeded template of its own — so a new spreadsheet
@@ -242,6 +250,7 @@ export async function POST(request: NextRequest) {
               clientName: body.clientName ?? undefined,
               documentNumber,
               cover: body.pressCover,
+              identity,
             }),
           )
         : undefined;
@@ -284,8 +293,8 @@ export async function POST(request: NextRequest) {
         sections: { create: sectionsCreate },
         costLineItems: isProposal ? { create: getDefaultCostsPayload() } : undefined,
         timelinePhases: isProposal ? { create: getDefaultTimelinePayload() } : undefined,
-        links: isProposal ? { create: getDefaultLinkPayload() } : undefined,
-        ctas: isProposal ? { create: getDefaultCtaPayload() } : undefined,
+        links: isProposal ? { create: rebrandValue(getDefaultLinkPayload(), identity) } : undefined,
+        ctas: isProposal ? { create: rebrandValue(getDefaultCtaPayload(), identity) } : undefined,
         assets: isProposal ? { create: getDefaultAssetPayload() } : undefined,
       },
       include: proposalInclude,

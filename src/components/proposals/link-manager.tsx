@@ -3,14 +3,15 @@
 import { LinkIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { DragHandle, SortableList, SortableRow, reorder } from "@/components/proposals/sortable-list";
-import { GITWORK } from "@/lib/gitwork";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { placeholderEmail } from "@/lib/workspace-identity";
 import type { ProposalLinkInput } from "@/types/proposal";
 
 const linkTypeOptions: Array<{ value: ProposalLinkInput["type"]; label: string; placeholder: string }> = [
   { value: "EXTERNAL_URL", label: "Website link", placeholder: "example.com" },
   { value: "DECK_LINK", label: "Deck link", placeholder: "pitch.com/..." },
   { value: "DOCUMENT_LINK", label: "Document link", placeholder: "docs.google.com/..." },
-  { value: "EMAIL_LINK", label: "Email link", placeholder: GITWORK.email },
+  { value: "EMAIL_LINK", label: "Email link", placeholder: "" },
   { value: "INTERNAL_ROUTE", label: "Internal page", placeholder: "/app/docs/123" },
 ];
 
@@ -22,6 +23,8 @@ export function LinkManager({
   onChange: (links: ProposalLinkInput[]) => void;
 }) {
   const safeLinks = links ?? [];
+  // The email example is the workspace's own address (§271); Gitwork's reads as it always did.
+  const emailExample = placeholderEmail(useWorkspaceIdentity());
 
   function updateLink(index: number, patch: Partial<ProposalLinkInput>) {
     onChange(
@@ -138,7 +141,7 @@ export function LinkManager({
                       })
                     }
                     className="app-input-compact"
-                    placeholder={selectedType.placeholder}
+                    placeholder={selectedType.value === "EMAIL_LINK" ? emailExample : selectedType.placeholder}
                   />
                 </label>
 

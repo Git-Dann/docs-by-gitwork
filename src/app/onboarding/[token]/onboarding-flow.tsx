@@ -55,9 +55,13 @@ function fieldSummary(field: OnboardingFieldDef, answers: OnboardingAnswers): st
 export function OnboardingFlow({
   token,
   initialSession,
+  brand = { companyName: "Gitwork", website: "gitwork.co.uk", heroGradient: null },
 }: {
   token: string;
   initialSession: OnboardingSession;
+  /** The business the client is onboarding with (§271). */
+  /** Whose onboarding this is (§271). `heroGradient` null keeps the house blue. */
+  brand?: { companyName: string; website: string; heroGradient: string | null };
 }) {
   const structure = initialSession.structure;
   const steps = useMemo(() => structure.steps, [structure]);
@@ -284,13 +288,13 @@ export function OnboardingFlow({
           <div
             aria-hidden
             className="absolute inset-0"
-            style={{ background: "linear-gradient(140deg, #1D4ED8 0%, #1E3A8A 100%)" }}
+            style={{ background: brand.heroGradient ?? "linear-gradient(140deg, #1D4ED8 0%, #1E3A8A 100%)" }}
           />
           <div aria-hidden className="pointer-events-none absolute -right-20 -top-20 h-[340px] w-[340px] rounded-full border border-white/10" />
           <div aria-hidden className="pointer-events-none absolute -right-8 -top-8 h-[200px] w-[200px] rounded-full border border-white/[0.08]" />
           <div className="relative z-10 flex h-full flex-col justify-between p-8 text-white md:p-12">
             <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-white/55">
-              Gitwork // Onboarding
+              {`${brand.companyName} // Onboarding`}
             </p>
             <h1
               className="font-display text-3xl leading-[1.08] tracking-[-0.025em] md:text-5xl"
@@ -298,7 +302,7 @@ export function OnboardingFlow({
             >
               {welcome.heading}
             </h1>
-            <p className="font-mono text-[11px] text-white/45">gitwork.co.uk</p>
+            {brand.website ? <p className="font-mono text-[11px] text-white/45">{brand.website}</p> : <span />}
           </div>
         </div>
 
@@ -328,7 +332,7 @@ export function OnboardingFlow({
             {readOnly ? (
               <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-700">
                 {status === "LINKED"
-                  ? "Your client account is being set up — Gitwork is taking it from here."
+                  ? `Your client account is being set up — ${brand.companyName} is taking it from here.`
                   : `Submitted${
                       submittedAt ? ` on ${new Date(submittedAt).toLocaleDateString()}` : ""
                     }. We'll be in touch shortly.`}
@@ -361,7 +365,7 @@ export function OnboardingFlow({
         <div className="mb-6 flex items-center justify-between">
           <div className="flex items-center gap-3">
             <Image src="/foundry-logo.png" alt="Foundry" width={28} height={28} className="rounded-md" />
-            <span className="text-sm font-semibold text-[var(--text-2)]">Gitwork onboarding</span>
+            <span className="text-sm font-semibold text-[var(--text-2)]">{brand.companyName} onboarding</span>
           </div>
           <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
             Step {step} of {lastIndex}
@@ -410,7 +414,7 @@ export function OnboardingFlow({
             {readOnly && (
               <div className="rounded-[10px] border border-emerald-200 bg-emerald-50 px-4 py-3 text-sm text-emerald-800">
                 {status === "LINKED"
-                  ? "This onboarding is linked to your client record. To make changes, contact Gitwork."
+                  ? `This onboarding is linked to your client record. To make changes, contact ${brand.companyName}.`
                   : "Submitted — thanks! We've received your details and will be in touch shortly."}
               </div>
             )}

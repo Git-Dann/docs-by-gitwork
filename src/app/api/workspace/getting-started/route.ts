@@ -3,7 +3,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { readSecret } from "@/server/stored-secret";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
-import { gettingStartedSteps, showGettingStarted, type GettingStartedFacts } from "@/lib/getting-started";
+import { gettingStartedSteps, hasOwnBranding, showGettingStarted, type GettingStartedFacts } from "@/lib/getting-started";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 
@@ -23,10 +23,9 @@ export async function GET(request: NextRequest) {
       prisma.workspaceInvite.count({ where: { workspaceId: user.workspaceId, status: "PENDING" } }),
       prisma.workspaceClient.count({ where: { workspaceId: user.workspaceId } }),
     ]);
-    const branding = (ws.branding ?? {}) as { brandLogoUrl?: unknown };
     const facts: GettingStartedFacts = {
       isHome: ws.slug === HOME_WORKSPACE_SLUG,
-      hasLogo: typeof branding.brandLogoUrl === "string" && branding.brandLogoUrl.length > 0,
+      hasLogo: hasOwnBranding(ws.branding),
       otherPeople,
       pendingInvites,
       hasAiKey: Boolean(readSecret(ws.anthropicApiKey) || readSecret(ws.openaiApiKey) || readSecret(ws.geminiApiKey)),

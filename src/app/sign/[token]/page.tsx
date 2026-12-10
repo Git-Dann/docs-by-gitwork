@@ -21,6 +21,11 @@ import type { ProposalDocument } from "@/types/proposal";
 import { SignatureCapturePanel } from "./signature-capture-panel";
 import { SignerViewBeacon } from "./signer-view-beacon";
 import { DocuSealSigner } from "./docuseal-signer";
+import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
+import { PublicBrandLogo } from "@/components/brand/public-brand-logo";
+import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
+import { GITWORK_IDENTITY, type WorkspaceIdentity } from "@/lib/workspace-identity";
+import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -30,9 +35,14 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps) {
   const { token } = await params;
+  // The business that asked for the signature (§271). An unknown token reads as it always did.
+  const found = await findSignerByToken(token);
+  const company = found
+    ? (await loadWorkspaceBrand(found.signer.request.workspaceId)).identity.companyName
+    : GITWORK_IDENTITY.companyName;
   return {
-    title: "Sign — Gitwork",
-    description: "Sign a document prepared by Gitwork.",
+    title: `Sign — ${company}`,
+    description: `Sign a document prepared by ${company}.`,
     robots: { index: false, follow: false },
     // Keep the token out of the title bar to avoid leaking via screenshots / link previews.
     other: { "X-Robots-Tag": "noindex,nofollow" },
@@ -49,20 +59,24 @@ export default async function SignPage({ params }: PageProps) {
   const { signer, gate } = found;
   const request = signer.request;
   const snapshot = request.documentSnapshot as unknown as ProposalDocument | null;
+  // The requesting workspace's identity, for the logo, the copy and the document's letterhead.
+  const { identity, documentBranding } = await loadWorkspaceBrand(request.workspaceId);
+  const company = identity.companyName;
 
   // ── Gate states ──────────────────────────────────────────────────────────────────────
   if (gate === "REVOKED") {
-    return <NoticePage title="This signing link was revoked" body="Please ask your Gitwork contact for a fresh link." />;
+    return <NoticePage identity={identity} title="This signing link was revoked" body={`Please ask your ${company} contact for a fresh link.`} />;
   }
   if (gate === "EXPIRED") {
-    return <NoticePage title="This signing link has expired" body="Please ask your Gitwork contact for a fresh link." />;
+    return <NoticePage identity={identity} title="This signing link has expired" body={`Please ask your ${company} contact for a fresh link.`} />;
   }
   if (gate === "DECLINED") {
-    return <NoticePage title="This request was declined" body="No further action is required from this link." />;
+    return <NoticePage identity={identity} title="This request was declined" body="No further action is required from this link." />;
   }
   if (gate === "COMPLETED") {
     return (
       <NoticePage
+        identity={identity}
         title="This document is already complete"
         body="Thanks for your time — every signer has signed."
         tone="success"
@@ -70,12 +84,13 @@ export default async function SignPage({ params }: PageProps) {
     );
   }
   if (gate === "DRAFT") {
-    return <NoticePage title="This link isn't active yet" body="Your contact hasn't sent the request for signature yet." />;
+    return <NoticePage identity={identity} title="This link isn't active yet" body="Your contact hasn't sent the request for signature yet." />;
   }
 
   if (signer.status === "SIGNED") {
     return (
       <NoticePage
+        identity={identity}
         title="Thanks — you've signed"
         body="A copy of the completed document will be sent to you once all signers have signed."
         tone="success"
@@ -86,8 +101,9 @@ export default async function SignPage({ params }: PageProps) {
   if (signer.status === "DECLINED") {
     return (
       <NoticePage
+        identity={identity}
         title="You've declined this request"
-        body="If this was a mistake, contact Gitwork to start a fresh request."
+        body={`If this was a mistake, contact ${company} to start a fresh request.`}
       />
     );
   }
@@ -102,13 +118,13 @@ export default async function SignPage({ params }: PageProps) {
 
   return (
     <main className="min-h-screen bg-[var(--surface-canvas)]">
+      <BrandAccentStyle css={accentCssFor(identity)} />
       <SignerViewBeacon token={token} />
 
       <div className="border-b border-[var(--border-2)] bg-white">
         <div className="mx-auto flex max-w-[920px] flex-wrap items-center justify-between gap-3 px-4 py-4 sm:px-6">
           <div className="flex items-center gap-3">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/foundry-logo.png" alt="Foundry by Gitwork" className="h-7 w-auto" />
+            <PublicBrandLogo identity={identity} className="h-7 w-auto" />
             <div className="hidden h-6 w-px bg-[var(--border-2)] sm:block" />
             <span className="font-mono text-[10px] font-semibold uppercase tracking-[1.2px] text-[var(--brand-700)]">
               {iframeSrc ? "DOCUSEAL EMBEDDED SIGNING" : "OUT FOR SIGNATURE"}
@@ -125,12 +141,14 @@ export default async function SignPage({ params }: PageProps) {
       {/* Full Document Text Preview */}
       <div className="px-4 py-6 sm:px-6 sm:py-8">
         {snapshot ? (
-          <ProposalPreview
-            proposal={snapshot}
-            showTableOfContents={false}
-            frame
-            className="mx-auto w-full max-w-[880px]"
-          />
+          <WorkspaceIdentityProvider identity={identity} documentBranding={documentBranding}>
+            <ProposalPreview
+              proposal={snapshot}
+              showTableOfContents={false}
+              frame
+              className="mx-auto w-full max-w-[880px]"
+            />
+          </WorkspaceIdentityProvider>
         ) : null}
       </div>
 
@@ -160,11 +178,13 @@ export default async function SignPage({ params }: PageProps) {
 }
 
 function NoticePage({
+  identity,
   title,
   body,
   tone = "neutral",
   signedName,
 }: {
+  identity: WorkspaceIdentity;
   title: string;
   body: string;
   tone?: "neutral" | "success";
@@ -172,9 +192,9 @@ function NoticePage({
 }) {
   return (
     <main className="min-h-screen bg-[var(--surface-canvas)]">
+      <BrandAccentStyle css={accentCssFor(identity)} />
       <div className="mx-auto flex min-h-screen max-w-[640px] flex-col items-center justify-center gap-6 px-4 text-center sm:px-6">
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src="/foundry-logo.png" alt="Foundry by Gitwork" className="h-8 w-auto" />
+        <PublicBrandLogo identity={identity} className="h-8 w-auto" />
         <p className="font-mono text-[10px] font-semibold uppercase tracking-[1.2px] text-[var(--brand-700)]">
           {tone === "success" ? "00 // COMPLETED" : "00 // SIGNING LINK"}
         </p>

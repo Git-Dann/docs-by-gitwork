@@ -158,6 +158,8 @@ import { workspaceHasModule } from "@/lib/workspace-modules";
 import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { resolveDocumentOwnerName, templateOwnerName } from "@/lib/document-owner";
+import { rebrandValue } from "@/lib/workspace-identity";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { TEMPLATE_SLUG_BY_TYPE, getTemplateBlueprintsForType } from "@/lib/templates";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { forgeApplyBodySchema, forgePlanBodySchema } from "@/lib/forge-import/schemas";
@@ -3343,6 +3345,9 @@ const TOOLS: ToolDef[] = [
         }));
       }
       sectionsCreate = applyClientNameToSections(sectionsCreate, clientName) as typeof sectionsCreate;
+      // Another business's document names it as the supplier, not Gitwork (§271). No-op for Gitwork.
+      const identity = await loadWorkspaceIdentity(workspace.id);
+      sectionsCreate = rebrandValue(sectionsCreate, identity);
 
       const isProposal = documentType === "PROPOSAL";
       const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
@@ -3358,6 +3363,7 @@ const TOOLS: ToolDef[] = [
                 clientName,
                 documentNumber,
                 cover: parsed.pressCover,
+                identity,
               }),
             )
           : undefined;
@@ -3393,8 +3399,8 @@ const TOOLS: ToolDef[] = [
           sections: { create: sectionsCreate },
           costLineItems: isProposal ? { create: getDefaultCostsPayload() } : undefined,
           timelinePhases: isProposal ? { create: getDefaultTimelinePayload() } : undefined,
-          links: isProposal ? { create: getDefaultLinkPayload() } : undefined,
-          ctas: isProposal ? { create: getDefaultCtaPayload() } : undefined,
+          links: isProposal ? { create: rebrandValue(getDefaultLinkPayload(), identity) } : undefined,
+          ctas: isProposal ? { create: rebrandValue(getDefaultCtaPayload(), identity) } : undefined,
           assets: isProposal ? { create: getDefaultAssetPayload() } : undefined,
         },
         select: { id: true, title: true, documentNumber: true, documentType: true, status: true },

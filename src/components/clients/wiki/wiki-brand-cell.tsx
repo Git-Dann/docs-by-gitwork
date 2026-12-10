@@ -1,3 +1,7 @@
+"use client";
+
+import { AppLogo } from "@/components/brand/app-logo";
+
 /**
  * The wiki's top-left logo cell, the same idea as the app's own (app-shell.tsx): the Foundry
  * logo above the sidebar, as wide as the sidebar column, so the divider runs straight down from
@@ -6,6 +10,9 @@
  *
  * ⚠️ The width is the sidebar column's: `px-2` either side of the sidebar's `md:w-[248px]`, plus
  * its 1px `md:border-r` = 265px. Change one, change the other, or the divider breaks at the header.
+ *
+ * The logo is the workspace's (§271): Foundry's for Gitwork, exactly as before, and for a business
+ * with no logo; its own otherwise. The client's link is wrapped in the wiki's workspace identity.
  */
 export function WikiBrandCell({ sidebar = true }: { sidebar?: boolean }) {
   // With no sidebar below (a link shared for one section), there is no column to line up with.
@@ -17,8 +24,7 @@ export function WikiBrandCell({ sidebar = true }: { sidebar?: boolean }) {
           : "hidden shrink-0 items-center px-5 md:flex md:px-8"
       }
     >
-      {/* eslint-disable-next-line @next/next/no-img-element */}
-      <img src="/foundry-logo.svg" alt="Foundry" width={245} height={64} className="h-7 w-auto dark:brightness-0 dark:invert" />
+      <AppLogo size="h-7" />
     </div>
   );
 }
