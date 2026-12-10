@@ -265,9 +265,6 @@ export { setSpellAssetUrls } from './lib/spellcheck/service';
 
 // Writing-assistant worker URL — same pattern as `setSpellAssetUrls`:
 // the consumer's bundler produces the worker asset URL and hands it
-// to the library, which can't bake the path in (tsup can't resolve
-// `new URL('./writer.worker.ts', import.meta.url)`).
-export { setWriterWorkerUrl } from './lib/writer/controller';
 
 // Foreign-format conversion (.odt / .md / .txt ⇄ .docx) via the WASM worker.
 // Exported so hosts opening files (Home/landing pickers) can convert non-DOCX

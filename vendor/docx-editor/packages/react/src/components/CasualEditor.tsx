@@ -55,7 +55,6 @@ import { DocxEditor, type DocxEditorProps, type DocxEditorRef } from './DocxEdit
 import { PresenceCluster } from './PresenceCluster';
 import { useTranslation } from '../i18n';
 import { ShareDialog } from './ShareDialog';
-import { createDocOpsTransport } from '../docops';
 import { createEmptyDocument } from '@eigenpal/docx-core/utils';
 import type { Document } from '@eigenpal/docx-core/types/document';
 import type { Comment } from '@eigenpal/docx-core/types/content';
@@ -180,12 +179,6 @@ export interface CasualEditorProps {
   /** Forwarded to DocxEditor.onError. */
   onError?: DocxEditorProps['onError'];
   /**
-   * Built-in DocOps AI assistant. Forwarded to DocxEditor.ai — set
-   * `ai={{ enabled: true }}` to unlock the assistant panel (no window
-   * global). See DocxEditor's `ai` prop.
-   */
-  ai?: DocxEditorProps['ai'];
-  /**
    * Per-control feature-flag map (docs#272). Forwarded to the underlying
    * `DocxEditor.features` — hides/disables toolbar controls by id.
    */
@@ -270,7 +263,6 @@ export const CasualEditor = forwardRef<CasualEditorRef, CasualEditorProps>(
       onSave,
       onSelectionChange,
       onError,
-      ai,
       features,
       editorExtensions,
       onAutosaveState,
@@ -491,8 +483,6 @@ export const CasualEditor = forwardRef<CasualEditorRef, CasualEditorProps>(
         features={features}
         editorExtensions={editorExtensions}
         renderTitleBarRight={renderCollabPresence}
-        docopsTransport={createDocOpsTransport({ collabWsUrl: collabBackend, room: collabRoom }) ?? undefined}
-        ai={ai}
         {...docxEditorProps}
       />
     );
