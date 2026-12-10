@@ -17,13 +17,13 @@ vi.mock("next/link", () => ({
 import { KnowledgeBasePanel } from "@/components/settings/knowledge-base-panel";
 
 /**
- * Settings → Knowledge base, from the Settings audit (10 Dec 2026):
- *   - Sources come first, as one table; the diagram is folded underneath;
- *   - one refresh control, in the Sources header; no "Connect more", no "To be built" grid;
- *   - a row that isn't ready carries its own fix link;
- *   - Figma's token is connected inside the Figma row (moved from Settings → Dispatch): the field
- *     while there's none, only Disconnect once there is, and Disconnect asks first;
- *   - Figma and GitHub rows open the link check.
+ * Settings → Knowledge base. Redesigned 10 Dec 2026 (§288):
+ *   - the diagram comes first and is always open (no fold), with one refresh control;
+ *   - the sources are cards beneath it, one per source, each with its switch;
+ *   - a card that isn't ready carries its own fix link;
+ *   - a card's details, and Figma's token, open in a dialog: the field while there's none, only
+ *     Disconnect once there is, and Disconnect asks first;
+ *   - Figma and GitHub cards open the link check.
  */
 
 function knowledge(figma: "ready" | "setup") {
@@ -79,33 +79,35 @@ async function render(figma: "ready" | "setup") {
 
 const buttons = () => [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
 const button = (text: string) => [...host.querySelectorAll("button")].find((b) => b.textContent?.trim() === text) as HTMLButtonElement;
-const rowButton = (label: string) => [...host.querySelectorAll("button[aria-expanded]")].find((b) => b.textContent?.includes(label)) as HTMLButtonElement;
+const details = (label: string) => host.querySelector(`button[aria-label="${label}: details"]`) as HTMLButtonElement;
 const calls = (pred: (url: string, init?: RequestInit) => boolean) => fetchMock.mock.calls.filter(([u, i]) => pred(u as string, i as RequestInit | undefined));
 
 describe("Settings → Knowledge base", () => {
-  it("Sources first as a table, the diagram folded below, one refresh control", async () => {
+  it("the diagram first and always open, the sources as cards beneath, one refresh control", async () => {
     await render("ready");
-    expect(host.querySelector("h2")?.textContent).toBe("Sources");
-    expect(host.querySelectorAll("table.app-table tbody tr")).toHaveLength(KNOWLEDGE_SOURCES.length);
-    expect(host.querySelector("details summary")?.textContent).toContain("How it fits together");
+    const headings = [...host.querySelectorAll("h2")].map((h) => h.textContent);
+    expect(headings.slice(0, 2)).toEqual(["How it fits together", "Sources"]);
+    expect(host.querySelector("details")).toBeNull();
+    expect(host.querySelector("svg[role=img], svg[aria-label]")).not.toBeNull();
+    expect(host.querySelectorAll("li[data-source]")).toHaveLength(KNOWLEDGE_SOURCES.length);
+    expect(host.querySelectorAll('li[data-source] [role="switch"]')).toHaveLength(KNOWLEDGE_SOURCES.length - 1);
     expect(buttons().filter((b) => b === "Check again")).toHaveLength(1);
     expect(host.textContent).not.toContain("Connect more");
-    expect(host.textContent).not.toContain("To be built");
     expect(host.textContent).toMatch(/Planned: Notion/);
   });
 
-  it("a row that isn't ready links to where it's fixed, without the external-link icon", async () => {
+  it("a card that isn't ready links to where it's fixed, without the external-link icon", async () => {
     await render("ready");
     const fix = [...host.querySelectorAll("a")].find((a) => a.textContent === "Account settings → Google");
     expect(fix?.getAttribute("href")).toBe("/app/account-settings");
     expect(fix?.querySelector("svg")).toBeNull();
   });
 
-  it("no Figma token: the row offers one, and opens on the field and its Save", async () => {
+  it("no Figma token: the card offers one, and opens on the field and its Save", async () => {
     await render("setup");
     expect(host.querySelector('input[placeholder="figd_…"]')).toBeNull();
     await act(async () => button("Add a Figma token").click());
-    expect(rowButton("Figma").getAttribute("aria-expanded")).toBe("true");
+    expect(host.querySelector('[role="dialog"]')).not.toBeNull();
     expect(host.querySelector('input[placeholder="figd_…"]')).not.toBeNull();
     expect(buttons()).toContain("Save token");
     expect(buttons()).not.toContain("Disconnect");
@@ -113,15 +115,15 @@ describe("Settings → Knowledge base", () => {
 
   it("a connected Figma token shows only Disconnect, which asks first", async () => {
     await render("ready");
-    await act(async () => rowButton("Figma").click());
+    await act(async () => details("Figma").click());
     expect(buttons()).not.toContain("Save token");
     expect(host.querySelector('input[placeholder="figd_…"]')).toBeNull();
     await act(async () => button("Disconnect").click());
-    expect(host.querySelector('[role="dialog"]')?.textContent).toContain("Disconnect Figma?");
+    expect([...host.querySelectorAll('[role="dialog"]')].some((d) => d.textContent?.includes("Disconnect Figma?"))).toBe(true);
     expect(calls((_, i) => i?.method === "PATCH")).toHaveLength(0);
   });
 
-  it("Figma and GitHub rows open the link check", async () => {
+  it("Figma and GitHub cards open the link check", async () => {
     await render("ready");
     expect(buttons().filter((b) => b === "Check links")).toHaveLength(2);
     await act(async () => button("Check links").click());
