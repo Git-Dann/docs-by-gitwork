@@ -132,7 +132,7 @@ export function Headline({
       style={{
         margin: 0,
         fontFamily: preset.serif,
-        fontWeight: 400,
+        fontWeight: preset.displayWeight,
         fontSize: px(fontSize, u),
         lineHeight,
         letterSpacing: px(-fontSize * 0.02, u),
