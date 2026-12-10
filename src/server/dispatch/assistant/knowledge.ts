@@ -86,7 +86,9 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
     channelCount,
   ] = await Promise.all([
     prisma.workspaceClient.count({ where: clientWhere }),
-    prisma.task.count({ where: { workspaceId, archivedAt: null, status: { not: "DONE" } } }),
+    // The same clients as the count beside it, and cards only: subtasks and tasks left on
+    // archived or paused clients made this read ~800 next to "17 clients".
+    prisma.task.count({ where: { workspaceId, archivedAt: null, parentId: null, status: { not: "DONE" }, client: clientWhere } }),
     prisma.document.count({ where: { workspaceId, archivedAt: null } }),
     prisma.clientWikiPage.count({ where: { wiki: { client: { workspaceId } } } }),
     prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }),
