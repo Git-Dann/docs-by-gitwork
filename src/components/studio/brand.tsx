@@ -37,6 +37,10 @@ export interface StudioBrand {
   };
   fontIds: { display: string; body: string; mono: string }; // FONT_OPTIONS ids (bundled) or brand-* (loaded)
   fontLoadSpecs: FontLoadSpec[]; // non-bundled client families to load at runtime (awaited before export)
+  // Client logos, ONLY ones that are export-safe (data: URIs). A remote logo URL would taint the
+  // html-to-image canvas and silently break the export, so those are excluded here. `dataUrl` is the
+  // primary brand mark; `assets` are any extra lockups from the design system's logoRules.
+  logo: { dataUrl: string | null; assets: { label: string; dataUrl: string }[] };
 }
 
 const GITWORK_BRAND: StudioBrand = {
@@ -46,7 +50,13 @@ const GITWORK_BRAND: StudioBrand = {
   colors: { primary: "#0A1533", accent: "#3B82F6", ink: "#1A1A1E", onDark: "#FFFFFF", neutralLight: "#F2EDE4", neutralDark: "#0A1533", palette: ["#0A1533", "#3B82F6", "#6B52FF", "#F2EDE4"] },
   fontIds: { display: "serif-dm", body: "sans", mono: "mono" },
   fontLoadSpecs: [],
+  logo: { dataUrl: null, assets: [] },
 };
+
+// Only data: URIs are safe to composite into an html-to-image export (a remote URL taints the canvas).
+function isExportSafeImage(src: string | null | undefined): src is string {
+  return typeof src === "string" && src.startsWith("data:");
+}
 
 // ── colour helpers ──
 function hexToRgb(hex: string): [number, number, number] | null {
@@ -120,7 +130,7 @@ function resolveRoleFont(
   return { id, spec: { family, weights: [400, 500, 600, 700] } };
 }
 
-function buildBrand(tokens: DesignTokens, name: string, slug: string): StudioBrand {
+function buildBrand(tokens: DesignTokens, name: string, slug: string, logoUrl: string | null): StudioBrand {
   const primary = tokens.colours?.primary?.[0]?.hex ?? "#0A1533";
   const secondary = tokens.colours?.secondary ?? [];
   const accent = secondary.find((c) => /accent/i.test(c.role))?.hex ?? secondary[0]?.hex ?? primary;
@@ -151,6 +161,12 @@ function buildBrand(tokens: DesignTokens, name: string, slug: string): StudioBra
     },
     fontIds: { display: display.id, body: body.id, mono: mono.id },
     fontLoadSpecs: dedupeSpecs([display.spec, body.spec, mono.spec]),
+    logo: {
+      dataUrl: isExportSafeImage(logoUrl) ? logoUrl : null,
+      assets: (tokens.logoRules?.assets ?? [])
+        .filter((a) => isExportSafeImage(a.src))
+        .map((a) => ({ label: a.label, dataUrl: a.src })),
+    },
   };
 }
 
@@ -244,7 +260,7 @@ export function StudioBrandProvider({ children }: { children: ReactNode }) {
   const brand = useMemo<StudioBrand>(() => {
     if (!selectedSlug || !tokens) return GITWORK_BRAND;
     const client = clients.find((c) => c.slug === selectedSlug);
-    return buildBrand(tokens, tokens.clientName || client?.name || "Client", selectedSlug);
+    return buildBrand(tokens, tokens.clientName || client?.name || "Client", selectedSlug, client?.logoUrl ?? null);
   }, [selectedSlug, tokens, clients]);
 
   // Load the client's real brand fonts up front so the preview shows the actual typeface (exports

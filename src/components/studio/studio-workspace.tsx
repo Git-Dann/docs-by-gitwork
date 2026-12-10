@@ -103,6 +103,15 @@ export function StudioWorkspace() {
   const presetById = useMemo(() => Object.fromEntries(availableStyles.map((p) => [p.id, p])), [availableStyles]);
   const stylesForBoards = useMemo(() => (clientPreset ? [clientPreset.id] : state.styles), [clientPreset, state.styles]);
 
+  // With a client brand selected, auto-use its logo as the mark — unless the user uploaded their own
+  // or chose "none". Only the rendered/exported artboard uses this; the editor keeps the raw content.
+  const effectiveContent = useMemo(() => {
+    const c = state.content;
+    if (brand.source !== "client" || !brand.logo.dataUrl) return c;
+    if (c.logoDataUrl || c.wordmark === "none") return c;
+    return { ...c, logoDataUrl: brand.logo.dataUrl };
+  }, [state.content, brand.source, brand.logo.dataUrl]);
+
   useEffect(() => {
     setState(loadState());
     setHydrated(true);
@@ -314,6 +323,12 @@ export function StudioWorkspace() {
                 </button>
               ) : null}
             </div>
+            {brand.source === "client" && brand.logo.dataUrl && !content.logoDataUrl && content.wordmark !== "none" ? (
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--text-4)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={brand.logo.dataUrl} alt="" className="h-4 w-auto max-w-[60px] object-contain" /> Using {brand.name}&rsquo;s logo — upload to override
+              </p>
+            ) : null}
           </Field>
 
           {assetType !== "avatar" ? (
@@ -402,7 +417,7 @@ export function StudioWorkspace() {
               <div className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{label}</div>
               <div className="flex flex-wrap gap-5">
                 {groupBoards.map((b) => (
-                  <ArtboardCard key={b.key} board={b} assetType={assetType} content={content} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} busy={busy} />
+                  <ArtboardCard key={b.key} board={b} assetType={assetType} content={effectiveContent} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} busy={busy} />
                 ))}
               </div>
             </div>

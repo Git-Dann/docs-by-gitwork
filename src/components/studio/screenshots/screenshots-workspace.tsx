@@ -9,6 +9,7 @@
 import { ArrowDownTrayIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportAllZip, exportOne } from "../export";
+import { AA_LARGE, contrastRatio, ensureContrast, extractColorStops, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { btnPrimary, btnSecondary, Field, IconBtn, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
@@ -24,6 +25,7 @@ import {
   canvasById,
   fillBase,
   layoutById,
+  resolveFill,
   newScene,
   newTextLayer,
   type Fill,
@@ -56,6 +58,23 @@ function loadState(): ScreenshotState {
 
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "screenshot";
+}
+
+// ── contrast helpers (readable text on a scene's background) ──
+function fillCss(fill: Fill): string {
+  const r = resolveFill(fill);
+  return [r.backgroundColor, r.backgroundImage].filter(Boolean).join(" ");
+}
+/** The background stop a text colour contrasts WORST against, + that ratio — null if unreadable css. */
+function worstContrast(color: string, bgCss: string): { ratio: number; stop: string } | null {
+  const stops = extractColorStops(bgCss);
+  if (!stops.length) return null;
+  let out = { ratio: Infinity, stop: stops[0] };
+  for (const s of stops) {
+    const r = contrastRatio(color, s);
+    if (r < out.ratio) out = { ratio: r, stop: s };
+  }
+  return out;
 }
 
 interface SBoard {
@@ -152,7 +171,15 @@ export function ScreenshotsWorkspace() {
     [updateScene],
   );
   const addText = useCallback(
-    (sceneId: string) => setState((s) => ({ ...s, scenes: s.scenes.map((sc) => (sc.id === sceneId ? { ...sc, texts: [...sc.texts, newTextLayer(s.layout, { text: "New text", font: defaultTextFont })] } : sc)) })),
+    (sceneId: string) =>
+      setState((s) => ({
+        ...s,
+        scenes: s.scenes.map((sc) => {
+          if (sc.id !== sceneId) return sc;
+          const color = readableInkOnGradient(fillCss((sc.bgOverride ?? s.background).fill));
+          return { ...sc, texts: [...sc.texts, newTextLayer(s.layout, { text: "New text", font: defaultTextFont, color })] };
+        }),
+      })),
     [defaultTextFont],
   );
   const removeText = useCallback(
@@ -332,6 +359,7 @@ export function ScreenshotsWorkspace() {
                 onRemoveText={(tid) => removeText(sc.id, tid)}
                 onMoveText={(idx, dir) => moveText(sc.id, idx, dir)}
                 swatches={brandSwatches}
+                bgCss={fillCss((sc.bgOverride ?? state.background).fill)}
               />
             ))}
             <button type="button" className={btnSecondary + " w-full"} onClick={addScene}>
@@ -467,6 +495,7 @@ function SceneCard({
   onRemoveText,
   onMoveText,
   swatches,
+  bgCss,
 }: {
   index: number;
   scene: SceneModel;
@@ -481,6 +510,7 @@ function SceneCard({
   onRemoveText: (textId: string) => void;
   onMoveText: (index: number, dir: -1 | 1) => void;
   swatches?: { label: string; fill: Fill }[];
+  bgCss: string;
 }) {
   const [openText, setOpenText] = useState<string | null>(null);
   return (
@@ -528,6 +558,7 @@ function SceneCard({
                   onChange={(p) => onUpdateText(t.id, p)}
                   onRemove={() => onRemoveText(t.id)}
                   onMove={(dir) => onMoveText(ti, dir)}
+                  bgCss={bgCss}
                 />
               ))}
               <button type="button" className={btnSecondary + " w-full"} onClick={onAddText}>
@@ -564,6 +595,7 @@ function TextLayerCard({
   onChange,
   onRemove,
   onMove,
+  bgCss,
 }: {
   layer: TextLayerModel;
   index: number;
@@ -573,7 +605,10 @@ function TextLayerCard({
   onChange: (p: Partial<TextLayerModel>) => void;
   onRemove: () => void;
   onMove: (dir: -1 | 1) => void;
+  bgCss: string;
 }) {
+  const contrast = worstContrast(layer.color, bgCss);
+  const lowContrast = contrast !== null && contrast.ratio < AA_LARGE;
   return (
     <div className={"overflow-hidden rounded-[10px] border bg-[var(--surface-1)] transition " + (open ? "border-[var(--brand-300)]" : "border-[var(--border-2)]")}>
       <div className="flex items-center gap-2 px-2.5 py-2">
@@ -617,6 +652,18 @@ function TextLayerCard({
               <Slider value={layer.widthPct} min={30} max={100} step={2} suffix="%" onChange={(v) => onChange({ widthPct: v })} />
             </Field>
           </div>
+          {lowContrast && contrast ? (
+            <div className="flex items-center justify-between gap-2 rounded-[8px] border border-amber-200 bg-amber-50 px-2.5 py-1.5">
+              <span className="text-[11px] text-amber-700">Low contrast on this background ({contrast.ratio.toFixed(1)}:1)</span>
+              <button
+                type="button"
+                className="shrink-0 text-[11px] font-semibold text-amber-800 hover:underline"
+                onClick={() => onChange({ color: ensureContrast(layer.color, contrast.stop, AA_LARGE) })}
+              >
+                Fix
+              </button>
+            </div>
+          ) : null}
           <div className="grid grid-cols-2 gap-3">
             <Slider label="X" value={layer.xPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ xPct: v })} />
             <Slider label="Y" value={layer.yPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ yPct: v })} />
