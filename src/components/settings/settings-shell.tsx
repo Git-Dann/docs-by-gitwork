@@ -16,6 +16,7 @@ import {
   CpuChipIcon,
   DocumentDuplicateIcon,
   PuzzlePieceIcon,
+  ServerStackIcon,
   ShieldCheckIcon,
   SwatchIcon,
   UserCircleIcon,
@@ -59,6 +60,7 @@ export type SettingsSectionId =
   | "analytics"
   | "audit"
   | "developer"
+  | "dependencies"
   | "privacy"
   // Back-compat: the old "workspace" mega-section
   | "workspace";
@@ -227,6 +229,13 @@ const GROUPS: SectionGroup[] = [
         label: "Privacy & data",
         icon: ShieldCheckIcon,
         sections: [{ id: "privacy", label: "Privacy & data", permission: "settings.privacy" }],
+      },
+      // What Foundry runs on and what's out of date (§252). Admins and Super Admins.
+      {
+        id: "dependencies",
+        label: "Dependencies",
+        icon: ServerStackIcon,
+        sections: [{ id: "dependencies", label: "Dependencies", adminOnly: true }],
       },
     ],
   },

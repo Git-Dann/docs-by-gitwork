@@ -77,3 +77,6 @@ tests/isolation/.report.md
 # The vendored editor's build output (§225). The SOURCE is committed; `npm run build:editor`
 # produces this, and both `build` and `verify` run it first.
 vendor/docx-editor/packages/*/dist
+
+# Settings → Dependencies (§252): written by deploy/dependency-snapshot.ts inside the image build.
+/dependency-snapshot.json
