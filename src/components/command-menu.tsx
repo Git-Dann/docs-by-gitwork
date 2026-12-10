@@ -13,10 +13,11 @@ import {
   LifebuoyIcon,
   MagnifyingGlassIcon,
   MoonIcon,
+  PlusIcon,
   SunIcon,
   UserIcon,
 } from "@heroicons/react/24/outline";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useTheme } from "@/components/providers/theme-provider";
 import { EasyCommandMenu, type EasyCommandItem } from "@/components/ui/easyui/command-menu";
 import { useClientList, useProposalList } from "@/hooks/use-proposals";
@@ -26,6 +27,10 @@ import { normaliseQuery, type SearchGroup, type SearchHit, type SearchResponse }
 import { apiFetch } from "@/lib/api";
 import { openDispatch } from "@/lib/dispatch/open";
 import { useDispatchAvailable } from "@/hooks/use-dispatch";
+import { MY_WORK_KEY } from "@/hooks/use-my-work";
+import { parseQuickAdd } from "@/lib/my-work/quick-add";
+import { localToday } from "@/lib/my-work/views";
+import type { MyWorkSnapshot } from "@/types/my-work";
 
 const SEARCH_ICON: Record<SearchGroup, React.ComponentType<{ className?: string }>> = {
   Tasks: CheckCircleIcon,
@@ -100,6 +105,7 @@ export function CommandMenu({
   canSeeDocs,
   mapHref = (href) => href,
   searchRecords = true,
+  canUseMyWork = false,
 }: {
   pages: CommandPage[];
   canSeeClients: boolean;
@@ -108,7 +114,10 @@ export function CommandMenu({
   mapHref?: (href: string) => string;
   /** Search tasks, requests, meetings, Care and people on the server as you type. */
   searchRecords?: boolean;
+  /** Offer "Open My work" and "Add to my work" (§282). Internal people only; not the demo. */
+  canUseMyWork?: boolean;
 }) {
+  const queryClient = useQueryClient();
   const router = useRouter();
   const { resolved, setMode } = useTheme();
   const [open, setOpen] = useState(false);
@@ -191,6 +200,17 @@ export function CommandMenu({
         action: "ask-dispatch",
       });
     }
+    if (canUseMyWork) {
+      out.push({ id: "page:/app/my-work", group: "Go to", label: "My work", hint: "Your own to-dos", keywords: "todo to-do list personal today", href: "/app/my-work" });
+      out.push({
+        id: "action:my-work",
+        group: "Actions",
+        label: "Add to my work…",
+        hint: "Type it, then pick this",
+        keywords: "add todo to-do task remind reminder note",
+        action: "add-my-work",
+      });
+    }
     out.push({
       id: "action:theme",
       group: "Actions",
@@ -199,17 +219,19 @@ export function CommandMenu({
       action: "toggle-theme",
     });
     return out;
-  }, [pages, clients.data, docs.data, resolved, dispatchAvailable]);
+  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork]);
 
   const items = useMemo<EasyCommandItem[]>(() => {
     const iconFor = (item: CommandItem) => {
       if (item.group === "Go to") {
         if (item.href === "/app/settings") return Cog6ToothIcon;
+        if (item.href === "/app/my-work") return CheckCircleIcon;
         return pages.find((p) => p.href === item.href)?.icon ?? ArrowRightIcon;
       }
       if (item.group === "Clients") return BuildingOffice2Icon;
       if (item.group === "Documents") return DocumentTextIcon;
       if (item.action === "ask-dispatch") return ChatBubbleLeftRightIcon;
+      if (item.action === "add-my-work") return PlusIcon;
       return resolved === "dark" ? SunIcon : MoonIcon;
     };
     const recordItems: EasyCommandItem[] = hits.map((h) => {
@@ -230,12 +252,36 @@ export function CommandMenu({
       const Icon = iconFor(item);
       return {
         id: item.id,
-        title: item.action === "ask-dispatch" && query.trim() ? `Ask Dispatch: “${query.trim()}”` : item.label,
+        title:
+          item.action === "ask-dispatch" && query.trim()
+            ? `Ask Dispatch: “${query.trim()}”`
+            : item.action === "add-my-work" && query.trim()
+              ? `Add to my work: “${query.trim()}”`
+              : item.label,
         category: CATEGORY_LABEL[item.group],
         icon: <Icon aria-hidden className="h-4 w-4 shrink-0 text-[var(--text-3)]" />,
         onSelect: () => {
           setOpen(false);
           if (item.action === "toggle-theme") setMode(resolved === "dark" ? "light" : "dark");
+          else if (item.action === "add-my-work") {
+            const text = query.trim();
+            if (!text) {
+              router.push("/app/my-work");
+              return;
+            }
+            // The typed words become the to-do, read like the quick add ("fri 3pm #Hiring").
+            const today = localToday();
+            const lists = queryClient.getQueryData<MyWorkSnapshot>(MY_WORK_KEY)?.lists ?? [];
+            const parsed = parseQuickAdd(text, { today, lists });
+            void apiFetch("/api/my-work/items", {
+              method: "POST",
+              headers: { "Content-Type": "application/json" },
+              body: JSON.stringify({ title: parsed.title, dueDate: parsed.dueDate ?? today, dueTime: parsed.dueTime, listId: parsed.listId }),
+            })
+              .then(() => queryClient.invalidateQueries({ queryKey: MY_WORK_KEY }))
+              .then(() => router.push("/app/my-work"))
+              .catch(() => router.push("/app/my-work"));
+          }
           else if (item.action === "ask-dispatch") {
             const m = /^\/app\/portal\/([^/?#]+)/.exec(window.location.pathname);
             openDispatch({ clientSlug: m?.[1], prompt: query.trim() });
@@ -244,7 +290,7 @@ export function CommandMenu({
         },
       };
     }), ...recordItems];
-  }, [commands, hits, pages, resolved, setMode, router, mapHref, query]);
+  }, [commands, hits, pages, resolved, setMode, router, mapHref, query, queryClient]);
 
   // Foundry's ranking, not EasyUI's substring filter: grouped, capped, typo-tolerant, and clients
   // and documents only once you type.
@@ -253,6 +299,9 @@ export function CommandMenu({
       const byId = new Map(list.map((i) => [i.id, i]));
       const local = rankCommands(commands, query).flatMap((c) => byId.get(c.id) ?? []);
       // With words typed, "Ask Dispatch" is always offered (last), carrying the words as the question.
+      // Likewise "Add to my work", so anything typed can be jotted down (§282).
+      const add = byId.get("action:my-work");
+      if (add && query.trim() && !local.includes(add)) local.push(add);
       const ask = byId.get("action:dispatch");
       if (ask && query.trim() && !local.includes(ask)) local.push(ask);
       // Server hits already matched every word; they follow, in the server's order.

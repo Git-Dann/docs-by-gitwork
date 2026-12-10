@@ -175,6 +175,8 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   snippets: (v) => v.snippet,
   "rate-card/people": (v) => v.rateCardPerson,
   "desk/reminders": (v) => v.reminder,
+  "my-work/items": (v) => v.myWorkItem,
+  "my-work/lists": (v) => v.myWorkList,
   "clients/onboarding-links": (v) => v.onboarding,
   "clients/*/wiki/intake-items": (v) => v.intakeItem,
   "wiki/*/intake-items": (v) => v.intakeItem,

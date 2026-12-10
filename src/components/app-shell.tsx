@@ -531,6 +531,7 @@ export function AppShell({
         pages={primaryNav}
         canSeeClients={primaryNav.some((item) => item.href === "/app/portal")}
         canSeeDocs={primaryNav.some((item) => item.href === "/app/docs")}
+        canUseMyWork={Boolean(account.data) && !isExternalRole(account.data?.role ?? "")}
       />
     </div>
   );

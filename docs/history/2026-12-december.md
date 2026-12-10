@@ -3699,3 +3699,56 @@ logo is added. Logos are stored in the tokens as `logoRules.assets`, which is wh
 
 `src/lib/design-system/brand-fonts.test.ts` (URLs, weights, the width axis, one request per family,
 system and unsafe names skipped) and `src/components/clients/design-system/__tests__/jump-nav-hash.test.ts`.
+
+## §282 — My work: your own to-dos, and HQ's top becomes one header
+
+Developers and the wider team wanted a list of their own for the day that isn't tied to a client.
+The Desk's clipboard was too small for fifteen or twenty things, and HQ's panel too cramped. So
+there is now a full page for it, **My work** (`/app/my-work`), and HQ's top was rebuilt so you can
+get there.
+
+### HQ's header
+
+The date, the greeting, who's off, the strip of mono links and the figure cards were separate rows.
+They are now one header, like a wiki page's (`src/components/dashboard/hq-header.tsx`): the date as a
+mono line, the greeting as the title, who's off on the right, then HQ's places as small icon cards
+(**Dashboard · My work · Money · Analytics · Starters**), then the figures, then one rule. Each card
+keeps the permission its link had (`hqPlaces`, tested): Money for Super Admins and
+`clients.viewFinancials` where the business has Portal, Analytics and Starters for Super Admins where
+the business has them, Dashboard and My work for everyone inside. It is drawn on the admin HQ, the
+developer HQ and My work. The no-login demo's developer HQ gets the two everyone has.
+
+### My work
+
+- **Private.** New models `MyWorkItem` and `MyWorkList` (additive), not `Task`. A Task belongs to a
+  client and feeds its board, wiki, Timeline, budget, Dispatch and the daily Slack update, so a
+  client-less Task would need filtering out of each of those, and one missed filter would put
+  someone's personal list on a client's wiki. `src/server/my-work.ts` scopes every query to
+  `userId` + `workspaceId`; another person's id reads as a 404. Guests and a Super Admin viewing as
+  someone are refused. `src/server/__tests__/my-work-private.test.ts` checks the scoping, and fails
+  if any other file in `src/` reads the tables. Both are in the isolation suite's fixtures.
+- **Places.** Inbox (no day, no list), Today (today and anything still open from before),
+  Upcoming (grouped by day), and your own lists. The rules are pure and tested
+  (`src/lib/my-work/views.ts`).
+- **Quick add** reads plain text: "Call Harry fri 3pm #Hiring" gives Friday, 15:00, the Hiring list
+  (`src/lib/my-work/quick-add.ts`, tested). What you don't say comes from where you are: Today gives
+  today, a list gives that list.
+- **An item** has a title, notes, a day, a time and a list. Click it to edit. Done items stay under
+  "Completed" for 14 days.
+- **Client tasks.** Your assigned, open client tasks show in Today and Upcoming with the client's
+  name on them and open their real card. They are read, never written, and "Only mine" hides them.
+- **Elsewhere.** A My work row in the Desk drawer's Today (quick add and today's items), and in ⌘K
+  "My work" and "Add to my work" (whatever you typed becomes the to-do). The demo shell gets neither.
+- `/app/my-work` is in `INTERNAL_ONLY_PREFIXES`; it has no module and no sidebar item.
+
+Not yet: Board and Calendar views, repeats, "Make it a task", Dispatch reading your own list, and
+folding the Desk clipboard and Slack `/desk` into it. Personal items never go in the daily Slack
+update.
+
+### HQ's tabs use the width
+
+Full-width, single-column cards stretched rows across the screen. **Desk**: tasks on the left,
+approvals, sign-offs and who's away on the right (`on-your-desk-card.tsx`). **Standups**: the
+broadcast card sits beside the roll-up instead of under it. **Clients**: two or three across, by the
+card's own width (a container query in `clients-widget.tsx`). Mail & calendar and Workspace are as
+they were.

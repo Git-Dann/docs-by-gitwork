@@ -14,6 +14,7 @@ import type { TaskStatus } from "@/types/tasks";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
+import { HqHeader, greetingPart, type HqPlace } from "@/components/dashboard/hq-header";
 
 const PAGE_SIZE = 5;
 
@@ -91,9 +92,14 @@ function Pager({
  * Task-focused dashboard for restricted developers.
  * Three cards: My Day (standup) · My Tasks (paginated) · My Clients (paginated).
  */
-export function DevOverview() {
+/**
+ * `places` are the HQ cards this person gets, worked out by HQ (hq-header.tsx). The no-login
+ * demo leaves them out and gets the two everyone has.
+ */
+export function DevOverview({ places = ["dashboard", "my-work"] }: { places?: HqPlace[] } = {}) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
+  const firstName = (session?.user?.name ?? "").trim().split(/\s+/)[0];
 
   const clientsQuery = useClientList();
   const clients = clientsQuery.data?.clients ?? [];
@@ -135,7 +141,9 @@ export function DevOverview() {
     // the grid. The `lg:` columns still win at ≥1024px, so desktop is untouched.
     <div className="space-y-4">
     {/* What needs you now: your tasks, your standup and your next meeting. */}
-    <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
+    <HqHeader active="dashboard" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}>
+      <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
+    </HqHeader>
     <div className="grid items-stretch gap-4 grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {/* Left — My Day standup */}
       <FadeIn>

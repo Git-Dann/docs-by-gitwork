@@ -2,7 +2,6 @@
 
 import { GettingStartedCard } from "@/components/dashboard/getting-started-card";
 import { MemberTourCard } from "@/components/dashboard/member-tour-card";
-import Link from "next/link";
 
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
@@ -31,15 +30,15 @@ import { DailyRollup } from "@/components/tasks/daily-rollup";
 import { BroadcastComposer } from "@/components/tasks/broadcast-composer";
 import { can } from "@/components/dashboard/dashboard-config";
 import { useAccount } from "@/hooks/use-account";
-import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useClientList } from "@/hooks/use-proposals";
 import { useStaffingAlerts } from "@/hooks/use-backstage";
-import { isAtLeast, isSuperAdmin, isExternalRole } from "@/types/auth";
+import { isAtLeast, isExternalRole } from "@/types/auth";
 import { useViewAs } from "@/lib/view-as";
 import { cn } from "@/lib/format";
 import { SkeletonBlock } from "@/components/ui/motion/skeleton";
 import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
+import { HqHeader, greetingPart, hqPlaces } from "@/components/dashboard/hq-header";
 import { NeedsYouCard } from "@/components/dashboard/needs-you-card";
 import { AchievementCelebrator } from "@/components/achievements/celebrate";
 
@@ -273,10 +272,6 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
   );
 }
 
-function greetingPart(): string {
-  const h = new Date().getHours();
-  return h < 12 ? "Good morning" : h < 18 ? "Good afternoon" : "Good evening";
-}
 
 export function AppOverview() {
   const account = useAccount();
@@ -403,7 +398,7 @@ export function AppOverview() {
     return (
       <>
         {previewPerms === null ? <AchievementCelebrator /> : null}
-        <DevOverview />
+        <DevOverview places={hqPlaces({ role: viewRole, permissions: resolvedPermissions, workspaceModules: account.data?.workspaceModules })} />
       </>
     );
   }
@@ -432,43 +427,32 @@ export function AppOverview() {
 
   return (
     <div className="space-y-5">
-      {/* Context strip — date · greeting · who's off (subtle, not a second title) */}
-      <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs text-[var(--text-4)]">
-        <span style={{ fontFamily: "var(--font-mono)" }}>{longDate}</span>
-        {firstName ? <span>· {greetingPart()}, {firstName}</span> : null}
-        {hasBackstage ? <WhoIsOffToday /> : null}
-        {/* Super-Admin tools, moved off the sidebar (Aug 2026): neither is a
-            product you work in daily, and both were taking a permanent rail row
-            for one person. Quiet mono text links. (Deck moved to Settings → Labs, Oct 2026.) */}
-        {(isSuperAdmin(viewRole) || resolvedPermissions.includes("clients.viewFinancials")) &&
-        workspaceHasModule("clients", account.data?.workspaceModules) ? (
-          <StripLink href="/app/money" label="Money" title="Revenue under contract, still to bill and pipeline" />
-        ) : null}
-        {isSuperAdmin(viewRole) && workspaceHasModule("analytics", account.data?.workspaceModules) ? (
-          <StripLink href="/app/analytics" label="Analytics" title="Delivery, output & AI usage" />
-        ) : null}
-        {isSuperAdmin(viewRole) && workspaceHasModule("starters", account.data?.workspaceModules) ? (
-          <StripLink href="/app/starters" label="Starters" title="Prompt→Production library" />
-        ) : null}
-      </div>
+      {/* The top of HQ as one header, like a wiki page's (§282): date, greeting, who's off,
+          HQ's places as cards, then the figures. */}
+      <HqHeader
+        active="dashboard"
+        places={hqPlaces({ role: viewRole, permissions: resolvedPermissions, workspaceModules: account.data?.workspaceModules })}
+        title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}
+        aside={hasBackstage ? <WhoIsOffToday /> : null}
+      >
+        {/* What needs me now: four plain figures, each a link to where it's dealt with. The
+            standups figure lives in the Standups tab now (§275), so the row is four, not five. */}
+        <HqTodayBand
+          access={{
+            tasks: canSeeTasks,
+            rollup: false,
+            care: CARE_UI_VISIBLE && (showAll || resolvedPermissions.includes("support")),
+            pulse: showAll || resolvedPermissions.includes("pulse"),
+            calendar: canSeeTasks,
+          }}
+        />
+      </HqHeader>
 
       {isEffectiveAdmin ? <GettingStartedCard /> : null}
       {/* Someone who just joined a new business (§274); never Gitwork. Not in a preview. */}
       {previewPerms === null ? <MemberTourCard /> : null}
       {/* A new achievement tier is announced wherever you land; no UI of its own. */}
       {previewPerms === null ? <AchievementCelebrator /> : null}
-
-      {/* What needs me now: four plain figures, each a link to where it's dealt with. The
-          standups figure lives in the Standups tab now (§275), so the row is four, not five. */}
-      <HqTodayBand
-        access={{
-          tasks: canSeeTasks,
-          rollup: false,
-          care: CARE_UI_VISIBLE && (showAll || resolvedPermissions.includes("support")),
-          pulse: showAll || resolvedPermissions.includes("pulse"),
-          calendar: canSeeTasks,
-        }}
-      />
 
       {/* Needs you: one ranked list of what every watcher found, each a link to where it's
           dealt with (src/lib/needs-you.ts). */}
@@ -496,9 +480,16 @@ export function AppOverview() {
             />
           ) : null}
           {activeTab === "standups" ? (
-            <div className="space-y-3">
+            // Side by side on a wide screen (§282): the roll-up is the work, the broadcast is
+            // one button, and full-width each was a strip of empty space.
+            <div
+              className={cn(
+                "grid grid-cols-1 gap-3",
+                canPublishRollup && canBroadcast && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
+              )}
+            >
               {canPublishRollup ? <DailyRollup index={base} canPublish={canActuallyPublish} /> : null}
-              {canBroadcast ? <BroadcastComposer index={canPublishRollup ? base + 1 : base} enabled /> : null}
+              {canBroadcast ? <BroadcastComposer index={canPublishRollup ? base + 1 : base} enabled side={canPublishRollup} /> : null}
             </div>
           ) : null}
           {activeTab === "clients" ? <BentoBand tiles={clientTiles} band="feed" /> : null}
@@ -578,20 +569,8 @@ function DeskEmpty({ index }: { index: number }) {
 }
 
 /** A context-strip text link, so the strip reads as one set. */
-function StripLink({ href, label, title }: { href: string; label: string; title: string }) {
-  return (
-    <Link
-      href={href}
-      title={title}
-      className="font-medium uppercase tracking-[0.12em] text-[var(--text-4)] transition hover:text-[var(--brand-700)]"
-      style={{ fontFamily: "var(--font-mono)", fontSize: "10px" }}
-    >
-      · {label}
-    </Link>
-  );
-}
 
-/** "· N off today: names" — pulled from staffing alerts; renders nothing if all in. */
+/** "N off today: names" — pulled from staffing alerts; renders nothing if all in. */
 function WhoIsOffToday() {
   const { data } = useStaffingAlerts();
   const ymd = new Date().toISOString().slice(0, 10);
@@ -605,7 +584,7 @@ function WhoIsOffToday() {
   if (names.length === 0) return null;
   return (
     <span>
-      · <span className="font-medium text-[var(--text-3)]">{names.length} off today:</span> {names.join(", ")}
+      <span className="font-medium text-[var(--text-3)]">{names.length} off today:</span> {names.join(", ")}
     </span>
   );
 }

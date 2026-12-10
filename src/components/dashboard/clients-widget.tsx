@@ -58,8 +58,10 @@ export default function ClientsWidget({ index }: { size: WidgetSize; index: numb
           </Link>
         </div>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto p-3">
-          <ul className="space-y-1.5">
+        // Columns by the tile's own width, not the window's (§282): full-width on HQ's Clients
+        // tab it's two or three across, so a row isn't a name at one end and avatars at the other.
+        <div className="@container min-h-0 flex-1 overflow-y-auto p-3">
+          <ul className="grid grid-cols-1 gap-1.5 @2xl:grid-cols-2 @5xl:grid-cols-3 [&>li>*]:h-full">
             {sorted.map((c) => (
               <li key={c.id}>
                 <ClientRow client={c} />

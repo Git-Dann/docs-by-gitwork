@@ -120,6 +120,9 @@ export const INTERNAL_ONLY_PREFIXES = [
   // every source exactly as its own page does, so it shows nobody anything they couldn't open.
   // Internal only because every source in it is internal work.
   "/app/inbox",
+  // My work (§282): your own to-dos. No module: /api/my-work only ever returns the caller's
+  // own rows, and refuses external roles and "view as" outright.
+  "/app/my-work",
   "/app/team",
   "/app/handbook", // deliberately readable by every internal user (§4); writes are Admin+
   "/app/analytics", // Super Admin, enforced by the page itself via a live DB role read (§4)

@@ -13,7 +13,16 @@ import { useBroadcastUpdate, useRecentSlackUpdates } from "@/hooks/use-tasks";
  * channels, no tasks required. Gated to the `tasks.publish` lead (rendered only
  * when `enabled`). Compact dashboard card → "New broadcast" opens the composer.
  */
-export function BroadcastComposer({ index = 0, enabled = true }: { index?: number; enabled?: boolean }) {
+export function BroadcastComposer({
+  index = 0,
+  enabled = true,
+  side = false,
+}: {
+  index?: number;
+  enabled?: boolean;
+  /** Beside the roll-up on HQ (§282): the card fills the column, the button sits at its foot. */
+  side?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const { data: recent } = useRecentSlackUpdates(enabled);
 
@@ -24,7 +33,7 @@ export function BroadcastComposer({ index = 0, enabled = true }: { index?: numbe
     : "No broadcasts yet today.";
 
   return (
-    <section className="widget-card" data-hq-card="broadcast">
+    <section className={cn("widget-card", side && "flex h-full flex-col")} data-hq-card="broadcast">
       <div className="widget-header">
         <span className="widget-header__label">
           <span className="widget-header__label--number">{String(index).padStart(2, "0")}</span>
@@ -33,7 +42,13 @@ export function BroadcastComposer({ index = 0, enabled = true }: { index?: numbe
       </div>
       {/* One line, not a paragraph and a button floating in a tall card: the
           action is the content. */}
-      <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3">
+      <div
+        className={
+          side
+            ? "flex flex-1 flex-col items-start justify-between gap-4 px-4 py-4"
+            : "flex flex-wrap items-center justify-between gap-x-3 gap-y-2 px-4 py-3"
+        }
+      >
         <div className="min-w-0">
           <p className="text-sm text-[var(--text-2)]">Post a free-form update to client channels.</p>
           <p className="widget-timestamp mt-0.5">{lastLabel}</p>
