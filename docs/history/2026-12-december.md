@@ -2956,3 +2956,16 @@ Search Console or Bing Webmaster verification tag (needs an owner account), no L
 Review schema (not applicable / would be invented). The audit's price and duration are not stated
 because the repo states neither; if they are agreed, they go in `content.ts` and every output picks
 them up.
+
+**After it went live** (checked page by page on production, 10 Dec). Three things looked wrong in
+the real data that the demo hadn't shown:
+- Every `app-table` header sat centred over left-aligned cells. A `<th>` centres itself by
+  default and the shared rule never said otherwise; `.app-table thead th` now aligns left.
+- Claude (MCP) drew an empty grey square before every connection, the placeholder for an app
+  logo that no app sends. It's gone, and the dates no longer wrap.
+- Templates was a dozen boxed cards of one row each. It is one section with a plain sub-head per
+  document type, and the default radio shows only where a type has more than one template.
+
+Knowledge base shows "Not yet" under Last used for every source. That is what the server returns
+(no `DispatchSourceUse` rows), not a display fault; whether Dispatch has simply not been asked
+anything since 9 Dec, or the write is failing, is still to be checked.

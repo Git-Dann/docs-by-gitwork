@@ -69,8 +69,8 @@ export function ConnectionList({
                     <MemberName connection={c} />
                   </td>
                 ) : null}
-                <td className="text-[var(--text-3)]">{formatDate(c.connectedAt)}</td>
-                <td className="text-[var(--text-3)]">{c.lastUsedAt ? formatRelative(c.lastUsedAt) : "Never"}</td>
+                <td className="whitespace-nowrap text-[var(--text-3)]">{formatDate(c.connectedAt)}</td>
+                <td className="whitespace-nowrap text-[var(--text-3)]">{c.lastUsedAt ? formatRelative(c.lastUsedAt) : "Never"}</td>
                 <td className="text-right">
                   <Button variant="secondary" size="sm" onClick={() => setConfirming(c)}>
                     Revoke
@@ -129,12 +129,12 @@ export function ConnectionList({
 function AppName({ connection }: { connection: McpConnection }) {
   return (
     <div className="flex min-w-0 items-center gap-2">
+      {/* No placeholder square when an app sends no logo (none do yet): an empty grey box beside
+          every name read as a broken image. */}
       {connection.clientLogoUri ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={connection.clientLogoUri} alt="" className="h-5 w-5 shrink-0 rounded" width={20} height={20} />
-      ) : (
-        <span className="h-5 w-5 shrink-0 rounded bg-[var(--surface-2)]" aria-hidden />
-      )}
+      ) : null}
       <div className="min-w-0">
         <p className="truncate text-sm font-medium text-[var(--text-1)]">{connection.clientName}</p>
         {connection.label && connection.label !== connection.clientName ? (

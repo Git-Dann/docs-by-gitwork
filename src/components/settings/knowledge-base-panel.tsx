@@ -121,7 +121,7 @@ function KnowledgeOverview() {
           <table className="app-table sm:min-w-[640px]">
             <thead>
               <tr>
-                <th className="text-left">Source</th>
+                <th className="text-left sm:w-[220px]">Source</th>
                 <th className="hidden text-left sm:table-cell">Covers</th>
                 <th className="hidden w-[130px] text-left sm:table-cell">Last used</th>
                 <th className="w-[72px] text-right">On</th>

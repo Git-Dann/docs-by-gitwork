@@ -765,6 +765,10 @@ h2, h3, h4, h5 {
   }
 
   .app-table thead th {
+    /* Left, like the cells. Unset, a <th> centres itself, so every header sat over the middle of
+       its column while the text under it started at the edge (Dec 2026). A `text-right` utility on a
+       numeric column still wins: this rule is in @layer components. */
+    text-align: left;
     padding: 12px 16px;
     border-bottom: 1px solid var(--border-3);
     font-size: 12px;
