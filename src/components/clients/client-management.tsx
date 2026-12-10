@@ -22,6 +22,7 @@ import { createPortal } from "react-dom";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
 import { CARE_UI_VISIBLE } from "@/lib/care-links";
+import { Modal } from "@/components/ui/modal";
 import {
   useBulkDeleteClients,
   useBulkSetClientStatus,
@@ -1033,24 +1034,9 @@ function AddLeadModal({ onClose }: { onClose: () => void }) {
   }
 
   return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        aria-label="Close"
-        className="app-dialog-backdrop absolute inset-0"
-        onClick={onClose}
-      />
-      <div className="absolute inset-0 flex items-center justify-center p-4">
-        <div className="app-dialog-panel app-dialog-fixed flex w-full max-w-3xl flex-col overflow-hidden">
-          <div className="widget-header shrink-0">
-            <span className="widget-header__label">NEW LEAD</span>
-          </div>
-
+    <Modal open onClose={onClose} title="Add lead" panelClassName="app-dialog-fixed flex w-full max-w-3xl flex-col">
           <div className="flex-1 min-h-0 space-y-5 overflow-y-auto p-6">
-            <div>
-              <h2 className="text-xl font-semibold tracking-[-0.03em] text-[var(--text-1)]">Add lead</h2>
-              <p className="mt-1 text-sm text-[var(--text-4)]">A prospect to follow up — convert to a client when they sign.</p>
-            </div>
+            <p className="text-sm text-[var(--text-3)]">A prospect to follow up. Convert to a client when they sign.</p>
 
             <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
               {/* LEFT */}
@@ -1094,26 +1080,24 @@ function AddLeadModal({ onClose }: { onClose: () => void }) {
               </div>
 
               {/* Notes — full width */}
-              <div className="border-t border-[rgba(0,0,0,0.08)] pt-4 sm:col-span-2">
+              <div className="border-t border-[var(--border-2)] pt-4 sm:col-span-2">
                 <label className="block">
                   <span className="app-field-label">Notes</span>
                   <textarea value={notes} onChange={(e) => setNotes(e.target.value)} className="app-textarea min-h-[64px]" rows={2} />
                 </label>
               </div>
 
-              {error ? <p className="text-sm text-rose-600 sm:col-span-2">{error}</p> : null}
+              {error ? <p className="text-sm text-[var(--danger-500)] sm:col-span-2">{error}</p> : null}
             </div>
           </div>
 
-          <div className="flex shrink-0 justify-end gap-2 border-t border-[rgba(0,0,0,0.08)] px-6 py-4">
+          <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border-2)] px-6 py-4">
             <Button type="button" variant="secondary" size="md" onClick={onClose}>Cancel</Button>
             <Button type="button" variant="primary" size="md" onClick={submit} disabled={createLead.isPending}>
               {createLead.isPending ? "Adding…" : "Add lead"}
             </Button>
           </div>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }
 
@@ -1566,113 +1550,104 @@ export function ClientManagement() {
       ) : null}
 
       {/* ── Create client modal ── */}
-      {showCreate ? (
-        <div className="fixed inset-0 z-50">
-          <button
-            type="button"
-            aria-label="Close"
-            className="app-dialog-backdrop absolute inset-0"
-            onClick={() => { setShowCreate(false); setFormError(null); }}
-          />
-          <div className="absolute inset-0 flex items-center justify-center p-4">
-            <div className="app-dialog-panel w-full max-w-md overflow-hidden">
-              {/* Modal widget header */}
-              <div className="widget-header">
-                <span className="widget-header__label">NEW CLIENT</span>
-              </div>
-              <div className="p-6">
-                <h2 className="text-xl font-semibold tracking-[-0.03em] text-[var(--text-1)]">
-                  Add client
-                </h2>
-                <div className="mt-5 space-y-4">
-                  <label className="block">
-                    <span className="mb-1.5 block text-sm font-medium text-[var(--text-2)]">
-                      Client name
-                    </span>
-                    <input
-                      value={clientName}
-                      onChange={(e) => setClientName(e.target.value)}
-                      onKeyDown={(e) => { if (e.key === "Enter") void handleCreateClient(); }}
-                      className="app-input"
-                      placeholder="Acme Health"
-                      autoFocus
-                    />
-                  </label>
-                  {/* Slack channel provisioning — best-effort; Slack failures don't block creation. */}
-                  <fieldset className="rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2.5">
-                    <legend className="px-1 text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]">
-                      Slack channels (optional)
-                    </legend>
-                    <label className="flex items-start gap-2 py-1 text-sm text-[var(--text-1)]">
-                      <input
-                        type="checkbox"
-                        checked={createInternalChannel}
-                        onChange={(e) => setCreateInternalChannel(e.target.checked)}
-                        className="mt-0.5 h-4 w-4"
-                      />
-                      <span>
-                        Create internal channel{" "}
-                        <code className="rounded bg-white px-1 text-[11px] text-[var(--text-3)]">
-                          #client-{clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}-internal
-                        </code>
-                      </span>
-                    </label>
-                    <label className="flex items-start gap-2 py-1 text-sm text-[var(--text-1)]">
-                      <input
-                        type="checkbox"
-                        checked={createExternalChannel}
-                        onChange={(e) => setCreateExternalChannel(e.target.checked)}
-                        className="mt-0.5 h-4 w-4"
-                      />
-                      <span>
-                        Create Slack Connect channel{" "}
-                        <code className="rounded bg-white px-1 text-[11px] text-[var(--text-3)]">
-                          #client-{clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}
-                        </code>
-                      </span>
-                    </label>
-                    {createExternalChannel ? (
-                      <input
-                        value={externalInviteeEmail}
-                        onChange={(e) => setExternalInviteeEmail(e.target.value)}
-                        className="app-input mt-2 text-sm"
-                        placeholder="client-contact@theirdomain.com"
-                        type="email"
-                      />
-                    ) : null}
-                    <p className="mt-1.5 text-[11px] leading-snug text-[var(--text-4)]">
-                      If Slack fails, the client is still created — retry from the Edit modal.
-                    </p>
-                  </fieldset>
-                  {formError ? (
-                    <p className="text-sm text-rose-700">{formError}</p>
-                  ) : null}
-                </div>
-                <div className="mt-6 flex justify-end gap-2">
-                  <Button
-                    type="button"
-                    variant="secondary"
-                    size="md"
-                    onClick={() => { setShowCreate(false); setFormError(null); }}
-                  >
-                    Cancel
-                  </Button>
-                  <Button
-                    type="button"
-                    variant="primary"
-                    size="md"
-                    loading={createClientMutation.isPending}
-                    onClick={() => void handleCreateClient()}
-                  >
-                    Save client
-                  </Button>
-                </div>
-              </div>
+      <Modal
+        open={showCreate}
+        onClose={() => { setShowCreate(false); setFormError(null); }}
+        title="Add client"
+        panelClassName="w-full max-w-[560px]"
+      >
+        <div className="space-y-5 p-6">
+          <label className="block">
+            <span className="app-field-label mb-1.5">Client name</span>
+            <input
+              value={clientName}
+              onChange={(e) => setClientName(e.target.value)}
+              onKeyDown={(e) => { if (e.key === "Enter") void handleCreateClient(); }}
+              className="app-input"
+              placeholder="Acme Health"
+              autoFocus
+            />
+          </label>
+          {/* Slack channel provisioning — best-effort; Slack failures don't block creation. */}
+          <div>
+            <p className="widget-data-label mb-2">Slack channels (optional)</p>
+            <div className="space-y-2.5">
+              <label className="flex items-start gap-2.5 text-sm text-[var(--text-1)]">
+                <input
+                  type="checkbox"
+                  checked={createInternalChannel}
+                  onChange={(e) => setCreateInternalChannel(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-700)]"
+                />
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>Create internal channel</span>
+                  <SlackChannelName name={`client-${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}-internal`} />
+                </span>
+              </label>
+              <label className="flex items-start gap-2.5 text-sm text-[var(--text-1)]">
+                <input
+                  type="checkbox"
+                  checked={createExternalChannel}
+                  onChange={(e) => setCreateExternalChannel(e.target.checked)}
+                  className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-700)]"
+                />
+                <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+                  <span>Create Slack Connect channel</span>
+                  <SlackChannelName name={`client-${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}`} />
+                </span>
+              </label>
+              {createExternalChannel ? (
+                <label className="block pl-[26px]">
+                  <span className="sr-only">Client contact to invite</span>
+                  <input
+                    value={externalInviteeEmail}
+                    onChange={(e) => setExternalInviteeEmail(e.target.value)}
+                    className="app-input"
+                    placeholder="client-contact@theirdomain.com"
+                    type="email"
+                  />
+                </label>
+              ) : null}
             </div>
+            <p className="app-field-hint mt-2">
+              If Slack fails, the client is still created. Retry from Edit client.
+            </p>
           </div>
+          {formError ? <p className="text-sm text-[var(--danger-500)]">{formError}</p> : null}
         </div>
-      ) : null}
+        <div className="flex shrink-0 justify-end gap-2 border-t border-[var(--border-2)] px-6 py-4">
+          <Button
+            type="button"
+            variant="secondary"
+            size="md"
+            onClick={() => { setShowCreate(false); setFormError(null); }}
+          >
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            variant="primary"
+            size="md"
+            loading={createClientMutation.isPending}
+            onClick={() => void handleCreateClient()}
+          >
+            Save client
+          </Button>
+        </div>
+      </Modal>
     </>
+  );
+}
+
+/**
+ * A Slack channel name as one unbreakable pill. It wrapped mid-name in the old dialog
+ * ("#client-leisuretech-" / "internal"); now the whole pill moves to the next line instead.
+ */
+function SlackChannelName({ name }: { name: string }) {
+  return (
+    <code className="max-w-full truncate whitespace-nowrap rounded-[4px] bg-[var(--surface-1)] px-1.5 py-0.5 font-mono text-[12px] text-[var(--text-3)]" title={`#${name}`}>
+      #{name}
+    </code>
   );
 }
 
@@ -1714,18 +1689,7 @@ function NewOnboardingLinkModal({ onClose }: { onClose: () => void }) {
   };
 
   return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        aria-label="Close"
-        className="app-dialog-backdrop absolute inset-0"
-        onClick={onClose}
-      />
-      <div className="absolute inset-0 flex items-center justify-center p-4">
-        <div className="app-dialog-panel w-full max-w-md overflow-hidden">
-          <div className="widget-header">
-            <span className="widget-header__label">NEW ONBOARDING LINK</span>
-          </div>
+    <Modal open onClose={onClose} title="New onboarding link" panelClassName="w-full max-w-[560px]">
           <div className="p-6">
             {!link ? (
               <>
@@ -1849,8 +1813,6 @@ function NewOnboardingLinkModal({ onClose }: { onClose: () => void }) {
               </>
             )}
           </div>
-        </div>
-      </div>
-    </div>
+    </Modal>
   );
 }

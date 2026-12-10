@@ -3544,3 +3544,31 @@ for when Care comes back.
 Care out, every entry point reads the switch, Labs doesn't list it, and the backend is in place.
 `global-search.test.ts` now covers both settings of the switch.
 The browser smoke suite (`scripts/smoke.mjs`) no longer visits `/app/care`, which now redirects.
+
+## §278 — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
+
+Dan (10 Dec 2026), with a screenshot of Add client: *"this pop up is not a house one"*.
+
+All three dialogs on the Portal overview (`src/components/clients/client-management.tsx`) were
+hand-rolled: their own backdrop and panel, a shouted strip label (NEW CLIENT) above a second
+heading saying the same thing, no Escape, no focus trap and no focus restore. Add client also boxed
+its Slack options in a filled fieldset with the legend cut into the border, and its channel-name
+pill broke mid-word (`#client-leisuretech-` / `internal`).
+
+### What changed
+
+- **Add client, Add lead, New onboarding link** render through `<Modal>` (`src/components/ui/modal.tsx`)
+  with a `title`, so they get the standard header and close button, Escape, the focus trap and
+  scroll lock. The duplicate headings are gone. Add client and the onboarding link are 560px
+  (DESIGN.md's form width); Add lead keeps its fixed-height two-column 3xl panel.
+- **Add client's Slack options** are a plain labelled group, not a boxed fieldset. Each channel name
+  is a `SlackChannelName` pill: `whitespace-nowrap`, so it moves to the next line whole instead of
+  splitting. The footer is the house one: a top border with Cancel and Save client.
+- Errors use `--danger-500` rather than `rose-*`; dividers use `--border-2`.
+- Behaviour is unchanged: the same fields, validation, Slack provisioning and submit handlers.
+
+### Tests
+
+`src/components/clients/__tests__/portal-dialogs-use-modal.test.ts`: the file has no hand-rolled
+`app-dialog-backdrop`, all three titles go through `Modal`, the strip labels are gone, and the
+channel pill is `whitespace-nowrap`.
