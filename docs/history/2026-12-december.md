@@ -3838,3 +3838,22 @@ and "stable again" sat at the same weight beside them.
   staging).
 - `GET /api/notifications?tab=` and `POST /api/notifications/read { all, tab }`;
   `/api/notifications/unread-count` returns `unread` (For you) and `byTab`.
+
+## §286 — HQ's five places share one header, drawn once
+
+§284 gave Money, Analytics and Starters HQ's cards so there was a way back, but each still had its
+own title bar and no date or greeting, and every page drew its own copy of the header, so moving
+between them redrew the top of the page while it loaded.
+
+- **One layout for the five.** `src/app/(app)/app/(hq)/layout.tsx` is a route group holding
+  Dashboard, My work, Money, Analytics and Starters' library. It draws the "Foundry HQ" title bar
+  and HQ's header (date, greeting, the cards; who's off on the Dashboard) once, in
+  `hq-layout-header.tsx`. Moving between the five keeps it on screen; only what's underneath
+  changes. The URLs are unchanged.
+- **The pages draw only their content.** The Dashboard's figures now sit just under the header
+  rather than inside it. A page that 404s for someone (Money without the permission) still 404s.
+  Starters' other pages (a starter, New, Recipes) stay outside the group with their own title.
+- **The card outlined follows the URL** (`hqPlaceForPath`). Nothing is drawn for a guest, whose
+  /app is GuestOverview with its own header. The no-login demo's developer HQ still draws its own
+  header (`DevOverview showHeader`).
+- The sidebar keeps Foundry HQ lit on all five. §284's `HqPlacesNav` is gone.

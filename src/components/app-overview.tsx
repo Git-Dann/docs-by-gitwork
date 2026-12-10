@@ -31,14 +31,12 @@ import { BroadcastComposer } from "@/components/tasks/broadcast-composer";
 import { can } from "@/components/dashboard/dashboard-config";
 import { useAccount } from "@/hooks/use-account";
 import { useClientList } from "@/hooks/use-proposals";
-import { useStaffingAlerts } from "@/hooks/use-backstage";
 import { isAtLeast, isExternalRole } from "@/types/auth";
 import { useViewAs } from "@/lib/view-as";
 import { cn } from "@/lib/format";
 import { SkeletonBlock } from "@/components/ui/motion/skeleton";
 import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
-import { HqHeader, greetingPart, hqPlaces } from "@/components/dashboard/hq-header";
 import { NeedsYouCard } from "@/components/dashboard/needs-you-card";
 import { AchievementCelebrator } from "@/components/achievements/celebrate";
 
@@ -380,7 +378,6 @@ export function AppOverview() {
       (g.requires !== "launchpad" || anyLaunchpad) &&
       (g.requires !== "google" || !isExternal),
   );
-  const hasBackstage = showAll || resolvedPermissions.includes("backstage");
 
   const firstName = (account.data?.name ?? "").trim().split(/\s+/)[0];
   const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
@@ -398,7 +395,7 @@ export function AppOverview() {
     return (
       <>
         {previewPerms === null ? <AchievementCelebrator /> : null}
-        <DevOverview places={hqPlaces({ role: viewRole, permissions: resolvedPermissions, workspaceModules: account.data?.workspaceModules })} />
+        <DevOverview showHeader={false} />
       </>
     );
   }
@@ -427,16 +424,10 @@ export function AppOverview() {
 
   return (
     <div className="space-y-5">
-      {/* The top of HQ as one header, like a wiki page's (§282): date, greeting, who's off,
-          HQ's places as cards, then the figures. */}
-      <HqHeader
-        active="dashboard"
-        places={hqPlaces({ role: viewRole, permissions: resolvedPermissions, workspaceModules: account.data?.workspaceModules })}
-        title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}
-        aside={hasBackstage ? <WhoIsOffToday /> : null}
-      >
-        {/* What needs me now: four plain figures, each a link to where it's dealt with. The
-            standups figure lives in the Standups tab now (§275), so the row is four, not five. */}
+      {/* HQ's header (date, greeting, who's off, the cards) is drawn by the (hq) layout, so it
+          stays put between HQ's places (§286). Under it, what needs me now: four plain figures,
+          each a link to where it's dealt with. The standups figure lives in the Standups tab
+          (§275), so the row is four, not five. */}
         <HqTodayBand
           access={{
             tasks: canSeeTasks,
@@ -446,7 +437,6 @@ export function AppOverview() {
             calendar: canSeeTasks,
           }}
         />
-      </HqHeader>
 
       {isEffectiveAdmin ? <GettingStartedCard /> : null}
       {/* Someone who just joined a new business (§274); never Gitwork. Not in a preview. */}
@@ -570,21 +560,3 @@ function DeskEmpty({ index }: { index: number }) {
 
 /** A context-strip text link, so the strip reads as one set. */
 
-/** "N off today: names" — pulled from staffing alerts; renders nothing if all in. */
-function WhoIsOffToday() {
-  const { data } = useStaffingAlerts();
-  const ymd = new Date().toISOString().slice(0, 10);
-  const names = Array.from(
-    new Set(
-      (data?.alerts ?? [])
-        .filter((a) => a.kind === "leave" && a.startDate.slice(0, 10) <= ymd && a.endDate.slice(0, 10) >= ymd)
-        .map((a) => (a.kind === "leave" ? a.user.name : "")),
-    ),
-  ).filter(Boolean);
-  if (names.length === 0) return null;
-  return (
-    <span>
-      <span className="font-medium text-[var(--text-3)]">{names.length} off today:</span> {names.join(", ")}
-    </span>
-  );
-}
