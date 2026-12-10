@@ -1034,3 +1034,4 @@ be resolved by reading. Do not renumber either one.
 - **§277** — Care's screens are hidden; its connections keep running
 - **§278** — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
 - **§279** — Docs: your own, shared with you, or everyone, and cards that scale
+- **§281** — The design system page: the jump nav stays put, the brand's fonts load, and logos go in from the Logo section

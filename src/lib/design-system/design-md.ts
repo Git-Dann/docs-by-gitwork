@@ -39,7 +39,7 @@ function px(v: string): number | null {
 function typeRow(t: TypographyToken) {
   return [
     t.role,
-    t.fontFamily,
+    t.fontStretch ? `${t.fontFamily} (font-stretch ${t.fontStretch})` : t.fontFamily,
     t.fontWeight,
     t.fontSize,
     t.lineHeight,

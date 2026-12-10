@@ -15,6 +15,7 @@ import type {
   TypographyToken,
 } from "@/types/design-tokens";
 import { generateGuidelinesContent } from "@/lib/design-system/guidelines-content";
+import { useBrandFonts } from "./use-brand-fonts";
 import { formatDate } from "@/lib/format";
 
 // ── colour helpers ────────────────────────────────────────────────────────────
@@ -406,6 +407,7 @@ function TypographySection({ tokens }: { tokens: DesignTokens }) {
                 </p>
                 <p className="mt-1 text-[10px] text-[var(--text-4)]" style={{ fontFamily: mono }}>
                   {t.fontFamily} {t.fontWeight} · {t.fontSize}
+                  {t.fontStretch ? ` · stretch ${t.fontStretch}` : ""}
                   {t.lineHeight ? ` · lh ${t.lineHeight}` : ""}
                   {t.letterSpacing ? ` · ls ${t.letterSpacing}` : ""}
                 </p>
@@ -418,6 +420,7 @@ function TypographySection({ tokens }: { tokens: DesignTokens }) {
                   fontFamily: `${t.fontFamily}, ${systemFallback}`,
                   fontSize: t.fontSize,
                   fontWeight: t.fontWeight,
+                  fontStretch: t.fontStretch || undefined,
                   lineHeight: Math.max(Number(t.lineHeight) || 1.2, 1.15),
                   letterSpacing: t.letterSpacing || undefined,
                   textTransform: (t.textTransform as CSSProperties["textTransform"]) || undefined,
@@ -1217,14 +1220,18 @@ export function DesignSystemViewer({
   clientLogoUrl = null,
   showFoundryBranding = true,
   downloadable = true,
+  onManageLogos,
 }: {
   tokens: DesignTokens;
   clientLogoUrl?: string | null;
   showFoundryBranding?: boolean;
+  /** Where the team edits it (not the public pages): opens the logo manager from the Logo section. */
+  onManageLogos?: () => void;
   /** Show the "Download design system" button in the header. Off inside the
    *  internal workspace, which already exposes its own Download in the action bar. */
   downloadable?: boolean;
 }) {
+  useBrandFonts(tokens);
   const [fontDownloading, setFontDownloading] = useState(false);
   const [logoDownloading, setLogoDownloading] = useState(false);
   const [systemDownloading, setSystemDownloading] = useState(false);
@@ -1395,11 +1402,22 @@ export function DesignSystemViewer({
       intro: "Elevation levels, lightest to heaviest.",
       node: <ShadowsSection tokens={tokens} />,
     });
-  if (tokens.logoRules || clientLogoUrl)
+  if (tokens.logoRules || clientLogoUrl || onManageLogos)
     sections.push({
       title: "LOGO",
       intro: blurbs.logo ?? "Logo lockups on light and dark surfaces, plus sizing and usage rules.",
-      status: logoPackStatus,
+      status: onManageLogos ? (
+        <span className="inline-flex items-center gap-2">
+          <button
+            type="button"
+            onClick={onManageLogos}
+            className="rounded-[6px] border border-[var(--border-2)] bg-white px-2.5 py-1 text-[11px] font-medium text-[var(--brand-700)] transition hover:bg-[var(--surface-1)]"
+          >
+            {tokens.logoRules?.assets?.length ? "Manage logos" : "+ Add logos"}
+          </button>
+          {logoPackStatus}
+        </span>
+      ) : logoPackStatus,
       node: (
         <div className="flex flex-col gap-6">
           {content.logoRulesText.length > 0 && (
@@ -1444,6 +1462,12 @@ export function DesignSystemViewer({
           <a
             key={s.title}
             href={`#${sectionId(s.title)}`}
+            // Scroll in place; never touch the URL hash. Inside a client's wiki the hash IS the
+            // page (`#design-system`), so `#ds-logo` sent you to the dashboard (§281).
+            onClick={(e) => {
+              e.preventDefault();
+              document.getElementById(sectionId(s.title))?.scrollIntoView({ behavior: "smooth", block: "start" });
+            }}
             className="rounded-[6px] px-2 py-1 text-[10px] uppercase tracking-[0.06em] text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--brand-700)]"
             style={{ fontFamily: mono }}
           >
