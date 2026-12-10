@@ -91,7 +91,6 @@ describe("My work stays with its owner", () => {
     await expect(mw.loadMyWork({ ...ME, role: "GUEST" })).rejects.toThrow();
     await expect(mw.loadMyWork({ ...ME, previewedBy: "admin" })).rejects.toThrow(/private/);
     await expect(mw.createMyWorkItem({ ...ME, previewedBy: "admin" }, { title: "x" })).rejects.toThrow();
-    await expect(mw.myWorkForDispatch({ ...ME, previewedBy: "admin" }, "2026-12-10")).rejects.toThrow();
     expect(calls).toHaveLength(0);
   });
 
@@ -132,10 +131,19 @@ describe("nothing else reads My work's tables", () => {
     expect(readers).toContain("src/server/my-work.ts");
   });
 
-  it("Dispatch reads the list only for the asker, and never into a Slack channel", () => {
+  it("no model ever sees it: Dispatch has no tool for it, and nothing else exports it (§291)", () => {
     const tools = readFileSync(join(root, "src/server/dispatch/assistant/tools.ts"), "utf8");
-    const body = tools.slice(tools.indexOf('name: "my_todos"'), tools.indexOf("const checkLinks"));
-    expect(body).toMatch(/if \(scope\.inChannel\)/);
-    expect(body).toMatch(/myWorkForDispatch\(scope\.user,/);
+    expect(tools).not.toMatch(/server\/my-work/);
+    expect(tools).not.toMatch(/name: "my_todos"/);
+    const sources = readFileSync(join(root, "src/lib/dispatch/sources.ts"), "utf8");
+    expect(sources).not.toMatch(/"my_todos"/);
+    const server = readFileSync(join(root, "src/server/my-work.ts"), "utf8");
+    expect(server).not.toMatch(/ForDispatch/);
+    // Who may import My work's server module at all: its own routes and Slack /desk, which only adds.
+    const importers = walk(join(root, "src"))
+      .filter((p) => /from ["']@\/server\/my-work["']|import\(["']@\/server\/my-work["']\)/.test(readFileSync(p, "utf8")))
+      .map((p) => relative(root, p))
+      .filter((r) => !r.startsWith("src/app/api/my-work/"));
+    expect(importers).toEqual(["src/server/slack/commands.ts"]);
   });
 });
