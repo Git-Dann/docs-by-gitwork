@@ -14,6 +14,7 @@
 
 import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
+import { isDeskTabPage } from "@/lib/hq-rows";
 import { XMarkIcon } from "@heroicons/react/24/outline";
 import { Modal } from "@/components/ui/modal";
 import { cn } from "@/lib/format";
@@ -139,11 +140,14 @@ export function DeskDrawer({ sidebarCollapsed = false }: { sidebarCollapsed?: bo
 
   const showPanel = open && isDesktop;
   const showSheet = open && !isDesktop;
+  // HQ has its own Desk tab (§275), so the collapsed bar would repeat it there. Only the bar
+  // goes: ⌘J still opens the full drawer on HQ, for Inbox, Meetings and Alerts.
+  const showBar = !open && !isDeskTabPage(pathname);
 
   return (
     <>
       {/* ── Collapsed dock (both breakpoints) — click anywhere (incl. the grab handle) to open ── */}
-      {!open && (
+      {showBar && (
         <button
           type="button"
           onClick={() => setOpen(true)}

@@ -3432,9 +3432,20 @@ added. On the demo, the cards on screen at load went from 19 to 6.
 ### Not changed
 
 The developer HQ (`DevOverview`) keeps its layout and gets the calmer figure tiles. The guest
-HQ, the Needs you card and the pinned On Your Desk dock are unchanged. Whether the dock should
-hide on HQ, where it repeats the Desk tab, is Dan's call and still open. `/demo/hq` renders the
-real `AppOverview`, so the demo follows on its own.
+HQ and the Needs you card are unchanged. `/demo/hq` renders the real `AppOverview`, so the demo
+follows on its own.
+
+### The dock bar is hidden on HQ
+
+Dan, asked whether the pinned On Your Desk dock should stay on HQ now that the Desk tab repeats
+it: "Hide it on HQ". **Only the collapsed bar goes**, on `/app` and `/demo/hq`
+(`isDeskTabPage` in `src/lib/hq-rows.ts`). The drawer itself stays mounted, so **⌘J still
+opens it on HQ** for Inbox, Meetings, Alerts and the Brief, and every other page keeps the bar.
+On a phone this also frees the 48px the bar covered at the bottom of HQ.
+
+Checking that in the demo turned up a crash: the demo's fake desk-attention response has no
+`purgeReview`, so `PurgeReviewBanner` threw and the error boundary swallowed the whole drawer
+for an admin. The real API always sends it; the banner now reads it with `?.`.
 
 ### Tests
 
@@ -3444,3 +3455,6 @@ by putting the old four-tile rule back (`lg:grid-cols-3`): it failed on the empt
 Checked in the browser on `/demo/hq` at 1440 and 1280 (light and dark) and 375 (light and dark):
 every tab, numbering, the remembered tab across a reload, the `#hq-desk` link from two other
 tabs, and no sideways scroll on the phone. `/demo/dev` was checked for the shared figure row.
+The dock: no bar on `/demo/hq` at 1280 and 375, ⌘J opens and closes the drawer there (dark),
+and the bar still shows on `/demo/dev`. `isDeskTabPage` is tested, and a source check that only
+the bar (not the panel or the phone sheet) depends on it fails if the bar is shown again.

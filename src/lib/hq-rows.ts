@@ -36,3 +36,11 @@ export const TODAY_BAND_GRID: Record<number, { cols: { base: number; sm: number;
   5: { cols: { base: 1, sm: 1, lg: 1, xl: 5 }, className: "grid-cols-1 xl:grid-cols-5" },
   6: { cols: { base: 2, sm: 2, lg: 3, xl: 6 }, className: "grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" },
 };
+
+/**
+ * Pages whose own Desk tab stands in for On Your Desk's collapsed dock bar: HQ and its demo
+ * (§275, Dan: hide the dock on HQ). Only the bar is hidden there; ⌘J still opens the drawer.
+ */
+export function isDeskTabPage(pathname: string | null): boolean {
+  return pathname === "/app" || pathname === "/demo/hq";
+}

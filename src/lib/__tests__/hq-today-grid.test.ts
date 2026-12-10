@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { TODAY_BAND_GRID } from "../hq-rows";
+import { isDeskTabPage, TODAY_BAND_GRID } from "../hq-rows";
 
 // §275: Dan, "there is so much it just doesn't become useful". HQ's figure row was redone as
 // plain tiles; these hold the two rules it was rebuilt on.
@@ -31,5 +31,24 @@ describe("HQ figure row", () => {
   it("draws no coloured side stroke on a figure tile", () => {
     const src = readFileSync(join(__dirname, "../../components/dashboard/hq-today-band.tsx"), "utf8");
     expect(src).not.toMatch(/border-l-\[/);
+  });
+});
+
+describe("On Your Desk's dock bar on HQ", () => {
+  it("is hidden on HQ and its demo only, where the Desk tab repeats it", () => {
+    expect(isDeskTabPage("/app")).toBe(true);
+    expect(isDeskTabPage("/demo/hq")).toBe(true);
+    for (const p of ["/app/portal", "/app/pulse", "/app/", "/demo/dev", null]) {
+      expect(isDeskTabPage(p), String(p)).toBe(false);
+    }
+  });
+
+  it("hides only the bar: the drawer and its \u2318J shortcut stay on HQ", () => {
+    const src = readFileSync(join(__dirname, "../../components/desk/desk-drawer.tsx"), "utf8");
+    expect(src).toMatch(/const showBar = !open && !isDeskTabPage\(pathname\)/);
+    expect(src).toMatch(/\{showBar && \(/);
+    // The panel and the phone sheet are still driven by `open` alone.
+    expect(src).toMatch(/const showPanel = open && isDesktop;/);
+    expect(src).toMatch(/const showSheet = open && !isDesktop;/);
   });
 });
