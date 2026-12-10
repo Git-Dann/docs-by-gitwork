@@ -1040,5 +1040,5 @@ be resolved by reading. Do not renumber either one.
 - **§282** — My work: your own to-dos, and HQ's top becomes one header
 - **§283** — My work: Board, Calendar, repeats, and the Desk clipboard folded in
 - **§284** — Back to the Dashboard from Money, the Desk's empty half, and adding on a calendar day
-- **§286** — HQ's five places share one header, drawn once
 - **§285** — The bell has tabs, and only what's for you counts
+- **§286** — HQ's five places share one header, drawn once
