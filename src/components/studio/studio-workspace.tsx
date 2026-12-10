@@ -26,7 +26,7 @@ import {
   type WordmarkId,
 } from "./config";
 import { exportAllZip, exportOne } from "./export";
-import { buildSocialPreset, useStudioBrand } from "./brand";
+import { buildSocialPreset, ensureBrandFonts, useStudioBrand } from "./brand";
 import { btnPrimary, btnSecondary, Field, IconBtn, NumberInput, PanelHeader, SectionRule, Segmented, Toggle } from "./studio-ui";
 import { ArtboardBody } from "./templates";
 
@@ -102,6 +102,15 @@ export function StudioWorkspace() {
   const availableStyles = useMemo(() => (clientPreset ? [clientPreset] : ALL_STYLES), [clientPreset]);
   const presetById = useMemo(() => Object.fromEntries(availableStyles.map((p) => [p.id, p])), [availableStyles]);
   const stylesForBoards = useMemo(() => (clientPreset ? [clientPreset.id] : state.styles), [clientPreset, state.styles]);
+
+  // With a client brand selected, auto-use its logo as the mark — unless the user uploaded their own
+  // or chose "none". Only the rendered/exported artboard uses this; the editor keeps the raw content.
+  const effectiveContent = useMemo(() => {
+    const c = state.content;
+    if (brand.source !== "client" || !brand.logo.dataUrl) return c;
+    if (c.logoDataUrl || c.wordmark === "none") return c;
+    return { ...c, logoDataUrl: brand.logo.dataUrl };
+  }, [state.content, brand.source, brand.logo.dataUrl]);
 
   useEffect(() => {
     setState(loadState());
@@ -200,13 +209,14 @@ export function StudioWorkspace() {
       if (!node) return;
       setBusy(true);
       try {
+        await ensureBrandFonts(brand.fontLoadSpecs);
         await document.fonts.ready;
         await exportOne({ filename: fileBase(b), node, background: b.preset.bg }, state.format, state.scale);
       } finally {
         setBusy(false);
       }
     },
-    [fileBase, state.format, state.scale],
+    [fileBase, state.format, state.scale, brand.fontLoadSpecs],
   );
 
   const doDownload = useCallback(async () => {
@@ -216,6 +226,7 @@ export function StudioWorkspace() {
     if (!targets.length) return;
     setBusy(true);
     try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
       await document.fonts.ready;
       if (targets.length === 1) {
         await exportOne(targets[0], state.format, state.scale);
@@ -227,7 +238,7 @@ export function StudioWorkspace() {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, state.format, state.scale, assetType]);
+  }, [boards, fileBase, state.format, state.scale, assetType, brand.fontLoadSpecs]);
 
   const setZoomClamped = (v: number) => setZoom(Math.min(3, Math.max(0.5, Math.round(v * 100) / 100)));
 
@@ -312,6 +323,12 @@ export function StudioWorkspace() {
                 </button>
               ) : null}
             </div>
+            {brand.source === "client" && brand.logo.dataUrl && !content.logoDataUrl && content.wordmark !== "none" ? (
+              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--text-4)]">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={brand.logo.dataUrl} alt="" className="h-4 w-auto max-w-[60px] object-contain" /> Using {brand.name}&rsquo;s logo — upload to override
+              </p>
+            ) : null}
           </Field>
 
           {assetType !== "avatar" ? (
@@ -400,7 +417,7 @@ export function StudioWorkspace() {
               <div className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{label}</div>
               <div className="flex flex-wrap gap-5">
                 {groupBoards.map((b) => (
-                  <ArtboardCard key={b.key} board={b} assetType={assetType} content={content} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} busy={busy} />
+                  <ArtboardCard key={b.key} board={b} assetType={assetType} content={effectiveContent} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} busy={busy} />
                 ))}
               </div>
             </div>

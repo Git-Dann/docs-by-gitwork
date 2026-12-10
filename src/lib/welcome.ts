@@ -12,6 +12,7 @@
 import { hasModuleAccess } from "@/server/auth/module-gate";
 import { isGitworkSlug } from "@/lib/workspace-identity";
 import { workspaceHasModule } from "@/lib/workspace-modules";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
 
 export const WELCOME_PATH = "/app/welcome";
@@ -91,6 +92,7 @@ export function tourModulesFor(input: {
 }): TourModule[] {
   return TOUR.filter(
     (m) =>
+      (CARE_UI_VISIBLE || m.id !== "support") &&
       workspaceHasModule(m.id, input.workspaceModules ?? null) &&
       (isAtLeast(input.role, "ADMIN") || hasModuleAccess(m.href, [...input.permissions], input.role)),
   );

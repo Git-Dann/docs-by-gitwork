@@ -247,7 +247,7 @@ npm run audit:clipping -- --self-test
   on them.
 
   **The sidebar is not the full list of surfaces.** It holds the products (Foundry HQ ·
-  Pulse · Staff · Docs · Portal · Care · Monitors · Backstage) plus Handbook, and everything else has an
+  Pulse · Staff · Docs · Portal · Monitors · Backstage) plus Handbook (Care's screens are hidden for now, §277), and everything else has an
   entry point instead — Studio and the labs in **Settings → Labs** (and, for platform admins
   only, the Platform console of every business), Analytics, Starters and Money
   as mono links in the **HQ context strip** (Money only for Super Admins and `clients.viewFinancials`), Settings and view-as in the **profile flyout**. Adding
