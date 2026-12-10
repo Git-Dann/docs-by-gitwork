@@ -134,11 +134,11 @@ const SETTINGS_SECTION_PERMISSION: Partial<Record<SettingsSectionId, string>> = 
 const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string }> = {
   account: {
     title: "Profile",
-    subtitle: "Your name, photo and password.",
+    subtitle: "Your photo, name and sign-in.",
   },
   notifications: {
     title: "Notifications",
-    subtitle: "What Foundry tells you about, and where.",
+    subtitle: "What you're told about, and where.",
   },
   // Legacy URL — present in the meta so the type stays exhaustive; the page-level
   // redirect (PEOPLE_REDIRECTS) catches this slug before this meta is ever read.
@@ -224,7 +224,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   appearance: {
     title: "Appearance",
-    subtitle: "How Foundry looks for everyone in the workspace.",
+    subtitle: "A seasonal theme for the whole workspace.",
   },
   // Legacy URL — present in the meta so the type stays exhaustive; the page-level
   // redirect (PEOPLE_REDIRECTS) catches this slug before this meta is ever read.
