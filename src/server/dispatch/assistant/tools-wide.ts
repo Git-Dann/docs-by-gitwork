@@ -39,12 +39,17 @@ const DRIVE_TEXT_EXPORTS: Record<string, string> = {
 };
 
 async function adminDrive(scope: DispatchScope) {
-  const user = await prisma.user.findUnique({ where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true } });
-  if (!user?.googleOAuthRefreshToken) return { error: "Their Google account isn't connected to Foundry, so I can't search Drive for them. They can connect it in Account settings." } as const;
-  const { googleClientForRefreshToken } = await import("@/server/google-auth");
-  const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-  if (!auth) return { error: "Google isn't set up on this server." } as const;
-  return { drive: google.drive({ version: "v3", auth }) } as const;
+  // Gitwork's token for Gitwork's people; a business user's own Connect Google with Drive read (§273).
+  const { googleAuthForUser, googleProblemFor } = await import("@/server/google-auth");
+  const g = await googleAuthForUser(scope.user.id, { needs: ["driveRead"] });
+  if (!g.ok) {
+    const gitworkWords =
+      g.reason === "server_misconfigured"
+        ? "Google isn't set up on this server."
+        : "Their Google account isn't connected to Foundry, so I can't search Drive for them. They can connect it in Account settings.";
+    return { error: googleProblemFor(g, gitworkWords) } as const;
+  }
+  return { drive: google.drive({ version: "v3", auth: g.client }) } as const;
 }
 
 const driveSearch = tool({
@@ -239,12 +244,17 @@ const slackChannel = tool({
 // ─── Gmail (§245): the person's OWN mailbox, read-only, never in a channel ──────────────────
 
 async function ownGmail(scope: DispatchScope) {
-  const user = await prisma.user.findUnique({ where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true, googleOAuthEmail: true } });
-  if (!user?.googleOAuthRefreshToken) return { error: "Their Google account isn't connected to Foundry, so I can't read their email. They can connect it in Account settings." } as const;
-  const { googleClientForRefreshToken } = await import("@/server/google-auth");
-  const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-  if (!auth) return { error: "Google isn't set up on this server." } as const;
-  return { gmail: google.gmail({ version: "v1", auth }), email: user.googleOAuthEmail ?? null } as const;
+  // Gitwork's token for Gitwork's people; a business user's own Connect Google once Gmail is approved (§273).
+  const { googleAuthForUser, googleProblemFor } = await import("@/server/google-auth");
+  const g = await googleAuthForUser(scope.user.id, { needs: ["gmail"] });
+  if (!g.ok) {
+    const gitworkWords =
+      g.reason === "server_misconfigured"
+        ? "Google isn't set up on this server."
+        : "Their Google account isn't connected to Foundry, so I can't read their email. They can connect it in Account settings.";
+    return { error: googleProblemFor(g, gitworkWords) } as const;
+  }
+  return { gmail: google.gmail({ version: "v1", auth: g.client }), email: g.email ?? null } as const;
 }
 
 const GMAIL_DENIED = "Google wouldn't let me read their email. Their Google connection may need renewing: sign out of Foundry on the web and back in.";

@@ -8,7 +8,7 @@
  * Conversion to a native Google Doc happens on upload: we send `text/html` media with a target
  * `mimeType` of `application/vnd.google-apps.document`, and Drive imports + converts it.
  *
- * Auth: callers pass an OAuth2 client (from `googleClientForRefreshToken`) that carries the
+ * Auth: callers pass an OAuth2 client (from `resolveWorkspaceGoogleAccount`) that carries the
  * `drive.file` scope. `drive.file` only grants access to files the app created — our folder and the
  * docs inside it — never the rest of the account's Drive.
  */
@@ -178,14 +178,24 @@ export async function resolveBackupAuth(workspace: {
  * user's Google token in the database, so a second business's documents could have been
  * written into someone else's Drive. For Gitwork (every such user is a member) the choice
  * is unchanged.
+ *
+ * Another business writes with its own people's Connect Google (§273): a Super Admin's first,
+ * else any member's, each only if Google granted `drive.file` (all the backup needs: Foundry
+ * only touches the folder and files it creates). Only when nobody there has connected does it
+ * fall back to the rule below, a token someone already holds from Gitwork's client.
  */
 export async function resolveWorkspaceGoogleAccount(
   workspaceId: string,
 ): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
   const ofThisWorkspace = { memberships: { some: { workspaceId } } };
+  const gitwork = await isGitworkWorkspace(workspaceId);
+  if (!gitwork) {
+    const business = await businessBackupAccount(workspaceId);
+    if (business) return business;
+  }
   // Gitwork's owner accounts first for Gitwork, as before; another business's own Super Admin
   // first for it, never a Gitwork address (§270).
-  const preferred: Prisma.UserWhereInput = (await isGitworkWorkspace(workspaceId))
+  const preferred: Prisma.UserWhereInput = gitwork
     ? { OR: [{ email: "owner@gitwork.io" }, { email: "dan@gitwork.co.uk" }], ...ofThisWorkspace }
     : { memberships: { some: { workspaceId, role: "SUPER_ADMIN", archivedAt: null } } };
   const owner = await prisma.user.findFirst({
@@ -212,6 +222,27 @@ export async function resolveWorkspaceGoogleAccount(
   if (!client) return null;
 
   return { client, ownerEmail: account.googleOAuthEmail };
+}
+
+/** A business's own Connect Google with `drive.file` (or `drive.readonly`, which covers it): Super Admin first. */
+async function businessBackupAccount(workspaceId: string): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
+  const { GOOGLE_SCOPES } = await import("@/server/google-business-oauth");
+  const { GOOGLE_CONNECTION_SELECT, googleAuthFromRow } = await import("@/server/google-auth");
+  const connected: Prisma.UserWhereInput = {
+    googleBusinessRefreshToken: { not: null },
+    googleBusinessScopes: { hasSome: [GOOGLE_SCOPES.driveFile, GOOGLE_SCOPES.driveRead] },
+  };
+  const active = { workspaceId, archivedAt: null };
+  for (const where of [
+    { ...connected, memberships: { some: { ...active, role: "SUPER_ADMIN" as const } } },
+    { ...connected, memberships: { some: active } },
+  ]) {
+    const user = await prisma.user.findFirst({ where, select: GOOGLE_CONNECTION_SELECT, orderBy: { createdAt: "asc" } });
+    if (!user) continue;
+    const g = googleAuthFromRow(user, { gitwork: false, needs: ["driveFile"] });
+    if (g.ok) return { client: g.client, ownerEmail: g.email };
+  }
+  return null;
 }
 
 /**

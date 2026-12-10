@@ -458,13 +458,17 @@ const myCalendar = tool({
   async run(scope, { days }) {
     // A personal calendar is read into a DM or the app, never a channel everyone reads.
     if (scope.inChannel) return { text: "That's the person's own calendar, so I don't read it in a channel. They can ask in a direct message to Foundry.", isError: true };
-    const user = await prisma.user.findUnique({ where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true } });
-    if (!user?.googleOAuthRefreshToken) {
-      return { text: "Their Google account isn't connected to Foundry, so I can't see their calendar. They can connect it from their account settings in Foundry.", isError: true };
+    // Gitwork's token for Gitwork's people; a business user's own Connect Google (§273).
+    const { googleAuthForUser, googleProblemFor } = await import("@/server/google-auth");
+    const g = await googleAuthForUser(scope.user.id, { needs: ["calendar"] });
+    if (!g.ok) {
+      const gitworkWords =
+        g.reason === "server_misconfigured"
+          ? "Google isn't set up on this server."
+          : "Their Google account isn't connected to Foundry, so I can't see their calendar. They can connect it from their account settings in Foundry.";
+      return { text: googleProblemFor(g, gitworkWords), isError: true };
     }
-    const { googleClientForRefreshToken } = await import("@/server/google-auth");
-    const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-    if (!auth) return { text: "Google isn't set up on this server.", isError: true };
+    const auth = g.client;
     const client = await prisma.workspaceClient.findFirst({ where: { id: scope.client.id }, select: { website: true, primaryContactEmail: true } });
     const { deriveClientDomains } = await import("@/server/meetings");
     const domains = deriveClientDomains({ website: client?.website ?? null, primaryContactEmail: client?.primaryContactEmail ?? null });
@@ -958,17 +962,21 @@ const releaseTasks = tool({
 });
 
 async function clientDrive(scope: DispatchScope) {
-  const [client, user] = await Promise.all([
+  const { googleAuthForUser, googleProblemFor } = await import("@/server/google-auth");
+  const [client, g] = await Promise.all([
     prisma.workspaceClient.findFirst({ where: { id: scope.client.id }, select: { googleDriveFolderUrl: true } }),
-    prisma.user.findUnique({ where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true } }),
+    // Gitwork's token for Gitwork's people; a business user's own Connect Google with Drive read (§273).
+    googleAuthForUser(scope.user.id, { needs: ["driveRead"] }),
   ]);
   const { driveFolderIdFromUrl } = await import("@/lib/client-drive");
   const rootId = driveFolderIdFromUrl(client?.googleDriveFolderUrl?.trim() || null);
   if (!rootId) return { error: "This client has no Google Drive folder linked." } as const;
-  if (!user?.googleOAuthRefreshToken) return { error: "Your Google account isn't connected to Foundry, so I can't read Drive for you." } as const;
-  const { googleClientForRefreshToken } = await import("@/server/google-auth");
-  const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-  if (!auth) return { error: "Google isn't set up on this server." } as const;
+  if (!g.ok) {
+    const gitworkWords =
+      g.reason === "server_misconfigured" ? "Google isn't set up on this server." : "Your Google account isn't connected to Foundry, so I can't read Drive for you.";
+    return { error: googleProblemFor(g, gitworkWords) } as const;
+  }
+  const auth = g.client;
   const drive = google.drive({ version: "v3", auth });
   const { readRoot } = await import("@/server/client-drive");
   // Read with the asker's OWN Google account, so Drive's sharing decides what they see.

@@ -455,6 +455,20 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                       </Fact>
                     ) : null}
                   </dl>
+                  {workspace.integrations ? (
+                    <section aria-labelledby="platform-integrations-heading" className="space-y-2">
+                      <h3 id="platform-integrations-heading" className="font-mono text-[10px] uppercase tracking-[0.6px] text-[var(--text-4)]">
+                        Integrations
+                      </h3>
+                      <dl className="grid gap-4 sm:grid-cols-2">
+                        <Fact label="Slack">{workspace.integrations.slack}</Fact>
+                        <Fact label="Google">{workspace.integrations.google}</Fact>
+                        <Fact label="GitHub">{workspace.integrations.github}</Fact>
+                        <Fact label="Email">{workspace.integrations.email}</Fact>
+                        <Fact label="AI">{workspace.integrations.ai}</Fact>
+                      </dl>
+                    </section>
+                  ) : null}
                   <p className="text-[12px] text-[var(--text-4)]">Last changed {formatRelative(workspace.updatedAt)}.</p>
                 </div>
               ) : section === "modules" ? (

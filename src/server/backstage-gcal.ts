@@ -1,6 +1,7 @@
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow, googleConnectedWhere, googleConnectionUsable } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import type { CalendarConnectionMember, TeamCalendarEvent } from "@/types/backstage";
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
@@ -28,19 +29,22 @@ export function monthGridRange(year: number, month: number): { from: Date; to: D
 export async function listCalendarConnections(
   user: EffectiveUser,
 ): Promise<{ selfConnected: boolean; members: CalendarConnectionMember[] }> {
-  // ACTIVE only — never read a leaver's calendar with their stored token.
-  const members = await prisma.workspaceMember.findMany({
+  // ACTIVE only — never read a leaver's calendar with their stored token. At another business a
+  // person's own Connect Google counts too, if it granted Calendar (§273); Gitwork's is unchanged.
+  const gitwork = await isGitworkWorkspace(user.workspaceId);
+  const found = await prisma.workspaceMember.findMany({
     where: {
       ...ACTIVE_MEMBER,
       workspaceId: user.workspaceId,
       user: {
         ...seedAccountUserWhere(),
-        googleOAuthRefreshToken: { not: null },
+        ...googleConnectedWhere(gitwork),
       },
     },
-    include: { user: { select: { id: true, name: true, email: true } } },
+    include: { user: { select: { id: true, name: true, email: true, ...GOOGLE_CONNECTION_SELECT } } },
     orderBy: { user: { name: "asc" } },
   });
+  const members = found.filter((m) => googleConnectionUsable(m.user, { gitwork, needs: ["calendar"] }));
 
   return {
     selfConnected: members.some((m) => m.user.id === user.id),
@@ -66,24 +70,26 @@ export async function getTeamCalendarEvents(
   if (userIds.length === 0) return [];
   const { from, to } = monthGridRange(year, month);
 
+  const gitwork = await isGitworkWorkspace(user.workspaceId);
   const members = await prisma.workspaceMember.findMany({
     where: {
       ...ACTIVE_MEMBER,
       workspaceId: user.workspaceId,
       userId: { in: userIds },
-      user: { googleOAuthRefreshToken: { not: null } },
+      user: googleConnectedWhere(gitwork),
     },
     include: {
-      user: { select: { id: true, name: true, email: true, googleOAuthRefreshToken: true } },
+      user: { select: { id: true, name: true, email: true, ...GOOGLE_CONNECTION_SELECT } },
     },
   });
 
   const perMember = await Promise.all(
     members.map(async (m): Promise<TeamCalendarEvent[]> => {
-      const token = m.user.googleOAuthRefreshToken;
-      if (!token) return [];
-      const client = googleClientForRefreshToken(token);
-      if (!client) return [];
+      // Gitwork: the member's googleOAuthRefreshToken on Gitwork's client, as before. Another
+      // business: their own connection (§273); one without Calendar is skipped like a missing token.
+      const google_ = googleAuthFromRow(m.user, { gitwork, needs: ["calendar"] });
+      if (!google_.ok) return [];
+      const client = google_.client;
       try {
         const calendar = google.calendar({ version: "v3", auth: client });
         const res = await calendar.events.list({

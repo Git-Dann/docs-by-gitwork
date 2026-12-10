@@ -9,7 +9,8 @@
  * Used by the `check_links` tool (one client) and Settings → Knowledge base's Check links (every active client).
  */
 
-import { serverGithubFor } from "@/server/workspaces/home";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
+import { githubAccessFor } from "@/server/github-connection";
 import { prisma } from "@/lib/prisma";
 import { parseFigmaUrl } from "@/lib/dispatch/figma";
 import { GitHubRequestError, githubRequest, hasGithubToken, parseGithubRepo } from "@/lib/github";
@@ -63,13 +64,17 @@ async function checkRepo(
   owner: string,
   repo: string,
 ): Promise<{ ok: boolean; problem: string | null; fix: string | null }> {
-  if (!hasGithubToken()) return { ok: false, problem: "GitHub isn't connected to Foundry on this server.", fix: "Set GITHUB_TOKEN on the server." };
-  // The server's token is Gitwork's GitHub account: another business never checks with it (§270).
-  if (!(await serverGithubFor(workspaceId))) {
-    return { ok: false, problem: "GitHub isn't connected for this workspace.", fix: "Foundry can't check repository links for this workspace yet." };
+  // Gitwork reads with the server's token; another business with the token it connected, never
+  // Gitwork's (§273).
+  const access = await githubAccessFor(workspaceId);
+  if (!access) {
+    if (!hasGithubToken() && (await isGitworkWorkspace(workspaceId))) {
+      return { ok: false, problem: "GitHub isn't connected to Foundry on this server.", fix: "Set GITHUB_TOKEN on the server." };
+    }
+    return { ok: false, problem: "GitHub isn't connected for this workspace.", fix: "Connect GitHub in Settings → Integrations → GitHub." };
   }
   try {
-    await githubRequest(`/repos/${owner}/${repo}`);
+    await githubRequest(`/repos/${owner}/${repo}`, { token: access.token });
     return { ok: true, problem: null, fix: null };
   } catch (err) {
     const code = err instanceof GitHubRequestError ? err.code : "";
@@ -77,7 +82,10 @@ async function checkRepo(
       return {
         ok: false,
         problem: "Foundry's GitHub account can't open this repository, or it doesn't exist.",
-        fix: `Give Gitwork's GitHub account read access to ${owner}/${repo}, or fix the repository link on the client's platform in Portal.`,
+        fix:
+          access.source === "server"
+            ? `Give Gitwork's GitHub account read access to ${owner}/${repo}, or fix the repository link on the client's platform in Portal.`
+            : `Give the GitHub token connected in Settings read access to ${owner}/${repo}, or fix the repository link on the client's platform in Portal.`,
       };
     }
     if (code === "GITHUB_RATE_LIMITED") return { ok: false, problem: "GitHub is limiting requests right now.", fix: "Try the check again in a minute." };

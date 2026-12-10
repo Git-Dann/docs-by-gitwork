@@ -7,11 +7,13 @@
 
 import { prisma } from "@/lib/prisma";
 import { hasGithubToken } from "@/lib/github";
-import { serverGithubFor } from "@/server/workspaces/home";
+import { githubAccessFor } from "@/server/github-connection";
 import { parseFigmaUrl } from "@/lib/dispatch/figma";
 import { KNOWLEDGE_SOURCES, disabledSources, type KnowledgeSource, type SourceId } from "@/lib/dispatch/sources";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { readSecret } from "@/server/stored-secret";
+import { googleConnectedWhere } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export interface SourceStatus extends Omit<KnowledgeSource, "tools"> {
   enabled: boolean;
@@ -60,7 +62,8 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
   const { getSlackBotToken } = await import("@/server/slack/client");
   const slackToken = getSlackBotToken(ws);
 
-  const githubOn = await serverGithubFor(workspaceId);
+  const githubAccess = await githubAccessFor(workspaceId);
+  const githubOn = Boolean(githubAccess);
   const clientWhere = { workspaceId, status: "ACTIVE" as const };
   const [
     activeClients,
@@ -87,7 +90,10 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
     prisma.document.count({ where: { workspaceId, archivedAt: null } }),
     prisma.clientWikiPage.count({ where: { wiki: { client: { workspaceId } } } }),
     prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }),
-    prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER, user: { googleOAuthRefreshToken: { not: null } } } }),
+    // People with Google connected: Gitwork's filter as before, plus a business's own Connect Google (§273).
+    isGitworkWorkspace(workspaceId).then((gitwork) =>
+      prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER, user: googleConnectedWhere(gitwork) } }),
+    ),
     prisma.meeting.count({ where: { workspaceId, createdAt: { gte: since } } }),
     prisma.meeting.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
     prisma.pulseScan.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
@@ -189,8 +195,9 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
     github: {
       // The server's token is Gitwork's GitHub account, so it reads for Gitwork only (§270).
       state: !githubOn ? "setup" : repos ? "ready" : "partly",
+      // Another business reads with the token it connected in Settings (§273).
       detail: githubOn
-        ? `Gitwork's GitHub account reads ${repos} linked repositor${repos === 1 ? "y" : "ies"}.`
+        ? `${githubAccess?.source === "workspace" ? "Your connected GitHub token" : "Gitwork's GitHub account"} reads ${repos} linked repositor${repos === 1 ? "y" : "ies"}.`
         : hasGithubToken()
           ? "GitHub isn't connected for this workspace."
           : "No GitHub token on the server.",

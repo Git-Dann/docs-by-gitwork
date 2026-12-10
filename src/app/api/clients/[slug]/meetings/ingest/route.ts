@@ -2,7 +2,7 @@ import { NextRequest } from "next/server";
 import { auth } from "@/auth";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { getUserGoogleAuth } from "@/server/google-auth";
+import { getUserGoogleAuth, googleAuthProblem } from "@/server/google-auth";
 import { ingestMeeting, resummariseStoredNotes } from "@/server/meetings";
 import { meetingIngestSchema } from "@/server/validators";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -53,8 +53,9 @@ export async function POST(req: NextRequest, context: RouteContext) {
       return apiOk({ meeting: resummarised });
     }
 
-    const googleAuth = await getUserGoogleAuth();
+    const googleAuth = await getUserGoogleAuth({ needs: ["driveRead"] });
     if (!googleAuth.ok) {
+      if (googleAuth.reason === "not_available") return apiError(googleAuthProblem(googleAuth.reason), 422);
       return apiError("Connect your Google account (sign out and back in) to fetch Meet transcripts.", 422);
     }
 

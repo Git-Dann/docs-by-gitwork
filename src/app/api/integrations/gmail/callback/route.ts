@@ -9,6 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { OAUTH_COOKIES, OAuthStateError, consumeOAuthState } from "@/server/connections/oauth-state";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,21 @@ export async function GET(request: NextRequest) {
   const session = await auth();
   if (!session?.user?.id) {
     return NextResponse.redirect(`${settingsUrl}?gmail_error=not_authenticated`);
+  }
+
+  // The state must be the one-use state this browser was given by /connect, for this same
+  // person (CLAUDE.md §273). Without it, a callback URL with someone else's code could be lured
+  // onto this browser and attach their Gmail to this account.
+  try {
+    await consumeOAuthState({
+      provider: "gmail",
+      state: searchParams.get("state"),
+      cookie: request.cookies.get(OAUTH_COOKIES.gmail.name)?.value,
+      userId: session.user.id,
+    });
+  } catch (err) {
+    if (err instanceof OAuthStateError) return NextResponse.redirect(`${settingsUrl}?gmail_error=state_mismatch`);
+    throw err;
   }
 
   const clientId = process.env.GOOGLE_CLIENT_ID;

@@ -20,10 +20,17 @@ import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { after } from "next/server";
 import { apiError, apiOk } from "@/lib/api-response";
-import { decryptNullable } from "@/lib/encryption";
 import { getSlackBotToken } from "@/server/slack/client";
 import { handleSlackEvent, parseEventBody } from "@/server/slack/events";
 import { verifySlackSignature } from "@/server/slack/signature";
+import { slackSigningSecretFor } from "@/server/slack/signing";
+import { handleSlackAppRemoved } from "@/server/slack/oauth";
+
+/** The handshake, signed by the shared Foundry app (env SLACK_SIGNING_SECRET). */
+function sharedHandshakeOk(rawBody: string, signature: string | null, timestamp: string | null): boolean {
+  const shared = process.env.SLACK_SIGNING_SECRET?.trim();
+  return Boolean(shared) && verifySlackSignature({ rawBody, signature, timestamp, signingSecret: shared! }).ok;
+}
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 300;
@@ -59,17 +66,22 @@ export async function POST(request: NextRequest) {
   if (!envelope) return apiError("Malformed Slack event payload.", 400);
 
   const ws = await resolveWorkspace(envelope.team_id);
-  if (!ws?.slackSigningSecretEncrypted) {
-    return apiError("Slack integration is not configured.", 503);
+
+  // The setup handshake carries no team id, so it routes to Gitwork's workspace. The shared
+  // Foundry app (§273) points at this same URL and signs with its own secret, so the handshake
+  // alone may also be proven with env SLACK_SIGNING_SECRET. It only echoes Slack's challenge.
+  if (envelope.type === "url_verification" && sharedHandshakeOk(rawBody, signature, timestamp)) {
+    return NextResponse.json({ challenge: envelope.challenge ?? "" });
   }
 
-  let signingSecret: string | null = null;
-  try {
-    signingSecret = decryptNullable(ws.slackSigningSecretEncrypted);
-  } catch {
-    signingSecret = null;
+  // The workspace's own signing secret (Gitwork), or the shared app's for a workspace that
+  // installed it (src/server/slack/signing.ts).
+  const signing = await slackSigningSecretFor(ws);
+  if (!ws || (!signing.secret && signing.reason === "no-secret")) {
+    return apiError("Slack integration is not configured.", 503);
   }
-  if (!signingSecret) return apiError("Slack signing secret is unreadable.", 503);
+  if (!signing.secret) return apiError("Slack signing secret is unreadable.", 503);
+  const signingSecret = signing.secret;
 
   const verdict = verifySlackSignature({ rawBody, signature, timestamp, signingSecret });
   if (!verdict.ok) return apiError(`Invalid Slack signature (${verdict.reason}).`, 401);
@@ -82,6 +94,16 @@ export async function POST(request: NextRequest) {
 
   if (envelope.type !== "event_callback") {
     return apiOk({ status: "ignored" });
+  }
+
+  // The shared app was removed from this Slack, or its token revoked: forget the token (§273).
+  const eventType = (envelope.event as { type?: string } | undefined)?.type;
+  if (eventType === "app_uninstalled" || eventType === "tokens_revoked") {
+    const revokedBotIds = (envelope.event as { tokens?: { bot?: string[] } } | undefined)?.tokens?.bot;
+    await handleSlackAppRemoved({ workspaceId: ws.id, teamId: envelope.team_id, eventType, revokedBotIds }).catch((err) =>
+      console.warn("[slack] app removal handling failed", err),
+    );
+    return apiOk({ status: "received" });
   }
 
   // 3. Ack now, work after. Everything downstream is best-effort and self-logging; a throw in

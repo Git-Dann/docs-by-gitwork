@@ -13,8 +13,9 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: Request) {
   try {
-    const authResult = await getUserGoogleAuth();
-    if (!authResult.ok) return apiOk({ connected: false, messages: [] });
+    const authResult = await getUserGoogleAuth({ needs: ["gmail"] });
+    // A business whose Google access has no Gmail yet says so, rather than "connect" (§273).
+    if (!authResult.ok) return apiOk({ connected: false, messages: [], notAvailable: authResult.reason === "not_available" });
 
     const gmail = google.gmail({ version: "v1", auth: authResult.client });
 

@@ -268,6 +268,8 @@ const VERDICTS: Record<string, string> = {
     "The MCP transport. validateMcpBearer resolves the bearer to an McpConnection and the workspace it was approved in, which is the gate (§88).",
   "GET integrations/gmail/callback/route.ts":
     "Google's OAuth redirect back to us. It carries Google's own code and the state we minted; there is no Foundry caller on the hop by design.",
+  "GET integrations/google/callback/route.ts":
+    "Google's redirect back after Connect Google (§273). It requires the signed-in user, refuses Gitwork's members, and consumeOAuthState binds the one-use state to that user and this browser's cookie; the token is saved only on the caller's own User row.",
 
   // --- A credential that is not a session. ---
   "POST webhooks/docuseal/route.ts":

@@ -1024,3 +1024,4 @@ be resolved by reading. Do not renumber either one.
 - **§270** — Foundry is safe for a second business
 - **§271** — Branding for every business
 - **§272** — Billing and a public sign-up
+- **§273** — Each business connects its own Slack, Google and GitHub

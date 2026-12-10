@@ -130,10 +130,17 @@ function noteCacheLookup(): void {
   );
 }
 
-export async function githubRequest<T>(path: string): Promise<T> {
+/**
+ * `opts.token`: a business's own GitHub token (CLAUDE.md §273, src/server/github-connection.ts).
+ * Without it the server's GITHUB_TOKEN is used, exactly as before. The cache key carries the
+ * token's identity, so one business's cached body is never served to another.
+ */
+export async function githubRequest<T>(path: string, opts: { token?: string } = {}): Promise<T> {
   const url = `${GITHUB_API_BASE}${path}`;
-  const baseHeaders: Record<string, string> = githubHeaders();
-  const key = cacheKey(url, baseHeaders.Accept, tokenIdentity(process.env.GITHUB_TOKEN));
+  const baseHeaders: Record<string, string> = opts.token
+    ? { ...githubHeaders(), Authorization: `Bearer ${opts.token}` }
+    : githubHeaders();
+  const key = cacheKey(url, baseHeaders.Accept, tokenIdentity(opts.token ?? process.env.GITHUB_TOKEN));
   // Memory, then the persistent store (bounded by a short timeout, never throws).
   const stored = await conditionalCache.lookup(key);
   const conditional: Record<string, string> = {};

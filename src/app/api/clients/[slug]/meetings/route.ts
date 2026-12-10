@@ -53,7 +53,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     let candidates: Awaited<ReturnType<typeof findPastClientCalls>> = [];
     let calendarConnected = false;
     if (!q || all) {
-      const auth = await getUserGoogleAuth();
+      const auth = await getUserGoogleAuth({ needs: ["calendar"] });
       if (auth.ok) {
         calendarConnected = true;
         try {

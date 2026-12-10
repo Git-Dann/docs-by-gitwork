@@ -60,6 +60,7 @@ describe("stored secrets are only ever read through readSecret", () => {
     "src/server/support-channels/gmail.ts:  if (!workspace.googleServiceAccountJson) {",
     'src/server/support-channels/gmail.ts:  if (!workspace?.googleServiceAccountJson) throw new Error("Google service account not configured");',
     "src/server/email.ts:    if (!ws?.emailProvider && !ws?.emailApiKey) {",
+    'src/server/connections/status.ts:    email: ws?.emailProvider || ws?.emailApiKey ? "own settings" : envSmtp() ? "Foundry\'s server" : "not set up",',
     "src/server/support-reply.ts:  if (!ws?.googleServiceAccountJson) {",
     "src/server/ai-provider.ts:  // Default: ANTHROPIC (Claude 3.5 Sonnet / Claude Sonnet) using workspace.anthropicApiKey",
     'src/app/api/settings/integrations/route.ts:      externalApiKeySource: process.env.API_KEY ? "env" : workspace?.externalApiKey ? "database" : null,',

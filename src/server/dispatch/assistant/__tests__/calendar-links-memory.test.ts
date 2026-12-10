@@ -35,7 +35,8 @@ describe("the calendar (§173)", () => {
   it("is the asker's own, and never read in a channel", () => {
     const b = body("my_calendar");
     expect(b).toContain("if (scope.inChannel) return");
-    expect(b).toContain("where: { id: scope.user.id }, select: { googleOAuthRefreshToken: true }");
+    // The asker's own Google, by the per-user rule (§273): Gitwork's token, or a business's own.
+    expect(b).toContain('googleAuthForUser(scope.user.id, { needs: ["calendar"] })');
   });
 });
 

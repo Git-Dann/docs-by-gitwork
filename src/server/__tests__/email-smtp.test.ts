@@ -107,6 +107,21 @@ describe("the server's own SMTP account, when Settings is empty", () => {
     }
   });
 
+  it("keeps SMTP_FROM for Gitwork, and names another business on its mail (§273)", async () => {
+    Object.assign(process.env, env);
+    try {
+      const empty = { ...google, emailProvider: null, emailApiKey: null, emailFromAddress: null };
+      findUnique.mockResolvedValue({ ...empty, slug: "gitwork", name: "Gitwork" });
+      await sendWorkspaceEmail({ workspaceId: "w1", to: "a@b.test", subject: "s", html: "h" });
+      expect(sendMail.mock.calls[0][0].from).toBe('"Gitwork" <foundry@gitwork.co.uk>');
+      findUnique.mockResolvedValue({ ...empty, slug: "acme", name: "Acme Ltd" });
+      await sendWorkspaceEmail({ workspaceId: "w2", to: "a@b.test", subject: "s", html: "h" });
+      expect(sendMail.mock.calls[1][0].from).toBe('"Acme Ltd via Foundry" <foundry@gitwork.co.uk>');
+    } finally {
+      for (const k of Object.keys(env)) delete process.env[k];
+    }
+  });
+
   it("says how to fix it when neither Settings nor the server has email", async () => {
     findUnique.mockResolvedValue({ ...google, emailProvider: null, emailApiKey: null });
     const res = await sendWorkspaceEmail({ workspaceId: "w1", to: "a@b.test", subject: "s", html: "h" });

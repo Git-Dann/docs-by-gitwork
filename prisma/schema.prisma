@@ -249,6 +249,15 @@ model User {
   // shared org-wide sync (cron / Care Gmail ingest) — an admin sets that explicitly.
   googleOAuthRefreshToken   String?
   googleOAuthEmail          String?
+  /// Google for people at other businesses (CLAUDE.md §273): a refresh token from the SECOND
+  /// Google client (AUTH_GOOGLE_BUSINESS_ID), encrypted (src/server/stored-secret.ts). Kept apart
+  /// from `googleOAuthRefreshToken`, which only ever holds Gitwork's client's token: a token only
+  /// works with the client that issued it, so the two must never mix.
+  googleBusinessRefreshToken String?  @db.Text
+  googleBusinessEmail        String?
+  /// The scopes Google actually granted, so a feature can say "not available yet" instead of failing.
+  googleBusinessScopes       String[] @default([])
+  googleBusinessConnectedAt  DateTime?
   teamMessagesAuthored  TeamMessage[]          @relation("TeamMessageAuthor")
   teamMessagesReceived  TeamMessageRecipient[] @relation("TeamMessageRecipient")
 }
@@ -7141,6 +7150,63 @@ model IntegrationConnection {
   @@index([connectTokenHash])
   @@index([oauthStateHash])
   @@index([provider, status])
+}
+
+// ── A business's own services (CLAUDE.md §273) ─────────────────────────────────────────────────
+// What a workspace (not one client) has connected: its Slack through the shared Foundry app, its
+// GitHub token. One live row per workspace and provider, enforced in code (no @unique, §2).
+
+enum WorkspaceConnectionProvider {
+  SLACK
+  GITHUB
+  GOOGLE
+}
+
+enum WorkspaceConnectionStatus {
+  CONNECTED
+  /// The provider refused the stored credential: someone must connect again.
+  NEEDS_RECONNECT
+  DISCONNECTED
+}
+
+model WorkspaceConnection {
+  id            String                      @id @default(cuid())
+  workspaceId   String
+  provider      WorkspaceConnectionProvider
+  status        WorkspaceConnectionStatus   @default(CONNECTED)
+  /// Encrypted (src/server/stored-secret.ts). Null for Slack: its bot token lives on the
+  /// Workspace row, where every existing reader looks (getSlackBotToken).
+  credentials   String?                     @db.Text
+  /// Slack team id, GitHub login.
+  externalId    String?
+  externalName  String?
+  connectedById String?
+  connectedAt   DateTime?
+  lastCheckedAt DateTime?
+  lastError     String?                     @db.Text
+  createdAt     DateTime                    @default(now())
+  updatedAt     DateTime                    @updatedAt
+
+  @@index([workspaceId, provider])
+  @@index([provider, externalId])
+}
+
+/// One OAuth round trip in flight (Slack install, Connect Google): the `state` is stored only as a
+/// SHA-256 hash, lives 15 minutes, is spent on first use, and must match the httpOnly cookie the
+/// browser that started it was given.
+model OAuthConnectState {
+  id          String   @id @default(cuid())
+  stateHash   String
+  provider    String
+  workspaceId String
+  userId      String
+  /// Extra intent, e.g. { replace: true } when an admin confirmed replacing a pasted Slack token.
+  payload     Json?
+  expiresAt   DateTime
+  createdAt   DateTime @default(now())
+
+  @@index([stateHash])
+  @@index([expiresAt])
 }
 
 /// One Foundry record linked to one record in the client's tool, with the values both sides last

@@ -28,6 +28,7 @@ import { DEFAULT_BUSINESS_MODULES } from "@/lib/workspace-modules";
 import { normaliseAllowedDomains } from "@/lib/email-domains";
 import { HOME_WORKSPACE_SLUG, PlatformInputError } from "@/lib/platform-rules";
 import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
+import { integrationHealthFor } from "@/server/connections/status";
 export { PlatformConflictError, PlatformInputError, planWorkspaceUpdate } from "@/lib/platform-rules";
 
 /** Every platform action is recorded under this prefix, in the target workspace's audit log. */
@@ -135,7 +136,10 @@ export async function listPlatformWorkspaces(q: PlatformWorkspaceQuery): Promise
 
 export async function getPlatformWorkspace(id: string): Promise<PlatformWorkspace | null> {
   const row = await prisma.workspace.findUnique({ where: { id }, select: WORKSPACE_SELECT });
-  return row ? toPlatformWorkspace(row, await planNamesFor([row])) : null;
+  if (!row) return null;
+  // Integration health for the business popup (§273). A failure here never hides the business.
+  const integrations = await integrationHealthFor(id).catch(() => undefined);
+  return { ...toPlatformWorkspace(row, await planNamesFor([row])), ...(integrations ? { integrations } : {}) };
 }
 
 export async function updatePlatformWorkspace(

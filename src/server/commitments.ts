@@ -22,11 +22,11 @@
 import { google, type gmail_v1 } from "googleapis";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { ownEmailDomains } from "@/server/workspaces/home";
+import { isGitworkWorkspace, ownEmailDomains } from "@/server/workspaces/home";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { canGenerateAi, canSeeAllClients } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow, googleProblemFor, type UserGoogleAuthResult } from "@/server/google-auth";
 import { getSlackBotToken } from "@/server/slack/client";
 import { assignedClientIds } from "@/server/tasks";
 import { resolveAiConfig, completeText, parseJsonObject } from "@/server/ai-provider";
@@ -548,10 +548,21 @@ function firstRecipient(to: string | null): string | null {
   return first ? clipText(first, 80) : null;
 }
 
-async function readSentGmail(refreshToken: string | null, after: Date): Promise<SourceOutcome<WrittenMessage>> {
-  if (!refreshToken) return failed("Google isn't connected for you. Sign out of Foundry and back in.");
-  const auth = googleClientForRefreshToken(refreshToken);
-  if (!auth) return failed("Google sign-in isn't configured on this server.");
+/** Gitwork's own words when Google isn't usable; a business gets the §273 ones. */
+function googleFailure<T>(g: Exclude<UserGoogleAuthResult, { ok: true }>): SourceOutcome<T> {
+  return failed<T>(
+    googleProblemFor(
+      g,
+      g.reason === "server_misconfigured"
+        ? "Google sign-in isn't configured on this server."
+        : "Google isn't connected for you. Sign out of Foundry and back in.",
+    ),
+  );
+}
+
+async function readSentGmail(google_: UserGoogleAuthResult, after: Date): Promise<SourceOutcome<WrittenMessage>> {
+  if (!google_.ok) return googleFailure(google_);
+  const auth = google_.client;
   try {
     const gmail = google.gmail({ version: "v1", auth });
     const afterSecs = Math.floor(after.getTime() / 1000);
@@ -766,10 +777,9 @@ async function declinedFollowUps(user: EffectiveUser): Promise<Set<string>> {
   return new Set(rows.map((r) => (r.counterpart ?? "").trim().toLowerCase()).filter(Boolean));
 }
 
-async function readCalendar(user: EffectiveUser, refreshToken: string | null): Promise<SourceOutcome<DirectSuggestion>> {
-  if (!refreshToken) return failed("Google isn't connected for you. Sign out of Foundry and back in.");
-  const auth = googleClientForRefreshToken(refreshToken);
-  if (!auth) return failed("Google sign-in isn't configured on this server.");
+async function readCalendar(user: EffectiveUser, google_: UserGoogleAuthResult): Promise<SourceOutcome<DirectSuggestion>> {
+  if (!google_.ok) return googleFailure(google_);
+  const auth = google_.client;
   try {
     const internalEmails = await teamEmails(user.workspaceId);
     const internalDomains = await ownEmailDomains(user.workspaceId, INTERNAL_DOMAINS);
@@ -994,17 +1004,20 @@ export async function syncCommitments(user: EffectiveUser): Promise<CommitmentSy
     const after = settings.lastSyncedAt
       ? new Date(settings.lastSyncedAt.getTime() - OVERLAP_MS)
       : new Date(now.getTime() - FIRST_LOOKBACK_DAYS * DAY_MS);
-    const account = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { googleOAuthRefreshToken: true },
-    });
-    const refreshToken = account?.googleOAuthRefreshToken ?? null;
+    // Gitwork: the person's googleOAuthRefreshToken on Gitwork's client, as before. Another
+    // business: their own Connect Google, Gmail only once Google has approved it (§273).
+    const [account, gitwork] = await Promise.all([
+      prisma.user.findUnique({ where: { id: user.id }, select: GOOGLE_CONNECTION_SELECT }),
+      isGitworkWorkspace(user.workspaceId),
+    ]);
+    const gmailAuth = googleAuthFromRow(account, { gitwork, needs: ["gmail"] });
+    const calendarAuth = googleAuthFromRow(account, { gitwork, needs: ["calendar"] });
 
     const [gmail, slack, meetings, calendar] = await Promise.all([
-      settings.gmailEnabled ? readSentGmail(refreshToken, after) : null,
+      settings.gmailEnabled ? readSentGmail(gmailAuth, after) : null,
       settings.slackEnabled ? readOwnSlack(user, after) : null,
       settings.meetingsEnabled ? readMeetingItems(user) : null,
-      settings.calendarEnabled ? readCalendar(user, refreshToken) : null,
+      settings.calendarEnabled ? readCalendar(user, calendarAuth) : null,
     ]);
 
     const sources: Record<string, CommitmentSourceStatus> = {};

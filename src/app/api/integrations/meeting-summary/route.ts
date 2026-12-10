@@ -137,7 +137,7 @@ export async function POST(req: NextRequest) {
     // caller's email context informs the summary; subsequent callers reuse the cached output.
     let emailContext = "";
     const hasServiceAccount = !!(workspace.googleServiceAccountJson && workspace.googleSubjectEmail);
-    const userAuth = hasServiceAccount ? null : await getUserGoogleAuth();
+    const userAuth = hasServiceAccount ? null : await getUserGoogleAuth({ needs: ["gmail"] });
     const hasUserGoogle = userAuth?.ok === true;
 
     if (hasServiceAccount || hasUserGoogle) {

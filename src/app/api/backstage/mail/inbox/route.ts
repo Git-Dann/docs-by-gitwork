@@ -5,10 +5,9 @@
 // and nothing is stored.
 import { google } from "googleapis";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
 import { dateIso, gmailThreadLink, parseFrom, safeQuery, type InboxMessage } from "@/lib/mail-inbox";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { googleAuthForUser, googleProblemFor } from "@/server/google-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -21,15 +20,17 @@ export async function GET(req: Request) {
       return apiError("Mail is private, so it isn't shown while viewing as someone.", 403);
     }
 
-    const row = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { googleOAuthRefreshToken: true, googleOAuthEmail: true },
-    });
-    if (!row?.googleOAuthRefreshToken) {
-      return apiOk({ connected: false, reason: "Google isn't connected for you. Sign out of Foundry on the web and back in.", messages: [] });
+    // Gitwork's token on Gitwork's client, or a business user's own connection (§273). A business
+    // whose Gmail scope Google hasn't approved yet gets the empty state, never a 500.
+    const google_ = await googleAuthForUser(user.id, { needs: ["gmail"] });
+    if (!google_.ok) {
+      const gitworkWords =
+        google_.reason === "server_misconfigured"
+          ? "Google sign-in isn't configured on this server."
+          : "Google isn't connected for you. Sign out of Foundry on the web and back in.";
+      return apiOk({ connected: false, reason: googleProblemFor(google_, gitworkWords), messages: [] });
     }
-    const auth = googleClientForRefreshToken(row.googleOAuthRefreshToken);
-    if (!auth) return apiOk({ connected: false, reason: "Google sign-in isn't configured on this server.", messages: [] });
+    const { client: auth, email: connectedAs } = google_;
 
     try {
       const gmail = google.gmail({ version: "v1", auth });
@@ -58,10 +59,10 @@ export async function GET(req: Request) {
           snippet: res.data.snippet ?? "",
           date: dateIso(get("Date")),
           unread: (res.data.labelIds ?? []).includes("UNREAD"),
-          link: gmailThreadLink(threadId, row.googleOAuthEmail),
+          link: gmailThreadLink(threadId, connectedAs),
         };
       });
-      return apiOk({ connected: true, connectedAs: row.googleOAuthEmail, messages });
+      return apiOk({ connected: true, connectedAs, messages });
     } catch (err) {
       const message = (err as Error).message ?? "";
       if (/invalid_grant/i.test(message)) {

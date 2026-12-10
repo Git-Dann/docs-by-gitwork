@@ -35,7 +35,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     const rootId = driveFolderIdFromUrl(client?.googleDriveFolderUrl);
     if (!rootId) return apiError("No Drive folder", 404);
 
-    const auth = await getUserGoogleAuth();
+    const auth = await getUserGoogleAuth({ needs: ["driveRead"] });
     if (!auth.ok) return apiError("Google isn't connected", 404);
     const { token } = await auth.client.getAccessToken();
     if (!token) return apiError("Google isn't connected", 404);

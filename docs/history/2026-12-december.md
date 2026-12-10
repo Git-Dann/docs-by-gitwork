@@ -3255,3 +3255,65 @@ gets a 402 on a write. Each was proved by breaking the code it covers: removing 
 early return, a trial that never lapses, the gate not called, the webhook allowed to touch a
 complimentary workspace, no idempotency, no signature tolerance, the iOS message carrying the web
 text, a business made at step 1, and the schema default flipped. Every one failed the suite.
+
+## §273 — Each business connects its own Slack, Google and GitHub
+
+Gitwork's Slack app, Google client and `GITHUB_TOKEN` are Gitwork's own, so since §270 another
+business simply had none of the three. Now each business connects its own, from **Settings →
+Integrations**, and Gitwork sees no change: its pasted bot token and signing secret, its `google`
+sign-in and stored refresh tokens, its env `GITHUB_TOKEN`, its Scribe organisers and its iOS and
+desktop sign-in all take the paths they took before. The setup guides are `docs/setup/slack-app.md`,
+`google-oauth.md` and `github.md`.
+
+**Where it is kept.** A new `WorkspaceConnection` row per workspace and provider (status, the
+encrypted credential, who connected it, the last error). One per workspace is enforced in code
+(`saveConnection`), not by `@unique` (§2). `OAuthConnectState` holds the OAuth `state`: random,
+stored hashed, 15 minutes, one use, bound to the person and to an httpOnly cookie scoped to the
+callback path, so a callback lured onto someone else's browser connects nothing.
+
+**Slack.** "Add to Slack" installs the shared Foundry app (`/api/integrations/slack/install` and
+`/callback`, OAuth v2). The bot token goes in the same `Workspace` fields Gitwork's pasted token
+uses, so every Slack reader is unchanged. A Slack team already connected to another business is
+refused, and a pasted-token setup is never replaced without the admin confirming it. Signatures
+are checked against the workspace's own secret when it has one (Gitwork), else env
+`SLACK_SIGNING_SECRET` when the workspace is on the shared app (`slackSigningSecretFor`).
+`app_uninstalled`, and `tokens_revoked` for the bot, mark the business disconnected. The button is
+greyed with "Slack isn't set up on this server yet" until `SLACK_CLIENT_ID`, `SLACK_CLIENT_SECRET`
+and `SLACK_SIGNING_SECRET` are set.
+
+**Google.** Each person at a business clicks Connect Google, on the business client
+(`AUTH_GOOGLE_BUSINESS_ID`). Their token is stored encrypted on new `User.googleBusiness*` fields,
+apart from Gitwork's. `getUserGoogleAuth` picks the client: Gitwork's people always get Gitwork's.
+Calendar and `drive.file` are asked for now; Gmail and reading Drive only once
+`GOOGLE_RESTRICTED_SCOPES_APPROVED=1`, and until then a feature that needs them says "not available
+yet". The Gmail connect also gained the same state check (it had none), with no change to who can
+use it. The iOS sign-in and the desktop hand-off admit someone at a business by the web's business
+rules and never provision them into Gitwork.
+
+**GitHub.** A business pastes a fine-grained token and presses Save & check: Foundry asks GitHub
+who it is and which repositories it can see, then stores it encrypted. Dispatch's code tools, link
+checks and knowledge panel read with it. Gitwork keeps the server's token.
+
+**Also.** Scribe's transcript cron runs each other business after Gitwork, with its members' own
+Google, inside its own workspace and within the same per-run cap. Email sent from the server's
+account for another business reads "{its name} via Foundry". The Platform console's business
+popup shows each business's integration health. `deploy.yml` syncs the four new secrets.
+
+**Every Google reader follows the user's own connection.** The first cut left eight readers on
+Gitwork's token alone, so a business user who had connected Google still saw "not connected":
+Backstage's calendar overlay and its Mac mail and calendar routes, the CRM mailbox read, the wiki's
+client Drive, Dispatch's calendar, Drive and Gmail tools, Commitments, and the Docs/HR Drive backup.
+Each now goes through one rule in `google-auth.ts` (`googleAuthForUser` for one person,
+`googleAuthFromRow` / `googleConnectionUsable` / `googleConnectedWhere` for readers that load a
+workspace's people). Gitwork's path is the same client and the same `googleOAuthRefreshToken` as
+before, even for someone who also holds a business token. A business user reads with their own
+token; a reader that needs a scope they weren't granted (Gmail or reading Drive before Google's
+restricted-scope approval) shows its usual empty state with "not available yet", never a 500. The
+Drive backup for a business writes with a Super Admin's own connection holding `drive.file`, else
+any member's, which is all it needs: Foundry only touches the folder and files it creates.
+`src/server/__tests__/google-readers.test.ts` runs every reader as Gitwork, as a connected business
+and as a business without the scope; each reader was broken in turn and a test failed every time.
+
+**Guarded.** `src/server/__tests__/connected-services.test.ts`, the mobile-callback and
+meet-transcripts tests and `email-smtp.test.ts` run each path as Gitwork and as another business.
+Each fix was broken in turn and a test failed every time.

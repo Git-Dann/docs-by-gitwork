@@ -130,7 +130,8 @@ describe("Gitwork's workspace, and what is Gitwork's alone", () => {
       "src/server/dispatch/assistant/link-check.ts",
       "src/server/dispatch/assistant/knowledge.ts",
     ]) {
-      expect(read(f), f).toMatch(/serverGithubFor\(/);
+      // Through githubAccessFor, which asks serverGithubFor for Gitwork (§273).
+      expect(read(f), f).toMatch(/githubAccessFor\(/);
     }
   });
 

@@ -21,6 +21,9 @@
 | Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
 | Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
 | Billing (Stripe) and public sign-up | Built (CLAUDE.md §272). Off until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SIGNUP_ENABLED` are set (`docs/setup/stripe.md`). Every existing workspace, Gitwork included, is Complimentary and never gated. Gaps: MCP writes not gated, seat limits shown not enforced |
+| Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
+| Billing (Stripe) and public sign-up | Built (CLAUDE.md §272). Off until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SIGNUP_ENABLED` are set (`docs/setup/stripe.md`). Every existing workspace, Gitwork included, is Complimentary and never gated. Gaps: MCP writes not gated, seat limits shown not enforced |
+| Phase 5 (first slice) Each business connects its own Slack, Google and GitHub | Done (CLAUDE.md §273). Add to Slack (shared app), Connect Google per person (Calendar and `drive.file`; Gmail and Drive reading once Google approves), a GitHub token, Platform console integration health. Gitwork unchanged. Next: Google's restricted-scope review, other Google readers made business-aware |
 
 ## Context
 
