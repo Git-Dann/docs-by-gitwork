@@ -252,13 +252,13 @@ export const proposalListSelect = {
   visibility: true,
   template: { select: { name: true } },
   owner: { select: { name: true } },
-  // Visible-block count for the card meta readout, and how many people it's shared with (§277).
+  // Visible-block count for the card meta readout, and how many people it's shared with (§279).
   // Cheap aggregates, no heavy JSON on the wire.
   _count: { select: { sections: true, members: true } },
 } satisfies Prisma.DocumentSelect;
 
 /**
- * The list select for one viewer (§277): adds whether THEY starred it and whether it is shared
+ * The list select for one viewer (§279): adds whether THEY starred it and whether it is shared
  * with THEM, each filtered to their own row so the payload stays one row at most. A null viewer
  * (the API key) gets the base select and reads as "not starred, not named".
  */

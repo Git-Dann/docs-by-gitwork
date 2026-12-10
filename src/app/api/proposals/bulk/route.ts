@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
     for (const id of body.ids) {
       try {
         // Every id is checked on its own: in the caller's workspace and visible to them (else
-        // "not found"), and theirs or they're an admin (§277). This route used to take ids bare,
+        // "not found"), and theirs or they're an admin (§279). This route used to take ids bare,
         // so one request could archive or delete any document in the database.
         if (body.action === "delete") {
           // The single delete rule, so a signed contract can't be bulk-deleted either (§212).

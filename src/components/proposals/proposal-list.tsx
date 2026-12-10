@@ -142,7 +142,7 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   OTHER: "Document",
 };
 /**
- * Which shelf of the library is showing (§277).
+ * Which shelf of the library is showing (§279).
  * - all: every live document the viewer reaches on their own account: theirs, shared with them,
  *   set to everyone. NOT the ones an admin sees only because they are an admin;
  * - mine / shared: the two halves of `all`;
@@ -157,7 +157,7 @@ function managesDoc(proposal: ProposalListItem, isAdmin: boolean): boolean {
 }
 
 /**
- * The star and the ⋯ on a card. Plain icon buttons now the gradient cover is gone (§277): no
+ * The star and the ⋯ on a card. Plain icon buttons now the gradient cover is gone (§279): no
  * chip, no backdrop. Always present, never hover-gated, so they work on a touch screen (§221).
  * `relative z-10` lifts them above the card's stretched link.
  */
@@ -196,7 +196,7 @@ function DocCardMenu({
 }) {
   const archived = proposal.status === "ARCHIVED";
   // Duplicating makes a new document of your own, so it needs only Manage documents. Archiving,
-  // deleting and changing who sees it belong to the owner and to admins (§277).
+  // deleting and changing who sees it belong to the owner and to admins (§279).
   const manages = canManageDocs && managesDoc(proposal, isAdmin);
 
   return (
@@ -362,7 +362,7 @@ export function ProposalList() {
   // Collections rail scope — the primary left-rail selector. Everything but `archived` excludes
   // archived. Drives the card grid, table, and grouped views alike.
   const [scope, setScope] = useState<DocScope>("all");
-  // The document whose "Who can see this" dialog is open (§277).
+  // The document whose "Who can see this" dialog is open (§279).
   const [accessDoc, setAccessDoc] = useState<ProposalListItem | null>(null);
   // Doc-type filter (rail's TYPE list). Scopes the visible set to one document type.
   const [docTypeFilter, setDocTypeFilter] = useState<DocumentType | "ALL">(
@@ -371,7 +371,7 @@ export function ProposalList() {
 
   // Partition the full fetched set once. The rail counts read straight off these so they never lie
   // when a filter is applied. The server has already cut the set to what this viewer may see
-  // (§277); `access` says how they come to see each one.
+  // (§279); `access` says how they come to see each one.
   const liveDocs = useMemo(() => proposals.filter((p) => p.status !== "ARCHIVED"), [proposals]);
   const archivedDocs = useMemo(
     () => proposals.filter((p) => p.status === "ARCHIVED"),
@@ -1042,7 +1042,7 @@ export function ProposalList() {
                               <DocumentDuplicateIcon className="h-4 w-4" />
                             </Button>
                           ) : null}
-                          {/* Archive and delete are the owner's or an admin's (§277). */}
+                          {/* Archive and delete are the owner's or an admin's (§279). */}
                           {canManageDocs && managesDoc(proposal, isAdminOrAbove) ? (
                             <>
                               <Button
@@ -1683,7 +1683,7 @@ const RAIL_TYPE_LABEL: Record<DocumentType, string> = {
   OTHER: "Blank Docs",
 };
 
-/** Left collections rail — whose documents (§277), then favourites and archive, over the type list. */
+/** Left collections rail — whose documents (§279), then favourites and archive, over the type list. */
 function CollectionsRail({
   scope,
   onScope,
@@ -1804,7 +1804,7 @@ const EMPTY_SCOPE: Partial<Record<DocScope, { title: string; body: string }>> = 
 };
 
 /**
- * Card grid — the default Docs view (§277). Four columns on a wide screen, then three, two, one;
+ * Card grid — the default Docs view (§279). Four columns on a wide screen, then three, two, one;
  * one grid, no gaps, every card the same height so a row lines up.
  */
 function DocCardGrid({
@@ -1898,7 +1898,7 @@ function DocCardGrid({
 }
 
 /**
- * `doc-card` (§277). It was a 152px gradient cover with a serif title over a status row: a
+ * `doc-card` (§279). It was a 152px gradient cover with a serif title over a status row: a
  * picture of a document, at 220px a card, which made a library of 23 three pages long and read
  * as 23 different colours. Now it is the facts, small and the same for every document:
  *

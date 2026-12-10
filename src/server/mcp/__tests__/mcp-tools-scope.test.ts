@@ -137,7 +137,7 @@ describe("list_documents", () => {
         {
           AND: [
             { workspaceId: "w1", OR: [{ clientId: { in: ["client-mine"] } }, { clientId: null, ownerId: "u2" }] },
-            // §277: and only what they can see in Docs.
+            // §279: and only what they can see in Docs.
             {
               OR: [
                 { ownerId: "u2" },
@@ -166,7 +166,7 @@ describe("update_document", () => {
     expect(store.updated).toEqual([]);
   });
 
-  it("refuses someone else's private document as not found, even for one of their clients (§277)", async () => {
+  it("refuses someone else's private document as not found, even for one of their clients (§279)", async () => {
     store.doc = { id: "d1", workspaceId: "w1", clientId: "client-mine", ownerId: "someone", visibility: "PRIVATE" };
     await expect(call("update_document", { documentId: "d1", title: "x" }, developer)).rejects.toThrow(
       "Document not found",

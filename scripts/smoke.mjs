@@ -49,7 +49,8 @@ export const PAGES = [
   `/app/portal/${CLIENT_SLUG}`,
   '/app/pulse',
   '/app/docs',
-  '/app/care',
+  // '/app/care' is out while Care's screens are hidden (§277): it redirects to /app. Put it back
+  // with CARE_UI_VISIBLE.
   '/app/monitors',
   '/app/staff',
   '/app/backstage',

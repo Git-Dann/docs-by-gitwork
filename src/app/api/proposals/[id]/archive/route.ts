@@ -14,7 +14,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const actor = await getEffectiveUserOrNull(request);
     assertCan(actor, canManageDocs, "manage documents");
     const { id } = await context.params;
-    // Visible to the caller (404 otherwise), and theirs or they're an admin (403) (§277).
+    // Visible to the caller (404 otherwise), and theirs or they're an admin (403) (§279).
     await requireDocumentManager(id, actor, "archive it");
 
     const archived = await prisma.document.update({

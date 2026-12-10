@@ -17,7 +17,7 @@ interface RouteContext {
 
 /**
  * Star or unstar a document for the caller (the Docs dashboard star + Favorites collection).
- * Per person since §277: it was one flag for the whole team. Dedicated route — kept off the main
+ * Per person since §279: it was one flag for the whole team. Dedicated route — kept off the main
  * PATCH so it sidesteps the SENT/terminal edit-locks (you can star a sent doc).
  * Body: `{ isFavorite: boolean }`.
  */

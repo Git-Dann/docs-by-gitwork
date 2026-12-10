@@ -72,7 +72,7 @@ export async function GET(request: NextRequest) {
 
     const where: Prisma.DocumentWhereInput = {
       // Only the caller's own workspace's documents (multi-tenant Phase 2.2b), and of those only
-      // the ones they may see (§277): their own, everyone's, and ones shared with them. ANDed, not
+      // the ones they may see (§279): their own, everyone's, and ones shared with them. ANDed, not
       // spread, because the search below has its own `OR`. Admins see all of them; each item's
       // `access` says which ones they see only as an admin, and the library rail splits on it.
       AND: [documentVisibleWhere(user)],

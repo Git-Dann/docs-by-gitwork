@@ -1,5 +1,5 @@
 /**
- * GET/PUT /api/documents/[id]/access — who inside the workspace may open this document (§277).
+ * GET/PUT /api/documents/[id]/access — who inside the workspace may open this document (§279).
  *
  * Not the public client link: that is `/api/documents/[id]/share`. GET answers for anyone who can
  * see the document; PUT is for its owner and for Admins and Super Admins.

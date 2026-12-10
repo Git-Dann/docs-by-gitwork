@@ -13,7 +13,7 @@ import { isExternalRole, isSuperAdmin } from "@/types/auth";
 import { canSeeAllClients, type EffectiveUser } from "@/server/auth/effective-user";
 import { assignedClientIds } from "@/server/tasks";
 import { resolveWorkspaceModules, workspaceHasModule } from "@/lib/workspace-modules";
-import { careHref } from "@/lib/care-links";
+import { CARE_UI_VISIBLE, careHref } from "@/lib/care-links";
 import { orderHits, searchTerms, SEARCH_PER_GROUP, type SearchGroup, type SearchHit, type SearchResponse } from "@/lib/global-search";
 
 function has(user: EffectiveUser, id: string): boolean {
@@ -120,7 +120,7 @@ export async function globalSearch(user: EffectiveUser, query: string): Promise<
     };
   }
 
-  if (!external && has(user, "support") && workspaceHasModule("support", modules)) {
+  if (CARE_UI_VISIBLE && !external && has(user, "support") && workspaceHasModule("support", modules)) {
     searchers.Care = async () => {
       const rows = await prisma.supportConversation.findMany({
         where: {

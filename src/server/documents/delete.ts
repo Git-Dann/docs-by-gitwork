@@ -46,13 +46,13 @@ export async function deleteDocument(
   // directly would refuse it and break every server-to-server caller (§212).
   assertCan(user, canManageDocs, "delete documents");
 
-  // Another workspace's id, or a private document of someone else's (§277), reads as missing.
+  // Another workspace's id, or a private document of someone else's (§279), reads as missing.
   const owned = await prisma.document.findFirst({
     where: { AND: [{ id: documentId, workspaceId }, documentVisibleWhere(user)] },
     select: { id: true, title: true, ownerId: true },
   });
   if (!owned) throw new DocumentDeleteRefused("Document not found.", "Check the id.");
-  // Someone it is shared with can edit it, but deleting it is for its owner and admins (§277).
+  // Someone it is shared with can edit it, but deleting it is for its owner and admins (§279).
   if (!canManageDocumentAccess(user, owned.ownerId)) {
     throw new DocumentDeleteRefused(
       `Only the owner of "${owned.title}" or an admin can delete it.`,

@@ -10,6 +10,7 @@ import { rowHeight, rowsOf } from "@/lib/hq-rows";
 import dynamic from "next/dynamic";
 import PulseWidget from "@/components/dashboard/pulse-widget";
 import CareWidget from "@/components/dashboard/care-widget";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import LaunchpadWidget from "@/components/dashboard/launchpad-widget";
 import ProposalsWidget from "@/components/dashboard/proposals-widget";
 import ClientsWidget from "@/components/dashboard/clients-widget";
@@ -82,7 +83,8 @@ const GRID: GridEntry[] = [
   { component: GmailWidget,     band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
   { component: CalendarWidget,  band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
   { component: PulseWidget,     band: "summary", size: "sm", module: "pulse", tab: "workspace" },
-  { component: CareWidget,      band: "summary", size: "sm", module: "support", tab: "workspace" },
+  // Care is hidden while it's rethought (§277); `CARE_UI_VISIBLE` brings the card back.
+  ...(CARE_UI_VISIBLE ? [{ component: CareWidget, band: "summary", size: "sm", module: "support", tab: "workspace" } as GridEntry] : []),
   { component: ProposalsWidget, band: "summary", size: "sm", module: "proposals", tab: "workspace" },
   // Gated on `clients` (it reads the Portal client list), and the component itself
   // returns null when no client has a Launchpad — so the tile is absent rather than
@@ -462,7 +464,7 @@ export function AppOverview() {
         access={{
           tasks: canSeeTasks,
           rollup: false,
-          care: showAll || resolvedPermissions.includes("support"),
+          care: CARE_UI_VISIBLE && (showAll || resolvedPermissions.includes("support")),
           pulse: showAll || resolvedPermissions.includes("pulse"),
           calendar: canSeeTasks,
         }}

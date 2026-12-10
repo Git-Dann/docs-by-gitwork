@@ -15,9 +15,12 @@ import { useQuery } from "@tanstack/react-query";
 import { listDesignSystemClients, type DesignSystemClient } from "@/lib/api";
 import { useClientDesignSystem } from "@/hooks/use-design-system";
 import type { DesignTokens } from "@/types/design-tokens";
+import { ensureBrandFonts, type FontLoadSpec } from "@/lib/studio-fonts";
 import type { Fill } from "./screenshots/config";
-import { fontStack } from "./screenshots/config";
+import { fontStack, registerBrandFont } from "./screenshots/config";
 import type { StylePreset, StylePresetId } from "./config";
+
+export { ensureBrandFonts } from "@/lib/studio-fonts";
 
 export interface StudioBrand {
   source: "gitwork" | "client";
@@ -32,7 +35,12 @@ export interface StudioBrand {
     neutralDark: string;
     palette: string[]; // all distinct brand colours
   };
-  fontIds: { display: string; body: string; mono: string }; // existing FONT_OPTIONS ids
+  fontIds: { display: string; body: string; mono: string }; // FONT_OPTIONS ids (bundled) or brand-* (loaded)
+  fontLoadSpecs: FontLoadSpec[]; // non-bundled client families to load at runtime (awaited before export)
+  // Client logos, ONLY ones that are export-safe (data: URIs). A remote logo URL would taint the
+  // html-to-image canvas and silently break the export, so those are excluded here. `dataUrl` is the
+  // primary brand mark; `assets` are any extra lockups from the design system's logoRules.
+  logo: { dataUrl: string | null; assets: { label: string; dataUrl: string }[] };
 }
 
 const GITWORK_BRAND: StudioBrand = {
@@ -41,7 +49,14 @@ const GITWORK_BRAND: StudioBrand = {
   slug: null,
   colors: { primary: "#0A1533", accent: "#3B82F6", ink: "#1A1A1E", onDark: "#FFFFFF", neutralLight: "#F2EDE4", neutralDark: "#0A1533", palette: ["#0A1533", "#3B82F6", "#6B52FF", "#F2EDE4"] },
   fontIds: { display: "serif-dm", body: "sans", mono: "mono" },
+  fontLoadSpecs: [],
+  logo: { dataUrl: null, assets: [] },
 };
+
+// Only data: URIs are safe to composite into an html-to-image export (a remote URL taints the canvas).
+function isExportSafeImage(src: string | null | undefined): src is string {
+  return typeof src === "string" && src.startsWith("data:");
+}
 
 // ── colour helpers ──
 function hexToRgb(hex: string): [number, number, number] | null {
@@ -84,12 +99,38 @@ const FONT_MATCHERS: { test: RegExp; id: string }[] = [
   { test: /(jetbrains|mono|consolas|courier)/i, id: "mono" },
   { test: /(inter|helvetica|arial|system|sans)/i, id: "sans" },
 ];
-function matchFontId(family: string | undefined, fallback: string): string {
-  if (!family) return fallback;
-  return FONT_MATCHERS.find((m) => m.test.test(family))?.id ?? fallback;
+function matchFontId(family: string | undefined): string | null {
+  if (!family) return null;
+  return FONT_MATCHERS.find((m) => m.test.test(family))?.id ?? null;
 }
 
-function buildBrand(tokens: DesignTokens, name: string, slug: string): StudioBrand {
+/**
+ * Resolve a client brand font for a role. If the family is one we already bundle, use that (no
+ * load needed). Otherwise register a `brand-<role>` id whose stack is the REAL family, and return a
+ * load spec so the actual webfont is fetched + embedded at export time (src/lib/studio-fonts.ts).
+ */
+function resolveRoleFont(
+  family: string | undefined,
+  role: "display" | "body" | "mono",
+  systemFallback: string,
+): { id: string; spec: FontLoadSpec | null } {
+  const fallbackId = role === "display" ? "serif-dm" : role === "mono" ? "mono" : "sans";
+  if (!family) return { id: fallbackId, spec: null };
+  const bundled = matchFontId(family);
+  if (bundled) return { id: bundled, spec: null };
+  const generic =
+    role === "mono"
+      ? "ui-monospace, 'SF Mono', monospace"
+      : /serif|display|times|georgia|garamond|caslon|playfair/i.test(`${family} ${systemFallback}`)
+        ? "Georgia, 'Times New Roman', serif"
+        : "ui-sans-serif, system-ui, sans-serif";
+  const fallback = systemFallback.trim() || generic;
+  const id = `brand-${role}`;
+  registerBrandFont(id, `'${family}', ${fallback}`);
+  return { id, spec: { family, weights: [400, 500, 600, 700] } };
+}
+
+function buildBrand(tokens: DesignTokens, name: string, slug: string, logoUrl: string | null): StudioBrand {
   const primary = tokens.colours?.primary?.[0]?.hex ?? "#0A1533";
   const secondary = tokens.colours?.secondary ?? [];
   const accent = secondary.find((c) => /accent/i.test(c.role))?.hex ?? secondary[0]?.hex ?? primary;
@@ -99,6 +140,10 @@ function buildBrand(tokens: DesignTokens, name: string, slug: string): StudioBra
   const neutralDark = sortedNeutrals[0] ?? primary;
   const neutralLight = sortedNeutrals[sortedNeutrals.length - 1] ?? "#FFFFFF";
   const palette = [...new Set([primary, accent, ...secondary.map((c) => c.hex), ...neutrals].filter(Boolean))].slice(0, 12);
+  const sysFallback = tokens.typography?.systemFallback ?? "";
+  const display = resolveRoleFont(tokens.typography?.displayFont, "display", sysFallback);
+  const body = resolveRoleFont(tokens.typography?.bodyFont, "body", sysFallback);
+  const mono = resolveRoleFont(tokens.typography?.monoFont, "mono", sysFallback);
   return {
     source: "client",
     name,
@@ -114,12 +159,28 @@ function buildBrand(tokens: DesignTokens, name: string, slug: string): StudioBra
       neutralDark,
       palette,
     },
-    fontIds: {
-      display: matchFontId(tokens.typography?.displayFont, "serif-dm"),
-      body: matchFontId(tokens.typography?.bodyFont, "sans"),
-      mono: matchFontId(tokens.typography?.monoFont, "mono"),
+    fontIds: { display: display.id, body: body.id, mono: mono.id },
+    fontLoadSpecs: dedupeSpecs([display.spec, body.spec, mono.spec]),
+    logo: {
+      dataUrl: isExportSafeImage(logoUrl) ? logoUrl : null,
+      assets: (tokens.logoRules?.assets ?? [])
+        .filter((a) => isExportSafeImage(a.src))
+        .map((a) => ({ label: a.label, dataUrl: a.src })),
     },
   };
+}
+
+function dedupeSpecs(specs: (FontLoadSpec | null)[]): FontLoadSpec[] {
+  const out: FontLoadSpec[] = [];
+  const seen = new Set<string>();
+  for (const s of specs) {
+    if (!s) continue;
+    const k = s.family.toLowerCase();
+    if (seen.has(k)) continue;
+    seen.add(k);
+    out.push(s);
+  }
+  return out;
 }
 
 /** Background swatches derived from a client's palette (for Screenshots + Icons editors). */
@@ -199,8 +260,14 @@ export function StudioBrandProvider({ children }: { children: ReactNode }) {
   const brand = useMemo<StudioBrand>(() => {
     if (!selectedSlug || !tokens) return GITWORK_BRAND;
     const client = clients.find((c) => c.slug === selectedSlug);
-    return buildBrand(tokens, tokens.clientName || client?.name || "Client", selectedSlug);
+    return buildBrand(tokens, tokens.clientName || client?.name || "Client", selectedSlug, client?.logoUrl ?? null);
   }, [selectedSlug, tokens, clients]);
+
+  // Load the client's real brand fonts up front so the preview shows the actual typeface (exports
+  // await the same promise via ensureBrandFonts). De-duped per family set, so this is cheap.
+  useEffect(() => {
+    void ensureBrandFonts(brand.fontLoadSpecs);
+  }, [brand.fontLoadSpecs]);
 
   const value: BrandCtx = {
     brand,

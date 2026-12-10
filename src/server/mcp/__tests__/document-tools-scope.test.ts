@@ -32,7 +32,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
 /**
  * Prisma's `where`, as far as these tools use it: scalars, AND / OR, and the visibility rule's
- * `members: { some: { userId } }` (§277). Hoisted, because the prisma mock below calls it.
+ * `members: { some: { userId } }` (§279). Hoisted, because the prisma mock below calls it.
  */
 const matches = vi.hoisted(() => {
   const fn = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
@@ -281,7 +281,7 @@ describe("reading", () => {
 });
 
 describe("delete_document", () => {
-  // Deleting is the owner's or an admin's (§277), so the developer owns the document here.
+  // Deleting is the owner's or an admin's (§279), so the developer owns the document here.
   beforeEach(() => {
     store.doc = { ...MINE, ownerId: "u2" };
   });
@@ -310,7 +310,7 @@ describe("delete_document", () => {
   });
 });
 
-describe("visibility (§277)", () => {
+describe("visibility (§279)", () => {
   it("a private document of someone else's is not found, by every tool", async () => {
     store.doc = { ...MINE, visibility: "PRIVATE", ownerId: "u9" };
     for (const name of ["get_document_analytics", "share_document", "export_document", "delete_document"]) {

@@ -934,13 +934,13 @@ export interface TemplateSummary {
   metadata?: Record<string, unknown> | null;
 }
 
-/** Who inside the workspace may open a document (§277). Mirrors the Prisma enum. */
+/** Who inside the workspace may open a document (§279). Mirrors the Prisma enum. */
 export type DocumentVisibility = "PRIVATE" | "SHARED" | "WORKSPACE";
 
 /** How a viewer comes to see a document. Mirrors `DocumentAccess` in `server/documents-scope.ts`. */
 export type DocumentAccess = "owner" | "workspace" | "shared" | "admin";
 
-/** One person in the "Who can see this" dialog (§277). */
+/** One person in the "Who can see this" dialog (§279). */
 export interface DocumentAccessPerson {
   userId: string;
   name: string;
@@ -969,11 +969,11 @@ export interface ProposalListItem {
   documentType: DocumentType;
   labels?: string[];
   parentId?: string | null;
-  /** Whether the VIEWER starred it (per person since §277) — the star + Favorites collection. */
+  /** Whether the VIEWER starred it (per person since §279) — the star + Favorites collection. */
   isFavorite?: boolean;
   /** Count of visible blocks, for the card meta readout. */
   sectionCount?: number;
-  /** Who inside the workspace may open it (§277). */
+  /** Who inside the workspace may open it (§279). */
   visibility?: DocumentVisibility;
   /** How many people it is shared with by name (only meaningful for SHARED). */
   sharedWithCount?: number;

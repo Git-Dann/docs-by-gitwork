@@ -33,7 +33,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const { id } = await context.params;
     const body = schema.parse(await request.json());
 
-    // Scoped to the caller's workspace and what they can see (§277). This read was by bare id, so
+    // Scoped to the caller's workspace and what they can see (§279). This read was by bare id, so
     // a document in another business could be copied into a template.
     const doc = await prisma.document.findFirst({
       where: await documentForViewerWhere(id, actor),

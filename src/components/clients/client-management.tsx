@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { Modal } from "@/components/ui/modal";
 import {
   useBulkDeleteClients,
@@ -531,7 +532,7 @@ function ClientCard({
               />
             </a>
           )}
-          {client.hasCareClient && (
+          {CARE_UI_VISIBLE && client.hasCareClient && (
             <Link
               href="/app/care"
               title="Connected to Care"

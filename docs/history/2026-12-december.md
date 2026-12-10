@@ -3510,7 +3510,70 @@ link to `/app/platform`; a Super Admin who isn't one, and an account without the
 and `app-shell.tsx` no longer contains `/app/platform`. Proved by breaking the filter (every group
 shown): both hiding tests failed.
 
-## §277 — Docs: your own, shared with you, or everyone, and cards that scale
+## §277 — Care's screens are hidden; its connections keep running
+
+Dan (10 Dec 2026): *"remove all care front end right now... i want to really look at the product
+but for now it just doesn't serve much purpose... keep the connections it has etc just don't need it
+visible"*. (Asked a moment earlier to move it into Labs; this replaced that.)
+
+### One switch
+
+`CARE_UI_VISIBLE` in `src/lib/care-links.ts` is `false`. Every way into Care reads it, so turning
+Care back on is that one line:
+
+- **Sidebar, mobile drawer and ⌘K "Go to"**: the Care item is only added to `primaryNav` when the
+  switch is on. The scoped-user query that used to hide it (`shouldScopeCareNav`) is gone; the
+  module gate already hides it from anyone without `support`.
+- **`/app/care/**`**: a new `layout.tsx` redirects to `/app`, the report print view included.
+  `/app/support/**` redirects into `/app/care`, so old links land on HQ too.
+- **HQ**: the Care card and the "Care waiting" today tile.
+- **Portal**: the Care icon on a client card and the Care pill on a client's page.
+- **⌘K record search** no longer searches Care conversations; **Needs you** raises no Care items;
+  the **member tour** for a new business doesn't offer Care.
+
+### What did not change
+
+Connectors, ingest, the support crons, every `/api/support/**` route, the MCP's Care tools, Care
+alerts and their notification settings, the `support` permission and `MODULE_PATHS`. Alerts still
+fire; a link in one now lands on HQ. The components under `src/components/care/` are kept, unused,
+for when Care comes back.
+
+### Tests
+
+`src/lib/__tests__/care-hidden.test.ts`: the switch is off, `/app/care` redirects, the tour leaves
+Care out, every entry point reads the switch, Labs doesn't list it, and the backend is in place.
+`global-search.test.ts` now covers both settings of the switch.
+The browser smoke suite (`scripts/smoke.mjs`) no longer visits `/app/care`, which now redirects.
+
+## §278 — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
+
+Dan (10 Dec 2026), with a screenshot of Add client: *"this pop up is not a house one"*.
+
+All three dialogs on the Portal overview (`src/components/clients/client-management.tsx`) were
+hand-rolled: their own backdrop and panel, a shouted strip label (NEW CLIENT) above a second
+heading saying the same thing, no Escape, no focus trap and no focus restore. Add client also boxed
+its Slack options in a filled fieldset with the legend cut into the border, and its channel-name
+pill broke mid-word (`#client-leisuretech-` / `internal`).
+
+### What changed
+
+- **Add client, Add lead, New onboarding link** render through `<Modal>` (`src/components/ui/modal.tsx`)
+  with a `title`, so they get the standard header and close button, Escape, the focus trap and
+  scroll lock. The duplicate headings are gone. Add client and the onboarding link are 560px
+  (DESIGN.md's form width); Add lead keeps its fixed-height two-column 3xl panel.
+- **Add client's Slack options** are a plain labelled group, not a boxed fieldset. Each channel name
+  is a `SlackChannelName` pill: `whitespace-nowrap`, so it moves to the next line whole instead of
+  splitting. The footer is the house one: a top border with Cancel and Save client.
+- Errors use `--danger-500` rather than `rose-*`; dividers use `--border-2`.
+- Behaviour is unchanged: the same fields, validation, Slack provisioning and submit handlers.
+
+### Tests
+
+`src/components/clients/__tests__/portal-dialogs-use-modal.test.ts`: the file has no hand-rolled
+`app-dialog-backdrop`, all three titles go through `Modal`, the strip labels are gone, and the
+channel pill is `whitespace-nowrap`.
+
+## §279 — Docs: your own, shared with you, or everyone, and cards that scale
 
 Dan, 10 Dec 2026: "these cards are going to need to have a redesign, i think the more we had the
 more unwieldy this is going to become, also make it so that only your created documents are here,
@@ -3578,31 +3641,3 @@ same cases. The MCP document tools, `update_document`, `list_documents`, PATCH a
 cover a private document being not-found, a shared one being reachable, a shared person refused a
 delete, and an admin reaching anything. `document-routes-scoped.test.ts` accepts the new guards by
 name.
-
-## §278 — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
-
-Dan (10 Dec 2026), with a screenshot of Add client: *"this pop up is not a house one"*.
-
-All three dialogs on the Portal overview (`src/components/clients/client-management.tsx`) were
-hand-rolled: their own backdrop and panel, a shouted strip label (NEW CLIENT) above a second
-heading saying the same thing, no Escape, no focus trap and no focus restore. Add client also boxed
-its Slack options in a filled fieldset with the legend cut into the border, and its channel-name
-pill broke mid-word (`#client-leisuretech-` / `internal`).
-
-### What changed
-
-- **Add client, Add lead, New onboarding link** render through `<Modal>` (`src/components/ui/modal.tsx`)
-  with a `title`, so they get the standard header and close button, Escape, the focus trap and
-  scroll lock. The duplicate headings are gone. Add client and the onboarding link are 560px
-  (DESIGN.md's form width); Add lead keeps its fixed-height two-column 3xl panel.
-- **Add client's Slack options** are a plain labelled group, not a boxed fieldset. Each channel name
-  is a `SlackChannelName` pill: `whitespace-nowrap`, so it moves to the next line whole instead of
-  splitting. The footer is the house one: a top border with Cancel and Save client.
-- Errors use `--danger-500` rather than `rose-*`; dividers use `--border-2`.
-- Behaviour is unchanged: the same fields, validation, Slack provisioning and submit handlers.
-
-### Tests
-
-`src/components/clients/__tests__/portal-dialogs-use-modal.test.ts`: the file has no hand-rolled
-`app-dialog-backdrop`, all three titles go through `Modal`, the strip labels are gone, and the
-channel pill is `whitespace-nowrap`.

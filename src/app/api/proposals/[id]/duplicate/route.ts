@@ -64,7 +64,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     // An out-of-workspace id now 404s. An identity-less API-key caller is scoped to Gitwork's
     // workspace (`docsWorkspaceId`), the workspace the key belongs to and the one
     // `POST /api/proposals` writes into for exactly that case.
-    // …and since §277, only a document the caller can see: copying a private document would
+    // …and since §279, only a document the caller can see: copying a private document would
     // hand them its contents in a row they own.
     const existing = await prisma.document.findFirst({
       where: await documentForViewerWhere(id, actor),

@@ -195,7 +195,7 @@ describe("PATCH /api/documents/[id] — authorisation", () => {
     expect(findFirst.mock.calls[0][0].where).toEqual({
       AND: [
         { id: "doc-1", workspaceId: "ws-canary" },
-        // §277: and only a document this developer can see — theirs, everyone's, or shared with them.
+        // §279: and only a document this developer can see — theirs, everyone's, or shared with them.
         {
           OR: [
             { ownerId: "user-1" },

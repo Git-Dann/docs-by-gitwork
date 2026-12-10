@@ -66,9 +66,9 @@ const clientProposalInclude = {
     orderBy: { updatedAt: "desc" },
   },
   // Visible-block count for the Docs list-item serializer (card meta readout), and how many
-  // people each is shared with (§277).
+  // people each is shared with (§279).
   _count: { select: { sections: true, members: true } },
-  // Who it's shared with, so the docs list can be cut to what the viewer may see (§277).
+  // Who it's shared with, so the docs list can be cut to what the viewer may see (§279).
   members: { select: { userId: true } },
 } satisfies Prisma.DocumentInclude;
 
@@ -1408,7 +1408,7 @@ export async function addClientTouchpoint(
 }
 
 /**
- * `viewer`, when given, cuts the client's documents list to the ones that person may see (§277).
+ * `viewer`, when given, cuts the client's documents list to the ones that person may see (§279).
  * Omitted, the list is unfiltered, for server-side callers with no person behind them.
  */
 export async function getDerivedClientDetail(

@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Who inside the workspace can see a document (§277): the small tag every card and row carries,
+ * Who inside the workspace can see a document (§279): the small tag every card and row carries,
  * and the dialog that changes it. Not the public client link, which is Share in the editor.
  *
  * Three settings, in the words the tag uses:
@@ -242,7 +242,7 @@ export function DocumentAccessDialog({
 }
 
 /**
- * The editor's toolbar button (§277): what the document is set to, and the dialog behind it. It
+ * The editor's toolbar button (§279): what the document is set to, and the dialog behind it. It
  * loads the setting itself, since the editor's own copy of the document doesn't carry it.
  */
 export function DocumentAccessButton({

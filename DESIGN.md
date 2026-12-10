@@ -627,7 +627,7 @@ which reads cleaner and matches the card-first reference.
 
 **Two-pane body — `collections-rail` + content.** Inside the card, a `lg:grid-cols-[212px_1fr]`:
 - **`collections-rail`** (left, 212px; stacks above the grid below `lg`). A **scope** group by whose
-  documents they are (§277) — *All Docs · Mine · Shared with me*, plus *Whole workspace* for Admins —
+  documents they are (§279) — *All Docs · Mine · Shared with me*, plus *Whole workspace* for Admins —
   then a hairline and *Favorites · Archived*. Each is a `RailItem` (full-width 6px-radius button,
   leading Heroicon, label, right-aligned mono count). Active item = `{colors.surface-brand}` fill +
   `{colors.brand-300}` border + `{colors.brand-800}` text (the app-sidebar nav treatment). *All Docs*
@@ -642,7 +642,7 @@ actions, a **VISIBLE TO** column) and By-client (grouped, with the visibility ta
 retained behind the toggle for power triage.
 
 **`doc-card`** — the unit of the Cards view (`grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4`,
-12px gap; pages of 12 / 24 / 48 so a page fills its rows). Rebuilt in §277: the facts, small, the
+12px gap; pages of 12 / 24 / 48 so a page fills its rows). Rebuilt in §279: the facts, small, the
 same for every document. No cover, no colour per card, no side stroke.
 - A `{rounded.lg}` `--surface-0` card, `{colors.hairline}` border, no shadow at rest; hover lifts to
   Elevation-1 + `{colors.hairline-strong}` border. One height for every card (156px): the title is

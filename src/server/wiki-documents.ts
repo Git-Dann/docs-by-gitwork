@@ -253,7 +253,7 @@ export async function listLinkableDocuments(clientId: string, viewer: DocsViewer
       archivedAt: null,
       OR: [{ clientId }, { clientId: null }],
       ...(linkedIds.size > 0 ? { id: { notIn: [...linkedIds] } } : {}),
-      // Only what the person picking can see in Docs (§277).
+      // Only what the person picking can see in Docs (§279).
       AND: [documentVisibleWhere(viewer)],
     },
     select: { id: true, title: true, documentType: true, clientId: true, clientName: true },
