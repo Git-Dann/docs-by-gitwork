@@ -7,7 +7,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const { calls, state, rec } = vi.hoisted(() => {
   const calls: Record<string, unknown[]> = {};
-  const state = { failCare: false };
+  const state = { failCare: false, careVisible: true };
   const rec = (name: string, rows: unknown[]) =>
     vi.fn(async (args: unknown) => {
       (calls[name] ??= []).push(args);
@@ -28,6 +28,17 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
+// Care's screens are hidden for now (§277); these tests cover both settings of the switch.
+vi.mock("@/lib/care-links", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@/lib/care-links")>();
+  return {
+    ...actual,
+    get CARE_UI_VISIBLE() {
+      return state.careVisible;
+    },
+  };
+});
+
 vi.mock("@/server/tasks", () => ({ assignedClientIds: vi.fn(async () => ["client-a"]) }));
 // The real rule, without pulling NextAuth into the test.
 vi.mock("@/server/auth/effective-user", () => ({
@@ -43,9 +54,17 @@ const user = (role: string, permissions: string[], seeAll = false): EffectiveUse
 beforeEach(() => {
   for (const k of Object.keys(calls)) delete calls[k];
   state.failCare = false;
+  state.careVisible = true;
 });
 
 describe("globalSearch", () => {
+  it("searches no Care conversations while Care's screens are hidden", async () => {
+    state.careVisible = false;
+    const r = await globalSearch(user("SUPER_ADMIN", []), "booking email");
+    expect(calls.care).toBeUndefined();
+    expect(r.hits.some((h) => h.group === "Care")).toBe(false);
+  });
+
   it("searches nothing a developer can't open, and limits tasks to their clients", async () => {
     const r = await globalSearch(user("DEVELOPER", ["clients"]), "booking email");
     expect(calls.care).toBeUndefined();

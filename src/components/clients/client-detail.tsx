@@ -43,6 +43,7 @@ import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { StatusDot } from "@/components/ui/motion/status-dot";
 import { Skeleton, SkeletonWidget } from "@/components/ui/motion/skeleton";
@@ -563,7 +564,7 @@ export function ClientDetail({ slug }: { slug: string }) {
               </span>
             )}
             <AskDispatchIcon clientSlug={client.slug} clientName={client.name} />
-            {supportClient && (
+            {CARE_UI_VISIBLE && supportClient && (
               <Link
                 href="/app/care"
                 title="Open in Care"
