@@ -15,9 +15,7 @@ import { useToast } from "@/components/ui/toast";
 import { ApiKeysCard } from "@/components/settings/api-keys-card";
 import { SettingsCard } from "@/components/settings/settings-card";
 
-/** `apiKeyConfigured` is still passed by the settings page; nothing here needs it any more. */
-export function DeveloperTab(props: { apiKeyConfigured?: boolean }) {
-  void props;
+export function DeveloperTab() {
   return (
     <div className="space-y-6">
       <ApiKeysCard />
