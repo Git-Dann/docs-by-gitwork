@@ -63,8 +63,8 @@ export const META = {
   /** Absolute: the root layout's "%s · Foundry" template must not be appended. */
   title: "Production-readiness audit for AI-built apps | Gitwork",
   description:
-    "Book a production-readiness audit for your web or mobile app, including apps built with AI. "
-    + "Gitwork, a UK studio, checks security, performance, compliance and code. Free scan first.",
+    "Book a production-readiness audit for your app, AI-built or not. Gitwork, a UK studio, "
+    + "checks security, performance, compliance and code. Free scan first.",
   ogTitle: "Is your app production-ready? Book an audit with Gitwork",
   ogDescription:
     "A production-readiness audit for apps built fast, often with AI. Start with a free scan: "

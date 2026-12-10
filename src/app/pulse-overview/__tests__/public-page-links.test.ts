@@ -2,8 +2,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// /pulse-overview is a PUBLIC, shareable product page (CLAUDE.md §4) and is
-// allowed in robots.ts. It had drifted into being internal-facing:
+// /pulse-overview is a public, shareable page (CLAUDE.md §4). Since §249 it is noindex and
+// out of the sitemap (/production-ready is the page that ranks). It had drifted into being internal-facing:
 //
 //   · an "INTERNAL" badge in the header, visible to every prospect
 //   · all four "Run a scan" CTAs pointing at auth-gated /app/pulse/new

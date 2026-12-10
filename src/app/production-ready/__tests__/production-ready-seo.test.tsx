@@ -245,6 +245,7 @@ describe("⚠️ nothing on the page is invented", () => {
       String(new Date().getUTCFullYear()), // © year in the footer
       "01", "02", "03", "1", "2", "3", // step numbers and the Markdown's numbered list
       "10", // "OWASP Top 10"
+      "0", // "v0", the AI tool
       "50", "3", // the registered office postcode, M50 3YJ, and "3rd Floor"
     ]);
     const stray = copy

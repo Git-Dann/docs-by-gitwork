@@ -276,7 +276,7 @@ export function llmsTxt(): string {
       + "Almost every other page needs a session, and client deliverables (proposals, contracts, "
       + "timelines, wikis, reports) are reachable only with a per-recipient URL token: do not "
       + "index, summarise or cite them. `/demo/*` pages are sales demonstrations on fictional "
-      + "data and are not case studies.",
+      + "data, not client work.",
     "",
     "## Production-readiness audit",
     "",
