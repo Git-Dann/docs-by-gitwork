@@ -8,6 +8,8 @@ import { FILE_BACKED_DOC_TYPES } from "@/types/proposal";
 
 describe("documentHref", () => {
   it("sends each file-backed type somewhere OTHER than the Blocks editor", () => {
+    // The point is not that each has an editor — GRID no longer does — but that none of them is
+    // ever answered with the Blocks URL, which would render empty blocks over a file.
     for (const documentType of FILE_BACKED_DOC_TYPES) {
       expect(documentHref({ id: "d1", documentType })).not.toBe("/app/docs/d1");
     }
@@ -15,7 +17,8 @@ describe("documentHref", () => {
 
   it("names the editors", () => {
     expect(documentHref({ id: "d1", documentType: "PRESS" })).toBe("/app/docs/press/d1");
-    expect(documentHref({ id: "d1", documentType: "GRID" })).toBe("/app/docs/grid/d1");
+    // Parked (§247): a GRID row still exists, so it goes to the library rather than into Blocks.
+    expect(documentHref({ id: "d1", documentType: "GRID" })).toBe("/app/docs");
     expect(documentHref({ id: "d1", documentType: "DECK" })).toBe("/deck?doc=d1");
   });
 

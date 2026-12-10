@@ -2588,7 +2588,161 @@ packages are left for their own PRs.
 - **The OS worker's Python packages are bounded:** `pyannote.audio>=4.0,<5` and torch and
   torchaudio `>=2.8,<3`, so a rebuild can't jump a major on its own. whisper.cpp is unchanged.
 
-## §247 — Settings: Dispatch gets its own row, and sections stop floating in boxes
+## §247 — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
+
+Dan's call, after an ownership audit of Press and Grid. Press we own and build on. Grid goes.
+
+### Why
+
+Grid was never one dependency, it was two: **Univer** (the canvas grid and formula engine) and
+**`@casualoffice/sheets`** (the 35k-line wrapper around it — menus, toolbar, charts, pivots, xlsx
+I/O). Univer behaved: Apache-2.0, company-backed, weekly releases. The wrapper did not. One
+maintainer, nothing published since 12 July 2026, and it is where every Grid defect came from:
+the locale bug that opened the editor into nothing (§208), the Comments button that could never
+work (§226), the lazy-loader cache and the StrictMode disposal (§228, §229), and a peer
+(`@univerjs/docs-mention-ui`) that **does not exist on npm at any version**, which needed a stub
+and a webpack alias to build at all.
+
+And the stored format was never ours. `gridDoc` held Univer's own `IWorkbookData` snapshot plus
+the wrapper's private `__casual_sheets_*` resources, written to the column unvalidated. Any engine
+change was a data migration.
+
+Owning it properly — our own workbook format, forking the wrapper, taking Univer 1.x, replacing
+echarts — was costed at four to six weeks, with a four-to-six month in-house grid and formula
+engine behind it if Grid ever became strategic.
+
+The deciding fact: **production held zero GRID documents.** (Zero PRESS documents too — both
+shipped days earlier, so that is "new", not "rejected". But it meant nothing was holding Grid in
+place except the work already sunk into it.) The agency had also tried a spreadsheet surface once
+before: Sheets (§73), retired in §127 with its rows turned into Board cards.
+
+### What came out
+
+`@casualoffice/sheets`, **42** `@univerjs/*` packages, `echarts`, and `exceljs` with it. The
+`node_modules` tree went from 3.1 GB to 2.7 GB. `npm audit --omit=dev` went from **8 findings to
+1** — the echarts XSS and the whole glob chain under the unmaintained exceljs went with the
+packages, and the one that remains is the katex bump that is already in flight.
+
+Also out: the `@univerjs/docs-mention-ui` stub and its webpack alias — **one of the two things
+keeping this repo off Turbopack**. What is left in that hook is the Press WASM converter, and the
+next step of the audit removes it.
+
+Plus the route, the editor wrapper, the plugin registration, `grid-workbook.ts`, the Grid card on
+the products strip, the GRID half of `/api/documents/[id]/file`, the `set_grid_content` MCP tool
+(§238, six days old) and its entry in Dispatch's client-visible action list, the Grid skin in
+`docs-suite.css`, and the three tests that pinned vendor internals.
+
+### What stayed, on purpose
+
+**`GRID` is still a `DocumentType` and `Document.gridDoc` is still a column.** Dropping either
+would trip the §2 Prisma footgun on the next deploy — an all-or-nothing `db push` that silently
+skips the whole sync — and buy nothing. Left in place, Grid can come back without a migration.
+
+Two consequences worth knowing:
+
+- A GRID document now routes to the **library**, not to Blocks. `documentHref()` answers
+  `/app/docs` for it. Blocks would have rendered a scaffold of empty blocks over a workbook it
+  cannot read, and saving would have written sections onto it.
+- The MCP can no longer **create** a GRID. The narrowing in `creatable-types.ts` is not "is it
+  file-backed" but "can the server seed it and can an agent then change it" — PRESS can, DECK
+  never could, and GRID now cannot, because a workbook an agent wrote would have nothing to open
+  it. `document-types.test.ts` asserts both exclusions by name.
+
+
+## §248 — The WASM converter and the dead on-device AI come out, and the webpack hook with them
+
+Two removals, one outcome: **`next.config.ts` has no `webpack()` hook at all.** A webpack hook is
+what keeps Next on webpack — 16 defaults to Turbopack, ignores the hook, and `next build` refuses
+outright with "custom webpack config found" — so this, with Grid's alias (§247), is what was
+standing between Foundry and Next 16's build-memory wins on an image build that already needs an
+8GB heap.
+
+### The on-device AI nobody could switch on
+
+The Press editor carried a "Writing Assistant": flan-t5-small through
+`@huggingface/transformers` for the WASM tier, and Llama-3.2-1B through `@mlc-ai/web-llm` on
+WebGPU for the better one. Both ran in `writer.worker.ts`.
+
+That worker was **never a tsup entry**, so it was never built. Nothing in Foundry calls
+`setWriterWorkerUrl()`, so the controller's `ensureWorker()` threw on every path into it. The
+dist carries the feature's metadata strings and not one byte of the libraries.
+
+What it cost: `@huggingface/transformers` pulls `onnxruntime-node` — **548MB, native, with an
+install script** — and `onnxruntime-web` at 141MB. With web-llm's 26MB that is **732MB downloaded
+on every `npm ci`, in CI and in the Docker deps stage, for code that never shipped**.
+
+The worker is gone. The controller and its UI are untouched, and still throw exactly where they
+threw before; the note at `ensureWorker()` says how to bring it back, and that Foundry's own AI
+belongs behind `ai.generate` and the budget anyway.
+
+### The WASM converter, which is why the hook existed
+
+`@schnsrw/core` — ~7MB of WebAssembly, one maintainer, last released May 2026 — turned
+`.odt`/`.md`/`.txt` into DOCX and back for File → Open and Export As. Its worker does
+`import "…_bg.wasm"`, which webpack cannot resolve without `experiments.asyncWebAssembly` +
+`layers`; and its compiled output resolves the binary relative to `dist/` while the binary ships
+in `wasm/`, so it needed a resolve alias on top of that.
+
+`format-converter.ts` **keeps its shape**: the same exports, the same signatures, so the editor's
+three call sites and the public `index.ts` re-export are untouched. `.docx` passes through exactly
+as before — it never went near the worker. A foreign format now refuses with a sentence a person
+can act on, rather than being handed to the DOCX zip parser and rendering as garbage, which is the
+bug the module was written to fix.
+
+Gone with it: the worker, its tsup entry, and both `rewriteWorkerUrls` plugins, which existed only
+to repoint its URL — once for the JS output and once more for the dts pass.
+
+⚠️ One trap on the way out: deleting the `node:fs` import from `tsup.config.ts` broke the build
+with `ReferenceError: fs is not defined`. The embed-runtime config below it still copies
+`embed.html` with it. The import stays.
+
+### What this adds up to
+
+    node_modules   3.1 GB (before §247)  ->  2.7 GB (Grid out)  ->  1.9 GB
+    npm audit --omit=dev   8 findings  ->  0
+
+And `npx next build` was run end to end **with no webpack hook** before this was raised: it
+completed, every route rendered, so the hook's removal is proven rather than assumed.
+
+
+## §249 — The editor could call Anthropic straight from the browser; it can't now
+
+`DocOpsPanel` is the Press editor's own AI panel. Its default transport was `DirectTransport`,
+which did this:
+
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      headers: { 'x-api-key': payload.apiKey, … }
+
+From the **browser**, with a key the user pasted into a dialog and `localStorage` kept, and it was
+the default in any browser that was not the Tauri desktop shell — which is to say, in Foundry.
+
+Nothing in Foundry ever set `window.__casualFeatures__.docops`, so it never ran. But a route like
+that goes around `ai.generate`, around the per-workspace provider and model settings (§8), and
+around the AI budget that reads Anthropic's own billing (§159): spend through it would not appear
+anywhere, and the key would be sitting in `localStorage` on whatever machine the panel was opened
+on. Dead code with a hole in it is still a hole — a feature flag away from being live, and the
+flag is a global anyone can set from a console.
+
+All three transports are gone. `DirectTransport` for the reason above; `CollabTransport`, a
+websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
+us either. `createDocOpsTransport()` now throws instead of silently picking one, so the failure
+names itself at the call site rather than surfacing later as an empty panel, and the panel's
+`transport` prop is **required**.
+
+The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
+posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
+settings and the spend on the budget. The panel takes one; it just no longer invents one.
+
+**Guarded.** `src/testing/__tests__/no-browser-provider-calls.test.ts` scans client-side source —
+the vendored editor's React package and Foundry's own components and hooks — for any
+model-provider endpoint outside a comment, and fails on one. Source rather than the bundle,
+because the vendored editor builds with its own toolchain and a new direct call would otherwise
+only ever appear in a gitignored `dist/`. Server code is exempt by construction: it is not in the
+directories scanned, and a server route calling a provider is the correct shape —
+`src/server/ai-provider.ts` is where that belongs. The guard was proved by reverting the fix: with
+the old transport back, it fails on exactly that line.
+
+## §250 — Settings: Dispatch gets its own row, and sections stop floating in boxes
 
 **What Dan saw.** The Knowledge base was live but he couldn't find it: it was the last of six tabs
 under Settings → Automation. And every Settings section was a numbered `01 // API KEYS` widget
@@ -2622,7 +2776,6 @@ widget card; DESIGN.md → *Settings sections* records the exception.
 **Checked.** `/demo/knowledge` (both tabs) at 1440 and 375 wide: no sideways scroll, the file
 table scrolls inside its own box. The signed-in Settings pages can't be opened locally (no DB),
 so the rest was checked by type and by reading each panel's markup.
-
 
 ## §251 — Settings, page by page: the right control for each choice, and a rail you can scan
 

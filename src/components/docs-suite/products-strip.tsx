@@ -19,7 +19,6 @@ import { useState } from "react";
 import {
   Squares2X2Icon,
   DocumentTextIcon,
-  TableCellsIcon,
 } from "@heroicons/react/24/outline";
 import { createProposal } from "@/lib/api";
 import { cn } from "@/lib/format";
@@ -70,15 +69,6 @@ const PRODUCTS: Product[] = [
     opensWizard: true,
     icon: Squares2X2Icon,
     tag: "STRUCTURED",
-  },
-  {
-    name: "Grid",
-    blurb:
-      "A spreadsheet — formulas, formatting and charts. Opens and saves as .xlsx, so it goes straight into a client's Excel.",
-    cta: "New spreadsheet",
-    create: { documentType: "GRID", title: "Untitled spreadsheet", route: "grid" },
-    icon: TableCellsIcon,
-    tag: "XLSX",
   },
 ];
 

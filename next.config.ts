@@ -1,5 +1,3 @@
-import { existsSync } from "node:fs";
-import path from "node:path";
 import type { NextConfig } from "next";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -60,49 +58,18 @@ const nextConfig: NextConfig = {
   // and next/dist/build/index.js directly — this isn't a guess.
   // Keep the headless-Chromium packages out of the bundler so their code isn't relocated.
   serverExternalPackages: ["@sparticuz/chromium", "puppeteer-core", "firebase-admin", "web-tree-sitter", "passkit-generator", "node-forge"],
-  // The Docs suite's .docx/.xlsx conversion runs as WASM inside a Web Worker (`@schnsrw/core`,
-  // pulled in by @casualoffice/docs). Its worker does `import "…_bg.wasm"`, which webpack cannot
-  // resolve without async WebAssembly turned on — the build fails outright with
-  // "Can't resolve 's1engine_wasm_bg.wasm'". Both flags are needed: `asyncWebAssembly` for the
-  // ESM `import`, `layers` because Next requires it alongside.
+  // ⚠️ THERE IS NO `webpack()` HOOK HERE ANY MORE, AND THAT IS THE POINT (§247).
   //
-  // This is the ONLY reason this project has a webpack hook. Keep it to this.
-  webpack: (config) => {
-    config.experiments = { ...config.experiments, asyncWebAssembly: true, layers: true };
-
-    // …and a packaging bug in that same WASM core has to be patched here too. Its compiled
-    // `dist/s1engine_wasm-*.js` does `new URL("s1engine_wasm_bg.wasm", import.meta.url)`, so the
-    // request resolves relative to `dist/` — but the binary actually ships in `wasm/`. Webpack
-    // therefore cannot find it and the build fails. Aliasing the bare request to the real file
-    // is the narrowest fix; the alternative is a postinstall that copies it, which would have to
-    // re-run on every clean install and in the Docker builder.
-    //
-    // Remove this once @schnsrw/core ships the binary beside the JS that references it.
-    // Resolved by PATH, not by `require.resolve`: the package's own `exports` map does not
-    // expose `./wasm/*`, so a module request for it fails with ERR_PACKAGE_PATH_NOT_EXPORTED.
-    // Skipped silently when the file is absent, so removing the dependency cannot break the
-    // build of every other route.
-    const wasm = path.join(
-      process.cwd(),
-      "node_modules/@schnsrw/core/wasm/s1engine_wasm_bg.wasm",
-    );
-    if (existsSync(wasm)) {
-      config.resolve.alias = { ...config.resolve.alias, "s1engine_wasm_bg.wasm": wasm };
-    }
-
-    // `@casualoffice/sheets` names `@univerjs/docs-mention-ui` as a peer and dynamically imports
-    // it, but that package does not exist on npm at any version — every other Univer peer it
-    // lists resolves at ^0.25.0. Without a stub, Grid cannot build. See the stub for what is
-    // lost (@-mention autocomplete inside spreadsheet comments, nothing more).
-    config.resolve.alias = {
-      ...config.resolve.alias,
-      "@univerjs/docs-mention-ui": path.join(
-        process.cwd(),
-        "src/lib/stubs/univer-docs-mention-ui.ts",
-      ),
-    };
-    return config;
-  },
+  // One existed for exactly one reason: `@schnsrw/core`, the WASM behind the Press editor's
+  // .odt/.md/.txt conversion. Its worker does `import "…_bg.wasm"`, which needs
+  // `experiments.asyncWebAssembly` + `layers`, and its compiled output resolved the binary from
+  // the wrong directory, so it needed a resolve alias on top. A second alias was later added for
+  // Grid's unpublished Univer peer (§246).
+  //
+  // A `webpack()` hook is what keeps Next on webpack: Next 16 defaults to Turbopack and ignores
+  // the hook, and `next build` refuses outright with "custom webpack config found". Both reasons
+  // are now gone, so DO NOT ADD ONE BACK without reading that sentence twice. If something needs
+  // bundler configuration, reach for `turbopack.resolveAlias` and keep both in step.
   // …but Chromium's binary pack under bin/ is loaded by a computed path at runtime, so Next's
   // file tracer doesn't see it and leaves it out of the function ("/bin does not exist"). Force
   // it into ONLY the PDF route's function (the `*` matches the [id] segment; scoping it here
