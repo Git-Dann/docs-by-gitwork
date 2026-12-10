@@ -180,7 +180,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   people: {
     title: "People & access",
-    subtitle: "Who is in the workspace, and what each role can do.",
+    subtitle: "Members, invites, and what each role can open.",
   },
   team: {
     title: "Team",
