@@ -608,6 +608,8 @@ async function sendMonitorAlert(
       target: { kind: "admins" },
       groupKey: `clients.monitor_alert:${monitor.id}`,
       count: 1,
+      // For you only when production is down or degraded; staging and "back" go to Monitoring (§285).
+      metadata: { urgent: (alert.kind === "down" || alert.kind === "flaky") && isClientVisibleEnvironment(monitor.environment) },
       // Only production is on fire for someone. Staging and the rest still record the incident
       // and tell admins in Foundry, but never post to the channel (Dan, Nov 2026).
       skipSlack: !isClientVisibleEnvironment(monitor.environment),
@@ -670,6 +672,8 @@ export async function checkMonitorsWatchdog(now: Date = new Date()): Promise<{ s
         title,
         body,
         actionUrl,
+        // Checks that stopped are the platform's problem, not a site down: Monitoring (§285).
+        metadata: { urgent: false },
         slackBlocks: alertBlocks({
           heading: incidentHeading("stalled"),
           title: title.replace(/^\S+\s+/, ""),

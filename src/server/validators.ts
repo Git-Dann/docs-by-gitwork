@@ -1674,14 +1674,19 @@ export const designSystemGuidelinesEnabledSchema = z.object({
 });
 
 
+export const notificationTabSchema = z.enum(["for-you", "clients", "monitoring"]);
+
 export const notificationListQuerySchema = z.object({
   limit: z.coerce.number().int().min(1).max(100).optional().default(30),
   unreadOnly: z.string().optional(),
+  tab: notificationTabSchema.optional(),
 });
 
 export const notificationReadSchema = z.object({
   all: z.boolean().optional(),
   ids: z.array(z.string()).optional(),
+  /** With `all`: only this tab of the bell (§285). */
+  tab: notificationTabSchema.optional(),
 });
 
 // ── Starters (Prompt→Production library) ─────────────────────────────────────

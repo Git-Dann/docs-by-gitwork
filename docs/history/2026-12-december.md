@@ -3791,3 +3791,34 @@ The second half of §282's "not yet".
 
 The privacy test now also checks repeats and the carry-over stay scoped to the owner, and that
 `my_todos` refuses a channel and reads only `scope.user`.
+
+## §285 — The bell has tabs, and only what's for you counts
+
+The bell had become a list nobody could keep on top of. Most of it was one thing: a client editing
+their own Board (renaming a release, moving its dates, hiding a card, adding a page) was sent as
+`tasks.client_request`, the same event as a new request, with a phone push and a place on the
+badge. A client tidying their plan for an hour was a dozen rows. Delivery watch, staging monitors
+and "stable again" sat at the same weight beside them.
+
+- **Three tabs** (`src/lib/notifications/tabs.ts`, tested), in a panel widened to 540px.
+  - **For you**: an @mention, a task given to you or commented on, a client's new request or
+    feedback, an approval waiting on you, a decision on your leave or expense, a document
+    signed, accepted or declined, a production service down or a certificate expired, a feed or
+    the platform stopping, the AI budget. The only tab the badge counts.
+  - **Clients**: the client's plan changes, a task moving, notes ready, a document viewed, a
+    client onboarded, a new member.
+  - **Monitoring**: staging monitors, recoveries, renewals coming up, monitors that stopped being
+    checked, Delivery watch, Pulse, Provenance, the HR digest.
+  Clients and Monitoring rows count as read after two days, so those tabs can't pile up. "Mark
+  read" works on the tab you're on. The Desk drawer's Notifications and its unread count are For
+  you only.
+- **A client's plan changes are their own event**, `wiki.board_activity`: in-app only (no push),
+  and one row a person a client a day: "Luke made 7 changes to the plan today", the latest change
+  underneath (`src/server/board-activity-notify.ts`). The dispatcher gained `groupWindowMs` and
+  `bodyForCount` for it. New requests and new cards stay `tasks.client_request`, in For you.
+  Settings → Notifications lists it as "Client plan changes", so it can be switched off.
+- **Monitor alerts say whether they're urgent** (`metadata.urgent`): production down or degraded,
+  or a certificate or domain expired. Older rows are judged from their title (🔴 and not
+  staging).
+- `GET /api/notifications?tab=` and `POST /api/notifications/read { all, tab }`;
+  `/api/notifications/unread-count` returns `unread` (For you) and `byTab`.

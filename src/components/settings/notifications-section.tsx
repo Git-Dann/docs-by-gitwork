@@ -128,6 +128,11 @@ const EVENT_GROUPS: { module: string; events: { id: NotificationEvent; label: st
         description: "A client sent a request from their wiki.",
       },
       {
+        id: "wiki.board_activity",
+        label: "Client plan changes",
+        description: "A client renamed or moved a release, or tidied their Board. One a day per client.",
+      },
+      {
         id: "tasks.client_feedback",
         label: "Client feedback",
         description: "A client left feedback on a card on their Board, or approved it or asked for changes.",

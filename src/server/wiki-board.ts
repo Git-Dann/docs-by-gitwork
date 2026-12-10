@@ -12,6 +12,7 @@ import { stageHistoryOf } from "@/lib/wiki-board-stage-history";
 import type { Prisma } from "@prisma/client";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
 import { prisma } from "@/lib/prisma";
+import { notifyBoardActivity } from "@/server/board-activity-notify";
 import { dispatchNotification } from "@/server/notifications";
 import { assertClientInScope, moveTaskForClient } from "@/server/tasks";
 import {
@@ -1238,15 +1239,13 @@ export async function deleteBoardCard(writer: BoardWriter, taskId: string): Prom
   });
   if (isClientWriter(writer)) {
     pruneBoardQuota(writer.wikiId);
-    dispatchNotification({
-      event: "tasks.client_request",
+    notifyBoardActivity({
       workspaceId: task.workspaceId,
-      target: { kind: "clientTeam" },
       clientId: writer.clientId,
-      title: `${writer.name} deleted “${task.title}” from their board`,
-      body: linked.length ? `${linked.length} linked dev task${linked.length === 1 ? " was" : "s were"} unlinked, not deleted.` : undefined,
+      actorName: writer.name,
+      change: `${writer.name} deleted “${task.title}” from their board`,
+      detail: linked.length ? `${linked.length} linked dev task${linked.length === 1 ? " was" : "s were"} unlinked, not deleted.` : undefined,
       actionUrl: `/app/portal/${task.client.slug}/wiki#board`,
-      groupKey: `tasks.client_delete:${writer.clientId}`,
     });
   }
 }
@@ -1757,15 +1756,13 @@ export async function setBoardCardHidden(writer: BoardWriter, taskId: string, hi
   }
   const changed = await applyPlanHidden(writer, task.id, hidden);
   if (changed && isClientWriter(writer)) {
-    dispatchNotification({
-      event: "tasks.client_request",
+    notifyBoardActivity({
       workspaceId: task.workspaceId,
-      target: { kind: "clientTeam" },
       clientId: writer.clientId,
-      title: hidden ? `${writer.name} hid "${task.title}" from the plan` : `${writer.name} put "${task.title}" back on the plan`,
-      body: hidden ? "Nothing was deleted. Tick Show hidden on the Plan to see it." : undefined,
+      actorName: writer.name,
+      change: hidden ? `${writer.name} hid "${task.title}" from the plan` : `${writer.name} put "${task.title}" back on the plan`,
+      detail: hidden ? "Nothing was deleted. Tick Show hidden on the Plan to see it." : undefined,
       actionUrl: `/app/portal/${task.client.slug}/wiki#board`,
-      groupKey: `tasks.client_card_hidden:${task.id}`,
     });
   }
   return cardFor(writer, task.id);

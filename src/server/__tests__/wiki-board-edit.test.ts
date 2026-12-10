@@ -770,7 +770,7 @@ describe("hiding a card from the Plan (§214)", () => {
     expect(out.hidden).toBe(true);
     expect(spies.lock).toHaveBeenCalled();
     expect(spies.consume).toHaveBeenCalledWith(expect.anything(), "w1", "edit");
-    expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ title: 'Luke M. hid "Bag management" from the plan', groupKey: "tasks.client_card_hidden:card" }));
+    expect(spies.dispatch).toHaveBeenCalledWith(expect.objectContaining({ title: 'Luke M. hid "Bag management" from the plan', event: "wiki.board_activity", groupKey: expect.stringMatching(/^wiki.board_activity:c1:/) }));
   });
 
   it("shows it again, and keeps the rest of its metadata", async () => {

@@ -34,6 +34,14 @@ import { isWebPushEnabled, sendWebPushToUser } from "@/server/web-push";
 import { sendFoundryNotificationPush } from "@/server/push/notifications";
 import { getSlackBotToken, postMessage } from "@/server/slack/client";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import {
+  NOTIFICATION_TABS,
+  QUIET_AFTER_MS,
+  eventsForTab,
+  notificationTab,
+  showsUnread,
+  type NotificationTab,
+} from "@/lib/notifications/tabs";
 
 // ─── Dispatcher ──────────────────────────────────────────────────────────────
 
@@ -56,6 +64,11 @@ export interface DispatchInput {
   title: string;
   /** Recomputed on every upsert so the title and `count` never disagree. */
   titleForCount?: (count: number) => string;
+  /** The same for the body, e.g. "Latest: …" once a row has grouped more than one change. */
+  bodyForCount?: (count: number) => string | null;
+  /** How long an unread row keeps collecting the same group. Default six hours; a client's
+   *  Board edits use a day, so a day of tidying is one row (§285). */
+  groupWindowMs?: number;
   body?: string | null;
   actionUrl?: string | null;
   /** Entity ref persisted on the row + used for client-scope intersection. */
@@ -294,7 +307,7 @@ function readEventRouting(
 async function persistInApp(userId: string, input: DispatchInput): Promise<void> {
   const groupKey = `${input.groupKey}:${userId}`;
   const incoming = input.count ?? 1;
-  const since = new Date(Date.now() - GROUP_WINDOW_MS);
+  const since = new Date(Date.now() - (input.groupWindowMs ?? GROUP_WINDOW_MS));
 
   const existing = await prisma.notification.findFirst({
     where: { userId, groupKey, read: false, createdAt: { gte: since } },
@@ -309,7 +322,7 @@ async function persistInApp(userId: string, input: DispatchInput): Promise<void>
       data: {
         count: nextCount,
         title: input.titleForCount ? input.titleForCount(nextCount) : input.title,
-        body: input.body ?? null,
+        body: input.bodyForCount ? input.bodyForCount(nextCount) : input.body ?? null,
         actionUrl: input.actionUrl ?? null,
         metadata: mergeMetadata(existing.metadata, input.metadata),
         // updatedAt bumps automatically (@updatedAt) → the group floats to the top of the feed.
@@ -324,7 +337,7 @@ async function persistInApp(userId: string, input: DispatchInput): Promise<void>
       userId,
       event: input.event,
       title: input.titleForCount ? input.titleForCount(incoming) : input.title,
-      body: input.body ?? null,
+      body: input.bodyForCount ? input.bodyForCount(incoming) : input.body ?? null,
       groupKey,
       count: incoming,
       actionUrl: input.actionUrl ?? null,
@@ -355,20 +368,24 @@ const LIST_LIMIT_DEFAULT = 20;
 const LIST_LIMIT_MAX = 50;
 
 function rowToDTO(row: Notification): NotificationDTO {
+  const metadata =
+    row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
+      ? (row.metadata as Record<string, unknown>)
+      : null;
+  const shape = { event: row.event, title: row.title, metadata };
   return {
     id: row.id,
     event: row.event as NotificationEvent,
+    tab: notificationTab(shape),
     title: row.title,
     body: row.body ?? null,
     count: row.count,
-    read: row.read,
+    // A Clients or Monitoring row reads as read after two days, so those tabs never pile up.
+    read: !showsUnread({ ...shape, read: row.read, updatedAt: row.updatedAt }),
     readAt: row.readAt ? row.readAt.toISOString() : null,
     actionUrl: row.actionUrl ?? null,
     clientId: row.clientId ?? null,
-    metadata:
-      row.metadata && typeof row.metadata === "object" && !Array.isArray(row.metadata)
-        ? (row.metadata as Record<string, unknown>)
-        : null,
+    metadata,
     createdAt: row.createdAt.toISOString(),
     updatedAt: row.updatedAt.toISOString(),
   };
@@ -381,21 +398,49 @@ function ownScope(user: EffectiveUser): Prisma.NotificationWhereInput {
 
 export async function listNotifications(
   user: EffectiveUser,
-  opts: { limit?: number; unreadOnly?: boolean } = {},
+  opts: { limit?: number; unreadOnly?: boolean; tab?: NotificationTab } = {},
 ): Promise<NotificationDTO[]> {
   const take = Math.min(opts.limit ?? LIST_LIMIT_DEFAULT, LIST_LIMIT_MAX);
   const rows = await prisma.notification.findMany({
-    where: { ...ownScope(user), ...(opts.unreadOnly ? { read: false } : {}) },
+    where: {
+      ...ownScope(user),
+      ...(opts.unreadOnly ? { read: false } : {}),
+      ...(opts.tab ? { event: { in: eventsForTab(opts.tab) } } : {}),
+    },
     // Grouped rows bump updatedAt on each re-fire, so order by it to float a freshly
     // incremented group ("now 16 tasks") to the top. Tiebreak on id for stability.
     orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
-    take,
+    // A monitor alert can be in two tabs, so a tab over-reads a little and drops the others.
+    take: opts.tab ? take * 2 : take,
   });
-  return rows.map(rowToDTO);
+  const dtos = rows.map(rowToDTO).filter((n) => !opts.tab || n.tab === opts.tab);
+  return dtos.slice(0, take);
 }
 
+/** Unread rows per tab, as the panel shows them (a quiet tab's rows go quiet after two days). */
+export async function unreadByTab(user: EffectiveUser): Promise<Record<NotificationTab, number>> {
+  const quietSince = new Date(Date.now() - QUIET_AFTER_MS);
+  const rows = await prisma.notification.findMany({
+    where: {
+      ...ownScope(user),
+      read: false,
+      OR: [{ event: { in: eventsForTab("for-you") } }, { updatedAt: { gte: quietSince } }],
+    },
+    select: { event: true, title: true, metadata: true, updatedAt: true },
+    take: 2000,
+  });
+  const out = Object.fromEntries(NOTIFICATION_TABS.map((t) => [t, 0])) as Record<NotificationTab, number>;
+  for (const r of rows) {
+    const metadata = r.metadata && typeof r.metadata === "object" && !Array.isArray(r.metadata) ? (r.metadata as Record<string, unknown>) : null;
+    const shape = { event: r.event, title: r.title, metadata, read: false, updatedAt: r.updatedAt };
+    if (showsUnread(shape)) out[notificationTab(shape)] += 1;
+  }
+  return out;
+}
+
+/** What the bell's badge counts: For you only (§285). */
 export async function unreadCount(user: EffectiveUser): Promise<number> {
-  return prisma.notification.count({ where: { ...ownScope(user), read: false } });
+  return (await unreadByTab(user))["for-you"];
 }
 
 /** Mark a specific set read. The ownScope clause guarantees a user can only flip their own
@@ -414,10 +459,26 @@ export async function markRead(
 
 export async function markAllRead(
   user: EffectiveUser,
+  tab?: NotificationTab,
 ): Promise<{ updated: number; unread: number }> {
-  const res = await prisma.notification.updateMany({
-    where: { ...ownScope(user), read: false },
-    data: { read: true, readAt: new Date() },
+  if (!tab) {
+    const res = await prisma.notification.updateMany({
+      where: { ...ownScope(user), read: false },
+      data: { read: true, readAt: new Date() },
+    });
+    return { updated: res.count, unread: 0 };
+  }
+  // One tab's: a monitor alert can sit in either tab, so pick the rows by what they are.
+  const rows = await prisma.notification.findMany({
+    where: { ...ownScope(user), read: false, event: { in: eventsForTab(tab) } },
+    select: { id: true, event: true, title: true, metadata: true },
+    take: 5000,
   });
-  return { updated: res.count, unread: 0 };
+  const ids = rows
+    .filter((r) => {
+      const metadata = r.metadata && typeof r.metadata === "object" && !Array.isArray(r.metadata) ? (r.metadata as Record<string, unknown>) : null;
+      return notificationTab({ event: r.event, title: r.title, metadata }) === tab;
+    })
+    .map((r) => r.id);
+  return markRead(user, ids);
 }
