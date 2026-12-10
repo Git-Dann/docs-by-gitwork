@@ -130,9 +130,18 @@ export function cookieBannerSignals(html: string): { granular: boolean; notice: 
   const runs = proseRuns(html);
   const granular = findClaim(runs, /\b(?:reject|decline|refuse|deny)\s+(?:all\s+|additional\s+|non-essential\s+|optional\s+|analytics\s+)?cookies?\b|\b(?:reject|decline|refuse)\s+all\b|\baccept\s+(?:all|additional|selected)\b|\b(?:only\s+)?(?:strictly\s+)?(?:essential|necessary|required)\s+cookies?\s+only\b|\bonly\s+(?:strictly\s+)?(?:essential|necessary|required)\s+cookies?\b|\b(?:manage|customi[sz]e|adjust|change|review)\s+(?:your\s+)?(?:cookie|consent|privacy)\s*(?:settings|preferences|choices|options)\b|\bcookie\s*(?:settings|preferences|choices)\b/i) !== null
     || /data-(?:reject|decline|deny)-cookies|data-cookie-(?:types|preferences)|onclick="[^"]*reject[^"]*cookie/i.test(html);
-  const notice = findClaim(runs, /\bcookie\s+(?:consent|banner|notice)\b|\bwe\s+use\s+cookies\b|\bthis\s+(?:site|website)\s+uses\s+cookies\b|\buses?\s+cookies\s+to\b/i) !== null;
+  // A statement that the site uses cookies is a notice wherever it appears. "Cookie consent"
+  // or "cookie notice" only names a banner as its title, a run of a few words: in a sentence
+  // it is the page talking ABOUT consent. Gitwork's /production-ready lists "no privacy
+  // policy, no terms, no cookie consent" among the gaps an audit finds, and was told it
+  // shows a cookie notice with no way to reject (Dec 2026).
+  const notice = findClaim(runs, /\bwe\s+use\s+cookies\b|\bthis\s+(?:site|website)\s+uses\s+cookies\b|\buses?\s+cookies\s+to\b/i) !== null
+    || runs.some((run) => run.split(/\s+/).length <= BANNER_TITLE_MAX_WORDS && /\bcookie\s+(?:consent|banner|notice)\b/i.test(run));
   return { granular, notice };
 }
+
+/** The longest run that can be a banner's own title ("Cookie consent", "About our cookie notice"). */
+const BANNER_TITLE_MAX_WORDS = 5;
 
 /**
  * Granular consent, judged on what the page shows. A banner with a decline or manage

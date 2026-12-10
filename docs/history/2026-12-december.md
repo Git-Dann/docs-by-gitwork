@@ -3040,3 +3040,39 @@ selection, one `completeText` call, one suggestion — than to revive a 12-round
 **Verified by rendering it.** Press on the stripped build: editor renders, canvas editable, typing
 lands, **0 page errors**, and the screenshot is pixel-identical to before — same toolbar, same
 rail, same cover, same word count. Nothing a user can see changed.
+
+## §256 — Pulse looks for site-wide files at the root, whatever page it scans
+
+**The fault.** A scan of `https://foundry.gitwork.co.uk/production-ready` said the site had no
+`llms.txt`, no sitemap and no About page. All three exist. The extended checks built their probes
+as `${httpsUrl}/robots.txt`, and `httpsUrl` is the whole scanned URL, so they asked for
+`/production-ready/robots.txt` and `/production-ready/llms.txt`, got 404s, and reported the
+files missing. `pulse-scan.ts` already probed the origin for its own site-level paths (`baseUrl`,
+and `openApiOrigin` after the petstore case); the modules it hands `httpsUrl` to did not.
+
+The same construction ran the **exposed-file probes**: `/.env.prod`, `/.env.docker`,
+`/package.json`, `/composer.json`, `/.DS_Store`, `/actuator`, `/metrics`, `/graphql`, and in
+`pulse-scan.ts` `/phpinfo.php`, `/.git/config`, the debug tools, the SQL dumps and `/admin`. So
+any scan of a page below the home page could miss a leaked `.env` on the origin. A scan of a URL
+with a query string or a trailing slash broke the same way.
+
+**The fix.** `siteOrigin()` in `pulse-checks/_types.ts`, used by `ai-aeo.ts` (llms.txt, robots.txt,
+rss.xml), `seo-extended.ts` (sitemaps), `security-extended.ts` (exposed files, debug endpoints,
+GraphQL introspection), `api-quality.ts` (health and spec endpoints) and `probeTopicPage` (About,
+the security whitepaper and the other topic pages). `pulse-scan.ts` passes `baseUrl` to
+`probeAdminPaths` and `checkPaths`, and `openApiOrigin` to the `/graphql` probe. The page itself
+is still read at the URL that was scanned.
+
+**Cookie consent read the page's own copy as a banner.** The same scan said "a cookie notice is
+shown, but it offers no way to reject", which put UK compliance at 75%. The page has no banner: its
+copy lists "no cookie consent" among the gaps an audit finds, and `cookieBannerSignals` counted any
+run containing "cookie consent", "cookie notice" or "cookie banner". It now counts those phrases
+only as a banner's title, a run of five words or fewer. A statement of cookie use ("We use cookies
+to…") is still a notice wherever it appears, and a banner titled "Cookie consent" with only an
+Accept button still warns.
+
+**Tests.** `pulse-checks/__tests__/deep-url-origin-probes.test.ts` scans a deep page through every
+module that probes paths and asserts nothing is asked under the page, that `/.env.prod`,
+`/package.json`, `/graphql` and `/rss.xml` are asked of the origin, and that `aeo_llms_txt` and
+`aeo_sitemap` pass when the root has them. A case in `unwithhold-scanA.test.ts` covers the cookie
+copy. Both were run against the old code first: 3 of the new assertions failed there, all pass now.

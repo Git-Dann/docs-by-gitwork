@@ -1020,3 +1020,4 @@ be resolved by reading. Do not renumber either one.
 - **§253** — /production-ready is the marketing page: an audit to book, for search and for AI answers
 - **§254** — A missing optional feature took the whole editor down
 - **§255** — The inherited AI comes out: 17,924 lines nobody could reach
+- **§256** — Pulse looks for site-wide files at the root, whatever page it scans

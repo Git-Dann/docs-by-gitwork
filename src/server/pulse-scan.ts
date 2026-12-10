@@ -5496,11 +5496,12 @@ export async function runUrlChecks(
 
     const isHtml = (p: PathProbe) => /text\/html|application\/xhtml/i.test(p.contentType) || /^\s*(<!doctype html|<html)/i.test(p.body);
     const [adminProbe, phpInfoProbe, gitConfigProbe, debugProbe, backupProbe] = await Promise.all([
-      probeAdminPaths(httpsUrl),
-      checkPaths(httpsUrl, ["/phpinfo.php", "/info.php"], (p) => looksLikePhpInfo(p.body)),
-      checkPaths(httpsUrl, ["/.git/config"], (p) => !isHtml(p) && looksLikeGitConfig(p.body)),
-      checkPaths(httpsUrl, ["/telescope", "/__clockwork", "/horizon", "/_debug"], (p, path) => looksLikeDebugTool(path, p)),
-      checkPaths(httpsUrl, ["/backup.sql", "/dump.sql", "/.env.bak", "/db.sql"], (p, path) => !isHtml(p) && (path.endsWith(".env.bak") ? looksLikeEnvFile(p.body) : looksLikeSqlDump(p.body))),
+      // The origin, not the scanned page: these files live at the root (siteOrigin, _types.ts).
+      probeAdminPaths(baseUrl),
+      checkPaths(baseUrl, ["/phpinfo.php", "/info.php"], (p) => looksLikePhpInfo(p.body)),
+      checkPaths(baseUrl, ["/.git/config"], (p) => !isHtml(p) && looksLikeGitConfig(p.body)),
+      checkPaths(baseUrl, ["/telescope", "/__clockwork", "/horizon", "/_debug"], (p, path) => looksLikeDebugTool(path, p)),
+      checkPaths(baseUrl, ["/backup.sql", "/dump.sql", "/.env.bak", "/db.sql"], (p, path) => !isHtml(p) && (path.endsWith(".env.bak") ? looksLikeEnvFile(p.body) : looksLikeSqlDump(p.body))),
     ]);
     const phpInfoStatuses = phpInfoProbe.statuses;
     const gitConfigStatus = gitConfigProbe.statuses[0];
@@ -5965,7 +5966,7 @@ export async function runUrlChecks(
     });
 
     const hasGraphqlInHtml = /\bgraphql\b/i.test(pageResult.html);
-    const graphqlProbe = apiQualityApplicable ? await fetchSnippet(`${httpsUrl}/graphql`) : null;
+    const graphqlProbe = apiQualityApplicable ? await fetchSnippet(`${openApiOrigin}/graphql`) : null;
     // Same catch-all caveat: only trust the /graphql 200 when the host does not
     // 200 everything. An in-HTML mention is independent evidence and still counts.
     const hasGraphql = hasGraphqlInHtml || (graphqlProbe !== null && looksLikeGraphqlEndpoint(graphqlProbe));

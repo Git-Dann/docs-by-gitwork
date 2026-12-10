@@ -284,3 +284,19 @@ export function skip(
 export function platformIs(platform: string, ...platforms: string[]): boolean {
   return platforms.includes(platform.toUpperCase());
 }
+
+/**
+ * The site's origin, for files that live at the root whatever page was scanned: robots.txt,
+ * llms.txt, sitemaps, /.env, /graphql, /about. `${httpsUrl}/robots.txt` on a scan of
+ * https://foundry.gitwork.co.uk/production-ready asked for /production-ready/robots.txt, got
+ * a 404, and reported no robots.txt, no llms.txt and no sitemap on a site that has all three
+ * (Dec 2026, §256). The exposed-file probes had the same fault, so a deep-page scan could miss a
+ * leaked .env. A query string or trailing slash broke the same way.
+ */
+export function siteOrigin(httpsUrl: string): string {
+  try {
+    return new URL(httpsUrl).origin;
+  } catch {
+    return httpsUrl.replace(/[?#].*$/, "").replace(/\/+$/, "");
+  }
+}
