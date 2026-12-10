@@ -1,54 +1,64 @@
 import { cn } from "@/lib/format";
 
 /**
- * The canonical Settings section container — the platform's numbered widget signature.
+ * One section of a Settings page: a plain heading on a hairline, then its content.
  *
- * Renders a `widget-card` (surface-raised, {rounded.lg}, hairline border, no shadow) with the
- * `NN // SECTION NAME` mono header strip (`widget-header`) and a `widget-body`. This is the same
- * grammar used across HQ, Backstage, Tasks and the client cards — every Settings section uses
- * it so the whole area reads as one instrument, per DESIGN.md.
+ * Settings is the one place that does NOT use the numbered `NN // NAME` widget card (Dan, 10 Dec
+ * 2026: "cards like this that just sort of seem to float in space i don't like… throughout the
+ * platform it is alright but in here we need a better way"). A Settings page is a form you read top
+ * to bottom, not a dashboard of instruments, so its sections are headed like a document (title
+ * left, an optional control right, a rule under them) and sit on the page itself, not in boxes.
+ * See DESIGN.md → "Settings sections".
  *
- * Number sections sequentially WITHIN each Settings view (each section/tab restarts at `01`).
- * The title is uppercased by the header CSS — pass it in normal case.
+ * The section owns its spacing: content starts flush with the heading. `bodyClassName` is for
+ * layout (`space-y-*`, `flex`, overflow), not padding.
  */
 export function SettingsCard({
-  number,
   title,
+  description,
   right,
   tone = "default",
   className,
   bodyClassName,
   children,
 }: {
-  /** Two-digit section number, e.g. "01". */
-  number: string;
-  /** Section name shown after `NN // ` (CSS uppercases it). */
+  /** Section name, in normal case. */
   title: string;
-  /** Optional right-aligned header content — a status chip, count, or compact control. */
+  /** One line under the title, when the section needs saying what it's for. */
+  description?: React.ReactNode;
+  /** Optional right-aligned header content: a status chip, count, or compact control. */
   right?: React.ReactNode;
-  /** `danger` tints the card for destructive zones (delete workspace, etc.). */
+  /** `danger` for destructive zones (delete workspace, etc.): red title, content in a tinted box. */
   tone?: "default" | "danger";
   className?: string;
-  /** Override the default `widget-body` padding/layout when a section needs it. */
+  /** Layout for the content (`space-y-*`, `flex`…). Not padding: the section sets that. */
   bodyClassName?: string;
   children: React.ReactNode;
 }) {
   return (
-    <section
-      className={cn(
-        "widget-card",
-        tone === "danger" && "border-[var(--danger-200)]",
-        className,
-      )}
-    >
-      <div className="widget-header">
-        <span className="widget-header__label">
-          <span className="widget-header__label--number">{number}</span>
-          {` // ${title}`}
-        </span>
-        {right ? <span className="widget-header__status">{right}</span> : null}
-      </div>
-      <div className={cn("widget-body", tone === "danger" && "bg-[var(--danger-50)]", bodyClassName)}>
+    <section className={cn("settings-section pb-4", className)}>
+      <header className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 border-b border-[var(--border-2)] pb-2.5">
+        <div className="min-w-0">
+          <h2
+            className={cn(
+              "text-[15px] font-semibold leading-6",
+              tone === "danger" ? "text-[var(--danger-600)]" : "text-[var(--text-1)]",
+            )}
+          >
+            {title}
+          </h2>
+          {description ? <p className="mt-0.5 text-[13px] leading-5 text-[var(--text-3)]">{description}</p> : null}
+        </div>
+        {right ? <div className="flex shrink-0 items-center gap-2">{right}</div> : null}
+      </header>
+      <div
+        className={cn(
+          tone === "danger"
+            ? "mt-4 rounded-[10px] border border-[var(--danger-200)] bg-[var(--danger-50)] p-4"
+            : "pt-4",
+          bodyClassName,
+        )}
+      >
         {children}
       </div>
     </section>

@@ -285,7 +285,7 @@ The sidebar uses different labels from the URL routes — mapping below.
 | `/production-ready` | **THE public marketing page (§251)** — Gitwork's production-readiness audit, with the free scanner inline. Static, and the only page in the sitemap at priority 1. All copy lives in `src/app/production-ready/content.ts`, which also generates `/production-ready.md` (Markdown twin), the page's JSON-LD, `/llms.txt` and `/llms-full.txt`. Nothing on it may be invented: a test fails on testimonials, ratings or unsourced numbers. `/production-ready/book` 307s to the configured booking URL |
 | `/pulse-overview` | Internal Pulse pitch page, shareable URL. **`noindex, follow` and out of the sitemap since §251**, with a banner to `/production-ready`. Self-embeds `/embed/pulse`, which is why `'self'` is in that route's `frame-ancestors` |
 | `/embed/pulse` | Embeddable scanner widget. **External contract** — allow-listed for gitwork.co.uk in `next.config.ts` and the only route exempt from the baseline security headers. Do not touch without checking the live embed |
-| `/api-docs` | REST API reference. Linked in-app from Settings → Developer |
+| `/api-docs` | REST API reference. Linked in-app from Settings → Integrations → Developer |
 | `/context` | AI context page — noindex, no inbound links, and self-reports "May 2026". Stale; either refresh or drop it |
 | `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` · `/connect/[token]` (a client connecting their Jira, §193) | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
 | `/demo/**` | 16 white-labelled sales demos. Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
@@ -513,7 +513,7 @@ Core domains:
 **Auth**
 - All `/api/` routes except `/api/health` are gated by `API_KEY` env var
 - Browser traffic is authorised by the NextAuth session (the old `gitwork_api_session` cookie carrying `API_KEY` was removed, §88)
-- External API calls use `Authorization: Bearer <key>`: a workspace key from Settings → Developer, or the env `API_KEY` (Gitwork only)
+- External API calls use `Authorization: Bearer <key>`: a workspace key from Settings → Integrations → Developer, or the env `API_KEY` (Gitwork only)
 
 **CSS / Tailwind v4**
 - No `tailwind.config.js` — config is CSS-first in `globals.css`
@@ -1014,4 +1014,5 @@ be resolved by reading. Do not renumber either one.
 - **§247** — Grid is parked: Univer, the wrapper and ~280MB of dependencies come out
 - **§248** — The WASM converter and the dead on-device AI come out, and the webpack hook with them
 - **§249** — The editor could call Anthropic straight from the browser; it can't now
+- **§250** — Settings: Dispatch gets its own row, and sections stop floating in boxes
 - **§251** — /production-ready is the marketing page: an audit to book, for search and for AI answers

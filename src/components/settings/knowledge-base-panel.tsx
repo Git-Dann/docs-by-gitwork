@@ -34,8 +34,7 @@ import {
   siZoom,
   type SimpleIcon,
 } from "simple-icons";
-import { Segmented } from "@/components/ui/segmented";
-import { KnowledgeLibrary } from "@/components/settings/knowledge-library";
+import { useRouter } from "next/navigation";
 import { PLANNED_SOURCES } from "@/lib/dispatch/sources";
 import { brandFill } from "@/lib/platform-icons";
 import { SettingsCard } from "@/components/settings/settings-card";
@@ -59,37 +58,19 @@ const TONE_STROKE = { on: "var(--brand-600)", partly: "var(--warning-500)", off:
 const TONE_DOT = { on: "bg-[var(--success-500)]", partly: "bg-[var(--warning-500)]", off: "bg-[var(--border-1)]" } as const;
 const TONE_WORD = { on: "Working", partly: "Partly connected", off: "Off or not set up" } as const;
 
-type Tab = "overview" | "library";
-
-/** Overview (how it fits together, every source, what's left to connect) and the Library of uploads (§245). */
+/**
+ * The overview: how it fits together, every source, what's left to connect. The Library of uploads
+ * is its own Settings tab since 10 Dec 2026 (/app/settings/library); an old ?tab=library link to this
+ * page is sent there.
+ */
 export function KnowledgeBasePanel() {
-  const [tab, setTab] = useState<Tab>("overview");
-  // ?tab=library opens on the Library (the Uploaded files source links there). Read once on mount,
-  // not with useSearchParams, so the page needn't sit in a Suspense boundary.
+  const router = useRouter();
   useEffect(() => {
-    if (new URLSearchParams(window.location.search).get("tab") === "library") setTab("library");
-  }, []);
-  function choose(next: Tab) {
-    setTab(next);
-    const url = new URL(window.location.href);
-    if (next === "library") url.searchParams.set("tab", "library");
-    else url.searchParams.delete("tab");
-    window.history.replaceState(null, "", url);
-  }
-  return (
-    <div className="space-y-5">
-      <Segmented
-        label="Knowledge base view"
-        value={tab}
-        onChange={choose}
-        options={[
-          { value: "overview", label: "Overview" },
-          { value: "library", label: "Library" },
-        ]}
-      />
-      {tab === "library" ? <KnowledgeLibrary /> : <KnowledgeOverview />}
-    </div>
-  );
+    if (window.location.pathname.startsWith("/app/") && new URLSearchParams(window.location.search).get("tab") === "library") {
+      router.replace("/app/settings/library");
+    }
+  }, [router]);
+  return <KnowledgeOverview />;
 }
 
 function KnowledgeOverview() {
@@ -117,7 +98,7 @@ function KnowledgeOverview() {
   if (q.isLoading) return <LoadingState label="Checking every source…" variant="block" />;
   if (q.error || !q.data) {
     return (
-      <SettingsCard number="01" title="Knowledge base">
+      <SettingsCard title="Knowledge base">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "The knowledge base didn't load."}</p>
       </SettingsCard>
     );
@@ -127,7 +108,7 @@ function KnowledgeOverview() {
 
   return (
     <div className="space-y-5">
-      <SettingsCard number="01" title="How it fits together">
+      <SettingsCard title="How it fits together">
         <p className="text-sm text-[var(--text-3)]">
           Dispatch reads these when someone asks, as that person, so it only ever sees what they can. Meeting notes and Pulse
           scans come into Foundry on their own first; everything else is read live. Admins and Super Admins reach all of it.
@@ -149,7 +130,7 @@ function KnowledgeOverview() {
         </div>
       </SettingsCard>
 
-      <SettingsCard number="02" title="Sources" right={<span className="text-xs text-[var(--text-3)]">{sources.filter((s) => s.enabled).length} of {sources.length} on</span>}>
+      <SettingsCard title="Sources" right={<span className="text-xs text-[var(--text-3)]">{sources.filter((s) => s.enabled).length} of {sources.length} on</span>}>
         <ul className="divide-y divide-[var(--border-2)]">
           {sources.map((s) => {
             const tone = toneOf(s);
@@ -202,7 +183,7 @@ function KnowledgeOverview() {
         </ul>
       </SettingsCard>
 
-      <SettingsCard number="03" title="Connect more">
+      <SettingsCard title="Connect more">
         {needsSetup.length ? (
           <ul className="space-y-2">
             {needsSetup.map((s) => (

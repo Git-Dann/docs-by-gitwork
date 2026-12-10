@@ -27,7 +27,7 @@ export function AccountSettingsPanel() {
   if (oneProfile) {
     return (
       <div className="proposal-form-theme space-y-6">
-        <SettingsCard number="01" title="Profile">
+        <SettingsCard title="Profile">
           <p className="text-sm leading-6 text-[var(--text-3)]">
             Your photo, name, password and public page are all on your profile now, alongside your details, documents and time off.
           </p>
@@ -41,14 +41,14 @@ export function AccountSettingsPanel() {
   const ownsOwnName = isPasswordLoginAllowed(account.data?.role, account.data?.workspaceSlug);
   return (
     <div className="proposal-form-theme space-y-6">
-      <SettingsCard number="01" title="Profile">
+      <SettingsCard title="Profile">
         <AccountProfileBody />
       </SettingsCard>
       {/* Only an account that actually signs in with a password gets this. For a
           Google account the field is dead weight and inviting them to set one would
           imply it does something. */}
       {ownsOwnName ? (
-        <SettingsCard number="02" title="Password">
+        <SettingsCard title="Password">
           <PasswordBody />
         </SettingsCard>
       ) : null}

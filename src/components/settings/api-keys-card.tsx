@@ -20,7 +20,7 @@ interface ApiKeySummary {
   lastUsedAt: string | null;
 }
 
-export function ApiKeysCard({ number }: { number: string }) {
+export function ApiKeysCard() {
   const [keys, setKeys] = useState<ApiKeySummary[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [name, setName] = useState("");
@@ -85,7 +85,7 @@ export function ApiKeysCard({ number }: { number: string }) {
   }
 
   return (
-    <SettingsCard number={number} title="API keys">
+    <SettingsCard title="API keys">
       <p className="max-w-2xl text-sm leading-6 text-[var(--text-3)]">
         For scripts and integrations that call the Foundry API. Send a key as an{" "}
         <code className="rounded bg-[var(--surface-1)] px-1.5 py-0.5 font-mono text-xs text-[var(--text-2)]">
