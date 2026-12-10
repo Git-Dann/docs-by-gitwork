@@ -6,7 +6,7 @@ import type { DesignTokens } from "@/types/design-tokens";
 
 /**
  * Load the brand's own fonts (Google Fonts) so every specimen is the real typeface, not whatever
- * the viewer's machine has installed (§279). Each stylesheet is added to the page once.
+ * the viewer's machine has installed (§281). Each stylesheet is added to the page once.
  */
 export function useBrandFonts(tokens: DesignTokens) {
   const urls = useMemo(() => brandFontStylesheets(tokens), [tokens]);

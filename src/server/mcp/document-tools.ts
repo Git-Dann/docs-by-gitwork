@@ -36,7 +36,7 @@ import { proposalInclude, serializeProposal } from "@/server/proposals";
 async function reachable(user: EffectiveUser, documentId: string) {
   const doc = await prisma.document.findUnique({
     where: { id: documentId },
-    select: { id: true, workspaceId: true, clientId: true, ownerId: true, documentType: true, title: true },
+    select: { id: true, workspaceId: true, clientId: true, ownerId: true, visibility: true, documentType: true, title: true },
   });
   if (!doc || !(await canReachDocument(user, doc))) throw new Error("Document not found.");
   if (!allowedDocTypesForUser(user).includes(doc.documentType)) throw new Error("Document not found.");

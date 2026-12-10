@@ -16,7 +16,7 @@ import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
 import { backupDocumentBestEffort } from "@/server/google-drive-backup";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { assertCan, canShareDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -31,7 +31,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (!id) return apiError("Missing document id", 400);
 
     const existing = await prisma.document.findFirst({
-      where: { id, workspaceId: await docsWorkspaceId(actor) },
+      where: await documentForViewerWhere(id, actor),
       select: { id: true, archivedAt: true, isShared: true, workspaceId: true, title: true, documentType: true },
     });
 
@@ -72,7 +72,7 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
     if (!id) return apiError("Missing document id", 400);
 
     const existing = await prisma.document.findFirst({
-      where: { id, workspaceId: await docsWorkspaceId(actor) },
+      where: await documentForViewerWhere(id, actor),
       select: { id: true },
     });
 

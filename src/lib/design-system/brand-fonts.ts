@@ -3,7 +3,7 @@
  *
  * The design system viewer used to set `font-family: Archivo` and nothing else, so the brand
  * font only showed on a machine that happened to have it installed. Everyone else saw the
- * system fallback and a type specimen that wasn't the typeface (Dan, 10 Dec 2026, §279).
+ * system fallback and a type specimen that wasn't the typeface (Dan, 10 Dec 2026, §281).
  *
  * Pure, so it is tested. One URL per family: Google refuses a whole request if one family or
  * weight is unknown, and a proprietary font (not on Google) must not take a real one down with it.

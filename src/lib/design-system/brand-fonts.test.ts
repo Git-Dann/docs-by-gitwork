@@ -3,7 +3,7 @@ import { brandFontStylesheets, primaryFamily, stretchPercent } from "./brand-fon
 import type { DesignTokens } from "@/types/design-tokens";
 
 /**
- * The design system page now loads the brand's fonts (§279). Before, it only named them, so
+ * The design system page now loads the brand's fonts (§281). Before, it only named them, so
  * Leisure Tech's Archivo rendered as the system fallback on any machine without it installed.
  */
 const tokens = (typography: Partial<DesignTokens["typography"]>) =>

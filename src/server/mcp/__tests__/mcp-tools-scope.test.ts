@@ -10,7 +10,13 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const store = vi.hoisted(() => ({
   memberWhere: null as unknown,
   docWhere: null as unknown,
-  doc: null as null | { workspaceId: string; clientId: string | null; ownerId: string },
+  doc: null as null | {
+    id?: string;
+    workspaceId: string;
+    clientId: string | null;
+    ownerId: string;
+    visibility?: "PRIVATE" | "SHARED" | "WORKSPACE";
+  },
   updated: [] as string[],
 }));
 
@@ -127,13 +133,27 @@ describe("list_documents", () => {
   it("applies the client scope when no client is given", async () => {
     await call("list_documents", {}, developer);
     expect(store.docWhere).toMatchObject({
-      AND: [{ workspaceId: "w1", OR: [{ clientId: { in: ["client-mine"] } }, { clientId: null, ownerId: "u2" }] }],
+      AND: [
+        {
+          AND: [
+            { workspaceId: "w1", OR: [{ clientId: { in: ["client-mine"] } }, { clientId: null, ownerId: "u2" }] },
+            // §279: and only what they can see in Docs.
+            {
+              OR: [
+                { ownerId: "u2" },
+                { visibility: "WORKSPACE" },
+                { visibility: "SHARED", members: { some: { userId: "u2" } } },
+              ],
+            },
+          ],
+        },
+      ],
     });
   });
 
   it("does not narrow a Super Admin", async () => {
     await call("list_documents", {}, superAdmin);
-    expect(store.docWhere).toMatchObject({ AND: [{ workspaceId: "w1" }] });
+    expect(store.docWhere).toMatchObject({ AND: [{ AND: [{ workspaceId: "w1" }, {}] }] });
   });
 });
 
@@ -146,8 +166,16 @@ describe("update_document", () => {
     expect(store.updated).toEqual([]);
   });
 
+  it("refuses someone else's private document as not found, even for one of their clients (§279)", async () => {
+    store.doc = { id: "d1", workspaceId: "w1", clientId: "client-mine", ownerId: "someone", visibility: "PRIVATE" };
+    await expect(call("update_document", { documentId: "d1", title: "x" }, developer)).rejects.toThrow(
+      "Document not found",
+    );
+    expect(store.updated).toEqual([]);
+  });
+
   it("edits a document for one of their clients", async () => {
-    store.doc = { workspaceId: "w1", clientId: "client-mine", ownerId: "someone" };
+    store.doc = { id: "d1", workspaceId: "w1", clientId: "client-mine", ownerId: "someone", visibility: "WORKSPACE" };
     const res = await call("update_document", { documentId: "d1", title: "x" }, developer);
     expect(res.isError).toBeUndefined();
     expect(store.updated).toEqual(["d1"]);

@@ -1463,7 +1463,7 @@ export function DesignSystemViewer({
             key={s.title}
             href={`#${sectionId(s.title)}`}
             // Scroll in place; never touch the URL hash. Inside a client's wiki the hash IS the
-            // page (`#design-system`), so `#ds-logo` sent you to the dashboard (§279).
+            // page (`#design-system`), so `#ds-logo` sent you to the dashboard (§281).
             onClick={(e) => {
               e.preventDefault();
               document.getElementById(sectionId(s.title))?.scrollIntoView({ behavior: "smooth", block: "start" });

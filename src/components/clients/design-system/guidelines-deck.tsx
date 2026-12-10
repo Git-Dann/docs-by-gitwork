@@ -325,7 +325,7 @@ export function GuidelinesDeck({
 
   return (
     <div className="brand-guidelines-deck mx-auto flex w-full max-w-[960px] flex-col gap-5">
-      {/* Loads the brand's real fonts in the browser (§279); renders nothing. */}
+      {/* Loads the brand's real fonts in the browser (§281); renders nothing. */}
       <BrandFontLoader tokens={tokens} />
       {/* 01 — Cover */}
       <Page brandName={content.brandName} showFoundryBranding={showFoundryBranding} ink={coverInk} style={{ background: primary, color: coverInk }}>

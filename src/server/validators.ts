@@ -669,6 +669,13 @@ export const currentClientsUpdateSchema = z.object({
   clientIds: z.array(z.string().cuid()).max(20),
 });
 
+/** PUT /api/documents/[id]/access: who inside the workspace may open a document (§279). */
+export const documentAccessSchema = z.object({
+  visibility: z.enum(["PRIVATE", "SHARED", "WORKSPACE"]),
+  // Only read for SHARED. Capped well above any team, so a bad client can't send a huge list.
+  memberIds: z.array(z.string().min(1)).max(200).default([]),
+});
+
 export const proposalUpdateSchema = z.object({
   title: z.string().optional(),
   status: documentStatusSchema.optional(),
@@ -1523,7 +1530,7 @@ const typographyTokenSchema = z.object({
   lineHeight: z.number(),
   letterSpacing: z.string().optional(),
   textTransform: z.string().optional(),
-  // A wide/narrow cut of a variable font, e.g. "122%" (§279). Kept short: it lands in a style attribute.
+  // A wide/narrow cut of a variable font, e.g. "122%" (§281). Kept short: it lands in a style attribute.
   fontStretch: z.string().max(12).optional(),
   usage: z.string().optional(),
   sample: z.string().optional(),

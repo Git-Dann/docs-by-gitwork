@@ -23,6 +23,13 @@ const SCOPED_BY = [
   // check being loosened: the point of this test is that a handler must NAME how it is scoped,
   // and a shared loader is a better answer than an inline query, not an exemption from one.
   "loadDocumentForViewer(",
+  // §279: the workspace filter and the visibility rule in one `where` (`documentForViewerWhere`),
+  // and the owner-or-admin guard that applies both before archive, delete or a visibility change.
+  "documentForViewerWhere(",
+  "requireDocumentManager(",
+  // The access route delegates to `server/documents/access.ts`, which runs requireDocumentManager.
+  "getDocumentAccess(",
+  "setDocumentAccess(",
 ];
 
 function routes(dir: string): string[] {

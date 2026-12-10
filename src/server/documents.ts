@@ -12,7 +12,7 @@ import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { planChildWrites } from "@/server/documents/child-writes";
 import { planSectionWrites } from "@/server/documents/section-writes";
 import type { proposalUpdateSchema } from "@/server/validators";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
 import {
   allowedDocTypesForUser,
   assertCan,
@@ -135,8 +135,10 @@ export async function updateDocument(
 
   // Only the caller's own workspace's document (multi-tenant Phase 2.2b): another business's id
   // reads as not found.
+  // And since §279 only one the actor can see: shared people and "everyone" may edit, a private
+  // document of someone else's reads as not found.
   const existing = await prisma.document.findFirst({
-    where: { id, workspaceId: await docsWorkspaceId(actor) },
+    where: await documentForViewerWhere(id, actor),
     include: { sections: true },
   });
 
