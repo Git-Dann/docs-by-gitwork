@@ -6,7 +6,7 @@
  * DocOpsPanel — AI document assistant backed by the JSON DocOps IR.
  *
  * Phase 0: in-process Anthropic tool loop, user-supplied API key.
- * Phase 2: pluggable transport (DirectTransport / CollabTransport /
+ * Phase 2: pluggable transport (the built-in ones were removed in §249 —
  *           DesktopTransport) — the panel no longer calls Anthropic
  *           directly; it delegates to whatever transport is passed in.
  *
@@ -36,7 +36,6 @@ import {
   transportLlm,
 } from './agentRuntime';
 import {
-  DirectTransport,
   type DocOpsTransport,
   type LlmCallPayload,
   type ToolExecutor,
@@ -488,8 +487,12 @@ const spinnerStyle: CSSProperties = {
 export interface DocOpsPanelProps {
   bridge: DocsBridge;
   onClose: () => void;
-  /** LLM transport — defaults to DirectTransport (browser fetch to Anthropic). */
-  transport?: DocOpsTransport;
+  /**
+   * LLM transport. REQUIRED since §249: it used to default to a `DirectTransport` that called
+   * api.anthropic.com from the browser with a user-pasted key, around Foundry's `ai.generate`
+   * and its budget. The host supplies one that goes through the server, or the panel refuses.
+   */
+  transport: DocOpsTransport;
   /**
    * Maximum number of LLM tool-call rounds per message before the loop is
    * stopped and the user is notified. Defaults to 12.
@@ -500,11 +503,10 @@ export interface DocOpsPanelProps {
 export function DocOpsPanel({
   bridge,
   onClose,
-  transport: transportProp,
+  transport,
   maxToolRounds: maxToolRoundsProp,
 }: DocOpsPanelProps) {
   const { t } = useTranslation();
-  const transport = transportProp ?? new DirectTransport();
   const maxToolRounds = maxToolRoundsProp ?? DEFAULT_MAX_TOOL_ROUNDS;
   const [apiKey, setApiKey] = useState<string>(() => localStorage.getItem(API_KEY_STORAGE) ?? '');
   const [keyDraft, setKeyDraft] = useState('');
