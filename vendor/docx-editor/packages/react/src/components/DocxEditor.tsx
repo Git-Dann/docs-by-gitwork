@@ -67,18 +67,7 @@ import { VoiceTypingIndicator } from './ui/VoiceTypingIndicator';
 import { UnifiedSidebar } from './UnifiedSidebar';
 import { AgentPanel } from './AgentPanel';
 import { PanelRail } from './PanelRail';
-import {
-  DocOpsPanel,
-  DocsBridge,
-  isDocOpsEnabled,
-  createDocOpsTransport,
-  isDesktopShell,
-  callNativeText,
-  API_KEY_STORAGE,
-  type DocsBridgeActions,
-} from '../docops';
-import { withActionNotifier, type AiProp, type DocOpsAction } from '../docops/ai-prop';
-import { markdownToFragment } from '../lib/writer/markdownToFragment';
+import { markdownToFragment } from '../lib/markdownToFragment';
 import { AutosaveRestoreBanner } from './AutosaveRestoreBanner';
 import { writeAutosave, clearLegacyLocalStorageAutosave } from '../utils/autosave';
 import { restoreNativeBuildingBlocks } from '../utils/buildingBlocks';
@@ -212,19 +201,6 @@ const BuildingBlocksDialog = lazy(() =>
 const DictionaryDialog = lazy(() =>
   import('./dialogs/DictionaryDialog').then((m) => ({ default: m.DictionaryDialog }))
 );
-const TranslateDialog = lazy(() =>
-  import('./dialogs/TranslateDialog').then((m) => ({ default: m.TranslateDialog }))
-);
-const TranslateDocumentDialog = lazy(() =>
-  import('./dialogs/TranslateDocumentDialog').then((m) => ({
-    default: m.TranslateDocumentDialog,
-  }))
-);
-const WritingAssistantSheet = lazy(() =>
-  import('./dialogs/WritingAssistantSheet').then((m) => ({
-    default: m.WritingAssistantSheet,
-  }))
-);
 const ExploreDialog = lazy(() =>
   import('./dialogs/ExploreDialog').then((m) => ({ default: m.ExploreDialog }))
 );
@@ -261,20 +237,6 @@ import {
 import { getGrammarCheckerImpl, isGrammarEnabled, setGrammarEnabled } from '../lib/grammar/service';
 import { SpellSuggestionsMenu } from './SpellSuggestionsMenu';
 import { GrammarSuggestionsMenu } from './GrammarSuggestionsMenu';
-import { bootWriterController, useWriterState } from '../lib/writer/controller';
-import { rewriteFragment, rewriteFragmentWith, sampleContext } from '../lib/writer/rewriteFragment';
-import {
-  applyFragmentAsSuggestion,
-  applyInsertAsSuggestion,
-  applyMarkdownAsSuggestion,
-  applyRewriteAsSuggestion,
-} from '../lib/writer/applyAsSuggestion';
-import { stripModelPreamble } from '../lib/writer/stripPreamble';
-import { AISuggestionPanel } from './AISuggestionPanel';
-import { ChatPanel } from './ChatPanel';
-import { InlinePreviewPopover } from './InlinePreviewPopover';
-import { SelectionAskAi } from './SelectionAskAi';
-import { runPipeline } from '../lib/writer/pipeline';
 // WriterStatusPill is built and exported; rendering it inside
 // `TitleBarRight` is queued for P2 along with the active-feature
 // integrations so the chip appears next to the save indicator only
@@ -477,7 +439,6 @@ import { SuggestingModeBanner } from './SuggestingModeBanner';
 // Building blocks (C6) — saved reusable snippets the user inserts via the
 // Insert menu. Backed by localStorage; PM Slice JSON round-trip.
 import { Slice } from 'prosemirror-model';
-import { translateFragment, TRANSLATE_LANGUAGES } from '../lib/translate';
 import {
   loadBuildingBlocks,
   addBuildingBlock,
@@ -920,33 +881,7 @@ export interface DocxEditorProps {
    * border` and GH #395.
    */
   wordCompat?: boolean;
-  /**
-   * DocOps AI transport. Controls how LLM calls are routed when the
-   * DocOps panel is enabled (`window.__casualFeatures__.docops`):
-   *   - Omit / `undefined` → auto-selected via `createDocOpsTransport`
-   *     (DesktopTransport when running in Tauri, DirectTransport otherwise)
-   *   - `CollabTransport` → proxy through the collab server's /api/ai/chat
-   *   - Any `DocOpsTransport` implementation
-   */
-  docopsTransport?: import('../docops/transport').DocOpsTransport;
-  /**
-   * Maximum number of LLM tool-call rounds per message before the DocOps panel
-   * stops the loop and tells the user. Defaults to 12.
-   */
-  docopsMaxToolRounds?: number;
-  /**
-   * Built-in DocOps AI assistant — the supported SDK surface (#269).
-   *
-   * `ai={{ enabled: true }}` unlocks the assistant panel without the legacy
-   * `window.__casualFeatures__.docops` global (kept as a deprecated fallback
-   * for one minor). `ai.transport` routes model calls (the explicit
-   * `docopsTransport` prop still wins when both are set), and `ai.onAction`
-   * fires after each document write the assistant performs.
-   */
-  ai?: AiProp;
 }
-
-export type { AiProp, DocOpsAction };
 
 /**
  * DocxEditor ref interface
@@ -1843,9 +1778,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     documentLang,
     agentPanel,
     wordCompat = false,
-    docopsTransport,
-    docopsMaxToolRounds,
-    ai,
   },
   ref
 ) {
@@ -3051,67 +2983,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
   const setShowDictionary = (v: boolean) =>
     v ? dialogs.open('dictionary') : dialogs.close('dictionary');
   const [dictionaryWord, setDictionaryWord] = useState<string | null>(null);
-  // A5 — translate selection. Captures the selection text at open time.
-  // `translateRange` is also captured when the dialog is opened from
-  // the editor's right-click menu so the Replace button can target the
-  // exact span the user selected, even if the cursor moves while the
-  // dialog is up.
-  const showTranslate = dialogs.isOpen('translate');
-  const setShowTranslate = (v: boolean) =>
-    v ? dialogs.open('translate') : dialogs.close('translate');
-  const [translateText, setTranslateText] = useState<string | null>(null);
-  const [translateRange, setTranslateRange] = useState<{ from: number; to: number } | null>(null);
-  // Whole-document translate-and-export dialog. Separate from the
-  // selection dialog above because its action (download a translated
-  // copy) is distinct from "replace selection in-place".
-  const showTranslateDocument = dialogs.isOpen('translateDocument');
-  const setShowTranslateDocument = (v: boolean) =>
-    v ? dialogs.open('translateDocument') : dialogs.close('translateDocument');
-
-  // Writing Assistant — sheet + rail entry. Boots the controller on
-  // mount so capability checks + auto-load run before the sheet opens.
-  const [showWritingAssistant, setShowWritingAssistant] = useState(false);
-  const [showChatPanel, setShowChatPanel] = useState(false);
-  const [showDocOpsPanel, setShowDocOpsPanel] = useState(false);
-  useEffect(() => {
-    void bootWriterController();
-  }, []);
-
-  // Mutation actions populated by useImperativeHandle after first render.
-  const docsBridgeActionsRef = useRef<DocsBridgeActions | null>(null);
-  const docsBridgeRef = useRef<DocsBridge | null>(null);
-  if (docsBridgeRef.current === null) {
-    docsBridgeRef.current = new DocsBridge(
-      () => getActiveEditorView() ?? null,
-      () => docsBridgeActionsRef.current
-    );
-  }
-  // Attribute AI-triggered mutations to the human who ran them (e.g. "Alice
-  // via AI") rather than an anonymous bot, mirroring the human `author` prop.
-  useEffect(() => {
-    docsBridgeRef.current?.setAiAuthor(author);
-  }, [author]);
-
-  // DocOps AI availability. `ai.enabled` is the supported SDK switch (#269);
-  // the `window.__casualFeatures__.docops` global (read by `isDocOpsEnabled`)
-  // stays a deprecated fallback for one minor, alongside the desktop shell.
-  const docOpsEnabled = ai?.enabled === true || isDocOpsEnabled();
-
-  // Transport precedence: explicit `docopsTransport` prop → `ai.transport` →
-  // auto-selected. Resolved lazily at panel-mount time (see below).
-  const docOpsTransport = docopsTransport ?? ai?.transport;
-  // §250 — may be null: there is no built-in transport any more, so the panel
-  // is simply not rendered when nothing supplies one.
-  const docOpsPanelTransport = docOpsTransport ?? createDocOpsTransport();
-
-  // Wrap the bridge so `ai.onAction` fires after each write-tool run. The
-  // wrapper is a no-op passthrough when no callback is supplied.
-  const aiOnAction = ai?.onAction;
-  const notifyingBridge = useMemo<DocsBridge | null>(
-    () => (docsBridgeRef.current ? withActionNotifier(docsBridgeRef.current, aiOnAction) : null),
-    [aiOnAction]
-  );
-
   // Right-side panel mutex. Google Docs / Microsoft Word only ever
   // expose ONE right-edge panel at a time (Comments XOR Outline,
   // Activity XOR Editor) — letting our four AI panels + version
@@ -3124,12 +2995,9 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
   // `handleToggleVersionHistory`'s historical behaviour — those two
   // share the right-margin slot).
   const openRightPanel = useCallback(
-    (which: 'writer' | 'chat' | 'history' | 'properties' | 'aiSuggestion' | 'docops' | 'none') => {
-      setShowWritingAssistant(which === 'writer');
-      setShowChatPanel(which === 'chat');
+    (which: 'history' | 'properties' | 'none') => {
       setShowVersionHistory(which === 'history');
       setShowProperties(which === 'properties');
-      setShowDocOpsPanel(which === 'docops');
       // Only ONE right-side surface is ever open: outline (TOC), comments,
       // properties, history. Opening any of the docked panels closes the
       // others (outline included — it was previously left open alongside).
@@ -3138,7 +3006,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
         setExpandedSidebarItem(null);
         setShowOutline(false);
       }
-      if (which !== 'aiSuggestion') setAiSuggestion(null);
     },
     []
   );
@@ -3187,100 +3054,10 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     return () => document.removeEventListener('paste', onPaste);
   }, [getActiveEditorView, t]);
 
-  // AI suggestion popover wiring. See definitions below the state
-  // for `openAiSuggestion`, `runAiSuggestion`, and the accept/reject
-  // handlers — they sit lower because they depend on
-  // `getActiveEditorView` which is declared further down the file.
-  type AIToneId = 'polish' | 'concise' | 'formal' | 'casual' | 'shorter' | 'longer';
-  const aiAbortRef = useRef<AbortController | null>(null);
-  const aiFragmentRef = useRef<import('prosemirror-model').Fragment | null>(null);
-  const [aiSuggestion, setAiSuggestion] = useState<{
-    mode: 'rewrite' | 'summarize';
-    from: number;
-    to: number;
-    original: string;
-    suggestion: string | null;
-    inferenceMs: number | null;
-    tone: AIToneId;
-    busy: boolean;
-    error: string | null;
-  } | null>(null);
-  // Inline preview popover proposal — the structured draft produced by
-  // a chat-driven tool (insertTable, future rewrite/outline/translate).
-  // Per the AI-editor research (`docs/internal/11-ai-editor-research.md`)
-  // chat panels NEVER mutate the doc; mutations land here as a preview
-  // the user must explicitly Replace / Insert below / Try again /
-  // Discard.
-  const [activeProposal, setActiveProposal] = useState<
-    import('../lib/writer/pipeline').PipelineProposal | null
-  >(null);
-  // Captures the prompt that produced the active proposal — used by
-  // the popover's "Try again" refine flow to re-run the pipeline with
-  // the original intent + a follow-up instruction ("make it
-  // chronological"). Mirrors Notion's "Tell AI what to do next".
-  const [lastProposalPrompt, setLastProposalPrompt] = useState<string>('');
-  const [proposalBusy, setProposalBusy] = useState(false);
-  // Tracks whether the active editor view currently has a non-empty
-  // selection. Drives `<SelectionAskAi>`'s visibility — the Notion-style
-  // floating "Ask AI" pill anchored above the selection.
+  // Tracks whether the active editor view currently has a non-empty selection.
+  // §251 — this used to drive the inherited "Ask AI" pill; the selection state
+  // itself is still read by the floating comment button.
   const [hasTextSelection, setHasTextSelection] = useState(false);
-  // Busy gate while a selection-prompt request is in flight, so the
-  // user can't queue a second request while the first runs.
-  const [askAiBusy, setAskAiBusy] = useState(false);
-  // Whether an AI backend is ready: collab server connected, or desktop
-  // with a local model loaded. SelectionAskAi and AISuggestionPanel are
-  // gated here so the pill never appears when there's nothing to call.
-  const [aiEnabled, setAiEnabled] = useState(false);
-  useEffect(() => {
-    const isTauri = !!(window as { __TAURI__?: unknown }).__TAURI__;
-    type TauriWindow = {
-      __TAURI__?: {
-        core?: { invoke?: (cmd: string, args?: unknown) => Promise<unknown> };
-        event?: {
-          listen?: (event: string, cb: (e: { payload: unknown }) => void) => Promise<() => void>;
-        };
-      };
-    };
-    const tw = window as TauriWindow;
-
-    if (isTauri) {
-      // Desktop: enabled only when a local model is loaded.
-      const invoke = tw.__TAURI__?.core?.invoke;
-      if (invoke) {
-        void invoke('ai_get_active_model')
-          .then((m) => setAiEnabled(!!m))
-          .catch(() => {});
-      }
-      const listen = tw.__TAURI__?.event?.listen;
-      if (listen) {
-        const cleanup = listen('ai:model-changed', (e) => {
-          setAiEnabled(!!(e.payload as { modelId?: string | null })?.modelId);
-        });
-        return () => {
-          void cleanup.then((fn) => fn());
-        };
-      }
-      return;
-    }
-
-    // Web: enabled if the effective transport doesn't require a user API key
-    // (collab server holds one), or if the user has already saved a key for
-    // the direct path.
-    const effectiveTransport = docopsTransport ?? createDocOpsTransport();
-    // §250 — no transport means no AI in this build. Never throw here: this
-    // effect runs on mount for every document, so a throw takes the whole
-    // editor down and Press renders nothing at all.
-    if (!effectiveTransport) {
-      setAiEnabled(false);
-      return;
-    }
-    if (!effectiveTransport.requiresApiKey) {
-      setAiEnabled(true);
-    } else {
-      // Direct transport: check for a saved key (same storage key as DocOpsPanel).
-      setAiEnabled(!!localStorage.getItem(API_KEY_STORAGE));
-    }
-  }, [docopsTransport]);
   useEffect(() => {
     const listener = (sel: SelectionState | null): void => {
       setHasTextSelection(!!sel?.hasSelection);
@@ -4246,21 +4023,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
       document.removeEventListener('keydown', handleKeyDown);
     };
   }, [disableFindReplaceShortcuts, findReplace, hyperlinkDialog, tableSelection, focusMode]);
-
-  // Mod+J → open the AI inline-ask pill (Notion convention; Cmd+I is
-  // taken by italic). Only fires when AI is available.
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      const cmdOrCtrl = e.metaKey || e.ctrlKey;
-      if (cmdOrCtrl && !e.shiftKey && !e.altKey && e.key.toLowerCase() === 'j') {
-        if (!aiEnabled) return;
-        e.preventDefault();
-        setHasTextSelection(true);
-      }
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [aiEnabled, setHasTextSelection]);
 
   // Ref holds the latest file-op handlers so the global keydown listener
   // (registered once above) can call them without depending on their
@@ -6237,28 +5999,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     });
   }, []);
 
-  // Writing-Assistant state. The right-click "Rewrite with AI" and
-  // "Summarize with AI" menu entries only appear when the matching
-  // feature is enabled AND a model is currently loaded — anything
-  // else and the user would tap a menu item that errors immediately.
-  const writerState = useWriterState();
-  const aiRewriteReady =
-    writerState.enabledFeatures.includes('tone') &&
-    writerState.phase === 'ready' &&
-    writerState.loadedModelId !== null;
-  const aiSummarizeReady =
-    writerState.enabledFeatures.includes('summarize-basic') &&
-    writerState.phase === 'ready' &&
-    writerState.loadedModelId !== null;
-  // "Ask AI about this" routes through the chat panel + the advanced
-  // Llama tier (the only resident model that actually does open-ended
-  // conversation). Hide the entry on the basic flan-t5 tier so users
-  // don't ask the encoder-decoder a free-form question.
-  const aiAskReady =
-    writerState.enabledFeatures.includes('advanced-llm') &&
-    writerState.phase === 'ready' &&
-    writerState.loadedModelId !== null;
-
   const contextMenuItems = useMemo((): TextContextMenuItem[] => {
     const isMac = typeof navigator !== 'undefined' && /Mac/.test(navigator.platform);
     const mod = isMac ? '⌘' : 'Ctrl';
@@ -6284,38 +6024,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
         action: 'addComment',
         label: t('common.comment'),
       });
-      // Quick-translate: instant replace with the last target the
-      // user picked. The dialog entry sticks around for picking a
-      // different language or seeing the preview.
-      const lastTranslateTarget = (() => {
-        try {
-          return window.localStorage.getItem('translate:last-target');
-        } catch {
-          return null;
-        }
-      })();
-      const targetLabel =
-        lastTranslateTarget &&
-        TRANSLATE_LANGUAGES.find((l) => l.code === lastTranslateTarget)?.label;
-      if (targetLabel) {
-        items.push({
-          action: 'translateQuickReplace',
-          label: `Translate to ${targetLabel}`,
-        });
-      }
-      items.push({
-        action: 'translateSelection',
-        label: t('chat.slashTranslateLabel'),
-      });
-      if (aiRewriteReady) {
-        items.push({ action: 'aiRewrite', label: t('contextMenu.rewriteWithAi') });
-      }
-      if (aiSummarizeReady) {
-        items.push({ action: 'aiSummarize', label: t('contextMenu.summarizeWithAi') });
-      }
-      if (aiAskReady) {
-        items.push({ action: 'aiAsk', label: t('contextMenu.askAiAboutThis') });
-      }
       // Add the divider on the last selection-only entry, before the
       // table block / Select All trailer.
       if (items.length > 0) {
@@ -6355,231 +6063,8 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     contextMenu.hasSelection,
     contextMenu.cursorInTable,
     contextMenu.tableContext,
-    aiRewriteReady,
-    aiSummarizeReady,
-    aiAskReady,
     t,
   ]);
-
-  // ---------------------------------------------------------------
-  // AI suggestion (rewrite / summarize) — popover-based flow.
-  // ---------------------------------------------------------------
-
-  const runAiSuggestion = useCallback(
-    async (mode: 'rewrite' | 'summarize', tone: AIToneId, range: { from: number; to: number }) => {
-      const view = getActiveEditorView();
-      if (!view) return;
-      aiAbortRef.current?.abort();
-      const controller = new AbortController();
-      aiAbortRef.current = controller;
-      setAiSuggestion((prev) =>
-        prev ? { ...prev, busy: true, suggestion: null, error: null, inferenceMs: null } : prev
-      );
-      try {
-        const startedAt = Date.now();
-
-        // Desktop: the browser WebLLM "writer" tier is never loaded, so route
-        // to the native model the user loaded (via docops_llm_call). Produce
-        // the same source→suggestion card the web path does.
-        if (isDesktopShell()) {
-          const NATIVE_TONE_HINT: Record<AIToneId, string> = {
-            polish: 'more polished, clear, and well-written',
-            concise: 'more concise',
-            formal: 'more formal',
-            casual: 'more casual and conversational',
-            shorter: 'shorter and tighter',
-            longer: 'more detailed and expanded',
-          };
-          const system =
-            mode === 'rewrite'
-              ? `You are a precise writing assistant. Rewrite the text the user sends to be ${NATIVE_TONE_HINT[tone]}. Preserve the original meaning and any key facts. Return ONLY the rewritten text — no preamble, no quotation marks, no commentary.`
-              : `You are a precise writing assistant. Summarize the text the user sends clearly and concisely. Return ONLY the summary — no preamble, no quotation marks, no commentary.`;
-          // Walk the rich selection leaf-by-leaf so headings, bold/italic,
-          // lists, and tables survive — instead of flattening to plain text and
-          // rebuilding a single paragraph (which nuked all formatting). Marks
-          // and block structure are carried through by rewriteFragmentWith.
-          const slice = view.state.doc.slice(range.from, range.to);
-          const transformed = await rewriteFragmentWith(
-            slice.content,
-            view.state.schema,
-            async (leafText) => {
-              const raw = await callNativeText(system, leafText, { maxTokens: 1024 });
-              return stripModelPreamble(raw).trim();
-            },
-            controller.signal
-          );
-          if (controller.signal.aborted) return;
-          let text = '';
-          for (let i = 0; i < transformed.childCount; i++) text += transformed.child(i).textContent;
-          text = text.trim();
-          // Stash the transformed fragment so Accept can replay it.
-          aiFragmentRef.current = transformed;
-          setAiSuggestion((prev) =>
-            prev
-              ? {
-                  ...prev,
-                  suggestion: text || prev.original,
-                  inferenceMs: Date.now() - startedAt,
-                  busy: false,
-                }
-              : prev
-          );
-          return;
-        }
-
-        const slice = view.state.doc.slice(range.from, range.to);
-        const ctx = sampleContext(view.state.doc, range.from, range.to);
-        const transformed = await rewriteFragment(
-          slice.content,
-          view.state.schema,
-          mode === 'rewrite' ? 'rewrite' : 'summarize',
-          {
-            tone,
-            contextBefore: ctx.before,
-            contextAfter: ctx.after,
-          },
-          controller.signal
-        );
-        const text = (() => {
-          let out = '';
-          for (let i = 0; i < transformed.childCount; i++) out += transformed.child(i).textContent;
-          return out.trim();
-        })();
-        if (controller.signal.aborted) return;
-        setAiSuggestion((prev) =>
-          prev
-            ? {
-                ...prev,
-                suggestion: text || prev.original,
-                inferenceMs: Date.now() - startedAt,
-                busy: false,
-              }
-            : prev
-        );
-        // Stash the transformed fragment so Accept can replay it
-        // without re-running inference.
-        aiFragmentRef.current = transformed;
-      } catch (err) {
-        if (controller.signal.aborted) return;
-        const e = err as Error;
-        const msg = isDesktopShell()
-          ? (e.message ?? 'Inference failed.')
-          : e.message?.includes('No model is loaded')
-            ? mode === 'rewrite'
-              ? 'Enable Tone & style rewrite in the Writing Assistant first.'
-              : 'Enable Summarize selection in the Writing Assistant first.'
-            : (e.message ?? 'Inference failed.');
-        setAiSuggestion((prev) => (prev ? { ...prev, busy: false, error: msg } : prev));
-      }
-    },
-    [getActiveEditorView]
-  );
-
-  const openAiSuggestion = useCallback(
-    (mode: 'rewrite' | 'summarize') => {
-      const view = getActiveEditorView();
-      if (!view) return;
-      const { from, to } = view.state.selection;
-      if (from === to) return;
-      const original = view.state.doc.textBetween(from, to, ' ', ' ').trim();
-      if (!original) return;
-      // Right-docked panel doesn't need a per-selection bbox — the
-      // dock position is fixed. We still snapshot the PM range so
-      // Accept replays exactly the span the user picked, even if the
-      // cursor moves while the panel is open.
-      // Close any other right panel so the suggestion gets the slot.
-      openRightPanel('aiSuggestion');
-      setAiSuggestion({
-        mode,
-        from,
-        to,
-        original,
-        suggestion: null,
-        inferenceMs: null,
-        tone: 'polish',
-        busy: true,
-        error: null,
-      });
-      void runAiSuggestion(mode, 'polish', { from, to });
-    },
-    [getActiveEditorView, runAiSuggestion, openRightPanel]
-  );
-
-  const handleAiAccept = useCallback(() => {
-    const view = getActiveEditorView();
-    const state = aiSuggestion;
-    if (!view || !state) return;
-    const docSize = view.state.doc.content.size;
-    if (state.mode === 'rewrite' && aiFragmentRef.current) {
-      // Land the rewrite as a tracked change instead of clobbering the
-      // selection — the original stays in place struck-through (red),
-      // the AI's version arrives underlined (green) so the user
-      // accepts or rejects through the existing tracked-change UI.
-      const from = Math.min(Math.max(state.from, 0), docSize);
-      const to = Math.min(Math.max(state.to, from), docSize);
-      applyRewriteAsSuggestion({
-        view,
-        from,
-        to,
-        replacement: aiFragmentRef.current,
-      });
-    } else if (state.mode === 'summarize' && state.suggestion) {
-      // Insert the summary at the END of the selection as a tracked
-      // change. Nothing gets deleted; the user just gets a marked
-      // insertion they can accept or reject.
-      const to = Math.min(Math.max(state.to, 0), docSize);
-      applyInsertAsSuggestion({
-        view,
-        at: to,
-        text: `\n\nSummary: ${state.suggestion}\n`,
-      });
-    }
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    aiFragmentRef.current = null;
-    setAiSuggestion(null);
-    // Hint the user where the suggestion just landed. The doc body
-    // now carries the deletion + insertion marks, and the action bar
-    // (now always visible when there are tracked changes) gives them
-    // Accept All / Reject All / Prev / Next at the top-right.
-    toast.success(t('toast.aiSuggestionReady'), {
-      duration: 5000,
-    });
-  }, [aiSuggestion, getActiveEditorView, t]);
-
-  const handleAiReject = useCallback(() => {
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    aiFragmentRef.current = null;
-    setAiSuggestion(null);
-  }, []);
-
-  const handleAiCancel = useCallback(() => {
-    aiAbortRef.current?.abort();
-    aiAbortRef.current = null;
-    setAiSuggestion((prev) => (prev ? { ...prev, busy: false } : prev));
-  }, []);
-
-  const handleAiRetry = useCallback(() => {
-    if (!aiSuggestion) return;
-    void runAiSuggestion(aiSuggestion.mode, aiSuggestion.tone, {
-      from: aiSuggestion.from,
-      to: aiSuggestion.to,
-    });
-  }, [aiSuggestion, runAiSuggestion]);
-
-  const handleAiTone = useCallback(
-    (id: string) => {
-      if (!aiSuggestion) return;
-      const next = id as AIToneId;
-      setAiSuggestion((prev) => (prev ? { ...prev, tone: next, busy: true } : prev));
-      void runAiSuggestion(aiSuggestion.mode, next, {
-        from: aiSuggestion.from,
-        to: aiSuggestion.to,
-      });
-    },
-    [aiSuggestion, runAiSuggestion]
-  );
 
   const handleContextMenuAction = useCallback(
     async (action: TextContextAction) => {
@@ -6682,90 +6167,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
         case 'splitCell':
           openSplitCellDialog();
           break;
-        // Translate — capture the selection range so the dialog's
-        // Replace button can write back to exactly this span.
-        case 'translateSelection': {
-          const { from, to } = view.state.selection;
-          if (from === to) break;
-          const raw = view.state.doc.textBetween(from, to, ' ', ' ').trim();
-          setTranslateRange({ from, to });
-          setTranslateText(raw.length > 0 ? raw : null);
-          setShowTranslate(true);
-          break;
-        }
-        // Quick translate — instant format-preserving replace into
-        // the user's last-chosen target language. No dialog, no
-        // preview, just the same translateFragment path the dialog
-        // would have run on Accept.
-        case 'translateQuickReplace': {
-          const { from, to } = view.state.selection;
-          if (from === to) break;
-          let target: string | null = null;
-          try {
-            target = window.localStorage.getItem('translate:last-target');
-          } catch {
-            // Storage denied — fall back to dialog.
-          }
-          if (!target) {
-            // No remembered language yet; route through the dialog so
-            // the user picks one.
-            const raw = view.state.doc.textBetween(from, to, ' ', ' ').trim();
-            setTranslateRange({ from, to });
-            setTranslateText(raw.length > 0 ? raw : null);
-            setShowTranslate(true);
-            break;
-          }
-          const targetLang = target;
-          const docSize = view.state.doc.content.size;
-          const clampedFrom = Math.min(Math.max(from, 0), docSize);
-          const clampedTo = Math.min(Math.max(to, clampedFrom), docSize);
-          const slice = view.state.doc.slice(clampedFrom, clampedTo);
-          const targetLabel =
-            TRANSLATE_LANGUAGES.find((l) => l.code === targetLang)?.label ??
-            targetLang.toUpperCase();
-          const toastId = toast.loading(t('toast.translatingTo', { target: targetLabel }));
-          try {
-            const translatedContent = await translateFragment(
-              slice.content,
-              view.state.schema,
-              'en',
-              targetLang
-            );
-            const translatedSlice = new Slice(translatedContent, slice.openStart, slice.openEnd);
-            const live = getActiveEditorView();
-            if (!live) {
-              toast.dismiss(toastId);
-              break;
-            }
-            const tr = live.state.tr.replace(clampedFrom, clampedTo, translatedSlice);
-            live.dispatch(tr);
-            toast.success(t('toast.translatedReplaced', { target: targetLabel }), { id: toastId });
-          } catch {
-            toast.error(t('toast.translateFailedLanguage'), {
-              id: toastId,
-            });
-          }
-          break;
-        }
-        // AI rewrite — opens the inline suggestion popover anchored
-        // to the selection. The popover is what runs the model + lets
-        // the user Accept / Reject; nothing changes in the doc until
-        // they explicitly click Replace.
-        case 'aiRewrite': {
-          if (aiEnabled) openAiSuggestion('rewrite');
-          break;
-        }
-        case 'aiSummarize': {
-          if (aiEnabled) openAiSuggestion('summarize');
-          break;
-        }
-        // AI Ask — re-opens the SelectionAskAi floating pill. If the
-        // user dismissed it and then chose "Ask AI" from the context
-        // menu, this brings the pill back for the current selection.
-        case 'aiAsk': {
-          if (aiEnabled) setHasTextSelection(true);
-          break;
-        }
         // Comment — same flow as floating comment button
         case 'addComment': {
           const { from, to } = view.state.selection;
@@ -7249,75 +6650,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
       }
     })();
   }, [spellOn, getActiveEditorView]);
-
-  // A5 — Replace the selection (captured in `translateRange`) with a
-  // per-mark-run translation. Each text node inside the range is
-  // translated individually so bold/italic/link/etc boundaries land
-  // exactly where the user drew them. Returns void; toasts on failure.
-  const handleTranslateReplace = useCallback(
-    async (source: string, target: string): Promise<void> => {
-      const view = getActiveEditorView();
-      if (!view) throw new Error('no-view');
-      const range = translateRange;
-      if (!range) throw new Error('no-range');
-      const { from, to } = range;
-      if (from === to) throw new Error('empty-range');
-      // Re-resolve against current doc — autosave / other tx may have
-      // shifted positions while the dialog was up. Clamp to doc size.
-      const docSize = view.state.doc.content.size;
-      const clampedFrom = Math.min(Math.max(from, 0), docSize);
-      const clampedTo = Math.min(Math.max(to, clampedFrom), docSize);
-      const slice = view.state.doc.slice(clampedFrom, clampedTo);
-      try {
-        const translatedContent = await translateFragment(
-          slice.content,
-          view.state.schema,
-          source,
-          target
-        );
-        const translatedSlice = new Slice(translatedContent, slice.openStart, slice.openEnd);
-        // Re-read the live view at dispatch time: the user may have typed
-        // or scrolled during the await; another tr may have shifted us.
-        const live = getActiveEditorView();
-        if (!live) return;
-        const tr = live.state.tr.replace(clampedFrom, clampedTo, translatedSlice);
-        live.dispatch(tr);
-        try {
-          window.localStorage.setItem('translate:last-target', target);
-        } catch {
-          // Storage denied — the right-click quick-translate just won't
-          // remember across sessions; nothing else breaks.
-        }
-        toast.success(t('toast.translatedReplaced', { target: target.toUpperCase() }));
-      } catch (err) {
-        toast.error(t('toast.translateFailedRetry'));
-        throw err;
-      }
-    },
-    [getActiveEditorView, translateRange, t]
-  );
-
-  // A5 — open the translate dialog. Seeds the original-text box with
-  // the current selection; the user can edit it freely once the dialog
-  // is up.
-  const handleOpenTranslate = useCallback(() => {
-    const view = getActiveEditorView();
-    if (view) {
-      const { from, to } = view.state.selection;
-      if (from !== to) {
-        const raw = view.state.doc.textBetween(from, to, ' ', ' ').trim();
-        setTranslateText(raw.length > 0 ? raw : null);
-        setTranslateRange({ from, to });
-      } else {
-        setTranslateText(null);
-        setTranslateRange(null);
-      }
-    } else {
-      setTranslateText(null);
-      setTranslateRange(null);
-    }
-    setShowTranslate(true);
-  }, [getActiveEditorView]);
 
   // A4 — open the dictionary dialog. Seeds the input from the selection
   // (collapsed selection → null, dialog shows the bare input).
@@ -8790,10 +8122,8 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
       on: (name, handler) => eventBusRef.current.on(name, handler),
       off: (name, handler) => eventBusRef.current.off(name, handler),
     };
-    // Expose the same handle to the onReady effect below,
-    // and register mutation methods with the DocOps bridge.
+    // Expose the same handle to the onReady effect below.
     exposedApiRef.current = api;
-    docsBridgeActionsRef.current = api;
     return api;
   }, [
     history.state,
@@ -9562,26 +8892,9 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
     </>
   );
 
-  // Suppress TS6133 for identifiers preserved while the LLM-stack UI
-  // is hidden. None of these are unused conceptually — they're the
-  // anchor points the restoration will reach for. This single void
-  // reference keeps the declarations in scope without polluting the
-  // render with `false &&` gates that would also break TS narrowing.
-  void [
-    AISuggestionPanel,
-    ChatPanel,
-    WritingAssistantSheet,
-    applyMarkdownAsSuggestion,
-    stripModelPreamble,
-    handleToggleVoiceTyping,
-    showWritingAssistant,
-    showChatPanel,
-    hasTextSelection,
-    handleAiAccept,
-    handleAiReject,
-    handleAiRetry,
-    handleAiTone,
-  ];
+  // §251 — the inherited LLM UI is gone, so the TS6133 suppression list that
+  // used to sit here went with it. Two non-AI identifiers still need it.
+  void [handleToggleVoiceTyping, hasTextSelection];
 
   return (
     <LocaleProvider i18n={i18n}>
@@ -10630,79 +9943,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                       the empty-doc case is handled by a toast hint in
                       handleToggleComments. */}
 
-                    {/* AI right-side panels — laid out as flex siblings of
-                      the scroll container so they share the exact same
-                      geometry as Version history (start below the
-                      toolbar, end above the status bar, sit left of the
-                      rail). Each panel's root is `RightDockPanel`
-                      which sets the canonical RIGHT_PANEL_WIDTH so the
-                      doc area shifts by a uniform amount regardless of
-                      which panel the user opens. */}
-                    {aiSuggestion && (
-                      <AISuggestionPanel
-                        mode={aiSuggestion.mode}
-                        original={aiSuggestion.original}
-                        suggestion={aiSuggestion.suggestion}
-                        inferenceMs={aiSuggestion.inferenceMs}
-                        onAccept={handleAiAccept}
-                        onReject={handleAiReject}
-                        onCancel={handleAiCancel}
-                        onRetry={handleAiRetry}
-                        tones={
-                          aiSuggestion.mode === 'rewrite'
-                            ? [
-                                {
-                                  id: 'polish',
-                                  label: t('aiToneOptions.polish'),
-                                  active: aiSuggestion.tone === 'polish',
-                                },
-                                {
-                                  id: 'concise',
-                                  label: t('aiToneOptions.concise'),
-                                  active: aiSuggestion.tone === 'concise',
-                                },
-                                {
-                                  id: 'formal',
-                                  label: t('aiToneOptions.formal'),
-                                  active: aiSuggestion.tone === 'formal',
-                                },
-                                {
-                                  id: 'casual',
-                                  label: t('aiToneOptions.casual'),
-                                  active: aiSuggestion.tone === 'casual',
-                                },
-                                {
-                                  id: 'shorter',
-                                  label: t('aiToneOptions.shorter'),
-                                  active: aiSuggestion.tone === 'shorter',
-                                },
-                                {
-                                  id: 'longer',
-                                  label: t('aiToneOptions.longer'),
-                                  active: aiSuggestion.tone === 'longer',
-                                },
-                              ]
-                            : undefined
-                        }
-                        onTone={handleAiTone}
-                        busy={aiSuggestion.busy}
-                        error={aiSuggestion.error}
-                      />
-                    )}
-
-                    {/* DocOps AI panel — unlocked via the `ai` SDK prop (or the
-                      deprecated window.__casualFeatures__.docops global).
-                      Uses the Anthropic API directly (user-supplied key) with the
-                      JSON DocOps IR tool catalog. No WebLLM, no server inference. */}
-                    {showDocOpsPanel && docOpsEnabled && notifyingBridge && docOpsPanelTransport && (
-                      <DocOpsPanel
-                        bridge={notifyingBridge}
-                        onClose={() => openRightPanel('none')}
-                        transport={docOpsPanelTransport}
-                        maxToolRounds={docopsMaxToolRounds}
-                      />
-                    )}
-
                     {/* Right-edge PanelRail (X7) — always-visible activity bar
                     with toggles for Outline / Comments / Version history.
                     Lives inside the below-toolbar flex row so it spans only
@@ -10720,17 +9960,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                         }
                         onToggleHistory={() =>
                           openRightPanel(showVersionHistory ? 'none' : 'history')
-                        }
-                        // Writer + chat rail toggles unwired — LLM
-                        // gating. Restore: writerVisible={showWritingAssistant}
-                        //   onToggleWriter={() => openRightPanel(showWritingAssistant ? 'none' : 'writer')}
-                        //   chatVisible={showChatPanel}
-                        //   onToggleChat={() => openRightPanel(showChatPanel ? 'none' : 'chat')}
-                        docopsVisible={docOpsEnabled ? showDocOpsPanel : undefined}
-                        onToggleDocOps={
-                          docOpsEnabled
-                            ? () => openRightPanel(showDocOpsPanel ? 'none' : 'docops')
-                            : undefined
                         }
                       />
                     )}
@@ -10864,224 +10093,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                 textActions={imageContextMenuTextActions}
                 onTextAction={handleContextMenuAction}
                 onClose={imageContextMenu.closeMenu}
-              />
-
-              {/* Inline AI preview popover — staged proposal from a chat
-                tool (insertTable, future rewrite/outline/translate)
-                with Replace / Insert below / Try again / Discard. Per
-                research §3 + §1, AI output never enters the doc body
-                without explicit accept. */}
-              {activeProposal && (
-                <InlinePreviewPopover
-                  proposal={activeProposal}
-                  getView={() => getActiveEditorView() ?? null}
-                  onReplace={() => {
-                    const view = getActiveEditorView();
-                    if (!view || !activeProposal.replaceRange) {
-                      setActiveProposal(null);
-                      return;
-                    }
-                    const { from, to } = activeProposal.replaceRange;
-                    if (activeProposal.asTrackedChange) {
-                      // Same tracked-change path the AISuggestionPanel
-                      // uses — original range becomes a `deletion` mark
-                      // (red strikethrough) and the new fragment lands
-                      // after `to` with `insertion` marks (green
-                      // underline). User accepts/rejects via the doc-
-                      // body review bar.
-                      applyRewriteAsSuggestion({
-                        view,
-                        from,
-                        to,
-                        replacement: activeProposal.fragment,
-                      });
-                    } else {
-                      const tr = view.state.tr.replaceWith(from, to, activeProposal.fragment);
-                      view.dispatch(tr);
-                    }
-                    view.focus();
-                    setActiveProposal(null);
-                  }}
-                  onInsertBelow={() => {
-                    const view = getActiveEditorView();
-                    if (!view) {
-                      setActiveProposal(null);
-                      return;
-                    }
-                    // Walk up to the nearest block boundary so the
-                    // fragment lands as a sibling, not inside an inline.
-                    const { $from } = view.state.selection;
-                    let insertPos = $from.pos;
-                    for (let d = $from.depth; d > 0; d--) {
-                      const node = $from.node(d);
-                      if (node.type.name === 'paragraph' || node.type.name === 'table') {
-                        insertPos = $from.after(d);
-                        break;
-                      }
-                    }
-                    if (activeProposal.asTrackedChange) {
-                      applyFragmentAsSuggestion({
-                        view,
-                        at: insertPos,
-                        fragment: activeProposal.fragment,
-                      });
-                    } else {
-                      const tr = view.state.tr.insert(insertPos, activeProposal.fragment);
-                      view.dispatch(tr);
-                    }
-                    view.focus();
-                    setActiveProposal(null);
-                  }}
-                  busy={proposalBusy}
-                  onTryAgain={(refinePrompt) => {
-                    const view = getActiveEditorView();
-                    if (!view) return;
-                    const schema = view.state.schema;
-                    // Combine the original prompt with the refine
-                    // instruction. The classifier re-routes to the same
-                    // intent because the original intent verb is still
-                    // first; the refine line tunes the result.
-                    const combined = lastProposalPrompt
-                      ? `${lastProposalPrompt}\n\nRefine: ${refinePrompt}`
-                      : refinePrompt;
-                    setProposalBusy(true);
-                    void runPipeline(
-                      {
-                        message: combined,
-                        includeDocContext: true,
-                        includeSelection: !!activeProposal.replaceRange,
-                      },
-                      {
-                        getDocText: () =>
-                          view.state.doc.textBetween(0, view.state.doc.content.size, '\n', '\n'),
-                        getSelectionText: () => {
-                          const { from, to } = view.state.selection;
-                          if (from === to) return '';
-                          return view.state.doc.textBetween(from, to, '\n', ' ');
-                        },
-                        getView: () => view,
-                        schema,
-                      }
-                    )
-                      .then((result) => {
-                        if (result.kind === 'proposal') {
-                          setActiveProposal(result);
-                          setLastProposalPrompt(combined);
-                        } else if (result.kind === 'chat') {
-                          toast.message(result.text);
-                        } else {
-                          toast.error(result.message);
-                        }
-                      })
-                      .catch((err) => {
-                        toast.error(
-                          t('toast.refineFailed', { message: (err as Error).message })
-                        );
-                      })
-                      .finally(() => setProposalBusy(false));
-                  }}
-                  onDiscard={() => setActiveProposal(null)}
-                />
-              )}
-
-              {/* Selection-anchored Ask AI — Notion / Word Rewrite
-                pattern from research §1, §2b, §3. Shows the "Ask AI"
-                pill above the selection start when there's text
-                selected AND an LLM is loaded. Submit runs the pipeline
-                with the user's free-form prompt; the resulting
-                proposal goes into the inline preview popover (same
-                surface as chat-driven proposals). */}
-              <SelectionAskAi
-                isOpen={hasTextSelection && aiEnabled && !aiSuggestion && !showDocOpsPanel}
-                getView={() => getActiveEditorView() ?? null}
-                busy={askAiBusy}
-                onDismiss={() => setHasTextSelection(false)}
-                onSubmit={(promptText, capturedSelectionText) => {
-                  const view = getActiveEditorView();
-                  if (!view) return;
-                  const schema = view.state.schema;
-
-                  // Desktop: the WebLLM pipeline is unavailable. Route the
-                  // free-form instruction to the native model and surface the
-                  // result as an accept/reject suggestion over the selection.
-                  if (isDesktopShell()) {
-                    const { from, to } = view.state.selection;
-                    const selText =
-                      capturedSelectionText ||
-                      (from !== to ? view.state.doc.textBetween(from, to, '\n', ' ') : '');
-                    setAskAiBusy(true);
-                    const system =
-                      'You are a writing assistant inside a document editor. The user selected some text and gave an instruction. Apply the instruction to the selected text and return ONLY the resulting replacement text — no preamble, no quotation marks, no commentary.';
-                    const userMsg = `Instruction: ${promptText}\n\nSelected text:\n${selText}`;
-                    void callNativeText(system, userMsg, { maxTokens: 1024 })
-                      .then((raw) => {
-                        const text = stripModelPreamble(raw).trim();
-                        if (!text) {
-                          toast.error(t('toast.aiEmptyResponse'));
-                          return;
-                        }
-                        aiFragmentRef.current = markdownToFragment(text, schema);
-                        setAiSuggestion({
-                          mode: 'rewrite',
-                          from,
-                          to,
-                          original: selText,
-                          suggestion: text,
-                          inferenceMs: null,
-                          tone: 'polish',
-                          busy: false,
-                          error: null,
-                        });
-                      })
-                      .catch((err) => toast.error(t('toast.aiRequestFailed', { message: (err as Error).message })))
-                      .finally(() => setAskAiBusy(false));
-                    return;
-                  }
-
-                  setAskAiBusy(true);
-                  void runPipeline(
-                    {
-                      message: promptText,
-                      includeDocContext: false,
-                      includeSelection: true,
-                    },
-                    {
-                      getDocText: () =>
-                        view.state.doc.textBetween(0, view.state.doc.content.size, '\n', '\n'),
-                      // Prefer the snapshot taken when the pill opened —
-                      // by submit time the textarea has focus and the
-                      // editor's selection may be collapsed (or look
-                      // like it is). Falls back to a live read for any
-                      // code path that didn't capture.
-                      getSelectionText: () => {
-                        if (capturedSelectionText) return capturedSelectionText;
-                        const { from, to } = view.state.selection;
-                        if (from === to) return '';
-                        return view.state.doc.textBetween(from, to, '\n', ' ');
-                      },
-                      getView: () => view,
-                      schema,
-                    }
-                  )
-                    .then((result) => {
-                      if (result.kind === 'proposal') {
-                        setActiveProposal(result);
-                        setLastProposalPrompt(promptText);
-                      } else if (result.kind === 'chat') {
-                        // Surface short chat replies as a toast — the
-                        // user invoked from selection, not from chat, so
-                        // routing back into the chat history would be
-                        // jarring.
-                        toast.message(result.text);
-                      } else {
-                        toast.error(result.message);
-                      }
-                    })
-                    .catch((err) => {
-                      toast.error(t('toast.aiRequestFailed', { message: (err as Error).message }));
-                    })
-                    .finally(() => setAskAiBusy(false));
-                }}
               />
 
               {/* @-mention popover */}
@@ -11434,39 +10445,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                     initialWord={dictionaryWord}
                   />
                 )}
-                {showTranslate && (
-                  <TranslateDialog
-                    isOpen={showTranslate}
-                    onClose={() => setShowTranslate(false)}
-                    initialText={translateText}
-                    onReplace={translateRange ? handleTranslateReplace : undefined}
-                  />
-                )}
-                {showTranslateDocument && (
-                  <TranslateDocumentDialog
-                    isOpen={showTranslateDocument}
-                    onClose={() => setShowTranslateDocument(false)}
-                    documentName={documentName ?? 'Untitled'}
-                    getView={() => getActiveEditorView() ?? null}
-                    onSave={() => handleSave({ selective: false })}
-                    onExport={onExport}
-                    renderPreview={(buffer) => (
-                      <DocxEditorAsPreview
-                        documentBuffer={buffer}
-                        readOnly
-                        showToolbar={false}
-                        showStatusBar={false}
-                        showZoomControl={false}
-                        showRuler={false}
-                        showOutlineButton={false}
-                        showPanelRail={false}
-                      />
-                    )}
-                  />
-                )}
-                {/* WritingAssistantSheet + ChatPanel moved into the
-                  below-toolbar flex row so they share geometry with
-                  VersionHistoryPanel — see ~L7927. */}
                 {showExplore && (
                   <ExploreDialog
                     isOpen={showExplore}
@@ -11838,12 +10816,6 @@ export const DocxEditor = forwardRef<DocxEditorRef, DocxEditorProps>(function Do
                         run: handleOpenDictionary,
                       },
                       {
-                        id: 'tools.translate',
-                        label: t('toolbar.translate'),
-                        path: t('toolbar.tools'),
-                        run: handleOpenTranslate,
-                      },
-                      {
                         id: 'tools.explore',
                         label: t('toolbar.explore'),
                         path: t('toolbar.tools'),
@@ -11953,4 +10925,3 @@ export default DocxEditor;
 // JSX use in places (like the Translate-document preview pane) where
 // forwardRef's stricter signature trips TypeScript. Renders the exact
 // same component — no ref forwarding is needed at the call site.
-const DocxEditorAsPreview = DocxEditor as unknown as React.FC<DocxEditorProps>;

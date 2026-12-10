@@ -62,7 +62,7 @@ describe("the image's builder stage", () => {
   });
 
   it("copies each workspace's package.json before `npm ci`, or the install cannot link them", () => {
-    for (const pkg of ["core", "docops", "react"]) {
+    for (const pkg of ["core", "react"]) {
       expect(dockerfile).toContain(`vendor/docx-editor/packages/${pkg}/package.json`);
     }
   });
