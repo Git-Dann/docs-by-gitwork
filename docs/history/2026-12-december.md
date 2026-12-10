@@ -2838,6 +2838,19 @@ dismissed ones, to restore.
 failures aside), `audit:ui` and its self-test. `/demo/knowledge` at 1440 and 375 wide. The
 signed-in pages were checked on production after the deploy.
 
+**After it went live** (checked page by page on production, 10 Dec). Three things looked wrong in
+the real data that the demo hadn't shown:
+- Every `app-table` header sat centred over left-aligned cells. A `<th>` centres itself by
+  default and the shared rule never said otherwise; `.app-table thead th` now aligns left.
+- Claude (MCP) drew an empty grey square before every connection, the placeholder for an app
+  logo that no app sends. It's gone, and the dates no longer wrap.
+- Templates was a dozen boxed cards of one row each. It is one section with a plain sub-head per
+  document type, and the default radio shows only where a type has more than one template.
+
+Knowledge base shows "Not yet" under Last used for every source. That is what the server returns
+(no `DispatchSourceUse` rows), not a display fault; whether Dispatch has simply not been asked
+anything since 9 Dec, or the write is failing, is still to be checked.
+
 ## §252 — Settings shows what Foundry runs on, and what's out of date
 
 **Settings → Developer → Dependencies** (`/app/settings/dependencies`) shows every direct

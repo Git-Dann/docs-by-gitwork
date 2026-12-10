@@ -238,119 +238,126 @@ export function TemplatesTab() {
 
   return (
     <div className="space-y-6">
-      {groups.map((group) => (
-        <SettingsCard
-          key={group.type}
-          title={group.label}
-          right={
-            <span className="text-xs text-[var(--text-4)]">
-              {group.rows.length} template{group.rows.length === 1 ? "" : "s"}
-            </span>
-          }
-        >
-          <ul
-            role="radiogroup"
-            aria-label={`Default ${group.label} template`}
-            className="divide-y divide-[var(--border-3)] rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]"
-          >
-            {group.rows.map((template) => {
-              const builtIn = template.workspaceId === null;
-              const sections = sectionsOf(template);
-              const isEditing = editingId === template.id && !builtIn;
-              const isOpen = expanded === template.id;
-              const rowBusy = busy?.id === template.id ? busy.action : null;
-              return (
-                <li key={template.id} id={`template-${template.id}`} className="scroll-mt-24">
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-2 px-4 py-3">
-                    <input
-                      type="radio"
-                      name={`default-${group.type}`}
-                      checked={template.isDefault}
-                      onChange={() => void handleSetDefault(template)}
-                      disabled={busy !== null}
-                      aria-label={`Make “${template.name}” the default`}
-                      title="Default for new documents of this type"
-                      className="app-checkbox shrink-0 cursor-pointer disabled:cursor-wait"
-                    />
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <p className="text-sm font-medium text-[var(--text-1)]">{template.name}</p>
-                        {template.isDefault ? <Badge tone="blue">Default</Badge> : null}
-                        {builtIn ? <Badge tone="neutral">Built-in</Badge> : null}
+      {/* One section with a plain sub-head per document type, not a boxed card per type: most
+          types have one template, and a dozen one-row cards read as a wall (seen live, Dec 2026).
+          The default radio shows only where there is a choice to make. */}
+      <SettingsCard title="By document type" description="New documents of each type start from its default.">
+        <div className="space-y-6">
+          {groups.map((group) => (
+            <section key={group.type} aria-label={group.label}>
+              <div className="flex items-baseline justify-between gap-3">
+                <h3 className="text-[13px] font-semibold text-[var(--text-2)]">{group.label}</h3>
+                {group.rows.length > 1 ? (
+                  <span className="text-xs text-[var(--text-4)]">{group.rows.length} templates</span>
+                ) : null}
+              </div>
+              <ul
+                role={group.rows.length > 1 ? "radiogroup" : undefined}
+                aria-label={group.rows.length > 1 ? `Default ${group.label} template` : undefined}
+                className="mt-1.5 divide-y divide-[var(--border-3)] border-y border-[var(--border-3)]"
+              >
+                {group.rows.map((template) => {
+                  const builtIn = template.workspaceId === null;
+                  const sections = sectionsOf(template);
+                  const isEditing = editingId === template.id && !builtIn;
+                  const isOpen = expanded === template.id;
+                  const rowBusy = busy?.id === template.id ? busy.action : null;
+                  return (
+                    <li key={template.id} id={`template-${template.id}`} className="scroll-mt-24">
+                      <div className="flex flex-wrap items-center gap-x-3 gap-y-2 py-3">
+                        {group.rows.length > 1 ? (
+                          <input
+                            type="radio"
+                            name={`default-${group.type}`}
+                            checked={template.isDefault}
+                            onChange={() => void handleSetDefault(template)}
+                            disabled={busy !== null}
+                            aria-label={`Make “${template.name}” the default`}
+                            title="Default for new documents of this type"
+                            className="app-checkbox shrink-0 cursor-pointer disabled:cursor-wait"
+                          />
+                        ) : null}
+                        <div className="min-w-0 flex-1">
+                          <div className="flex flex-wrap items-center gap-2">
+                            <p className="text-sm font-medium text-[var(--text-1)]">{template.name}</p>
+                            {template.isDefault ? <Badge tone="blue">Default</Badge> : null}
+                            {builtIn ? <Badge tone="neutral">Built-in</Badge> : null}
+                          </div>
+                          <p className="mt-0.5 text-xs text-[var(--text-4)]">{sectionCount(sections.length)}</p>
+                        </div>
+                        <div className="flex flex-wrap items-center gap-1">
+                          {builtIn ? (
+                            <Button
+                              type="button"
+                              variant="tertiary"
+                              size="sm"
+                              aria-expanded={isOpen}
+                              onClick={() => setExpanded(isOpen ? null : template.id)}
+                            >
+                              {isOpen ? "Hide sections" : "View sections"}
+                            </Button>
+                          ) : isEditing ? null : (
+                            <Button
+                              type="button"
+                              variant="secondary"
+                              size="sm"
+                              leadingIcon={<PencilIcon className="h-3.5 w-3.5" />}
+                              onClick={() =>
+                                leaveEditor(() => {
+                                  setEditorDirty(false);
+                                  setEditingId(template.id);
+                                })
+                              }
+                            >
+                              Edit
+                            </Button>
+                          )}
+                          <Button
+                            type="button"
+                            variant="tertiary"
+                            size="sm"
+                            leadingIcon={<DocumentDuplicateIcon className="h-3.5 w-3.5" />}
+                            loading={rowBusy === "duplicate"}
+                            disabled={busy !== null && rowBusy !== "duplicate"}
+                            onClick={() => leaveEditor(() => void handleDuplicate(template))}
+                          >
+                            Duplicate
+                          </Button>
+                        </div>
                       </div>
-                      <p className="mt-0.5 text-xs text-[var(--text-4)]">{sectionCount(sections.length)}</p>
-                    </div>
-                    <div className="flex flex-wrap items-center gap-1">
-                      {builtIn ? (
-                        <Button
-                          type="button"
-                          variant="tertiary"
-                          size="sm"
-                          aria-expanded={isOpen}
-                          onClick={() => setExpanded(isOpen ? null : template.id)}
-                        >
-                          {isOpen ? "Hide sections" : "View sections"}
-                        </Button>
-                      ) : isEditing ? null : (
-                        <Button
-                          type="button"
-                          variant="secondary"
-                          size="sm"
-                          leadingIcon={<PencilIcon className="h-3.5 w-3.5" />}
-                          onClick={() =>
-                            leaveEditor(() => {
-                              setEditorDirty(false);
-                              setEditingId(template.id);
-                            })
-                          }
-                        >
-                          Edit
-                        </Button>
-                      )}
-                      <Button
-                        type="button"
-                        variant="tertiary"
-                        size="sm"
-                        leadingIcon={<DocumentDuplicateIcon className="h-3.5 w-3.5" />}
-                        loading={rowBusy === "duplicate"}
-                        disabled={busy !== null && rowBusy !== "duplicate"}
-                        onClick={() => leaveEditor(() => void handleDuplicate(template))}
-                      >
-                        Duplicate
-                      </Button>
-                    </div>
-                  </div>
 
-                  {isEditing ? (
-                    <TemplateEditor
-                      template={template}
-                      sections={sections}
-                      saving={rowBusy === "save"}
-                      onDirtyChange={setEditorDirty}
-                      onCancel={() => leaveEditor(closeEditor)}
-                      onSave={(patch) => void handleSave(template, patch)}
-                      onDelete={() => setConfirmDelete(template)}
-                    />
-                  ) : builtIn && isOpen ? (
-                    <div className="border-t border-[var(--border-3)] bg-[var(--surface-1)] px-4 py-3">
-                      <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--text-2)]">
-                        {sections.map((section, index) => (
-                          <li key={index}>
-                            {section.title || SECTION_REGISTRY[section.key as SectionKey]?.displayName || "Untitled section"}
-                          </li>
-                        ))}
-                      </ol>
-                      <p className="mt-3 text-xs text-[var(--text-4)]">
-                        Built-in templates can&apos;t be changed. Duplicate it to make your own.
-                      </p>
-                    </div>
-                  ) : null}
-                </li>
-              );
-            })}
-          </ul>
-        </SettingsCard>
-      ))}
+                      {isEditing ? (
+                        <TemplateEditor
+                          template={template}
+                          sections={sections}
+                          saving={rowBusy === "save"}
+                          onDirtyChange={setEditorDirty}
+                          onCancel={() => leaveEditor(closeEditor)}
+                          onSave={(patch) => void handleSave(template, patch)}
+                          onDelete={() => setConfirmDelete(template)}
+                        />
+                      ) : builtIn && isOpen ? (
+                        <div className="border-t border-[var(--border-3)] bg-[var(--surface-1)] px-4 py-3">
+                          <ol className="list-decimal space-y-1 pl-5 text-sm text-[var(--text-2)]">
+                            {sections.map((section, index) => (
+                              <li key={index}>
+                                {section.title || SECTION_REGISTRY[section.key as SectionKey]?.displayName || "Untitled section"}
+                              </li>
+                            ))}
+                          </ol>
+                          <p className="mt-3 text-xs text-[var(--text-4)]">
+                            Built-in templates can&apos;t be changed. Duplicate it to make your own.
+                          </p>
+                        </div>
+                      ) : null}
+                    </li>
+                  );
+                })}
+              </ul>
+            </section>
+          ))}
+        </div>
+      </SettingsCard>
 
       <ConfirmDialog
         open={discardPrompt !== null}
