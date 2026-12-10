@@ -7,7 +7,8 @@ import {
   ArrowTopRightOnSquareIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
-import { useDeskMentions, useDeskReminders, useUpdateDeskReminder } from "@/hooks/use-desk";
+import { useDeskMentions } from "@/hooks/use-desk";
+import { useMyWork, useUpdateMyWorkItem } from "@/hooks/use-my-work";
 import { EditorialRow, DeskEmpty, DeskSkeleton } from "./desk-shared";
 
 const DISMISS_KEY = "gitwork.desk.needsreply.dismissed.v1";
@@ -53,8 +54,8 @@ function useDismissed() {
 
 /**
  * "Needs you today" — the single time-critical list. Two sources only:
- *  - `/desk` reminders (Slack-delegated), pinned first — your own typed to-dos
- *    live in the On Your Desk clipboard, NOT here; and
+ *  - what someone sent you with Slack's `/desk`, pinned first. These are My work items (§282)
+ *    with source SLACK; your own typed to-dos are in the My work row, NOT here; and
  *  - Slack @mentions still awaiting your reply from the last 24h (answered ones
  *    — replied in-thread or spoken-after in-channel — are filtered server-side).
  * Mail was deliberately dropped: it pulled in calendar-accept / auto-reply noise
@@ -63,17 +64,17 @@ function useDismissed() {
  */
 export function DeskNeedsReply() {
   const { dismissed, dismiss } = useDismissed();
-  const reminders = useDeskReminders({ enabled: true });
-  const updateReminder = useUpdateDeskReminder();
+  const work = useMyWork();
+  const updateItem = useUpdateMyWorkItem();
   const mentions = useDeskMentions({ enabled: true });
 
   // 1. /desk reminders (Slack-delegated), open — pinned first, newest first.
-  const reminderItems: NeedItem[] = (reminders.data?.reminders ?? [])
-    .filter((r) => !r.done && r.source === "SLACK")
+  const reminderItems: NeedItem[] = (work.data?.items ?? [])
+    .filter((r) => r.status !== "DONE" && r.source === "SLACK")
     .map((r) => ({
       id: `reminder:${r.id}`,
       source: "reminder" as const,
-      title: r.body,
+      title: r.title,
       sub: `/desk · ${relTime(r.createdAt)}`,
       sortTs: new Date(r.createdAt).getTime() || 0,
       link: null,
@@ -97,12 +98,13 @@ export function DeskNeedsReply() {
 
   const shown = [...reminderItems, ...visibleMentions].slice(0, MAX_ITEMS);
 
-  const loading = reminders.isPending || mentions.isPending;
+  // My work refused (a preview) is no reason to hold the mentions back.
+  const loading = (work.isPending && !work.isError) || mentions.isPending;
   const slackUnmapped = mentions.data && mentions.data.configured && !mentions.data.mapped;
 
   function dismissItem(it: NeedItem) {
     if (it.source === "reminder" && it.reminderId) {
-      updateReminder.mutate({ id: it.reminderId, input: { done: true } });
+      updateItem.mutate({ id: it.reminderId, patch: { status: "DONE" } });
     } else {
       dismiss([it.id]);
     }

@@ -18,10 +18,6 @@ import {
   getDeskSlack,
   getDeskMentions,
   getDeskHolidays,
-  getDeskReminders,
-  createDeskReminder,
-  updateDeskReminder,
-  deleteDeskReminder,
   getActiveBroadcast,
   postBroadcast,
   dismissBroadcast,
@@ -119,45 +115,6 @@ export function useDeskHolidays() {
     // Holidays barely change — cache hard for the session.
     staleTime: 6 * 60 * 60 * 1000,
     refetchOnWindowFocus: false,
-  });
-}
-
-// ─── Reminders (temporary personal list) ─────────────────────────────────────
-
-const REMINDERS_KEY = ["desk", "reminders"] as const;
-
-export function useDeskReminders(opts: { enabled?: boolean } = {}) {
-  return useQuery({
-    queryKey: REMINDERS_KEY,
-    queryFn: getDeskReminders,
-    enabled: opts.enabled ?? true,
-    staleTime: 30_000,
-    refetchOnWindowFocus: false,
-  });
-}
-
-export function useCreateDeskReminder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (body: string) => createDeskReminder(body),
-    onSuccess: () => qc.invalidateQueries({ queryKey: REMINDERS_KEY }),
-  });
-}
-
-export function useUpdateDeskReminder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: ({ id, input }: { id: string; input: { done?: boolean; body?: string } }) =>
-      updateDeskReminder(id, input),
-    onSuccess: () => qc.invalidateQueries({ queryKey: REMINDERS_KEY }),
-  });
-}
-
-export function useDeleteDeskReminder() {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => deleteDeskReminder(id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: REMINDERS_KEY }),
   });
 }
 

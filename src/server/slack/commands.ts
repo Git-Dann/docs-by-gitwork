@@ -12,12 +12,13 @@
  *      "dan").
  *   3. Neither resolves → the caller themselves (self), body = the whole text.
  *
- * Read-only against Slack (users.info); the only write is a DeskReminder on the
+ * Read-only against Slack (users.info); the only write is a My work item (§282) on the
  * target. Returns the ephemeral reply text for the caller.
  */
 
 import { prisma } from "@/lib/prisma";
-import { createReminderForUser } from "@/server/desk";
+import { createMyWorkItemFromSlack } from "@/server/my-work";
+import { askerTimeZone } from "@/server/dispatch/assistant/time-zone";
 import { TEAM_ROSTER, normalizeRosterName, findRosterByName } from "@/lib/team-roster-aliases";
 import type { RosterEntry } from "@/lib/team-roster-aliases";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
@@ -142,7 +143,7 @@ export async function handleDeskCommand(args: {
       email: { equals: targetEmail, mode: "insensitive" },
       memberships: { some: { workspaceId: args.workspaceId } },
     },
-    select: { id: true, name: true },
+    select: { id: true, name: true, email: true },
   });
   if (!target) {
     if (isSelf) return "Your Slack account isn't linked to a Foundry account.";
@@ -152,11 +153,15 @@ export async function handleDeskCommand(args: {
 
   // Own reminders are just the note; a reminder for someone else carries who asked.
   const note = isSelf ? body : `${body} — via Slack (@${args.callerName})`;
-  await createReminderForUser({ workspaceId: args.workspaceId, userId: target.id, body: note });
+  // Into the person's My work (§282), read like its quick add: "fri 3pm" gives a day and time,
+  // nothing gives the Inbox. "Today" is the recipient's own day, in their own timezone.
+  const tz = await askerTimeZone({ id: target.id, workspaceId: args.workspaceId, email: target.email ?? "" });
+  const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
+  await createMyWorkItemFromSlack({ workspaceId: args.workspaceId, userId: target.id, text: note, today });
 
-  if (isSelf) return `✓ Added to your list: “${body}”`;
+  if (isSelf) return `✓ Added to your My work: “${body}”`;
   const first = (target.name ?? "their").trim().split(/\s+/)[0] || "their";
-  return `✓ Added to ${first}'s list: “${body}”`;
+  return `✓ Added to ${first}'s My work: “${body}”`;
 }
 
 /** Resolve a Slack user id → email via users.info (needs the users:read.email scope,

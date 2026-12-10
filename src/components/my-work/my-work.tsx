@@ -28,6 +28,11 @@ import {
 import { addDays, parseQuickAdd } from "@/lib/my-work/quick-add";
 import { groupByDay, localToday, rowsForView, viewCount, type MyWorkRow, type MyWorkView } from "@/lib/my-work/views";
 import { HqHeader, greetingPart, hqPlaces } from "@/components/dashboard/hq-header";
+import { Modal } from "@/components/ui/modal";
+import { REPEATS, REPEAT_LABEL, type Repeat } from "@/lib/my-work/repeat";
+import { MyWorkBoard } from "./my-work-board";
+import { MyWorkCalendar } from "./my-work-calendar";
+import { MakeTaskModal } from "./make-task-modal";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
@@ -44,6 +49,12 @@ function viewFromParam(v: string | null): MyWorkView {
 
 function viewParam(v: MyWorkView): string {
   return v.kind === "list" ? `list:${v.listId}` : v.kind;
+}
+
+type Mode = "list" | "board" | "calendar";
+
+function modeFromParam(v: string | null): Mode {
+  return v === "board" || v === "calendar" ? v : "list";
 }
 
 function sameView(a: MyWorkView, b: MyWorkView): boolean {
@@ -67,6 +78,7 @@ export function MyWork() {
   const router = useRouter();
   const params = useSearchParams();
   const view = viewFromParam(params.get("view"));
+  const mode = modeFromParam(params.get("mode"));
   const today = localToday();
 
   const work = useMyWork();
@@ -90,7 +102,11 @@ export function MyWork() {
     }
   };
 
-  const go = (v: MyWorkView) => router.replace(`/app/my-work?view=${encodeURIComponent(viewParam(v))}`, { scroll: false });
+  const url = (v: MyWorkView, m: Mode) =>
+    `/app/my-work?view=${encodeURIComponent(viewParam(v))}${m === "list" ? "" : `&mode=${m}`}`;
+  // The Calendar isn't one place, so picking a place in the rail goes back to the list of it.
+  const go = (v: MyWorkView) => router.replace(url(v, mode === "calendar" ? "list" : mode), { scroll: false });
+  const setMode = (m: Mode) => router.replace(url(view, m), { scroll: false });
 
   const items = work.data?.items ?? [];
   const lists = work.data?.lists ?? [];
@@ -121,7 +137,7 @@ export function MyWork() {
       ) : (
         <div className="grid grid-cols-1 gap-5 lg:grid-cols-[220px_minmax(0,1fr)]">
           <Rail
-            view={effectiveView}
+            view={mode === "calendar" ? null : effectiveView}
             onGo={go}
             items={items}
             lists={lists}
@@ -141,6 +157,8 @@ export function MyWork() {
             setWithTasks={setWithTasks}
             loading={work.isPending}
             onListGone={() => go({ kind: "today" })}
+            mode={mode}
+            setMode={setMode}
           />
         </div>
       )}
@@ -160,7 +178,8 @@ function Rail({
   withTasks,
   loading,
 }: {
-  view: MyWorkView;
+  /** Null in the Calendar, which isn't one place. */
+  view: MyWorkView | null;
   onGo: (v: MyWorkView) => void;
   items: MyWorkItemDTO[];
   lists: MyWorkListDTO[];
@@ -190,7 +209,7 @@ function Rail({
   };
 
   const entry = (v: MyWorkView, label: string, Icon: typeof InboxIcon | null, key: string) => {
-    const on = sameView(v, view);
+    const on = view !== null && sameView(v, view);
     const count = loading ? 0 : viewCount(v, items, tasks, today, withTasks);
     return (
       <button
@@ -293,6 +312,8 @@ function Pane({
   setWithTasks,
   loading,
   onListGone,
+  mode,
+  setMode,
 }: {
   view: MyWorkView;
   list: MyWorkListDTO | null;
@@ -304,6 +325,8 @@ function Pane({
   setWithTasks: (on: boolean) => void;
   loading: boolean;
   onListGone: () => void;
+  mode: Mode;
+  setMode: (m: Mode) => void;
 }) {
   const { open, done } = useMemo(
     () => rowsForView(view, items, tasks, today, { includeTasks: withTasks }),
@@ -311,15 +334,40 @@ function Pane({
   );
   const [openId, setOpenId] = useState<string | null>(null);
   const [showDone, setShowDone] = useState(false);
-  const showsTasks = view.kind === "today" || view.kind === "upcoming";
+  const showsTasks = mode === "calendar" || (mode === "list" && (view.kind === "today" || view.kind === "upcoming"));
+  // Board and Calendar edit an item in a dialog; the list opens it in place.
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const editing = editingId ? items.find((i) => i.id === editingId) ?? null : null;
+  const [makingTask, setMakingTask] = useState<MyWorkItemDTO | null>(null);
+  const boardItems = useMemo(
+    () => [...open, ...done].flatMap((r) => (r.kind === "item" ? [r.item] : [])),
+    [open, done],
+  );
 
   return (
     <section className="min-w-0">
       <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-3 pb-4">
         <div className="min-w-0">
-          <h2 className="text-xl font-semibold tracking-[-0.01em] text-[var(--text-1)]">{viewTitle(view, list)}</h2>
-          <p className="mt-0.5 text-sm text-[var(--text-3)]">{viewBlurb(view)}</p>
+          <h2 className="text-xl font-semibold tracking-[-0.01em] text-[var(--text-1)]">
+            {mode === "calendar" ? "Calendar" : viewTitle(view, list)}
+          </h2>
+          <p className="mt-0.5 text-sm text-[var(--text-3)]">
+            {mode === "calendar"
+              ? "Everything with a day, from every list."
+              : mode === "board"
+                ? "Your own to-dos here, by where they're up to. Drag a card to move it."
+                : viewBlurb(view)}
+          </p>
         </div>
+        <div className={segmentedTabsClass} role="group" aria-label="View">
+          {(["list", "board", "calendar"] as const).map((m) => (
+            <button key={m} type="button" className={segmentedTabClass(mode === m)} aria-pressed={mode === m} onClick={() => setMode(m)}>
+              {m === "list" ? "List" : m === "board" ? "Board" : "Calendar"}
+            </button>
+          ))}
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3 pb-4 empty:hidden">
         {showsTasks ? (
           <div className={segmentedTabsClass} role="group" aria-label="What to show">
             <button type="button" className={segmentedTabClass(withTasks)} aria-pressed={withTasks} onClick={() => setWithTasks(true)}>
@@ -330,16 +378,38 @@ function Pane({
             </button>
           </div>
         ) : null}
-        {view.kind === "list" && list ? <ListActions list={list} onGone={onListGone} /> : null}
+        {view.kind === "list" && list && mode !== "calendar" ? <ListActions list={list} onGone={onListGone} /> : null}
       </div>
 
-      <QuickAdd view={view} lists={lists} today={today} />
+      <QuickAdd view={mode === "calendar" ? { kind: "today" } : view} lists={lists} today={today} />
+
+      {editing ? (
+        <Modal open onClose={() => setEditingId(null)} title={editing.title} panelClassName="w-full max-w-xl">
+          <ItemEditor
+            item={editing}
+            lists={lists}
+            onClose={() => setEditingId(null)}
+            onMakeTask={(it) => {
+              setEditingId(null);
+              setMakingTask(it);
+            }}
+          />
+        </Modal>
+      ) : null}
+      {makingTask ? <MakeTaskModal item={makingTask} onClose={() => setMakingTask(null)} onDone={() => setMakingTask(null)} /> : null}
 
       {loading ? (
         <div className="mt-4 space-y-2">
           <Skeleton className="h-12 rounded-[10px]" />
           <Skeleton className="h-12 rounded-[10px]" />
-          <Skeleton className="h-12 rounded-[10px]" />
+        </div>
+      ) : mode === "calendar" ? (
+        <div className="mt-4">
+          <MyWorkCalendar items={items} tasks={tasks} today={today} includeTasks={withTasks} onOpen={(i) => setEditingId(i.id)} />
+        </div>
+      ) : mode === "board" ? (
+        <div className="mt-4">
+          <MyWorkBoard items={boardItems} lists={lists} today={today} onOpen={(i) => setEditingId(i.id)} />
         </div>
       ) : open.length === 0 && done.length === 0 ? (
         <p className="mt-10 text-center text-sm text-[var(--text-4)]">
@@ -353,11 +423,11 @@ function Pane({
                 <p className="mb-1.5 px-1 text-[11px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
                   {dayLabel(g.date, today)}
                 </p>
-                <Rows rows={g.rows} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} />
+                <Rows rows={g.rows} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} onMakeTask={setMakingTask} />
               </div>
             ))
           ) : (
-            <Rows rows={open} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} />
+            <Rows rows={open} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} onMakeTask={setMakingTask} />
           )}
 
           {done.length > 0 ? (
@@ -373,7 +443,7 @@ function Pane({
               </button>
               {showDone ? (
                 <div className="mt-2">
-                  <Rows rows={done} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} />
+                  <Rows rows={done} lists={lists} today={today} view={view} openId={openId} setOpenId={setOpenId} onMakeTask={setMakingTask} />
                 </div>
               ) : null}
             </div>
@@ -530,6 +600,7 @@ function Rows({
   view,
   openId,
   setOpenId,
+  onMakeTask,
 }: {
   rows: MyWorkRow[];
   lists: MyWorkListDTO[];
@@ -537,6 +608,7 @@ function Rows({
   view: MyWorkView;
   openId: string | null;
   setOpenId: (id: string | null) => void;
+  onMakeTask: (item: MyWorkItemDTO) => void;
 }) {
   return (
     <ul className="divide-y divide-[var(--border-2)] overflow-hidden rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-0)]">
@@ -550,6 +622,7 @@ function Rows({
             view={view}
             open={openId === r.item.id}
             onToggleOpen={() => setOpenId(openId === r.item.id ? null : r.item.id)}
+            onMakeTask={onMakeTask}
           />
         ) : (
           <TaskRow key={r.key} row={r} today={today} view={view} />
@@ -590,6 +663,7 @@ function ItemRow({
   view,
   open,
   onToggleOpen,
+  onMakeTask,
 }: {
   item: MyWorkItemDTO;
   lists: MyWorkListDTO[];
@@ -597,6 +671,7 @@ function ItemRow({
   view: MyWorkView;
   open: boolean;
   onToggleOpen: () => void;
+  onMakeTask: (item: MyWorkItemDTO) => void;
 }) {
   const update = useUpdateMyWorkItem();
   const done = item.status === "DONE";
@@ -610,7 +685,7 @@ function ItemRow({
         <Tick
           done={done}
           label={done ? `Mark “${item.title}” not done` : `Mark “${item.title}” done`}
-          onClick={() => update.mutate({ id: item.id, patch: { status: done ? "TODO" : "DONE" } })}
+          onClick={() => update.mutate({ id: item.id, patch: { status: done ? "TODO" : "DONE", today } })}
         />
         <button type="button" onClick={onToggleOpen} aria-expanded={open} className="min-w-0 flex-1 text-left">
           <span className={cn("block break-words text-sm", done ? "text-[var(--text-4)] line-through" : "text-[var(--text-1)]")}>
@@ -626,15 +701,30 @@ function ItemRow({
         <span className="flex shrink-0 flex-wrap items-center justify-end gap-1.5">
           {item.dueTime ? <Chip>{item.dueTime}</Chip> : null}
           {showDay ? <Chip tone={late ? "late" : "plain"}>{dayLabel(item.dueDate!, today)}</Chip> : null}
+          {item.repeat ? <Chip>↻</Chip> : null}
           {list && view.kind !== "list" ? <Chip># {list.name}</Chip> : null}
         </span>
       </div>
-      {open ? <ItemEditor item={item} lists={lists} onClose={onToggleOpen} /> : null}
+      {open ? (
+        <div className="border-t border-[var(--border-2)] bg-[var(--surface-1)] sm:pl-[32px]">
+          <ItemEditor item={item} lists={lists} onClose={onToggleOpen} onMakeTask={onMakeTask} />
+        </div>
+      ) : null}
     </li>
   );
 }
 
-function ItemEditor({ item, lists, onClose }: { item: MyWorkItemDTO; lists: MyWorkListDTO[]; onClose: () => void }) {
+function ItemEditor({
+  item,
+  lists,
+  onClose,
+  onMakeTask,
+}: {
+  item: MyWorkItemDTO;
+  lists: MyWorkListDTO[];
+  onClose: () => void;
+  onMakeTask: (item: MyWorkItemDTO) => void;
+}) {
   const update = useUpdateMyWorkItem();
   const remove = useDeleteMyWorkItem();
   const [title, setTitle] = useState(item.title);
@@ -648,7 +738,7 @@ function ItemEditor({ item, lists, onClose }: { item: MyWorkItemDTO; lists: MyWo
   };
 
   return (
-    <div className="space-y-3 border-t border-[var(--border-2)] bg-[var(--surface-1)] px-3.5 py-3.5 sm:pl-[46px]">
+    <div className="space-y-3 px-3.5 py-3.5">
       <input
         value={title}
         onChange={(e) => setTitle(e.target.value)}
@@ -680,6 +770,21 @@ function ItemEditor({ item, lists, onClose }: { item: MyWorkItemDTO; lists: MyWo
           className="app-input w-28"
         />
         <select
+          value={item.repeat ?? ""}
+          disabled={!item.dueDate}
+          onChange={(e) => save({ repeat: (e.target.value || null) as Repeat | null })}
+          aria-label="Repeat"
+          title={item.dueDate ? undefined : "Give it a day first"}
+          className="app-select w-40"
+        >
+          <option value="">Doesn&apos;t repeat</option>
+          {REPEATS.map((r) => (
+            <option key={r} value={r}>
+              {REPEAT_LABEL[r]}
+            </option>
+          ))}
+        </select>
+        <select
           value={item.listId ?? ""}
           onChange={(e) => save({ listId: e.target.value || null })}
           aria-label="List"
@@ -693,6 +798,9 @@ function ItemEditor({ item, lists, onClose }: { item: MyWorkItemDTO; lists: MyWo
           ))}
         </select>
         <span className="flex-1" />
+        <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => onMakeTask(item)}>
+          Make it a client task
+        </button>
         <button
           type="button"
           className="app-button app-button-secondary app-button-sm"

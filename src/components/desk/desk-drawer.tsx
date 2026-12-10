@@ -28,7 +28,7 @@ import { DeskTasks } from "./desk-tasks";
 import { DeskMeetings } from "./desk-meetings";
 import { DeskInbox } from "./desk-inbox";
 import { DeskAlerts } from "./desk-alerts";
-import { DeskRemindersMenu } from "./desk-reminders-menu";
+import { DeskMyWorkLink } from "@/components/my-work/desk-my-work";
 
 const STORAGE_KEY = "gitwork.desk.v1"; // localStorage: remembers the last tab long-term
 const OPEN_KEY = "gitwork.desk.open.v1"; // sessionStorage: open state, per browser session
@@ -272,9 +272,8 @@ function DeskHeader({
           </button>
         ))}
       </div>
-      {/* Your personal clipboard — the daily to-dos you set yourself. Slack /desk
-          items are kept out of here (they surface in "Needs you today" instead). */}
-      <DeskRemindersMenu />
+      {/* Your own to-dos: My work (§282), which replaced the 7-day clipboard. */}
+      <DeskMyWorkLink />
       {/* Mobile keeps an explicit close (X); desktop closes via the grab handle. */}
       <button
         type="button"

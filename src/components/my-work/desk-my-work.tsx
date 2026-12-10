@@ -7,6 +7,7 @@
  */
 
 import Link from "next/link";
+import { ClipboardDocumentListIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
 import { useMyWork, useUpdateMyWorkItem } from "@/hooks/use-my-work";
 import { localToday, rowsForView } from "@/lib/my-work/views";
@@ -23,7 +24,9 @@ export function DeskMyWork() {
 
   const today = localToday();
   const lists = work.data?.lists ?? [];
-  const open = rowsForView({ kind: "today" }, work.data?.items ?? [], [], today, { includeTasks: false }).open;
+  // What someone sent with /desk shows under "Needs you today" instead, not twice.
+  const mine = (work.data?.items ?? []).filter((i) => i.source !== "SLACK");
+  const open = rowsForView({ kind: "today" }, mine, [], today, { includeTasks: false }).open;
   const shown = open.slice(0, SHOWN);
 
   return (
@@ -37,7 +40,7 @@ export function DeskMyWork() {
                 <button
                   type="button"
                   aria-label={`Mark “${r.item.title}” done`}
-                  onClick={() => update.mutate({ id: r.item.id, patch: { status: "DONE" } })}
+                  onClick={() => update.mutate({ id: r.item.id, patch: { status: "DONE", today } })}
                   className="mt-0.5 size-4 shrink-0 rounded-[4px] border border-[var(--border-1)] transition hover:border-[var(--brand-500)]"
                 />
                 <span className="min-w-0 flex-1 break-words text-sm text-[var(--text-1)]">{r.item.title}</span>
@@ -63,5 +66,35 @@ export function DeskMyWork() {
         </Link>
       ) : null}
     </EditorialRow>
+  );
+}
+
+/**
+ * The Desk header's clipboard button, which used to open a popover of 7-day reminders. Those are
+ * My work now (§282), so it opens My work, with today's open count on it.
+ */
+export function DeskMyWorkLink() {
+  const work = useMyWork();
+  if (work.isError) return null;
+  const today = localToday();
+  const count = rowsForView({ kind: "today" }, work.data?.items ?? [], [], today, { includeTasks: false }).open.length;
+  const badge = count > 9 ? "9+" : String(count);
+  return (
+    <Link
+      href="/app/my-work"
+      aria-label={count > 0 ? `My work, ${count} for today` : "My work"}
+      title="My work"
+      className="relative shrink-0 rounded-[6px] p-1.5 text-[var(--text-3)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
+    >
+      <ClipboardDocumentListIcon className="h-5 w-5" aria-hidden />
+      {count > 0 ? (
+        <span
+          className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-[var(--brand-600)] px-1 text-[10px] font-medium leading-none text-white"
+          style={{ fontFamily: "var(--font-mono)" }}
+        >
+          {badge}
+        </span>
+      ) : null}
+    </Link>
   );
 }

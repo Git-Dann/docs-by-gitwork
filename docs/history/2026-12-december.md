@@ -3752,3 +3752,42 @@ approvals, sign-offs and who's away on the right (`on-your-desk-card.tsx`). **St
 broadcast card sits beside the roll-up instead of under it. **Clients**: two or three across, by the
 card's own width (a container query in `clients-widget.tsx`). Mail & calendar and Workspace are as
 they were.
+
+## §283 — My work: Board, Calendar, repeats, and the Desk clipboard folded in
+
+The second half of §282's "not yet".
+
+- **List · Board · Calendar.** A switch at the top of the pane (`?mode=board|calendar`). **Board**
+  is the place you're in (Today, a list…) as To do · Doing · Done, your own items only; drag a card
+  with `@dnd-kit/core`, or use its arrows, which are always there on a phone and appear on hover or
+  keyboard focus with a mouse (`my-work-board.tsx`). **Calendar** is every list's dated items, and
+  your client tasks unless "Only mine": Week shows each day's whole list with times (a column a day
+  from `lg`, a block a day below it); Month shows three a day and "+n more", which opens that week.
+  The month grid scrolls sideways on a phone rather than squeezing seven columns
+  (`my-work-calendar.tsx`). The rows come from `calendarRows`, `weekStart` and `monthGrid` in
+  `src/lib/my-work/views.ts`, tested. On Board and Calendar an item opens its editor in the house
+  Modal; on the list it opens in place, as before.
+- **Repeats.** Daily, weekdays, weekly or monthly, only on an item with a day (`MyWorkItem.repeat`,
+  additive). Ticking it off adds the next one, on the first step after both its own day and today,
+  so a daily to-do left for three days comes back tomorrow, not three times. The repeat moves onto
+  the new item; the done one keeps its day. Monthly on the 31st lands on the last day of shorter
+  months (`src/lib/my-work/repeat.ts`, tested). "Today" is the owner's day, sent by the browser.
+- **Make it a client task.** In the item's editor: pick a client, and it becomes a Task on that
+  client's board, assigned to you, with the notes as its description and the day as its due date,
+  through the normal `/api/tasks` route and its checks. Then it leaves your list.
+- **Dispatch** has `my_todos`: the asker's own list (today and late, coming up, no day, done today),
+  read as them through `myWorkForDispatch` in `src/server/my-work.ts`. It refuses in a Slack
+  channel, like `my_calendar`, and a "view as" preview is refused by the module itself. It is listed
+  under the Foundry source, and appended at the end of `DISPATCH_TOOLS` so the cached prefix holds.
+- **The Desk clipboard is gone.** Its 7-day reminders were a second, smaller to-do list. The drawer
+  header's clipboard button now opens My work, with today's count on it. Open `DeskReminder` rows
+  move into the owner's Inbox the first time they open My work (`carryOverDeskReminders`, keeping
+  their source and date), and are deleted in the same transaction. The `/api/desk/reminders`
+  routes stay for older iOS builds; anything they add is carried over the same way.
+- **Slack `/desk`** now adds to the person's My work, read like quick add ("chase DPA fri" gives
+  Friday), with "today" in the recipient's own timezone. "Needs you today" in the drawer lists what
+  others sent with `/desk` (My work items with source `SLACK`), and its tick marks the item done; the
+  drawer's My work row leaves those out so nothing shows twice.
+
+The privacy test now also checks repeats and the carry-over stay scoped to the owner, and that
+`my_todos` refuses a channel and reads only `scope.user`.

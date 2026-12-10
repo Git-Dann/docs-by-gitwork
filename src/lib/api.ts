@@ -71,7 +71,6 @@ import type {
   DeskActionItemDTO,
   DeskSlackResult,
   DeskHolidays,
-  DeskReminderDTO,
   BroadcastDTO,
   BroadcastDuration,
   DeskMentionsResult,
@@ -2531,35 +2530,6 @@ export async function approvePurge(ids: string[]): Promise<{ purged: number; err
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ ids }),
   });
-}
-
-// ─── Desk reminders (temporary personal list) ────────────────────────────────
-
-export async function getDeskReminders(): Promise<{ reminders: DeskReminderDTO[] }> {
-  return apiFetch("/api/desk/reminders");
-}
-
-export async function createDeskReminder(body: string): Promise<{ reminder: DeskReminderDTO }> {
-  return apiFetch("/api/desk/reminders", {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ body }),
-  });
-}
-
-export async function updateDeskReminder(
-  id: string,
-  input: { done?: boolean; body?: string },
-): Promise<{ reminder: DeskReminderDTO }> {
-  return apiFetch(`/api/desk/reminders/${id}`, {
-    method: "PATCH",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(input),
-  });
-}
-
-export async function deleteDeskReminder(id: string): Promise<{ ok: true }> {
-  return apiFetch(`/api/desk/reminders/${id}`, { method: "DELETE" });
 }
 
 // ─── Desk broadcast (workspace-wide banner) ──────────────────────────────────

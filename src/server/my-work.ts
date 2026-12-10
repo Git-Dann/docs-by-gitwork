@@ -16,6 +16,8 @@ import { prisma } from "@/lib/prisma";
 import { ForbiddenError, NotFoundError, type EffectiveUser } from "@/server/auth/effective-user";
 import { isExternalRole } from "@/types/auth";
 import type { MyWorkItemDTO, MyWorkListDTO, MyWorkSnapshot, MyWorkStatus } from "@/types/my-work";
+import { isRepeat, nextOccurrence, type Repeat } from "@/lib/my-work/repeat";
+import { parseQuickAdd } from "@/lib/my-work/quick-add";
 
 /** Done items stay visible (under "Completed") for this long, then drop out of the snapshot. */
 export const MY_WORK_DONE_DAYS = 14;
@@ -37,6 +39,7 @@ type ItemRow = {
   listId: string | null;
   dueDate: string | null;
   dueTime: string | null;
+  repeat: string | null;
   status: string;
   orderKey: number;
   completedAt: Date | null;
@@ -56,6 +59,7 @@ export function itemToDTO(r: ItemRow): MyWorkItemDTO {
     listId: r.listId,
     dueDate: r.dueDate,
     dueTime: r.dueDate ? r.dueTime : null,
+    repeat: isRepeat(r.repeat) ? r.repeat : null,
     status: asStatus(r.status),
     orderKey: r.orderKey,
     completedAt: r.completedAt ? r.completedAt.toISOString() : null,
@@ -73,8 +77,35 @@ function own(user: EffectiveUser) {
   return { userId: user.id, workspaceId: user.workspaceId };
 }
 
+/**
+ * The Desk clipboard and Slack's `/desk` used to write `DeskReminder` rows; they are My work now.
+ * Anything still open there (an older iOS build still writes them) moves into the Inbox the next
+ * time My work loads, once: the reminder is deleted in the same transaction.
+ */
+async function carryOverDeskReminders(user: EffectiveUser): Promise<void> {
+  const open = await prisma.deskReminder.findMany({
+    where: { ...own(user), done: false },
+    orderBy: { createdAt: "asc" },
+    take: 200,
+  });
+  if (open.length === 0) return;
+  await prisma.$transaction([
+    prisma.myWorkItem.createMany({
+      data: open.map((r, i) => ({
+        ...own(user),
+        title: r.body.slice(0, 500),
+        source: r.source === "SLACK" ? "SLACK" : "DESK",
+        orderKey: r.createdAt.getTime() + i,
+        createdAt: r.createdAt,
+      })),
+    }),
+    prisma.deskReminder.deleteMany({ where: { ...own(user), id: { in: open.map((r) => r.id) } } }),
+  ]);
+}
+
 export async function loadMyWork(user: EffectiveUser, now = new Date()): Promise<MyWorkSnapshot> {
   assertCanUseMyWork(user);
+  await carryOverDeskReminders(user);
   const doneSince = new Date(now.getTime() - MY_WORK_DONE_DAYS * 86_400_000);
   const [items, lists] = await Promise.all([
     prisma.myWorkItem.findMany({
@@ -96,7 +127,7 @@ async function assertOwnList(user: EffectiveUser, listId: string | null | undefi
 
 export async function createMyWorkItem(
   user: EffectiveUser,
-  input: { title: string; note?: string; listId?: string | null; dueDate?: string | null; dueTime?: string | null },
+  input: { title: string; note?: string; listId?: string | null; dueDate?: string | null; dueTime?: string | null; repeat?: Repeat | null },
   source: "MANUAL" | "DESK" | "SLACK" = "MANUAL",
 ): Promise<MyWorkItemDTO> {
   assertCanUseMyWork(user);
@@ -110,6 +141,7 @@ export async function createMyWorkItem(
       listId: input.listId ?? null,
       dueDate,
       dueTime: dueDate ? input.dueTime ?? null : null,
+      repeat: dueDate ? input.repeat ?? null : null,
       // New items go to the bottom of wherever they land.
       orderKey: Date.now(),
       source,
@@ -129,6 +161,9 @@ export async function updateMyWorkItem(
     dueTime?: string | null;
     status?: MyWorkStatus;
     orderKey?: number;
+    repeat?: Repeat | null;
+    /** The owner's own calendar day ("YYYY-MM-DD"), for placing a repeat's next one. */
+    today?: string;
   },
   now = new Date(),
 ): Promise<MyWorkItemDTO> {
@@ -140,20 +175,110 @@ export async function updateMyWorkItem(
   if (input.listId !== undefined) data.listId = input.listId;
   if (input.dueDate !== undefined) {
     data.dueDate = input.dueDate;
-    // A time without a day means nothing, so taking the day away takes the time too.
-    if (input.dueDate === null) data.dueTime = null;
+    // A time (or a repeat) without a day means nothing, so taking the day away takes them too.
+    if (input.dueDate === null) {
+      data.dueTime = null;
+      data.repeat = null;
+    }
   }
+  if (input.repeat !== undefined && input.dueDate !== null) data.repeat = input.repeat;
   if (input.dueTime !== undefined) data.dueTime = input.dueTime;
   if (input.orderKey !== undefined) data.orderKey = input.orderKey;
   if (input.status !== undefined) {
     data.status = input.status;
     data.completedAt = input.status === "DONE" ? now : null;
   }
+  // Ticking off a repeating one: this one is done, the next one goes on the list, and the
+  // repeat moves to it (so un-ticking this one can't make a second "next").
+  if (input.status === "DONE") {
+    const before = await prisma.myWorkItem.findFirst({ where: { id, ...own(user) } });
+    if (!before) throw new NotFoundError("That item doesn't exist.");
+    if (before.status !== "DONE" && before.dueDate && isRepeat(before.repeat)) {
+      const today = input.today ?? now.toISOString().slice(0, 10);
+      const next = nextOccurrence(before.dueDate, before.repeat, today);
+      data.repeat = null;
+      await prisma.$transaction([
+        prisma.myWorkItem.updateMany({ where: { id, ...own(user) }, data }),
+        prisma.myWorkItem.create({
+          data: {
+            ...own(user),
+            title: before.title,
+            note: before.note,
+            listId: before.listId,
+            dueDate: next,
+            dueTime: before.dueTime,
+            repeat: before.repeat,
+            orderKey: before.orderKey,
+            source: before.source,
+          },
+        }),
+      ]);
+      const row = await prisma.myWorkItem.findFirstOrThrow({ where: { id, ...own(user) } });
+      return itemToDTO(row);
+    }
+  }
   // updateMany so a miss (not yours, not this business) changes nothing and says "not found".
   const res = await prisma.myWorkItem.updateMany({ where: { id, ...own(user) }, data });
   if (res.count === 0) throw new NotFoundError("That item doesn't exist.");
   const row = await prisma.myWorkItem.findFirstOrThrow({ where: { id, ...own(user) } });
   return itemToDTO(row);
+}
+
+/**
+ * Slack's `/desk` (src/server/slack/commands.ts): a to-do for a teammate, or for yourself. No
+ * EffectiveUser here, the slash command has already matched the Slack account to a member. The
+ * text is read like the quick add, so "/desk @harry chase the DPA fri" lands on Friday; with no
+ * day it goes in the Inbox. `today` is the recipient's own calendar day.
+ */
+export async function createMyWorkItemFromSlack(args: {
+  workspaceId: string;
+  userId: string;
+  text: string;
+  today: string;
+}): Promise<MyWorkItemDTO> {
+  const lists = await prisma.myWorkList.findMany({
+    where: { workspaceId: args.workspaceId, userId: args.userId },
+    select: { id: true, name: true },
+  });
+  const parsed = parseQuickAdd(args.text, { today: args.today, lists });
+  const row = await prisma.myWorkItem.create({
+    data: {
+      workspaceId: args.workspaceId,
+      userId: args.userId,
+      title: parsed.title.slice(0, 500),
+      dueDate: parsed.dueDate,
+      dueTime: parsed.dueDate ? parsed.dueTime : null,
+      listId: parsed.listId,
+      orderKey: Date.now(),
+      source: "SLACK",
+    },
+  });
+  return itemToDTO(row);
+}
+
+/**
+ * Dispatch's view of the asker's own list (§282), as plain lines. Only ever the asker's: the
+ * Dispatch tool passes its own EffectiveUser, and refuses in a Slack channel.
+ */
+export async function myWorkForDispatch(user: EffectiveUser, today: string): Promise<string> {
+  const { items, lists } = await loadMyWork(user);
+  const listName = new Map(lists.map((l) => [l.id, l.name]));
+  const open = items.filter((i) => i.status !== "DONE");
+  const line = (i: MyWorkItemDTO) =>
+    `- ${i.title}${i.dueDate ? ` · ${i.dueDate < today ? `late (was ${i.dueDate})` : i.dueDate}${i.dueTime ? ` ${i.dueTime}` : ""}` : ""}${
+      i.listId && listName.get(i.listId) ? ` · ${listName.get(i.listId)}` : ""
+    }${i.repeat ? ` · repeats ${i.repeat.toLowerCase()}` : ""}${i.status === "DOING" ? " · doing" : ""}`;
+  const todayItems = open.filter((i) => i.dueDate && i.dueDate <= today);
+  const later = open.filter((i) => i.dueDate && i.dueDate > today).sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
+  const undated = open.filter((i) => !i.dueDate);
+  const doneToday = items.filter((i) => i.status === "DONE" && (i.completedAt ?? "").slice(0, 10) === today);
+  const block = (title: string, rows: MyWorkItemDTO[]) => (rows.length ? `${title}:\n${rows.slice(0, 40).map(line).join("\n")}` : `${title}: nothing.`);
+  return [
+    block("Today (and anything still open from before)", todayItems),
+    block("Coming up", later),
+    block("No day yet", undated),
+    `Done today: ${doneToday.length}.`,
+  ].join("\n\n");
 }
 
 export async function deleteMyWorkItem(user: EffectiveUser, id: string): Promise<void> {

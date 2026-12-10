@@ -13,6 +13,7 @@ function item(over: Partial<MyWorkItemDTO>): MyWorkItemDTO {
     listId: null,
     dueDate: null,
     dueTime: null,
+    repeat: null,
     status: "TODO",
     orderKey: 0,
     completedAt: null,
@@ -86,5 +87,32 @@ describe("My work views (§282)", () => {
   it("a client task opens its own card", () => {
     const row = rowsForView({ kind: "today" }, [], TASKS, TODAY, { includeTasks: true }).open[0];
     expect(row.kind === "task" && row.href).toBe("/app/portal/wedge/tasks?task=t-due");
+  });
+});
+
+describe("My work calendar (§282)", () => {
+  it("takes every list's dated items in the span, done ones too, and open client tasks", async () => {
+    const { calendarRows } = await import("../views");
+    const rows = calendarRows(ITEMS, TASKS, "2026-12-07", "2026-12-13", { includeTasks: true });
+    expect(ids(rows)).toEqual([
+      "i:done-before",
+      "i:late",
+      "i:today-9",
+      "i:today-untimed",
+      "i:done-today",
+      "t:t-due",
+      "i:fri",
+    ]);
+    expect(calendarRows(ITEMS, TASKS, "2026-12-07", "2026-12-13", { includeTasks: false }).every((r) => r.kind === "item")).toBe(true);
+  });
+
+  it("weeks start on Monday, and a month is whole weeks", async () => {
+    const { monthGrid, weekStart } = await import("../views");
+    expect(weekStart("2026-12-10")).toBe("2026-12-07");
+    expect(weekStart("2026-12-13")).toBe("2026-12-07");
+    const grid = monthGrid("2026-12-10");
+    expect(grid[0][0]).toBe("2026-11-30");
+    expect(grid.at(-1)!.at(-1)).toBe("2027-01-03");
+    expect(grid.every((w) => w.length === 7)).toBe(true);
   });
 });

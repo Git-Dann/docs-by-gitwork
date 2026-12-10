@@ -3,37 +3,47 @@ import { join, relative } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * My work is private to its owner (§282). Two halves:
+ * My work is private to its owner (§282). Three parts:
  *  1. every query in src/server/my-work.ts is scoped to the caller's userId AND workspaceId, and
  *     a guest or a "view as" preview is refused;
- *  2. nothing else in src/ reads the tables, so no client wiki, Dispatch answer, Slack update or
- *     export can ever carry someone's personal list. A new reader has to be added here on purpose.
+ *  2. a repeating to-do ticked off adds its next one, and old Desk reminders move in once;
+ *  3. nothing else in src/ reads the tables, so no client wiki, Dispatch answer, Slack update or
+ *     export can carry someone's personal list. A new reader has to be added here on purpose.
  */
 
-const calls: { op: string; args: { where?: Record<string, unknown> } }[] = [];
-const rec = (op: string, result: unknown) =>
-  vi.fn(async (args: { where?: Record<string, unknown> }) => {
+type Call = { op: string; args: Record<string, unknown> };
+const calls: Call[] = [];
+const state: { found: Record<string, unknown> | null; reminders: Record<string, unknown>[] } = { found: null, reminders: [] };
+const rec = (op: string, result: () => unknown) =>
+  vi.fn(async (args: Record<string, unknown>) => {
     calls.push({ op, args });
-    return result;
+    return result();
   });
-const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, dueTime: null, status: "TODO", orderKey: 0, completedAt: null, source: "MANUAL", createdAt: new Date() };
+const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, dueTime: null, repeat: null, status: "TODO", orderKey: 0, completedAt: null, source: "MANUAL", createdAt: new Date() };
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    deskReminder: {
+      findMany: rec("reminder.findMany", () => state.reminders),
+      deleteMany: rec("reminder.deleteMany", () => ({ count: state.reminders.length })),
+    },
     myWorkItem: {
-      findMany: rec("item.findMany", []),
-      create: rec("item.create", ROW),
-      updateMany: rec("item.updateMany", { count: 0 }),
-      deleteMany: rec("item.deleteMany", { count: 0 }),
-      findFirstOrThrow: rec("item.findFirstOrThrow", ROW),
+      findMany: rec("item.findMany", () => []),
+      findFirst: rec("item.findFirst", () => state.found),
+      create: rec("item.create", () => ROW),
+      createMany: rec("item.createMany", () => ({ count: 0 })),
+      updateMany: rec("item.updateMany", () => ({ count: state.found ? 1 : 0 })),
+      deleteMany: rec("item.deleteMany", () => ({ count: 0 })),
+      findFirstOrThrow: rec("item.findFirstOrThrow", () => ROW),
     },
     myWorkList: {
-      findMany: rec("list.findMany", []),
-      count: rec("list.count", 0),
-      create: rec("list.create", { id: "l", name: "n", orderKey: 0 }),
-      updateMany: rec("list.updateMany", { count: 0 }),
-      deleteMany: rec("list.deleteMany", { count: 0 }),
-      findFirstOrThrow: rec("list.findFirstOrThrow", { id: "l", name: "n", orderKey: 0 }),
+      findMany: rec("list.findMany", () => []),
+      count: rec("list.count", () => 0),
+      create: rec("list.create", () => ({ id: "l", name: "n", orderKey: 0 })),
+      updateMany: rec("list.updateMany", () => ({ count: 0 })),
+      deleteMany: rec("list.deleteMany", () => ({ count: 0 })),
+      findFirstOrThrow: rec("list.findFirstOrThrow", () => ({ id: "l", name: "n", orderKey: 0 })),
     },
   },
 }));
@@ -51,32 +61,56 @@ vi.mock("@/server/auth/effective-user", () => ({
 const mw = await import("../my-work");
 
 const ME = { id: "u1", email: "a@x", name: "A", avatarUrl: null, role: "DEVELOPER", permissions: [], workspaceId: "w1", membershipId: "m1" };
+const scopeOf = (c: Call) => {
+  const a = c.args as { where?: Record<string, unknown>; data?: Record<string, unknown> | Record<string, unknown>[] };
+  if (a.where) return a.where;
+  return Array.isArray(a.data) ? a.data[0] : a.data;
+};
 
 describe("My work stays with its owner", () => {
   beforeEach(() => {
     calls.length = 0;
+    state.found = null;
+    state.reminders = [];
   });
 
   it("scopes every read and write to the caller and their business", async () => {
     await mw.loadMyWork(ME);
     await mw.createMyWorkItem(ME, { title: "x" });
     await expect(mw.updateMyWorkItem(ME, "someone-elses", { title: "y" })).rejects.toThrow(/doesn't exist/);
+    await expect(mw.updateMyWorkItem(ME, "someone-elses", { status: "DONE" })).rejects.toThrow(/doesn't exist/);
     await expect(mw.deleteMyWorkItem(ME, "someone-elses")).rejects.toThrow(/doesn't exist/);
     await expect(mw.createMyWorkItem(ME, { title: "x", listId: "their-list" })).rejects.toThrow(/doesn't exist/);
     await expect(mw.renameMyWorkList(ME, "their-list", "n")).rejects.toThrow(/doesn't exist/);
     await expect(mw.deleteMyWorkList(ME, "their-list")).rejects.toThrow(/doesn't exist/);
     expect(calls.length).toBeGreaterThan(5);
-    for (const c of calls) {
-      const scope = (c.args.where ?? (c.args as { data?: Record<string, unknown> }).data) as Record<string, unknown>;
-      expect(scope, c.op).toMatchObject({ userId: "u1", workspaceId: "w1" });
-    }
+    for (const c of calls) expect(scopeOf(c), c.op).toMatchObject({ userId: "u1", workspaceId: "w1" });
   });
 
   it("refuses a guest, and a Super Admin viewing as someone", async () => {
     await expect(mw.loadMyWork({ ...ME, role: "GUEST" })).rejects.toThrow();
     await expect(mw.loadMyWork({ ...ME, previewedBy: "admin" })).rejects.toThrow(/private/);
     await expect(mw.createMyWorkItem({ ...ME, previewedBy: "admin" }, { title: "x" })).rejects.toThrow();
+    await expect(mw.myWorkForDispatch({ ...ME, previewedBy: "admin" }, "2026-12-10")).rejects.toThrow();
     expect(calls).toHaveLength(0);
+  });
+
+  it("ticking off a repeating one adds the next, after today, and moves the repeat onto it", async () => {
+    state.found = { ...ROW, dueDate: "2026-12-07", repeat: "DAILY", status: "TODO" };
+    await mw.updateMyWorkItem(ME, "i1", { status: "DONE", today: "2026-12-10" });
+    const created = calls.find((c) => c.op === "item.create")!.args as { data: Record<string, unknown> };
+    expect(created.data).toMatchObject({ userId: "u1", workspaceId: "w1", dueDate: "2026-12-11", repeat: "DAILY" });
+    const done = calls.find((c) => c.op === "item.updateMany")!.args as { data: Record<string, unknown> };
+    expect(done.data).toMatchObject({ status: "DONE", repeat: null });
+  });
+
+  it("moves the caller's open Desk reminders into the Inbox once, and only theirs", async () => {
+    state.reminders = [{ id: "r1", body: "chase the DPA", source: "SLACK", createdAt: new Date("2026-12-09") }];
+    await mw.loadMyWork(ME);
+    const moved = calls.find((c) => c.op === "item.createMany")!.args as { data: Record<string, unknown>[] };
+    expect(moved.data).toEqual([expect.objectContaining({ userId: "u1", workspaceId: "w1", title: "chase the DPA", source: "SLACK" })]);
+    const gone = calls.find((c) => c.op === "reminder.deleteMany")!.args as { where: Record<string, unknown> };
+    expect(gone.where).toMatchObject({ userId: "u1", workspaceId: "w1", id: { in: ["r1"] } });
   });
 });
 
@@ -96,5 +130,12 @@ describe("nothing else reads My work's tables", () => {
       .map((p) => relative(root, p));
     expect(readers.filter((r) => !ALLOWED.has(r))).toEqual([]);
     expect(readers).toContain("src/server/my-work.ts");
+  });
+
+  it("Dispatch reads the list only for the asker, and never into a Slack channel", () => {
+    const tools = readFileSync(join(root, "src/server/dispatch/assistant/tools.ts"), "utf8");
+    const body = tools.slice(tools.indexOf('name: "my_todos"'), tools.indexOf("const checkLinks"));
+    expect(body).toMatch(/if \(scope\.inChannel\)/);
+    expect(body).toMatch(/myWorkForDispatch\(scope\.user,/);
   });
 });
