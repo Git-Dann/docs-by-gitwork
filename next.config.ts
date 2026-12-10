@@ -236,6 +236,19 @@ const nextConfig: NextConfig = {
         headers: [{ key: "Cache-Control", value: "public, max-age=60, must-revalidate" }],
       },
       {
+        // /production-ready advertises its Markdown twin and the llms.txt that describes it
+        // in an HTTP Link header as well as in <head> (llmstxt.org): agents that fetch with
+        // HEAD, or read headers before deciding to parse HTML, find them without the body
+        // (§249). Exact path only, so the .md route and the OG image routes are untouched.
+        source: "/production-ready",
+        headers: [
+          {
+            key: "Link",
+            value: '</production-ready.md>; rel="alternate"; type="text/markdown", </llms.txt>; rel="describedby"; type="text/plain"',
+          },
+        ],
+      },
+      {
         // /pulse/features is a link for the team, never a search result. The header says
         // so even to a crawler that ignores the page's meta tag. Deliberately NOT disallowed
         // in robots.txt: a blocked crawler never sees "noindex", and can still index the

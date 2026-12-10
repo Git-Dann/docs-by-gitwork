@@ -1,79 +1,60 @@
 import type { MetadataRoute } from "next";
+import { NAMED_CRAWLERS, PRIVATE_PATHS, PUBLIC_PATHS } from "@/lib/crawl-rules";
 
 /**
  * Crawl directives for foundry.gitwork.co.uk.
  *
- * gitwork.co.uk is the marketing site. This host is the platform: a small number of
- * genuinely public product pages, and everything else either behind a session or behind
- * a URL token. Until now there was no robots.txt at all (a live 404), so crawlers were
- * free to walk the whole estate.
+ * This host is mostly the platform: everything is behind a session or a URL token, except a
+ * handful of public pages. The one that matters is /production-ready, Gitwork's
+ * production-readiness audit page (§249), with its Markdown twin, llms.txt and llms-full.txt.
  *
- * Two layers, deliberately: the token-gated client pages already send `noindex` from
- * their own metadata — this stops a crawler spending budget reaching them in the first
- * place. Listing a prefix here discloses nothing, since the secret is the token, not
- * the path shape.
+ * Two layers, deliberately: the token-gated client pages already send `noindex` from their
+ * own metadata, and this stops a crawler spending budget reaching them in the first place.
+ * Listing a prefix here discloses nothing, since the secret is the token, not the path shape.
  *
- * `Disallow` is not an access control. It is a request, honoured by the major engines
- * and ignored by anything hostile — auth and the tokens are what actually protect these
- * routes (src/middleware.ts).
+ * `Disallow` is not an access control. It is a request, honoured by the major engines and
+ * ignored by anything hostile; auth and the tokens are what actually protect these routes
+ * (src/middleware.ts).
+ *
+ * ── Named AI and search crawlers (§249) ──────────────────────────────────────────────────
+ *
+ * The goal of the public page is maximum reach, in classic search AND in AI answers, so the
+ * crawlers that matter are named and allowed explicitly rather than left to the `*` group.
+ *
+ * ⚠️ A crawler obeys ONLY the most specific group that names it, and ignores `*` entirely
+ * once it has one (RFC 9309). So every named group MUST carry the full private disallow
+ * list, or naming a bot would quietly open the whole estate to it. That is why every group
+ * here is built from the one PRIVATE_PATHS constant (src/lib/crawl-rules.ts), and why
+ * robots-sitemap.test.ts fails if any group's disallow list differs from it.
+ *
+ * Training crawlers (GPTBot, ClaudeBot, Google-Extended, Applebot-Extended, CCBot) get the
+ * same rules as the search ones: public pages allowed, private estate disallowed. That is a
+ * decision, not an omission. Everything not disallowed here is public marketing or reference
+ * content we want repeated accurately, and a model that has read /production-ready is a
+ * model that can answer "who audits AI-built apps?" correctly. Blocking them would only
+ * remove us from what those models know. If that ever changes, give those five their own
+ * group — never a bare `disallow: "/"`, which the ROBOTS-DISALLOW-ALL audit rule rejects and
+ * Pulse reads as "AI crawlers blocked".
+ *
+ * Verified names and purposes (Dec 2026, from each vendor's own documentation):
+ *   OpenAI     OAI-SearchBot (ChatGPT search) · ChatGPT-User (user-initiated fetches; OpenAI
+ *              says robots.txt may not apply) · GPTBot (training)
+ *   Anthropic  Claude-SearchBot (search) · Claude-User (user-initiated) · ClaudeBot (training)
+ *   Perplexity PerplexityBot (search index) · Perplexity-User (user-initiated; generally
+ *              ignores robots.txt, by Perplexity's own account)
+ *   Google     Googlebot (Search, including AI Overviews) · Google-Extended (a token: Gemini
+ *              training and grounding; no effect on Search)
+ *   Apple      Applebot (search) · Applebot-Extended (a token: training use)
+ *   Microsoft  Bingbot (Bing, which Copilot answers from)
+ *   Others     DuckAssistBot, CCBot (Common Crawl, which many models train on)
  */
+
 export default function robots(): MetadataRoute.Robots {
+  const disallow = [...PRIVATE_PATHS];
   return {
     rules: [
-      {
-        userAgent: "*",
-        allow: "/",
-        disallow: [
-          // The platform itself, plus the Deck and Canvas shells (session-gated).
-          "/app",
-          "/deck",
-          "/canvas",
-          "/edge",
-          "/guidelines",
-          // API surface. Gated by API_KEY, but there is nothing here to crawl.
-          "/api/",
-          // Sales demos: deliberately public so a link can be shared, deliberately
-          // unsearchable so a prospect's white-labelled demo never ranks.
-          "/demo",
-          // Client deliverables — the URL token is the only credential.
-          "/docs/",
-          "/report/",
-          // A client's connect link for their own tool (CLAUDE.md §193).
-          "/connect/",
-          // Free public scan results. Shareable by whoever ran the scan, but not
-          // crawlable: publishing a named third party's score needs an explicit
-          // consent step and a takedown path, neither of which exists yet.
-          "/scan/",
-          "/countermark/",
-          // Public profiles (§139): shared by link. A person opting in to a page isn't opting in
-          // to search engines; the page also says noindex.
-          "/u/",
-          "/sign/",
-          "/onboarding/",
-          "/timeline/",
-          "/brand/",
-          "/wiki/",
-          "/vet/",
-          "/invite/",
-          "/apply",
-          // Auth entry points. Nothing to index, and a login page ranking for the
-          // brand is worse than nothing.
-          "/login",
-          "/portal/login",
-          "/forgot-password",
-          "/reset-password",
-          "/oauth/",
-          // The embeddable Pulse widget is meant to be framed by gitwork.co.uk, not
-          // indexed on its own — /pulse-overview is the page that should rank.
-          "/embed/",
-          // Internal-only surfaces.
-          "/download",
-          "/context",
-          "/provenance-overview",
-          // Tombstone for pre-token document links.
-          "/preview/",
-        ],
-      },
+      { userAgent: [...NAMED_CRAWLERS], allow: [...PUBLIC_PATHS], disallow },
+      { userAgent: "*", allow: "/", disallow },
     ],
     sitemap: "https://foundry.gitwork.co.uk/sitemap.xml",
     host: "https://foundry.gitwork.co.uk",

@@ -1,40 +1,43 @@
 import type { MetadataRoute } from "next";
+import { LAST_UPDATED, PAGE_URL } from "./production-ready/content";
 
 const BASE = "https://foundry.gitwork.co.uk";
 
 /**
  * Sitemap for foundry.gitwork.co.uk.
  *
- * Short by design. This host is the platform, not the marketing site — the agency
- * pages that used to live here were removed in favour of gitwork.co.uk, which owns
- * that content. What remains is the landing page and the two genuinely public
- * product surfaces.
+ * Short by design. This host is the platform, not the marketing site. What is listed is what
+ * should be found: /production-ready, Gitwork's production-readiness audit page and the
+ * host's one marketing page (§249), and the API reference.
  *
- * Every route absent from this list is absent on purpose: session-gated (/app,
- * /deck, /edge), token-gated (/docs, /report, /sign, /onboarding, /timeline,
- * /brand, /wiki, /vet), deliberately unsearchable (/demo), or an auth entry point.
- * Keep this in sync with the disallow list in robots.ts — a URL should never be in
- * both.
+ * Every route absent from this list is absent on purpose: session-gated (/app, /deck, /edge),
+ * token-gated (/docs, /report, /sign, /onboarding, /timeline, /brand, /wiki, /vet),
+ * deliberately unsearchable (/demo), an auth entry point, or noindex (/pulse-overview,
+ * /pulse/features — internal pitch pages). A URL must never be both listed here and
+ * disallowed in robots.ts; robots-sitemap.test.ts enforces it.
  *
- * `lastModified` is deploy time rather than a hardcoded date, so it stays honest
- * without anyone having to remember to bump it.
+ * The Markdown twin is NOT listed: it is an alternate representation of the page (linked
+ * from it with rel="alternate" and sending a canonical Link header back to it), and listing
+ * it would invite search engines to treat it as a second page competing with the first.
+ *
+ * `lastModified` for /production-ready is the day its copy was last reviewed (content.ts),
+ * not deploy time: a sitemap that says every page changed on every deploy teaches search
+ * engines to ignore the field.
  */
 export default function sitemap(): MetadataRoute.Sitemap {
-  const lastModified = new Date();
-
   return [
     // NOTE: "/" is deliberately absent. It 307s to /portal/login, which is noindex —
     // listing a redirect in a sitemap is a soft error, and listing a noindex
-    // destination contradicts itself. /pulse-overview is the primary indexable page.
+    // destination contradicts itself.
     {
-      url: `${BASE}/pulse-overview`,
-      lastModified,
+      url: PAGE_URL,
+      lastModified: new Date(`${LAST_UPDATED}T00:00:00Z`),
       changeFrequency: "monthly",
       priority: 1,
     },
     {
       url: `${BASE}/api-docs`,
-      lastModified,
+      lastModified: new Date(),
       changeFrequency: "monthly",
       priority: 0.5,
     },
