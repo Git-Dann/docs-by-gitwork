@@ -3380,7 +3380,86 @@ to true, the Gitwork slug check removed, the eligibility check removed from `req
 the Super Admin check removed, the welcome email call removed from the sign-up, and
 `onboardingRequired` left off `createBusinessWorkspace`. Every one failed the suite.
 
-## §275 — Platform moves from the sidebar into Settings → Labs
+## §275 — HQ shows less at once: four figures, Needs you, and one tabbed panel
+
+Dan, 10 Dec 2026, with a screenshot of `/app`: "so much going on in here, I just can't see it
+all". Shown three layouts, he picked the one that keeps every card: "I don't mind the cards etc
+... just there is so much it just doesn't become useful". So nothing left HQ. It stopped being on
+screen all at once.
+
+### What an admin's HQ is now
+
+1. The context strip (date, greeting, who's off, Money · Analytics · Starters), unchanged.
+2. **Four plain figures**: My tasks, Care waiting, Pulse health, Next meeting. The Standups
+   figure moved into the Standups tab. The coloured side strokes are gone: four of five tiles
+   carried one, so none of them stood out. A small dot by the label marks a figure that needs
+   you (danger or warning); success and brand stay quiet.
+3. **`01 // NEEDS YOU`**, unchanged.
+4. **One tabbed panel**: Desk · Standups · Clients · Mail & calendar · Workspace. Its cards
+   number from `02`, whichever tab is open.
+   - **Desk** is the On your desk card. With nothing waiting it now says so (`whenEmpty`)
+     instead of vanishing, which would leave a tab opening on a blank panel.
+   - **Standups** is the Daily roll-up and the DevOps broadcast (only for those who could see
+     them before: Admin+ or `tasks.publish`).
+   - **Clients** and **Mail & calendar** are the old feed tiles; **Workspace** is the summary
+     tiles (Pulse, Care, Docs, Launchpad, Team leave, Expenses, HR) and the Agentic workflow
+     card. Each tab shows only when it has something the viewer may see.
+
+The open tab is remembered per browser (`foundry.hq.tab.v1`, behind try/catch). Arrow keys move
+between tabs. The **My tasks** figure still links to `#hq-desk`, which now opens the Desk tab
+from any other; `#hq-rollup` opens Standups.
+
+### What it loads
+
+**Only the open tab is mounted**, so a closed tab's cards make no request. The page used to
+fetch for every card at once. Now Gmail, the roll-up roster and its end-of-day preview, the
+broadcast history, the Pulse scan list, the Care client list, the HR overview and the automation
+data wait for their tab. Some tabs share queries with what is always on screen and still load
+up front: the calendar (Next meeting), the client list (HQ reads it for Launchpad), and the
+leave, expenses and Docs lists (the Desk). Switching back to a tab is a cache hit. No query was
+added. On the demo, the cards on screen at load went from 19 to 6.
+
+### Two things worth knowing
+
+- **An in-page `#` link on a figure tile is a plain `<a>`, not Next's `<Link>`.** `<Link>` moves
+  the hash through the router and never fires `hashchange`, so the tab never opened. Found in
+  the browser; nothing in the gate would have.
+- **The figure row's columns are data** (`TODAY_BAND_GRID` in `src/lib/hq-rows.ts`). The old
+  rule put four tiles in three columns between 1024 and 1279px, leaving an empty cell. Four is
+  now two-up below `xl` (a 2×2 block on a phone rather than ~450px of stacked figures) and one
+  row from `xl`.
+
+### Not changed
+
+The developer HQ (`DevOverview`) keeps its layout and gets the calmer figure tiles. The guest
+HQ and the Needs you card are unchanged. `/demo/hq` renders the real `AppOverview`, so the demo
+follows on its own.
+
+### The dock bar is hidden on HQ
+
+Dan, asked whether the pinned On Your Desk dock should stay on HQ now that the Desk tab repeats
+it: "Hide it on HQ". **Only the collapsed bar goes**, on `/app` and `/demo/hq`
+(`isDeskTabPage` in `src/lib/hq-rows.ts`). The drawer itself stays mounted, so **⌘J still
+opens it on HQ** for Inbox, Meetings, Alerts and the Brief, and every other page keeps the bar.
+On a phone this also frees the 48px the bar covered at the bottom of HQ.
+
+Checking that in the demo turned up a crash: the demo's fake desk-attention response has no
+`purgeReview`, so `PurgeReviewBanner` threw and the error boundary swallowed the whole drawer
+for an admin. The real API always sends it; the banner now reads it with `?.`.
+
+### Tests
+
+`src/lib/__tests__/hq-today-grid.test.ts`: every tile count fills its rows at every width, each
+column count is written into the class it applies, and no figure tile has a side stroke. Proved
+by putting the old four-tile rule back (`lg:grid-cols-3`): it failed on the empty cell.
+Checked in the browser on `/demo/hq` at 1440 and 1280 (light and dark) and 375 (light and dark):
+every tab, numbering, the remembered tab across a reload, the `#hq-desk` link from two other
+tabs, and no sideways scroll on the phone. `/demo/dev` was checked for the shared figure row.
+The dock: no bar on `/demo/hq` at 1280 and 375, ⌘J opens and closes the drawer there (dark),
+and the bar still shows on `/demo/dev`. `isDeskTabPage` is tested, and a source check that only
+the bar (not the panel or the phone sheet) depends on it fails if the bar is shown again.
+
+## §276 — Platform moves from the sidebar into Settings → Labs
 
 Dan, 10 Dec 2026: the Platform item in the sidebar footer ("Platform · All businesses", under the
 AI spend card and Handbook) should live in Settings instead of cluttering the sidebar.

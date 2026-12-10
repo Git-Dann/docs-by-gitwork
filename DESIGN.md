@@ -295,13 +295,20 @@ carries a comment citing the wrong name, so at least one other build read the ol
 (`src/components/app-overview.tsx` + `dashboard/dashboard-config.ts`):
 - A subtle **context strip** under the page band — date (mono) · greeting · "who's off today"
   (from staffing alerts). Never a second page title.
-- A **"needs attention" row** of role-gated cards — Approvals (1-click approve/reject leave +
-  clear expenses), DevOps roll-up, On-your-plate (overdue + due-soon tasks), Sign-off (proposals
-  awaiting review). A card renders only if the viewer's role/permission passes (`can()` mirrors
-  the server `can*` helpers; Admins/Super Admins see all).
-- The **module bento filtered to the viewer's access** — a widget shows only if they hold its
-  module permission. Restricted developers get the focused `DevOverview` (My Day + My Clients).
-- Attention cards reuse the `widget-card` + `widget-header` grammar and surface live info + light
+- **Four plain figure tiles** (My tasks · Care waiting · Pulse health · Next meeting), each a
+  link. No coloured side stroke: a small `StatusDot` by the label marks one that needs you.
+  Columns come from `TODAY_BAND_GRID` (`src/lib/hq-rows.ts`), so no row ends in an empty cell.
+- **`01 // NEEDS YOU`**: one ranked list of what every watcher found (`needs-you-card.tsx`).
+- **One tabbed panel for everything else** (CLAUDE.md §275): Desk · Standups · Clients · Mail &
+  calendar · Workspace, using the settings tab bar's segmented control (`segmented-tabs.ts`).
+  Only the open tab is mounted, and its cards number from `02`. A tab shows only when the viewer
+  may see something in it; Desk always shows and says so when it's empty.
+- **Don't add a card to the page body.** Dan's rule (Dec 2026): "there is so much it just
+  doesn't become useful". A new HQ card goes in the tab it belongs to; a new figure replaces
+  one of the four rather than making five.
+- Restricted developers get the focused `DevOverview` (My Day + My Clients); guests get only
+  the tiles they were granted.
+- Cards reuse the `widget-card` + `widget-header` grammar and surface live info + light
   actions — not notifications.
 
 ### Settings sections (no numbered cards)
@@ -450,7 +457,8 @@ set a height, or vertical padding that implies one, on either cell independently
 - Both **truncate** with a `title=` attribute rather than wrapping. Wrapping would grow the band and knock the hairlines out of step; truncating without `title=` would be a TRUNCATED defect under `audit:clipping`. It needs to be both.
 - ⚠️ This is **not** `{typography.heading-1}`. That token is 44px and remains correct for public/standalone pages (`/timeline/[token]`, `/sign/[token]`, marketing) where a full-bleed serif headline is the point. Inside the app shell a 44px headline made the band 129.6px tall on every single page.
 
-**Layering.** The "On Your Desk" dock is fixed to the bottom of every `/app` page at
+**Layering.** The "On Your Desk" dock is fixed to the bottom of every `/app` page (its
+collapsed bar is hidden on HQ, whose Desk tab repeats it; ⌘J still opens it there, §275) at
 **z-40**, so anything modal must beat it — use **z-50**, as `src/components/ui/modal.tsx`
 does. Eight hand-rolled dialogs in Portal sat at z-30 and left the dock painted on top of
 their overlay, undimmed and still clickable. Enforced by

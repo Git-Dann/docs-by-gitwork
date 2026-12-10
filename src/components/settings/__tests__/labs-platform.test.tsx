@@ -9,7 +9,7 @@ import type { AccountProfile } from "@/hooks/use-account";
 import { LabsPanel } from "@/components/settings/labs-panel";
 
 /**
- * The Platform console moved out of the sidebar and into Settings → Labs (§275). Two things must
+ * The Platform console moved out of the sidebar and into Settings → Labs (§276). Two things must
  * hold: a platform admin finds it there, and nobody else sees the row, a workspace Super Admin
  * included. Hiding the row is not the gate (the page 404s non-admins); it keeps Labs from
  * advertising a page that would refuse them.

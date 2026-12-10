@@ -36,7 +36,7 @@ import { useAccount } from "@/hooks/use-account";
  * (docs/provenance.md); Mission Control renders as the signed-in user.
  *
  * The Platform console (/app/platform, every business on Foundry) is listed here rather
- * than in the sidebar (§275), and only for platform admins: a workspace Super Admin who
+ * than in the sidebar (§276), and only for platform admins: a workspace Super Admin who
  * isn't one doesn't see the row. Hiding it is tidiness, not the gate — the page itself
  * 404s anyone who isn't a platform admin, and every /api/platform route refuses them.
  */

@@ -237,7 +237,7 @@ Care is left out until it's fixed. Handbook goes in once its Gitwork-specific co
 ---
 
 ## Platform console: Gitwork's admin for every business
-A console, **Platform**, at `/app/platform`. It was a sidebar item until 10 Dec 2026; it is now reached from Settings → Labs (CLAUDE.md §275). Only platform admins (Dan and Harry, via `User.isPlatformAdmin`) can see it. Every other user, including a customer's Super Admin, sees nothing. Its own API sits under `/api/platform/*`.
+A console, **Platform**, at `/app/platform`. It was a sidebar item until 10 Dec 2026; it is now reached from Settings → Labs (CLAUDE.md §276). Only platform admins (Dan and Harry, via `User.isPlatformAdmin`) can see it. Every other user, including a customer's Super Admin, sees nothing. Its own API sits under `/api/platform/*`.
 
 **What it does**
 
