@@ -27,8 +27,10 @@ import { DEFAULT_TRIAL_DAYS, billingAccess } from "@/lib/billing-rules";
 import { DEFAULT_BUSINESS_MODULES } from "@/lib/workspace-modules";
 import { normaliseAllowedDomains } from "@/lib/email-domains";
 import { HOME_WORKSPACE_SLUG, PlatformInputError } from "@/lib/platform-rules";
-import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
+import { sendWorkspaceEmail } from "@/server/email";
 import { integrationHealthFor } from "@/server/connections/status";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { renderWelcomeEmail } from "@/server/welcome-email";
 export { PlatformConflictError, PlatformInputError, planWorkspaceUpdate } from "@/lib/platform-rules";
 
 /** Every platform action is recorded under this prefix, in the target workspace's audit log. */
@@ -228,6 +230,8 @@ function appUrl(): string {
  * sign-up (§272), so both get the same modules and AI settings. A business never gets
  * Gitwork's AI keys. With a plan, it gets that plan's modules instead of the default bundle.
  * Billing is COMPLIMENTARY unless a trial is asked for (the column's default).
+ * It is the only place `onboardingRequired` is set (§274): a business made here is shown round;
+ * every workspace that existed before, Gitwork included, keeps the column's default of false.
  */
 export async function createBusinessWorkspace(input: {
   name: string;
@@ -248,6 +252,7 @@ export async function createBusinessWorkspace(input: {
       modulesRestricted: true,
       enabledModules: modules,
       platformAiKeysAllowed: false,
+      onboardingRequired: true,
       ...(input.billing
         ? { billingStatus: "TRIALING" as const, planId: input.billing.planId, trialEndsAt: input.billing.trialEndsAt }
         : {}),
@@ -287,14 +292,23 @@ export async function createPlatformBusiness(actorId: string, input: NewBusiness
   });
 
   const inviteUrl = `${appUrl()}/invite/${invite.token}`;
-  const first = plan.ownerName?.split(/\s+/)[0] ?? "there";
+  // The welcome email (§274): what to do first, with the invite as its button. Once the owner
+  // has made their account they land on /app/welcome.
+  const mail = renderWelcomeEmail({
+    identity: await loadWorkspaceIdentity(workspace.id),
+    firstName: plan.ownerName?.split(/\s+/)[0] ?? null,
+    actionUrl: inviteUrl,
+    actionLabel: "Create your account",
+    actionNote: `Start by creating your account and setting a password. The link works for ${OWNER_INVITE_TTL_DAYS} days.`,
+    appOrigin: appUrl(),
+  });
   const sent = await sendWorkspaceEmail({
     workspaceId: workspace.id,
     to: plan.ownerEmail,
     subject: `Your Foundry workspace for ${plan.name} is ready`,
-    text: `Hi ${first},\n\nYour Foundry workspace for ${plan.name} is ready. Use this link to create your account and set a password. It works for ${OWNER_INVITE_TTL_DAYS} days:\n\n${inviteUrl}\n`,
-    html: `<p>Hi ${escapeHtml(first)},</p><p>Your Foundry workspace for ${escapeHtml(plan.name)} is ready. Use this link to create your account and set a password. It works for ${OWNER_INVITE_TTL_DAYS} days:</p><p><a href="${escapeHtml(inviteUrl)}">Create your account</a></p>`,
-  });
+    text: mail.text,
+    html: mail.html,
+  }).catch((error: unknown) => ({ ok: false as const, error: String(error) }));
 
   return {
     workspace: (await getPlatformWorkspace(workspace.id))!,

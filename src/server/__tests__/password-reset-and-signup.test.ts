@@ -234,12 +234,15 @@ describe("creating a business", () => {
   it("gets the default bundle, its own AI keys, and an owner invite addressed to the owner", async () => {
     const res = await createPlatformBusiness("dan", { name: "Canary", ownerName: "Jo", ownerEmail: "jo@canary2.test" });
     const ws = state.workspaces.at(-1)!;
-    expect(ws).toMatchObject({ slug: "canary-2", modulesRestricted: true, platformAiKeysAllowed: false });
+    expect(ws).toMatchObject({ slug: "canary-2", modulesRestricted: true, platformAiKeysAllowed: false, onboardingRequired: true });
     expect(ws.enabledModules).not.toContain("support");
     const inv = state.invites.at(-1)!;
     expect(inv).toMatchObject({ workspaceId: ws.id, email: "jo@canary2.test", role: "SUPER_ADMIN", status: "PENDING" });
     expect(inv.expiresAt).toBeInstanceOf(Date);
     expect(res.inviteUrl).toMatch(/\/invite\/tok\d+$/);
     expect(state.emails.at(-1)).toMatchObject({ to: "jo@canary2.test", workspaceId: ws.id });
+    // The welcome email (§274): what to do first, with the invite as its button.
+    expect(state.emails.at(-1)?.text).toContain(res.inviteUrl);
+    expect(state.emails.at(-1)?.text).toContain("Invite your team");
   });
 });

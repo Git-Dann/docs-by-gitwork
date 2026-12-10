@@ -13,6 +13,11 @@ export interface GettingStartedFacts {
   pendingInvites: number;
   hasAiKey: boolean;
   clients: number;
+  /**
+   * A connected tool: Slack for the business, or Google for anyone in it (§274). Optional so the
+   * HQ checklist, which predates it, is unchanged.
+   */
+  toolsConnected?: boolean;
 }
 
 export interface GettingStartedStep {
@@ -48,4 +53,29 @@ export function hasOwnBranding(stored: unknown): boolean {
       b.markUrl?.trim() ||
       b.companyName?.trim(),
   );
+}
+
+/**
+ * The six steps of /app/welcome (CLAUDE.md §274), each done or not from real data. The first
+ * four HQ steps are reused as they are, so the two lists can never disagree about "done".
+ */
+export type WelcomeStepId = "welcome" | "branding" | "team" | "tools" | "ai" | "client";
+
+export interface WelcomeStep {
+  id: WelcomeStepId;
+  title: string;
+  done: boolean;
+}
+
+export function welcomeSteps(f: GettingStartedFacts): WelcomeStep[] {
+  const hq = new Map(gettingStartedSteps(f).map((s) => [s.id, s.done]));
+  return [
+    // Done by being here: whoever can open the page has signed in to their business.
+    { id: "welcome", title: "Welcome", done: true },
+    { id: "branding", title: "Your brand", done: hq.get("logo") === true },
+    { id: "team", title: "Invite your team", done: hq.get("people") === true },
+    { id: "tools", title: "Connect your tools", done: f.toolsConnected === true },
+    { id: "ai", title: "Turn on AI", done: hq.get("ai") === true },
+    { id: "client", title: "Your first client", done: hq.get("client") === true },
+  ];
 }

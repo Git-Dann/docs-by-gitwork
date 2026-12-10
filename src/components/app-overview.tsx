@@ -1,6 +1,7 @@
 "use client";
 
 import { GettingStartedCard } from "@/components/dashboard/getting-started-card";
+import { MemberTourCard } from "@/components/dashboard/member-tour-card";
 import Link from "next/link";
 
 import { useCallback, useLayoutEffect, useRef, useState } from "react";
@@ -420,6 +421,8 @@ export function AppOverview() {
       </div>
 
       {isEffectiveAdmin ? <GettingStartedCard /> : null}
+      {/* Someone who just joined a new business (§274); never Gitwork. Not in a preview. */}
+      {previewPerms === null ? <MemberTourCard /> : null}
       {/* A new achievement tier is announced wherever you land; no UI of its own. */}
       {previewPerms === null ? <AchievementCelebrator /> : null}
 

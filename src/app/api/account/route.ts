@@ -20,6 +20,7 @@ import { resolveWorkspaceModules } from "@/lib/workspace-modules";
 import { isPlatformAdminUserId } from "@/server/platform/admin";
 import { billingBannerFor } from "@/server/billing/workspace-billing";
 import { showsBilling } from "@/lib/billing-rules";
+import { showMemberTour } from "@/lib/welcome";
 
 export const dynamic = "force-dynamic";
 
@@ -78,7 +79,7 @@ export async function GET() {
     const workspace = membership
       ? await prisma.workspace.findUnique({
           where: { id: membership.workspaceId },
-          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true },
+          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, onboardingRequired: true },
         })
       : null;
 
@@ -122,6 +123,12 @@ export async function GET() {
         // billing is off. canManageBilling decides whether it links to Settings → Billing.
         billing: billingBannerFor(membership?.workspace),
         canManageBilling: !!membership && isSuperAdmin(membership.role) && showsBilling(membership.workspace.billingStatus),
+        // HQ's one-time "What you can see" panel (§274): people who joined a new business. Never
+        // Gitwork, never a workspace that existed before onboarding.
+        memberTour: showMemberTour(
+          membership && workspace ? { slug: membership.workspace.slug, onboardingRequired: workspace.onboardingRequired } : null,
+          membership?.role,
+        ),
       },
     });
   } catch (error) {

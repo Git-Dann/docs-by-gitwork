@@ -24,6 +24,10 @@
 | Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
 | Billing (Stripe) and public sign-up | Built (CLAUDE.md §272). Off until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SIGNUP_ENABLED` are set (`docs/setup/stripe.md`). Every existing workspace, Gitwork included, is Complimentary and never gated. Gaps: MCP writes not gated, seat limits shown not enforced |
 | Phase 5 (first slice) Each business connects its own Slack, Google and GitHub | Done (CLAUDE.md §273). Add to Slack (shared app), Connect Google per person (Calendar and `drive.file`; Gmail and Drive reading once Google approves), a GitHub token, Platform console integration health. Gitwork unchanged. Next: Google's restricted-scope review, other Google readers made business-aware |
+| Safe for a second business: Gitwork-only paths keyed on the workspace | Done (CLAUDE.md §270). Golf Data, course requests, templates, server keys, Pulse leads, module gate for API keys, mobile and MCP, `/api/dev`, Slack routing by team id, and smaller items. Gitwork unchanged |
+| Billing (Stripe) and public sign-up | Built (CLAUDE.md §272). Off until `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` and `SIGNUP_ENABLED` are set (`docs/setup/stripe.md`). Every existing workspace, Gitwork included, is Complimentary and never gated. Gaps: MCP writes not gated, seat limits shown not enforced |
+| Phase 5 (first slice) Each business connects its own Slack, Google and GitHub | Done (CLAUDE.md §273). Add to Slack (shared app), Connect Google per person (Calendar and `drive.file`; Gmail and Drive reading once Google approves), a GitHub token, Platform console integration health. Gitwork unchanged. Next: Google's restricted-scope review, other Google readers made business-aware |
+| Onboarding a new business | Built (CLAUDE.md §274). `/app/welcome` (six steps, each skippable), a welcome email, "Finish setting up" on HQ and a one-time "What you can see" panel for invited members. Only for a business made by sign-up or Platform → Add business (`onboardingRequired`); Gitwork and every existing workspace never see it. Dan's test: `docs/setup/trial-run.md` |
 
 ## Context
 
@@ -163,7 +167,7 @@ Every request has to land in the right workspace before any customer can be give
 - **Generic email domains** (gmail.com and similar) can never be an allowed domain. People on those addresses join by invite only.
 - **Email and password for full members**, extending `password-login.ts`, with reset through the existing forgot-password page.
 - **Invites** reuse the existing invite acceptance.
-- **Onboarding** (Dan, 29 Oct: "we can wrap that up as we go"). Not built yet. Two parts:
+- **Onboarding** (Dan, 29 Oct: "we can wrap that up as we go"). Built, §274. Two parts:
   - **A new business:** sign-up, then a first-run checklist (logo, invite people, connect Slack
     and Google, add an AI key, first client), on a starter workspace with sample projects.
   - **A new person joining:** a welcome screen, what their role can see, and how to get the

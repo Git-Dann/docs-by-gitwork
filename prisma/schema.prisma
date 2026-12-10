@@ -329,6 +329,16 @@ model Workspace {
   stripeSubscriptionId        String?
   /// Seats last sent to Stripe for a per-seat plan.
   billingSeats                Int?
+  /// Onboarding (CLAUDE.md §274). false for every workspace that existed before it, Gitwork
+  /// included, so none of them ever sees the welcome page, its emails or the member panel.
+  /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
+  onboardingRequired          Boolean                    @default(false)
+  /// Every step of /app/welcome done, or the owner pressed "I'm done".
+  onboardingCompletedAt       DateTime?
+  /// The owner chose "Skip for now": HQ stops offering the welcome page.
+  onboardingDismissedAt       DateTime?
+  /// The sample client the welcome page added, so it can be removed in one click.
+  onboardingSampleClientId    String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")

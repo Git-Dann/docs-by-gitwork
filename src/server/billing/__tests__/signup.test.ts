@@ -12,6 +12,7 @@ const db = vi.hoisted(() => ({
   users: [] as Array<{ id: string; email: string }>,
   emails: [] as Array<{ to: string; subject: string; text: string }>,
   created: [] as Array<Record<string, unknown>>,
+  welcomed: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/server/email", () => ({
@@ -19,6 +20,12 @@ vi.mock("@/server/email", () => ({
   sendWorkspaceEmail: vi.fn(async (m: { to: string; subject: string; text: string }) => {
     db.emails.push(m);
     return { ok: true };
+  }),
+}));
+vi.mock("@/server/welcome", () => ({
+  sendWelcomeEmail: vi.fn(async (input: Record<string, unknown>) => {
+    db.welcomed.push(input);
+    return true;
   }),
 }));
 vi.mock("@/server/audit-log", () => ({ recordAuditEntry: vi.fn(async () => undefined) }));
@@ -71,6 +78,7 @@ beforeEach(() => {
   db.users = [];
   db.emails = [];
   db.created = [];
+  db.welcomed = [];
 });
 
 describe("checkSignup", () => {
@@ -101,6 +109,10 @@ describe("the sign-up flow", () => {
       modules: ["portal", "docs"],
       billing: { planId: "plan-team", trialEndsAt: new Date(now.getTime() + 21 * 86_400_000) },
     });
+    // The welcome email (§274) goes to the owner of the business just made, with its trial.
+    expect(db.welcomed).toEqual([
+      { workspaceId: "w-new", to: "ada@acme.test", ownerName: "Ada Owner", trialEndsAt: new Date(now.getTime() + 21 * 86_400_000) },
+    ]);
   });
 
   it("refuses the wrong password, then still accepts the right one", async () => {
@@ -108,6 +120,7 @@ describe("the sign-up flow", () => {
     const token = tokenFromEmail();
     expect(await completeSignup(token, "not the password")).toMatchObject({ ok: false, status: 400 });
     expect(db.created).toEqual([]);
+    expect(db.welcomed).toEqual([]);
     expect(await completeSignup(token, FORM.password)).toMatchObject({ ok: true });
   });
 

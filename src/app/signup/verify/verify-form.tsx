@@ -4,7 +4,7 @@ import { useState } from "react";
 import { AuthError, AuthField, authButtonClass } from "@/components/auth/auth-card";
 import { signInWithPassword } from "@/app/login/actions";
 
-/** Confirm the password, make the business, then sign straight in (§272). */
+/** Confirm the password, make the business, then sign straight in to its welcome page (§272, §274). */
 export function VerifyForm({ token, email }: { token: string; email: string }) {
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -29,7 +29,8 @@ export function VerifyForm({ token, email }: { token: string; email: string }) {
       const form = new FormData();
       form.set("email", email);
       form.set("password", password);
-      form.set("callbackUrl", "/app");
+      // A new business opens on its welcome page (§274).
+      form.set("callbackUrl", "/app/welcome");
       const signedIn = await signInWithPassword(null, form);
       // Only reached on failure: success redirects.
       if (signedIn?.error) setError("Your business is ready. Sign in with your email and password.");

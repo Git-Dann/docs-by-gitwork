@@ -83,6 +83,9 @@ export const UNGATED_APP_PREFIXES = [
   // 403), so there is nothing here a module permission could usefully gate. Sending is
   // Admin+, enforced in /api/messages.
   "/app/messages",
+  // A new business's welcome page (§274). The page itself 404s for anyone who isn't a Super
+  // Admin of a business being shown round, so Gitwork and guests never see it.
+  "/app/welcome",
 ];
 
 /**

@@ -3317,3 +3317,65 @@ and as a business without the scope; each reader was broken in turn and a test f
 **Guarded.** `src/server/__tests__/connected-services.test.ts`, the mobile-callback and
 meet-transcripts tests and `email-smtp.test.ts` run each path as Gitwork and as another business.
 Each fix was broken in turn and a test failed every time.
+
+## §274 — A new business is shown round
+
+Multi-tenant PR 5 of 5. A business that has just signed up is walked through setting itself up,
+and the people it invites are told what they can open. Dan's end-to-end test of the whole
+programme is `docs/setup/trial-run.md`.
+
+### The rule
+
+**Gitwork, and every workspace that existed before this, never sees any of it:** no welcome page,
+no redirect, no HQ card, no panel and no email. `Workspace.onboardingRequired` defaults to
+`false`, so every existing row is false the moment the column lands. Only
+`createBusinessWorkspace`, shared by the public sign-up and Platform → Add business, sets it true.
+Gitwork is also refused by slug (`onboardingEligible` in `src/lib/welcome.ts`), so a hand-set flag
+changes nothing for it. Nobody is ever redirected: the new owner arrives at the welcome page
+because the sign-up and the owner's invite send them there, once.
+
+### What it adds
+
+- **Schema, additive only, no new `@unique`:** on `Workspace`, `onboardingRequired` (default
+  false), `onboardingCompletedAt`, `onboardingDismissedAt` and `onboardingSampleClientId`.
+- **`/app/welcome`**, for the business's Super Admins only (a 404 for anyone else). Six numbered
+  cards, each Done or To do from real data (`welcomeSteps` in `src/lib/getting-started.ts`, built
+  on the HQ checklist so the two agree): Welcome; Your brand (name, logo, colour, the same hooks
+  as the Branding card); Invite your team (email and role, the invite emailed and its link shown);
+  Connect your tools (Slack, Google, GitHub, each to Settings → Integrations); Turn on AI; Your
+  first client (create one, or a **Sample ·** client with one task, removed in one click). Every
+  card can be skipped. **Skip for now** or **Done, go to HQ** settles it; all six done settles it
+  too. The route is in `UNGATED_APP_PREFIXES`; the page does its own check.
+- **Landing.** `/signup/verify` signs the owner in to `/app/welcome`. An owner accepting a
+  Platform-made business's invite lands there too (`landingAfterJoin`); everyone else lands on HQ.
+- **HQ.** For that owner, until settled, the Getting started card is one line: **Finish setting
+  up (n of 6)**. A business being shown round never gets the older checklist; every other
+  workspace's card is unchanged.
+- **The welcome email** (`src/server/welcome-email.ts`), in the business's own identity: what to
+  do first, a link to the welcome page and the trial's end when it is TRIALING. Sent after the
+  sign-up makes the business; it never throws. For a Platform-made business the owner's invite
+  email becomes the welcome email, with the invite as its button.
+- **"What you can see"**, a one-time panel on HQ for people who joined a new business (not its
+  owners): their role and the products their business and permissions give them
+  (`tourModulesFor`). Dismissed per browser, in `localStorage` behind try/catch. `/api/account`
+  carries `memberTour`, false for Gitwork and every existing workspace.
+- **`/api/workspace/welcome`**: the page's state, and its actions (sample, remove sample, invite,
+  complete, dismiss, reopen). Each asks `requireWelcomeOwner` first, a 404 for anyone else.
+
+### Known gaps
+
+- Connected tools are read from the Slack bot token and members' Google tokens. When the
+  Integrations PR lands its own connection records, `loadGettingStartedFacts` should read them.
+- Platform has no Delete business; the trial run says how to take a test business out of use.
+
+### Tests
+
+`src/lib/__tests__/welcome.test.ts` (the schema default, eligibility, Gitwork refused even with the
+flag set, landing, the member panel, the modules shown, the six steps),
+`src/server/__tests__/welcome.test.ts` (as Gitwork, an existing business and a new one: only the
+new one gets a page, an HQ offer, a sample, an invite or an email, and nothing is written for the
+others), `welcome-email.test.ts`, and the sign-up and Platform creation tests (the flag is set,
+the welcome email goes). Each was proved by breaking what it guards: the schema default flipped
+to true, the Gitwork slug check removed, the eligibility check removed from `requireWelcomeOwner`,
+the Super Admin check removed, the welcome email call removed from the sign-up, and
+`onboardingRequired` left off `createBusinessWorkspace`. Every one failed the suite.
