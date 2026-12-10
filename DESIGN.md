@@ -344,6 +344,7 @@ rail draws its outline, never the cut-down rail a member without settings access
 | Several independent options in a form with a Save | checkboxes |
 | One default among a list | a radio per row |
 | Rows with several fields each (keys, connections, sources) | `app-table` in an `overflow-x-auto` scroller, stacked rows below `sm` |
+| A short, fixed set of things each with its own on/off and state (Dispatch's knowledge sources, §288) | Cards in a two-column grid: an icon tile, the name, one line of what it covers, the `Switch` top right, and a footer with the status dot, when it was last used and its fix link. Details open in a `Modal`, not inline. A table stays right for anything a person adds to (keys, files) |
 | Rare actions on a row | one quiet `⋯` menu, not a button per action |
 | Anything destructive | `Modal` confirm with `app-button-danger`; never `window.confirm` |
 

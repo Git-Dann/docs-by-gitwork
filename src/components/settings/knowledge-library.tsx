@@ -1,21 +1,41 @@
 "use client";
 
 /**
- * Settings → Knowledge base → Library (§245): the files Dispatch reads, uploaded by Super Admins.
+ * Settings → Dispatch → Library (§245): the files Dispatch reads, uploaded by Super Admins.
  * Dan, 9 Dec 2026, from a Figma reference: "a UI similar to this, where we can upload information
  * to be used". Drop files in; each is read (scans and pictures by Claude) and split into passages
  * Dispatch can search and quote; the table shows each file's state, who it's read for and how
  * often Dispatch has used it.
+ *
+ * Redesigned 10 Dec 2026 (§288), Dan: "this library will need some love too… not nice visually and
+ * i am scared to upload anything because i think the ui will look bad". So:
+ *  - an empty library opens on the drop zone beside what's worth adding, not a bare dashed box;
+ *  - who a file is read for is two cards that say what each means, not a toggle and a paragraph;
+ *  - with files: four figures, then the table, its rare actions in one ⋯ menu per row;
+ *  - every dialog is padded (they weren't: `Modal` leaves the body to its caller);
+ *  - how it works is three steps, not a list of sentences.
  */
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import {
   ArrowDownTrayIcon,
   ArrowPathIcon,
+  ArrowUpTrayIcon,
+  BookOpenIcon,
+  ChatBubbleBottomCenterTextIcon,
+  CurrencyPoundIcon,
+  DocumentMagnifyingGlassIcon,
+  EllipsisHorizontalIcon,
   EyeIcon,
+  LockClosedIcon,
   MagnifyingGlassIcon,
+  ScaleIcon,
+  ScissorsIcon,
   TrashIcon,
+  UserGroupIcon,
+  WrenchScrewdriverIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { AnimatedFileUpload, uploadWithProgress, type UploadFileItem } from "@/components/ui/easyui/animated-file-upload";
@@ -23,7 +43,7 @@ import { SettingsCard } from "@/components/settings/settings-card";
 import { Button } from "@/components/ui/button";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { Modal } from "@/components/ui/modal";
-import { Segmented } from "@/components/ui/segmented";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
@@ -44,6 +64,7 @@ import type { LibraryList, LibraryRow } from "@/server/dispatch/library";
 export const LIBRARY_KEY = ["dispatch-library"];
 const MONO = { fontFamily: "var(--font-mono)" } as const;
 const JSON_HEADERS = { "Content-Type": "application/json" };
+type Icon = ComponentType<SVGProps<SVGSVGElement>>;
 
 const STATUS_DOT: Record<LibraryStatus, string> = {
   ready: "widget-status-dot--success",
@@ -51,12 +72,17 @@ const STATUS_DOT: Record<LibraryStatus, string> = {
   review: "widget-status-dot--warning",
   failed: "widget-status-dot--danger",
 };
-/** Who Dispatch reads a file for: the same two words everywhere on this page. */
-const AUDIENCE_LABEL: Record<LibraryAudience, string> = { everyone: "Everyone", admins: "Admins only" };
-const AUDIENCE_OPTIONS = [
-  { value: "everyone", label: AUDIENCE_LABEL.everyone },
-  { value: "admins", label: AUDIENCE_LABEL.admins },
-] as const;
+
+/** Who Dispatch reads a file for: the same two words, icon and line everywhere on this page. */
+const AUDIENCE: Record<LibraryAudience, { label: string; icon: Icon; means: string }> = {
+  admins: { label: "Admins only", icon: LockClosedIcon, means: "Admins and Super Admins, and never in a Slack channel." },
+  everyone: { label: "Everyone", icon: UserGroupIcon, means: "Anyone at Gitwork who can use Dispatch, anywhere it answers." },
+};
+const AUDIENCE_ORDER: LibraryAudience[] = ["admins", "everyone"];
+
+/** What a status filter can be: one status, or both of the ones that need a person. */
+type StatusFilter = LibraryStatus | "all" | "attention";
+const needsLook = (s: LibraryStatus) => s === "review" || s === "failed";
 
 type MatchMode = "version" | "both" | "ask";
 type Conflict = { file: File; existing: { id: string; title: string; version: number } };
@@ -70,10 +96,27 @@ function StatusText({ status, detail }: { status: LibraryStatus; detail?: string
   );
 }
 
-function KindChip({ kind }: { kind: LibraryKind }) {
+/** A file's type as a small page with its extension on it. */
+function KindTile({ kind }: { kind: LibraryKind }) {
+  const ext = kind === "slides" ? "PPT" : kind === "excel" ? "XLS" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : kind === "text" ? "TXT" : kind.toUpperCase();
   return (
-    <span className="inline-flex h-6 min-w-[44px] shrink-0 items-center justify-center rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-1.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-3)]" style={MONO}>
-      {kind === "slides" ? "PPT" : kind === "excel" ? "XLSX" : kind === "word" ? "DOCX" : kind === "image" ? "IMG" : kind.toUpperCase()}
+    <span
+      aria-hidden
+      className="relative inline-flex h-9 w-8 shrink-0 items-end justify-center rounded-[5px] border border-[var(--border-1)] bg-[var(--surface-0)] pb-1 text-[8.5px] font-semibold tracking-[0.04em] text-[var(--brand-700)]"
+      style={MONO}
+    >
+      <span className="absolute right-[-1px] top-[-1px] h-2.5 w-2.5 rounded-bl-[3px] border-b border-l border-[var(--border-1)] bg-[var(--surface-1)]" />
+      {ext}
+    </span>
+  );
+}
+
+function AudienceTag({ audience }: { audience: LibraryAudience }) {
+  const a = AUDIENCE[audience];
+  return (
+    <span className="inline-flex items-center gap-1.5 whitespace-nowrap text-xs text-[var(--text-2)]" title={a.means}>
+      <a.icon aria-hidden className="h-3.5 w-3.5 text-[var(--text-4)]" />
+      {a.label}
     </span>
   );
 }
@@ -84,7 +127,7 @@ export function KnowledgeLibrary() {
   const q = useQuery({ queryKey: LIBRARY_KEY, queryFn: () => apiFetch<LibraryList>("/api/dispatch/library"), staleTime: 30_000 });
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<LibraryKind | "all">("all");
-  const [status, setStatus] = useState<LibraryStatus | "all">("all");
+  const [status, setStatus] = useState<StatusFilter>("all");
   const [audience, setAudience] = useState<LibraryAudience | "all">("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploadOpen, setUploadOpen] = useState(false);
@@ -99,7 +142,7 @@ export function KnowledgeLibrary() {
     return files.filter(
       (f) =>
         (kind === "all" || f.kind === kind) &&
-        (status === "all" || f.status === status) &&
+        (status === "all" || (status === "attention" ? needsLook(f.status) : f.status === status)) &&
         (audience === "all" || f.audience === audience) &&
         words.every((w) => `${f.title} ${f.fileName}`.toLowerCase().includes(w)),
     );
@@ -107,6 +150,12 @@ export function KnowledgeLibrary() {
   const kinds = useMemo(() => [...new Set(files.map((f) => f.kind))], [files]);
   const filtered = search || kind !== "all" || status !== "all" || audience !== "all";
   const allShownSelected = shown.length > 0 && shown.every((f) => selected.has(f.id));
+  const clearFilters = () => {
+    setSearch("");
+    setKind("all");
+    setStatus("all");
+    setAudience("all");
+  };
 
   function toggle(id: string) {
     setSelected((prev) => {
@@ -150,68 +199,57 @@ export function KnowledgeLibrary() {
   if (q.isLoading) return <LoadingState label="Opening the library…" variant="block" />;
   if (q.error || !q.data) {
     return (
-      <SettingsCard title="Files">
+      <SettingsCard title="Library">
         <p className="text-sm text-[var(--text-3)]">{q.error instanceof Error ? q.error.message : "The library didn't load."}</p>
       </SettingsCard>
     );
   }
   const { totals } = q.data;
-  const counts: { s: LibraryStatus; n: number }[] = [
-    { s: "ready", n: totals.ready },
-    { s: "processing", n: totals.processing },
-    { s: "review", n: totals.review },
-    { s: "failed", n: totals.failed },
-  ];
+  const attention = totals.review + totals.failed;
+  const empty = files.length === 0;
 
   return (
-    <div className="space-y-5">
+    <div className="space-y-6">
       <SettingsCard
-        title="Files"
+        title="Library"
+        description="Files Dispatch can read and quote when someone asks: policies, contracts, price lists, manuals, handbooks."
         right={
-          <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
-            Upload files
-          </Button>
+          empty ? null : (
+            <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
+              <ArrowUpTrayIcon aria-hidden className="h-4 w-4" />
+              Upload files
+            </Button>
+          )
         }
       >
-        <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-2">
-          <p className="text-sm text-[var(--text-3)]">
-            Files Dispatch can read and quote: policies, contracts, price lists, manuals, handbooks.{" "}
-            <span className="tabular-nums" style={MONO}>
-              {totals.files} file{totals.files === 1 ? "" : "s"} · {totals.passages.toLocaleString("en-GB")} passages
-            </span>
-          </p>
-          <div className="flex flex-wrap gap-1.5">
-            {counts
-              .filter((c) => c.n > 0)
-              .map((c) => (
-                <button
-                  key={c.s}
-                  type="button"
-                  aria-pressed={status === c.s}
-                  onClick={() => setStatus(status === c.s ? "all" : c.s)}
-                  className={cn(
-                    "inline-flex items-center gap-1.5 rounded-[4px] border px-2 py-0.5 text-xs text-[var(--text-2)] transition",
-                    status === c.s ? "border-[var(--brand-600)] bg-[var(--surface-1)]" : "border-[var(--border-2)] hover:bg-[var(--surface-1)]",
-                  )}
-                >
-                  <span aria-hidden className={cn("widget-status-dot", STATUS_DOT[c.s])} />
-                  <span className="tabular-nums" style={MONO}>
-                    {c.n}
-                  </span>{" "}
-                  {STATUS_LABEL[c.s].toLowerCase()}
-                </button>
-              ))}
-          </div>
-        </div>
-
-        {files.length === 0 ? (
-          <div className="mt-4">
-            <UploadBox onDone={refresh} />
+        {empty ? (
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_260px]">
+            <UploadBox onDone={refresh} hasFiles={false} />
+            <WorthAdding />
           </div>
         ) : (
           <>
+            <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--border-2)] sm:grid-cols-4">
+              <Figure label="Files" value={totals.files} />
+              <Figure label="Passages" value={totals.passages} hint="About a page each. Dispatch searches these." />
+              <Figure
+                label="Ready"
+                value={totals.ready}
+                tone="success"
+                pressed={status === "ready"}
+                onClick={() => setStatus(status === "ready" ? "all" : "ready")}
+              />
+              <Figure
+                label="Needs a look"
+                value={attention}
+                tone={attention ? "warning" : undefined}
+                pressed={status === "attention"}
+                onClick={attention ? () => setStatus(status === "attention" ? "all" : "attention") : undefined}
+              />
+            </div>
+
             <div className="mt-4 flex flex-wrap items-center gap-2">
-              <label className="relative min-w-[200px] flex-1">
+              <label className="relative min-w-[180px] flex-1">
                 <span className="sr-only">Search the library by name</span>
                 <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-4)]" />
                 <input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search by name" className="app-input-compact w-full pl-8" />
@@ -226,54 +264,50 @@ export function KnowledgeLibrary() {
               </select>
               <select aria-label="Who Dispatch reads it for" value={audience} onChange={(e) => setAudience(e.target.value as LibraryAudience | "all")} className="app-select-compact w-auto">
                 <option value="all">Read for anyone</option>
-                <option value="everyone">{AUDIENCE_LABEL.everyone}</option>
-                <option value="admins">{AUDIENCE_LABEL.admins}</option>
+                {AUDIENCE_ORDER.map((a) => (
+                  <option key={a} value={a}>
+                    {AUDIENCE[a].label}
+                  </option>
+                ))}
               </select>
               {filtered ? (
-                <button
-                  type="button"
-                  className="text-xs font-medium text-[var(--brand-700)] hover:underline"
-                  onClick={() => {
-                    setSearch("");
-                    setKind("all");
-                    setStatus("all");
-                    setAudience("all");
-                  }}
-                >
+                <button type="button" className="px-1 text-xs font-medium text-[var(--brand-700)] hover:underline" onClick={clearFilters}>
                   Clear
                 </button>
               ) : null}
             </div>
 
             {selected.size ? (
-              <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[8px] bg-[var(--text-1)] px-3 py-2 text-sm text-[var(--surface-0)]">
-                <span className="font-medium tabular-nums">{selected.size} selected</span>
-                <button type="button" disabled={!!busy} className="inline-flex items-center gap-1.5 hover:underline disabled:opacity-60" onClick={() => void reread([...selected])}>
-                  <ArrowPathIcon className="h-4 w-4" aria-hidden /> Read again
-                </button>
-                <span className="inline-flex items-center gap-3">
-                  <span className="opacity-70">Read for:</span>
-                  <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "everyone")}>
-                    {AUDIENCE_LABEL.everyone}
-                  </button>
-                  <button type="button" disabled={!!busy} className="hover:underline disabled:opacity-60" onClick={() => void setAudienceFor([...selected], "admins")}>
-                    {AUDIENCE_LABEL.admins}
-                  </button>
-                </span>
-                <button type="button" disabled={!!busy} className="inline-flex items-center gap-1.5 hover:underline disabled:opacity-60" onClick={() => setConfirmDelete([...selected])}>
-                  <TrashIcon className="h-4 w-4" aria-hidden /> Delete
-                </button>
-                <button type="button" aria-label="Clear the selection" className="ml-auto" onClick={() => setSelected(new Set())}>
+              <div className="mt-3 flex flex-wrap items-center gap-2 rounded-[10px] border border-[var(--brand-300)] bg-[var(--surface-brand)] px-3 py-2">
+                <span className="mr-1 text-sm font-medium tabular-nums text-[var(--brand-800)]">{selected.size} selected</span>
+                <Button type="button" variant="secondary" size="xs" disabled={!!busy} onClick={() => void reread([...selected])}>
+                  <ArrowPathIcon aria-hidden className="h-3.5 w-3.5" />
+                  Read again
+                </Button>
+                {AUDIENCE_ORDER.map((a) => {
+                  const A = AUDIENCE[a];
+                  return (
+                    <Button key={a} type="button" variant="secondary" size="xs" disabled={!!busy} onClick={() => void setAudienceFor([...selected], a)}>
+                      <A.icon aria-hidden className="h-3.5 w-3.5" />
+                      {a === "admins" ? "Admins only" : "For everyone"}
+                    </Button>
+                  );
+                })}
+                <Button type="button" variant="danger" size="xs" disabled={!!busy} onClick={() => setConfirmDelete([...selected])}>
+                  <TrashIcon aria-hidden className="h-3.5 w-3.5" />
+                  Delete
+                </Button>
+                <button type="button" aria-label="Clear the selection" className="ml-auto inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--brand-800)] hover:bg-[var(--surface-0)]" onClick={() => setSelected(new Set())}>
                   <XMarkIcon className="h-4 w-4" aria-hidden />
                 </button>
               </div>
             ) : null}
 
             <div className="app-table-shell mt-3 overflow-x-auto">
-              <table className="app-table min-w-[820px]">
+              <table className="app-table min-w-[760px]">
                 <thead>
                   <tr>
-                    <th className="w-[36px]">
+                    <th className="w-[40px]">
                       <input
                         type="checkbox"
                         aria-label="Select every file shown"
@@ -282,44 +316,51 @@ export function KnowledgeLibrary() {
                       />
                     </th>
                     <th className="text-left">Name</th>
-                    <th className="text-left w-[212px]">Read for</th>
-                    <th className="w-[80px] text-right">Used</th>
-                    <th className="text-left w-[110px]">Updated</th>
-                    <th className="text-left w-[130px]">Status</th>
-                    <th className="w-[120px]">
+                    <th className="w-[130px] text-left">Read for</th>
+                    <th className="w-[72px] text-right">Used</th>
+                    <th className="w-[110px] text-left">Updated</th>
+                    <th className="w-[140px] text-left">Status</th>
+                    <th className="w-[52px]">
                       <span className="sr-only">Actions</span>
                     </th>
                   </tr>
                 </thead>
                 <tbody>
                   {shown.map((f) => (
-                    <tr key={f.id} className={selected.has(f.id) ? "bg-[var(--surface-1)]" : undefined}>
+                    <tr key={f.id} className={selected.has(f.id) ? "bg-[var(--surface-brand-soft)]" : undefined}>
                       <td>
                         <input type="checkbox" aria-label={`Select ${f.title}`} checked={selected.has(f.id)} onChange={() => toggle(f.id)} />
                       </td>
                       <td>
-                        <button type="button" onClick={() => setPreviewId(f.id)} className="flex min-w-0 items-center gap-2.5 text-left">
-                          <KindChip kind={f.kind} />
+                        <button type="button" onClick={() => setPreviewId(f.id)} className="group flex min-w-0 max-w-full items-center gap-3 text-left">
+                          <KindTile kind={f.kind} />
                           <span className="min-w-0">
-                            <span className="block truncate text-sm font-medium text-[var(--text-1)]" title={f.title}>
-                              {f.title}
-                              {f.version > 1 ? <span className="ml-1.5 text-xs font-normal text-[var(--text-4)]">v{f.version}</span> : null}
+                            <span className="flex min-w-0 items-baseline gap-1.5">
+                              <span className="truncate text-sm font-medium text-[var(--text-1)] group-hover:text-[var(--brand-700)]" title={f.title}>
+                                {f.title}
+                              </span>
+                              {f.version > 1 ? (
+                                <span className="shrink-0 text-[10.5px] text-[var(--text-4)]" style={MONO}>
+                                  v{f.version}
+                                </span>
+                              ) : null}
                             </span>
                             <span className="block truncate text-xs text-[var(--text-4)]" title={f.fileName}>
                               {f.fileName} · {formatBytes(f.sizeBytes)}
                             </span>
+                            {needsLook(f.status) && f.statusDetail ? (
+                              <span
+                                className={cn("mt-0.5 block max-w-[440px] truncate text-xs", f.status === "failed" ? "text-[var(--danger-700)]" : "text-[var(--warning-500)]")}
+                                title={f.statusDetail}
+                              >
+                                {f.statusDetail}
+                              </span>
+                            ) : null}
                           </span>
                         </button>
                       </td>
                       <td>
-                        <Segmented
-                          label={`Who Dispatch reads ${f.title} for`}
-                          value={f.audience}
-                          options={AUDIENCE_OPTIONS}
-                          onChange={(a) => {
-                            if (!busy && a !== f.audience) void setAudienceFor([f.id], a);
-                          }}
-                        />
+                        <AudienceTag audience={f.audience} />
                       </td>
                       <td className="text-right tabular-nums text-sm text-[var(--text-2)]" style={MONO} title={f.lastCitedAt ? `Last used ${formatRelative(f.lastCitedAt)}` : "Not used yet"}>
                         {f.citedCount ? `${f.citedCount}×` : "—"}
@@ -328,26 +369,25 @@ export function KnowledgeLibrary() {
                       <td>
                         <StatusText status={f.status} detail={f.statusDetail} />
                       </td>
-                      <td>
-                        <div className="flex items-center justify-end gap-0.5">
-                          <IconAction label={`Preview ${f.title}`} onClick={() => setPreviewId(f.id)} icon={EyeIcon} />
-                          <a
-                            href={`/api/dispatch/library/${f.id}/file`}
-                            aria-label={`Download ${f.title}`}
-                            title="Download"
-                            className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
-                          >
-                            <ArrowDownTrayIcon className="h-4 w-4" aria-hidden />
-                          </a>
-                          <IconAction label={`Delete ${f.title}`} onClick={() => setConfirmDelete([f.id])} icon={TrashIcon} />
-                        </div>
+                      <td className="text-right">
+                        <RowMenu
+                          file={f}
+                          disabled={!!busy}
+                          onPreview={() => setPreviewId(f.id)}
+                          onReread={() => void reread([f.id])}
+                          onAudience={(a) => void setAudienceFor([f.id], a)}
+                          onDelete={() => setConfirmDelete([f.id])}
+                        />
                       </td>
                     </tr>
                   ))}
                   {!shown.length ? (
                     <tr>
-                      <td colSpan={7} className="py-8 text-center text-sm text-[var(--text-3)]">
-                        No file matches. <button type="button" className="font-medium text-[var(--brand-700)] hover:underline" onClick={() => { setSearch(""); setKind("all"); setStatus("all"); setAudience("all"); }}>Clear the filters</button>
+                      <td colSpan={7} className="py-10 text-center text-sm text-[var(--text-3)]">
+                        No file matches.{" "}
+                        <button type="button" className="font-medium text-[var(--brand-700)] hover:underline" onClick={clearFilters}>
+                          Clear the filters
+                        </button>
                       </td>
                     </tr>
                   ) : null}
@@ -362,15 +402,17 @@ export function KnowledgeLibrary() {
       </SettingsCard>
 
       <SettingsCard title="How Dispatch uses them">
-        <ul className="space-y-1.5 text-sm text-[var(--text-2)]">
-          <li>Each file is read once when it&rsquo;s uploaded, and split into passages of about a page. Scans and pictures are read by Claude, on your Anthropic key.</li>
-          <li>When someone asks about a policy, a price, a contract or a manual, Dispatch searches the passages and quotes the file by name.</li>
-          <li>
-            <strong className="font-medium text-[var(--text-1)]">Admins only</strong> (the default) means Admins and Super Admins, and never in a Slack channel.{" "}
-            <strong className="font-medium text-[var(--text-1)]">Everyone</strong> means anyone at Gitwork who can use Dispatch, anywhere it answers.
-          </li>
-          <li>Uploading a file with the same name again saves it as a new version: it keeps its settings and its count.</li>
-        </ul>
+        <ol className="grid gap-3 sm:grid-cols-3">
+          <Step n={1} icon={ArrowUpTrayIcon} title="You upload a file">
+            Choose who it&rsquo;s read for. The same name again saves a new version, keeping its settings and its count.
+          </Step>
+          <Step n={2} icon={ScissorsIcon} title="It's read once">
+            Split into passages of about a page. Scans and pictures are read by Claude, on your Anthropic key.
+          </Step>
+          <Step n={3} icon={ChatBubbleBottomCenterTextIcon} title="Dispatch quotes it">
+            When someone asks about a policy, a price, a contract or a manual, it searches the passages and names the file.
+          </Step>
+        </ol>
       </SettingsCard>
 
       <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />
@@ -385,40 +427,206 @@ export function KnowledgeLibrary() {
         />
       ) : null}
       <Modal open={!!confirmDelete} onClose={() => setConfirmDelete(null)} title={confirmDelete?.length === 1 ? "Delete this file?" : `Delete ${confirmDelete?.length ?? 0} files?`}>
-        <p className="text-sm text-[var(--text-2)]">
-          Dispatch stops reading {confirmDelete?.length === 1 ? "it" : "them"} straight away, and the upload is gone for good. Download a copy first if you might need it.
-        </p>
-        <div className="mt-5 flex justify-end gap-2">
-          <Button type="button" variant="secondary" onClick={() => setConfirmDelete(null)}>
-            Keep
-          </Button>
-          <Button type="button" variant="danger" loading={busy === "delete"} onClick={() => confirmDelete && void remove(confirmDelete)}>
-            Delete
-          </Button>
+        <div className="p-5">
+          <p className="text-sm text-[var(--text-2)]">
+            Dispatch stops reading {confirmDelete?.length === 1 ? "it" : "them"} straight away, and the upload is gone for good. Download a copy first if you might need it.
+          </p>
+          <div className="mt-5 flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setConfirmDelete(null)}>
+              Keep
+            </Button>
+            <Button type="button" variant="danger" loading={busy === "delete"} onClick={() => confirmDelete && void remove(confirmDelete)}>
+              Delete
+            </Button>
+          </div>
         </div>
       </Modal>
     </div>
   );
 }
 
-function IconAction({ label, onClick, icon: Icon }: { label: string; onClick: () => void; icon: typeof EyeIcon }) {
+/** One figure in the frame along the top: a mono number over a small label; a filter when clickable. */
+function Figure({
+  label,
+  value,
+  hint,
+  tone,
+  pressed,
+  onClick,
+}: {
+  label: string;
+  value: number;
+  hint?: string;
+  tone?: "success" | "warning";
+  pressed?: boolean;
+  onClick?: () => void;
+}) {
+  const body = (
+    <>
+      <span className={cn("block text-[22px] font-medium leading-none tabular-nums", tone === "warning" ? "text-[var(--warning-500)]" : tone === "success" ? "text-[var(--success-500)]" : "text-[var(--text-1)]")} style={MONO}>
+        {value.toLocaleString("en-GB")}
+      </span>
+      <span className="mt-1.5 block text-xs text-[var(--text-3)]">{label}</span>
+    </>
+  );
+  const cls = "block px-4 py-3 text-left";
+  if (!onClick) {
+    return (
+      <div className={cn(cls, "bg-[var(--surface-0)]")} title={hint}>
+        {body}
+      </div>
+    );
+  }
   return (
-    <button
-      type="button"
-      aria-label={label}
-      title={label.split(" ")[0]}
-      onClick={onClick}
-      className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
-    >
-      <Icon className="h-4 w-4" aria-hidden />
+    <button type="button" aria-pressed={pressed} onClick={onClick} title={pressed ? "Show every file" : `Show only: ${label.toLowerCase()}`} className={cn(cls, "transition-colors", pressed ? "bg-[var(--surface-brand-soft)]" : "bg-[var(--surface-0)] hover:bg-[var(--surface-1)]")}>
+      {body}
     </button>
+  );
+}
+
+function Step({ n, icon: StepIcon, title, children }: { n: number; icon: Icon; title: string; children: ReactNode }) {
+  return (
+    <li className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-4">
+      <div className="flex items-center justify-between">
+        <span aria-hidden className="inline-flex h-8 w-8 items-center justify-center rounded-[8px] border border-[var(--brand-100)] bg-[var(--surface-brand-soft)] text-[var(--brand-700)]">
+          <StepIcon className="h-4 w-4" />
+        </span>
+        <span className="text-[10px] tracking-[0.12em] text-[var(--text-4)]" style={MONO}>
+          {String(n).padStart(2, "0")}
+        </span>
+      </div>
+      <p className="mt-3 text-sm font-semibold text-[var(--text-1)]">{title}</p>
+      <p className="mt-1 text-xs leading-[1.5] text-[var(--text-3)]">{children}</p>
+    </li>
+  );
+}
+
+/** Beside the empty drop zone: what's worth putting here, so the first upload isn't a guess. */
+function WorthAdding() {
+  const items: { icon: Icon; title: string; eg: string }[] = [
+    { icon: BookOpenIcon, title: "Handbooks and policies", eg: "Staff handbook, leave, expenses" },
+    { icon: ScaleIcon, title: "Contracts and templates", eg: "MSA, NDA, statements of work" },
+    { icon: CurrencyPoundIcon, title: "Prices and rates", eg: "Rate card, day rates, price list" },
+    { icon: WrenchScrewdriverIcon, title: "Manuals and how-tos", eg: "Onboarding, runbooks, checklists" },
+  ];
+  return (
+    <div>
+      <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={MONO}>
+        Worth adding
+      </p>
+      <ul className="mt-2.5 space-y-3">
+        {items.map((it) => (
+          <li key={it.title} className="flex items-start gap-3">
+            <span aria-hidden className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]">
+              <it.icon className="h-4 w-4" />
+            </span>
+            <span className="min-w-0">
+              <span className="block text-sm font-medium text-[var(--text-1)]">{it.title}</span>
+              <span className="block text-xs text-[var(--text-3)]">{it.eg}</span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="mt-4 text-xs text-[var(--text-4)]">Up to {Math.round(LIBRARY_MAX_BYTES / 1_048_576)} MB a file. Only Super Admins can add or change files.</p>
+    </div>
+  );
+}
+
+/** A row's rare actions, in one quiet menu (DESIGN.md → "Which control, in Settings"). */
+function RowMenu({
+  file: f,
+  disabled,
+  onPreview,
+  onReread,
+  onAudience,
+  onDelete,
+}: {
+  file: LibraryRow;
+  disabled: boolean;
+  onPreview: () => void;
+  onReread: () => void;
+  onAudience: (a: LibraryAudience) => void;
+  onDelete: () => void;
+}) {
+  const other: LibraryAudience = f.audience === "admins" ? "everyone" : "admins";
+  const Other = AUDIENCE[other];
+  const row = (icon: Icon, label: string, onClick: () => void, danger = false) => {
+    const I = icon;
+    return (
+      <MenuItem>
+        <button type="button" disabled={disabled} onClick={onClick} className={cn(menuItem, "gap-2.5 disabled:opacity-50", danger && "text-[var(--danger-700)]")}>
+          <I aria-hidden className="h-4 w-4 shrink-0" />
+          {label}
+        </button>
+      </MenuItem>
+    );
+  };
+  return (
+    <Menu>
+      <MenuButton
+        aria-label={`Actions for ${f.title}`}
+        className="inline-flex h-8 w-8 items-center justify-center rounded-[6px] text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)] data-[open]:bg-[var(--surface-1)]"
+      >
+        <EllipsisHorizontalIcon aria-hidden className="h-5 w-5" />
+      </MenuButton>
+      <MenuItems anchor="bottom end" className={cn(menuPanel, "w-[210px]")}>
+        {row(EyeIcon, "Preview", onPreview)}
+        <MenuItem>
+          <a href={`/api/dispatch/library/${f.id}/file`} className={cn(menuItem, "gap-2.5")}>
+            <ArrowDownTrayIcon aria-hidden className="h-4 w-4 shrink-0" />
+            Download
+          </a>
+        </MenuItem>
+        {row(ArrowPathIcon, "Read again", onReread)}
+        {row(Other.icon, other === "everyone" ? "Read for everyone" : "Read for Admins only", () => onAudience(other))}
+        <div className="my-1 h-px bg-[var(--border-2)]" />
+        {row(TrashIcon, "Delete", onDelete, true)}
+      </MenuItems>
+    </Menu>
+  );
+}
+
+/** Who Dispatch reads the upload for, as two cards that say what each means. */
+function AudiencePicker({ value, onChange }: { value: LibraryAudience; onChange: (a: LibraryAudience) => void }) {
+  return (
+    <fieldset>
+      <legend className="mb-1.5 text-xs font-medium text-[var(--text-2)]">Dispatch reads them for</legend>
+      <div className="grid gap-2 sm:grid-cols-2">
+        {AUDIENCE_ORDER.map((a) => {
+          const A = AUDIENCE[a];
+          const on = value === a;
+          return (
+            <label
+              key={a}
+              className={cn(
+                "flex cursor-pointer items-start gap-2.5 rounded-[10px] border px-3 py-2.5 transition-colors has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-[var(--brand-300)]",
+                on ? "border-[var(--brand-300)] bg-[var(--surface-brand)]" : "border-[var(--border-2)] bg-[var(--surface-0)] hover:border-[var(--border-1)]",
+              )}
+            >
+              <input type="radio" name="library-audience" value={a} checked={on} onChange={() => onChange(a)} className="sr-only" />
+              <A.icon aria-hidden className={cn("mt-0.5 h-4 w-4 shrink-0", on ? "text-[var(--brand-700)]" : "text-[var(--text-4)]")} />
+              <span className="min-w-0">
+                <span className={cn("block text-sm font-medium", on ? "text-[var(--brand-800)]" : "text-[var(--text-1)]")}>
+                  {A.label}
+                  {a === "admins" ? <span className="ml-1.5 text-xs font-normal text-[var(--text-4)]">default</span> : null}
+                </span>
+                <span className="block text-xs text-[var(--text-3)]">{A.means}</span>
+              </span>
+            </label>
+          );
+        })}
+      </div>
+    </fieldset>
   );
 }
 
 type UploadReply = { file?: LibraryRow; conflict?: Conflict["existing"] };
 
-/** The drop zone, its two choices, and what became of each file. Used inline when the library is empty, and in the dialog. */
-function UploadBox({ onDone }: { onDone: () => unknown }) {
+/**
+ * The drop zone, who the files are read for, and what became of each file. Inline when the library
+ * is empty (where a name can't clash yet, so the clash choice is left out), and in the dialog.
+ */
+function UploadBox({ onDone, hasFiles }: { onDone: () => unknown; hasFiles: boolean }) {
   const [audience, setAudience] = useState<LibraryAudience>("admins");
   const [match, setMatch] = useState<MatchMode>("version");
   const [results, setResults] = useState<LibraryRow[]>([]);
@@ -452,7 +660,7 @@ function UploadBox({ onDone }: { onDone: () => unknown }) {
   }
 
   return (
-    <div>
+    <div className="min-w-0 space-y-4">
       <AnimatedFileUpload
         multiple
         maxFiles={20}
@@ -466,27 +674,26 @@ function UploadBox({ onDone }: { onDone: () => unknown }) {
           await send(item.rawFile, match, onProgress);
         }}
       />
-      <div className="mt-3 grid gap-3 sm:grid-cols-2">
-        <div className="block text-xs text-[var(--text-3)]">
-          <span className="mb-1 block">Dispatch reads them for</span>
-          <Segmented label="Who Dispatch reads them for" value={audience} options={AUDIENCE_OPTIONS} onChange={setAudience} />
-        </div>
-        <label className="block text-xs text-[var(--text-3)]">
+      <AudiencePicker value={audience} onChange={setAudience} />
+      {hasFiles ? (
+        <label className="block max-w-[360px] text-xs font-medium text-[var(--text-2)]">
           If a file with the same name is already here
-          <select value={match} onChange={(e) => setMatch(e.target.value as MatchMode)} className="app-select-compact mt-1 w-full">
+          <select value={match} onChange={(e) => setMatch(e.target.value as MatchMode)} className="app-select-compact mt-1.5 w-full font-normal">
             <option value="version">Save it as a new version</option>
             <option value="both">Keep both</option>
             <option value="ask">Ask me each time</option>
           </select>
         </label>
-      </div>
+      ) : null}
 
       {conflicts.length || results.length ? (
-        <ul className="mt-4 space-y-2" aria-live="polite">
+        <ul className="space-y-2" aria-live="polite">
           {conflicts.map((c) => (
-            <li key={`c-${c.file.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[8px] border border-[var(--warning-500)] px-3 py-2.5 text-sm">
+            <li key={`c-${c.file.name}`} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[10px] border border-[var(--warning-500)] bg-[var(--warning-50)] px-3 py-2.5 text-sm">
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-[var(--text-1)]">{c.file.name}</span>
+                <span className="block truncate font-medium text-[var(--text-1)]" title={c.file.name}>
+                  {c.file.name}
+                </span>
                 <span className="block text-xs text-[var(--text-3)]">
                   &ldquo;{c.existing.title}&rdquo; (v{c.existing.version}) is already in the library.
                 </span>
@@ -500,15 +707,21 @@ function UploadBox({ onDone }: { onDone: () => unknown }) {
             </li>
           ))}
           {results.map((f) => (
-            <li key={f.id} className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[8px] border border-[var(--border-2)] px-3 py-2.5 text-sm">
-              <KindChip kind={f.kind} />
+            <li key={f.id} className="flex items-center gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 text-sm">
+              <KindTile kind={f.kind} />
               <span className="min-w-0 flex-1">
-                <span className="block truncate font-medium text-[var(--text-1)]">
-                  {f.title}
-                  {f.version > 1 ? <span className="ml-1.5 text-xs font-normal text-[var(--text-4)]">v{f.version}</span> : null}
+                <span className="flex min-w-0 items-baseline gap-1.5">
+                  <span className="truncate font-medium text-[var(--text-1)]" title={f.title}>
+                    {f.title}
+                  </span>
+                  {f.version > 1 ? (
+                    <span className="shrink-0 text-[10.5px] text-[var(--text-4)]" style={MONO}>
+                      v{f.version}
+                    </span>
+                  ) : null}
                 </span>
-                <span className="block text-xs text-[var(--text-3)]">
-                  {f.status === "ready" ? `Ready · ${f.charCount.toLocaleString("en-GB")} characters read` : (f.statusDetail ?? STATUS_LABEL[f.status])}
+                <span className="block truncate text-xs text-[var(--text-3)]" title={f.statusDetail ?? undefined}>
+                  {f.status === "ready" ? `${f.charCount.toLocaleString("en-GB")} characters read · ${AUDIENCE[f.audience].label}` : (f.statusDetail ?? STATUS_LABEL[f.status])}
                 </span>
               </span>
               <StatusText status={f.status} />
@@ -522,13 +735,15 @@ function UploadBox({ onDone }: { onDone: () => unknown }) {
 
 function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => unknown }) {
   return (
-    <Modal open={open} onClose={onClose} title="Upload to the library" panelClassName="max-w-[640px]">
-      <p className="-mt-1 mb-4 text-sm text-[var(--text-3)]">Each file is ready for Dispatch as soon as it says Ready. Only Super Admins can add or change files.</p>
-      <UploadBox onDone={onDone} />
-      <div className="mt-5 flex justify-end">
-        <Button type="button" variant="primary" onClick={onClose}>
-          Done
-        </Button>
+    <Modal open={open} onClose={onClose} title="Upload to the library" panelClassName="w-full max-w-[640px]">
+      <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
+        <p className="mb-4 text-sm text-[var(--text-3)]">Each file is ready for Dispatch as soon as it says Ready.</p>
+        <UploadBox onDone={onDone} hasFiles />
+        <div className="mt-5 flex justify-end">
+          <Button type="button" variant="primary" onClick={onClose}>
+            Done
+          </Button>
+        </div>
       </div>
     </Modal>
   );
@@ -575,62 +790,86 @@ function PreviewDialog({
   }
 
   return (
-    <Modal open onClose={onClose} title="What Dispatch reads" panelClassName="max-w-[760px]">
-      {!f ? (
-        <LoadingState label="Opening the file…" variant="block" />
-      ) : (
-        <div>
-          <label className="block text-xs text-[var(--text-3)]">
-            Title
-            <span className="mt-1 flex gap-2">
-              <input value={value} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void rename()} className="app-input-compact flex-1" />
-              {title !== null && value.trim() !== f.title ? (
-                <Button type="button" variant="primary" size="sm" loading={saving} onClick={() => void rename()}>
-                  Save
-                </Button>
-              ) : null}
-            </span>
-          </label>
-          <dl className="mt-3 grid grid-cols-2 gap-x-4 gap-y-1.5 text-xs sm:grid-cols-4">
-            {[
-              ["File", `${f.fileName}`],
-              ["Type", `${KIND_LABEL[f.kind]} · ${formatBytes(f.sizeBytes)}`],
-              ["Version", `v${f.version}`],
-              ["Read for", AUDIENCE_LABEL[f.audience]],
-              ["Uploaded by", f.uploadedBy ?? "—"],
-              ["Updated", formatRelative(f.updatedAt)],
-              ["Used by Dispatch", f.citedCount ? `${f.citedCount}×, last ${formatRelative(f.lastCitedAt!)}` : "Not yet"],
-              ["Read", `${f.charCount.toLocaleString("en-GB")} characters`],
-            ].map(([k, v]) => (
-              <div key={k} className="min-w-0">
-                <dt className="text-[var(--text-4)]">{k}</dt>
-                <dd className="truncate text-[var(--text-2)]" title={v}>
-                  {v}
-                </dd>
-              </div>
-            ))}
-          </dl>
-          <div className="mt-3 flex flex-wrap items-center gap-2">
-            <StatusText status={f.status} />
-            {f.statusDetail ? <span className="text-xs text-[var(--text-3)]">{f.statusDetail}</span> : null}
+    <Modal open onClose={onClose} title="What Dispatch reads" panelClassName="w-full max-w-[760px]">
+      <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
+        {!f ? (
+          <LoadingState label="Opening the file…" variant="block" />
+        ) : (
+          <div>
+            <div className="flex items-start gap-3">
+              <KindTile kind={f.kind} />
+              <label className="block min-w-0 flex-1 text-xs text-[var(--text-3)]">
+                <span className="sr-only">Title</span>
+                <span className="flex gap-2">
+                  <input value={value} onChange={(e) => setTitle(e.target.value)} onKeyDown={(e) => e.key === "Enter" && void rename()} className="app-input-compact flex-1 font-medium" aria-label="Title" />
+                  {title !== null && value.trim() !== f.title ? (
+                    <Button type="button" variant="primary" size="sm" loading={saving} onClick={() => void rename()}>
+                      Save
+                    </Button>
+                  ) : null}
+                </span>
+                <span className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1">
+                  <StatusText status={f.status} detail={f.statusDetail} />
+                  {f.statusDetail ? <span className="text-[var(--text-3)]">{f.statusDetail}</span> : null}
+                </span>
+              </label>
+            </div>
+            <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--border-2)] sm:grid-cols-4">
+              {[
+                ["File", f.fileName],
+                ["Type", `${KIND_LABEL[f.kind]} · ${formatBytes(f.sizeBytes)}`],
+                ["Version", `v${f.version}`],
+                ["Read for", AUDIENCE[f.audience].label],
+                ["Uploaded by", f.uploadedBy ?? "—"],
+                ["Updated", formatRelative(f.updatedAt)],
+                ["Used by Dispatch", f.citedCount ? `${f.citedCount}×, last ${formatRelative(f.lastCitedAt!)}` : "Not yet"],
+                ["Read", `${f.charCount.toLocaleString("en-GB")} characters`],
+              ].map(([k, v]) => (
+                <div key={k} className="min-w-0 bg-[var(--surface-0)] px-3 py-2">
+                  <dt className="text-[10px] uppercase tracking-[0.6px] text-[var(--text-4)]" style={MONO}>
+                    {k}
+                  </dt>
+                  <dd className="mt-0.5 truncate text-xs text-[var(--text-1)]" title={v}>
+                    {v}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <div className="mt-4 flex items-center gap-1.5 text-xs text-[var(--text-3)]">
+              <DocumentMagnifyingGlassIcon aria-hidden className="h-4 w-4 text-[var(--text-4)]" />
+              The text Dispatch searches
+            </div>
+            <pre className="mt-1.5 max-h-[min(40vh,360px)] overflow-auto whitespace-pre-wrap break-words rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-4 text-xs leading-relaxed text-[var(--text-2)]" style={MONO}>
+              {preview.text || "No text was read from this file."}
+              {preview.total > preview.text.length ? `\n\n… and ${(preview.total - preview.text.length).toLocaleString("en-GB")} more characters.` : ""}
+            </pre>
+            <div className="mt-4 flex flex-wrap items-center gap-2">
+              <Button type="button" variant="danger" disabled={busy} onClick={onDelete}>
+                <TrashIcon aria-hidden className="h-4 w-4" />
+                Delete
+              </Button>
+              <span className="flex-1" />
+              <Button
+                type="button"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  onReread();
+                  void q.refetch();
+                }}
+              >
+                <ArrowPathIcon aria-hidden className="h-4 w-4" />
+                Read again
+              </Button>
+              <a href={`/api/dispatch/library/${id}/file`} className={buttonStyles({ variant: "secondary" })}>
+                <ArrowDownTrayIcon className="h-4 w-4" aria-hidden />
+                Download
+              </a>
+            </div>
           </div>
-          <pre className="mt-3 max-h-[min(46vh,420px)] overflow-auto whitespace-pre-wrap break-words rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3 text-xs leading-relaxed text-[var(--text-2)]" style={MONO}>
-            {preview.text || "No text was read from this file."}
-            {preview.total > preview.text.length ? `\n\n… and ${(preview.total - preview.text.length).toLocaleString("en-GB")} more characters.` : ""}
-          </pre>
-          <div className="mt-4 flex flex-wrap justify-end gap-2">
-            <Button type="button" variant="secondary" disabled={busy} onClick={onDelete}>
-              Delete
-            </Button>
-            <Button type="button" variant="secondary" disabled={busy} onClick={() => { onReread(); void q.refetch(); }}>
-              Read again
-            </Button>
-            <a href={`/api/dispatch/library/${id}/file`} className={buttonStyles({ variant: "secondary", className: "inline-flex items-center gap-1.5" })}>
-              <ArrowDownTrayIcon className="h-4 w-4" aria-hidden /> Download
-            </a>
-          </div>
-        </div>
-      )}
+        )}
+      </div>
     </Modal>
   );
 }
+

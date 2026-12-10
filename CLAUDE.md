@@ -1043,3 +1043,4 @@ be resolved by reading. Do not renumber either one.
 - **§285** — The bell has tabs, and only what's for you counts
 - **§286** — HQ's five places share one header, drawn once
 - **§287** — Settings: your profile banner, Appearance in pictures, and a calmer People & access
+- **§288** — The knowledge base opens on its diagram, and the Library stops looking risky
