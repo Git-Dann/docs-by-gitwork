@@ -1,5 +1,5 @@
 /**
- * Settings → Dependencies (§247): what Foundry runs on and what's out of date, assembled live so
+ * Settings → Dependencies (§248): what Foundry runs on and what's out of date, assembled live so
  * nobody has to run an audit by hand.
  *
  * - **Installed** versions come from the snapshot baked into the image at build time
@@ -291,7 +291,7 @@ export async function loadSnapshot(cwd = process.cwd()): Promise<{ snapshot: Dep
     const reason = (data as { error?: unknown } | null)?.error;
     if (typeof reason === "string") buildNote = reason;
   } catch {
-    // Not baked in (dev, or an image built before §247): fall through to the checkout.
+    // Not baked in (dev, or an image built before §248): fall through to the checkout.
   }
   try {
     const [pkg, lock] = await Promise.all([readJson(join(cwd, "package.json")), readJson(join(cwd, "package-lock.json"))]);

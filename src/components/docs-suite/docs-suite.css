@@ -1,5 +1,5 @@
 /*
- * Foundry skin for the Press and Grid editors.
+ * Foundry skin for the Press editor.
  *
  * Both packages ship their chrome CSS as a SEPARATE entry the host is expected to import —
  * `@casualoffice/docs/styles.css` and `@casualoffice/sheets/styles` — and neither JS entry pulls
@@ -23,13 +23,8 @@
  * Foundry's dark values, not a second dark palette sitting beside them. `color-scheme: dark` is
  * left to the package's rule, so native controls inside the editor still darken.
  *
- * Grid is two things, and only one of them is token-driven. The GRID SURFACE (Univer) is not —
- * its CSS is Tailwind-compiled with literal colours and a `.univer-dark` class — so it still
- * takes its light/dark cue from the `appearance` prop (see grid-editor.tsx). But the CHROME
- * around it (menus, toolbar, formula bar, sheet tabs, status bar) reads `--cs-chrome-*`, and
- * each of those resolves through a `--color-*` name with a hardcoded fallback. Those are the
- * SAME names Press uses, so the remap below is the Press one again, pointed at the grid — which
- * is why the two editors look like one product rather than two vendors (§226).
+ * This file skinned Grid as well until §247 parked it. The `--color-*` remap it needed was the
+ * Press one pointed at the grid; it went with the editor.
  */
 
 /* ------------------------------------------------------------------ *
@@ -140,50 +135,6 @@
   word-wrap: break-word;
   tab-size: 48;
   -moz-tab-size: 48;
-}
-
-/* ------------------------------------------------------------------ *
- * Grid — the frame around the grid
- * ------------------------------------------------------------------ */
-
-.foundry-grid {
-  background: var(--surface-canvas);
-}
-
-/*
- * The chrome's palette (§226).
- *
- * `CasualSheets` sets `--cs-chrome-*` as INLINE STYLE on its own container, each one
- * `var(--color-<x>, <hardcoded fallback>)`. Foundry does not define the `--color-*` family —
- * it uses `--surface-*` / `--text-*` / `--border-*` — so without this every bar fell back to
- * the vendor's greys and Grid looked like a different product from Press.
- *
- * Declared on `.foundry-grid`, NOT `:root`: these names are the vendor's, and putting them on
- * the document root is exactly the mistake that cost Foundry its serif on every Press page
- * (§225). They stay on the one element that needs them.
- *
- * Foundry's own tokens already flip under `[data-theme="dark"]` on <html>, so the chrome
- * follows the Foundry theme switch through these rather than needing a second dark palette.
- */
-.foundry-grid {
-  /* The RAISED surface, not the recessed one — the same figure/ground pair Press's chrome was
-     moved onto in §222, for the same reason: on `--surface-1` the bars are all but the value of
-     the canvas behind them and the toolbar floats with no edge. Set here rather than learned
-     again from a screenshot. */
-  --color-surface-strip: var(--surface-0);
-  --color-surface: var(--surface-0);
-  --color-text: var(--text-1);
-  --color-text-secondary: var(--text-2);
-  --color-divider: var(--border-3);
-  --color-hover: var(--surface-1);
-  --color-selected: var(--surface-brand-soft);
-  --color-accent: var(--brand-500);
-}
-
-/* Univer draws its own 1px outlines; this keeps the editor from butting straight against the
-   app chrome without touching anything inside it. */
-.foundry-grid > * {
-  border-top: 1px solid var(--border-3);
 }
 
 /*

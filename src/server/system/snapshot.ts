@@ -1,6 +1,6 @@
 /**
  * What Foundry was built with: every direct dependency at the version the lockfile resolved, and
- * every installed package (direct or not) for the advisory check. §247.
+ * every installed package (direct or not) for the advisory check. §248.
  *
  * Built at image build time by `deploy/dependency-snapshot.ts` and baked into the image, because
  * the running container has no package-lock.json (the standalone output doesn't carry it), and

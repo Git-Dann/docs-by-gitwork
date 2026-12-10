@@ -1,13 +1,11 @@
 /**
- * Packages we keep behind on purpose, and why (§247). Shown beside the row so "64 majors behind"
+ * Packages we keep behind on purpose, and why (§248). Shown beside the row so "64 majors behind"
  * reads as a list of decisions, not a list of chores. Keep it short and keep the reasons true:
  * remove an entry the day its reason stops holding.
  *
  * A key ending in "/*" covers a whole scope.
  */
 const HELD_BACK: Record<string, string> = {
-  "@univerjs/*":
-    "Grid's spreadsheet engine. All of these move together, and only with a reason: the editor took real work to get right (§208, §226, §229).",
   three: "Pinned: vanta's animated backgrounds need this older three.",
   "web-tree-sitter": "Pinned to match the grammar ABI of tree-sitter-wasms 0.1.13.",
   "tree-sitter-wasms": "Pinned, together with web-tree-sitter.",

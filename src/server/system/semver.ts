@@ -1,5 +1,5 @@
 /**
- * The small slice of semver Settings → Dependencies needs (§247): parse, compare, classify a bump,
+ * The small slice of semver Settings → Dependencies needs (§248): parse, compare, classify a bump,
  * and test a version against an advisory's `vulnerable_versions` range. Pure, no imports, so the
  * build-time snapshot script and the tests can use it without the app.
  *

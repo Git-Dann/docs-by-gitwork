@@ -1,5 +1,5 @@
 /**
- * Public, unauthenticated lookups for Settings → Dependencies (§247): the npm registry and
+ * Public, unauthenticated lookups for Settings → Dependencies (§248): the npm registry and
  * endoflife.date. Only package names and versions leave the server — never anything about the
  * workspace, its users or its data.
  *

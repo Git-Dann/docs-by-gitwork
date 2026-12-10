@@ -72,7 +72,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "analytics", // link-out rail entry — redirects to the full-page /app/analytics
   "audit",
   "developer",
-  "dependencies", // what Foundry runs on and what's out of date (§247), Admin+
+  "dependencies", // what Foundry runs on and what's out of date (§248), Admin+
   "privacy",
   "workspace", // legacy
 ];

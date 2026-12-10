@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DependenciesPanel } from "@/components/settings/dependencies-panel";
 import type { DependencyReport, PackageRow } from "@/server/system/types";
 
-/** Settings → Dependencies (§247): renders a report, and Refresh asks for a fresh one. */
+/** Settings → Dependencies (§248): renders a report, and Refresh asks for a fresh one. */
 
 const pkg = (p: Partial<PackageRow> & { name: string }): PackageRow => ({
   range: "^1.0.0",
