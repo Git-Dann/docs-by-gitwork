@@ -26,6 +26,7 @@ const AppearancePanel = dynamic(() => import("@/components/settings/appearance-p
 const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman-panel").then((m) => ({ default: m.ForemanPanel })));
 const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
 const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
+const KnowledgeLibrary = dynamic(() => import("@/components/settings/knowledge-library").then((m) => ({ default: m.KnowledgeLibrary })));
 const DeveloperTab = dynamic<{ apiKeyConfigured: boolean }>(() =>
   import("@/components/settings-panel").then((m) => ({ default: m.DeveloperTab })),
 );
@@ -62,6 +63,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "foreman",
   "dispatch",
   "knowledge", // Dispatch's data pool: sources, state, switches (§244)
+  "library", // files uploaded for Dispatch to read (§245)
   "appearance",
   "mcp",
   "agents-checks", // legacy — redirects to "agents"
@@ -76,7 +78,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // Sections only Super Admins may open (the role matrix editor). MCP is no longer
 // here — the page itself is permission-gated (mcp.connect) and self-gates its
 // workspace-toggle section to Super Admins internally.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge"]);
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge", "library"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -208,6 +210,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   knowledge: {
     title: "Knowledge base",
     subtitle: "Dispatch's second brain: what it can read, how it's connected, when each source was last used or synced, and which are switched on.",
+  },
+  library: {
+    title: "Library",
+    subtitle: "Files Dispatch can read and quote: policies, contracts, price lists, handbooks.",
   },
   dispatch: {
     title: "Dispatch",
@@ -358,6 +364,7 @@ export default async function SettingsSectionPage({
         {sectionId === "foreman" ? <ForemanPanel /> : null}
         {sectionId === "dispatch" ? <DispatchSettingsPanel /> : null}
         {sectionId === "knowledge" ? <KnowledgeBasePanel /> : null}
+        {sectionId === "library" ? <KnowledgeLibrary /> : null}
         {sectionId === "appearance" ? <AppearancePanel /> : null}
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}

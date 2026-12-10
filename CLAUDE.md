@@ -284,7 +284,7 @@ The sidebar uses different labels from the URL routes — mapping below.
 | `/legal` · `/privacy` · `/terms` · `/cookies` · `/security` | **308 → the gitwork.co.uk equivalent** (`next.config.ts`). One set of company policies, owned where the rest of the public content is owned — Foundry hosted its own briefly in July 2026 and they were removed pending legal review. The login footer links these relatively and should keep doing so, but **the trap this note used to describe is gone (Aug 2026)**: `privacy_policy`/`terms_of_service` no longer demand a literal `href="/privacy"` with the closing quote. They now match the path segment anywhere inside an href, so a locale prefix (`/gb/privacy`), a trailing slash, an absolute URL, a query/fragment and non-English paths all count. The old exact match falsely accused **every internationalised site** of having no privacy policy — it was Pulse's top finding on stripe.com, which links `href="/gb/privacy"`. The 65-point hard cap also no longer exists: score v3 (`score-breakdown.ts`) caps only on `target_content_accessible`. See `pulse-checks/__tests__/legal-link-detection.test.ts`. |
 | `/pulse-overview` | Standalone public Pulse product page (not in app nav, shareable URL). Self-embeds `/embed/pulse`, which is why `'self'` is in that route's `frame-ancestors` |
 | `/embed/pulse` | Embeddable scanner widget. **External contract** — allow-listed for gitwork.co.uk in `next.config.ts` and the only route exempt from the baseline security headers. Do not touch without checking the live embed |
-| `/api-docs` | REST API reference. Linked in-app from Settings → Developer |
+| `/api-docs` | REST API reference. Linked in-app from Settings → Integrations → Developer |
 | `/context` | AI context page — noindex, no inbound links, and self-reports "May 2026". Stale; either refresh or drop it |
 | `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` · `/connect/[token]` (a client connecting their Jira, §193) | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
 | `/demo/**` | 16 white-labelled sales demos. Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
@@ -512,7 +512,7 @@ Core domains:
 **Auth**
 - All `/api/` routes except `/api/health` are gated by `API_KEY` env var
 - Browser traffic is authorised by the NextAuth session (the old `gitwork_api_session` cookie carrying `API_KEY` was removed, §88)
-- External API calls use `Authorization: Bearer <key>`: a workspace key from Settings → Developer, or the env `API_KEY` (Gitwork only)
+- External API calls use `Authorization: Bearer <key>`: a workspace key from Settings → Integrations → Developer, or the env `API_KEY` (Gitwork only)
 
 **CSS / Tailwind v4**
 - No `tailwind.config.js` — config is CSS-first in `globals.css`
@@ -1010,3 +1010,4 @@ be resolved by reading. Do not renumber either one.
 - **§244** — Dispatch's knowledge base: all of Drive and Slack, and a page to see it
 - **§245** — The library: files Dispatch can read, and Gmail
 - **§246** — Safe dependency updates, and CI tests on production's Postgres
+- **§247** — Settings: Dispatch gets its own row, and sections stop floating in boxes

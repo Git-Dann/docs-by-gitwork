@@ -2587,3 +2587,39 @@ packages are left for their own PRs.
   and the running site is untouched.
 - **The OS worker's Python packages are bounded:** `pyannote.audio>=4.0,<5` and torch and
   torchaudio `>=2.8,<3`, so a rebuild can't jump a major on its own. whisper.cpp is unchanged.
+
+## §247 — Settings: Dispatch gets its own row, and sections stop floating in boxes
+
+**What Dan saw.** The Knowledge base was live but he couldn't find it: it was the last of six tabs
+under Settings → Automation. And every Settings section was a numbered `01 // API KEYS` widget
+card, which on a settings page reads as boxes floating in space.
+
+**The rail, audited.** Still 10 rows (the `settings-rail.test.ts` cap), now in four groups:
+
+| Group | Row | Tabs |
+|---|---|---|
+| My account | Account | Account · Notifications |
+| Workspace | Documents · Client forms · Appearance · People & access | as before |
+| Workspace | Integrations | Integrations · MCP · **Developer** (moved from System: it is the REST API key, which is an integration) |
+| AI & automation | **Dispatch** (new row) | Dispatch · Knowledge base · **Library** |
+| AI & automation | Automation | AI agents · Pulse checks · Curator · Foreman |
+| System | Labs · Audit & privacy | as before |
+
+- **The Library is its own tab** at `/app/settings/library` (Super Admin, like the rest of
+  Dispatch). The Knowledge base page is the overview only; an old `/app/settings/knowledge?tab=library`
+  link is sent to the new URL, and the "Uploaded files" source card links there.
+- **Every URL still works.** Grouping is presentation; each section keeps its id, permission and
+  module gate. `/app/settings/developer` is unchanged, it just sits under Integrations.
+- **Found in the audit, left alone:** `/app/settings/rate-card` still renders a panel but has had
+  no rail entry since it was dropped from the nav (`a51bbe67`). Nothing links to it. It is
+  financial data behind the Developer-rates switch, so whether it comes back is Dan's call.
+
+**Sections, not cards.** `SettingsCard` now renders a plain heading on a hairline with the content
+flush under it: no box, no `NN //` number. 71 section numbers and every padding override went
+from 21 files. A danger zone keeps a tinted box. The rest of the platform keeps the numbered
+widget card; DESIGN.md → *Settings sections* records the exception.
+
+**Checked.** `/demo/knowledge` (both tabs) at 1440 and 375 wide: no sideways scroll, the file
+table scrolls inside its own box. The signed-in Settings pages can't be opened locally (no DB),
+so the rest was checked by type and by reading each panel's markup.
+

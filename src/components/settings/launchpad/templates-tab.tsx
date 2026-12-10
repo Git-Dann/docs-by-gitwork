@@ -64,11 +64,10 @@ function TemplatesList({ onEdit }: { onEdit: (id: string) => void }) {
   return (
     <div className="space-y-6">
       <SettingsCard
-        number="01"
-        title="Launchpad templates"
-        right={`${templates.length} total`}
-        bodyClassName="space-y-5"
-      >
+    title="Launchpad templates"
+    right={`${templates.length} total`}
+    bodyClassName="space-y-5"
+   >
         <p className="text-sm leading-6 text-[var(--text-3)]">
           A Launchpad is the tracked list of everything we need <strong>from</strong> a client to
           start and ship — accounts, assets, legal copy — plus the fillable boilerplate policies.

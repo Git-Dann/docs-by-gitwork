@@ -54,11 +54,10 @@ function FormsList({ onEdit }: { onEdit: (id: string) => void }) {
   return (
     <div className="space-y-6">
       <SettingsCard
-        number="01"
-        title="Onboarding forms"
-        right={`${forms.length} total`}
-        bodyClassName="space-y-5"
-      >
+    title="Onboarding forms"
+    right={`${forms.length} total`}
+    bodyClassName="space-y-5"
+   >
         <p className="text-sm leading-6 text-[var(--text-3)]">
           Each onboarding link is minted from a form. Customise the steps, copy and fields clients
           see at <code className="font-mono text-xs">/onboarding</code> — edit one, or duplicate it

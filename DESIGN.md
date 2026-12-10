@@ -7,7 +7,7 @@
 
 ## Overview
 
-Foundry by Gitwork carries itself with the visual grammar of a precision operating system. The interface opens with widget panels laid out in a bento grid — each one identified by a numbered header `01 // WIDGET NAME` rendered in small-caps monospace, its content mixing editorial serif figures with clean sans-serif labels. The numbered widget header is THE Foundry brand signature: it appears on every dashboard panel, every data card, every module across the platform without exception.
+Foundry by Gitwork carries itself with the visual grammar of a precision operating system. The interface opens with widget panels laid out in a bento grid — each one identified by a numbered header `01 // WIDGET NAME` rendered in small-caps monospace, its content mixing editorial serif figures with clean sans-serif labels. The numbered widget header is THE Foundry brand signature: it appears on every dashboard panel, every data card, every module across the platform. **The one exception is Settings**, whose sections are headed like a document instead (see *Settings sections*).
 
 The system pairs **Geist** (a crisp geometric sans) with **Lora** (a transitional serif) for editorial stat displays. A deep Gitwork Blue (`{colors.primary}`) anchors all interactive elements; dark navy surfaces (`{colors.surface-dark}`) provide depth for code panels and the optional dark-mode shell. The geometry is tight and rectilinear — `{rounded.md}` (6px) for controls, `{rounded.lg}` (10px) for cards. Nothing is pill-shaped. Everything reads like instrument glass.
 
@@ -294,6 +294,26 @@ carries a comment citing the wrong name, so at least one other build read the ol
   module permission. Restricted developers get the focused `DevOverview` (My Day + My Clients).
 - Attention cards reuse the `widget-card` + `widget-header` grammar and surface live info + light
   actions — not notifications.
+
+### Settings sections (no numbered cards)
+
+Settings is a form you read top to bottom, not a dashboard of instruments, so it does **not** use
+the `NN // NAME` widget card. Numbered cards there read as boxes floating on the canvas (Dan,
+10 Dec 2026). Every Settings section is a `SettingsCard` (`src/components/settings/settings-card.tsx`),
+which renders:
+
+- a **plain heading**: the section name in normal case, 15px semibold `--text-1`, with an optional
+  one-line description in 13px `--text-3`, and an optional control or count on the right;
+- a **hairline rule** (`--border-2`) under the heading;
+- the section's content **flush on the page**, with no box, border or tinted face around it.
+
+No section numbers. `bodyClassName` is for layout (`space-y-*`, `flex`), never padding: content
+starts flush with the heading. A destructive zone (`tone="danger"`) gets a red title and its
+content in a tinted `--danger-50` box; that is the only boxed section. Lists and tables inside a
+section keep their own borders, as anywhere else.
+
+The rail beside it groups sections into rows of tabs (`settings-shell.tsx`), at most 10 rows, each
+with a two-to-three-word description; `settings-rail.test.ts` holds both.
 
 ### Inputs & Forms
 

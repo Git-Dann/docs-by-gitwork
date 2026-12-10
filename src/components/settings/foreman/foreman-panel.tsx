@@ -79,7 +79,6 @@ export function ForemanPanel() {
     <div className="space-y-5">
       {/* 01 — STATUS */}
       <SettingsCard
-        number="01"
         title="Status"
         right={
           <span className="widget-data-label text-[var(--text-3)]">
@@ -163,7 +162,7 @@ export function ForemanPanel() {
       />
 
       {/* 04 — HISTORY */}
-      <SettingsCard number="04" title="Recent runs">
+      <SettingsCard title="Recent runs">
         {runs.length === 0 ? (
           <p className="text-sm text-[var(--text-3)]">No runs recorded.</p>
         ) : (
@@ -203,7 +202,7 @@ function ConfigSection({
   }
 
   return (
-    <SettingsCard number="03" title="Settings">
+    <SettingsCard title="Settings">
       <div className="space-y-4">
         <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
           <span className="text-sm text-[var(--text-1)]">Enabled (daily 09:00 run)</span>
@@ -295,7 +294,6 @@ function FindingsManager({ narrative }: { narrative: string | null }) {
 
   return (
     <SettingsCard
-      number="02"
       title="Findings"
       right={<span className="widget-data-label text-[var(--text-3)]">{right}</span>}
     >
