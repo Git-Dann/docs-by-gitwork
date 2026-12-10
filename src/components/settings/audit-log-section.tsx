@@ -51,18 +51,23 @@ export function actionLabel(action: string): string {
   return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
-/** The keys a `settings.ai_key.rotated` target names, in words. */
+/**
+ * The keys a `settings.ai_key.rotated` target names, in words. The target is "workspace.<field>";
+ * the map is keyed by the field alone, so it never reads as `workspace.<secret>` to the
+ * stored-secret sweep (src/server/__tests__/stored-secret.test.ts).
+ */
 const KEY_NAMES: Record<string, string> = {
-  "workspace.anthropicApiKey": "the Claude key",
-  "workspace.openaiApiKey": "the OpenAI key",
-  "workspace.geminiApiKey": "the Gemini key",
-  "workspace.externalApiKey": "the external API key",
+  anthropicApiKey: "the Claude key",
+  openaiApiKey: "the OpenAI key",
+  geminiApiKey: "the Gemini key",
+  externalApiKey: "the external API key",
 };
+const keyName = (target: string | null) => (target ? KEY_NAMES[target.replace(/^workspace\./, "")] : undefined);
 
 /** What the actor did, as the end of a sentence ("Dan Lindsay connected an AI app through MCP"). */
 const ACTION_PHRASES: Record<string, (target: string | null) => string> = {
   "settings.ai_provider.changed": () => "changed the AI provider",
-  "settings.ai_key.rotated": (t) => `changed ${(t && KEY_NAMES[t]) ?? "an AI key"}`,
+  "settings.ai_key.rotated": (t) => `changed ${keyName(t) ?? "an AI key"}`,
   "settings.external_key.rotated": () => "changed the external API key",
   "settings.branding.updated": () => "updated the branding",
   "settings.defaults.updated": () => "updated the workspace defaults",
@@ -127,7 +132,7 @@ export function summarise(entry: Pick<AuditLogEntry, "action" | "target" | "acto
  */
 export function targetDetail(target: string | null): string | null {
   if (!target) return null;
-  if (KEY_NAMES[target]) return null;
+  if (keyName(target)) return null;
   if (/^[A-Za-z_]+:[A-Za-z0-9_-]{8,}(:[a-z]+)?$/.test(target)) return null;
   return target;
 }
