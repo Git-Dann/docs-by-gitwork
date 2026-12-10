@@ -15,7 +15,7 @@ import { CATEGORIES } from "./categories";
 // *validity*, crawler *access*, and crawl-without-JS *legibility*.
 
 import type { PulseScanCheckInput } from "@/types/pulse";
-import { type ExtendedCheckContext, verifyFileExposure, fetchWithTimeout, probeInconclusive, platformIs, skip } from "./_types";
+import { type ExtendedCheckContext, verifyFileExposure, fetchWithTimeout, probeInconclusive, platformIs, siteOrigin, skip } from "./_types";
 
 const CATEGORY = CATEGORIES.AEO;
 
@@ -120,6 +120,8 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   }
 
   const { httpsUrl, htmlLower } = ctx;
+  // llms.txt, robots.txt and rss.xml live at the root, whatever page was scanned.
+  const origin = siteOrigin(httpsUrl);
   const html = ctx.pageResult.html;
   const checks: PulseScanCheckInput[] = [];
 
@@ -145,7 +147,7 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   // "No /llms.txt" (squarespace.com does publish one, via a 301 to /assets/llms.txt).
   const probeLlms = async (path: string): Promise<"found" | "absent" | { error: string }> => {
     try {
-      const res = await fetchWithTimeout(`${httpsUrl}${path}`, {
+      const res = await fetchWithTimeout(`${origin}${path}`, {
         method: "GET",
         redirect: "follow",
         headers: { "User-Agent": "Gitwork-Pulse/1.0" },
@@ -165,7 +167,7 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   const hasLlmsTxt = llmsProbe === "found" || (await probeLlms("/llms-full.txt")) === "found";
   if (!hasLlmsTxt && typeof llmsProbe === "object") {
     checks.push(probeInconclusive(CATEGORY, "aeo_llms_txt", "llms.txt AI guidance file",
-      `The request for ${httpsUrl}/llms.txt did not return a usable answer (${llmsProbe.error}), so Pulse cannot say whether the file exists.`));
+      `The request for ${origin}/llms.txt did not return a usable answer (${llmsProbe.error}), so Pulse cannot say whether the file exists.`));
   } else checks.push({
     category: CATEGORY,
     checkKey: "aeo_llms_txt",
@@ -185,7 +187,7 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   // crawlers" — a PASS asserted about a file Pulse never managed to read.
   let robotsProbeError: string | null = null;
   try {
-    const res = await fetchWithTimeout(`${httpsUrl}/robots.txt`, {
+    const res = await fetchWithTimeout(`${origin}/robots.txt`, {
       method: "GET",
       redirect: "follow",
       headers: { "User-Agent": "Gitwork-Pulse/1.0" },
@@ -202,13 +204,13 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
 
   if (robotsProbeError) {
     checks.push(probeInconclusive(CATEGORY, "aeo_ai_crawlers_allowed", "AI crawlers allowed in robots.txt",
-      `The request for ${httpsUrl}/robots.txt did not complete (${robotsProbeError}), so crawler rules could not be read.`));
+      `The request for ${origin}/robots.txt did not complete (${robotsProbeError}), so crawler rules could not be read.`));
   } else if (robotsStatus !== 200 && robotsStatus !== 404 && robotsStatus !== 410) {
     // 401/403/429/5xx is a WAF, challenge or outage answering Pulse's UA, not "no file":
     // zalando.de and a Vercel-challenged deployment both 403 Gitwork-Pulse while real
     // crawlers receive rules that block AI bots. RFC 9309 also treats 5xx as full disallow.
     checks.push(probeInconclusive(CATEGORY, "aeo_ai_crawlers_allowed", "AI crawlers allowed in robots.txt",
-      `${httpsUrl}/robots.txt answered HTTP ${robotsStatus} to Pulse, so its crawler rules could not be read.`));
+      `${origin}/robots.txt answered HTTP ${robotsStatus} to Pulse, so its crawler rules could not be read.`));
   } else if (!robotsBody) {
     checks.push({
       category: CATEGORY,
@@ -365,7 +367,7 @@ export async function runAiAeoChecks(ctx: ExtendedCheckContext): Promise<PulseSc
   //    fresh content. Link tag or a common feed path.
   const hasFeedLink = /<link[^>]+type=["']application\/(?:rss|atom)\+xml["']/i.test(html);
   const isXml = (body: string, ct: string) => ct.includes("xml") || /<\?xml|<rss|<feed/i.test(body);
-  const hasFeedFile = hasFeedLink || (await verifyFileExposure(`${httpsUrl}/rss.xml`, isXml));
+  const hasFeedFile = hasFeedLink || (await verifyFileExposure(`${origin}/rss.xml`, isXml));
   checks.push({
     category: CATEGORY,
     checkKey: "aeo_content_feed",

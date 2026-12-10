@@ -3,7 +3,7 @@ import { certificateExpiryCheck, readCertificate } from "./tls-certificate";
 import { CATEGORIES } from "./categories";
 import { restrictsFraming } from "./csp-sources";
 import { organizationalDomainCandidates } from "@/server/pulse-lite/registrable-domain";
-import { type ExtendedCheckContext, type PulseScanCheckInput, fetchWithTimeout, verifyFileExposure, resolveDnsRecord, probeInconclusive, skip, platformIs } from "./_types";
+import { type ExtendedCheckContext, type PulseScanCheckInput, fetchWithTimeout, verifyFileExposure, resolveDnsRecord, probeInconclusive, siteOrigin, skip, platformIs } from "./_types";
 import { type PathProbe, fetchSnippet, looksLikeOpenApi, looksLikeGraphqlEndpoint } from "./path-probe";
 
 const CHECKS: Array<[string, string]> = [
@@ -891,6 +891,9 @@ export function graphqlEnvelope(body: string): "data" | "errors" | null {
 
 export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<PulseScanCheckInput[]> {
   const { pageResult, httpsUrl, hostname, htmlLower } = ctx;
+  // Exposed files and debug endpoints live at the root, whatever page was scanned: probing
+  // under a deep page missed a leaked .env on the origin.
+  const origin = siteOrigin(httpsUrl);
   const h = pageResult.headers;
 
   if (platformIs(ctx.platform, "IOS_APP", "ANDROID_APP", "CROSS_PLATFORM_MOBILE")) {
@@ -1034,15 +1037,15 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
   const isJsonBody = (body: string, ct: string) =>
     ct.includes("json") || /^\s*[[{]/.test(body);
   const [dsStoreExposed, composerExposed, packageJsonExposed, swaggerProbe, actuatorProbe, prometheusProbe, graphqlProbe, envProdExposed, envDockerExposed] = await Promise.all([
-    verifyFileExposure(`${httpsUrl}/.DS_Store`),
-    verifyFileExposure(`${httpsUrl}/composer.json`, isJsonBody),
-    verifyFileExposure(`${httpsUrl}/package.json`, isJsonBody),
-    fetchSnippet(`${httpsUrl}/swagger-ui`),
-    fetchSnippet(`${httpsUrl}/actuator`),
-    fetchSnippet(`${httpsUrl}/metrics`),
-    fetchSnippet(`${httpsUrl}/graphql`),
-    verifyFileExposure(`${httpsUrl}/.env.prod`),
-    verifyFileExposure(`${httpsUrl}/.env.docker`),
+    verifyFileExposure(`${origin}/.DS_Store`),
+    verifyFileExposure(`${origin}/composer.json`, isJsonBody),
+    verifyFileExposure(`${origin}/package.json`, isJsonBody),
+    fetchSnippet(`${origin}/swagger-ui`),
+    fetchSnippet(`${origin}/actuator`),
+    fetchSnippet(`${origin}/metrics`),
+    fetchSnippet(`${origin}/graphql`),
+    verifyFileExposure(`${origin}/.env.prod`),
+    verifyFileExposure(`${origin}/.env.docker`),
   ]);
 
   // Exposure is decided by the body, so it holds on a catch-all host too.
@@ -1084,7 +1087,7 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
     gqlProbeError = "the request to /graphql did not complete";
   } else if (graphqlPresent || graphqlProbe.status === 200 || graphqlProbe.status === 400 || graphqlProbe.status === 405) {
     try {
-      const gqlRes = await fetchWithTimeout(`${httpsUrl}/graphql`, {
+      const gqlRes = await fetchWithTimeout(`${origin}/graphql`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ query: "{ __schema { types { name } } }" }),

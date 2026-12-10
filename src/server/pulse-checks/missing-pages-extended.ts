@@ -1,5 +1,5 @@
 import { CATEGORIES } from "./categories";
-import { type ExtendedCheckContext, type PulseScanCheckInput, platformIs, skip } from "./_types";
+import { type ExtendedCheckContext, type PulseScanCheckInput, platformIs, siteOrigin, skip } from "./_types";
 import type { CheckCategory } from "./categories";
 import { type PageProbeState, classifyTopicPage, fetchSnippet, pageTitle } from "./path-probe";
 import { pageAnchors } from "./page-claims";
@@ -7,10 +7,11 @@ import { pageAnchors } from "./page-claims";
 /**
  * Probe a path for a page about a topic. A 200 is not an answer: hosts serve their
  * homepage (or a "Menu" page) for paths they do not have, so the page has to name
- * itself — see classifyTopicPage.
+ * itself — see classifyTopicPage. Asked of the origin: /about on a scan of /pricing is /about,
+ * not /pricing/about.
  */
 export async function probeTopicPage(httpsUrl: string, path: string, topic: RegExp, homeTitle: string | null): Promise<PageProbeState> {
-  const probe = await fetchSnippet(`${httpsUrl}${path}`, 4000, 65_536);
+  const probe = await fetchSnippet(`${siteOrigin(httpsUrl)}${path}`, 4000, 65_536);
   return classifyTopicPage(probe, path, topic, homeTitle);
 }
 

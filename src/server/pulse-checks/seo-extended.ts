@@ -1,5 +1,5 @@
 import { CATEGORIES } from "./categories";
-import { type ExtendedCheckContext, type PulseScanCheckInput, verifyFileExposure, platformIs, skip } from "./_types";
+import { type ExtendedCheckContext, type PulseScanCheckInput, verifyFileExposure, platformIs, siteOrigin, skip } from "./_types";
 import { imageSitemapVerdict, newsSitemapVerdict, readSitemaps } from "./sitemap-reader";
 
 /** URL normalised for canonical comparison: host case, default port, fragment, one trailing slash, query order. */
@@ -27,6 +27,8 @@ export function isSelfCanonical(canonicalHref: string, pageUrl: string): boolean
 
 export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseScanCheckInput[]> {
   const { httpsUrl } = ctx;
+  // Sitemaps live at the root, whatever page was scanned.
+  const origin = siteOrigin(httpsUrl);
   const html = ctx.pageResult.html;
   const checks: PulseScanCheckInput[] = [];
 
@@ -90,9 +92,9 @@ export async function runSeoExtended(ctx: ExtendedCheckContext): Promise<PulseSc
   // that too — but there only a real <sitemapindex> root counts (a plain <urlset> is not an index).
   const isSitemapIndexXml = (body: string) => /<sitemapindex/i.test(body);
   const [sitemapIndexA, sitemapIndexB, rootSitemapIsIndex] = await Promise.all([
-    verifyFileExposure(`${httpsUrl}/sitemap_index.xml`, isSitemapXml),
-    verifyFileExposure(`${httpsUrl}/sitemap-index.xml`, isSitemapXml),
-    verifyFileExposure(`${httpsUrl}/sitemap.xml`, isSitemapIndexXml),
+    verifyFileExposure(`${origin}/sitemap_index.xml`, isSitemapXml),
+    verifyFileExposure(`${origin}/sitemap-index.xml`, isSitemapXml),
+    verifyFileExposure(`${origin}/sitemap.xml`, isSitemapIndexXml),
   ]);
   const hasSitemapIndex = sitemapIndexA || sitemapIndexB || rootSitemapIsIndex;
   checks.push({ category: CATEGORIES.SEO, checkKey: "sitemap_index", label: "XML sitemap index", status: hasSitemapIndex ? "PASS" : "WARN", detail: hasSitemapIndex ? "Sitemap index file found." : "No sitemap index found at /sitemap.xml, /sitemap_index.xml or /sitemap-index.xml — an index is only needed once a site has more than one sitemap (each sitemap is capped at 50,000 URLs / 50 MB); a single sitemap is fine for smaller sites." });

@@ -345,6 +345,19 @@ describe("pulse-scan page signals", () => {
     expect(cookieConsentGranularVerdict(BASE, { hasGranular: false, hasBanner: false, hasMechanism: true, trackers: ["Google Analytics / Tag Manager"] }).status).toBe("INCONCLUSIVE");
   });
 
+  it("cookie_consent_granular: a sentence about cookie consent is not a banner; a banner's title still is", () => {
+    // Gitwork's /production-ready (Dec 2026): its own copy, not a banner, read as a notice.
+    const prose = `<h3>Compliance you forgot</h3><p>No privacy policy, no terms, no cookie consent. A blocker for app stores and enterprise buyers.</p>
+      <dl><dt>Secure cookie attributes</dt><dd>Not assessed: this response set no cookies, so there are no attributes to check.</dd></dl>
+      <footer><a href="/cookies">Cookies</a></footer>`;
+    expect(cookieBannerSignals(prose)).toEqual({ granular: false, notice: false });
+    expect(cookieConsentGranularVerdict(BASE, { hasGranular: false, hasBanner: cookieBannerSignals(prose).notice, trackers: cookieTrackersLoaded(prose) }).status).toBe("INCONCLUSIVE");
+    // A banner titled "Cookie consent" with only an Accept button is still a notice without a choice.
+    const titled = `<div role="dialog"><h2>Cookie consent</h2><p>Cookies help us improve the site.</p><button>Accept</button></div>`;
+    expect(cookieBannerSignals(titled)).toEqual({ granular: false, notice: true });
+    expect(cookieBannerSignals(`<div><p>We use cookies to understand how the site is used.</p><button>OK</button></div>`).notice).toBe(true);
+  });
+
   it("cors_not_wildcard: a wildcard is a warning about where else it is sent, not a failure", () => {
     expect(corsWildcardVerdict(BASE, { "access-control-allow-origin": "*" }).status).toBe("WARN");
     expect(corsWildcardVerdict(BASE, {}).status).toBe("PASS");

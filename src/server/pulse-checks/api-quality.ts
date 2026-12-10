@@ -1,5 +1,5 @@
 import { CATEGORIES } from "./categories";
-import { type ExtendedCheckContext, type PulseScanCheckInput, verifyFileExposure, platformIs, skip } from "./_types";
+import { type ExtendedCheckContext, type PulseScanCheckInput, verifyFileExposure, platformIs, siteOrigin, skip } from "./_types";
 
 const CATEGORY = CATEGORIES.API_QUALITY;
 
@@ -51,6 +51,8 @@ function near(a: string, b: string): string {
 
 export async function runApiQualityChecks(ctx: ExtendedCheckContext): Promise<PulseScanCheckInput[]> {
   const { httpsUrl, ctx: pctx } = ctx;
+  // Health and spec endpoints live at the root, whatever page was scanned.
+  const origin = siteOrigin(httpsUrl);
   const html = ctx.pageResult.html;
 
   // Only relevant for API backends and developer-facing SaaS products
@@ -111,9 +113,9 @@ export async function runApiQualityChecks(ctx: ExtendedCheckContext): Promise<Pu
   // app shell, so content-verify (verifyFileExposure rejects the HTML shell). This
   // keeps the check honest on catch-all hosts that 200 every path.
   const [healthServed, statusServed, apiHealthServed] = await Promise.all([
-    verifyFileExposure(`${httpsUrl}/health`),
-    verifyFileExposure(`${httpsUrl}/status`),
-    verifyFileExposure(`${httpsUrl}/api/health`),
+    verifyFileExposure(`${origin}/health`),
+    verifyFileExposure(`${origin}/status`),
+    verifyFileExposure(`${origin}/api/health`),
   ]);
   const hasHealthEndpoint = healthServed || statusServed || apiHealthServed;
   checks.push({ category: CATEGORY, checkKey: "api_health_status_endpoint", label: "/api/health or /status endpoint", status: hasHealthEndpoint ? "PASS" : "WARN", detail: hasHealthEndpoint ? `Health endpoint found (${healthServed ? "/health" : statusServed ? "/status" : "/api/health"}).` : "No health endpoint found at /health, /status, or /api/health — a health endpoint is required for load balancers, monitoring, and Kubernetes liveness probes." });
@@ -141,11 +143,11 @@ export async function runApiQualityChecks(ctx: ExtendedCheckContext): Promise<Pu
   const isOpenapiJson = (body: string, ct: string) =>
     (ct.includes("json") || /^\s*\{/.test(body)) && /"(openapi|swagger)"\s*:/.test(body);
   const [openapiServed, swaggerServed] = await Promise.all([
-    verifyFileExposure(`${httpsUrl}/openapi.json`, isOpenapiJson),
-    verifyFileExposure(`${httpsUrl}/swagger.json`, isOpenapiJson),
+    verifyFileExposure(`${origin}/openapi.json`, isOpenapiJson),
+    verifyFileExposure(`${origin}/swagger.json`, isOpenapiJson),
   ]);
   // The scanned URL may itself be the spec (e.g. https://petstore3.swagger.io/api/v3/openapi.json);
-  // httpsUrl is the full URL, so the probes above append a second filename and 404.
+  // The probes above ask the origin, so a spec served at a deeper path is only found here.
   const pageIsSpec = isOpenapiJson(html.slice(0, 2000), "");
   const hasOpenapiSpec = pageIsSpec || openapiServed || swaggerServed;
   checks.push({ category: CATEGORY, checkKey: "openapi_spec_served", label: "OpenAPI 3.x spec at /openapi.json", status: hasOpenapiSpec ? "PASS" : "WARN", detail: hasOpenapiSpec ? pageIsSpec ? "The scanned URL itself serves an OpenAPI/Swagger JSON spec." : `OpenAPI spec found at ${openapiServed ? "/openapi.json" : "/swagger.json"}.` : "No OpenAPI spec at /openapi.json or /swagger.json — serving a machine-readable OpenAPI spec enables auto-generated SDKs, Postman collections, and API gateways." });
