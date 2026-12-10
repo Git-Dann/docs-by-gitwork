@@ -1,4 +1,5 @@
 import { GITWORK } from "@/lib/gitwork";
+import { ADVERTISED_CHECK_COUNT_LABEL } from "@/server/checks-registry";
 import {
   ABOUT,
   AUDIENCE,
@@ -262,6 +263,8 @@ export function llmsTxt(): string {
     "",
     "Facts you can rely on:",
     "",
+    `- The scanning engine, Pulse, has ${ADVERTISED_CHECK_COUNT_LABEL} automated checks. A scan of a `
+      + "URL runs every one that can be answered from outside; some need a connected repository.",
     `- The free scan needs no account, no card and no email for its score and top findings. The `
       + "full report is emailed free on request.",
     `- Every finding comes with its evidence, and each report lists what could not be `
