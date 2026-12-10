@@ -3876,7 +3876,49 @@ Four Settings pages that read as unfinished.
 - **Roles & permissions**: the role columns are wider, each label sits on one line in the house's
   small caps, and Super Admin carries a padlock instead of a second line saying "always all".
 
-## §288 — Starters for everyone, and a Roles page you can read
+## §288 — The knowledge base opens on its diagram, and the Library stops looking risky
+
+Dan, 10 Dec 2026, on Settings → Knowledge base: "marginally smaller, open all the time, and at the
+top it is a nice visual, maybe a small animation to show in the ingest… then all the toggles for
+sources, could be better designs and live underneath". And on Settings → Library: "not nice
+visually and i am scared to upload anything because i think the ui will look bad".
+
+**Knowledge base** (`src/components/settings/knowledge-base-panel.tsx`)
+
+- **The diagram comes first and is always open** — no fold. It is drawn at its own size
+  (`maxWidth` 760px) instead of stretching to the page, so it reads smaller, and on a phone it
+  scrolls sideways inside its frame rather than shrinking to nothing.
+- **A small packet travels along every working line** into Foundry or Dispatch, so you can see what
+  flows where. Lines that are off or not set up are dashed and still. The animation is a CSS class,
+  `motion-flow-packet` (`globals.css`, `docs/motion.md`), hidden under reduced motion.
+- **The legend uses the lines themselves** (Working / Partly connected / Off or not set up, each
+  with its count) — it used to show a green dot for lines drawn in blue.
+- **Sources are cards underneath**, two to a row: an icon, the name, what it covers, the switch,
+  and a footer with its state, when it was last used and its fix link. Details (who it's read as,
+  how, last synced, the figures, and Figma's token) open in a dialog. The Settings control table
+  in `DESIGN.md` gains a row for this pattern.
+
+**Library** (`src/components/settings/knowledge-library.tsx`)
+
+- **An empty library is inviting**: the drop zone beside "Worth adding" (handbooks, contracts,
+  prices, manuals), and who files are read for as two cards that say what each means — "Admins
+  only" (the default; never in a Slack channel) or "Everyone". The "same name" choice only shows
+  once there are files a name could clash with.
+- **With files**: four figures in one frame (Files, Passages, Ready, Needs a look — the last two
+  filter), the table with a file-type tile per row, "Read for" as a word and an icon rather than a
+  toggle on every row, and each row's rare actions (Preview, Download, Read again, change who it's
+  read for, Delete) in one `⋯` menu. A file that needs a look says why under its name.
+- **The selection bar** is the brand surface with secondary buttons, not a dark slab.
+- **How Dispatch uses them** is three steps: you upload, it's read once into passages, Dispatch
+  quotes it by name.
+- **Every dialog on both pages is padded.** `Modal` leaves the body to its caller, and these had
+  none, so their text ran into the edges.
+
+Tests: `knowledge-base-panel.test.tsx` rewritten for the new order and the cards;
+`knowledge-library.test.tsx` is new (empty state, the menu per row, the "Needs a look" filter).
+Checked in the browser on `/demo/knowledge` at desktop and 375px, light and dark.
+
+## §289 — Starters for everyone, and a Roles page you can read
 
 **Starters is open to everyone inside the business.** It was Super Admin only, by a role check
 in the middleware, so it never appeared on the Roles page and nobody else could reach it.

@@ -306,7 +306,7 @@ export default auth(async (req) => {
       return NextResponse.redirect(new URL("/app", req.url));
     }
 
-    // Starters is open to everyone inside the business (§288; guests are refused by
+    // Starters is open to everyone inside the business (§289; guests are refused by
     // INTERNAL_ONLY_PREFIXES). Adding a starter and the recipes are for editors: a Super Admin
     // or the `starters.manage` grant. The API checks the same, live, on every write.
     if (

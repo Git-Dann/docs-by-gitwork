@@ -129,7 +129,7 @@ describe("workspace module switch — enforcement order", () => {
     const gate = middleware.indexOf("!workspaceAllowsPath(pathname, req.auth.user.workspaceModules)");
     expect(gate).toBeGreaterThan(-1);
     for (const roleCheck of [
-      // Starters' editor-only pages (§288): New and Recipes.
+      // Starters' editor-only pages (§289): New and Recipes.
       '/^\\/app\\/starters\\/(new|recipes)(\\/|$)/.test(pathname)',
       'pathname.startsWith("/app/handbook") && !isAtLeast',
       'if (!isAtLeast(req.auth.user.role, "ADMIN")) {',

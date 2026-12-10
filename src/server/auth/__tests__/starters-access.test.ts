@@ -16,7 +16,7 @@ const user = (role: string, permissions: string[] = []) => ({
   membershipId: "m",
 });
 
-describe("Starters: everyone inside uses it, editing is granted (§288)", () => {
+describe("Starters: everyone inside uses it, editing is granted (§289)", () => {
   it("everyone inside the business can open and download; a guest can't", () => {
     for (const role of ["SUPER_ADMIN", "ADMIN", "STAFF", "DEVELOPER"]) expect(canUseStarters(user(role))).toBe(true);
     expect(canUseStarters(user("GUEST"))).toBe(false);

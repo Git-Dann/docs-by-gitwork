@@ -577,13 +577,13 @@ export function canManageStudy(user: EffectiveUser): boolean {
 }
 /**
  * Super Admin only: the Curator (the agent that maintains the Starters library) and the MCP's
- * starter tools. The library itself is `canUseStarters` / `canEditStarters` (§288).
+ * starter tools. The library itself is `canUseStarters` / `canEditStarters` (§289).
  */
 export function canManageStarters(user: EffectiveUser): boolean {
   return isSuperAdmin(user.role);
 }
 /**
- * Open the Starters library, read a starter, copy and download it (§288). Everyone inside the
+ * Open the Starters library, read a starter, copy and download it (§289). Everyone inside the
  * business; never a guest, whose access is only what's switched on for them.
  */
 export function canUseStarters(user: EffectiveUser): boolean {
@@ -591,7 +591,7 @@ export function canUseStarters(user: EffectiveUser): boolean {
 }
 /**
  * Add, edit, duplicate, adopt and delete starters and recipes: the grantable `starters.manage`
- * (Settings → Roles), and always a Super Admin (§288).
+ * (Settings → Roles), and always a Super Admin (§289).
  */
 export function canEditStarters(user: EffectiveUser): boolean {
   return isSuperAdmin(user.role) || (!isExternalRole(user.role) && user.permissions.includes("starters.manage"));

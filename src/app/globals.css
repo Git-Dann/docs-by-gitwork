@@ -2210,6 +2210,16 @@ h2, h3, h4, h5 {
   .motion-caret { animation: none; }
 }
 
+/* A packet travelling along an SVG line, to show data flowing (the Dispatch knowledge base
+   diagram, §288). The path needs pathLength="100" and stroke-dasharray="2 98": one short dash per
+   lap, moved from the start of the line to its end. Stagger with an inline animation-delay.
+   Hidden, not frozen, for reduced motion: a still dot half way along a line means nothing. */
+.motion-flow-packet { animation: motion-flow 2.8s linear infinite; }
+@keyframes motion-flow { from { stroke-dashoffset: 100; } to { stroke-dashoffset: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .motion-flow-packet { display: none; }
+}
+
 /* Wiki pages (§137): each card rises in a beat after the one before it, and answers the pointer.
    ⚠️ Hover changes shadow and border only, never transform: a transformed card becomes the
    containing block for a fixed popup opened from inside it, and you are always hovering the card

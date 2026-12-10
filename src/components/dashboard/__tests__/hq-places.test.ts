@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { hqPlaces } from "../hq-header";
 
-describe("HQ's cards keep the old strip's permissions (§282), with Starters for everyone (§288)", () => {
+describe("HQ's cards keep the old strip's permissions (§282), with Starters for everyone (§289)", () => {
   it("everyone inside gets Dashboard, My work and Starters", () => {
     expect(hqPlaces({ role: "DEVELOPER", permissions: ["clients"] })).toEqual(["dashboard", "my-work", "starters"]);
     expect(hqPlaces({ role: "STAFF", permissions: [] })).toEqual(["dashboard", "my-work", "starters"]);

@@ -73,9 +73,9 @@ export function usePermissions() {
     // Study is an optional tool under Pulse, gated by the admin-only `study` feature perm
     // (default-off). View and manage collapse to one gate — Admins/Super Admins only.
     canManageStudy: can("study"),
-    // Add, edit and delete starters: Super Admin, or the grantable `starters.manage` (§288).
+    // Add, edit and delete starters: Super Admin, or the grantable `starters.manage` (§289).
     canManageStarters: isSuperAdmin(role) || (!isExternalRole(role) && permissions.includes("starters.manage")),
-    // Everyone inside the business opens Starters, copies and downloads (§288); editing is
+    // Everyone inside the business opens Starters, copies and downloads (§289); editing is
     // `canManageStarters` above. Mirrors canUseStarters / canEditStarters on the server.
     canUseStarters: !isExternalRole(role) && Boolean(role),
     // Analytics ("GA4 for Foundry") is Super-Admin-ONLY — cross-workspace delivery, output and

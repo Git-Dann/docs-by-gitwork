@@ -57,7 +57,7 @@ export function hqPlaces(viewer: { role: string; permissions: string[]; workspac
   const out: HqPlace[] = ["dashboard", "my-work"];
   if ((superAdmin || viewer.permissions.includes("clients.viewFinancials")) && workspaceHasModule("clients", mods)) out.push("money");
   if (superAdmin && workspaceHasModule("analytics", mods)) out.push("analytics");
-  // Starters is everyone inside the business's since §288.
+  // Starters is everyone inside the business's since §289.
   if (!isExternalRole(viewer.role) && workspaceHasModule("starters", mods)) out.push("starters");
   return out;
 }

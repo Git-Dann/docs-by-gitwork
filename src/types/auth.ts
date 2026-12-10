@@ -400,7 +400,7 @@ export const PERMISSION_CATALOG: readonly ProductPermissions[] = [
     ],
   },
   {
-    // Everyone inside the business opens Starters, copies and downloads (§288): that is not a
+    // Everyone inside the business opens Starters, copies and downloads (§289): that is not a
     // switch. Adding and editing is, and a Super Admin always has it.
     product: "Starters",
     permissions: [

@@ -36,7 +36,7 @@ const ROLE_LABEL = new Map<string, string>(ROLES.map((r) => [r.id, r.label]));
 const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,92px)] items-center gap-x-2";
 
 // What the roles can't change, said once at the bottom so the page is the whole picture: these
-// are fixed by role or given per person, so they have no box to tick (§288).
+// are fixed by role or given per person, so they have no box to tick (§289).
 const FIXED_RULES: { what: string; who: string }[] = [
   { what: "Starters: open, copy and download", who: "Everyone inside the business" },
   { what: "My work, and reading the Handbook", who: "Everyone inside the business" },

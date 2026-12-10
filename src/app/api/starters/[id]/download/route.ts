@@ -17,7 +17,7 @@ import {
 import { requestWorkspaceId, workspaceIdForRequest } from "@/server/workspaces/scope";
 
 // Node runtime — Buffer + server-side GitHub fetch + fflate. Anyone inside the business may
-// download a starter (§288). Returns a Claude Skill `.zip` (folder + SKILL.md at the
+// download a starter (§289). Returns a Claude Skill `.zip` (folder + SKILL.md at the
 // root) for SKILL/PROMPT, or a source/backup zip for the other types.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -41,7 +41,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const documentId = request.nextUrl.searchParams.get("documentId");
     const scanId = request.nextUrl.searchParams.get("scanId");
     // Filling a starter from a client, document or scan reads those records by id with no check
-    // that this person may see them, so it's for editors only (§288). Everyone else gets the
+    // that this person may see them, so it's for editors only (§289). Everyone else gets the
     // starter as stored; the on-screen editor fills it through routes that check access.
     if ((clientSlug || documentId || scanId) && user && canEditStarters(user)) {
       const workspaceId = await requestWorkspaceId(user);
