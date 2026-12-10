@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { ArrowPathIcon, PlayIcon, BeakerIcon, CheckIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { AutomationPanel, fmtDate, runModeLabel, runStatusLabel } from "@/components/settings/automation/automation-panel";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
-import { cn } from "@/lib/format";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import {
   useCuratorStatus,
@@ -20,24 +21,20 @@ import {
 
 const PROPOSAL_LABELS: Record<CuratorProposal["kind"], string> = {
   STARTER_ARCHIVE: "Archive starter",
-  STARTER_CONSOLIDATE: "Consolidate (advisory)",
-  CHECK_DISABLE: "Disable check",
-  CHECK_SEVERITY: "Change severity",
-  CHECK_RELABEL: "Relabel check",
+  STARTER_CONSOLIDATE: "Merge starters (advice only)",
+  CHECK_DISABLE: "Switch check off",
+  CHECK_SEVERITY: "Change grading",
+  CHECK_RELABEL: "Rename check",
 };
 
-function fmtDate(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
-}
+const STARTER_STATE: Record<string, string> = {
+  ACTIVE: "In use",
+  STALE: "Idle",
+  ARCHIVED: "Archived",
+};
 
-function Stat({ label, value }: { label: string; value: number | string }) {
-  return (
-    <div className="rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2">
-      <div className="widget-data-label text-[var(--text-3)]">{label}</div>
-      <div className="mt-0.5 text-lg font-semibold text-[var(--text-1)]">{value}</div>
-    </div>
-  );
+function plural(n: number, one: string, many = `${one}s`): string {
+  return `${n} ${n === 1 ? one : many}`;
 }
 
 export function CuratorPanel() {
@@ -48,285 +45,185 @@ export function CuratorPanel() {
   const restoreRun = useRestoreCuratorRun();
   const updateConfig = useUpdateCuratorConfig();
   const { success, error } = useToast();
+  const [restoring, setRestoring] = useState<CuratorRunSummary | null>(null);
 
   if (isLoading || !status) {
-    return (
-      <LoadingState label="Loading curator…" className="py-8" />
-    );
+    return <LoadingState label="Loading Curator…" className="py-8" />;
   }
 
+  const config = status.config;
   const latest = status.latestRun;
   const openProposals = (latest?.proposals ?? []).filter((p) => p.status === "open");
-
-  async function run(mode?: "prune" | "consolidate", dryRun?: boolean) {
-    try {
-      await runCurator.mutateAsync({ mode, dryRun });
-      success(dryRun ? "Dry run complete" : "Curator run complete");
-    } catch (e) {
-      error("Curator run failed", e instanceof Error ? e.message : undefined);
-    }
-  }
 
   async function act(runId: string, proposalId: string, action: "apply" | "dismiss") {
     try {
       await proposalAction.mutateAsync({ runId, proposalId, action });
-      success(action === "apply" ? "Proposal applied" : "Proposal dismissed");
+      success(action === "apply" ? "Suggestion applied" : "Suggestion dismissed");
     } catch (e) {
-      error("Could not process proposal", e instanceof Error ? e.message : undefined);
+      error("Couldn't update the suggestion", e instanceof Error ? e.message : undefined);
     }
   }
 
-  async function restore(runId: string) {
+  async function restore(run: CuratorRunSummary) {
     try {
-      const res = (await restoreRun.mutateAsync(runId)) as { reversed?: number };
-      success("Run reversed", `${res?.reversed ?? 0} starter change(s) undone.`);
+      const res = (await restoreRun.mutateAsync(run.id)) as { reversed?: number };
+      success("Run undone", `${plural(res?.reversed ?? 0, "starter")} put back.`);
+      setRestoring(null);
     } catch (e) {
-      error("Restore failed", e instanceof Error ? e.message : undefined);
+      error("Couldn't undo the run", e instanceof Error ? e.message : undefined);
     }
   }
 
-  const busy = runCurator.isPending;
+  const stats = latest?.stats;
+  const aiNote = stats?.aiSkipped ? "No AI review" : latest?.aiModel ? "AI review done" : "No AI review";
 
   return (
-    <div className="space-y-5">
-      {/* 01 — STATUS */}
-      <SettingsCard
-        title="Status"
-        right={
-          <span className="widget-data-label text-[var(--text-3)]">
-            {status.config.enabled ? `Weekly · next ${fmtDate(status.nextDueAt)}` : "Disabled"}
-          </span>
+    <>
+      <AutomationPanel
+        name="Curator"
+        description="Tidies the starters library: marks unused starters idle, archives them later, and flags checks that tell you nothing."
+        enabled={config.enabled}
+        schedule={`Runs every ${plural(config.intervalDays, "day")}${status.nextDueAt ? `; next due ${fmtDate(status.nextDueAt)}` : ""}.`}
+        onSetEnabled={(next) => updateConfig.mutateAsync({ enabled: next })}
+        onRun={(dryRun) => runCurator.mutateAsync({ dryRun })}
+        lastRun={
+          latest
+            ? {
+                facts: [
+                  { label: "Starters marked idle", value: stats?.startersStaled ?? 0 },
+                  { label: "Starters archived", value: stats?.startersArchived ?? 0 },
+                  { label: "Suggestions", value: stats?.proposalsCreated ?? 0 },
+                  { label: "Checks reviewed", value: stats?.checksAggregated ?? 0 },
+                  { label: "Checks that never fire", value: stats?.deadChecks ?? 0 },
+                  { label: "Pass every time", value: stats?.alwaysPassChecks ?? 0 },
+                  { label: "Fail every time", value: stats?.noisyChecks ?? 0 },
+                ],
+                note: [
+                  `Last run ${fmtDate(latest.startedAt)}`,
+                  runModeLabel(latest.mode),
+                  runStatusLabel(latest.status),
+                  aiNote,
+                  latest.error ? `Error: ${latest.error}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · "),
+              }
+            : null
         }
+        noRunsText="No runs yet. A dry run shows what it would do without changing anything."
+        switches={[
+          {
+            key: "consolidate",
+            label: "AI review",
+            description: "Suggests starters that could be merged. Uses AI credit.",
+            checked: config.consolidate,
+          },
+        ]}
+        onSetSwitch={(key, next) => updateConfig.mutateAsync({ [key]: next } as Partial<CuratorConfig>)}
+        numbers={[
+          { key: "staleAfterDays", label: "Mark idle after (days unused)", value: config.staleAfterDays, max: 365 },
+          { key: "archiveAfterDays", label: "Archive after (days unused)", value: config.archiveAfterDays, max: 730 },
+          { key: "intervalDays", label: "Run every (days)", value: config.intervalDays, max: 90 },
+        ]}
+        onSaveNumbers={(values) => updateConfig.mutateAsync(values as Partial<CuratorConfig>)}
+        runs={runs.map((r) => {
+          const changes = r.transitions.length;
+          return {
+            id: r.id,
+            when: fmtDate(r.startedAt),
+            summary: `${runModeLabel(r.mode)} · ${runStatusLabel(r.status)} · ${plural(changes, "change")}`,
+            action:
+              changes > 0 && r.mode !== "dry_run" ? (
+                <Button type="button" variant="secondary" size="xs" onClick={() => setRestoring(r)}>
+                  Undo
+                </Button>
+              ) : undefined,
+          };
+        })}
       >
-        <div className="space-y-4">
-          <div className="flex flex-wrap gap-2">
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run(undefined, false)}
-              className="flex items-center gap-1.5 rounded-xl bg-[var(--brand-600)] px-4 py-2 text-sm font-semibold text-white hover:bg-[var(--brand-700)] disabled:opacity-50"
-            >
-              <PlayIcon className="size-4" /> Run now
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run(undefined, true)}
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-2)] px-4 py-2 text-sm font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
-            >
-              <BeakerIcon className="size-4" /> Dry run
-            </button>
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => run("consolidate", false)}
-              className="flex items-center gap-1.5 rounded-xl border border-[var(--border-2)] px-4 py-2 text-sm font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
-            >
-              {busy ? <ArrowPathIcon className="size-4 animate-spin" /> : null}
-              Run with consolidation
-            </button>
-          </div>
-
-          {latest ? (
-            <>
-              <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
-                <Stat label="Last run" value={latest.mode} />
-                <Stat label="Starters staled" value={latest.stats?.startersStaled ?? 0} />
-                <Stat label="Starters archived" value={latest.stats?.startersArchived ?? 0} />
-                <Stat label="Proposals" value={latest.stats?.proposalsCreated ?? 0} />
-                <Stat label="Checks tracked" value={latest.stats?.checksAggregated ?? 0} />
-                <Stat label="Dead checks" value={latest.stats?.deadChecks ?? 0} />
-                <Stat label="Always-pass" value={latest.stats?.alwaysPassChecks ?? 0} />
-                <Stat label="Noisy" value={latest.stats?.noisyChecks ?? 0} />
-              </div>
-              <p className="text-xs text-[var(--text-3)]">
-                Ran {fmtDate(latest.startedAt)} · {latest.status}
-                {latest.stats?.aiSkipped ? " · LLM pass skipped (no cost)" : latest.aiModel ? ` · ${latest.aiModel}` : ""}
-                {latest.error ? ` · error: ${latest.error}` : ""}
-              </p>
-            </>
+        <SettingsCard
+          title="Suggestions"
+          right={<span className="text-xs text-[var(--text-3)]">{openProposals.length} to review</span>}
+        >
+          {openProposals.length === 0 ? (
+            <p className="text-sm text-[var(--text-3)]">Nothing to review.</p>
           ) : (
-            <p className="text-sm text-[var(--text-3)]">No runs yet. Try a dry run to preview.</p>
-          )}
-        </div>
-      </SettingsCard>
-
-      {/* 02 — PROPOSALS */}
-      <SettingsCard title="Proposals" right={<span className="widget-data-label text-[var(--text-3)]">{openProposals.length} open</span>}>
-        {openProposals.length === 0 ? (
-          <p className="text-sm text-[var(--text-3)]">No open proposals. The LLM pass only runs when consolidation is on and there&apos;s something to review.</p>
-        ) : (
-          <ul className="space-y-2">
-            {openProposals.map((p) => {
-              const advisory = p.kind === "STARTER_CONSOLIDATE";
-              return (
-                <li key={p.id} className="rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <span className="rounded-[4px] bg-[var(--brand-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wider text-[var(--brand-600)]">
-                        {PROPOSAL_LABELS[p.kind]}
-                      </span>
-                      <p className="mt-1.5 text-sm text-[var(--text-1)]">{p.targetLabel ?? p.target}</p>
+            <ul className="divide-y divide-[var(--border-2)]">
+              {openProposals.map((p) => {
+                const advisory = p.kind === "STARTER_CONSOLIDATE";
+                return (
+                  <li key={p.id} className="flex flex-wrap items-start justify-between gap-3 py-3 first:pt-0">
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs font-medium text-[var(--text-3)]">{PROPOSAL_LABELS[p.kind]}</p>
+                      <p className="mt-0.5 text-sm text-[var(--text-1)]">{p.targetLabel ?? p.target}</p>
                       <p className="mt-0.5 text-xs text-[var(--text-3)]">{p.rationale}</p>
                     </div>
-                    <div className="flex shrink-0 gap-1.5">
+                    <div className="flex shrink-0 gap-2">
                       {!advisory ? (
-                        <button
+                        <Button
                           type="button"
+                          variant="primary"
+                          size="xs"
                           disabled={proposalAction.isPending}
-                          onClick={() => latest && act(latest.id, p.id, "apply")}
-                          className="flex items-center gap-1 rounded-lg bg-[var(--brand-600)] px-3 py-1.5 text-xs font-semibold text-white hover:bg-[var(--brand-700)] disabled:opacity-50"
+                          onClick={() => latest && void act(latest.id, p.id, "apply")}
                         >
-                          <CheckIcon className="size-3.5" /> Apply
-                        </button>
+                          Apply
+                        </Button>
                       ) : null}
-                      <button
+                      <Button
                         type="button"
+                        variant="secondary"
+                        size="xs"
                         disabled={proposalAction.isPending}
-                        onClick={() => latest && act(latest.id, p.id, "dismiss")}
-                        className="flex items-center gap-1 rounded-lg border border-[var(--border-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
+                        onClick={() => latest && void act(latest.id, p.id, "dismiss")}
                       >
-                        <XMarkIcon className="size-3.5" /> Dismiss
-                      </button>
+                        Dismiss
+                      </Button>
                     </div>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        )}
-      </SettingsCard>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </SettingsCard>
 
-      {/* 03 — LEAST-RECENTLY USED STARTERS */}
-      <SettingsCard title="Least-recently used starters">
-        {status.lruStarters.length === 0 ? (
-          <p className="text-sm text-[var(--text-3)]">No workspace-authored starters yet.</p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-2)]">
-            {status.lruStarters.map((s) => (
-              <li key={s.id} className="flex items-center justify-between py-2 text-sm">
-                <span className="truncate text-[var(--text-1)]">{s.name}</span>
-                <span className="ml-3 shrink-0 widget-data-label text-[var(--text-3)]">
-                  {s.curatorState} · {s.usageCount} uses · {s.lastUsedAt ? fmtDate(s.lastUsedAt) : "never used"}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </SettingsCard>
-
-      {/* 04 — SETTINGS */}
-      <ConfigSection
-        config={status.config}
-        onSave={async (patch) => {
-          try {
-            await updateConfig.mutateAsync(patch);
-            success("Curator settings saved");
-          } catch (e) {
-            error("Could not save settings", e instanceof Error ? e.message : undefined);
-          }
-        }}
-        saving={updateConfig.isPending}
-      />
-
-      {/* 05 — HISTORY */}
-      <SettingsCard title="Recent runs">
-        {runs.length === 0 ? (
-          <p className="text-sm text-[var(--text-3)]">No runs recorded.</p>
-        ) : (
-          <ul className="divide-y divide-[var(--border-2)]">
-            {runs.map((r: CuratorRunSummary) => {
-              const changes = r.transitions.length;
-              return (
-                <li key={r.id} className="flex items-center justify-between gap-3 py-2 text-sm">
-                  <span className="min-w-0">
-                    <span className="text-[var(--text-1)]">{fmtDate(r.startedAt)}</span>
-                    <span className="ml-2 widget-data-label text-[var(--text-3)]">
-                      {r.mode} · {r.status} · {changes} change(s)
-                    </span>
+        <SettingsCard title="Least-used starters">
+          {status.lruStarters.length === 0 ? (
+            <p className="text-sm text-[var(--text-3)]">No starters of your own yet.</p>
+          ) : (
+            <ul className="divide-y divide-[var(--border-2)]">
+              {status.lruStarters.map((s) => (
+                <li key={s.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-0.5 py-2 text-sm first:pt-0">
+                  <span className="min-w-0 truncate text-[var(--text-1)]">{s.name}</span>
+                  <span className="shrink-0 text-xs text-[var(--text-3)]">
+                    {STARTER_STATE[s.curatorState] ?? s.curatorState} · {plural(s.usageCount, "use")} ·{" "}
+                    {s.lastUsedAt ? `last used ${fmtDate(s.lastUsedAt)}` : "never used"}
                   </span>
-                  {changes > 0 && r.mode !== "dry_run" ? (
-                    <button
-                      type="button"
-                      disabled={restoreRun.isPending}
-                      onClick={() => restore(r.id)}
-                      className="shrink-0 rounded-lg border border-[var(--border-2)] px-3 py-1 text-xs font-medium text-[var(--text-2)] hover:bg-[var(--surface-2)] disabled:opacity-50"
-                    >
-                      Restore
-                    </button>
-                  ) : null}
                 </li>
-              );
-            })}
-          </ul>
-        )}
-      </SettingsCard>
-    </div>
-  );
-}
+              ))}
+            </ul>
+          )}
+        </SettingsCard>
+      </AutomationPanel>
 
-function ConfigSection({
-  config,
-  onSave,
-  saving,
-}: {
-  config: CuratorConfig;
-  onSave: (patch: Partial<CuratorConfig>) => void;
-  saving: boolean;
-}) {
-  const [draft, setDraft] = useState<CuratorConfig>(config);
-  const dirty = JSON.stringify(draft) !== JSON.stringify(config);
-
-  function num(key: keyof CuratorConfig, value: string) {
-    const n = parseInt(value, 10);
-    if (!Number.isNaN(n)) setDraft((d) => ({ ...d, [key]: n }));
-  }
-
-  return (
-    <SettingsCard title="Settings">
-      <div className="space-y-4">
-        <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-          <span className="text-sm text-[var(--text-1)]">Enabled (weekly run)</span>
-          <input type="checkbox" checked={draft.enabled} onChange={(e) => setDraft((d) => ({ ...d, enabled: e.target.checked }))} className="size-4" />
-        </label>
-        <label className="flex items-center justify-between gap-3 rounded-xl border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
-          <span className="text-sm text-[var(--text-1)]">Consolidation (LLM pass — costs tokens)</span>
-          <input type="checkbox" checked={draft.consolidate} onChange={(e) => setDraft((d) => ({ ...d, consolidate: e.target.checked }))} className="size-4" />
-        </label>
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-          {(
-            [
-              ["staleAfterDays", "Stale after (days)"],
-              ["archiveAfterDays", "Archive after (days)"],
-              ["intervalDays", "Interval (days)"],
-            ] as const
-          ).map(([key, label]) => (
-            <label key={key} className="block">
-              <span className="widget-data-label text-[var(--text-3)]">{label}</span>
-              <input
-                type="number"
-                min={1}
-                value={draft[key] as number}
-                onChange={(e) => num(key, e.target.value)}
-                className="mt-1 w-full rounded-xl border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm text-[var(--text-1)] focus:border-[var(--brand-400)] focus:outline-none"
-              />
-            </label>
-          ))}
-        </div>
-        <div className="flex justify-end">
-          <button
-            type="button"
-            disabled={!dirty || saving}
-            onClick={() => onSave(draft)}
-            className={cn(
-              "rounded-xl px-4 py-2 text-sm font-semibold text-white",
-              dirty && !saving ? "bg-[var(--brand-600)] hover:bg-[var(--brand-700)]" : "bg-[var(--border-2)] cursor-not-allowed",
-            )}
-          >
-            {saving ? "Saving…" : "Save settings"}
-          </button>
-        </div>
-      </div>
-    </SettingsCard>
+      <Modal open={restoring !== null} onClose={() => setRestoring(null)} title="Undo this run?" panelClassName="w-full max-w-md">
+        {restoring ? (
+          <>
+            <p className="px-5 py-4 text-sm text-[var(--text-2)]">
+              The {plural(restoring.transitions.length, "starter")} this run marked idle or archived on{" "}
+              {fmtDate(restoring.startedAt)} go back to how they were.
+            </p>
+            <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+              <Button type="button" variant="secondary" onClick={() => setRestoring(null)}>
+                Cancel
+              </Button>
+              <Button type="button" variant="primary" loading={restoreRun.isPending} onClick={() => void restore(restoring)}>
+                Undo run
+              </Button>
+            </div>
+          </>
+        ) : null}
+      </Modal>
+    </>
   );
 }
