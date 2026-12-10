@@ -3792,6 +3792,22 @@ The second half of §282's "not yet".
 The privacy test now also checks repeats and the carry-over stay scoped to the owner, and that
 `my_todos` refuses a channel and reads only `scope.user`.
 
+## §284 — Back to the Dashboard from Money, the Desk's empty half, and adding on a calendar day
+
+Three things found on the live site after §282 and §283.
+
+- **Money, Analytics and Starters had no way back.** They lost their mono links in §282 and have
+  their own page titles, so they didn't draw HQ's header either. Each now opens with HQ's cards on
+  their own (`HqPlacesNav` in `hq-header.tsx`): the same places and permissions as HQ, with the page
+  you're on marked.
+- **A large gap on HQ's Desk tab.** §282 split the card into two columns, but the Overdue and Doing
+  lists were still separate grid children, so Overdue went to the right column and Upcoming fell
+  under an empty Tasks header on the left. Tasks, Overdue and Doing are now one column
+  (`on-your-desk-card.tsx`).
+- **Adding a to-do on a calendar day.** The Calendar only had the quick-add box above it. Each day in
+  Week now has "+ Add": type, Enter, and it lands on that day, with any time or #list read as quick
+  add reads them. In Month, the + beside a day's number opens that week with the box ready.
+
 ## §285 — The bell has tabs, and only what's for you counts
 
 The bell had become a list nobody could keep on top of. Most of it was one thing: a client editing

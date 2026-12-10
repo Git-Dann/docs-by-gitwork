@@ -4,17 +4,19 @@
  * My work's Calendar view (§282): your dated to-dos from every list, and (unless "Only mine")
  * your client tasks, by day. Week shows each day's whole list with times; Month shows the shape
  * of the month, three a day and a count for the rest. Click your own item to edit it; a client
- * task opens its card.
+ * task opens its card. "+ Add" on a day adds a to-do on that day, read like quick add ("3pm
+ * #Hiring" gives a time and a list).
  */
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
-import { ChevronLeftIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { useMemo, useState, type FormEvent } from "react";
+import { ChevronLeftIcon, ChevronRightIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
-import { addDays } from "@/lib/my-work/quick-add";
+import { addDays, parseQuickAdd } from "@/lib/my-work/quick-add";
+import { useCreateMyWorkItem } from "@/hooks/use-my-work";
 import { calendarRows, monthGrid, weekStart, type MyWorkRow } from "@/lib/my-work/views";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
-import type { MyWorkItemDTO } from "@/types/my-work";
+import type { MyWorkItemDTO, MyWorkListDTO } from "@/types/my-work";
 import type { TaskDTO } from "@/types/tasks";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
@@ -32,12 +34,14 @@ function addMonths(ymd: string, n: number): string {
 
 export function MyWorkCalendar({
   items,
+  lists,
   tasks,
   today,
   includeTasks,
   onOpen,
 }: {
   items: MyWorkItemDTO[];
+  lists: MyWorkListDTO[];
   tasks: TaskDTO[];
   today: string;
   includeTasks: boolean;
@@ -45,6 +49,8 @@ export function MyWorkCalendar({
 }) {
   const [span, setSpan] = useState<"week" | "month">("week");
   const [anchor, setAnchor] = useState(today);
+  // A day whose add box should open already (from a month cell's +).
+  const [addOn, setAddOn] = useState<string | null>(null);
 
   const days = useMemo(() => {
     if (span === "week") {
@@ -106,17 +112,16 @@ export function MyWorkCalendar({
                 <p className="mb-1.5 px-0.5 text-[11px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
                   {fmt(d, { weekday: "short", day: "numeric" })}
                 </p>
-                {list.length === 0 ? (
-                  <p className="px-0.5 pb-1 text-xs text-[var(--text-4)] lg:hidden">Nothing</p>
-                ) : (
-                  <ul className="space-y-1">
+                {list.length > 0 ? (
+                  <ul className="mb-1 space-y-1">
                     {list.map((r) => (
                       <li key={r.key}>
                         <Entry row={r} onOpen={onOpen} showTime />
                       </li>
                     ))}
                   </ul>
-                )}
+                ) : null}
+                <DayAdd key={addOn === d ? `${d}-open` : d} day={d} lists={lists} today={today} startOpen={addOn === d} />
               </section>
             );
           })}
@@ -135,14 +140,29 @@ export function MyWorkCalendar({
               const out = d.slice(0, 7) !== month;
               return (
                 <div key={d} className={cn("min-h-[96px] min-w-0 p-1.5", out ? "bg-[var(--surface-1)]" : "bg-[var(--surface-0)]")}>
-                  <p
-                    className={cn(
-                      "mb-1 text-xs tabular-nums",
-                      d === today ? "font-semibold text-[var(--brand-700)]" : out ? "text-[var(--text-4)]" : "text-[var(--text-3)]",
-                    )}
-                  >
-                    {Number(d.slice(8))}
-                  </p>
+                  <div className="group/day mb-1 flex items-center justify-between">
+                    <p
+                      className={cn(
+                        "text-xs tabular-nums",
+                        d === today ? "font-semibold text-[var(--brand-700)]" : out ? "text-[var(--text-4)]" : "text-[var(--text-3)]",
+                      )}
+                    >
+                      {Number(d.slice(8))}
+                    </p>
+                    {/* Adding in a month cell is cramped, so + opens that day's week with its box ready. */}
+                    <button
+                      type="button"
+                      aria-label={`Add a to-do on ${fmt(d, { day: "numeric", month: "long" })}`}
+                      onClick={() => {
+                        setAnchor(d);
+                        setSpan("week");
+                        setAddOn(d);
+                      }}
+                      className="rounded-[4px] p-0.5 text-[var(--text-4)] opacity-0 transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)] focus:opacity-100 group-hover/day:opacity-100"
+                    >
+                      <PlusIcon className="size-3.5" aria-hidden />
+                    </button>
+                  </div>
                   <ul className="space-y-0.5">
                     {list.slice(0, PER_DAY_IN_MONTH).map((r) => (
                       <li key={r.key}>
@@ -192,5 +212,60 @@ function Entry({ row, onOpen, showTime = false }: { row: MyWorkRow; onOpen: (ite
       {showTime && row.time ? <span className="mr-1 tabular-nums text-[var(--text-4)]">{row.time}</span> : null}
       {row.item.title}
     </button>
+  );
+}
+
+/**
+ * "+ Add" under a day in the week: opens a small box, and what you type becomes a to-do on that
+ * day. A time or #list in it is read the way quick add reads them; the day is always this one.
+ */
+function DayAdd({ day, lists, today, startOpen = false }: { day: string; lists: MyWorkListDTO[]; today: string; startOpen?: boolean }) {
+  const create = useCreateMyWorkItem();
+  const [open, setOpen] = useState(startOpen);
+  const [text, setText] = useState("");
+
+  const submit = (e: FormEvent) => {
+    e.preventDefault();
+    const parsed = text.trim() ? parseQuickAdd(text, { today, lists }) : null;
+    if (!parsed?.title || create.isPending) return;
+    create.mutate(
+      { title: parsed.title, dueDate: day, dueTime: parsed.dueTime, listId: parsed.listId },
+      { onSuccess: () => setText("") },
+    );
+  };
+
+  if (!open) {
+    return (
+      <button
+        type="button"
+        onClick={() => setOpen(true)}
+        className="flex w-full items-center gap-1 rounded-[4px] px-1.5 py-1 text-left text-xs text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-2)]"
+      >
+        <PlusIcon className="size-3.5 shrink-0" aria-hidden />
+        Add
+      </button>
+    );
+  }
+  return (
+    <form onSubmit={submit}>
+      <input
+        autoFocus
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Escape") {
+            setText("");
+            setOpen(false);
+          }
+        }}
+        onBlur={() => {
+          if (!text.trim()) setOpen(false);
+        }}
+        aria-label={`New to-do on ${fmt(day, { weekday: "long", day: "numeric", month: "long" })}`}
+        placeholder="New to-do"
+        className="app-input app-input-compact w-full text-[16px] sm:text-xs"
+        disabled={create.isPending}
+      />
+    </form>
   );
 }
