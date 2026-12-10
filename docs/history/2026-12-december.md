@@ -3379,3 +3379,54 @@ the welcome email goes). Each was proved by breaking what it guards: the schema 
 to true, the Gitwork slug check removed, the eligibility check removed from `requireWelcomeOwner`,
 the Super Admin check removed, the welcome email call removed from the sign-up, and
 `onboardingRequired` left off `createBusinessWorkspace`. Every one failed the suite.
+
+## §275 — Platform moves from the sidebar into Settings → Labs
+
+Dan, 10 Dec 2026: the Platform item in the sidebar footer ("Platform · All businesses", under the
+AI spend card and Handbook) should live in Settings instead of cluttering the sidebar.
+
+### Where it went, and why Labs rather than a rail row
+
+**Settings → Labs, in a group of its own at the top, shown only to platform admins.** Two homes
+were possible: a row in the Settings rail that links through to `/app/platform`, or an entry in
+Labs. Labs won on both rules that apply:
+
+- **CLAUDE.md §4a.** `/app/<name>` with a sidebar item is for a main product. Platform is not one a
+  business uses; it is Gitwork's own internal console, and "an experiment or internal-only
+  surface → Settings → Labs" is exactly the rule. It keeps its route; Labs is the entry point.
+- **The rail is already at its cap.** `settings-rail.test.ts` holds it to 15 rows and it has 15
+  (`RAIL_ENTRY_COUNT` counts every row, gated or not). A sixteenth row would break a rule Dan set
+  for the rail, and a rail row is meant to open a Settings section, not leave Settings.
+
+The entry follows the other Labs rows: **Open** with the external-link arrow, opening in a new tab.
+
+### What changed
+
+- `src/components/app-shell.tsx`: both sidebar entries are gone (the desktop footer and the
+  mobile drawer), with the `BuildingOffice2Icon` import and the `isPlatformAdmin` read they used.
+- `src/components/settings/labs-panel.tsx`: a **Platform** group with one entry, **Platform
+  console**, linking to `/app/platform`. The group carries `platformAdminOnly` and is filtered on
+  `/api/account`'s `isPlatformAdmin`, so a workspace Super Admin who is not a platform admin
+  doesn't see it, nor does an older cached account without the flag.
+- **The gate is unchanged.** `/app/platform` still 404s anyone who isn't a platform admin on a
+  live `isPlatformAdminUserId` read, every `/api/platform` route still calls
+  `requirePlatformAdmin`, and the path stays in `UNGATED_APP_PREFIXES`. Hiding the Labs row is
+  tidiness, not access control.
+- **⌘K never had it.** The command menu's "Go to" list is `primaryNav`, and Platform was in the
+  footer, so nothing there changes. Nothing else in `src/` linked to `/app/platform`.
+- CLAUDE.md §4 gains a Platform row and §4a names it; ONBOARDING.md's list of where surfaces live
+  mentions it; `docs/multi-tenant-roadmap.md` no longer calls it a sidebar item.
+
+### Known gap
+
+Labs is itself Super-Admin-only and part of the `labs` workspace module. A platform admin switched
+into a business where they are not a Super Admin, or which doesn't have Labs, has no Settings route
+to Platform there; they switch back to Gitwork, where both always hold. `/app/platform` itself
+still opens from any workspace.
+
+### Tests
+
+`src/components/settings/__tests__/labs-platform.test.tsx`: a platform admin sees the entry and its
+link to `/app/platform`; a Super Admin who isn't one, and an account without the flag, see neither;
+and `app-shell.tsx` no longer contains `/app/platform`. Proved by breaking the filter (every group
+shown): both hiding tests failed.

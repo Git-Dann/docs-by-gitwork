@@ -7,6 +7,7 @@ import { SettingsCard } from "@/components/settings/settings-card";
 import { BadgeStudio } from "@/components/settings/labs/badge-studio";
 import { MotionLibrary } from "@/components/settings/labs/motion-library";
 import { Button } from "@/components/ui/button";
+import { useAccount } from "@/hooks/use-account";
 
 /**
  * Labs — the home for internal and experimental surfaces that are real enough to use
@@ -33,6 +34,11 @@ import { Button } from "@/components/ui/button";
  * (docs/badges.md); motion is written up in docs/motion.md; Canvas is built from
  * Git-Dann/canvas; Provenance issuing needs the `provenance.issue` permission
  * (docs/provenance.md); Mission Control renders as the signed-in user.
+ *
+ * The Platform console (/app/platform, every business on Foundry) is listed here rather
+ * than in the sidebar (§275), and only for platform admins: a workspace Super Admin who
+ * isn't one doesn't see the row. Hiding it is tidiness, not the gate — the page itself
+ * 404s anyone who isn't a platform admin, and every /api/platform route refuses them.
  */
 
 interface LabEntry {
@@ -46,7 +52,14 @@ interface LabEntry {
   blurb: string;
 }
 
-const GROUPS: { title: string; entries: LabEntry[] }[] = [
+const GROUPS: { title: string; entries: LabEntry[]; platformAdminOnly?: boolean }[] = [
+  {
+    title: "Platform",
+    platformAdminOnly: true,
+    entries: [
+      { name: "Platform console", href: "/app/platform", blurb: "Every business on Foundry, and what each one has." },
+    ],
+  },
   {
     title: "Create",
     entries: [
@@ -85,6 +98,8 @@ const GROUPS: { title: string; entries: LabEntry[] }[] = [
 
 export function LabsPanel() {
   const [panel, setPanel] = useState<LabEntry["panel"] | null>(null);
+  const isPlatformAdmin = Boolean(useAccount().data?.isPlatformAdmin);
+  const groups = GROUPS.filter((group) => !group.platformAdminOnly || isPlatformAdmin);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -157,7 +172,7 @@ export function LabsPanel() {
 
   return (
     <div className="space-y-8">
-      {GROUPS.map((group) => (
+      {groups.map((group) => (
         <SettingsCard key={group.title} title={group.title}>
           <ul className="divide-y divide-[var(--border-2)]">
             {group.entries.map((entry) => (
