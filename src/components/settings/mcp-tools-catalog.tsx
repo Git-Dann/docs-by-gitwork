@@ -1,11 +1,17 @@
-// Shared display of the MCP tools — rendered on both the admin and the
-// per-user panels so each audience sees exactly what Claude can do before
-// they enable / connect. Source of truth lives next to the tool registry
-// (src/server/mcp/handler.ts); duplicate copy here is intentional — these
-// strings are user-facing prose, not API metadata. Keep this list in step
-// with TOOLS in handler.ts (the mcp-smoke test guards the count there).
+// What Claude can do in Foundry, as Settings → MCP shows it: a searchable list grouped by area,
+// one line per tool, with examples to try when a row is opened.
+//
+// The source of truth is the tool registry (src/server/mcp/handler.ts and its *-tools.ts modules).
+// The copy here is deliberately separate: these are user-facing words, not API metadata. Keep the
+// list in step with the registry; src/server/mcp/__tests__/tool-catalog-parity.test.ts fails when
+// they disagree. Areas and plain names are derived from each tool's name (./mcp/tool-areas.ts).
 
 "use client";
+
+import { useMemo, useState } from "react";
+import { ChevronRightIcon } from "@heroicons/react/24/outline";
+import { cn } from "@/lib/format";
+import { OTHER_AREA, TOOL_AREAS, areaOf, splitBlurb, toolTitle, type ToolArea } from "@/components/settings/mcp/tool-areas";
 
 type Tool = {
   name: string;
@@ -918,39 +924,152 @@ const TOOLS: Tool[] = [
   },
 ];
 
-export function McpToolsCatalog({ variant }: { variant: "admin" | "user" }) {
+export const MCP_TOOL_COUNT = TOOLS.length;
+
+type Entry = Tool & { title: string; lead: string; rest: string; haystack: string };
+
+const GROUPS: { area: ToolArea; tools: Entry[] }[] = [...TOOL_AREAS, OTHER_AREA]
+  .map((area) => ({
+    area,
+    tools: TOOLS.filter((t) => areaOf(t.name).id === area.id)
+      .map((t): Entry => {
+        const title = toolTitle(t.name);
+        const { lead, rest } = splitBlurb(t.blurb);
+        return {
+          ...t,
+          title,
+          lead,
+          rest,
+          haystack: [title, t.name.replace(/_/g, " "), area.label, t.blurb, ...t.examples].join(" ").toLowerCase(),
+        };
+      })
+      .sort((a, b) => a.title.localeCompare(b.title)),
+  }))
+  .filter((g) => g.tools.length > 0);
+
+export function McpToolsCatalog() {
+  const [query, setQuery] = useState("");
+  const [openAreas, setOpenAreas] = useState<Set<string>>(() => new Set());
+  const [openTool, setOpenTool] = useState<string | null>(null);
+
+  const q = query.trim().toLowerCase();
+  const searching = q.length > 0;
+  const groups = useMemo(() => {
+    if (!q) return GROUPS;
+    const words = q.split(/\s+/);
+    return GROUPS.map((g) => ({ ...g, tools: g.tools.filter((t) => words.every((w) => t.haystack.includes(w))) })).filter(
+      (g) => g.tools.length > 0,
+    );
+  }, [q]);
+
+  const toggleArea = (id: string) =>
+    setOpenAreas((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
   return (
-    <div className="space-y-3">
-      <p className="text-sm text-[var(--text-2)]">
-        {variant === "admin"
-          ? "When enabled, every connected user can use these tools — each call is bound by that user's existing Foundry permissions, so Claude can't exceed what the user can do signed in."
-          : "Once Claude is connected, try asking it to do any of these. Every call runs as you and respects your existing permissions."}
-      </p>
-      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-        {TOOLS.map((tool) => (
-          <div
-            key={tool.name}
-            className="rounded-md border border-[var(--border-1)] bg-[var(--surface-1)] px-4 py-3"
-          >
-            <code className="font-mono text-[11px] uppercase tracking-wide text-[var(--text-1)]">
-              {tool.name}
-            </code>
-            <p className="mt-1.5 text-sm leading-snug text-[var(--text-2)]">{tool.blurb}</p>
-            {variant === "user" && tool.examples.length > 0 ? (
-              <ul className="mt-2 space-y-0.5 border-t border-[var(--border-1)] pt-2">
-                {tool.examples.map((ex) => (
-                  <li
-                    key={ex}
-                    className="text-[12px] italic leading-snug text-[var(--text-3)] before:mr-1 before:content-['›']"
+    <div>
+      <input
+        type="search"
+        value={query}
+        onChange={(e) => setQuery(e.target.value)}
+        placeholder="Search, e.g. tasks or monitors"
+        aria-label="Search what Claude can do"
+        className="app-input w-full text-base sm:max-w-sm sm:text-sm"
+      />
+
+      {groups.length === 0 ? (
+        <p className="mt-3 text-sm text-[var(--text-3)]">Nothing matches &ldquo;{query.trim()}&rdquo;.</p>
+      ) : (
+        <ul className="mt-3 border-t border-[var(--border-1)]">
+          {groups.map(({ area, tools }) => {
+            const open = searching || openAreas.has(area.id);
+            const listId = `mcp-area-${area.id}`;
+            return (
+              <li key={area.id} className="border-b border-[var(--border-1)]">
+                {searching ? (
+                  <div className="flex items-center gap-2 py-2.5">
+                    <span className="flex-1 text-sm font-medium text-[var(--text-1)]">{area.label}</span>
+                    <span className="text-[12px] tabular-nums text-[var(--text-3)]">{tools.length}</span>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    aria-expanded={open}
+                    aria-controls={listId}
+                    onClick={() => toggleArea(area.id)}
+                    className="flex w-full items-center gap-2 py-2.5 text-left"
                   >
-                    “{ex}”
+                    <ChevronRightIcon
+                      aria-hidden
+                      className={cn("size-4 shrink-0 text-[var(--text-3)] transition-transform", open && "rotate-90")}
+                    />
+                    <span className="flex-1 text-sm font-medium text-[var(--text-1)]">{area.label}</span>
+                    <span className="text-[12px] tabular-nums text-[var(--text-3)]">{tools.length}</span>
+                  </button>
+                )}
+                {open ? (
+                  <ul id={listId} className={cn("pb-2", !searching && "pl-6")}>
+                    {tools.map((tool) => (
+                      <ToolRow
+                        key={tool.name}
+                        tool={tool}
+                        open={openTool === tool.name}
+                        onToggle={() => setOpenTool((cur) => (cur === tool.name ? null : tool.name))}
+                      />
+                    ))}
+                  </ul>
+                ) : null}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function ToolRow({ tool, open, onToggle }: { tool: Entry; open: boolean; onToggle: () => void }) {
+  const hasMore = tool.rest.length > 0 || tool.examples.length > 0;
+  const line = (
+    <span className="min-w-0 flex-1 sm:flex sm:items-baseline sm:gap-3">
+      <span className="block text-sm text-[var(--text-1)] sm:w-56 sm:shrink-0">{tool.title}</span>
+      <span className={cn("block text-[13px] leading-5 text-[var(--text-3)] sm:min-w-0 sm:flex-1", !open && "sm:truncate")}>{tool.lead}</span>
+    </span>
+  );
+  return (
+    <li className="border-t border-[var(--border-1)] first:border-t-0">
+      {hasMore ? (
+        <button type="button" aria-expanded={open} onClick={onToggle} className="flex w-full items-start gap-2 py-2 text-left">
+          {line}
+          <ChevronRightIcon
+            aria-hidden
+            className={cn("mt-0.5 size-4 shrink-0 text-[var(--text-3)] transition-transform", open && "rotate-90")}
+          />
+        </button>
+      ) : (
+        <div className="flex py-2">{line}</div>
+      )}
+      {open && hasMore ? (
+        <div className="space-y-2 pb-3 pr-6 text-[13px] leading-5 sm:pl-[14.75rem]">
+          {tool.rest ? <p className="text-[var(--text-2)]">{tool.rest}</p> : null}
+          {tool.examples.length > 0 ? (
+            <div>
+              <p className="text-[12px] font-medium text-[var(--text-3)]">Try asking</p>
+              <ul className="mt-1 space-y-0.5">
+                {tool.examples.map((ex) => (
+                  <li key={ex} className="text-[var(--text-2)]">
+                    &ldquo;{ex}&rdquo;
                   </li>
                 ))}
               </ul>
-            ) : null}
-          </div>
-        ))}
-      </div>
-    </div>
+            </div>
+          ) : null}
+        </div>
+      ) : null}
+    </li>
   );
 }
