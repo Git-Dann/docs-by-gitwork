@@ -1,0 +1,76 @@
+{
+  "display_information": {
+    "name": "Foundry",
+    "description": "Your Foundry workspace in Slack: daily updates, client channels and an assistant that answers from your own records.",
+    "background_color": "#1D4ED8",
+    "long_description": "Foundry is a project and delivery workspace for agencies and service businesses. This app connects your Foundry workspace to your Slack workspace.\n\n• Daily standups and roll-ups posted as rich cards, with buttons to mark tasks done or add a comment.\n• Client channels created for you when a new client is added in Foundry.\n• Mention @Foundry in a channel, or send it a direct message, to ask about your clients, projects and tasks. It answers only from your own Foundry workspace, and says plainly when it could not confirm something.\n• /desk adds a reminder to your list, or a teammate's.\n\nFoundry only reads messages in channels it has been added to, and in direct messages to the app. Nothing from your Slack workspace is shared with any other Foundry customer."
+  },
+  "features": {
+    "bot_user": {
+      "display_name": "Foundry",
+      "always_online": false
+    },
+    "app_home": {
+      "home_tab_enabled": false,
+      "messages_tab_enabled": true,
+      "messages_tab_read_only_enabled": false
+    },
+    "slash_commands": [
+      {
+        "command": "/desk",
+        "url": "https://foundry.gitwork.co.uk/api/webhooks/slack/commands",
+        "description": "Add a reminder to your Foundry desk, or a teammate's",
+        "usage_hint": "[@teammate] what to do",
+        "should_escape": false
+      }
+    ]
+  },
+  "oauth_config": {
+    "redirect_urls": [
+      "https://foundry.gitwork.co.uk/api/integrations/slack/callback"
+    ],
+    "scopes": {
+      "bot": [
+        "app_mentions:read",
+        "chat:write",
+        "chat:write.public",
+        "chat:write.customize",
+        "channels:read",
+        "channels:history",
+        "channels:manage",
+        "groups:read",
+        "groups:history",
+        "groups:write",
+        "im:history",
+        "im:read",
+        "im:write",
+        "users:read",
+        "users:read.email",
+        "team:read",
+        "conversations.connect:write",
+        "conversations.connect:manage",
+        "commands"
+      ]
+    }
+  },
+  "settings": {
+    "event_subscriptions": {
+      "request_url": "https://foundry.gitwork.co.uk/api/webhooks/slack/events",
+      "bot_events": [
+        "app_mention",
+        "message.channels",
+        "message.groups",
+        "message.im",
+        "app_uninstalled",
+        "tokens_revoked"
+      ]
+    },
+    "interactivity": {
+      "is_enabled": true,
+      "request_url": "https://foundry.gitwork.co.uk/api/webhooks/slack/interactions"
+    },
+    "org_deploy_enabled": false,
+    "socket_mode_enabled": false,
+    "token_rotation_enabled": false
+  }
+}
