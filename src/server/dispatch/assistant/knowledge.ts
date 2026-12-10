@@ -12,6 +12,8 @@ import { parseFigmaUrl } from "@/lib/dispatch/figma";
 import { KNOWLEDGE_SOURCES, disabledSources, type KnowledgeSource, type SourceId } from "@/lib/dispatch/sources";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { readSecret } from "@/server/stored-secret";
+import { googleConnectedWhere } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export interface SourceStatus extends Omit<KnowledgeSource, "tools"> {
   enabled: boolean;
@@ -88,7 +90,10 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
     prisma.document.count({ where: { workspaceId, archivedAt: null } }),
     prisma.clientWikiPage.count({ where: { wiki: { client: { workspaceId } } } }),
     prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }),
-    prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER, user: { googleOAuthRefreshToken: { not: null } } } }),
+    // People with Google connected: Gitwork's filter as before, plus a business's own Connect Google (§273).
+    isGitworkWorkspace(workspaceId).then((gitwork) =>
+      prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER, user: googleConnectedWhere(gitwork) } }),
+    ),
     prisma.meeting.count({ where: { workspaceId, createdAt: { gte: since } } }),
     prisma.meeting.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),
     prisma.pulseScan.findFirst({ where: { workspaceId }, orderBy: { createdAt: "desc" }, select: { createdAt: true } }),

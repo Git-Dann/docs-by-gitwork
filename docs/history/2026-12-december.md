@@ -3299,6 +3299,21 @@ Google, inside its own workspace and within the same per-run cap. Email sent fro
 account for another business reads "{its name} via Foundry". The Platform console's business
 popup shows each business's integration health. `deploy.yml` syncs the four new secrets.
 
+**Every Google reader follows the user's own connection.** The first cut left eight readers on
+Gitwork's token alone, so a business user who had connected Google still saw "not connected":
+Backstage's calendar overlay and its Mac mail and calendar routes, the CRM mailbox read, the wiki's
+client Drive, Dispatch's calendar, Drive and Gmail tools, Commitments, and the Docs/HR Drive backup.
+Each now goes through one rule in `google-auth.ts` (`googleAuthForUser` for one person,
+`googleAuthFromRow` / `googleConnectionUsable` / `googleConnectedWhere` for readers that load a
+workspace's people). Gitwork's path is the same client and the same `googleOAuthRefreshToken` as
+before, even for someone who also holds a business token. A business user reads with their own
+token; a reader that needs a scope they weren't granted (Gmail or reading Drive before Google's
+restricted-scope approval) shows its usual empty state with "not available yet", never a 500. The
+Drive backup for a business writes with a Super Admin's own connection holding `drive.file`, else
+any member's, which is all it needs: Foundry only touches the folder and files it creates.
+`src/server/__tests__/google-readers.test.ts` runs every reader as Gitwork, as a connected business
+and as a business without the scope; each reader was broken in turn and a test failed every time.
+
 **Guarded.** `src/server/__tests__/connected-services.test.ts`, the mobile-callback and
 meet-transcripts tests and `email-smtp.test.ts` run each path as Gitwork and as another business.
 Each fix was broken in turn and a test failed every time.

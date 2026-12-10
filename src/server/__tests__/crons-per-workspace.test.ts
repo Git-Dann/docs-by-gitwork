@@ -70,7 +70,9 @@ describe("resolveBackupAuth", () => {
   it("only ever picks a Google account belonging to the workspace being backed up", async () => {
     const { resolveBackupAuth } = await import("@/server/google-drive-backup");
     await resolveBackupAuth({ id: "b", docsBackupEnabled: true });
-    expect(db.userFindFirst).toHaveBeenCalledTimes(2);
+    // Another business: its own Connect Google (Super Admin, then anyone) first, then the older
+    // rule (§273) — four lookups, every one inside this workspace.
+    expect(db.userFindFirst).toHaveBeenCalledTimes(4);
     for (const [args] of db.userFindFirst.mock.calls) {
       expect(args.where.memberships.some.workspaceId).toBe("b");
     }

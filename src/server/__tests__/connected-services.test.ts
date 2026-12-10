@@ -241,8 +241,8 @@ describe("Google: which client a person's token goes to", () => {
       expect((r.client as unknown as { _clientId: string })._clientId).toBe("business-client");
       expect(r.client.credentials.refresh_token).toBe("biz-refresh");
     }
-    expect(await googleAuthForUser("amy", { needs: ["gmail"] })).toEqual({ ok: false, reason: "not_available" });
-    expect(await googleAuthForUser("amy", { needs: ["driveRead"] })).toEqual({ ok: false, reason: "not_available" });
+    expect(await googleAuthForUser("amy", { needs: ["gmail"] })).toEqual({ ok: false, reason: "not_available", business: true });
+    expect(await googleAuthForUser("amy", { needs: ["driveRead"] })).toEqual({ ok: false, reason: "not_available", business: true });
   });
 
   it("asks for restricted scopes only once Google has approved them", () => {

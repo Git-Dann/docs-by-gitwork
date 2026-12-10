@@ -20,7 +20,8 @@ import { google } from "googleapis";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow, googleConnectionUsable } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import { readRoot, DriveReadError } from "@/server/client-drive";
@@ -47,7 +48,7 @@ export async function loadWikiDrive(clientId: string): Promise<WikiDriveSection>
       select: {
         name: true,
         email: true,
-        googleOAuthRefreshToken: true,
+        ...GOOGLE_CONNECTION_SELECT,
         memberships: {
           where: { workspaceId: wiki.client.workspaceId, ...ACTIVE_MEMBER },
           select: { id: true },
@@ -56,9 +57,12 @@ export async function loadWikiDrive(clientId: string): Promise<WikiDriveSection>
       },
     });
     if (user) {
+      // Reading a client's folder needs Drive read access; at another business that is their own
+      // Connect Google with drive.readonly (§273). For Gitwork: holding the token, as before.
+      const gitwork = await isGitworkWorkspace(wiki.client.workspaceId);
       reader = {
         name: user.name?.trim() || user.email || "A teammate",
-        ready: Boolean(user.googleOAuthRefreshToken) && user.memberships.length > 0,
+        ready: googleConnectionUsable(user, { gitwork, needs: ["driveRead"] }) && user.memberships.length > 0,
       };
     }
   }
@@ -97,18 +101,29 @@ export async function setWikiDriveEnabled(
   }
   if (!userId) throw new WikiDriveSetupError("Sign in to Foundry to switch on Drive — it reads with your Google account.");
   const [client, user] = await Promise.all([
-    prisma.workspaceClient.findUnique({ where: { id: clientId }, select: { googleDriveFolderUrl: true } }),
-    prisma.user.findUnique({ where: { id: userId }, select: { googleOAuthRefreshToken: true } }),
+    prisma.workspaceClient.findUnique({ where: { id: clientId }, select: { googleDriveFolderUrl: true, workspaceId: true } }),
+    prisma.user.findUnique({ where: { id: userId }, select: GOOGLE_CONNECTION_SELECT }),
   ]);
   const rootId = driveFolderIdFromUrl(client?.googleDriveFolderUrl);
   if (!rootId) {
     throw new WikiDriveSetupError("Add the client's Google Drive folder link in Portal (Edit client) first.");
   }
-  if (!user?.googleOAuthRefreshToken) {
-    throw new WikiDriveSetupError("Your Google account isn't connected to Foundry. Sign out and back in, then try again.");
+  // Gitwork: the person's googleOAuthRefreshToken, as before. Another business: their own
+  // Connect Google, which must include reading Drive (§273).
+  const gitwork = await isGitworkWorkspace(client?.workspaceId);
+  const google_ = googleAuthFromRow(user, { gitwork, needs: ["driveRead"] });
+  if (!google_.ok) {
+    if (google_.reason === "server_misconfigured") throw new WikiDriveSetupError("Google sign-in isn't configured on this server.", 500);
+    if (google_.reason === "not_available") {
+      throw new WikiDriveSetupError("Reading a client's Drive folder needs Google access Foundry can't ask your business for yet.");
+    }
+    throw new WikiDriveSetupError(
+      gitwork
+        ? "Your Google account isn't connected to Foundry. Sign out and back in, then try again."
+        : "Your Google account isn't connected to Foundry. Connect it in Settings → Integrations, then try again.",
+    );
   }
-  const oauth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-  if (!oauth) throw new WikiDriveSetupError("Google sign-in isn't configured on this server.", 500);
+  const oauth = google_.client;
   try {
     const root = await readRoot(google.drive({ version: "v3", auth: oauth }), rootId);
     if (!root) throw new WikiDriveSetupError("The Drive link on this client is a file, not a folder.");
@@ -199,13 +214,16 @@ export async function readerDrive(
   const user = await prisma.user.findUnique({
     where: { id: access.readerUserId },
     select: {
-      googleOAuthRefreshToken: true,
+      ...GOOGLE_CONNECTION_SELECT,
       memberships: { where: { workspaceId: access.workspaceId, ...ACTIVE_MEMBER }, select: { id: true }, take: 1 },
     },
   });
-  if (!user?.googleOAuthRefreshToken || user.memberships.length === 0) return null;
-  const oauth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-  if (!oauth) return null;
+  if (!user || user.memberships.length === 0) return null;
+  // Gitwork: the reader's googleOAuthRefreshToken, as before. Another business: the reader's own
+  // connection with Drive read access, else "not available" like a missing token (§273).
+  const google_ = googleAuthFromRow(user, { gitwork: await isGitworkWorkspace(access.workspaceId), needs: ["driveRead"] });
+  if (!google_.ok) return null;
+  const oauth = google_.client;
   return {
     drive: google.drive({ version: "v3", auth: oauth }),
     accessToken: async () => (await oauth.getAccessToken()).token ?? null,

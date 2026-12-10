@@ -4,10 +4,9 @@
 // returns only upcoming meetings). Read-only.
 import { google } from "googleapis";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
 import { parseCalendarRange, toAppEvent } from "@/lib/calendar-range";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { googleAuthForUser, googleProblemFor } from "@/server/google-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -24,15 +23,16 @@ export async function GET(req: Request) {
     const range = parseCalendarRange(url.searchParams.get("from"), url.searchParams.get("to"));
     if (!range) return apiError("from and to must be ISO dates, in order, at most 62 days apart.", 400);
 
-    const row = await prisma.user.findUnique({
-      where: { id: user.id },
-      select: { googleOAuthRefreshToken: true, googleOAuthEmail: true },
-    });
-    if (!row?.googleOAuthRefreshToken) {
-      return apiOk({ connected: false, reason: "Google isn't connected for you. Sign out of Foundry on the web and back in.", events: [] });
+    // Gitwork's token on Gitwork's client, or a business user's own connection (§273).
+    const google_ = await googleAuthForUser(user.id, { needs: ["calendar"] });
+    if (!google_.ok) {
+      const gitworkWords =
+        google_.reason === "server_misconfigured"
+          ? "Google sign-in isn't configured on this server."
+          : "Google isn't connected for you. Sign out of Foundry on the web and back in.";
+      return apiOk({ connected: false, reason: googleProblemFor(google_, gitworkWords), events: [] });
     }
-    const auth = googleClientForRefreshToken(row.googleOAuthRefreshToken);
-    if (!auth) return apiOk({ connected: false, reason: "Google sign-in isn't configured on this server.", events: [] });
+    const { client: auth, email: connectedAs } = google_;
 
     try {
       const calendar = google.calendar({ version: "v3", auth });
@@ -45,7 +45,7 @@ export async function GET(req: Request) {
         maxResults: 250,
       });
       const events = (res.data.items ?? []).map(toAppEvent).filter((e) => e !== null);
-      return apiOk({ connected: true, connectedAs: row.googleOAuthEmail, events });
+      return apiOk({ connected: true, connectedAs, events });
     } catch (err) {
       const message = (err as Error).message ?? "";
       if (/invalid_grant/i.test(message)) {

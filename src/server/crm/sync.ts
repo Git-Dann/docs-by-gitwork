@@ -22,7 +22,8 @@ import type { LeadStage } from "@prisma/client";
 import type { CrmSyncResult, CrmSyncStatus } from "@/types/crm";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { googleClientForRefreshToken } from "@/server/google-auth";
+import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { getSlackBotToken } from "@/server/slack/client";
 import { deriveClientDomains } from "@/server/meetings";
 import { resolveAiConfig, completeText, parseJsonObject } from "@/server/ai-provider";
@@ -107,9 +108,10 @@ async function readGmail(
   const query = buildGmailQuery(domains, after);
   if (!query) return { signals: [], mailboxes: 0, errors: [] };
 
+  const gitwork = await isGitworkWorkspace(workspaceId);
   const members = await prisma.workspaceMember.findMany({
     where: { workspaceId, crmMailboxEnabled: true, ...ACTIVE_MEMBER },
-    select: { user: { select: { name: true, email: true, googleOAuthRefreshToken: true } } },
+    select: { user: { select: { name: true, email: true, ...GOOGLE_CONNECTION_SELECT } } },
   });
 
   const signals: Signal[] = [];
@@ -118,15 +120,24 @@ async function readGmail(
 
   for (const { user } of members) {
     const who = user.name?.trim() || user.email;
-    if (!user.googleOAuthRefreshToken) {
-      errors.push(`${who} turned on “Use my Gmail” but Google isn't connected — sign out and back in.`);
+    // Gitwork: their googleOAuthRefreshToken on Gitwork's client, as before. Another business:
+    // their own Connect Google, once Google has approved Gmail (§273).
+    const google_ = googleAuthFromRow(user, { gitwork, needs: ["gmail"] });
+    if (!google_.ok) {
+      if (google_.reason === "server_misconfigured") {
+        errors.push("Google sign-in isn't configured on this server, so no mailbox can be read.");
+        break;
+      }
+      errors.push(
+        google_.reason === "not_available"
+          ? `${who} turned on “Use my Gmail”, but Foundry can't read Gmail for this business yet.`
+          : gitwork
+            ? `${who} turned on “Use my Gmail” but Google isn't connected — sign out and back in.`
+            : `${who} turned on “Use my Gmail” but Google isn't connected — connect it in Settings → Integrations.`,
+      );
       continue;
     }
-    const auth = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-    if (!auth) {
-      errors.push("Google sign-in isn't configured on this server, so no mailbox can be read.");
-      break;
-    }
+    const auth = google_.client;
     try {
       const gmail = google.gmail({ version: "v1", auth });
       const ids: string[] = [];

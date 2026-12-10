@@ -9,6 +9,8 @@ import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { effectiveLeadDomains } from "@/server/crm/sync";
+import { GOOGLE_CONNECTION_SELECT, googleConnectionUsable } from "@/server/google-auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { STAGE_LABEL } from "@/lib/crm/lead-stage-engine";
 import { buildConversionProposals, deriveMainContact, type ConvertField } from "@/lib/crm/convert";
 import { normaliseDomains } from "@/lib/crm/signals";
@@ -119,12 +121,12 @@ export async function getLeadCrmStatus(workspaceId: string, slug: string, viewer
   const client = await findLead(workspaceId, slug);
   if (!client) return null;
 
-  const [members, suggestionRows, actionRows, me] = await Promise.all([
+  const [members, suggestionRows, actionRows, me, gitwork] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId: client.workspaceId, ...ACTIVE_MEMBER },
       select: {
         crmMailboxEnabled: true,
-        user: { select: { id: true, name: true, email: true, googleOAuthRefreshToken: true } },
+        user: { select: { id: true, name: true, email: true, ...GOOGLE_CONNECTION_SELECT } },
       },
     }),
     prisma.clientTouchpoint.findMany({
@@ -140,10 +142,13 @@ export async function getLeadCrmStatus(workspaceId: string, slug: string, viewer
     viewer
       ? prisma.workspaceMember.findFirst({
           where: { workspaceId: client.workspaceId, userId: viewer.id, ...ACTIVE_MEMBER },
-          select: { crmMailboxEnabled: true, user: { select: { googleOAuthRefreshToken: true } } },
+          select: { crmMailboxEnabled: true, user: { select: GOOGLE_CONNECTION_SELECT } },
         })
       : Promise.resolve(null),
+    isGitworkWorkspace(client.workspaceId),
   ]);
+  // Connected = the mailbox sync could read Gmail with it (§273); for Gitwork, holding the token.
+  const gmailReady = (u: Parameters<typeof googleConnectionUsable>[0]) => googleConnectionUsable(u, { gitwork, needs: ["gmail"] });
 
   const actions = orderActions(await serializeActions(actionRows));
   const nameOf = (u: { name: string | null; email: string }) => u.name?.trim() || u.email;
@@ -170,10 +175,10 @@ export async function getLeadCrmStatus(workspaceId: string, slug: string, viewer
     effectiveDomains: effectiveLeadDomains(client),
     mailboxes: members
       .filter((m) => m.crmMailboxEnabled)
-      .map((m) => ({ userId: m.user.id, name: nameOf(m.user), connected: !!m.user.googleOAuthRefreshToken })),
+      .map((m) => ({ userId: m.user.id, name: nameOf(m.user), connected: gmailReady(m.user) })),
     me:
       viewer && me
-        ? { userId: viewer.id, mailboxEnabled: me.crmMailboxEnabled, googleConnected: !!me.user.googleOAuthRefreshToken }
+        ? { userId: viewer.id, mailboxEnabled: me.crmMailboxEnabled, googleConnected: gmailReady(me.user) }
         : null,
     slackChannel: channelId ? { id: channelId, name: client.slackInternalChannelName ?? null } : null,
     lastSyncedAt: client.crmLastSyncedAt?.toISOString() ?? null,
@@ -414,8 +419,11 @@ export async function setMyCrmMailbox(user: EffectiveUser, enabled: boolean): Pr
     data: { crmMailboxEnabled: enabled },
   });
   if (updated.count === 0) throw new CrmInputError("You aren't an active member of this workspace.");
-  const u = await prisma.user.findUnique({ where: { id: user.id }, select: { googleOAuthRefreshToken: true } });
-  return { enabled, googleConnected: !!u?.googleOAuthRefreshToken };
+  const [u, gitwork] = await Promise.all([
+    prisma.user.findUnique({ where: { id: user.id }, select: GOOGLE_CONNECTION_SELECT }),
+    isGitworkWorkspace(user.workspaceId),
+  ]);
+  return { enabled, googleConnected: googleConnectionUsable(u, { gitwork, needs: ["gmail"] }) };
 }
 
 // ── Lead → client ────────────────────────────────────────────────────────────
