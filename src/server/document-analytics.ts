@@ -322,6 +322,8 @@ export interface WorkspaceDocAnalyticsOptions {
   documentType?: DocumentType | "ALL";
   from?: Date;
   to?: Date;
+  /** Docs visibility (§279): the documents the viewer can see. Omitted = all (server callers). */
+  visibleWhere?: Prisma.DocumentWhereInput;
 }
 
 export interface WorkspaceDocAnalytics {
@@ -368,6 +370,7 @@ export async function getWorkspaceDocumentAnalytics(
     archivedAt: null,
     ...typeFilter,
     ...createdAt,
+    ...(opts.visibleWhere ? { AND: [opts.visibleWhere] } : {}),
   };
 
   const [documents, shared, viewed, accepted, declined, sent, statusGroups, openTimes] =

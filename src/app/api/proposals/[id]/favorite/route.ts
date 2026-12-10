@@ -8,16 +8,18 @@ import {
   canManageDocs,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
+import { setDocumentFavorite } from "@/server/documents/access";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
 }
 
 /**
- * Toggle a document's workspace-level favourite flag (the Docs dashboard star + Favorites
- * collection). Dedicated route — kept off the main PATCH so it sidesteps the SENT/terminal
- * edit-locks (you can star a sent doc). Body: `{ isFavorite: boolean }`.
+ * Star or unstar a document for the caller (the Docs dashboard star + Favorites collection).
+ * Per person since §279: it was one flag for the whole team. Dedicated route — kept off the main
+ * PATCH so it sidesteps the SENT/terminal edit-locks (you can star a sent doc).
+ * Body: `{ isFavorite: boolean }`.
  */
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
@@ -28,8 +30,11 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const body = (await request.json().catch(() => ({}))) as { isFavorite?: unknown };
     const isFavorite = body.isFavorite === true;
 
+    // A star belongs to a person; the workspace API key has nobody to give it to.
+    if (!actor) return apiError("A favourite belongs to a signed-in person.", 400);
+
     const existing = await prisma.document.findFirst({
-      where: { id, workspaceId: await docsWorkspaceId(actor) },
+      where: await documentForViewerWhere(id, actor),
       select: { id: true, documentType: true },
     });
     if (!existing) {
@@ -40,13 +45,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return apiError("Document not found", 404);
     }
 
-    const updated = await prisma.document.update({
-      where: { id },
-      data: { isFavorite },
-      select: { id: true, isFavorite: true },
-    });
+    await setDocumentFavorite(id, actor.id, isFavorite);
 
-    return apiOk({ proposal: updated });
+    return apiOk({ proposal: { id, isFavorite } });
   } catch (error) {
     if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
       return apiError("Document not found", 404);

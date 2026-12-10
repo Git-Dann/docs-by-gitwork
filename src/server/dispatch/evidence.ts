@@ -102,6 +102,8 @@ export interface GatherArgs {
   /** Document types the asker may see (`allowedDocTypesForUser`). A developer is not shown that a
    *  proposal or contract exists. Omitted = every type (server callers only). */
   documentTypes?: DocumentType[];
+  /** Docs visibility (§279): who the answer is for. Omitted = every document (server callers only). */
+  documentWhere?: Prisma.DocumentWhereInput;
 }
 
 export async function gatherEvidence(args: GatherArgs): Promise<DispatchEvidence> {
@@ -223,9 +225,14 @@ export async function gatherEvidence(args: GatherArgs): Promise<DispatchEvidence
       }),
       prisma.document.findMany({
         where: {
-          workspaceId,
-          clientId: subject.id,
-          ...(args.documentTypes ? { documentType: { in: args.documentTypes } } : {}),
+          AND: [
+            {
+              workspaceId,
+              clientId: subject.id,
+              ...(args.documentTypes ? { documentType: { in: args.documentTypes } } : {}),
+            },
+            args.documentWhere ?? {},
+          ],
         },
         orderBy: { updatedAt: "desc" },
         take: 5,

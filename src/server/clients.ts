@@ -28,6 +28,7 @@ import type {
 } from "@/types/client";
 import { proofDocumentInclude, serializeProofDocument } from "@/server/proof";
 import { serializeProposalListItem } from "@/server/proposals";
+import { rowVisibleTo, type DocsViewer } from "@/lib/document-access";
 import {
   computeClientDevTeams,
   computeClientFinancials,
@@ -64,8 +65,11 @@ const clientProposalInclude = {
     select: { status: true, sentAt: true, completedAt: true },
     orderBy: { updatedAt: "desc" },
   },
-  // Visible-block count for the Docs list-item serializer (card meta readout).
-  _count: { select: { sections: true } },
+  // Visible-block count for the Docs list-item serializer (card meta readout), and how many
+  // people each is shared with (§279).
+  _count: { select: { sections: true, members: true } },
+  // Who it's shared with, so the docs list can be cut to what the viewer may see (§279).
+  members: { select: { userId: true } },
 } satisfies Prisma.DocumentInclude;
 
 const workspaceClients = (prisma as unknown as {
@@ -1403,7 +1407,15 @@ export async function addClientTouchpoint(
   return dto;
 }
 
-export async function getDerivedClientDetail(workspaceId: string, slug: string): Promise<ClientDetailRecord | null> {
+/**
+ * `viewer`, when given, cuts the client's documents list to the ones that person may see (§279).
+ * Omitted, the list is unfiltered, for server-side callers with no person behind them.
+ */
+export async function getDerivedClientDetail(
+  workspaceId: string,
+  slug: string,
+  viewer?: DocsViewer,
+): Promise<ClientDetailRecord | null> {
   const { workspace, manualClients, hiddenSlugs } = await loadClientCollections(workspaceId);
 
   const proposals = await prisma.document.findMany({
@@ -1656,8 +1668,13 @@ export async function getDerivedClientDetail(workspaceId: string, slug: string):
     documentLinks: (documentLinks as Parameters<typeof serializeClientDocumentLink>[0][]).map(
       serializeClientDocumentLink,
     ),
-    proposals: matchingProposals.map((proposal) => ({
-      ...serializeProposalListItem(proposal),
+    proposals: matchingProposals
+      .filter((proposal) => viewer === undefined || rowVisibleTo(viewer, proposal))
+      .map((proposal) => ({
+      ...serializeProposalListItem(
+        { ...proposal, members: viewer ? proposal.members.filter((m) => m.userId === viewer.id) : [] },
+        viewer?.id ?? null,
+      ),
       // Share + wiki state for the doc-actions popup (View share page / Add to wiki). These
       // scalars are present on the include-based row even though the list serializer omits them.
       isShared: proposal.isShared,

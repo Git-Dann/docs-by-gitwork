@@ -1033,3 +1033,4 @@ be resolved by reading. Do not renumber either one.
 - **§276** — Platform moves from the sidebar into Settings → Labs
 - **§277** — Care's screens are hidden; its connections keep running
 - **§278** — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
+- **§279** — Docs: your own, shared with you, or everyone, and cards that scale

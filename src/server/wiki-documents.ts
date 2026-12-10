@@ -10,6 +10,7 @@
 import type { WikiDocumentKind } from "@prisma/client";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { documentVisibleWhere, type DocsViewer } from "@/lib/document-access";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
 import { enableDocumentShare } from "@/server/documents";
 
@@ -228,7 +229,7 @@ export async function updateDocument(
  *
  * Already-mirrored docs are filtered out so the list is only things you can act on.
  */
-export async function listLinkableDocuments(clientId: string): Promise<
+export async function listLinkableDocuments(clientId: string, viewer: DocsViewer = null): Promise<
   Array<{ id: string; title: string; documentType: string; clientName: string | null; unassigned: boolean }>
 > {
   const client = await prisma.workspaceClient.findUnique({
@@ -252,6 +253,8 @@ export async function listLinkableDocuments(clientId: string): Promise<
       archivedAt: null,
       OR: [{ clientId }, { clientId: null }],
       ...(linkedIds.size > 0 ? { id: { notIn: [...linkedIds] } } : {}),
+      // Only what the person picking can see in Docs (§279).
+      AND: [documentVisibleWhere(viewer)],
     },
     select: { id: true, title: true, documentType: true, clientId: true, clientName: true },
     orderBy: [{ clientId: "asc" }, { updatedAt: "desc" }],

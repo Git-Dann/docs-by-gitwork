@@ -3,7 +3,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { updateDocument } from "@/server/documents";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { proposalUpdateSchema } from "@/server/validators";
 
@@ -23,10 +23,9 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    const workspaceId = await docsWorkspaceId(await getEffectiveUserOrNull(request));
-
+    // In the caller's workspace AND visible to them (§279); a private doc reads as missing.
     const document = await prisma.document.findFirst({
-      where: { id, workspaceId },
+      where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
       include: proposalInclude,
     });
 

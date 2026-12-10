@@ -24,14 +24,14 @@ import {
   getDefaultSectionPayload,
   getDefaultTimelinePayload,
   proposalInclude,
-  proposalListSelect,
+  proposalListSelectFor,
   serializeProposal,
   serializeProposalListItem,
 } from "@/server/proposals";
 import { proposalCreateSchema } from "@/server/validators";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
 import { FILE_BACKED_DOC_TYPES } from "@/types/proposal";
-import { docsWorkspaceId, starterTemplateFor } from "@/server/documents-scope";
+import { docsWorkspaceId, documentVisibleWhere, starterTemplateFor } from "@/server/documents-scope";
 
 export async function GET(request: NextRequest) {
   try {
@@ -71,7 +71,11 @@ export async function GET(request: NextRequest) {
     const sortDirection = sortDirectionRaw === "asc" ? "asc" : "desc";
 
     const where: Prisma.DocumentWhereInput = {
-      // Only the caller's own workspace's documents (multi-tenant Phase 2.2b).
+      // Only the caller's own workspace's documents (multi-tenant Phase 2.2b), and of those only
+      // the ones they may see (§279): their own, everyone's, and ones shared with them. ANDed, not
+      // spread, because the search below has its own `OR`. Admins see all of them; each item's
+      // `access` says which ones they see only as an admin, and the library rail splits on it.
+      AND: [documentVisibleWhere(user)],
       workspaceId: await docsWorkspaceId(user),
       documentType: documentTypeWhere,
       ...(status && status !== "ALL" ? { status: status as DocumentStatus } : {}),
@@ -113,11 +117,11 @@ export async function GET(request: NextRequest) {
     const documents = await prisma.document.findMany({
       where,
       orderBy,
-      select: proposalListSelect,
+      select: proposalListSelectFor(user?.id ?? null),
     });
 
     return apiOk({
-      proposals: documents.map((document) => serializeProposalListItem(document)),
+      proposals: documents.map((document) => serializeProposalListItem(document, user?.id ?? null)),
     });
   } catch (error) {
     return fromError(error);

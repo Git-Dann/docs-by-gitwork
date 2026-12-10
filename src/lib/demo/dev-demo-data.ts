@@ -2485,12 +2485,12 @@ const demoSlackActivity: ClientSlackActivity = {
 
 const demoProposals: ProposalListResponse = {
   proposals: [
-    { id: "d1", title: "Northwind — API handover", clientName: "Northwind Studio", status: "ACCEPTED", updatedAt: atDays(-2), documentType: "HANDOVER", documentNumber: "HAND-014", ownerName: "Alex Rivera", sectionCount: 7 },
-    { id: "d2", title: "Cadenza — Sprint 8 report", clientName: "Cadenza", status: "SENT", updatedAt: atDays(-1), documentType: "REPORT", documentNumber: "REP-032", ownerName: "Alex Rivera", sectionCount: 5 },
-    { id: "d3", title: "Fairway Nine — Booking integration brief", clientName: "Fairway Nine", status: "DRAFT", updatedAt: atDays(0), documentType: "BRIEF", documentNumber: "BRF-021", ownerName: "Marco Bianchi", sectionCount: 4 },
-    { id: "d4", title: "Northwind — Search rollout report", clientName: "Northwind Studio", status: "APPROVED", updatedAt: atDays(-6), documentType: "REPORT", documentNumber: "REP-031", ownerName: "Alex Rivera", sectionCount: 6 },
-    { id: "d5", title: "Cadenza — Component library handover", clientName: "Cadenza", status: "IN_REVIEW", updatedAt: atDays(-3), documentType: "HANDOVER", documentNumber: "HAND-013", ownerName: "Marco Bianchi", sectionCount: 9 },
-    { id: "d6", title: "Fairway Nine — Data export notes", clientName: "Fairway Nine", status: "DRAFT", updatedAt: atDays(-4), documentType: "OTHER", documentNumber: null, ownerName: "Alex Rivera", sectionCount: 3 },
+    { id: "d1", title: "Northwind — API handover", clientName: "Northwind Studio", status: "ACCEPTED", updatedAt: atDays(-2), documentType: "HANDOVER", documentNumber: "HAND-014", ownerName: "Alex Rivera", sectionCount: 7, visibility: "WORKSPACE", access: "owner" },
+    { id: "d2", title: "Cadenza — Sprint 8 report", clientName: "Cadenza", status: "SENT", updatedAt: atDays(-1), documentType: "REPORT", documentNumber: "REP-032", ownerName: "Alex Rivera", sectionCount: 5, visibility: "SHARED", sharedWithCount: 2, access: "owner" },
+    { id: "d3", title: "Fairway Nine — Booking integration brief", clientName: "Fairway Nine", status: "DRAFT", updatedAt: atDays(0), documentType: "BRIEF", documentNumber: "BRF-021", ownerName: "Marco Bianchi", sectionCount: 4, visibility: "SHARED", sharedWithCount: 1, access: "shared", isFavorite: true },
+    { id: "d4", title: "Northwind — Search rollout report", clientName: "Northwind Studio", status: "APPROVED", updatedAt: atDays(-6), documentType: "REPORT", documentNumber: "REP-031", ownerName: "Alex Rivera", sectionCount: 6, visibility: "PRIVATE", access: "owner" },
+    { id: "d5", title: "Cadenza — Component library handover", clientName: "Cadenza", status: "IN_REVIEW", updatedAt: atDays(-3), documentType: "HANDOVER", documentNumber: "HAND-013", ownerName: "Marco Bianchi", sectionCount: 9, visibility: "WORKSPACE", access: "workspace" },
+    { id: "d6", title: "Fairway Nine — Data export notes", clientName: "Fairway Nine", status: "DRAFT", updatedAt: atDays(-4), documentType: "OTHER", documentNumber: null, ownerName: "Alex Rivera", sectionCount: 3, visibility: "PRIVATE", access: "owner" },
   ],
 };
 
@@ -5773,6 +5773,26 @@ export function resolveDemoApi(
 
   // Docs.
   if (pathname === "/api/proposals") return demoProposals;
+  // Who can see a document (§279): the demo viewer owns it unless the list says otherwise.
+  {
+    const am = pathname.match(/^\/api\/documents\/([^/?#]+)\/access$/);
+    if (am) {
+      const item = demoProposals.proposals.find((p) => p.id === am[1]);
+      const marco = { userId: "demo-marco", name: "Marco Bianchi", avatarUrl: null };
+      const priya = { userId: "demo-priya", name: "Priya Shah", avatarUrl: null };
+      const me = { userId: DEV.id, name: DEV.name, avatarUrl: null };
+      const ownedByMe = item?.access !== "shared" && item?.access !== "workspace";
+      return {
+        access: {
+          visibility: item?.visibility ?? "PRIVATE",
+          owner: ownedByMe ? me : marco,
+          members: item?.visibility === "SHARED" ? (ownedByMe ? [marco, priya].slice(0, item.sharedWithCount ?? 1) : [me]) : [],
+          canManage: ownedByMe,
+          people: ownedByMe ? [marco, priya] : [me, priya],
+        },
+      };
+    }
+  }
   if (pathname === "/api/templates") return { templates: [] };
   if (pathname === "/api/snippets") return { snippets: [] };
   // De-brand the demo document render: blank the letterhead so covers/headers show the client, not
