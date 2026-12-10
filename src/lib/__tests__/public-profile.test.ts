@@ -124,7 +124,9 @@ describe("public profile privacy (§139)", () => {
   });
 
   it("profiles stay out of search engines", () => {
-    expect(read("src/app/robots.ts")).toContain('"/u/"');
+    // The disallow list moved to src/lib/crawl-rules.ts so every robots group shares it (§253).
+    expect(read("src/lib/crawl-rules.ts")).toContain('"/u/"');
+    expect(read("src/app/robots.ts")).toContain("PRIVATE_PATHS");
     expect(read("src/app/u/[slug]/page.tsx")).toContain("robots: { index: false, follow: false }");
   });
 });

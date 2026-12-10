@@ -2877,3 +2877,82 @@ the existing Developer row, not a new row.
   peer), advisory ranges and mapping, the EOL thresholds, and the whole report on a mocked network,
   including what reaches it and how it degrades. A route test checks that every role below Admin
   gets 403 and fetches nothing. A render test covers the panel.
+
+## §253 — /production-ready is the marketing page: an audit to book, for search and for AI answers
+
+The owner's decision: `/production-ready` is **the** public marketing page on this host, and its
+job is to get someone asking "is my app ready for real users?" to **book a production-readiness
+audit** with Gitwork, with the free scanner as the instant value on the way. Before this change the
+host told search engines and LLMs almost nothing useful: the sitemap's only priority-1 entry was
+`/pulse-overview` (an internal pitch with a mock scan card), `/production-ready` was not in the
+sitemap at all, and `/llms.txt` described Foundry as a private platform and sent readers away.
+
+(§248–§249 are the Press changes and §250 the Settings change, merged in parallel.)
+
+### Keyword research, and its limits
+
+No paid keyword-volume data was available, so the choice rests on free evidence: how competing UK
+and international offers name the same service (production-readiness reviews and checklists,
+"vibe code audits", "AI app readiness reviews", prototype-to-production and launch-readiness
+reviews), the checklists the AI-builder platforms publish for their own users, and the questions
+founders ask in public threads. Primary phrase: **production-readiness audit**. Cluster: *is my
+app production-ready*, *AI-built / vibe-coded app audit*, *app security and code review*,
+*pre-launch review*, *free production-readiness scan*. They are used where a reader would expect
+them (title, H1, H2s, FAQ questions), not stuffed. Treat the choice as a hypothesis to check
+against Search Console once the page has impressions.
+
+### One content module, four outputs
+
+`src/app/production-ready/content.ts` holds every word. From it:
+
+- **The page** (`page.tsx`): rebuilt around the booking CTA (header, hero, offer card, audience
+  section, close — the same `BookingLink`, still resolved client-side so the page stays static),
+  the free scanner unchanged in the hero, a "what the audit covers" section citing OWASP, the ICO
+  and W3C, a 12-question FAQ written so each answer stands alone, a visible breadcrumb, a
+  `<time>` last-updated date, and `<main>`/`<nav>`/`<section>` landmarks it did not have.
+- **`/production-ready.md`**: the same page as Markdown (llmstxt.org convention), `text/markdown`,
+  with a `Link: rel="canonical"` back to the HTML. Advertised from the page with
+  `<link rel="alternate" type="text/markdown">` and in an HTTP `Link` header (`next.config.ts`).
+  Not in the sitemap: it is an alternate, not a second page.
+- **JSON-LD**: one `@graph` — Organization and WebSite (the same `@id`s as the portal footer, so
+  it is one entity across pages, now with the company number and VAT ID), WebPage, BreadcrumbList,
+  a Service for the audit (no price: none is published), a Service for the free scan (price 0),
+  and FAQPage built from the same array the visible FAQ renders. No Review, rating or
+  LocalBusiness markup, on purpose.
+- **`/llms.txt` and `/llms-full.txt`**: now route handlers (the static `public/llms.txt` is gone),
+  leading with the audit and still saying the rest of the host is private and token pages must not
+  be cited.
+
+Two fixes on the way: the title was being suffixed by the root layout's template ("… · Gitwork ·
+Foundry"), now `title.absolute`; and the H1 used a non-breaking hyphen (U+2011), so it never
+contained "production-ready" as people type it.
+
+### Crawlers
+
+`robots.ts` names the AI search and training crawlers and allows them on the public pages. The
+trap: a crawler obeys **only** the most specific group naming it (RFC 9309), so every named group
+must repeat the full private disallow list. Both groups are built from one constant in
+`src/lib/crawl-rules.ts`, and `robots-sitemap.test.ts` fails if they ever differ. Training
+crawlers get the same rules as search ones — deliberately: everything not disallowed is public
+marketing or reference content, and a model that has read the page can answer accurately.
+
+`/pulse-overview` is now `noindex, follow` and out of the sitemap, with a banner to
+`/production-ready`. It is not disallowed in robots.txt, because a blocked crawler never sees the
+noindex. Rewriting it instead would have made a second page compete for the same queries.
+
+`<html lang>` is now `en-GB`, matching the copy and the existing `og:locale`.
+
+### IndexNow
+
+A key file in `public/` and a separate `indexnow.yml` workflow that runs after a **successful**
+deploy, only when the page's sources changed in that commit, and only warns on failure — it cannot
+delay or fail a deploy. Google does not take part in IndexNow; Bing (which Copilot answers from),
+Yandex, Seznam, Naver and Yep do.
+
+### Not done, and what a scan will still flag
+
+No RSS/Atom feed (`aeo_content_feed` will warn: there is no stream of content to syndicate), no
+Search Console or Bing Webmaster verification tag (needs an owner account), no LocalBusiness or
+Review schema (not applicable / would be invented). The audit's price and duration are not stated
+because the repo states neither; if they are agreed, they go in `content.ts` and every output picks
+them up.

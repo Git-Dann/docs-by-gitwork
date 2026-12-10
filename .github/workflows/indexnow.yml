@@ -1,0 +1,74 @@
+name: IndexNow ping
+
+# Tells Bing, Yandex, Seznam, Naver and Yep (the IndexNow engines; Google does not take part)
+# that /production-ready changed, so they recrawl it promptly instead of on their own
+# schedule. Bing's index is the one Copilot answers from. §253.
+#
+# Separate from deploy.yml ON PURPOSE: it runs only after a deploy has SUCCEEDED (so the new
+# copy is live when the engines come for it), it uses no secrets, and nothing in it can fail
+# or delay a deploy. A failed ping is a warning, never a red run.
+#
+# It pings only when the page's own sources changed in the deployed commit (main is
+# squash-merged, so HEAD^..HEAD is one change). Submitting unchanged URLs on every deploy is
+# what IndexNow asks sites not to do. Run it by hand from the Actions tab to force a ping.
+#
+# The key is public by design: IndexNow verifies ownership by fetching
+# https://foundry.gitwork.co.uk/<key>.txt, served from public/. It grants nothing else.
+
+on:
+  workflow_run:
+    workflows: ["Build, Push & Deploy"]
+    types: [completed]
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  INDEXNOW_KEY: 800bc6b0c1e258a446cf7d5b76519e63
+  SITE: https://foundry.gitwork.co.uk
+
+jobs:
+  ping:
+    if: github.event_name == 'workflow_dispatch' || github.event.workflow_run.conclusion == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Checkout the deployed commit
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
+          fetch-depth: 2
+
+      - name: Did the public page change?
+        id: changed
+        run: |
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            echo "ping=1" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          if git diff --quiet HEAD^ HEAD -- \
+              src/app/production-ready src/app/production-ready.md \
+              src/app/llms.txt src/app/llms-full.txt src/app/sitemap.ts \
+              src/server/checks-registry.ts src/lib/gitwork.ts; then
+            echo "No change to the public page in this deploy; nothing to submit."
+            echo "ping=0" >> "$GITHUB_OUTPUT"
+          else
+            echo "ping=1" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Submit to IndexNow
+        if: steps.changed.outputs.ping == '1'
+        run: |
+          body=$(printf '{"host":"foundry.gitwork.co.uk","key":"%s","keyLocation":"%s/%s.txt","urlList":["%s/production-ready"]}' \
+            "$INDEXNOW_KEY" "$SITE" "$INDEXNOW_KEY" "$SITE")
+          status=$(curl -sS -o /tmp/indexnow.out -w '%{http_code}' --max-time 30 \
+            -X POST https://api.indexnow.org/indexnow \
+            -H 'Content-Type: application/json; charset=utf-8' \
+            --data "$body" || echo "000")
+          echo "IndexNow answered HTTP $status"
+          cat /tmp/indexnow.out 2>/dev/null || true
+          case "$status" in
+            200|202) echo "Submitted $SITE/production-ready." ;;
+            *) echo "::warning::IndexNow returned HTTP $status. Nothing else depends on this; check $SITE/$INDEXNOW_KEY.txt is served." ;;
+          esac

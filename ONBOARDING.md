@@ -8,7 +8,8 @@ tooling, so following it is faster than not.
 > short: it earns its place by being readable in one sitting, so it is deliberately *not* a summary
 > of `CLAUDE.md`. See the rule at the top of `CLAUDE.md`.
 
-Foundry is Gitwork's agency platform: a public marketing page at `/` and the internal app at
+Foundry is Gitwork's agency platform: one public marketing page, `/production-ready` (the
+production-readiness audit; `/` goes to the portal login), and the internal app at
 `/app` (proposals, clients, dev hiring, AI project validation, support). Next.js 15 · React 19 ·
 TypeScript · Tailwind v4 · Prisma · Postgres.
 
