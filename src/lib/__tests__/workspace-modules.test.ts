@@ -1,4 +1,4 @@
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import {
@@ -86,9 +86,18 @@ describe("workspace module switch — catalogue", () => {
   });
 
   it("every prefix names a route that exists (a typo would silently gate nothing)", () => {
+    // A route group, a folder named "(name)", isn't part of the URL: /app/money lives in
+    // src/app/(app)/app/(hq)/money (§286). So at each step the next segment may sit inside one.
+    const routeExists = (dir: string, segments: string[]): boolean => {
+      if (!existsSync(dir) || !statSync(dir).isDirectory()) return false;
+      if (segments.length === 0) return true;
+      const [head, ...rest] = segments;
+      if (routeExists(join(dir, head), rest)) return true;
+      return readdirSync(dir).some((child) => /^\(.+\)$/.test(child) && routeExists(join(dir, child), segments));
+    };
     const routeDir = (p: string) => {
-      if (p.startsWith("/api/")) return join(root, "src/app", p);
-      if (p.startsWith("/app")) return join(root, "src/app/(app)", p);
+      if (p.startsWith("/api/")) return { base: join(root, "src/app"), p };
+      if (p.startsWith("/app")) return { base: join(root, "src/app/(app)"), p };
       return null;
     };
     for (const m of WORKSPACE_MODULES) {
@@ -97,7 +106,7 @@ describe("workspace module switch — catalogue", () => {
         // /app/settings/<section> is a dynamic [section] route, and /deck, /canvas,
         // /edge are static shells or top-level routes — checked separately below.
         if (!dir || p.startsWith("/app/settings/")) continue;
-        expect(existsSync(dir), `${p} (${m.id}) does not exist`).toBe(true);
+        expect(routeExists(dir.base, dir.p.split("/").filter(Boolean)), `${p} (${m.id}) does not exist`).toBe(true);
       }
     }
     expect(existsSync(join(root, "public/deck/index.html"))).toBe(true);
