@@ -12,6 +12,7 @@ export interface MyWorkItemDTO {
   dueDate: string | null;
   /** "HH:MM", 24-hour. */
   dueTime: string | null;
+  repeat: "DAILY" | "WEEKDAYS" | "WEEKLY" | "MONTHLY" | null;
   status: MyWorkStatus;
   orderKey: number;
   completedAt: string | null;

@@ -5623,6 +5623,9 @@ model MyWorkItem {
   dueDate     String?
   /// "HH:MM", 24-hour. Only meaningful with a dueDate.
   dueTime     String?
+  /// DAILY | WEEKDAYS | WEEKLY | MONTHLY. Ticking a repeating item off adds the next one
+  /// (src/lib/my-work/repeat.ts) and moves the repeat onto it.
+  repeat      String?
   /// TODO | DOING | DONE
   status      String    @default("TODO")
   orderKey    Float     @default(0)

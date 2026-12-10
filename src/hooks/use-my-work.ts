@@ -20,6 +20,9 @@ export type MyWorkItemPatch = {
   dueTime?: string | null;
   status?: MyWorkStatus;
   orderKey?: number;
+  repeat?: MyWorkItemDTO["repeat"];
+  /** The owner's own calendar day: where a repeating item's next one goes. Sent, not stored. */
+  today?: string;
 };
 
 const json = (method: string, body: unknown): RequestInit => ({
@@ -65,8 +68,13 @@ export function useUpdateMyWorkItem() {
               ...old,
               items: old.items.map((it) => {
                 if (it.id !== id) return it;
-                const next: MyWorkItemDTO = { ...it, ...patch } as MyWorkItemDTO;
-                if (patch.dueDate === null) next.dueTime = null;
+                // eslint-disable-next-line @typescript-eslint/no-unused-vars
+                const { today: _today, ...fields } = patch;
+                const next: MyWorkItemDTO = { ...it, ...fields } as MyWorkItemDTO;
+                if (patch.dueDate === null) {
+                  next.dueTime = null;
+                  next.repeat = null;
+                }
                 if (patch.status !== undefined) next.completedAt = patch.status === "DONE" ? new Date().toISOString() : null;
                 return next;
               }),

@@ -129,3 +129,49 @@ export function localToday(now = new Date()): string {
   const d = String(now.getDate()).padStart(2, "0");
   return `${y}-${m}-${d}`;
 }
+
+/**
+ * The Calendar view's rows for a span of days (inclusive), from every list: your own items with a
+ * day in the span (done ones too, struck through), and, if shown, your open client tasks due in it.
+ */
+export function calendarRows(
+  items: MyWorkItemDTO[],
+  tasks: TaskDTO[],
+  from: string,
+  to: string,
+  opts: { includeTasks: boolean },
+): MyWorkRow[] {
+  const inSpan = (d: string | null) => Boolean(d && d >= from && d <= to);
+  const mine = items.filter((i) => inSpan(i.dueDate)).map(itemRow);
+  const theirs = opts.includeTasks
+    ? tasks.filter((t) => t.status !== "DONE" && !t.archivedAt && inSpan(taskDay(t))).map(taskRow)
+    : [];
+  return [...mine, ...theirs].sort(compareRows);
+}
+
+/** Monday of the week a day is in. */
+export function weekStart(ymd: string): string {
+  const [y, m, d] = ymd.split("-").map(Number);
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  dt.setUTCDate(dt.getUTCDate() - ((dt.getUTCDay() + 6) % 7));
+  return dt.toISOString().slice(0, 10);
+}
+
+/** The Mondays-first weeks covering a month, as 7-day rows of "YYYY-MM-DD". */
+export function monthGrid(anyDayInMonth: string): string[][] {
+  const first = `${anyDayInMonth.slice(0, 8)}01`;
+  const [y, m] = first.split("-").map(Number);
+  const last = new Date(Date.UTC(y, m, 0)).toISOString().slice(0, 10);
+  const weeks: string[][] = [];
+  let cur = weekStart(first);
+  while (cur <= last) {
+    const week: string[] = [];
+    for (let i = 0; i < 7; i++) {
+      week.push(cur);
+      const [cy, cm, cd] = cur.split("-").map(Number);
+      cur = new Date(Date.UTC(cy, cm - 1, cd + 1)).toISOString().slice(0, 10);
+    }
+    weeks.push(week);
+  }
+  return weeks;
+}

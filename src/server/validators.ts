@@ -1830,6 +1830,7 @@ export const myWorkItemCreateSchema = z.object({
   listId: z.string().min(1).max(64).nullable().optional(),
   dueDate: myWorkDate.nullable().optional(),
   dueTime: myWorkTime.nullable().optional(),
+  repeat: z.enum(["DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).nullable().optional(),
 });
 
 export const myWorkItemUpdateSchema = z
@@ -1841,8 +1842,11 @@ export const myWorkItemUpdateSchema = z
     dueTime: myWorkTime.nullable().optional(),
     status: z.enum(["TODO", "DOING", "DONE"]).optional(),
     orderKey: z.number().finite().optional(),
+    repeat: z.enum(["DAILY", "WEEKDAYS", "WEEKLY", "MONTHLY"]).nullable().optional(),
+    /** The owner's own calendar day, for placing a repeat's next one. Not stored. */
+    today: myWorkDate.optional(),
   })
-  .refine((v) => Object.keys(v).length > 0, { message: "Nothing to update" });
+  .refine((v) => Object.keys(v).some((k) => k !== "today"), { message: "Nothing to update" });
 
 export const myWorkListCreateSchema = z.object({
   name: z.string().trim().min(1, "Name the list").max(60),
