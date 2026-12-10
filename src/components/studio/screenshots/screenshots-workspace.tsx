@@ -29,6 +29,7 @@ import {
   newScene,
   newTextLayer,
   type Fill,
+  type LogoBg,
   type DeviceId,
   type LayoutId,
   type ScreenshotState,
@@ -47,6 +48,7 @@ function loadState(): ScreenshotState {
       ...parsed,
       deviceConfig: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig, ...(parsed.deviceConfig ?? {}), bodyColor: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig.bodyColor, ...(parsed.deviceConfig?.bodyColor ?? {}) } },
       statusBar: { ...DEFAULT_SCREENSHOT_STATE.statusBar, ...(parsed.statusBar ?? {}) },
+      logo: { ...DEFAULT_SCREENSHOT_STATE.logo, ...(parsed.logo ?? {}) },
       background: parsed.background ?? DEFAULT_SCREENSHOT_STATE.background,
       targets: parsed.targets?.length ? parsed.targets.filter((t) => CANVAS_PRESETS.some((c) => c.id === t)) : DEFAULT_SCREENSHOT_STATE.targets,
       scenes: parsed.scenes?.length ? parsed.scenes : DEFAULT_SCREENSHOT_STATE.scenes,
@@ -95,6 +97,9 @@ export function ScreenshotsWorkspace() {
   const { brand } = useStudioBrand();
   const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
   const defaultTextFont = brand.source === "client" ? brand.fontIds.display : "serif-dm";
+  // The resolved logo-background image (data URI, export-safe): the client brand logo, or an upload.
+  const logoImage = state.logo.source === "brand" ? (brand.source === "client" ? brand.logo.dataUrl : null) : state.logo.image;
+  const brandLogoAvailable = brand.source === "client" && Boolean(brand.logo.dataUrl);
 
   useEffect(() => {
     setState(loadState());
@@ -170,6 +175,17 @@ export function ScreenshotsWorkspace() {
     },
     [updateScene],
   );
+  const patchLogo = useCallback((p: Partial<LogoBg>) => setState((s) => ({ ...s, logo: { ...s.logo, ...p } })), []);
+  const onLogoUpload = useCallback((file: File | null) => {
+    if (!file) {
+      setState((s) => ({ ...s, logo: { ...s.logo, image: null } }));
+      return;
+    }
+    const reader = new FileReader();
+    reader.onload = () => setState((s) => ({ ...s, logo: { ...s.logo, image: String(reader.result), source: "upload" } }));
+    reader.readAsDataURL(file);
+  }, []);
+
   const addText = useCallback(
     (sceneId: string) =>
       setState((s) => ({
@@ -341,6 +357,54 @@ export function ScreenshotsWorkspace() {
             </>
           ) : null}
 
+          <SectionRule label="Logo background" />
+          <Toggle checked={state.logo.enabled} onChange={(v) => patchLogo({ enabled: v })} label="Show a brand logo" />
+          {state.logo.enabled ? (
+            <div className="space-y-3">
+              <Field label="Source">
+                <Segmented
+                  full
+                  value={state.logo.source}
+                  options={[{ value: "brand", label: brandLogoAvailable ? `${brand.name} logo` : "Brand" }, { value: "upload", label: "Upload" }]}
+                  onChange={(v) => patchLogo({ source: v })}
+                />
+              </Field>
+              {state.logo.source === "brand" && !brandLogoAvailable ? (
+                <p className="text-[11px] text-[var(--text-4)]">No client logo available — pick a client with a design system, or upload one.</p>
+              ) : null}
+              {state.logo.source === "upload" ? (
+                <div className="flex items-center gap-3">
+                  <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)]">
+                    {state.logo.image ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={state.logo.image} alt="" className="h-full w-full object-contain p-1" />
+                    ) : (
+                      <ArrowDownTrayIcon className="h-4 w-4 rotate-180 text-[var(--text-4)]" />
+                    )}
+                  </div>
+                  <label className={btnSecondary + " cursor-pointer"}>
+                    {state.logo.image ? "Replace" : "Upload"}
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => onLogoUpload(e.target.files?.[0] ?? null)} />
+                  </label>
+                  {state.logo.image ? (
+                    <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onLogoUpload(null)}>
+                      Remove
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
+              <Field label="Style">
+                <Segmented full value={state.logo.mode} options={[{ value: "watermark", label: "Watermark" }, { value: "lockup", label: "Lockup" }]} onChange={(v) => patchLogo({ mode: v })} />
+              </Field>
+              <Slider label="Opacity" value={state.logo.opacity} min={2} max={100} step={1} suffix="%" onChange={(v) => patchLogo({ opacity: v })} />
+              <Slider label="Size" value={state.logo.scale} min={15} max={120} step={1} suffix="%" onChange={(v) => patchLogo({ scale: v })} />
+              <div className="grid grid-cols-2 gap-3">
+                <Slider label="X" value={state.logo.xPct} min={0} max={100} step={1} suffix="%" onChange={(v) => patchLogo({ xPct: v })} />
+                <Slider label="Y" value={state.logo.yPct} min={0} max={100} step={1} suffix="%" onChange={(v) => patchLogo({ yPct: v })} />
+              </div>
+            </div>
+          ) : null}
+
           <SectionRule label="Scenes" />
           <div className="space-y-2">
             {state.scenes.map((sc, i) => (
@@ -412,7 +476,7 @@ export function ScreenshotsWorkspace() {
                 </div>
                 <div className="flex flex-wrap gap-5">
                   {gb.map((b) => (
-                    <SceneCardPreview key={b.key} board={b} state={state} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} onUpload={(f) => onSceneImage(b.scene.id, f)} busy={busy} />
+                    <SceneCardPreview key={b.key} board={b} state={state} logoImage={logoImage} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} onUpload={(f) => onSceneImage(b.scene.id, f)} busy={busy} />
                   ))}
                 </div>
               </div>
@@ -428,6 +492,7 @@ export function ScreenshotsWorkspace() {
 function SceneCardPreview({
   board,
   state,
+  logoImage,
   zoom,
   registerRef,
   onDownload,
@@ -436,6 +501,7 @@ function SceneCardPreview({
 }: {
   board: SBoard;
   state: ScreenshotState;
+  logoImage: string | null;
   zoom: number;
   registerRef: (key: string, el: HTMLDivElement | null) => void;
   onDownload: () => void;
@@ -455,7 +521,7 @@ function SceneCardPreview({
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: canvas.w, height: canvas.h }}>
           <div ref={(el) => registerRef(board.key, el)} style={{ width: canvas.w, height: canvas.h }}>
-            <Scene state={state} scene={board.scene} canvasId={board.targetId} />
+            <Scene state={state} scene={board.scene} canvasId={board.targetId} logoImage={logoImage} />
           </div>
         </div>
         {!board.scene.screenImage && needsImage ? (
@@ -668,7 +734,10 @@ function TextLayerCard({
             <Slider label="X" value={layer.xPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ xPct: v })} />
             <Slider label="Y" value={layer.yPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ yPct: v })} />
           </div>
-          <Slider label="Rotation" value={layer.rotation} min={-45} max={45} step={1} suffix="°" onChange={(v) => onChange({ rotation: v })} />
+          <div className="grid grid-cols-2 gap-3">
+            <Slider label="Rotation" value={layer.rotation} min={-45} max={45} step={1} suffix="°" onChange={(v) => onChange({ rotation: v })} />
+            <Slider label="Opacity" value={layer.opacity ?? 100} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ opacity: v })} />
+          </div>
 
           <Toggle checked={layer.shadow.on} onChange={(v) => onChange({ shadow: { ...layer.shadow, on: v } })} label="Drop shadow" />
           {layer.shadow.on ? (
