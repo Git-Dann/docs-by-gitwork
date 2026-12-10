@@ -1015,3 +1015,4 @@ be resolved by reading. Do not renumber either one.
 - **§249** — The editor could call Anthropic straight from the browser; it can't now
 - **§250** — Settings: Dispatch gets its own row, and sections stop floating in boxes
 - **§251** — Settings, page by page: the right control for each choice, and a rail you can scan
+- **§252** — Settings shows what Foundry runs on, and what's out of date
