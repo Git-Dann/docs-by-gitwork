@@ -259,7 +259,7 @@ const VERDICTS: Record<string, string> = {
   "GET studio/webfont/route.ts":
     "Serves a client's brand web-font as same-origin CSS (woff2 inlined) so Studio exports embed the real typeface. It requireAuthedUser()s (Studio is internal) but authorises nothing further — it reads no workspace row, only public Google-font bytes, and is SSRF-guarded: the family name is a letters/digits/space allow-list and it only ever fetches fonts.googleapis.com + fonts.gstatic.com.",
   "GET studio/image-proxy/route.ts":
-    "Streams a client's remote brand logo back same-origin so html-to-image can composite it into an export without tainting the canvas. requireAuthedUser()d; authorises nothing further and reads no workspace row. The fetch goes through the shared SSRF guard (fetchForgeImage → fetchScannableUrl) with a content-type check, a magic-byte sniff and a size cap, so only a real public raster image comes back.",
+    "Streams a client's remote brand logo back same-origin so html-to-image can composite it into an export without tainting the canvas. requireAuthedUser()d; authorises nothing further and reads no workspace row. The fetch goes through the shared SSRF guard (fetchScannableUrl) with a size cap; raster bytes are magic-byte sniffed and SVG is sanitised (script/onEvent/foreignObject/javascript: stripped), so only a real public image comes back.",
   "POST monitor-probe/route.ts":
     "The second check location (§107). Authorised by MONITOR_PROBE_SECRET, not a session — it 404s without the secret and reads no database at all.",
   "GET study/personas/route.ts":

@@ -295,12 +295,26 @@ export function StudioWorkspace() {
 
           <SectionRule label="Content" />
 
-          <Field label="Brand mark">
-            <select className="app-select w-full" value={content.wordmark} onChange={(e) => patchContent({ wordmark: e.target.value as WordmarkId })}>
-              <option value="gitwork">Gitwork wordmark</option>
-              <option value="foundry">Foundry wordmark</option>
-              <option value="none">None</option>
-            </select>
+          <Field label="Brand mark" hint={brand.source === "client" ? brand.name : undefined}>
+            {brand.source === "client" ? (
+              brand.logo.dataUrl ? (
+                <div className="flex items-center gap-3">
+                  <div className="flex h-10 w-16 shrink-0 items-center justify-center overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1">
+                    {/* eslint-disable-next-line @next/next/no-img-element */}
+                    <img src={brand.logo.dataUrl} alt="" className="max-h-full max-w-full object-contain" />
+                  </div>
+                  <Toggle checked={content.wordmark !== "none"} onChange={(v) => patchContent({ wordmark: v ? "gitwork" : "none" })} label="Show logo" />
+                </div>
+              ) : (
+                <p className="text-[12px] leading-relaxed text-[var(--text-4)]">No logo in {brand.name}&rsquo;s design system — upload one below, or it falls back to the name.</p>
+              )
+            ) : (
+              <select className="app-select w-full" value={content.wordmark} onChange={(e) => patchContent({ wordmark: e.target.value as WordmarkId })}>
+                <option value="gitwork">Gitwork wordmark</option>
+                <option value="foundry">Foundry wordmark</option>
+                <option value="none">None</option>
+              </select>
+            )}
           </Field>
 
           <Field label="Logo" hint="optional — overrides wordmark">
@@ -323,12 +337,6 @@ export function StudioWorkspace() {
                 </button>
               ) : null}
             </div>
-            {brand.source === "client" && brand.logo.dataUrl && !content.logoDataUrl && content.wordmark !== "none" ? (
-              <p className="mt-2 flex items-center gap-1.5 text-[11px] text-[var(--text-4)]">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={brand.logo.dataUrl} alt="" className="h-4 w-auto max-w-[60px] object-contain" /> Using {brand.name}&rsquo;s logo — upload to override
-              </p>
-            ) : null}
           </Field>
 
           {assetType !== "avatar" ? (
