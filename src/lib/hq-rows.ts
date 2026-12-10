@@ -20,3 +20,19 @@ export function rowsOf(count: number, perRow: number): number[][] {
   for (let i = 0; i < count; i += perRow) rows.push(Array.from({ length: Math.min(perRow, count - i) }, (_, k) => i + k));
   return rows;
 }
+
+/**
+ * HQ's figure row (§275): how many columns it has at each width for a given number of tiles.
+ * Every count must fill its rows at every width, so a row never ends in an empty cell. Kept
+ * as data beside the literal class (Tailwind only emits classes it can see written out) so
+ * the test can check the arithmetic the class encodes.
+ */
+export const TODAY_BAND_GRID: Record<number, { cols: { base: number; sm: number; lg: number; xl: number }; className: string }> = {
+  1: { cols: { base: 1, sm: 1, lg: 1, xl: 1 }, className: "grid-cols-1" },
+  2: { cols: { base: 1, sm: 2, lg: 2, xl: 2 }, className: "grid-cols-1 sm:grid-cols-2" },
+  3: { cols: { base: 1, sm: 3, lg: 3, xl: 3 }, className: "grid-cols-1 sm:grid-cols-3" },
+  // Two by two on a phone: four stacked tiles were ~450px of figures before anything else.
+  4: { cols: { base: 2, sm: 2, lg: 2, xl: 4 }, className: "grid-cols-2 xl:grid-cols-4" },
+  5: { cols: { base: 1, sm: 1, lg: 1, xl: 5 }, className: "grid-cols-1 xl:grid-cols-5" },
+  6: { cols: { base: 2, sm: 2, lg: 3, xl: 6 }, className: "grid-cols-2 lg:grid-cols-3 xl:grid-cols-6" },
+};

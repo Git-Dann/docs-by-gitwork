@@ -1026,3 +1026,4 @@ be resolved by reading. Do not renumber either one.
 - **§272** — Billing and a public sign-up
 - **§273** — Each business connects its own Slack, Google and GitHub
 - **§274** — A new business is shown round
+- **§275** — HQ shows less at once: four figures, Needs you, and one tabbed panel
