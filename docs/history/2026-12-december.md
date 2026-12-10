@@ -2648,7 +2648,101 @@ Two consequences worth knowing:
   never could, and GRID now cannot, because a workbook an agent wrote would have nothing to open
   it. `document-types.test.ts` asserts both exclusions by name.
 
-## §249 — /production-ready is the marketing page: an audit to book, for search and for AI answers
+
+## §248 — The WASM converter and the dead on-device AI come out, and the webpack hook with them
+
+Two removals, one outcome: **`next.config.ts` has no `webpack()` hook at all.** A webpack hook is
+what keeps Next on webpack — 16 defaults to Turbopack, ignores the hook, and `next build` refuses
+outright with "custom webpack config found" — so this, with Grid's alias (§247), is what was
+standing between Foundry and Next 16's build-memory wins on an image build that already needs an
+8GB heap.
+
+### The on-device AI nobody could switch on
+
+The Press editor carried a "Writing Assistant": flan-t5-small through
+`@huggingface/transformers` for the WASM tier, and Llama-3.2-1B through `@mlc-ai/web-llm` on
+WebGPU for the better one. Both ran in `writer.worker.ts`.
+
+That worker was **never a tsup entry**, so it was never built. Nothing in Foundry calls
+`setWriterWorkerUrl()`, so the controller's `ensureWorker()` threw on every path into it. The
+dist carries the feature's metadata strings and not one byte of the libraries.
+
+What it cost: `@huggingface/transformers` pulls `onnxruntime-node` — **548MB, native, with an
+install script** — and `onnxruntime-web` at 141MB. With web-llm's 26MB that is **732MB downloaded
+on every `npm ci`, in CI and in the Docker deps stage, for code that never shipped**.
+
+The worker is gone. The controller and its UI are untouched, and still throw exactly where they
+threw before; the note at `ensureWorker()` says how to bring it back, and that Foundry's own AI
+belongs behind `ai.generate` and the budget anyway.
+
+### The WASM converter, which is why the hook existed
+
+`@schnsrw/core` — ~7MB of WebAssembly, one maintainer, last released May 2026 — turned
+`.odt`/`.md`/`.txt` into DOCX and back for File → Open and Export As. Its worker does
+`import "…_bg.wasm"`, which webpack cannot resolve without `experiments.asyncWebAssembly` +
+`layers`; and its compiled output resolves the binary relative to `dist/` while the binary ships
+in `wasm/`, so it needed a resolve alias on top of that.
+
+`format-converter.ts` **keeps its shape**: the same exports, the same signatures, so the editor's
+three call sites and the public `index.ts` re-export are untouched. `.docx` passes through exactly
+as before — it never went near the worker. A foreign format now refuses with a sentence a person
+can act on, rather than being handed to the DOCX zip parser and rendering as garbage, which is the
+bug the module was written to fix.
+
+Gone with it: the worker, its tsup entry, and both `rewriteWorkerUrls` plugins, which existed only
+to repoint its URL — once for the JS output and once more for the dts pass.
+
+⚠️ One trap on the way out: deleting the `node:fs` import from `tsup.config.ts` broke the build
+with `ReferenceError: fs is not defined`. The embed-runtime config below it still copies
+`embed.html` with it. The import stays.
+
+### What this adds up to
+
+    node_modules   3.1 GB (before §247)  ->  2.7 GB (Grid out)  ->  1.9 GB
+    npm audit --omit=dev   8 findings  ->  0
+
+And `npx next build` was run end to end **with no webpack hook** before this was raised: it
+completed, every route rendered, so the hook's removal is proven rather than assumed.
+
+
+## §249 — The editor could call Anthropic straight from the browser; it can't now
+
+`DocOpsPanel` is the Press editor's own AI panel. Its default transport was `DirectTransport`,
+which did this:
+
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      headers: { 'x-api-key': payload.apiKey, … }
+
+From the **browser**, with a key the user pasted into a dialog and `localStorage` kept, and it was
+the default in any browser that was not the Tauri desktop shell — which is to say, in Foundry.
+
+Nothing in Foundry ever set `window.__casualFeatures__.docops`, so it never ran. But a route like
+that goes around `ai.generate`, around the per-workspace provider and model settings (§8), and
+around the AI budget that reads Anthropic's own billing (§159): spend through it would not appear
+anywhere, and the key would be sitting in `localStorage` on whatever machine the panel was opened
+on. Dead code with a hole in it is still a hole — a feature flag away from being live, and the
+flag is a global anyone can set from a console.
+
+All three transports are gone. `DirectTransport` for the reason above; `CollabTransport`, a
+websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
+us either. `createDocOpsTransport()` now throws instead of silently picking one, so the failure
+names itself at the call site rather than surfacing later as an empty panel, and the panel's
+`transport` prop is **required**.
+
+The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
+posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
+settings and the spend on the budget. The panel takes one; it just no longer invents one.
+
+**Guarded.** `src/testing/__tests__/no-browser-provider-calls.test.ts` scans client-side source —
+the vendored editor's React package and Foundry's own components and hooks — for any
+model-provider endpoint outside a comment, and fails on one. Source rather than the bundle,
+because the vendored editor builds with its own toolchain and a new direct call would otherwise
+only ever appear in a gitignored `dist/`. Server code is exempt by construction: it is not in the
+directories scanned, and a server route calling a provider is the correct shape —
+`src/server/ai-provider.ts` is where that belongs. The guard was proved by reverting the fix: with
+the old transport back, it fails on exactly that line.
+
+## §251 — /production-ready is the marketing page: an audit to book, for search and for AI answers
 
 The owner's decision: `/production-ready` is **the** public marketing page on this host, and its
 job is to get someone asking "is my app ready for real users?" to **book a production-readiness
@@ -2657,7 +2751,7 @@ host told search engines and LLMs almost nothing useful: the sitemap's only prio
 `/pulse-overview` (an internal pitch with a mock scan card), `/production-ready` was not in the
 sitemap at all, and `/llms.txt` described Foundry as a private platform and sent readers away.
 
-(§248 is the Settings → Dependencies change, merged in parallel.)
+(§248–§249 are the Press changes and §250 the Settings → Dependencies change, merged in parallel.)
 
 ### Keyword research, and its limits
 

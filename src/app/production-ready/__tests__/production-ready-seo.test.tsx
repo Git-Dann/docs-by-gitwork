@@ -12,7 +12,7 @@ import { ADVERTISED_CHECK_COUNT_LABEL } from "@/server/checks-registry";
 import { GITWORK } from "@/lib/gitwork";
 
 // ─────────────────────────────────────────────────────────────────────────────
-// /production-ready is the public marketing page (CLAUDE.md §249). Four outputs
+// /production-ready is the public marketing page (CLAUDE.md §251). Four outputs
 // are generated from one content module: the HTML, the Markdown twin, the JSON-LD
 // and llms.txt. These tests hold them to each other, and the copy to the truth.
 // ─────────────────────────────────────────────────────────────────────────────

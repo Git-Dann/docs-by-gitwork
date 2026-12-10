@@ -2,7 +2,7 @@ import { ADVERTISED_CHECK_COUNT_LABEL } from "@/server/checks-registry";
 import { GITWORK } from "@/lib/gitwork";
 
 /**
- * The copy for /production-ready — THE public marketing page (§249) — in one place.
+ * The copy for /production-ready — THE public marketing page (§251) — in one place.
  *
  * Four things render from this module and nothing else, so they cannot drift apart:
  *
@@ -24,7 +24,7 @@ import { GITWORK } from "@/lib/gitwork";
  * one is ever agreed, put it HERE and the page, the Markdown, the JSON-LD Offer and llms.txt
  * all pick it up together.
  *
- * Keywords (research in the §249 history entry): the primary phrase is
+ * Keywords (research in the §251 history entry): the primary phrase is
  * "production-readiness audit", with "is my app production-ready", "AI-built / vibe-coded
  * app", "security and code review" and "launch" as the cluster. They are used where a person
  * would naturally read them — title, H1, H2s, FAQ questions — never stuffed.

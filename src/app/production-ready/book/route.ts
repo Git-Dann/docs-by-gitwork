@@ -3,7 +3,7 @@ import { DEFAULT_BOOKING_URL } from "@/server/pulse-embed-config";
 import { getPulseEmbedWorkspaceConfig } from "@/server/pulse-embed-workspace";
 
 /**
- * /production-ready/book — a stable, shareable "book an audit" link (§249).
+ * /production-ready/book — a stable, shareable "book an audit" link (§251).
  *
  * The booking page itself is a long Google Calendar URL that Settings can change at any
  * time. The Markdown copy of the page, llms.txt and the JSON-LD need a link that will still

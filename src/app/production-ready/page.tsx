@@ -24,7 +24,7 @@ import {
 import { jsonLdScript, productionReadyJsonLd } from "./formats";
 
 /**
- * PUBLIC marketing page — THE one (§249). Its job is to get someone who is asking whether
+ * PUBLIC marketing page — THE one (§251). Its job is to get someone who is asking whether
  * their app (often AI-built) is ready for real users to BOOK AN AUDIT with Gitwork, with the
  * free scanner as the instant value on the way. gitwork.co.uk links here; the embeddable
  * widget (/embed/pulse) is the other door to the same scanner.

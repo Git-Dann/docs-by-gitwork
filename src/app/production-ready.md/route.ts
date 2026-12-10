@@ -2,7 +2,7 @@ import { productionReadyMarkdown } from "../production-ready/formats";
 import { PAGE_URL } from "../production-ready/content";
 
 /**
- * /production-ready.md — the marketing page as Markdown, for LLMs and agents (§249).
+ * /production-ready.md — the marketing page as Markdown, for LLMs and agents (§251).
  *
  * The llmstxt.org convention: a page with content worth reading has a Markdown twin at the
  * same URL plus `.md`, advertised from the HTML with `<link rel="alternate"

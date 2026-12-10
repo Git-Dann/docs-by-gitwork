@@ -6,7 +6,7 @@ import { NAMED_CRAWLERS, PRIVATE_PATHS, PUBLIC_PATHS } from "@/lib/crawl-rules";
  *
  * This host is mostly the platform: everything is behind a session or a URL token, except a
  * handful of public pages. The one that matters is /production-ready, Gitwork's
- * production-readiness audit page (§249), with its Markdown twin, llms.txt and llms-full.txt.
+ * production-readiness audit page (§251), with its Markdown twin, llms.txt and llms-full.txt.
  *
  * Two layers, deliberately: the token-gated client pages already send `noindex` from their
  * own metadata, and this stops a crawler spending budget reaching them in the first place.
@@ -16,7 +16,7 @@ import { NAMED_CRAWLERS, PRIVATE_PATHS, PUBLIC_PATHS } from "@/lib/crawl-rules";
  * ignored by anything hostile; auth and the tokens are what actually protect these routes
  * (src/middleware.ts).
  *
- * ── Named AI and search crawlers (§249) ──────────────────────────────────────────────────
+ * ── Named AI and search crawlers (§251) ──────────────────────────────────────────────────
  *
  * The goal of the public page is maximum reach, in classic search AND in AI answers, so the
  * crawlers that matter are named and allowed explicitly rather than left to the `*` group.

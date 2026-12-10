@@ -23,7 +23,7 @@ import {
 
 /**
  * Everything /production-ready publishes besides its HTML, generated from content.ts so the
- * page, its Markdown twin, its structured data and llms.txt say the same thing (§249).
+ * page, its Markdown twin, its structured data and llms.txt say the same thing (§251).
  */
 
 const SCAN_URL = `${PAGE_URL}#${SCAN_ANCHOR}`;
