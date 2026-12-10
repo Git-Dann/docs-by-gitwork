@@ -208,7 +208,22 @@ export interface TextLayer {
   yPct: number;
   widthPct: number; // text block width as a % of canvas width
   rotation: number; // degrees
+  opacity: number; // 0–100
   shadow: { on: boolean; x: number; y: number; blur: number; color: string };
+}
+
+// A set-level logo element — the client's brand logo (or an uploaded one) placed as a faint
+// watermark behind the content, or a prominent centred lockup. Only data: URIs composite into an
+// export; the resolved image is passed to the renderer (see brand.logo + screenshots-workspace).
+export interface LogoBg {
+  enabled: boolean;
+  source: "brand" | "upload";
+  image: string | null; // uploaded data URL (used when source === "upload")
+  mode: "watermark" | "lockup";
+  opacity: number; // 0–100
+  scale: number; // width as a % of the canvas width
+  xPct: number;
+  yPct: number;
 }
 
 export interface DeviceConfig {
@@ -233,6 +248,7 @@ export interface ScreenshotState {
   background: BackgroundTheme;
   deviceConfig: DeviceConfig;
   statusBar: { on: boolean; style: "ios" | "android"; tint: "light" | "dark" };
+  logo: LogoBg;
   scenes: Scene[];
   format: ExportFormat;
 }
@@ -260,6 +276,7 @@ export function newTextLayer(layout: LayoutId, over?: Partial<TextLayer>): TextL
     yPct: zone.yPct,
     widthPct: zone.widthPct ?? 82,
     rotation: 0,
+    opacity: 100,
     shadow: { on: true, x: 0, y: 6, blur: 24, color: "rgba(0,0,0,0.35)" },
     ...over,
   };
@@ -276,6 +293,7 @@ export const DEFAULT_SCREENSHOT_STATE: ScreenshotState = {
   background: BACKGROUND_PRESETS[0].theme,
   deviceConfig: { scale: 1, offsetX: 0, offsetY: 0, rotation: 0, bodyColor: { "iphone-17": "black", "pixel-10": "obsidian" } },
   statusBar: { on: true, style: "ios", tint: "dark" },
+  logo: { enabled: false, source: "brand", image: null, mode: "watermark", opacity: 12, scale: 85, xPct: 50, yPct: 50 },
   scenes: [
     {
       id: "s-seed-1",

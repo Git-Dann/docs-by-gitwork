@@ -5,17 +5,19 @@
 import { Background } from "./background";
 import { DeviceFrame, frameWidthForOuterHeight } from "./devices";
 import { FeatureGraphic } from "./feature-graphic";
+import { LogoLayer } from "./logo-layer";
 import { TextLayer } from "./text-layer";
 import { bodyColor, canvasById, layoutById, type ScreenshotState, type Scene as SceneModel } from "./config";
 
-export function Scene({ state, scene, canvasId }: { state: ScreenshotState; scene: SceneModel; canvasId: string }) {
+export function Scene({ state, scene, canvasId, logoImage }: { state: ScreenshotState; scene: SceneModel; canvasId: string; logoImage?: string | null }) {
   const canvas = canvasById(canvasId);
   const u = canvas.w / 1080;
   const background = scene.bgOverride ?? state.background;
+  const logo = state.logo.enabled && logoImage ? state.logo : null;
 
   // Feature graphic — no device frame.
   if (!canvas.framed) {
-    return <FeatureGraphic size={{ w: canvas.w, h: canvas.h }} background={background} scene={scene} u={u} />;
+    return <FeatureGraphic size={{ w: canvas.w, h: canvas.h }} background={background} scene={scene} u={u} logo={logo} logoImage={logoImage ?? null} />;
   }
 
   const layout = layoutById(state.layout);
@@ -47,11 +49,14 @@ export function Scene({ state, scene, canvasId }: { state: ScreenshotState; scen
   return (
     <div style={{ position: "relative", width: canvas.w, height: canvas.h, overflow: "hidden" }}>
       <Background theme={background} />
+      {/* Watermark logo sits behind the device + text; a lockup renders in front of the device. */}
+      {logo && logo.mode === "watermark" && logoImage ? <LogoLayer image={logoImage} logo={logo} canvasW={canvas.w} /> : null}
       {layout.fullBleed && scene.screenImage ? (
         // eslint-disable-next-line @next/next/no-img-element
         <img src={scene.screenImage} alt="" style={{ position: "absolute", inset: 0, width: "100%", height: "100%", objectFit: "cover", display: "block" }} />
       ) : null}
       {deviceNode}
+      {logo && logo.mode === "lockup" && logoImage ? <LogoLayer image={logoImage} logo={logo} canvasW={canvas.w} /> : null}
       {scene.texts.map((t) => (
         <TextLayer key={t.id} layer={t} u={u} />
       ))}

@@ -23,6 +23,7 @@ export function TextLayer({ layer, u }: { layer: TextLayerModel; u: number }) {
         lineHeight: 1.1,
         letterSpacing: -layer.sizePx * u * 0.01,
         color: layer.color,
+        opacity: (layer.opacity ?? 100) / 100,
         textShadow: shadow,
         whiteSpace: "pre-line",
         wordBreak: "break-word",

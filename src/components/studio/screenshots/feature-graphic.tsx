@@ -2,23 +2,29 @@
 // artwork/logo (the scene's uploaded image) + the scene's text layers on top.
 
 import { Background } from "./background";
+import { LogoLayer } from "./logo-layer";
 import { TextLayer } from "./text-layer";
-import type { BackgroundTheme, Scene } from "./config";
+import type { BackgroundTheme, LogoBg, Scene } from "./config";
 
 export function FeatureGraphic({
   size,
   background,
   scene,
   u,
+  logo,
+  logoImage,
 }: {
   size: { w: number; h: number };
   background: BackgroundTheme;
   scene: Scene;
   u: number;
+  logo?: LogoBg | null;
+  logoImage?: string | null;
 }) {
   return (
     <div style={{ position: "relative", width: size.w, height: size.h, overflow: "hidden" }}>
       <Background theme={background} />
+      {logo && logoImage ? <LogoLayer image={logoImage} logo={logo} canvasW={size.w} /> : null}
       {scene.screenImage ? (
         <div style={{ position: "absolute", inset: 0, display: "flex", alignItems: "center", justifyContent: "center", padding: size.h * 0.12 }}>
           {/* eslint-disable-next-line @next/next/no-img-element */}
