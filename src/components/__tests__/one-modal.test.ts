@@ -39,6 +39,10 @@ const ALLOWED = new Set([
   "src/components/brief/morning-brief.tsx",
   // Lightbox over an image — dismiss-only, no form, no focusable content.
   "src/components/backstage/receipt-viewer.tsx",
+  // A board card's screenshot at full window size, ABOVE the card's own Modal (§280): role="dialog",
+  // aria-modal, Escape captured so it closes the image and not the card. Inside the Modal it was
+  // capped at the dialog's size, which is the bug it exists to fix.
+  "src/components/clients/wiki/wiki-board-card-dialog.tsx",
   // EasyUI's Command Menu, vendored for its design and spring motion (docs/third-party-ui.md). It is
   // a full dialog in its own right: role="dialog", aria-modal, Escape, a focus trap and focus restore.
   "src/components/ui/easyui/command-menu.tsx",

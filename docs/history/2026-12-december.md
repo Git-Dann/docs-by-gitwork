@@ -3642,6 +3642,21 @@ cover a private document being not-found, a shared one being reachable, a shared
 delete, and an admin reaching anything. `document-routes-scoped.test.ts` accepts the new guards by
 name.
 
+## §280 — A card's screenshot opens over the whole window
+
+Dan (10 Dec 2026), with a Wedge board card whose phone screenshot showed a few inches tall: *"it
+would be great to actually have the image be bigger, outside of the dialogue etc... client is
+sharing and it is quite small"*.
+
+The card dialog's image viewer (`Lightbox` in `wiki-board-card-dialog.tsx`) was `absolute` inside
+the dialog panel, so the dialog's size capped every image. It is now portalled to `<body>`, `fixed`
+over the whole window at `z-[60]` (above the Modal's z-50), with `role="dialog"`. A click on the
+dark area around the image closes it, and so does Escape, leaving the card dialog open. ← and →,
+Remove and Open original are unchanged.
+
+Test: `wiki-board-card-dialog.test.tsx`: the viewer's parent is `<body>`, it is `fixed`, and a click
+on the dark area closes it without closing the card.
+
 ## §281 — The design system page: the jump nav stays put, the brand's fonts load, and logos go in from the Logo section
 
 Dan (10 Dec 2026), on Leisure Tech's design system in its wiki: *"I clicked logo, it kicked me back to

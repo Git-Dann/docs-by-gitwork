@@ -207,6 +207,22 @@ describe("screenshots in the card dialog", () => {
     expect(document.querySelector("[data-card-image]")).toBeNull();
   });
 
+  it("opens a screenshot over the whole window, not inside the dialog, and closes on the dark area", () => {
+    open({ ...CARD, images: ["img1"] }, "client");
+    act(() => document.querySelector<HTMLElement>("[data-card-image] button:not([data-card-image-remove])")!.click());
+    const box = document.querySelector<HTMLElement>("[data-card-lightbox]");
+    expect(box).not.toBeNull();
+    // Portalled to <body> and fixed: the dialog's size no longer caps the image.
+    expect(box!.parentElement).toBe(document.body);
+    expect(box!.className).toContain("fixed");
+    expect(box!.closest("[role=dialog][aria-modal=true]:not([data-card-lightbox])")).toBeNull();
+    const stage = box!.querySelector("img")!.parentElement!;
+    act(() => stage.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(document.querySelector("[data-card-lightbox]")).toBeNull();
+    // The card dialog itself stays open.
+    expect(document.querySelector("[data-card-image]")).not.toBeNull();
+  });
+
   it("offers the client no way to take one off a team dev task", () => {
     open({ ...DEV_TASK, images: ["img1"] }, "client");
     expect(document.querySelector("[data-card-image-remove]")).toBeNull();
