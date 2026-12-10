@@ -3379,3 +3379,72 @@ the welcome email goes). Each was proved by breaking what it guards: the schema 
 to true, the Gitwork slug check removed, the eligibility check removed from `requireWelcomeOwner`,
 the Super Admin check removed, the welcome email call removed from the sign-up, and
 `onboardingRequired` left off `createBusinessWorkspace`. Every one failed the suite.
+
+## §275 — Docs: your own, shared with you, or everyone, and cards that scale
+
+Dan, 10 Dec 2026: "these cards are going to need to have a redesign, i think the more we had the
+more unwieldy this is going to become, also make it so that only your created documents are here,
+or a doc that is set to view all etc or shared with you, and show that here and what the
+visibility is". Every document in the workspace showed to everyone with Docs access, and 23 of them
+filled three pages of 152px gradient covers.
+
+### The rule
+
+A document has a `visibility` (`DocumentVisibility`): `PRIVATE` (its owner), `SHARED` (its owner and
+the people named in `DocumentMember`) or `WORKSPACE` (everyone with Docs). Decisions, Dan's:
+
+- **Admins and Super Admins see every document**, whatever it is set to. The workspace API key
+  (null user) sees everything, as before.
+- **People it is shared with can edit it.** Changing who sees it, archiving and deleting belong to
+  the owner and to admins (`canManageDocumentAccess`, `requireDocumentManager`).
+- **Favourites are per person** (`DocumentFavorite`). `Document.isFavorite` is retired: kept, never
+  read, so nothing is dropped. No one had starred anything, so nothing needed carrying over.
+- **Existing documents became `PRIVATE`** (the column default). The review: Dan owned 11, Harry 4,
+  Syed 1, and the bootstrap "Foundry Owner" account (`owner@gitwork.io`, documents made before
+  sign-in or by the API key) 7. Nobody who has left owns one. Dan asked for the 7 to be his; that is
+  a one-off SQL update on the VPS, not code.
+
+### Where it is enforced
+
+The pure rule is `src/lib/document-access.ts` (`documentVisibleWhere`, `rowVisibleTo`,
+`documentAccessFor`, `visibilityLabel`), so the list serializer and the browser can use it. The
+query side is `documentForViewerWhere` / `requireDocumentInWorkspace` in
+`server/documents-scope.ts`, which every `api/documents/[id]/**` and `api/proposals/[id]/**` route
+already ran, so one change covered them: a document you can't see is a **404**, the same as one in
+another workspace. Also: the library list and its counts, the Portal client page's documents,
+`documents/delete.ts`, bulk actions, favourites, `templates/from-document`, Needs you, the wiki's
+link picker and Docs analytics.
+
+- **MCP**: `documentScopeWhere` and `canReachDocument` add the rule to the client scope (§110), so
+  `list_documents`, `get_document`, `update_document` and the document tools all honour it.
+- **Dispatch**: in a DM it sees what the asker sees. **In a channel it mentions only `WORKSPACE`
+  documents** (`dispatchDocumentWhere`): the room reads the answer, whatever each of them can open.
+- **Two holes closed on the way**: `/api/proposals/bulk` took ids with no workspace scope, and
+  `templates/from-document/[id]` read any document by bare id.
+
+`GET/PUT /api/documents/[id]/access` reads and sets it. Only active, non-guest members can be named.
+
+### The library
+
+- **`doc-card` rebuilt** (DESIGN.md): type and number, a two-line title, client · owner, updated,
+  then status and a visibility tag ("Only you", "Only Harry", "Shared with 2", "Everyone"). 156px
+  instead of ~200, one height for every card, the whole card the link. No cover, no colour per card.
+  Grid up to four columns; pages of 12 / 24 / 48 so a page fills a row.
+- **The rail**: All Docs (yours, shared with you, set to everyone; NOT the ones an admin sees only
+  as an admin), Mine, Shared with me, **Whole workspace** (admins), Favorites, Archived.
+- **"Who can see this…"** in each card's ⋯, the Table's new VISIBLE TO column, the By client rows,
+  and a toolbar button in the editor (`DocumentAccessButton`), all the same dialog.
+
+### Schema
+
+Additive: an enum, a column with a default, two tables, indexes, no `@unique` (one row per person
+is kept in code). Proved on a scratch Postgres: main's schema, then this one, applied by
+`prisma db push` without `--accept-data-loss`.
+
+### Tests
+
+`src/lib/__tests__/document-access.test.ts` runs the in-memory rule and the Prisma `where` over the
+same cases. The MCP document tools, `update_document`, `list_documents`, PATCH and duplicate tests
+cover a private document being not-found, a shared one being reachable, a shared person refused a
+delete, and an admin reaching anything. `document-routes-scoped.test.ts` accepts the new guards by
+name.

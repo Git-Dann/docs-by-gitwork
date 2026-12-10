@@ -13,9 +13,16 @@
  *    placement — the same `assignedClientIds` the rest of MCP uses), plus documents with no
  *    client that they own. A client-less document is someone's own internal draft; one owned
  *    by somebody else is not theirs to read.
+ *
+ * And on top of that, since §275, the same visibility rule the Docs library applies: a document
+ * is private to its owner unless it is set to everyone or shared with them by name, and Admins and
+ * Super Admins see every one. Both rules must pass. The client rule alone would hand a developer
+ * a colleague's private draft for a client they both work on.
  */
 
-import type { Prisma } from "@prisma/client";
+import type { DocumentVisibility, Prisma } from "@prisma/client";
+import { prisma } from "@/lib/prisma";
+import { documentVisibleWhere, seesEveryDocument } from "@/lib/document-access";
 import { canSeeAllClients, type EffectiveUser } from "@/server/auth/effective-user";
 import { assignedClientIds } from "@/server/tasks";
 
@@ -48,15 +55,32 @@ export function documentInScope(
   return doc.ownerId === user.id;
 }
 
+/** The client rule AND the visibility rule (§275), as one `where` for a list. */
 export async function documentScopeWhere(user: EffectiveUser): Promise<Prisma.DocumentWhereInput> {
   const all = canSeeAllClients(user);
-  return documentScopeFor(user, all, all ? [] : await assignedClientIds(user));
+  return {
+    AND: [documentScopeFor(user, all, all ? [] : await assignedClientIds(user)), documentVisibleWhere(user)],
+  };
+}
+
+/**
+ * The visibility rule (§275) for one row. Needs the database only for a SHARED document that
+ * isn't theirs, to ask whether they are one of the people it's shared with.
+ */
+export async function visibleToUser(
+  user: EffectiveUser,
+  doc: { id: string; ownerId: string; visibility: DocumentVisibility },
+): Promise<boolean> {
+  if (seesEveryDocument(user) || doc.ownerId === user.id || doc.visibility === "WORKSPACE") return true;
+  if (doc.visibility !== "SHARED") return false;
+  return (await prisma.documentMember.count({ where: { documentId: doc.id, userId: user.id } })) > 0;
 }
 
 export async function canReachDocument(
   user: EffectiveUser,
-  doc: { workspaceId: string; clientId: string | null; ownerId: string },
+  doc: { id: string; workspaceId: string; clientId: string | null; ownerId: string; visibility: DocumentVisibility },
 ): Promise<boolean> {
   const all = canSeeAllClients(user);
-  return documentInScope(doc, user, all, all ? [] : await assignedClientIds(user));
+  if (!documentInScope(doc, user, all, all ? [] : await assignedClientIds(user))) return false;
+  return visibleToUser(user, doc);
 }

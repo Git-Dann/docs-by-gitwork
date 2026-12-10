@@ -192,7 +192,19 @@ describe("PATCH /api/documents/[id] — authorisation", () => {
     const response = await callPatch("doc-1", { title: "Renamed" });
 
     expect(response.status).toBe(404);
-    expect(findFirst.mock.calls[0][0].where).toEqual({ id: "doc-1", workspaceId: "ws-canary" });
+    expect(findFirst.mock.calls[0][0].where).toEqual({
+      AND: [
+        { id: "doc-1", workspaceId: "ws-canary" },
+        // §275: and only a document this developer can see — theirs, everyone's, or shared with them.
+        {
+          OR: [
+            { ownerId: "user-1" },
+            { visibility: "WORKSPACE" },
+            { visibility: "SHARED", members: { some: { userId: "user-1" } } },
+          ],
+        },
+      ],
+    });
     expect(update).not.toHaveBeenCalled();
   });
 

@@ -15,6 +15,31 @@ import type { EffectiveUser } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
+import {
+  canManageDocumentAccess,
+  documentVisibleWhere,
+  type DocsViewer,
+} from "@/lib/document-access";
+
+export {
+  canManageDocumentAccess,
+  documentAccessFor,
+  documentReachWhere,
+  documentVisibleWhere,
+  seesEveryDocument,
+  type DocsViewer,
+} from "@/lib/document-access";
+export type { DocumentAccess } from "@/types/proposal";
+
+/** One document, by id, as this viewer may see it: in their workspace AND visible to them. */
+export async function documentForViewerWhere(id: string, user: DocsViewer): Promise<Prisma.DocumentWhereInput> {
+  return { AND: [{ id, workspaceId: await docsWorkspaceId(user) }, documentVisibleWhere(user)] };
+}
+
+/** Every document in the viewer's workspace that they may see. */
+export async function documentsForViewerWhere(user: DocsViewer): Promise<Prisma.DocumentWhereInput> {
+  return { AND: [{ workspaceId: await docsWorkspaceId(user) }, documentVisibleWhere(user)] };
+}
 
 /**
  * The caller's workspace. A null caller is the workspace API key, which belongs to Gitwork
@@ -58,18 +83,37 @@ function notFound(what: string): Error {
 
 /**
  * The guard every `documents/[id]/*` and `proposals/[id]/*` route runs before anything else:
- * the document must be in the caller's workspace, or the request ends as a 404. Throws, so a
- * route's existing `fromError` turns it into the response.
+ * the document must be in the caller's workspace AND visible to them (§275), or the request ends
+ * as a 404. A private document reads as missing, not forbidden, so its id can't be probed.
+ * Throws, so a route's existing `fromError` turns it into the response.
  */
-export async function requireDocumentInWorkspace(
-  id: string,
-  user: Pick<EffectiveUser, "workspaceId"> | null,
-): Promise<void> {
+export async function requireDocumentInWorkspace(id: string, user: DocsViewer): Promise<void> {
   const found = await prisma.document.findFirst({
-    where: { id, workspaceId: await docsWorkspaceId(user) },
+    where: await documentForViewerWhere(id, user),
     select: { id: true },
   });
   if (!found) throw notFound("Document");
+}
+
+/**
+ * For archive, delete and changing visibility: the viewer must be able to see the document
+ * (404 otherwise) and be its owner, an Admin or a Super Admin (403 otherwise; they can already
+ * see it exists, so a 404 would only confuse).
+ */
+export async function requireDocumentManager(
+  id: string,
+  user: DocsViewer,
+  action: string,
+): Promise<{ id: string; ownerId: string; title: string }> {
+  const doc = await prisma.document.findFirst({
+    where: await documentForViewerWhere(id, user),
+    select: { id: true, ownerId: true, title: true },
+  });
+  if (!doc) throw notFound("Document");
+  if (!canManageDocumentAccess(user, doc.ownerId)) {
+    throw Object.assign(new Error(`Only the document's owner or an admin can ${action}.`), { status: 403 });
+  }
+  return doc;
 }
 
 /**

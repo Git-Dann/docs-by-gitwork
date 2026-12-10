@@ -13,6 +13,7 @@ import {
   DocumentTextIcon,
   EllipsisHorizontalIcon,
   FunnelIcon,
+  GlobeAltIcon,
   MagnifyingGlassIcon,
   PencilSquareIcon,
   PlusIcon,
@@ -22,6 +23,8 @@ import {
   StarIcon,
   TableCellsIcon,
   TrashIcon,
+  UserIcon,
+  UsersIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { StarIcon as StarIconSolid } from "@heroicons/react/24/solid";
@@ -50,6 +53,7 @@ import { allowedDocTypes } from "@/lib/templates";
 import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
 import { deckTemplateBySlug } from "@/lib/deck-templates";
 import { documentHref } from "@/lib/document-href";
+import { DocumentAccessDialog, VisibilityTag } from "@/components/proposals/document-access";
 
 /**
  * What a card says it IS, where a block count would say nothing. "0 blocks" on a Word document
@@ -117,7 +121,8 @@ const sortOptions = [
   { label: "Title Z-A", value: "title:desc" },
 ] as const;
 
-const rowsPerPageOptions = [10, 20, 50] as const;
+// Multiples of 12, so a page fills the 2-, 3- and 4-column card grids without a ragged last row.
+const rowsPerPageOptions = [12, 24, 48] as const;
 
 // Per-type labels used in the create modal — keeps the type picker and form copy in sync.
 const LABEL_BY_TYPE: Record<DocumentType, string> = {
@@ -136,20 +141,29 @@ const LABEL_BY_TYPE: Record<DocumentType, string> = {
   GRID: "Grid",
   OTHER: "Document",
 };
-/** Which shelf of the library is showing. Mirrors the list's own state. */
-type DocScope = "all" | "favorites" | "archived";
+/**
+ * Which shelf of the library is showing (§275).
+ * - all: every live document the viewer reaches on their own account: theirs, shared with them,
+ *   set to everyone. NOT the ones an admin sees only because they are an admin;
+ * - mine / shared: the two halves of `all`;
+ * - workspace: admins only, every live document in the workspace;
+ * - favorites: what the viewer starred; archived: archived, whoever's.
+ */
+type DocScope = "all" | "mine" | "shared" | "workspace" | "favorites" | "archived";
+
+/** Whether this viewer may change who sees it, archive it or delete it: its owner, or an admin. */
+function managesDoc(proposal: ProposalListItem, isAdmin: boolean): boolean {
+  return isAdmin || proposal.access === "owner" || proposal.access === undefined;
+}
 
 /**
- * A control floating on a card's generated cover.
- *
- * A translucent white chip rather than a bordered button: the cover is a coloured gradient, and a
- * `--surface-0` face with a hairline reads as a box stuck on top of the artwork. Sized to the
- * 32px touch-ish target the rest of the app's icon buttons use, so these stay usable on a phone
- * where the old hover-revealed row was unreachable (§221).
+ * The star and the ⋯ on a card. Plain icon buttons now the gradient cover is gone (§275): no
+ * chip, no backdrop. Always present, never hover-gated, so they work on a touch screen (§221).
+ * `relative z-10` lifts them above the card's stretched link.
  */
-const COVER_CHIP =
-  "inline-flex h-7 w-7 items-center justify-center rounded-[6px] bg-white/55 backdrop-blur-sm " +
-  "transition hover:bg-white/90 hover:text-[var(--text-1)] focus-visible:outline-none " +
+const CARD_ICON_BUTTON =
+  "relative z-10 inline-flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-4)] " +
+  "transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)] focus-visible:outline-none " +
   "focus-visible:ring-2 focus-visible:ring-[var(--brand-400)]";
 
 /**
@@ -160,67 +174,81 @@ const COVER_CHIP =
  * costs one click for an action nobody takes on most cards, and gives the face back to the facts.
  * Opening is not in here: the cover itself is the link, which is the big target (§221).
  */
-function DocCardMenu({
-  proposal,
-  scope,
-  canManageDocs,
-  onDuplicate,
-  onArchive,
-  onRestore,
-  onDelete,
-}: {
-  proposal: ProposalListItem;
-  scope: DocScope;
-  canManageDocs: boolean;
+/** What a card's ⋯ and a table row can do. Who may do each is decided where they are shown. */
+type DocActions = {
+  onAccess: (proposal: ProposalListItem) => void;
   onDuplicate: (id: string) => void;
   onArchive: (id: string) => void;
   onRestore: (id: string) => void;
   onDelete: (id: string) => void;
+};
+
+function DocCardMenu({
+  proposal,
+  canManageDocs,
+  isAdmin,
+  actions,
+}: {
+  proposal: ProposalListItem;
+  canManageDocs: boolean;
+  isAdmin: boolean;
+  actions: DocActions;
 }) {
-  if (!canManageDocs) return null;
-  const archived = scope === "archived";
+  const archived = proposal.status === "ARCHIVED";
+  // Duplicating makes a new document of your own, so it needs only Manage documents. Archiving,
+  // deleting and changing who sees it belong to the owner and to admins (§275).
+  const manages = canManageDocs && managesDoc(proposal, isAdmin);
 
   return (
     <Menu>
-      <MenuButton className={cn(COVER_CHIP, "text-[var(--text-3)]")} aria-label={`Actions for ${proposal.title}`}>
+      <MenuButton className={CARD_ICON_BUTTON} aria-label={`Actions for ${proposal.title}`}>
         <EllipsisHorizontalIcon className="h-4 w-4" />
       </MenuButton>
-      {/* `anchor` portals the panel to <body>. The card is `overflow-hidden` so the cover can
-          bleed to its rounded corners — an in-flow panel would be clipped by exactly that. */}
-      <MenuItems anchor="bottom end" className={cn(menuPanel, "w-44")}>
-        {archived ? (
+      {/* `anchor` portals the panel to <body>, so nothing on the card can clip it. */}
+      <MenuItems anchor="bottom end" className={cn(menuPanel, "w-52")}>
+        <MenuItem>
+          <button type="button" className={menuItem} onClick={() => actions.onAccess(proposal)}>
+            <UsersIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+            Who can see this…
+          </button>
+        </MenuItem>
+        {canManageDocs && !archived ? (
           <MenuItem>
-            <button type="button" className={menuItem} onClick={() => onRestore(proposal.id)}>
-              <ArrowUturnLeftIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
-              Restore
+            <button type="button" className={menuItem} onClick={() => actions.onDuplicate(proposal.id)}>
+              <DocumentDuplicateIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+              Duplicate
             </button>
           </MenuItem>
-        ) : (
-          <>
+        ) : null}
+        {manages ? (
+          archived ? (
             <MenuItem>
-              <button type="button" className={menuItem} onClick={() => onDuplicate(proposal.id)}>
-                <DocumentDuplicateIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
-                Duplicate
+              <button type="button" className={menuItem} onClick={() => actions.onRestore(proposal.id)}>
+                <ArrowUturnLeftIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
+                Restore
               </button>
             </MenuItem>
+          ) : (
             <MenuItem>
-              <button type="button" className={menuItem} onClick={() => onArchive(proposal.id)}>
+              <button type="button" className={menuItem} onClick={() => actions.onArchive(proposal.id)}>
                 <ArchiveBoxIcon className="mr-2 h-4 w-4 text-[var(--text-3)]" />
                 Archive
               </button>
             </MenuItem>
-          </>
-        )}
-        <MenuItem>
-          <button
-            type="button"
-            className={cn(menuItem, "text-[#b42318] hover:bg-[#fef3f2]")}
-            onClick={() => onDelete(proposal.id)}
-          >
-            <TrashIcon className="mr-2 h-4 w-4" />
-            Delete
-          </button>
-        </MenuItem>
+          )
+        ) : null}
+        {manages ? (
+          <MenuItem>
+            <button
+              type="button"
+              className={cn(menuItem, "text-[var(--danger-700)] hover:bg-[var(--danger-50)]")}
+              onClick={() => actions.onDelete(proposal.id)}
+            >
+              <TrashIcon className="mr-2 h-4 w-4" />
+              Delete
+            </button>
+          </MenuItem>
+        ) : null}
       </MenuItems>
     </Menu>
   );
@@ -262,7 +290,7 @@ const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
 
 export function ProposalList() {
   const router = useRouter();
-  const { canManageDocs, canViewAdminDocTypes } = usePermissions();
+  const { canManageDocs, canViewAdminDocTypes, isAdminOrAbove } = usePermissions();
   const allowedTypeSet = useMemo(
     () => new Set<string>(allowedDocTypes(canViewAdminDocTypes)),
     [canViewAdminDocTypes],
@@ -276,7 +304,7 @@ export function ProposalList() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<(typeof statusOptions)[number]>("ALL");
   const [sort, setSort] = useState<(typeof sortOptions)[number]["value"]>("updatedAt:desc");
-  const [rowsPerPage, setRowsPerPage] = useState<(typeof rowsPerPageOptions)[number]>(10);
+  const [rowsPerPage, setRowsPerPage] = useState<(typeof rowsPerPageOptions)[number]>(12);
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showCreate, setShowCreate] = useState(false);
@@ -331,36 +359,53 @@ export function ProposalList() {
 
   const proposals = useMemo(() => data?.proposals ?? [], [data?.proposals]);
 
-  // Collections rail scope — the primary left-rail selector. `all`/`favorites` exclude archived;
-  // `archived` shows only archived. Drives the card grid, table, and grouped views alike.
-  const [scope, setScope] = useState<"all" | "favorites" | "archived">("all");
+  // Collections rail scope — the primary left-rail selector. Everything but `archived` excludes
+  // archived. Drives the card grid, table, and grouped views alike.
+  const [scope, setScope] = useState<DocScope>("all");
+  // The document whose "Who can see this" dialog is open (§275).
+  const [accessDoc, setAccessDoc] = useState<ProposalListItem | null>(null);
   // Doc-type filter (rail's TYPE list). Scopes the visible set to one document type.
   const [docTypeFilter, setDocTypeFilter] = useState<DocumentType | "ALL">(
     typeParam && typeParam !== "ALL" ? (typeParam as DocumentType) : "ALL",
   );
 
-  // Partition the full fetched set once: archived vs live, and favourites within live. The rail
-  // counts read straight off these so they never lie when a filter is applied.
+  // Partition the full fetched set once. The rail counts read straight off these so they never lie
+  // when a filter is applied. The server has already cut the set to what this viewer may see
+  // (§275); `access` says how they come to see each one.
   const liveDocs = useMemo(() => proposals.filter((p) => p.status !== "ARCHIVED"), [proposals]);
   const archivedDocs = useMemo(
     () => proposals.filter((p) => p.status === "ARCHIVED"),
     [proposals],
   );
+  // "All Docs" is what you reach on your own account. An admin also receives everyone's private
+  // documents; those stay out of All Docs and live under "Whole workspace", so an admin's library
+  // isn't the whole company's (Dan, 10 Dec 2026).
+  const yourDocs = useMemo(() => liveDocs.filter((p) => p.access !== "admin"), [liveDocs]);
+  const mineDocs = useMemo(() => liveDocs.filter((p) => p.access === "owner"), [liveDocs]);
+  const sharedDocs = useMemo(
+    () => liveDocs.filter((p) => p.access === "shared" || p.access === "workspace"),
+    [liveDocs],
+  );
   const favoriteDocs = useMemo(() => liveDocs.filter((p) => p.isFavorite), [liveDocs]);
 
-  const scopeDocs =
-    scope === "archived" ? archivedDocs : scope === "favorites" ? favoriteDocs : liveDocs;
+  const scopeDocs = {
+    all: yourDocs,
+    mine: mineDocs,
+    shared: sharedDocs,
+    workspace: liveDocs,
+    favorites: favoriteDocs,
+    archived: archivedDocs,
+  }[scope];
 
-  // Per-type counts for the rail's TYPE list — over the current scope's non-archived universe so
-  // the chips reflect what selecting them would show.
+  // Per-type counts for the rail's TYPE list — over the current scope, so the chips reflect what
+  // selecting them would show.
   const docTypeCounts = useMemo(() => {
-    const base = scope === "archived" ? archivedDocs : liveDocs;
-    return base.reduce<Record<string, number>>((acc, p) => {
+    return scopeDocs.reduce<Record<string, number>>((acc, p) => {
       const type = p.documentType ?? "OTHER";
       acc[type] = (acc[type] ?? 0) + 1;
       return acc;
     }, {});
-  }, [scope, archivedDocs, liveDocs]);
+  }, [scopeDocs]);
 
   // scope → type → status refine (the Filters dropdown, optional; ARCHIVED owned by scope).
   const filteredProposals = useMemo(() => {
@@ -551,9 +596,19 @@ export function ProposalList() {
   }
 
   const totalCount = proposals.length;
-  const liveCount = liveDocs.length;
+  const liveCount = yourDocs.length;
   const favoriteCount = favoriteDocs.length;
   const archivedCount = archivedDocs.length;
+
+  const docActions: DocActions = {
+    onAccess: setAccessDoc,
+    onDuplicate: (id) => duplicateMutation.mutate(id),
+    onArchive: (id) => archiveMutation.mutate(id),
+    onRestore: (id) => void restoreOne(id),
+    onDelete: (id) => {
+      if (window.confirm("Delete this document permanently?")) deleteMutation.mutate(id);
+    },
+  };
 
   const isWorkspaceEmpty = !isPending && totalCount === 0 && search === "" && scope === "all";
   const showOnboarding = isWorkspaceEmpty && !onboardingDismissed;
@@ -796,7 +851,15 @@ export function ProposalList() {
           <CollectionsRail
             scope={scope}
             onScope={setScope}
-            counts={{ all: liveCount, favorites: favoriteCount, archived: archivedCount }}
+            showWorkspace={isAdminOrAbove}
+            counts={{
+              all: liveCount,
+              mine: mineDocs.length,
+              shared: sharedDocs.length,
+              workspace: liveDocs.length,
+              favorites: favoriteCount,
+              archived: archivedCount,
+            }}
             docTypeFilter={docTypeFilter}
             onDocType={setDocTypeFilter}
             docTypeCounts={docTypeCounts}
@@ -812,15 +875,11 @@ export function ProposalList() {
             error={error as Error | null}
             isWorkspaceEmpty={isWorkspaceEmpty}
             canManageDocs={canManageDocs}
+            isAdmin={isAdminOrAbove}
             scope={scope}
             onCreate={() => setShowCreate(true)}
             onToggleFavorite={(id, next) => favoriteMutation.mutate({ id, isFavorite: next })}
-            onDuplicate={(id) => duplicateMutation.mutate(id)}
-            onArchive={(id) => archiveMutation.mutate(id)}
-            onRestore={(id) => void restoreOne(id)}
-            onDelete={(id) => {
-              if (window.confirm("Delete this document permanently?")) deleteMutation.mutate(id);
-            }}
+            actions={docActions}
             onClearFilters={() => {
               setSearch("");
               setStatus("ALL");
@@ -831,6 +890,7 @@ export function ProposalList() {
         ) : viewMode === "grouped" ? (
           <GroupedList
             proposals={filteredProposals}
+            onAccess={setAccessDoc}
             selectedIds={selectedIds}
             onToggleSelect={(id) =>
               setSelectedIds((current) =>
@@ -868,6 +928,7 @@ export function ProposalList() {
                 <th className="text-left">DOCUMENT</th>
                 <th className="text-left">STATUS</th>
                 <th className="text-left">OWNER</th>
+                <th className="text-left">VISIBLE TO</th>
                 <th className="text-left">UPDATED</th>
                 <th className="text-right">ACTIONS</th>
               </tr>
@@ -875,13 +936,13 @@ export function ProposalList() {
             <tbody>
               {isPending ? (
                 <tr>
-                  <td colSpan={6} className="text-sm text-[var(--text-4)]">
+                  <td colSpan={7} className="text-sm text-[var(--text-4)]">
                     Loading documents...
                   </td>
                 </tr>
               ) : error ? (
                 <tr>
-                  <td colSpan={6} className="text-sm text-rose-700">
+                  <td colSpan={7} className="text-sm text-rose-700">
                     {(error as Error).message}
                   </td>
                 </tr>
@@ -944,6 +1005,16 @@ export function ProposalList() {
                         <StatusBadge status={proposal.status} />
                       </td>
                       <td className="text-sm text-[var(--text-3)]">{proposal.ownerName || "Unassigned"}</td>
+                      <td>
+                        <button
+                          type="button"
+                          onClick={() => setAccessDoc(proposal)}
+                          className="rounded-[4px] transition hover:text-[var(--text-1)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-400)]"
+                          aria-label={`Who can see ${proposal.title}`}
+                        >
+                          <VisibilityTag doc={proposal} />
+                        </button>
+                      </td>
                       <td className="text-sm text-[var(--text-3)]">{formatUpdatedAt(proposal.updatedAt)}</td>
                       <td>
                         <div className="flex items-center justify-end gap-1">
@@ -960,17 +1031,20 @@ export function ProposalList() {
                             <PencilSquareIcon className="h-4 w-4" />
                           </DocLink>
                           {canManageDocs ? (
+                            <Button
+                              type="button"
+                              onClick={() => duplicateMutation.mutate(proposal.id)}
+                              variant="utility"
+                              size="icon-md"
+                              aria-label={`Duplicate ${proposal.title}`}
+                              title="Duplicate"
+                            >
+                              <DocumentDuplicateIcon className="h-4 w-4" />
+                            </Button>
+                          ) : null}
+                          {/* Archive and delete are the owner's or an admin's (§275). */}
+                          {canManageDocs && managesDoc(proposal, isAdminOrAbove) ? (
                             <>
-                              <Button
-                                type="button"
-                                onClick={() => duplicateMutation.mutate(proposal.id)}
-                                variant="utility"
-                                size="icon-md"
-                                aria-label={`Duplicate ${proposal.title}`}
-                                title="Duplicate"
-                              >
-                                <DocumentDuplicateIcon className="h-4 w-4" />
-                              </Button>
                               <Button
                                 type="button"
                                 onClick={() => archiveMutation.mutate(proposal.id)}
@@ -1005,7 +1079,7 @@ export function ProposalList() {
                 })
               ) : (
                 <tr>
-                  <td colSpan={6} className="px-6 py-12 text-center text-sm text-[var(--text-4)]">
+                  <td colSpan={7} className="px-6 py-12 text-center text-sm text-[var(--text-4)]">
                     {isWorkspaceEmpty ? (
                       <div className="mx-auto max-w-md space-y-3">
                         <DocumentPlusIcon className="mx-auto h-8 w-8 text-[var(--text-4)]" />
@@ -1129,6 +1203,15 @@ export function ProposalList() {
       {/* Proof drafts widget removed — the surface lived here while Proof was a separate
           product, but it cluttered the docs dashboard once the agency template library landed.
           Proof drafts still exist server-side; reachable from /app/proof if/when it returns. */}
+
+      {accessDoc ? (
+        <DocumentAccessDialog
+          documentId={accessDoc.id}
+          documentTitle={accessDoc.title}
+          open
+          onClose={() => setAccessDoc(null)}
+        />
+      ) : null}
 
       <Modal
         open={showCreate}
@@ -1424,10 +1507,12 @@ function GroupedList({
   proposals,
   selectedIds,
   onToggleSelect,
+  onAccess,
 }: {
-  proposals: Array<{ id: string; title: string; clientName?: string | null; status: string; updatedAt: string; documentNumber?: string | null; documentType?: string }>;
+  proposals: ProposalListItem[];
   selectedIds: string[];
   onToggleSelect: (id: string) => void;
+  onAccess: (proposal: ProposalListItem) => void;
 }) {
   // Per-client folders are capped so a heavy client never renders a wall of rows; the rest are
   // revealed per-folder on demand.
@@ -1471,7 +1556,7 @@ function GroupedList({
         // first GROUP_CAP, then a "Show all N" expander.
         const visibleDocs = expanded ? docs : docs.slice(0, GROUP_CAP);
         return (
-          <div key={key} className="rounded-[10px] border border-[var(--border-2)] bg-white">
+          <div key={key} className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]">
             <div className="flex items-baseline justify-between border-b border-[var(--border-3)] px-4 py-3">
               <h3 className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-3)]">
                 {key}
@@ -1506,7 +1591,15 @@ function GroupedList({
                         {doc.documentNumber}
                       </span>
                     ) : null}
-                    <StatusBadge status={doc.status as never} />
+                    <StatusBadge status={doc.status} />
+                    <button
+                      type="button"
+                      onClick={() => onAccess(doc)}
+                      className="hidden shrink-0 rounded-[4px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[var(--brand-400)] md:inline-flex"
+                      aria-label={`Who can see ${doc.title}`}
+                    >
+                      <VisibilityTag doc={doc} />
+                    </button>
                     <span className="hidden text-xs text-[var(--text-4)] sm:inline">
                       {new Date(doc.updatedAt).toLocaleDateString()}
                     </span>
@@ -1590,19 +1683,22 @@ const RAIL_TYPE_LABEL: Record<DocumentType, string> = {
   OTHER: "Blank Docs",
 };
 
-/** Left collections rail — scope (All/Favorites/Archived) over the doc-type filter list. */
+/** Left collections rail — whose documents (§275), then favourites and archive, over the type list. */
 function CollectionsRail({
   scope,
   onScope,
+  showWorkspace,
   counts,
   docTypeFilter,
   onDocType,
   docTypeCounts,
   allowedTypeSet,
 }: {
-  scope: "all" | "favorites" | "archived";
-  onScope: (next: "all" | "favorites" | "archived") => void;
-  counts: { all: number; favorites: number; archived: number };
+  scope: DocScope;
+  onScope: (next: DocScope) => void;
+  /** Admins and Super Admins: the whole workspace, everyone's private documents included. */
+  showWorkspace: boolean;
+  counts: Record<DocScope, number>;
   docTypeFilter: DocumentType | "ALL";
   onDocType: (next: DocumentType | "ALL") => void;
   docTypeCounts: Record<string, number>;
@@ -1611,30 +1707,19 @@ function CollectionsRail({
   const typesWithDocs = RAIL_TYPE_ORDER.filter(
     (type) => allowedTypeSet.has(type) && (docTypeCounts[type] ?? 0) > 0,
   );
+  const item = (value: DocScope, label: string, icon: ComponentType<{ className?: string }>) => (
+    <RailItem icon={icon} label={label} count={counts[value]} active={scope === value} onClick={() => onScope(value)} />
+  );
   return (
     <aside className="space-y-5 p-3 sm:p-4">
-      <nav className="space-y-1">
-        <RailItem
-          icon={DocumentTextIcon}
-          label="All Docs"
-          count={counts.all}
-          active={scope === "all"}
-          onClick={() => onScope("all")}
-        />
-        <RailItem
-          icon={StarIcon}
-          label="Favorites"
-          count={counts.favorites}
-          active={scope === "favorites"}
-          onClick={() => onScope("favorites")}
-        />
-        <RailItem
-          icon={ArchiveBoxIcon}
-          label="Archived"
-          count={counts.archived}
-          active={scope === "archived"}
-          onClick={() => onScope("archived")}
-        />
+      <nav className="space-y-1" aria-label="Collections">
+        {item("all", "All Docs", DocumentTextIcon)}
+        {item("mine", "Mine", UserIcon)}
+        {item("shared", "Shared with me", UsersIcon)}
+        {showWorkspace ? item("workspace", "Whole workspace", GlobeAltIcon) : null}
+        <div className="my-2 border-t border-[var(--border-3)]" aria-hidden />
+        {item("favorites", "Favorites", StarIcon)}
+        {item("archived", "Archived", ArchiveBoxIcon)}
       </nav>
 
       <div className="space-y-1">
@@ -1708,20 +1793,31 @@ function RailItem({
   );
 }
 
-/** Card grid — the default Docs view. One widget-grammar card per document. */
+/** What an empty shelf says, so an empty Mine or Shared reads as a fact rather than a fault. */
+const EMPTY_SCOPE: Partial<Record<DocScope, { title: string; body: string }>> = {
+  favorites: { title: "No favourites yet.", body: "Star a document from any card to pin it here." },
+  mine: { title: "You haven't made any documents yet.", body: "Anything you create starts here, visible only to you." },
+  shared: {
+    title: "Nothing shared with you yet.",
+    body: "Documents set to everyone, or shared with you by name, show up here.",
+  },
+};
+
+/**
+ * Card grid — the default Docs view (§275). Four columns on a wide screen, then three, two, one;
+ * one grid, no gaps, every card the same height so a row lines up.
+ */
 function DocCardGrid({
   proposals,
   isPending,
   error,
   isWorkspaceEmpty,
   canManageDocs,
+  isAdmin,
   scope,
   onCreate,
   onToggleFavorite,
-  onDuplicate,
-  onArchive,
-  onRestore,
-  onDelete,
+  actions,
   onClearFilters,
 }: {
   proposals: ProposalListItem[];
@@ -1729,22 +1825,21 @@ function DocCardGrid({
   error: Error | null;
   isWorkspaceEmpty: boolean;
   canManageDocs: boolean;
-  scope: "all" | "favorites" | "archived";
+  isAdmin: boolean;
+  scope: DocScope;
   onCreate: () => void;
   onToggleFavorite: (id: string, next: boolean) => void;
-  onDuplicate: (id: string) => void;
-  onArchive: (id: string) => void;
-  onRestore: (id: string) => void;
-  onDelete: (id: string) => void;
+  actions: DocActions;
   onClearFilters: () => void;
 }) {
   if (isPending) {
     return <p className="px-5 py-12 text-sm text-[var(--text-4)]">Loading documents…</p>;
   }
   if (error) {
-    return <p className="px-5 py-12 text-sm text-rose-700">{error.message}</p>;
+    return <p className="px-5 py-12 text-sm text-[var(--danger-700)]">{error.message}</p>;
   }
   if (proposals.length === 0) {
+    const empty = EMPTY_SCOPE[scope];
     return (
       <div className="px-5 py-16 text-center">
         {isWorkspaceEmpty ? (
@@ -1765,13 +1860,10 @@ function DocCardGrid({
               </Button>
             ) : null}
           </div>
-        ) : scope === "favorites" ? (
+        ) : empty ? (
           <div className="mx-auto max-w-md space-y-2">
-            <StarIcon className="mx-auto h-8 w-8 text-[var(--text-4)]" />
-            <p className="text-sm text-[var(--text-2)]">No favourites yet.</p>
-            <p className="text-[13px] text-[var(--text-4)]">
-              Star a document from any card to pin it here.
-            </p>
+            <p className="text-sm text-[var(--text-2)]">{empty.title}</p>
+            <p className="text-[13px] text-[var(--text-4)]">{empty.body}</p>
           </div>
         ) : (
           <div className="space-y-2">
@@ -1790,147 +1882,104 @@ function DocCardGrid({
   }
 
   return (
-    <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3">
+    <div className="grid gap-3 p-4 sm:grid-cols-2 sm:p-5 xl:grid-cols-3 2xl:grid-cols-4">
       {proposals.map((proposal) => (
         <DocCard
           key={proposal.id}
           proposal={proposal}
           canManageDocs={canManageDocs}
-          scope={scope}
+          isAdmin={isAdmin}
           onToggleFavorite={onToggleFavorite}
-          onDuplicate={onDuplicate}
-          onArchive={onArchive}
-          onRestore={onRestore}
-          onDelete={onDelete}
+          actions={actions}
         />
       ))}
     </div>
   );
 }
 
-// Generated editorial cover for a doc card. Deterministic (hashed on client+title) so a doc keeps
-// the same look across renders. Reuses the documented Gantt/feature-block palette
-// (blue/violet/emerald/amber/rose/slate) as soft tints — no off-system hues, no image storage:
-// the gradient + serif title + client read like a little document cover.
-const DOC_COVER_PALETTE = [
-  { from: "#EFF6FF", to: "#DBEAFE", ink: "#1E3A8A" }, // blue
-  { from: "#F5F3FF", to: "#EDE9FE", ink: "#5B21B6" }, // violet
-  { from: "#ECFDF5", to: "#D1FAE5", ink: "#065F46" }, // emerald
-  { from: "#FFFBEB", to: "#FEF3C7", ink: "#92400E" }, // amber
-  { from: "#FFF1F2", to: "#FFE4E6", ink: "#9F1239" }, // rose
-  { from: "#F8FAFC", to: "#F1F5F9", ink: "#334155" }, // slate
-] as const;
-
-function docCoverPalette(seed: string) {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  return DOC_COVER_PALETTE[Math.abs(hash) % DOC_COVER_PALETTE.length];
-}
-
+/**
+ * `doc-card` (§275). It was a 152px gradient cover with a serif title over a status row: a
+ * picture of a document, at 220px a card, which made a library of 23 three pages long and read
+ * as 23 different colours. Now it is the facts, small and the same for every document:
+ *
+ *   PROPOSAL · PROP-2026-014                    ☆ ⋯
+ *   Acme rebuild — phase 2 proposal
+ *   Acme · Harry                         10 DEC 2026
+ *   ───────────────────────────────────────────────
+ *   [Draft]                             🔒 Only you
+ *
+ * The whole card is the link (a stretched `::after` on the title), so the target stays large
+ * without the cover. The star and ⋯ sit above it. No side stroke, no colour per card: status and
+ * visibility carry the meaning, and dark mode comes from the tokens.
+ */
 function DocCard({
   proposal,
   canManageDocs,
-  scope,
+  isAdmin,
   onToggleFavorite,
-  onDuplicate,
-  onArchive,
-  onRestore,
-  onDelete,
+  actions,
 }: {
   proposal: ProposalListItem;
   canManageDocs: boolean;
-  scope: "all" | "favorites" | "archived";
+  isAdmin: boolean;
   onToggleFavorite: (id: string, next: boolean) => void;
-  onDuplicate: (id: string) => void;
-  onArchive: (id: string) => void;
-  onRestore: (id: string) => void;
-  onDelete: (id: string) => void;
+  actions: DocActions;
 }) {
   const fav = proposal.isFavorite ?? false;
-  const blocks = proposal.sectionCount ?? 0;
-  const fileMeta = FILE_BACKED_META[proposal.documentType as FileBackedDocumentType];
-  // One string, built once: what it is, then when it last moved. A file-backed document says what
-  // it is (Docx / Xlsx / Slides) because a block count on a Word file is the wrong unit (§215).
-  const metaLabel = `${fileMeta ?? `${blocks} ${blocks === 1 ? "block" : "blocks"}`} · ${formatUpdatedAt(proposal.updatedAt)}`;
-  const palette = docCoverPalette(`${proposal.clientName ?? ""}|${proposal.title}`);
   const typeLabel = proposal.documentType === "CO" ? "CO" : proposal.documentType;
+  // A file-backed document says what it is (Docx / Xlsx / Slides) when it has no number (§215).
+  const eyebrow = [typeLabel, proposal.documentNumber || FILE_BACKED_META[proposal.documentType as FileBackedDocumentType]]
+    .filter(Boolean)
+    .join(" · ");
+  // Whose it is, when it isn't yours: the first name is enough on a card. The table has it in full.
+  const owner =
+    proposal.access && proposal.access !== "owner" && proposal.ownerName
+      ? proposal.ownerName.trim().split(/\s+/)[0]
+      : null;
   return (
-    <article className="group/card flex flex-col overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-white transition hover:border-[var(--border-1)] hover:shadow-[var(--shadow-sm)]">
-      {/* Generated cover — type eyebrow + serif title + client, clickable to open the editor. */}
-      <div className="relative">
-        <DocLink doc={proposal} className="block">
-          <div
-            // A FIXED height, not a minimum (§236). `min-h` let the band grow with the title, so a
-            // three-line title made a taller cover than a two-line one and the cards in a row
-            // stopped lining up — the footer of one sat 30px below its neighbour's. The height is
-            // the tallest case the content can reach: `line-clamp-3` caps the title, so eyebrow +
-            // three lines + the client line is the ceiling, at any card width.
-            className="flex h-[152px] flex-col justify-between p-4"
-            style={{ backgroundImage: `linear-gradient(135deg, ${palette.from}, ${palette.to})` }}
-          >
-            {/* The floating star and ⋯ sit over this row, so it keeps their width clear and
-                truncates rather than running underneath them — measured at 390px, where a long
-                type + number overlapped the chips by 52px (§221). */}
-            <span
-              className="block truncate pr-[72px] font-mono text-[10px] font-semibold uppercase tracking-[0.12em]"
-              style={{ color: palette.ink, opacity: 0.7 }}
+    <article className="relative flex flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] transition hover:border-[var(--border-1)] hover:shadow-[var(--shadow-sm)]">
+      <div className="flex min-w-0 flex-col gap-1 px-3.5 pb-3 pt-2.5">
+        <div className="flex items-center gap-2">
+          <span className="min-w-0 flex-1 truncate font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+            {eyebrow}
+          </span>
+          <div className="-mr-1.5 flex shrink-0 items-center">
+            <button
+              type="button"
+              onClick={() => onToggleFavorite(proposal.id, !fav)}
+              aria-label={fav ? "Unfavourite" : "Favourite"}
+              aria-pressed={fav}
+              title={fav ? "Unfavourite" : "Favourite"}
+              className={cn(CARD_ICON_BUTTON, fav && "text-[var(--brand-600)] hover:text-[var(--brand-700)]")}
             >
-              {typeLabel}
-              {proposal.documentNumber ? ` · ${proposal.documentNumber}` : ""}
-            </span>
-            <div className="mt-3">
-              <h3
-                className="line-clamp-3 font-[family-name:var(--font-display)] text-[20px] font-normal leading-[1.18] tracking-[-0.3px]"
-                style={{ color: palette.ink }}
-              >
-                {proposal.title}
-              </h3>
-              <p
-                className="mt-1.5 truncate font-mono text-[10px] font-medium uppercase tracking-[0.12em]"
-                style={{ color: palette.ink, opacity: 0.65 }}
-              >
-                {proposal.clientName || "No client"}
-              </p>
-            </div>
+              {fav ? <StarIconSolid className="h-4 w-4" /> : <StarIcon className="h-4 w-4" />}
+            </button>
+            <DocCardMenu proposal={proposal} canManageDocs={canManageDocs} isAdmin={isAdmin} actions={actions} />
           </div>
-        </DocLink>
-        {/* Floating controls — always present, never hover-gated. Hover-only actions cannot be
-            reached on a touch screen at all, and they were what squeezed the meta line (§221). */}
-        <div className="absolute right-2 top-2 flex items-center gap-1">
-          <button
-            type="button"
-            onClick={() => onToggleFavorite(proposal.id, !fav)}
-            aria-label={fav ? "Unfavourite" : "Favourite"}
-            aria-pressed={fav}
-            title={fav ? "Unfavourite" : "Favourite"}
-            className={cn(COVER_CHIP, fav ? "text-[var(--brand-600)]" : "text-[var(--text-3)]")}
+        </div>
+        {/* Two lines, always: `min-h` holds the second line on a short title so every card in a
+            row is the same height and the footers line up (the §236 lesson, at a smaller size). */}
+        <h3 className="line-clamp-2 min-h-[40px] text-[14px] font-medium leading-5 text-[var(--text-1)]">
+          <DocLink
+            doc={proposal}
+            className="transition after:absolute after:inset-0 after:rounded-[10px] hover:text-[var(--brand-700)] focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-[var(--brand-400)]"
           >
-            {fav ? <StarIconSolid className="h-4 w-4" /> : <StarIcon className="h-4 w-4" />}
-          </button>
-          <DocCardMenu
-            proposal={proposal}
-            scope={scope}
-            canManageDocs={canManageDocs}
-            onDuplicate={onDuplicate}
-            onArchive={onArchive}
-            onRestore={onRestore}
-            onDelete={onDelete}
-          />
+            {proposal.title}
+          </DocLink>
+        </h3>
+        <div className="flex items-baseline gap-2">
+          <p className="min-w-0 flex-1 truncate text-[12px] text-[var(--text-3)]">
+            {proposal.clientName || "No client"}
+            {owner ? <span className="text-[var(--text-4)]"> · {owner}</span> : null}
+          </p>
+          <span className="shrink-0 font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
+            {formatUpdatedAt(proposal.updatedAt)}
+          </span>
         </div>
       </div>
-
-      {/* Body — one calm line of fact, and nothing competing with it for width.
-          It was a status badge, the meta and FOUR 36px outlined buttons on one 220px row, so the
-          meta truncated to "9 BLOCK…" and the time disappeared altogether. The four actions are
-          rare — duplicate, archive, delete — and they were hover-only, which also put them out of
-          reach on a touch screen. They now live behind one always-present ⋯ on the cover (§221). */}
-      <div className="flex items-center gap-2 px-3.5 py-2.5">
+      <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--border-3)] px-3.5 py-2">
         <StatusBadge status={proposal.status} />
-        <span className="min-w-0 flex-1 truncate text-right font-mono text-[10px] font-medium uppercase tracking-[0.1em] text-[var(--text-4)]">
-          {metaLabel}
-        </span>
+        <VisibilityTag doc={proposal} className="justify-end" />
       </div>
     </article>
   );

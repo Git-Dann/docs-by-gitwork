@@ -57,6 +57,8 @@ import {
   updateProposal,
   getClientDriveArchiveStatus,
   archiveClientToDrive,
+  getDocumentAccess,
+  setDocumentAccess,
 } from "@/lib/api";
 import type {
   ClientDesignRecord,
@@ -65,7 +67,7 @@ import type {
   TouchpointType,
   WorkspaceClientStatus,
 } from "@/types/client";
-import type { CostingSectionData, ProposalDocument } from "@/types/proposal";
+import type { CostingSectionData, DocumentVisibility, ProposalDocument } from "@/types/proposal";
 
 export function useProposalList(
   filters: {
@@ -617,6 +619,28 @@ export function useDeleteProposal() {
  * Toggle a document's workspace favourite. Optimistic — flips the flag across every cached
  * ["proposals", …] list immediately, then reconciles on settle. The star never blocks the UI.
  */
+/** Who can see a document (§275). Fetched when the dialog opens, never with the list. */
+export function useDocumentAccess(id: string | null) {
+  return useQuery({
+    queryKey: ["document-access", id],
+    queryFn: () => getDocumentAccess(id!),
+    enabled: Boolean(id),
+  });
+}
+
+export function useSetDocumentAccess(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: { visibility: DocumentVisibility; memberIds: string[] }) => setDocumentAccess(id, body),
+    onSuccess: (data) => {
+      queryClient.setQueryData(["document-access", id], data);
+      // The library's cards and counts, and the editor's own copy of the document.
+      void queryClient.invalidateQueries({ queryKey: ["proposals"] });
+      void queryClient.invalidateQueries({ queryKey: ["proposal", id] });
+    },
+  });
+}
+
 export function useToggleProposalFavorite() {
   const queryClient = useQueryClient();
 

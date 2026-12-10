@@ -24,6 +24,7 @@ import { gatherEvidence } from "./evidence";
 import { resolveSubject, type ClientCandidate, type PersonCandidate } from "./resolve";
 import type { DispatchConfig, DispatchResult } from "./types";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { dispatchDocumentWhere } from "@/lib/document-access";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { documentTypesFor, mayAskDispatch, seesAllClients, subjectAllowed, type AskerScope } from "./access";
 
@@ -52,6 +53,9 @@ export interface AnswerQuestionArgs {
   channelId: string;
   /** True when the channel is externally shared (Slack Connect). Never answered. */
   isExternalChannel?: boolean;
+  /** Slack's channel_type: "im" is a direct message. Anything else may be posted where others read
+   *  it, so only documents set to everyone are mentioned (§275). */
+  channelType?: string;
   /** The Foundry member asking, resolved from their Slack account. Null = no match: refused. */
   asker: EffectiveUser | null;
   now?: Date;
@@ -146,6 +150,7 @@ export async function answerQuestion(args: AnswerQuestionArgs): Promise<Dispatch
     config,
     now,
     documentTypes: documentTypesFor(asker),
+    documentWhere: dispatchDocumentWhere(asker, args.channelType !== "im"),
   });
 
   const { answer, aiModel, cached } = await runAnswer({

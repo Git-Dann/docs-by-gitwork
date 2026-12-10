@@ -15,7 +15,9 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { slug } = await context.params;
-    const client = await getDerivedClientDetail(await workspaceIdForRequest(request), slug);
+    const viewer = await getEffectiveUserOrNull(request);
+    // The viewer cuts the client's documents list to the ones they may see (§275).
+    const client = await getDerivedClientDetail(await workspaceIdForRequest(request), slug, viewer);
 
     if (!client) {
       return apiError("Client not found", 404);
@@ -23,7 +25,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
     // Restricted members (no seeAllClients) may only read clients they're assigned to —
     // without this the detail endpoint leaks any client by slug, bypassing the scoped list.
-    await assertClientAccessBySlug(await getEffectiveUserOrNull(request), slug);
+    await assertClientAccessBySlug(viewer, slug);
 
     return apiOk(client);
   } catch (error) {

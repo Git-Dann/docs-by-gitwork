@@ -15,6 +15,7 @@ import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { documentForViewerWhere } from "@/server/documents-scope";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -27,12 +28,15 @@ const schema = z.object({
 
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageDocs, "manage templates");
+    const actor = await getEffectiveUserOrNull(request);
+    assertCan(actor, canManageDocs, "manage templates");
     const { id } = await context.params;
     const body = schema.parse(await request.json());
 
-    const doc = await prisma.document.findUnique({
-      where: { id },
+    // Scoped to the caller's workspace and what they can see (§275). This read was by bare id, so
+    // a document in another business could be copied into a template.
+    const doc = await prisma.document.findFirst({
+      where: await documentForViewerWhere(id, actor),
       include: { sections: { orderBy: { sortOrder: "asc" } } },
     });
     if (!doc) return apiError("Document not found", 404);

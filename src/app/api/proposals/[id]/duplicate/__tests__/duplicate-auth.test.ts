@@ -81,6 +81,9 @@ function documentRow(overrides: Record<string, unknown> = {}) {
     labels: [],
     parentId: null,
     isFavorite: false,
+    // Set to everyone, so these tests reach the gates they are about; the private case is below.
+    visibility: "WORKSPACE",
+    members: [] as Array<{ userId: string }>,
     expiresAt: null,
     metadata: { owner: "Someone Else" },
     deckDoc: null,
@@ -98,20 +101,32 @@ function documentRow(overrides: Record<string, unknown> = {}) {
 }
 
 /**
- * Stand-in for Prisma's own `where` handling: return the row only when every scalar filter
- * matches. That's what makes `where: { id, workspaceId }` meaningful in these tests — an
- * out-of-workspace id resolves to null exactly as the database would return no row.
+ * Stand-in for Prisma's own `where` handling: return the row only when every filter matches.
+ * That's what makes `where: { id, workspaceId }` meaningful in these tests — an out-of-workspace
+ * id resolves to null exactly as the database would return no row. It understands the AND / OR
+ * and `members: { some: { userId } }` that the visibility rule (§275) adds.
  */
+function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
+  return Object.entries(where).every(([key, value]) => {
+    if (key === "AND") return (value as Record<string, unknown>[]).every((w) => matches(row, w));
+    if (key === "OR") return (value as Record<string, unknown>[]).some((w) => matches(row, w));
+    if (key === "members") {
+      const userId = (value as { some: { userId: string } }).some.userId;
+      return ((row.members ?? []) as Array<{ userId: string }>).some((m) => m.userId === userId);
+    }
+    return row[key] === value;
+  });
+}
+
 function seed(rows: Array<ReturnType<typeof documentRow>>) {
   findFirst.mockImplementation(async ({ where }: { where: Record<string, unknown> }) => {
-    return (
-      rows.find((row) =>
-        Object.entries(where).every(
-          ([key, value]) => (row as Record<string, unknown>)[key] === value,
-        ),
-      ) ?? null
-    );
+    return rows.find((row) => matches(row as Record<string, unknown>, where)) ?? null;
   });
+}
+
+/** The scope half of the lookup: the AND's first entry is `{ id, workspaceId }`. */
+function scopeOf(call: unknown[]): unknown {
+  return ((call[0] as { where: { AND: unknown[] } }).where.AND ?? [])[0];
 }
 
 async function callDuplicate(id: string) {
@@ -158,9 +173,7 @@ describe("POST /api/proposals/[id]/duplicate — workspace scoping", () => {
 
     await callDuplicate("mine");
 
-    expect(findFirst).toHaveBeenCalledWith(
-      expect.objectContaining({ where: { id: "mine", workspaceId: WORKSPACE } }),
-    );
+    expect(scopeOf(findFirst.mock.calls[0])).toEqual({ id: "mine", workspaceId: WORKSPACE });
   });
 
   it("scopes an identity-less API-key caller to Gitwork's workspace", async () => {
@@ -172,7 +185,47 @@ describe("POST /api/proposals/[id]/duplicate — workspace scoping", () => {
     const response = await callDuplicate("mine");
 
     expect(response.status).toBe(201);
-    expect(findFirst).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "mine", workspaceId: WORKSPACE } }));
+    expect(scopeOf(findFirst.mock.calls[0])).toEqual({ id: "mine", workspaceId: WORKSPACE });
+  });
+});
+
+describe("POST /api/proposals/[id]/duplicate — visibility (§275)", () => {
+  it("404s someone else's private document, as if it did not exist", async () => {
+    seed([documentRow({ id: "private", documentType: "HANDOVER", visibility: "PRIVATE", ownerId: "user-9" })]);
+    getEffectiveUserOrNull.mockResolvedValue(member({ permissions: ["docs.manage"] }));
+
+    const response = await callDuplicate("private");
+
+    expect(response.status).toBe(404);
+    expect(create).not.toHaveBeenCalled();
+  });
+
+  it("clones a document shared with the caller by name", async () => {
+    seed([
+      documentRow({
+        id: "shared",
+        documentType: "HANDOVER",
+        visibility: "SHARED",
+        ownerId: "user-9",
+        members: [{ userId: "user-1" }],
+      }),
+    ]);
+    getEffectiveUserOrNull.mockResolvedValue(member({ permissions: ["docs.manage"] }));
+
+    const response = await callDuplicate("shared");
+
+    expect(response.status).toBe(201);
+  });
+
+  it("lets an Admin clone anyone's private document", async () => {
+    seed([documentRow({ id: "private", visibility: "PRIVATE", ownerId: "user-9" })]);
+    getEffectiveUserOrNull.mockResolvedValue(
+      member({ role: "ADMIN", permissions: ["docs.manage", "docs.viewAdminTypes"] }),
+    );
+
+    const response = await callDuplicate("private");
+
+    expect(response.status).toBe(201);
   });
 });
 

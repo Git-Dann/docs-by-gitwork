@@ -934,6 +934,28 @@ export interface TemplateSummary {
   metadata?: Record<string, unknown> | null;
 }
 
+/** Who inside the workspace may open a document (§275). Mirrors the Prisma enum. */
+export type DocumentVisibility = "PRIVATE" | "SHARED" | "WORKSPACE";
+
+/** How a viewer comes to see a document. Mirrors `DocumentAccess` in `server/documents-scope.ts`. */
+export type DocumentAccess = "owner" | "workspace" | "shared" | "admin";
+
+/** One person in the "Who can see this" dialog (§275). */
+export interface DocumentAccessPerson {
+  userId: string;
+  name: string;
+  avatarUrl: string | null;
+}
+
+/** GET/PUT /api/documents/[id]/access — mirrors `DocumentAccessState` in `server/documents/access.ts`. */
+export interface DocumentAccessDetails {
+  visibility: DocumentVisibility;
+  owner: DocumentAccessPerson;
+  members: DocumentAccessPerson[];
+  canManage: boolean;
+  people: DocumentAccessPerson[];
+}
+
 export interface ProposalListItem {
   id: string;
   title: string;
@@ -947,10 +969,16 @@ export interface ProposalListItem {
   documentType: DocumentType;
   labels?: string[];
   parentId?: string | null;
-  /** Workspace-level favourite — drives the dashboard star + Favorites collection. */
+  /** Whether the VIEWER starred it (per person since §275) — the star + Favorites collection. */
   isFavorite?: boolean;
   /** Count of visible blocks, for the card meta readout. */
   sectionCount?: number;
+  /** Who inside the workspace may open it (§275). */
+  visibility?: DocumentVisibility;
+  /** How many people it is shared with by name (only meaningful for SHARED). */
+  sharedWithCount?: number;
+  /** How the viewer comes to see it: theirs, set to everyone, shared with them, or admin-only. */
+  access?: DocumentAccess;
   /** Sharing state — set on the Portal client-detail list (powers the doc-actions popup's
    *  "View share page" + "Add to wiki"). Undefined on the generic Docs list. */
   isShared?: boolean;

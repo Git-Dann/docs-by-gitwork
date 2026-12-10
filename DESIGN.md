@@ -618,33 +618,46 @@ The four standalone stat tiles were removed — those counts live in the header 
 which reads cleaner and matches the card-first reference.
 
 **Two-pane body — `collections-rail` + content.** Inside the card, a `lg:grid-cols-[212px_1fr]`:
-- **`collections-rail`** (left, 212px; stacks above the grid below `lg`). A **scope** group —
-  *All Docs · Favorites · Archived*, each a `RailItem` (full-width 6px-radius button, leading
-  Heroicon, label, right-aligned mono count). Active item = `{colors.surface-brand}` fill +
-  `{colors.brand-300}` border + `{colors.brand-800}` text (the app-sidebar nav treatment). Below a
-  `TYPE` mono-caps eyebrow, the same `RailItem` (dense, no icon) lists *All types* + each doc type
-  that has docs, role-gated (developers never see admin types). Scope owns archived; `All/Favorites`
-  exclude archived.
+- **`collections-rail`** (left, 212px; stacks above the grid below `lg`). A **scope** group by whose
+  documents they are (§275) — *All Docs · Mine · Shared with me*, plus *Whole workspace* for Admins —
+  then a hairline and *Favorites · Archived*. Each is a `RailItem` (full-width 6px-radius button,
+  leading Heroicon, label, right-aligned mono count). Active item = `{colors.surface-brand}` fill +
+  `{colors.brand-300}` border + `{colors.brand-800}` text (the app-sidebar nav treatment). *All Docs*
+  is what you reach on your own account; an admin's view of everyone's private documents lives
+  under *Whole workspace*, never in All Docs. Below a `TYPE` mono-caps eyebrow, the same `RailItem`
+  (dense, no icon) lists *All types* + each doc type that has docs, role-gated.
 - **content** — the active view. Toolbar (above the pane split) carries search, a Filters popover
   (sort + non-archived status refine), the **view toggle**, and the create/Analytics actions.
 
 **View toggle — Cards · Table · By client.** `Cards` is the default. Table (multi-select bulk
-actions) and By-client (grouped) are retained behind the toggle for power triage — nothing lost.
+actions, a **VISIBLE TO** column) and By-client (grouped, with the visibility tag per row) are
+retained behind the toggle for power triage.
 
-**`doc-card`** — the unit of the Cards view (`grid sm:grid-cols-2 xl:grid-cols-3`, 12px gap).
-- A `{rounded.lg}` `{colors.surface-raised}` card, `{colors.hairline}` border, no shadow at rest;
-  hover lifts to Elevation-1 + `{colors.hairline-strong}` border. `overflow-hidden` so the cover
-  bleeds to the rounded corners.
-- **Generated cover** (a `<Link>` to the editor) — no image storage. A soft diagonal gradient
-  whose hue is **deterministic** (hashed on client + title) from the documented Gantt/feature-block
-  palette (blue/violet/emerald/amber/rose/slate) as light tints. On it: a doc-type + number mono
-  eyebrow, the **title in DM Serif Display** (editorial, 3-line clamp), and the client in a mono
-  caption — reading like a little document cover. The **favourite star** floats top-right on a
-  `bg-white/40` backdrop chip (filled `{colors.primary}` when starred); it toggles
-  `Document.isFavorite` (workspace-level, optimistic).
-- **Body**: a mono `{typography.data-label}` readout — `{n} blocks · {updated}` — then a row with
-  `StatusBadge` left and hover-revealed actions right — Edit, then Duplicate · Archive · Delete
-  (or Restore · Delete in the Archived scope), gated by `canManageDocs`.
+**`doc-card`** — the unit of the Cards view (`grid sm:grid-cols-2 xl:grid-cols-3 2xl:grid-cols-4`,
+12px gap; pages of 12 / 24 / 48 so a page fills its rows). Rebuilt in §275: the facts, small, the
+same for every document. No cover, no colour per card, no side stroke.
+- A `{rounded.lg}` `--surface-0` card, `{colors.hairline}` border, no shadow at rest; hover lifts to
+  Elevation-1 + `{colors.hairline-strong}` border. One height for every card (156px): the title is
+  `line-clamp-2` with a two-line `min-h`, so footers line up across a row.
+- **Top row**: a mono caps eyebrow — doc type · number (or Docx / Xlsx / Slides for a file-backed
+  document) — and, right, the **favourite star** and the **⋯** as plain 28px icon buttons
+  (`--text-4`, `--surface-1` on hover; the star fills `{colors.primary}` when starred). Favourites
+  are **per person** (`DocumentFavorite`).
+- **Title**: Inter 14px medium, `--text-1`. It is the card's link, stretched over the whole card
+  with an `::after`; the star and ⋯ sit above it (`relative z-10`).
+- **Meta line**: client (and the owner's first name when it isn't yours) in 12px `--text-3`, the
+  updated time right in a mono caption.
+- **Footer** (hairline above): `StatusBadge` left, the **visibility tag** right — a 14px icon and a
+  few words in 12px `--text-3`: lock *Only you* / *Only Harry*, people *Shared with 2*, globe
+  *Everyone* (`VisibilityTag`, `src/components/proposals/document-access.tsx`).
+- **⋯ menu**: *Who can see this…* (everyone; read-only unless you may change it), *Duplicate*
+  (Manage documents), *Archive* / *Restore* and *Delete* (the owner or an admin only).
+
+**Who can see this** — one dialog (`DocumentAccessDialog`), reached from the ⋯, the Table's
+VISIBLE TO cell, the By client rows and the editor toolbar's visibility button. Three radio rows
+(Only the owner · Specific people · Everyone), the chosen one in the rail's active treatment; a
+searchable people list with avatars under *Specific people*. Save stays disabled until something
+changes, and while *Specific people* has no one picked.
 
 ---
 

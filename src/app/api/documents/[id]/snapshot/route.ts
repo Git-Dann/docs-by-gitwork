@@ -20,7 +20,7 @@ import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -31,10 +31,9 @@ const PRESENCE_TTL_MS = 30_000;
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    const workspaceId = await docsWorkspaceId(await getEffectiveUserOrNull(request));
-
     const doc = await prisma.document.findFirst({
-      where: { id, workspaceId },
+      // In the caller's workspace AND visible to them (§275).
+      where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
       select: {
         id: true,
         title: true,

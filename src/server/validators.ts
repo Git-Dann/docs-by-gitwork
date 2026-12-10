@@ -669,6 +669,13 @@ export const currentClientsUpdateSchema = z.object({
   clientIds: z.array(z.string().cuid()).max(20),
 });
 
+/** PUT /api/documents/[id]/access: who inside the workspace may open a document (§275). */
+export const documentAccessSchema = z.object({
+  visibility: z.enum(["PRIVATE", "SHARED", "WORKSPACE"]),
+  // Only read for SHARED. Capped well above any team, so a bad client can't send a huge list.
+  memberIds: z.array(z.string().min(1)).max(200).default([]),
+});
+
 export const proposalUpdateSchema = z.object({
   title: z.string().optional(),
   status: documentStatusSchema.optional(),

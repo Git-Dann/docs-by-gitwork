@@ -21,7 +21,7 @@ import {
   canViewCosts,
   type EffectiveUser,
 } from "@/server/auth/effective-user";
-import { docsWorkspaceId } from "@/server/documents-scope";
+import { documentForViewerWhere } from "@/server/documents-scope";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import type { ProposalDocument } from "@/types/proposal";
 
@@ -33,11 +33,10 @@ export async function loadDocumentForViewer(
   user: EffectiveUser | null,
   id: string,
 ): Promise<ProposalDocument | null> {
-  const workspaceId = await docsWorkspaceId(user);
-
   // Type-agnostic: any document type is fetched by id — the editor is generic. id is a cuid.
+  // In the viewer's workspace AND visible to them (§275): a private document is "not found".
   const document = await prisma.document.findFirst({
-    where: { id, workspaceId },
+    where: await documentForViewerWhere(id, user),
     include: proposalInclude,
   });
   if (!document) return null;

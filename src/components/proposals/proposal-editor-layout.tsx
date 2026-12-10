@@ -52,6 +52,7 @@ import { DocumentAnalyticsPanel } from "@/components/proposals/document-analytic
 import { ProposalPreview } from "@/components/proposals/proposal-preview";
 import { AiChatPanel } from "@/components/proposals/ai-chat-panel";
 import { AiDraftModal } from "@/components/proposals/ai-draft-modal";
+import { DocumentAccessButton } from "@/components/proposals/document-access";
 import { PullSupportDataModal } from "@/components/proposals/pull-support-data-modal";
 import { BlockPalette } from "@/components/proposals/block-palette";
 import { CollabPanel } from "@/components/proposals/collab-panel";
@@ -1350,6 +1351,8 @@ export function ProposalEditorLayout({
                 six lookalike buttons in a row. Row 2 keeps only what you touch WHILE writing:
                 the pane toggles and undo/redo. */}
             <span className="ml-auto flex shrink-0 flex-wrap items-center justify-end gap-1.5">
+              {/* Who inside the workspace can open it (§275). Not the client link: that's Share. */}
+              <DocumentAccessButton documentId={proposalId} documentTitle={draft?.title} className={TOOL_BTN} />
               <Link
                 href={`/app/docs/${proposalId}/preview`}
                 title="Open full preview"

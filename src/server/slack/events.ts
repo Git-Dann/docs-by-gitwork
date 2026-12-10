@@ -228,6 +228,7 @@ export async function handleSlackEvent(args: HandleEventArgs): Promise<void> {
       question,
       channelId: event.channel,
       isExternalChannel: isExternal,
+      channelType: event.channel_type,
       asker,
     });
 

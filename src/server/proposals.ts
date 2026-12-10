@@ -1,3 +1,4 @@
+import { documentAccessFor } from "@/lib/document-access";
 import {
   DocumentStatus,
   LinkType,
@@ -247,16 +248,36 @@ export const proposalListSelect = {
   documentType: true,
   labels: true,
   parentId: true,
-  isFavorite: true,
+  ownerId: true,
+  visibility: true,
   template: { select: { name: true } },
   owner: { select: { name: true } },
-  // Visible-block count for the card meta readout. Cheap aggregate, no heavy JSON on the wire.
-  _count: { select: { sections: true } },
+  // Visible-block count for the card meta readout, and how many people it's shared with (§275).
+  // Cheap aggregates, no heavy JSON on the wire.
+  _count: { select: { sections: true, members: true } },
 } satisfies Prisma.DocumentSelect;
 
-export type ProposalListRow = Prisma.DocumentGetPayload<{ select: typeof proposalListSelect }>;
+/**
+ * The list select for one viewer (§275): adds whether THEY starred it and whether it is shared
+ * with THEM, each filtered to their own row so the payload stays one row at most. A null viewer
+ * (the API key) gets the base select and reads as "not starred, not named".
+ */
+export function proposalListSelectFor(viewerId: string | null) {
+  const userId = viewerId ?? "";
+  return {
+    ...proposalListSelect,
+    favorites: { where: { userId }, select: { id: true }, take: 1 },
+    members: { where: { userId }, select: { id: true }, take: 1 },
+  } satisfies Prisma.DocumentSelect;
+}
 
-export function serializeProposalListItem(proposal: ProposalListRow): ProposalListItem {
+/** `favorites` / `members` hold the VIEWER's own row at most; only their length is read. */
+export type ProposalListRow = Prisma.DocumentGetPayload<{ select: typeof proposalListSelect }> & {
+  favorites?: unknown[];
+  members?: unknown[];
+};
+
+export function serializeProposalListItem(proposal: ProposalListRow, viewerId: string | null = null): ProposalListItem {
   return {
     id: proposal.id,
     title: proposal.title,
@@ -270,8 +291,15 @@ export function serializeProposalListItem(proposal: ProposalListRow): ProposalLi
     documentType: proposal.documentType,
     labels: asJson<string[]>(proposal.labels, []),
     parentId: proposal.parentId ?? null,
-    isFavorite: proposal.isFavorite,
+    isFavorite: (proposal.favorites?.length ?? 0) > 0,
     sectionCount: proposal._count?.sections ?? 0,
+    visibility: proposal.visibility,
+    sharedWithCount: proposal._count?.members ?? 0,
+    access: documentAccessFor(viewerId, {
+      ownerId: proposal.ownerId,
+      visibility: proposal.visibility,
+      sharedWithViewer: (proposal.members?.length ?? 0) > 0,
+    }),
   };
 }
 

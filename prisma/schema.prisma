@@ -25,6 +25,14 @@ enum DocumentType {
   OTHER // Blank / freeform document
 }
 
+// Who inside the workspace may open a document (§275). Not the public client link: that is
+// `Document.isShared` + `shareToken`. Admins and Super Admins see every document whatever this says.
+enum DocumentVisibility {
+  PRIVATE // The owner only
+  SHARED // The owner and the people listed in DocumentMember
+  WORKSPACE // Everyone in the workspace who has Docs access
+}
+
 enum DocumentStatus {
   DRAFT
   PRODUCT_SIGN_OFF
@@ -200,6 +208,8 @@ model User {
   updatedAt                 DateTime                @updatedAt
   memberships               WorkspaceMember[]
   documents                 Document[]              @relation("DocumentOwner")
+  documentMemberships       DocumentMember[]        @relation("DocumentMemberUser")
+  documentFavorites         DocumentFavorite[]
   invitesSent               WorkspaceInvite[]       @relation("InvitesSent")
   invitesAccepted           WorkspaceInvite[]       @relation("InvitesAccepted")
   proofDocuments            ProofDocument[]
@@ -710,9 +720,14 @@ model Document {
   documentNumber    String?            @unique // e.g. PROP-2026-014, SLA-2026-003
   // ── Organisation (P0) ───────────────────────────────────────────────
   labels            Json? // Array of workspace-defined label strings (["Q2", "Renewal", …])
-  // Workspace-level favourite (the Docs dashboard star + Favorites collection). One flag per
-  // doc, visible to the whole team — not per-user. Additive.
+  // RETIRED (§275): the old workspace-wide star. Stars are per person now (DocumentFavorite).
+  // Kept, unread, so the deploy is purely additive; no document had it set when it was retired.
   isFavorite        Boolean            @default(false)
+  // Who inside the workspace may open it (§275). Defaults to the owner only: every existing
+  // document landed PRIVATE on deploy, at Dan's request (10 Dec 2026).
+  visibility        DocumentVisibility @default(PRIVATE)
+  members           DocumentMember[]
+  favorites         DocumentFavorite[]
   // ── Document relationships (P5) ─────────────────────────────────────
   parentId          String? // Self-ref: SOW under MSA, CO under SOW
   parent            Document?          @relation("DocumentChildren", fields: [parentId], references: [id], onDelete: SetNull)
@@ -756,6 +771,36 @@ model Document {
   // workspace predicate today). This composite serves that exact path so the
   // proposals/contracts list stays fast as documents accumulate.
   @@index([documentType, updatedAt])
+}
+
+/// The people a SHARED document is shared with (§275). The owner is never a row here.
+/// One row per (document, person) is enforced in code (`setDocumentAccess` replaces the whole
+/// set), not by a unique constraint: Prisma refuses any new unique as possible data loss (§2).
+model DocumentMember {
+  id         String   @id @default(cuid())
+  documentId String
+  userId     String
+  addedById  String?
+  createdAt  DateTime @default(now())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User     @relation("DocumentMemberUser", fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([userId])
+}
+
+/// A person's own star on a document (§275). Replaces the workspace-wide `Document.isFavorite`.
+/// One row per (document, person), enforced in code for the same reason as DocumentMember.
+model DocumentFavorite {
+  id         String   @id @default(cuid())
+  documentId String
+  userId     String
+  createdAt  DateTime @default(now())
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([documentId])
+  @@index([userId])
 }
 
 /**

@@ -30,6 +30,7 @@ import {
 import { isStuck } from "@/lib/tasks/stuck";
 import { TASK_STATUSES, TASK_STATUS_LABELS, type TaskDTO } from "@/types/tasks";
 import { taskRef } from "@/lib/format";
+import { dispatchDocumentWhere } from "@/lib/document-access";
 import { finaliseToolText } from "./redact";
 import { assertStillAllowed, openScope, type DispatchScope } from "./scope";
 import { CODE_TOOLS } from "./tools-code";
@@ -579,6 +580,7 @@ const projectOverview = tool({
       personFilter: null,
       config: resolveDispatchConfig(ws?.dispatchConfig),
       documentTypes: scope.documentTypes,
+      documentWhere: dispatchDocumentWhere(scope.user, scope.inChannel),
     });
     const list = (title: string, rows: { title: string; dueDate: string | null; assignees: string[]; status: string; blockedReason?: string | null }[]) =>
       rows.length
@@ -778,10 +780,16 @@ const searchProject = tool({
       }),
       prisma.document.findMany({
         where: {
-          workspaceId: scope.user.workspaceId,
-          clientId: scope.client.id,
-          documentType: { in: scope.documentTypes },
-          title: contains,
+          AND: [
+            {
+              workspaceId: scope.user.workspaceId,
+              clientId: scope.client.id,
+              documentType: { in: scope.documentTypes },
+              title: contains,
+            },
+            // Visibility (§275): the asker's own reach, or only "everyone" docs in a channel.
+            dispatchDocumentWhere(scope.user, scope.inChannel),
+          ],
         },
         select: { id: true, title: true, documentType: true },
         take: 5,
@@ -890,6 +898,7 @@ const getDocument = tool({
         AND: [
           { id: documentId, workspaceId: scope.user.workspaceId, clientId: scope.client.id, documentType: { in: scope.documentTypes } },
           await documentScopeWhere(scope.user),
+          dispatchDocumentWhere(scope.user, scope.inChannel),
         ],
       },
       select: {

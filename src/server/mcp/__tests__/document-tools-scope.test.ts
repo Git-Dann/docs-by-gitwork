@@ -10,7 +10,16 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const store = vi.hoisted(() => ({
-  doc: null as null | { id: string; workspaceId: string; clientId: string | null; ownerId: string; documentType: string; title: string },
+  doc: null as null | {
+    id: string;
+    workspaceId: string;
+    clientId: string | null;
+    ownerId: string;
+    documentType: string;
+    title: string;
+    visibility: "PRIVATE" | "SHARED" | "WORKSPACE";
+    members: string[];
+  },
   shareCalls: [] as string[],
   unshareCalls: [] as string[],
   exports: [] as Array<Record<string, unknown>>,
@@ -20,6 +29,22 @@ const store = vi.hoisted(() => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
+
+/**
+ * Prisma's `where`, as far as these tools use it: scalars, AND / OR, and the visibility rule's
+ * `members: { some: { userId } }` (§275). Hoisted, because the prisma mock below calls it.
+ */
+const matches = vi.hoisted(() => {
+  const fn = (row: Record<string, unknown>, where: Record<string, unknown>): boolean =>
+    Object.entries(where).every(([key, value]) => {
+      if (key === "AND") return (value as Record<string, unknown>[]).every((w) => fn(row, w));
+      if (key === "OR") return (value as Record<string, unknown>[]).some((w) => fn(row, w));
+      if (key === "members") return (row.members as string[]).includes((value as { some: { userId: string } }).some.userId);
+      if (value && typeof value === "object" && "in" in (value as object)) return ((value as { in: unknown[] }).in).includes(row[key]);
+      return row[key] === value;
+    });
+  return fn;
+});
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -33,15 +58,20 @@ vi.mock("@/lib/prisma", () => ({
         sections: [],
       })),
       findMany: vi.fn(async () => []),
-      findFirst: vi.fn(async (args: { where: { id: string; workspaceId: string } }) =>
-        store.doc && store.doc.id === args.where.id && store.doc.workspaceId === args.where.workspaceId
-          ? { id: store.doc.id, title: store.doc.title }
+      findFirst: vi.fn(async (args: { where: Record<string, unknown> }) =>
+        store.doc && matches(store.doc, args.where)
+          ? { id: store.doc.id, title: store.doc.title, ownerId: store.doc.ownerId }
           : null,
       ),
       delete: vi.fn(async (args: { where: { id: string } }) => {
         store.deleted.push(args.where.id);
         return { id: args.where.id };
       }),
+    },
+    documentMember: {
+      count: vi.fn(async (args: { where: { documentId: string; userId: string } }) =>
+        store.doc && store.doc.id === args.where.documentId && store.doc.members.includes(args.where.userId) ? 1 : 0,
+      ),
     },
     signatureRequest: {
       findMany: vi.fn(async () => []),
@@ -97,7 +127,17 @@ function call(name: string, args: Record<string, unknown>, user: EffectiveUser =
 }
 
 /** A document the developer may reach: their own client, a type they may see. */
-const MINE = { id: "d1", workspaceId: "w1", clientId: "client-mine", ownerId: "u9", documentType: "HANDOVER", title: "Handover" };
+const MINE = {
+  id: "d1",
+  workspaceId: "w1",
+  clientId: "client-mine",
+  ownerId: "u9",
+  documentType: "HANDOVER",
+  title: "Handover",
+  // Set to everyone, so these tests reach the gate they are about; visibility has its own block.
+  visibility: "WORKSPACE" as const,
+  members: [] as string[],
+};
 
 beforeEach(() => {
   store.doc = { ...MINE };
@@ -241,6 +281,11 @@ describe("reading", () => {
 });
 
 describe("delete_document", () => {
+  // Deleting is the owner's or an admin's (§275), so the developer owns the document here.
+  beforeEach(() => {
+    store.doc = { ...MINE, ownerId: "u2" };
+  });
+
   it("deletes a document the caller can reach", async () => {
     const res = await call("delete_document", { documentId: "d1" });
 
@@ -262,5 +307,41 @@ describe("delete_document", () => {
       /signed and executed[\s\S]*Archive it instead/,
     );
     expect(store.deleted).toEqual([]);
+  });
+});
+
+describe("visibility (§275)", () => {
+  it("a private document of someone else's is not found, by every tool", async () => {
+    store.doc = { ...MINE, visibility: "PRIVATE", ownerId: "u9" };
+    for (const name of ["get_document_analytics", "share_document", "export_document", "delete_document"]) {
+      const args = name === "export_document" ? { documentId: "d1", format: "PRINT" } : { documentId: "d1" };
+      await expect(call(name, args), name).rejects.toThrow(/not found/i);
+    }
+    expect(store.shareCalls).toEqual([]);
+    expect(store.deleted).toEqual([]);
+  });
+
+  it("a document shared with the caller by name can be read and shared", async () => {
+    store.doc = { ...MINE, visibility: "SHARED", ownerId: "u9", members: ["u2"] };
+
+    await call("share_document", { documentId: "d1" });
+
+    expect(store.shareCalls).toEqual(["d1"]);
+  });
+
+  it("someone it is shared with cannot delete it: that is the owner's or an admin's", async () => {
+    store.doc = { ...MINE, visibility: "SHARED", ownerId: "u9", members: ["u2"] };
+
+    await expect(call("delete_document", { documentId: "d1" })).rejects.toThrow(/Only the owner/);
+    expect(store.deleted).toEqual([]);
+  });
+
+  it("an Admin reaches anyone's private document", async () => {
+    store.doc = { ...MINE, visibility: "PRIVATE", ownerId: "u9" };
+    const admin = { ...developer, id: "u7", role: "ADMIN" } as unknown as EffectiveUser;
+
+    await call("share_document", { documentId: "d1" }, admin);
+
+    expect(store.shareCalls).toEqual(["d1"]);
   });
 });
