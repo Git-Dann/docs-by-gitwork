@@ -1,37 +1,31 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
-import { readSecret } from "@/server/stored-secret";
-import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
-import { gettingStartedSteps, hasOwnBranding, showGettingStarted, type GettingStartedFacts } from "@/lib/getting-started";
-import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { gettingStartedSteps, showGettingStarted } from "@/lib/getting-started";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
+import { loadGettingStartedFacts, loadOnboardingWorkspace, welcomeSummary } from "@/server/welcome";
+import { onboardingEligible } from "@/lib/welcome";
 
-/** GET /api/workspace/getting-started — the new-business checklist for the caller's workspace. Admins. */
+/**
+ * GET /api/workspace/getting-started — the new-business checklist for the caller's workspace. Admins.
+ *
+ * `welcome` is set only for the owner of a business that is being shown round (§274) and hasn't
+ * finished: HQ then offers "Finish setting up (n of 6)" instead of the checklist. It is null for
+ * Gitwork and every workspace that existed before onboarding, whose card is unchanged. A business
+ * being shown round never gets the old checklist: the welcome page replaces it.
+ */
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
     const user = await requireAuthedUser(request);
     assertAtLeastAdmin(user);
-    const ws = await prisma.workspace.findUniqueOrThrow({
-      where: { id: user.workspaceId },
-      select: { slug: true, branding: true, anthropicApiKey: true, openaiApiKey: true, geminiApiKey: true },
-    });
-    const [otherPeople, pendingInvites, clients] = await Promise.all([
-      prisma.workspaceMember.count({ where: { workspaceId: user.workspaceId, userId: { not: user.id }, ...ACTIVE_MEMBER } }),
-      prisma.workspaceInvite.count({ where: { workspaceId: user.workspaceId, status: "PENDING" } }),
-      prisma.workspaceClient.count({ where: { workspaceId: user.workspaceId } }),
+    const [facts, welcome, ws] = await Promise.all([
+      loadGettingStartedFacts(user.workspaceId, user.id),
+      welcomeSummary(user),
+      loadOnboardingWorkspace(user.workspaceId),
     ]);
-    const facts: GettingStartedFacts = {
-      isHome: ws.slug === HOME_WORKSPACE_SLUG,
-      hasLogo: hasOwnBranding(ws.branding),
-      otherPeople,
-      pendingInvites,
-      hasAiKey: Boolean(readSecret(ws.anthropicApiKey) || readSecret(ws.openaiApiKey) || readSecret(ws.geminiApiKey)),
-      clients,
-    };
-    return apiOk({ show: showGettingStarted(facts), steps: gettingStartedSteps(facts) });
+    const show = showGettingStarted(facts) && !onboardingEligible(ws);
+    return apiOk({ show, steps: gettingStartedSteps(facts), welcome });
   } catch (error) {
     return fromError(error);
   }

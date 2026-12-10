@@ -576,7 +576,11 @@ export async function acceptInviteWithPassword(input: {
 export async function getInviteByToken(token: string) {
   return prisma.workspaceInvite.findUnique({
     where: { token },
-    include: { workspace: { select: { name: true, slug: true } } },
+    include: {
+      workspace: {
+        select: { name: true, slug: true, onboardingRequired: true, onboardingCompletedAt: true, onboardingDismissedAt: true },
+      },
+    },
   });
 }
 

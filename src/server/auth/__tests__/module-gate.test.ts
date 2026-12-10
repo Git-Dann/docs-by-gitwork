@@ -32,6 +32,7 @@ const APP_ROUTE_SEGMENTS = [
   "support",
   "team",
   "templates",
+  "welcome",
 ];
 
 describe("matchesPrefix", () => {

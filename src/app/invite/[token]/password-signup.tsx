@@ -5,7 +5,16 @@ import { AuthError, AuthField, authButtonClass } from "@/components/auth/auth-ca
 import { signInWithPassword } from "@/app/login/actions";
 
 /** Create an account with a password to accept a business invite, then sign straight in. */
-export default function PasswordSignup({ token, lockedEmail }: { token: string; lockedEmail: string | null }) {
+export default function PasswordSignup({
+  token,
+  lockedEmail,
+  callbackUrl = "/app",
+}: {
+  token: string;
+  lockedEmail: string | null;
+  /** Where the new account lands: /app/welcome for a new business's owner (§274). */
+  callbackUrl?: string;
+}) {
   const [name, setName] = useState("");
   const [email, setEmail] = useState(lockedEmail ?? "");
   const [password, setPassword] = useState("");
@@ -32,7 +41,7 @@ export default function PasswordSignup({ token, lockedEmail }: { token: string; 
       const form = new FormData();
       form.set("email", email);
       form.set("password", password);
-      form.set("callbackUrl", "/app");
+      form.set("callbackUrl", callbackUrl);
       const signedIn = await signInWithPassword(null, form);
       // Only reached on failure: success redirects.
       if (signedIn?.error) setError("Your account is ready. Sign in with your email and password.");

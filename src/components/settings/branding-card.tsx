@@ -189,6 +189,56 @@ export function BrandingCard() {
   );
 }
 
+/**
+ * The three things a new business sets first, for the welcome page (§274): its name, a logo and
+ * its colour. The same hooks and fields as the full card, so both save the same way.
+ */
+export function CompactBrandingFields() {
+  const query = useWorkspaceBrandingSettings();
+  const update = useUpdateWorkspaceBranding();
+  const stored = query.data?.stored;
+  const identity = query.data?.identity;
+  const save = (patch: Patch) => update.mutate(patch);
+  if (!identity) return <p className="text-sm text-[var(--text-3)]">Loading…</p>;
+
+  return (
+    <div className="space-y-6">
+      {update.isError ? (
+        <p role="alert" className="text-sm text-[var(--danger-700)]">
+          {update.error instanceof Error ? update.error.message : "That didn't save."}
+        </p>
+      ) : null}
+      <div className="flex items-center justify-between gap-3">
+        <div className="min-w-0 flex-1 sm:max-w-sm">
+          <TextField
+            label="Business name"
+            value={stored?.companyName ?? ""}
+            placeholder={identity.companyName}
+            maxLength={80}
+            onCommit={(companyName) => save({ companyName })}
+          />
+        </div>
+        <SavedIndicator mutation={update} />
+      </div>
+      <div className="space-y-2 sm:max-w-sm">
+        <Label>Logo</Label>
+        <ImagePicker
+          value={stored?.brandLogoUrl ?? ""}
+          onChange={(brandLogoUrl) => save({ brandLogoUrl })}
+          previewClassName="h-28 w-full"
+        />
+        <span className="block text-xs leading-5 text-[var(--text-4)]">
+          Used on documents and in the sidebar. A separate dark logo, a mark and a favicon can be added in Settings.
+        </span>
+      </div>
+      <div>
+        <p className="mb-2 text-sm font-medium text-[var(--text-2)]">Colour</p>
+        <AccentField value={stored?.accentHex ?? ""} onCommit={(accentHex) => save({ accentHex })} />
+      </div>
+    </div>
+  );
+}
+
 function Label({ children }: { children: React.ReactNode }) {
   return <span className="block text-sm font-medium text-[var(--text-2)]">{children}</span>;
 }
@@ -235,7 +285,7 @@ function TextField({
     <label className="block min-w-0 space-y-1.5">
       <Label>{label}</Label>
       <input
-        className="app-input"
+        className="app-input text-base sm:text-sm"
         type={type}
         value={draft}
         placeholder={placeholder}
@@ -336,7 +386,7 @@ function AccentField({ value, onCommit }: { value: string; onCommit: (value: str
             className="h-9 w-11 shrink-0 cursor-pointer rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1"
           />
           <input
-            className="app-input"
+            className="app-input text-base sm:text-sm"
             value={draft}
             placeholder="#1D4ED8"
             maxLength={7}

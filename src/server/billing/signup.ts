@@ -25,6 +25,7 @@ import { recomputeMember } from "@/server/permissions";
 import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
 import { createBusinessWorkspace } from "@/server/platform/workspaces";
 import { getDefaultPlan } from "@/server/billing/plans";
+import { sendWelcomeEmail } from "@/server/welcome";
 
 export const SIGNUP_LINK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -154,11 +155,12 @@ export async function completeSignup(token: string, password: string, now: Date 
   }
 
   const plan = await getDefaultPlan();
+  const trialEndsAt = trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS);
   const workspace = await createBusinessWorkspace({
     name: payload.businessName,
     baseSlug: businessSlug(payload.businessName),
     modules: plan?.modules ?? null,
-    billing: { planId: plan?.id ?? null, trialEndsAt: trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS) },
+    billing: { planId: plan?.id ?? null, trialEndsAt },
   });
   const user = await prisma.user.create({
     data: {
@@ -177,5 +179,7 @@ export async function completeSignup(token: string, password: string, now: Date 
     target: `workspace.${workspace.slug}`,
     after: { name: payload.businessName, slug: workspace.slug, ownerEmail: row.email, modules: workspace.modules, via: "signup", planId: plan?.id ?? null },
   });
+  // What to do first (§274). Never throws, so a mail failure can't undo the business.
+  await sendWelcomeEmail({ workspaceId: workspace.id, to: user.email, ownerName: payload.ownerName, trialEndsAt });
   return { ok: true, email: user.email, workspaceId: workspace.id };
 }

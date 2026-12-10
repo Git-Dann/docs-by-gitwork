@@ -39,6 +39,8 @@ export interface AccountProfile {
   billing?: { text: string; urgent: boolean } | null;
   /** This person owns a billed business, so Settings → Billing is theirs. */
   canManageBilling?: boolean;
+  /** Show HQ's one-time "What you can see" panel: a member of a new business (§274). */
+  memberTour?: boolean;
 }
 
 const ACCOUNT_KEY = ["account", "me"] as const;
