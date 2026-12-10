@@ -36,9 +36,9 @@ export interface AiProp {
   enabled?: boolean;
   /**
    * LLM transport. Controls how model calls are routed:
-   *   - Omit → auto-selected via `createDocOpsTransport` (DesktopTransport in
-   *     Tauri, DirectTransport otherwise)
-   *   - `CollabTransport` → proxy through the collab server's /api/ai/chat
+   *   - Omit → `createDocOpsTransport` now THROWS: this fork ships no transport (§249), because
+   *     every one it had called something outside Foundry. Supply one that goes through the
+   *     server and `ai.generate`.
    *   - Any `DocOpsTransport` implementation
    * The explicit `docopsTransport` prop, when set, takes precedence.
    */

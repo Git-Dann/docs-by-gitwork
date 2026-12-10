@@ -2703,3 +2703,41 @@ with `ReferenceError: fs is not defined`. The embed-runtime config below it stil
 
 And `npx next build` was run end to end **with no webpack hook** before this was raised: it
 completed, every route rendered, so the hook's removal is proven rather than assumed.
+
+
+## §249 — The editor could call Anthropic straight from the browser; it can't now
+
+`DocOpsPanel` is the Press editor's own AI panel. Its default transport was `DirectTransport`,
+which did this:
+
+    const resp = await fetch('https://api.anthropic.com/v1/messages', {
+      headers: { 'x-api-key': payload.apiKey, … }
+
+From the **browser**, with a key the user pasted into a dialog and `localStorage` kept, and it was
+the default in any browser that was not the Tauri desktop shell — which is to say, in Foundry.
+
+Nothing in Foundry ever set `window.__casualFeatures__.docops`, so it never ran. But a route like
+that goes around `ai.generate`, around the per-workspace provider and model settings (§8), and
+around the AI budget that reads Anthropic's own billing (§159): spend through it would not appear
+anywhere, and the key would be sitting in `localStorage` on whatever machine the panel was opened
+on. Dead code with a hole in it is still a hole — a feature flag away from being live, and the
+flag is a global anyone can set from a console.
+
+All three transports are gone. `DirectTransport` for the reason above; `CollabTransport`, a
+websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
+us either. `createDocOpsTransport()` now throws instead of silently picking one, so the failure
+names itself at the call site rather than surfacing later as an empty panel, and the panel's
+`transport` prop is **required**.
+
+The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
+posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
+settings and the spend on the budget. The panel takes one; it just no longer invents one.
+
+**Guarded.** `src/testing/__tests__/no-browser-provider-calls.test.ts` scans client-side source —
+the vendored editor's React package and Foundry's own components and hooks — for any
+model-provider endpoint outside a comment, and fails on one. Source rather than the bundle,
+because the vendored editor builds with its own toolchain and a new direct call would otherwise
+only ever appear in a gitignored `dist/`. Server code is exempt by construction: it is not in the
+directories scanned, and a server route calling a provider is the correct shape —
+`src/server/ai-provider.ts` is where that belongs. The guard was proved by reverting the fix: with
+the old transport back, it fails on exactly that line.
