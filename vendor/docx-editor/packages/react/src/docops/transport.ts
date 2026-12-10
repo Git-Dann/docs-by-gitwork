@@ -83,16 +83,20 @@ export interface DocOpsTransport {
 // `transport` prop. The panel takes one; it just no longer invents one.
 
 /**
- * There is no default transport any more. The caller supplies one, or DocOps does not run.
+ * There is no default transport any more: the caller supplies one, or DocOps does not run.
  *
- * Throws rather than returning null so the failure names itself at the call site instead of
- * surfacing later as an empty panel.
+ * ⚠️ Returns `null`. It THREW for a few hours after §249, and that broke Press in production
+ * (§250). The reasoning in the first version — "throw so the failure names itself at the call
+ * site rather than surfacing later as an empty panel" — was written without reading the call
+ * sites. `DocxEditor` calls this unconditionally in an effect on mount, purely to decide whether
+ * to light up an AI button; a throw there escapes the effect and takes the whole editor down
+ * with it. A missing optional feature must never be able to do that.
+ *
+ * `null` means "no AI in this build". Every caller treats it as that and carries on.
  */
 export function createDocOpsTransport(_opts?: {
   collabWsUrl?: string;
   room?: string;
-}): DocOpsTransport {
-  throw new Error(
-    'DocOps has no built-in transport in this build (§249). Pass a `transport` that routes through Foundry\'s ai.generate — the browser must never call a model provider directly.',
-  );
+}): DocOpsTransport | null {
+  return null;
 }
