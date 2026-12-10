@@ -97,6 +97,7 @@ export function ScreenshotsWorkspace() {
   const { brand } = useStudioBrand();
   const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
   const defaultTextFont = brand.source === "client" ? brand.fontIds.display : "serif-dm";
+  const defaultTextWeight = brand.source === "client" ? brand.fontWeights.display : 600;
   // The resolved logo-background image (data URI, export-safe): the client brand logo, or an upload.
   const logoImage = state.logo.source === "brand" ? (brand.source === "client" ? brand.logo.dataUrl : null) : state.logo.image;
   const brandLogoAvailable = brand.source === "client" && Boolean(brand.logo.dataUrl);
@@ -193,10 +194,10 @@ export function ScreenshotsWorkspace() {
         scenes: s.scenes.map((sc) => {
           if (sc.id !== sceneId) return sc;
           const color = readableInkOnGradient(fillCss((sc.bgOverride ?? s.background).fill));
-          return { ...sc, texts: [...sc.texts, newTextLayer(s.layout, { text: "New text", font: defaultTextFont, color })] };
+          return { ...sc, texts: [...sc.texts, newTextLayer(s.layout, { text: "New text", font: defaultTextFont, weight: defaultTextWeight, color })] };
         }),
       })),
-    [defaultTextFont],
+    [defaultTextFont, defaultTextWeight],
   );
   const removeText = useCallback(
     (sceneId: string, textId: string) => setState((s) => ({ ...s, scenes: s.scenes.map((sc) => (sc.id === sceneId ? { ...sc, texts: sc.texts.filter((t) => t.id !== textId) } : sc)) })),

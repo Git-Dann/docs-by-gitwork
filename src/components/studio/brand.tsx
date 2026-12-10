@@ -36,10 +36,11 @@ export interface StudioBrand {
     palette: string[]; // all distinct brand colours
   };
   fontIds: { display: string; body: string; mono: string }; // FONT_OPTIONS ids (bundled) or brand-* (loaded)
+  fontWeights: { display: number; body: number }; // the brand's actual type weights (e.g. Archivo 800)
   fontLoadSpecs: FontLoadSpec[]; // non-bundled client families to load at runtime (awaited before export)
-  // Client logos, ONLY ones that are export-safe (data: URIs). A remote logo URL would taint the
-  // html-to-image canvas and silently break the export, so those are excluded here. `dataUrl` is the
-  // primary brand mark; `assets` are any extra lockups from the design system's logoRules.
+  // Client logos, resolved to EXPORT-SAFE sources: a data: URI as-is, or a same-origin
+  // /api/studio/image-proxy URL for a remote logo (so html-to-image can inline it without tainting
+  // the canvas). `dataUrl` is the primary brand mark; `assets` are extra lockups from logoRules.
   logo: { dataUrl: string | null; assets: { label: string; dataUrl: string }[] };
 }
 
@@ -49,13 +50,19 @@ const GITWORK_BRAND: StudioBrand = {
   slug: null,
   colors: { primary: "#0A1533", accent: "#3B82F6", ink: "#1A1A1E", onDark: "#FFFFFF", neutralLight: "#F2EDE4", neutralDark: "#0A1533", palette: ["#0A1533", "#3B82F6", "#6B52FF", "#F2EDE4"] },
   fontIds: { display: "serif-dm", body: "sans", mono: "mono" },
+  fontWeights: { display: 400, body: 400 },
   fontLoadSpecs: [],
   logo: { dataUrl: null, assets: [] },
 };
 
-// Only data: URIs are safe to composite into an html-to-image export (a remote URL taints the canvas).
-function isExportSafeImage(src: string | null | undefined): src is string {
-  return typeof src === "string" && src.startsWith("data:");
+// Resolve a logo URL to something html-to-image can rasterise without a cross-origin taint:
+// a data: URI is used directly; a remote URL goes through the same-origin image proxy. Non-image /
+// empty values resolve to null.
+function exportSafeLogo(src: string | null | undefined): string | null {
+  if (typeof src !== "string" || !src) return null;
+  if (src.startsWith("data:")) return src;
+  if (/^https?:\/\//i.test(src)) return `/api/studio/image-proxy?url=${encodeURIComponent(src)}`;
+  return null;
 }
 
 // ── colour helpers ──
@@ -113,11 +120,12 @@ function resolveRoleFont(
   family: string | undefined,
   role: "display" | "body" | "mono",
   systemFallback: string,
+  loadWeight?: number,
 ): { id: string; spec: FontLoadSpec | null } {
   const fallbackId = role === "display" ? "serif-dm" : role === "mono" ? "mono" : "sans";
   if (!family) return { id: fallbackId, spec: null };
   const bundled = matchFontId(family);
-  if (bundled) return { id: bundled, spec: null };
+  if (bundled) return { id: bundled, spec: null }; // bundled families are variable fonts — all weights available
   const generic =
     role === "mono"
       ? "ui-monospace, 'SF Mono', monospace"
@@ -127,7 +135,16 @@ function resolveRoleFont(
   const fallback = systemFallback.trim() || generic;
   const id = `brand-${role}`;
   registerBrandFont(id, `'${family}', ${fallback}`);
-  return { id, spec: { family, weights: [400, 500, 600, 700] } };
+  // Include the brand's own weight so a heavy display face (e.g. 800) actually loads, not just 400–700.
+  const weights = [...new Set([400, 600, 700, ...(loadWeight ? [loadWeight] : [])])].sort((a, b) => a - b);
+  return { id, spec: { family, weights } };
+}
+
+/** The weight the design system uses for a role (from its type scale), or a sensible default. */
+function roleWeight(tokens: DesignTokens, match: RegExp, fallback: number): number {
+  const t = (tokens.typography?.scale ?? []).find((s) => match.test(s.role));
+  const w = t?.fontWeight;
+  return typeof w === "number" && w >= 100 && w <= 900 ? w : fallback;
 }
 
 function buildBrand(tokens: DesignTokens, name: string, slug: string, logoUrl: string | null): StudioBrand {
@@ -141,8 +158,10 @@ function buildBrand(tokens: DesignTokens, name: string, slug: string, logoUrl: s
   const neutralLight = sortedNeutrals[sortedNeutrals.length - 1] ?? "#FFFFFF";
   const palette = [...new Set([primary, accent, ...secondary.map((c) => c.hex), ...neutrals].filter(Boolean))].slice(0, 12);
   const sysFallback = tokens.typography?.systemFallback ?? "";
-  const display = resolveRoleFont(tokens.typography?.displayFont, "display", sysFallback);
-  const body = resolveRoleFont(tokens.typography?.bodyFont, "body", sysFallback);
+  const displayWeight = roleWeight(tokens, /display|hero|h1|heading-1|title/i, 700);
+  const bodyWeight = roleWeight(tokens, /^body|body-/i, 400);
+  const display = resolveRoleFont(tokens.typography?.displayFont, "display", sysFallback, displayWeight);
+  const body = resolveRoleFont(tokens.typography?.bodyFont, "body", sysFallback, bodyWeight);
   const mono = resolveRoleFont(tokens.typography?.monoFont, "mono", sysFallback);
   return {
     source: "client",
@@ -160,12 +179,13 @@ function buildBrand(tokens: DesignTokens, name: string, slug: string, logoUrl: s
       palette,
     },
     fontIds: { display: display.id, body: body.id, mono: mono.id },
+    fontWeights: { display: displayWeight, body: bodyWeight },
     fontLoadSpecs: dedupeSpecs([display.spec, body.spec, mono.spec]),
     logo: {
-      dataUrl: isExportSafeImage(logoUrl) ? logoUrl : null,
+      dataUrl: exportSafeLogo(logoUrl),
       assets: (tokens.logoRules?.assets ?? [])
-        .filter((a) => isExportSafeImage(a.src))
-        .map((a) => ({ label: a.label, dataUrl: a.src })),
+        .map((a) => ({ label: a.label, dataUrl: exportSafeLogo(a.src) }))
+        .filter((a): a is { label: string; dataUrl: string } => a.dataUrl !== null),
     },
   };
 }
@@ -215,6 +235,9 @@ export function buildSocialPreset(brand: StudioBrand): StylePreset {
     mono: fontStack(brand.fontIds.mono),
     body: fontStack(brand.fontIds.body),
     numeral: fontStack(brand.fontIds.display),
+    // The brand's real display weight — so a heavy brand face (e.g. Archivo 800) reads as itself,
+    // not the generic light grotesque the old hardcoded 400 produced.
+    displayWeight: brand.fontWeights.display,
     // Single-colour headline for client brands — a two-tone accent phrase doesn't reliably read
     // against an arbitrary brand palette.
     twoToneHeadline: false,
