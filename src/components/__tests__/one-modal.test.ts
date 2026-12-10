@@ -58,7 +58,6 @@ const ALLOWED = new Set([
 const KNOWN_HAND_ROLLED = [
   "src/components/settings/agents-panel.tsx",
   "src/components/settings/checks-panel.tsx",
-  "src/components/settings/team-section.tsx",
   "src/components/tasks/task-attachments.tsx",
 ];
 

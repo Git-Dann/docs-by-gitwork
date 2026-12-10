@@ -2,10 +2,10 @@
 
 // People & Access — one area, two tabs: Members (everyone + invites) and Roles &
 // permissions (the matrix). The Roles tab is Super-Admin-only, matching the matrix gate.
-// Reuses the existing TeamSection + RolesSection unchanged.
+// The tab is kept in `?tab=` so a reload or a shared link opens the same one.
 
 import { useState } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
 import { useAccount } from "@/hooks/use-account";
 import { isSuperAdmin } from "@/types/auth";
@@ -18,8 +18,19 @@ export function PeopleAccess() {
   const { data: account } = useAccount();
   const isSuper = isSuperAdmin(account?.role ?? "");
   const searchParams = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
   const initial: Tab = searchParams.get("tab") === "roles" ? "roles" : "members";
-  const [tab, setTab] = useState<Tab>(initial);
+  const [tab, setTabState] = useState<Tab>(initial);
+
+  function setTab(next: Tab) {
+    setTabState(next);
+    const params = new URLSearchParams(searchParams.toString());
+    if (next === "roles") params.set("tab", "roles");
+    else params.delete("tab");
+    const query = params.toString();
+    router.replace(query ? `${pathname}?${query}` : pathname, { scroll: false });
+  }
 
   // Non-super-admins never see the Roles tab.
   const activeTab: Tab = tab === "roles" && !isSuper ? "members" : tab;
