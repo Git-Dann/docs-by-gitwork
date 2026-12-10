@@ -130,6 +130,22 @@ const pending = new Map<
   }
 >();
 
+/**
+ * ⚠️ Gitwork (§247): the worker's IMPLEMENTATION is gone from this fork.
+ *
+ * `writer.worker.ts` ran the on-device models — `@huggingface/transformers` (and through it
+ * `onnxruntime-node`, a 548MB native package with an install script) and `@mlc-ai/web-llm`.
+ * Together those were **732MB of `npm ci`** for a feature Foundry never switched on: tsup never
+ * had the worker as an entry, so it was never built, and nothing in Foundry calls
+ * `setWriterWorkerUrl()`. The libraries were downloaded on every install and their code never
+ * shipped.
+ *
+ * The controller and its UI are left exactly as they were, and this is still the path every
+ * caller takes — the throw below is what already happened. To bring the Writing Assistant back,
+ * restore the worker from history, re-add those dependencies, add the tsup entry, and call
+ * `setWriterWorkerUrl()` at mount. Foundry's own AI goes through `ai.generate` and the budget,
+ * which is the route to prefer.
+ */
 function ensureWorker(): Worker {
   if (worker) return worker;
   if (!workerUrl) {
