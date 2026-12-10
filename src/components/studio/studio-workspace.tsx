@@ -5,7 +5,7 @@
 // (PNG/JPEG · 1x/2x). All state is client-side and autosaved to localStorage; export is fully
 // client-side (html-to-image + fflate). Admin/Super-Admin gated at the route/nav/middleware layer.
 
-import { ArrowDownTrayIcon, CheckIcon, ChevronDownIcon, MinusIcon, PlusIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, CheckIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, Square2StackIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   ASSET_TYPES,
@@ -14,12 +14,14 @@ import {
   SIZES,
   STORAGE_KEY,
   STYLE_PRESETS,
+  newSlideImage,
   type AssetTypeId,
   type ExportFormat,
   type ExportScale,
   type PlatformId,
   type Size,
   type Slide,
+  type SlideImage,
   type StudioContent,
   type StylePreset,
   type StylePresetId,
@@ -27,6 +29,7 @@ import {
 } from "./config";
 import { exportAllZip, exportOne } from "./export";
 import { buildSocialPreset, ensureBrandFonts, useStudioBrand } from "./brand";
+import { Slider } from "./controls";
 import { btnPrimary, btnSecondary, Field, IconBtn, NumberInput, PanelHeader, SectionRule, Segmented, Toggle } from "./studio-ui";
 import { ArtboardBody } from "./templates";
 
@@ -138,11 +141,53 @@ export function StudioWorkspace() {
   }, []);
   const addSlide = useCallback(() => {
     setEditingSlide(content.slides.length); // open the new slide
-    setState((s) => ({ ...s, content: { ...s.content, slides: [...s.content.slides, { headline: "New slide", accent: "", body: "" }] } }));
+    setState((s) => ({ ...s, content: { ...s.content, slides: [...s.content.slides, { headline: "New slide", accent: "", body: "", images: [] }] } }));
   }, [content.slides.length]);
   const removeSlide = useCallback((index: number) => {
     setState((s) => (s.content.slides.length <= 1 ? s : { ...s, content: { ...s.content, slides: s.content.slides.filter((_, i) => i !== index) } }));
     setEditingSlide((cur) => (cur === index ? -1 : cur > index ? cur - 1 : cur));
+  }, []);
+  const duplicateSlide = useCallback((index: number) => {
+    setState((s) => {
+      const src = s.content.slides[index];
+      if (!src) return s;
+      const copy: Slide = { ...src, images: (src.images ?? []).map((im) => ({ ...im, ...newSlideImage(im.dataUrl), xPct: im.xPct, yPct: im.yPct, scale: im.scale, rotation: im.rotation, opacity: im.opacity })) };
+      const slides = [...s.content.slides];
+      slides.splice(index + 1, 0, copy);
+      return { ...s, content: { ...s.content, slides } };
+    });
+    setEditingSlide(index + 1);
+  }, []);
+  const moveSlide = useCallback((index: number, dir: -1 | 1) => {
+    setState((s) => {
+      const j = index + dir;
+      if (j < 0 || j >= s.content.slides.length) return s;
+      const slides = [...s.content.slides];
+      [slides[index], slides[j]] = [slides[j], slides[index]];
+      return { ...s, content: { ...s.content, slides } };
+    });
+  }, []);
+  const addSlideImage = useCallback((index: number, file: File | null) => {
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = () =>
+      setState((s) => ({
+        ...s,
+        content: { ...s.content, slides: s.content.slides.map((sl, i) => (i === index ? { ...sl, images: [...(sl.images ?? []), newSlideImage(String(reader.result))] } : sl)) },
+      }));
+    reader.readAsDataURL(file);
+  }, []);
+  const updateSlideImage = useCallback((index: number, imageId: string, p: Partial<SlideImage>) => {
+    setState((s) => ({
+      ...s,
+      content: { ...s.content, slides: s.content.slides.map((sl, i) => (i === index ? { ...sl, images: (sl.images ?? []).map((im) => (im.id === imageId ? { ...im, ...p } : im)) } : sl)) },
+    }));
+  }, []);
+  const removeSlideImage = useCallback((index: number, imageId: string) => {
+    setState((s) => ({
+      ...s,
+      content: { ...s.content, slides: s.content.slides.map((sl, i) => (i === index ? { ...sl, images: (sl.images ?? []).filter((im) => im.id !== imageId) } : sl)) },
+    }));
   }, []);
   const toggleIn = useCallback(<T,>(arr: T[], v: T): T[] => {
     const next = arr.includes(v) ? arr.filter((x) => x !== v) : [...arr, v];
@@ -349,6 +394,7 @@ export function StudioWorkspace() {
                   <SlideCard
                     key={i}
                     index={i}
+                    count={content.slides.length}
                     slide={sl}
                     preset={presetById[stylesForBoards[0]] ?? availableStyles[0]}
                     open={editingSlide === i}
@@ -356,6 +402,11 @@ export function StudioWorkspace() {
                     onToggle={() => setEditingSlide(editingSlide === i ? -1 : i)}
                     onChange={(p) => updateSlide(i, p)}
                     onRemove={() => removeSlide(i)}
+                    onMove={(dir) => moveSlide(i, dir)}
+                    onDuplicate={() => duplicateSlide(i)}
+                    onAddImage={(f) => addSlideImage(i, f)}
+                    onUpdateImage={(id, p) => updateSlideImage(i, id, p)}
+                    onRemoveImage={(id) => removeSlideImage(i, id)}
                   />
                 ))}
                 <button type="button" className={btnSecondary + " w-full"} onClick={addSlide}>
@@ -366,7 +417,14 @@ export function StudioWorkspace() {
           ) : assetType === "avatar" ? (
             <p className="text-[12px] leading-relaxed text-[var(--text-4)]">The avatar uses the brand mark above — the wordmark initial, or your uploaded logo if set.</p>
           ) : (
-            <SlideFields slide={content.slides[0]} onChange={(p) => updateSlide(0, p)} />
+            <SlideFields
+              slide={content.slides[0]}
+              onChange={(p) => updateSlide(0, p)}
+              allowImages={assetType === "post"}
+              onAddImage={(f) => addSlideImage(0, f)}
+              onUpdateImage={(id, p) => updateSlideImage(0, id, p)}
+              onRemoveImage={(id) => removeSlideImage(0, id)}
+            />
           )}
 
           {assetType === "banner" ? (
@@ -564,6 +622,7 @@ function PlatformDropdown({
 
 function SlideCard({
   index,
+  count,
   slide,
   preset,
   open,
@@ -571,8 +630,14 @@ function SlideCard({
   onToggle,
   onChange,
   onRemove,
+  onMove,
+  onDuplicate,
+  onAddImage,
+  onUpdateImage,
+  onRemoveImage,
 }: {
   index: number;
+  count: number;
   slide: Slide;
   preset: StylePreset;
   open: boolean;
@@ -580,39 +645,70 @@ function SlideCard({
   onToggle: () => void;
   onChange: (p: Partial<Slide>) => void;
   onRemove: () => void;
+  onMove: (dir: -1 | 1) => void;
+  onDuplicate: () => void;
+  onAddImage: (f: File | null) => void;
+  onUpdateImage: (imageId: string, p: Partial<SlideImage>) => void;
+  onRemoveImage: (imageId: string) => void;
 }) {
   return (
     <div
       className={
-        "overflow-hidden rounded-[12px] border bg-[var(--surface-0)] transition " +
+        "overflow-hidden rounded-[10px] border bg-[var(--surface-0)] transition " +
         (open ? "border-[var(--brand-300)]" : "border-[var(--border-2)] hover:border-[var(--border-1)]")
       }
     >
-      <button type="button" onClick={onToggle} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
-        <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-          S{index + 1}
-        </span>
-        <span className="min-w-0 flex-1 truncate" style={{ fontFamily: preset.serif, fontSize: 13, color: "var(--text-1)" }}>
-          {slide.headline || "Untitled"}
-          {slide.accent ? <span style={{ color: preset.twoToneHeadline ? preset.accent : preset.ink }}> {slide.accent}</span> : null}
-        </span>
-        <ChevronDownIcon className={"h-4 w-4 shrink-0 text-[var(--text-4)] transition " + (open ? "rotate-180" : "")} />
-      </button>
+      <div className="flex items-center gap-1.5 px-2.5 py-2">
+        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">S{index + 1}</span>
+          <span className="min-w-0 flex-1 truncate" style={{ fontFamily: preset.serif, fontSize: 13, color: "var(--text-1)" }}>
+            {slide.headline || "Untitled"}
+          </span>
+        </button>
+        <IconBtn onClick={() => onMove(-1)} aria="Move slide up">
+          <ChevronUpIcon className={"h-3.5 w-3.5 " + (index === 0 ? "opacity-30" : "")} />
+        </IconBtn>
+        <IconBtn onClick={() => onMove(1)} aria="Move slide down">
+          <ChevronDownIcon className={"h-3.5 w-3.5 " + (index === count - 1 ? "opacity-30" : "")} />
+        </IconBtn>
+        <IconBtn onClick={onDuplicate} aria="Duplicate slide">
+          <Square2StackIcon className="h-3.5 w-3.5" />
+        </IconBtn>
+        {canRemove ? (
+          <IconBtn onClick={onRemove} aria="Remove slide">
+            <TrashIcon className="h-3.5 w-3.5 text-[var(--danger-500)]" />
+          </IconBtn>
+        ) : null}
+        <button type="button" onClick={onToggle} aria-label="Edit slide" className="flex h-6 w-6 items-center justify-center rounded-[5px] text-[var(--text-3)] transition hover:bg-[var(--surface-1)]">
+          <ChevronDownIcon className={"h-4 w-4 transition " + (open ? "rotate-180" : "")} />
+        </button>
+      </div>
       {open ? (
         <div className="border-t border-[var(--border-2)] p-3">
-          <SlideFields slide={slide} onChange={onChange} />
-          {canRemove ? (
-            <button type="button" onClick={onRemove} className="mt-3 text-[11px] font-medium text-[var(--danger-500)] hover:underline">
-              Remove slide
-            </button>
-          ) : null}
+          <SlideFields slide={slide} onChange={onChange} allowImages onAddImage={onAddImage} onUpdateImage={onUpdateImage} onRemoveImage={onRemoveImage} />
         </div>
       ) : null}
     </div>
   );
 }
 
-function SlideFields({ slide, onChange }: { slide: Slide; onChange: (p: Partial<Slide>) => void }) {
+function SlideFields({
+  slide,
+  onChange,
+  allowImages,
+  onAddImage,
+  onUpdateImage,
+  onRemoveImage,
+}: {
+  slide: Slide;
+  onChange: (p: Partial<Slide>) => void;
+  allowImages?: boolean;
+  onAddImage?: (f: File | null) => void;
+  onUpdateImage?: (imageId: string, p: Partial<SlideImage>) => void;
+  onRemoveImage?: (imageId: string) => void;
+}) {
+  const [openImg, setOpenImg] = useState<string | null>(null);
+  const images = slide.images ?? [];
   return (
     <div className="space-y-3">
       <Field label="Headline">
@@ -622,8 +718,79 @@ function SlideFields({ slide, onChange }: { slide: Slide; onChange: (p: Partial<
         <input className="app-input w-full" value={slide.accent} onChange={(e) => onChange({ accent: e.target.value })} />
       </Field>
       <Field label="Body">
-        <textarea className="app-input min-h-[80px] w-full resize-y" value={slide.body} onChange={(e) => onChange({ body: e.target.value })} />
+        <textarea className="app-input min-h-[88px] w-full resize-y" value={slide.body} onChange={(e) => onChange({ body: e.target.value })} />
       </Field>
+      {allowImages && onAddImage && onUpdateImage && onRemoveImage ? (
+        <Field label="Images" hint="your photo / graphic">
+          <div className="space-y-2">
+            {images.map((img) => (
+              <ImageLayerCard
+                key={img.id}
+                img={img}
+                open={openImg === img.id}
+                onToggle={() => setOpenImg(openImg === img.id ? null : img.id)}
+                onChange={(p) => onUpdateImage(img.id, p)}
+                onRemove={() => onRemoveImage(img.id)}
+              />
+            ))}
+            <label className={btnSecondary + " w-full cursor-pointer"}>
+              <PlusIcon className="h-4 w-4" /> Add image
+              <input
+                type="file"
+                accept="image/png,image/svg+xml,image/*"
+                className="hidden"
+                onChange={(e) => {
+                  onAddImage(e.target.files?.[0] ?? null);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          </div>
+        </Field>
+      ) : null}
+    </div>
+  );
+}
+
+function ImageLayerCard({
+  img,
+  open,
+  onToggle,
+  onChange,
+  onRemove,
+}: {
+  img: SlideImage;
+  open: boolean;
+  onToggle: () => void;
+  onChange: (p: Partial<SlideImage>) => void;
+  onRemove: () => void;
+}) {
+  return (
+    <div className={"overflow-hidden rounded-[10px] border bg-[var(--surface-1)] transition " + (open ? "border-[var(--brand-300)]" : "border-[var(--border-2)]")}>
+      <div className="flex items-center gap-2 px-2.5 py-2">
+        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={img.dataUrl} alt="" className="h-7 w-7 shrink-0 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] object-contain p-0.5" />
+          <span className="truncate text-[12px] text-[var(--text-1)]">Image</span>
+        </button>
+        <IconBtn onClick={onRemove} aria="Remove image">
+          <TrashIcon className="h-3.5 w-3.5 text-[var(--danger-500)]" />
+        </IconBtn>
+        <ChevronDownIcon className={"h-4 w-4 shrink-0 text-[var(--text-4)] transition " + (open ? "rotate-180" : "")} />
+      </div>
+      {open ? (
+        <div className="space-y-3 border-t border-[var(--border-2)] p-3">
+          <Slider label="Size" value={img.scale} min={8} max={120} step={1} suffix="%" onChange={(v) => onChange({ scale: v })} />
+          <div className="grid grid-cols-2 gap-3">
+            <Slider label="X" value={img.xPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ xPct: v })} />
+            <Slider label="Y" value={img.yPct} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ yPct: v })} />
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Slider label="Rotation" value={img.rotation} min={-45} max={45} step={1} suffix="°" onChange={(v) => onChange({ rotation: v })} />
+            <Slider label="Opacity" value={img.opacity} min={0} max={100} step={1} suffix="%" onChange={(v) => onChange({ opacity: v })} />
+          </div>
+        </div>
+      ) : null}
     </div>
   );
 }

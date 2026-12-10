@@ -133,10 +133,28 @@ export const STYLE_PRESETS: Record<StylePresetId, StylePreset> = {
 };
 
 // ── Content model ────────────────────────────────────────────────────────────
+// A free image layer on a slide — your own photo/graphic, positioned over the branded layout.
+export interface SlideImage {
+  id: string;
+  dataUrl: string; // uploaded PNG/SVG/etc as a data URL (export-safe)
+  xPct: number; // centre position on the artboard (0–100)
+  yPct: number;
+  scale: number; // width as a % of the artboard width
+  rotation: number; // degrees
+  opacity: number; // 0–100
+}
+
 export interface Slide {
   headline: string;
   accent: string; // phrase rendered in the accent colour (appended after headline)
   body: string;
+  images: SlideImage[]; // free positionable image layers (rendered behind the text)
+}
+
+let imgSeq = 0;
+export function newSlideImage(dataUrl: string): SlideImage {
+  imgSeq += 1;
+  return { id: `img-${imgSeq}-${Date.now().toString(36)}`, dataUrl, xPct: 50, yPct: 56, scale: 42, rotation: 0, opacity: 100 };
 }
 
 export interface StudioContent {
@@ -169,11 +187,13 @@ export const DEFAULT_CONTENT: StudioContent = {
       headline: "We built creators a business,",
       accent: "not just a channel.",
       body: "Fellas Loaded came to us with an audience they didn't own, and an idea. We turned that idea into a subscription platform with 10,000+ paying members.",
+      images: [],
     },
     {
       headline: "From prompt",
       accent: "to production.",
       body: "AI got you to a prototype. We get you to production — fixed scope, fixed price, fixed timeline.",
+      images: [],
     },
   ],
 };
