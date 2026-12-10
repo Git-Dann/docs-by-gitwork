@@ -7,7 +7,7 @@
 // every member's effective permissions server-side.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { CheckIcon, ChevronRightIcon, LockClosedIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronRightIcon, LockClosedIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
@@ -16,6 +16,7 @@ import { isSubRow, needsParent, parentLabel } from "@/components/settings/team/p
 import { cn } from "@/lib/format";
 import { getRolePermissions, updateRolePermissions } from "@/lib/api";
 import {
+  ALL_PERMISSION_IDS,
   DEFAULT_ROLE_PERMISSIONS,
   PERMISSION_CATALOG,
   ROLES,
@@ -32,7 +33,33 @@ const COLUMNS = ROLES.filter((r) => r.id === "SUPER_ADMIN" || (CONFIGURABLE as s
 const ROLE_LABEL = new Map<string, string>(ROLES.map((r) => [r.id, r.label]));
 
 // Shared column template: permission label + one column per role shown.
-const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,96px)] items-center gap-x-2";
+const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,92px)] items-center gap-x-2";
+
+// What the roles can't change, said once at the bottom so the page is the whole picture: these
+// are fixed by role or given per person, so they have no box to tick (§289).
+const FIXED_RULES: { what: string; who: string }[] = [
+  { what: "Starters: open, copy and download", who: "Everyone inside the business" },
+  { what: "My work, and reading the Handbook", who: "Everyone inside the business" },
+  { what: "Editing the Handbook", who: "Admins and Super Admins" },
+  { what: "Analytics, the Curator, DevSignal's scoring", who: "Super Admins" },
+  { what: "This page, and Labs", who: "Super Admins" },
+  { what: "The Platform console", who: "Platform admins only" },
+  { what: "HR records, personal details, expenses", who: "Given to one person at a time, on Members" },
+  { what: "Guests", who: "Start with nothing; switch on what each one needs, on Members" },
+];
+
+const ROLE_BLURB: Record<string, string> = {
+  SUPER_ADMIN: "Everything, always. Can't be changed.",
+  ADMIN: "Runs the workspace.",
+  STAFF: "Operations and HR.",
+  DEVELOPER: "Their own clients and project tools.",
+};
+
+function matches(perm: PermissionDef, product: string, q: string): boolean {
+  if (!q) return true;
+  const hay = `${product} ${perm.label} ${perm.description}`.toLowerCase();
+  return q.split(/\s+/).every((w) => hay.includes(w));
+}
 
 function sameMatrix(a: RoleMatrix, b: RoleMatrix): boolean {
   return CONFIGURABLE.every(
@@ -48,6 +75,8 @@ export function RolesSection() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
+  const [query, setQuery] = useState("");
+  const q = query.trim().toLowerCase();
   // Every product group starts open, so you land on what each role can actually do.
   const [open, setOpen] = useState<Set<string>>(() => new Set(PERMISSION_CATALOG.map((g) => g.product)));
   const allOpen = open.size === PERMISSION_CATALOG.length;
@@ -132,8 +161,39 @@ export function RolesSection() {
     }
   }
 
+  const total = ALL_PERMISSION_IDS.length;
+  const onCount = (role: ConfigurableRoleId) => (matrix ? matrix[role].filter((id) => ALL_PERMISSION_IDS.includes(id)).length : 0);
+  const groups = PERMISSION_CATALOG.map((g) => ({ ...g, shown: g.permissions.filter((p) => matches(p, g.product, q)) })).filter(
+    (g) => g.shown.length > 0,
+  );
+
   return (
-    <div className="proposal-form-theme space-y-6">
+    <div className="proposal-form-theme space-y-8">
+      {/* The four roles at a glance: what each is for and how much it has switched on. */}
+      <section aria-label="Roles" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        {COLUMNS.map((r) => {
+          const locked = !r.configurable;
+          const n = locked ? total : onCount(r.id as ConfigurableRoleId);
+          const pct = Math.round((n / Math.max(1, total)) * 100);
+          return (
+            <div key={r.id} className="rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)] p-4">
+              <p className="flex items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-3)]">
+                {locked ? <LockClosedIcon aria-hidden className="h-3 w-3" /> : null}
+                {r.label}
+              </p>
+              <p className="mt-2 font-[family-name:var(--font-display)] text-[28px] leading-none text-[var(--text-1)]">
+                {n}
+                <span className="ml-1 text-sm font-normal text-[var(--text-4)]">of {total}</span>
+              </p>
+              <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2,var(--border-1))]">
+                <div className="h-full rounded-full bg-[var(--brand-600)] transition-[width] duration-500" style={{ width: `${pct}%` }} />
+              </div>
+              <p className="mt-2.5 text-[12px] leading-[18px] text-[var(--text-3)]">{ROLE_BLURB[r.id] ?? r.description}</p>
+            </div>
+          );
+        })}
+      </section>
+
       <SettingsCard
         title="What each role can do"
         description="The defaults for each role. Change one person from their Access on Members."
@@ -157,43 +217,70 @@ export function RolesSection() {
             {error ?? "Couldn't load the roles."}
           </p>
         ) : (
-          <div className="overflow-x-auto">
-            <div className="min-w-[640px]">
-              {/* Role-column header: one line each, in the house's small caps, lined up with the
-                  groups below (same 1px border box, transparent). Super Admin is locked: always
-                  everything, said by a padlock and its tooltip rather than a second line. */}
-              <div className={cn(GRID, "border border-transparent px-3 pb-2")}>
-                <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">Permission</span>
-                {COLUMNS.map((r) => (
-                  <span
-                    key={r.id}
-                    className="inline-flex items-center justify-center gap-1 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-2)]"
-                    title={r.configurable ? undefined : "Super Admins always have everything"}
-                  >
-                    {!r.configurable ? <LockClosedIcon aria-hidden className="h-3 w-3 text-[var(--text-4)]" /> : null}
-                    {r.label}
-                    {!r.configurable ? <span className="sr-only"> (always everything)</span> : null}
-                  </span>
-                ))}
-              </div>
+          <div className="space-y-4">
+            <label className="relative block max-w-md">
+              <span className="sr-only">Find a permission</span>
+              <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-4)]" />
+              <input
+                type="search"
+                value={query}
+                onChange={(e) => setQuery(e.target.value)}
+                placeholder="Find a permission: rates, Slack, delete…"
+                className="app-input pl-9 text-base sm:text-sm"
+              />
+            </label>
 
-              {/* Collapsible product groups */}
-              <div className="mt-2 space-y-2">
-                {PERMISSION_CATALOG.map((group) => (
-                  <ProductGroup
-                    key={group.product}
-                    product={group.product}
-                    permissions={group.permissions}
-                    matrix={matrix}
-                    onToggle={toggle}
-                    open={open.has(group.product)}
-                    onToggleOpen={() => toggleOpen(group.product)}
-                  />
-                ))}
+            <div className="overflow-x-auto rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)] lg:overflow-visible">
+              <div className="min-w-[640px]">
+                {/* Role columns: one line each, in the house's small caps, and stuck to the top
+                    of the table while it scrolls. Super Admin is locked: a padlock, not a second line. */}
+                <div className={cn(GRID, "sticky top-0 z-10 border-b border-[var(--border-1)] bg-[var(--surface-0)] px-4 py-3")}>
+                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">Permission</span>
+                  {COLUMNS.map((r) => (
+                    <span
+                      key={r.id}
+                      className="inline-flex items-center justify-center gap-1 whitespace-nowrap font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-2)]"
+                      title={r.configurable ? undefined : "Super Admins always have everything"}
+                    >
+                      {!r.configurable ? <LockClosedIcon aria-hidden className="h-3 w-3 text-[var(--text-4)]" /> : null}
+                      {r.label}
+                      {!r.configurable ? <span className="sr-only"> (always everything)</span> : null}
+                    </span>
+                  ))}
+                </div>
+
+                {groups.length === 0 ? (
+                  <p className="px-4 py-6 text-sm text-[var(--text-3)]">Nothing matches &ldquo;{query.trim()}&rdquo;.</p>
+                ) : (
+                  groups.map((group) => (
+                    <ProductGroup
+                      key={group.product}
+                      product={group.product}
+                      permissions={group.permissions}
+                      shown={group.shown}
+                      matrix={matrix}
+                      onToggle={toggle}
+                      // A search opens every group it found something in.
+                      open={q ? true : open.has(group.product)}
+                      onToggleOpen={() => toggleOpen(group.product)}
+                    />
+                  ))
+                )}
               </div>
             </div>
           </div>
         )}
+      </SettingsCard>
+
+      <SettingsCard title="Not set here" description="Fixed by role, or given to one person at a time, so there's nothing to tick above.">
+        <dl className="divide-y divide-[var(--border-2)]">
+          {FIXED_RULES.map((r) => (
+            <div key={r.what} className="grid gap-1 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
+              <dt className="text-sm text-[var(--text-1)]">{r.what}</dt>
+              <dd className="text-sm text-[var(--text-3)]">{r.who}</dd>
+            </div>
+          ))}
+        </dl>
       </SettingsCard>
 
       {/* Save bar: sticks above the Desk dock while there are changes to save. */}
@@ -235,11 +322,13 @@ export function RolesSection() {
   );
 }
 
-/** One collapsible product: a header (name + "granted/total" per role) and, when open,
- *  the permission rows aligned under the role columns, sub-rows indented under the module. */
+/** One product: a header row (name, and how many of its permissions each role has) and, when
+ *  open, its permission rows under the role columns, sub-rows indented under the module. The
+ *  groups share one table, divided by their headers, rather than each floating in its own box. */
 function ProductGroup({
   product,
   permissions,
+  shown,
   matrix,
   onToggle,
   open,
@@ -247,6 +336,8 @@ function ProductGroup({
 }: {
   product: string;
   permissions: readonly PermissionDef[];
+  /** The rows a search left; all of them otherwise. */
+  shown: readonly PermissionDef[];
   matrix: RoleMatrix;
   onToggle: (role: ConfigurableRoleId, id: string) => void;
   open: boolean;
@@ -257,21 +348,21 @@ function ProductGroup({
   const group = { permissions };
 
   return (
-    <div className="overflow-hidden rounded-[10px] border border-[var(--border-2)]">
-      {/* Header — click to expand. Counts sit under each role column. */}
+    <div className="border-b border-[var(--border-1)] last:border-b-0">
       <button
         type="button"
         onClick={onToggleOpen}
-        className={cn(GRID, "w-full bg-[var(--surface-1)] px-3 py-2.5 text-left transition hover:bg-[var(--surface-2)]")}
+        className={cn(GRID, "w-full bg-[var(--surface-1)] px-4 py-2.5 text-left transition hover:bg-[var(--surface-2)]")}
         aria-expanded={open}
       >
         <span className="flex min-w-0 items-center gap-2">
-          <ChevronRightIcon
-            className={cn("h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform", open && "rotate-90")}
-          />
+          <ChevronRightIcon className={cn("h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform", open && "rotate-90")} />
           <span className="truncate text-sm font-semibold text-[var(--text-1)]">{product}</span>
+          <span className="shrink-0 text-[12px] text-[var(--text-4)]">
+            {total} {total === 1 ? "permission" : "permissions"}
+          </span>
         </span>
-        <span className="text-center text-xs tabular-nums text-[var(--text-4)]">
+        <span className="text-center font-mono text-[12px] tabular-nums text-[var(--text-4)]">
           {total}/{total}
         </span>
         {CONFIGURABLE.map((role) => {
@@ -280,8 +371,8 @@ function ProductGroup({
             <span
               key={role}
               className={cn(
-                "text-center text-xs tabular-nums",
-                n === 0 ? "text-[var(--text-4)]" : "font-medium text-[var(--brand-700)]",
+                "text-center font-mono text-[12px] tabular-nums",
+                n === 0 ? "text-[var(--text-4)]" : n === total ? "font-medium text-[var(--brand-700)]" : "text-[var(--text-2)]",
               )}
             >
               {n}/{total}
@@ -291,39 +382,44 @@ function ProductGroup({
       </button>
 
       {open ? (
-        <div className="divide-y divide-[var(--border-3)] border-t border-[var(--border-2)]">
-          {permissions.map((perm) => {
+        <div className="divide-y divide-[var(--border-2)]">
+          {shown.map((perm) => {
             const sub = isSubRow(perm, group);
             return (
-              <div key={perm.id} className={cn(GRID, "px-3 py-2.5")}>
+              <div key={perm.id} className={cn(GRID, "px-4 py-3")}>
                 <div className={cn("min-w-0 pr-2", sub && "pl-6")}>
                   <PermissionLabel perm={perm} />
                 </div>
-                {/* Super Admin — always on, locked. */}
+                {/* Super Admin: always on, locked. */}
                 <div className="flex items-center justify-center">
                   <CheckIcon className="h-4 w-4 text-[var(--text-4)]" aria-label="Always on" />
                 </div>
                 {CONFIGURABLE.map((role) => {
                   const checked = matrix[role].includes(perm.id);
-                  // A sub-permission does nothing without its module, so it can't be
-                  // ticked while the module is off. A box already ticked stays usable,
-                  // so an old grant can still be taken away. Nothing is changed for you.
+                  // A sub-permission does nothing without its module, so it can't be ticked while
+                  // the module is off: a dash says so, with the reason on hover. A box already
+                  // ticked stays usable, so an old grant can still be taken away.
                   const blocked = needsParent(perm.id, matrix[role], checked);
                   const needs = blocked ? parentLabel(perm.id) : null;
                   return (
-                    <div
-                      key={role}
-                      className="flex items-center justify-center"
-                      title={needs ? `Turn on ${needs} for ${ROLE_LABEL.get(role) ?? role} first` : undefined}
-                    >
-                      <input
-                        type="checkbox"
-                        className={cn("app-checkbox", blocked ? "cursor-not-allowed opacity-40" : "cursor-pointer")}
-                        checked={checked}
-                        disabled={blocked}
-                        onChange={() => onToggle(role, perm.id)}
-                        aria-label={`${ROLE_LABEL.get(role) ?? role}: ${perm.label}`}
-                      />
+                    <div key={role} className="flex items-center justify-center">
+                      {blocked ? (
+                        <span
+                          className="text-[var(--text-4)]"
+                          title={needs ? `Turn on ${needs} for ${ROLE_LABEL.get(role) ?? role} first` : undefined}
+                          aria-label={`${ROLE_LABEL.get(role) ?? role}: ${perm.label}, needs ${needs ?? "its module"} first`}
+                        >
+                          –
+                        </span>
+                      ) : (
+                        <input
+                          type="checkbox"
+                          className="app-checkbox cursor-pointer"
+                          checked={checked}
+                          onChange={() => onToggle(role, perm.id)}
+                          aria-label={`${ROLE_LABEL.get(role) ?? role}: ${perm.label}`}
+                        />
+                      )}
                     </div>
                   );
                 })}

@@ -93,9 +93,9 @@ export function AgentPanel({
 }) {
   const { mutateAsync: runBrowser, isPending: runningBrowser } = useRunBrowserAgent();
   const { mutateAsync: runDiscovery, isPending: runningDiscovery } = useRunDiscoveryKit();
-  const { canManageStudy, canManageStarters } = usePermissions();
+  const { canManageStudy, canUseStarters } = usePermissions();
   // Gated fetch, same pattern as Study — only admins pay for this, and only when the slot needs it.
-  const { data: allStarters } = useStarterList(canManageStarters);
+  const { data: allStarters } = useStarterList(canUseStarters);
   const topStarterMatch = allStarters ? recommendStartersForScan(scan, allStarters)[0] : undefined;
   const [browserError, setBrowserError] = useState<string | null>(null);
   const [discoveryError, setDiscoveryError] = useState<string | null>(null);
@@ -314,7 +314,7 @@ export function AgentPanel({
     (slot) =>
       (slot.id !== "fix" || canRunFixAgent) &&
       (slot.id !== "study" || canManageStudy) &&
-      (slot.id !== "starters" || canManageStarters) &&
+      (slot.id !== "starters" || canUseStarters) &&
       // Contextual: only the agents that can run against THIS scan's surface.
       (slot.id !== "infra" || surface !== "description") &&
       (slot.id !== "browser" || (surface === "web" && webProduct)) &&

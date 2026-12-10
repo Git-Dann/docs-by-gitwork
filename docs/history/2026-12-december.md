@@ -3917,3 +3917,35 @@ visually and i am scared to upload anything because i think the ui will look bad
 Tests: `knowledge-base-panel.test.tsx` rewritten for the new order and the cards;
 `knowledge-library.test.tsx` is new (empty state, the menu per row, the "Needs a look" filter).
 Checked in the browser on `/demo/knowledge` at desktop and 375px, light and dark.
+
+## §289 — Starters for everyone, and a Roles page you can read
+
+**Starters is open to everyone inside the business.** It was Super Admin only, by a role check
+in the middleware, so it never appeared on the Roles page and nobody else could reach it.
+
+- Opening, reading, copying and downloading are for everyone inside (`canUseStarters`); a guest
+  never. Adding, editing, duplicating, adopting and deleting starters and recipes are the new
+  grantable `starters.manage`, shown on the Roles page under its own heading, and always a Super
+  Admin (`canEditStarters`). `/app/starters/new` and `/app/starters/recipes` send anyone else back
+  to the library. The Curator and the MCP's starter tools stay Super Admin (`canManageStarters`).
+- **The download no longer fills in records for a viewer.** Filling a starter from a client,
+  document or scan read those records by id with no check that the caller could see them, which
+  was safe only while every caller was a Super Admin. Now only an editor's download is filled in;
+  everyone else gets the starter as stored. The on-screen editor still fills it, through routes
+  that check access.
+- The Starters card in HQ's header shows for everyone inside, and the Pulse panels that suggest
+  starters show them to everyone who can open Pulse.
+
+**The Roles page, rebuilt.**
+
+- Four cards at the top, one per role: what it's for, and how many of the permissions it has on,
+  with a bar.
+- A search finds a permission by name, description or product, and opens the groups it's in.
+- The table is one bordered table rather than a stack of floating boxes, its role columns stick
+  to the top as it scrolls on a desktop, and each product's header says how many permissions it
+  holds. A permission that needs its module first shows a dash, with the reason on hover, instead
+  of a faded box.
+- "Not set here" lists what the roles can't change, so the page is the whole picture: Starters
+  and My work for everyone, Handbook editing for Admins, Analytics, the Curator and this page for
+  Super Admins, the Platform console for platform admins, and HR, personal details and expenses
+  one person at a time.

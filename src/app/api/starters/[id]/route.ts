@@ -3,7 +3,7 @@ import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getStarter, updateStarter, deleteStarter } from "@/server/starters";
 import { starterUpdateSchema } from "@/server/validators";
-import { assertCan, canManageStarters, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, getEffectiveUserOrNull, canUseStarters, canEditStarters } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
 
@@ -11,7 +11,7 @@ export const dynamic = "force-dynamic";
 // verbs assert the same gate.
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "view starters");
+    assertCan(await getEffectiveUserOrNull(request), canUseStarters, "view starters");
     const { id } = await params;
     const starter = await getStarter(await workspaceIdForRequest(request), id);
     if (!starter) return apiError("Starter not found", 404);
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getEffectiveUserOrNull(request);
-    assertCan(user, canManageStarters, "update starters");
+    assertCan(user, canEditStarters, "update starters");
     const { id } = await params;
     const body = await request.json();
     const data = starterUpdateSchema.parse(body);
@@ -47,7 +47,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "delete starters");
+    assertCan(await getEffectiveUserOrNull(request), canEditStarters, "delete starters");
     const { id } = await params;
     const ok = await deleteStarter(await workspaceIdForRequest(request), id);
     if (!ok) return apiError("Starter not found", 404);

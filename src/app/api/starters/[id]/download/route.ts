@@ -3,7 +3,7 @@ import { strToU8, zipSync } from "fflate";
 import { apiError, fromError } from "@/lib/api-response";
 import { getStarter, recordStarterUsage } from "@/server/starters";
 import { assembleStarterFiles } from "@/server/starters-package";
-import { assertCan, canManageStarters, canViewCosts, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canEditStarters, canUseStarters, canViewCosts, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { getDerivedClientDetail } from "@/server/clients";
 import { prisma } from "@/lib/prisma";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
@@ -16,8 +16,8 @@ import {
 } from "@/lib/starter-merge-variables";
 import { requestWorkspaceId, workspaceIdForRequest } from "@/server/workspaces/scope";
 
-// Node runtime — Buffer + server-side GitHub fetch + fflate. Starters is Super-Admin-only (same
-// gate as the other /api/starters routes). Returns a Claude Skill `.zip` (folder + SKILL.md at the
+// Node runtime — Buffer + server-side GitHub fetch + fflate. Anyone inside the business may
+// download a starter (§289). Returns a Claude Skill `.zip` (folder + SKILL.md at the
 // root) for SKILL/PROMPT, or a source/backup zip for the other types.
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
@@ -26,7 +26,7 @@ export const maxDuration = 60;
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await getEffectiveUserOrNull(request);
-    assertCan(user, canManageStarters, "download starters");
+    assertCan(user, canUseStarters, "download starters");
     const { id } = await params;
     const starter = await getStarter(await workspaceIdForRequest(request), id);
     if (!starter) return apiError("Starter not found", 404);
@@ -40,7 +40,10 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     const clientSlug = request.nextUrl.searchParams.get("clientSlug");
     const documentId = request.nextUrl.searchParams.get("documentId");
     const scanId = request.nextUrl.searchParams.get("scanId");
-    if (clientSlug || documentId || scanId) {
+    // Filling a starter from a client, document or scan reads those records by id with no check
+    // that this person may see them, so it's for editors only (§289). Everyone else gets the
+    // starter as stored; the on-screen editor fills it through routes that check access.
+    if ((clientSlug || documentId || scanId) && user && canEditStarters(user)) {
       const workspaceId = await requestWorkspaceId(user);
       const [clientDetail, document, scan] = await Promise.all([
         clientSlug ? getDerivedClientDetail(workspaceId, clientSlug) : null,

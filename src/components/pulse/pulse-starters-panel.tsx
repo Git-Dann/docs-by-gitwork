@@ -43,11 +43,11 @@ export function PulseStartersPanel({
   collapsed?: boolean;
   onToggle?: () => void;
 }) {
-  const { canManageStarters } = usePermissions();
+  const { canUseStarters } = usePermissions();
   // Admin-only tool — hide the whole panel from everyone else and skip the (admin-gated) fetch.
-  const { data: starters, isLoading } = useStarterList(canManageStarters);
+  const { data: starters, isLoading } = useStarterList(canUseStarters);
 
-  if (!canManageStarters) return null;
+  if (!canUseStarters) return null;
 
   const list = starters ?? [];
 
