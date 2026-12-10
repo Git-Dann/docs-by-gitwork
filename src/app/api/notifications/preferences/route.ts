@@ -14,6 +14,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import {
   DEFAULT_EVENT_ROUTING,
+  NOTIFICATION_CHANNELS,
   type NotificationChannel,
   type NotificationEvent,
 } from "@/server/notification-events";
@@ -102,7 +103,10 @@ export async function GET() {
   }
 }
 
-const channelSchema = z.enum(["email", "push", "slack", "inApp"]);
+// Every channel the dispatcher knows, "mobile" included. The hand-written list left it out, so
+// anyone whose routing carried team.message → mobile (the default since Sep 2026) got a 400 on
+// every tick of the notifications table (10 Dec 2026).
+const channelSchema = z.enum(NOTIFICATION_CHANNELS);
 
 const patchSchema = z.object({
   emailEnabled: z.boolean().optional(),

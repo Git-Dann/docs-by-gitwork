@@ -312,8 +312,29 @@ starts flush with the heading. A destructive zone (`tone="danger"`) gets a red t
 content in a tinted `--danger-50` box; that is the only boxed section. Lists and tables inside a
 section keep their own borders, as anywhere else.
 
-The rail beside it groups sections into rows of tabs (`settings-shell.tsx`), at most 10 rows, each
-with a two-to-three-word description; `settings-rail.test.ts` holds both.
+The rail beside it (`settings-shell.tsx`) is a plain grouped list: a group label, then one line
+per row (icon and name), no box around it, no description under each row. Closely related pages
+share a row as tabs (Documents: Defaults · Templates). At most 15 rows; `settings-rail.test.ts`
+holds that, and that every section is reachable from exactly one row. While the account loads, the
+rail draws its outline, never the cut-down rail a member without settings access sees.
+
+**Which control, in Settings.** The same choice gets the same control on every page:
+
+| The choice | Control |
+|---|---|
+| On or off, takes effect at once | `Switch`, saved on change, with a toast (success and failure) |
+| One of 2–4 options | `Segmented` |
+| One of many | `app-select` |
+| Several independent options in a form with a Save | checkboxes |
+| One default among a list | a radio per row |
+| Rows with several fields each (keys, connections, sources) | `app-table` in an `overflow-x-auto` scroller, stacked rows below `sm` |
+| Rare actions on a row | one quiet `⋯` menu, not a button per action |
+| Anything destructive | `Modal` confirm with `app-button-danger`; never `window.confirm` |
+
+Forms that need a Save keep the Save next to what it saves; a long form gets a sticky bar showing
+"Unsaved changes" with Discard and Save, and leaving with unsaved edits asks first. Saved secrets
+show as a connected row with **Replace**, never as an always-open paste field. A control that
+doesn't work yet is hidden, not shown disabled with a "coming soon" note.
 
 ### Inputs & Forms
 

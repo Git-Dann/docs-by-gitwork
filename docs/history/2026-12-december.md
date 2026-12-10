@@ -2727,9 +2727,9 @@ All three transports are gone. `DirectTransport` for the reason above; `CollabTr
 websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
 us either. `createDocOpsTransport()` no longer silently picks one.
 
-> ⚠️ **This paragraph used to say it THROWS, and that was wrong — see §251.** It returned a throw
+> ⚠️ **This paragraph used to say it THROWS, and that was wrong — see §252.** It returned a throw
 > for a few hours and broke Press in production, because `DocxEditor` calls it in a mount effect.
-> It returns `null`, and §252 removed the whole surface anyway.
+> It returns `null`, and §253 removed the whole surface anyway.
 
 The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
 posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
@@ -2778,9 +2778,69 @@ widget card; DESIGN.md → *Settings sections* records the exception.
 **Checked.** `/demo/knowledge` (both tabs) at 1440 and 375 wide: no sideways scroll, the file
 table scrolls inside its own box. The signed-in Settings pages can't be opened locally (no DB),
 so the rest was checked by type and by reading each panel's markup.
+
+## §251 — Settings, page by page: the right control for each choice, and a rail you can scan
+
+§250 took Settings out of numbered boxes. Dan's next question was whether each page had actually
+been looked at: is a table the right shape here, a toggle or a checkbox, a field or something
+else, and can you find your way round. Four audits went through every page, signed in on
+production, and found as many bugs as layout problems. This section is what came of them.
+
+**The rail.** A plain grouped list, one line a row, no box, no description under each row. Every
+page you'd look for has its own row instead of hiding as a tab:
+
+| Group | Rows |
+|---|---|
+| Account | Profile · Notifications |
+| Workspace | Documents (Defaults · Templates) · Client forms (Onboarding · Launchpad) · People & access · Appearance |
+| Connections | Integrations · Claude (MCP) · API |
+| AI | Dispatch (Assistant · Knowledge base · Library) · Automation (AI agents · Pulse checks · Curator · Foreman) |
+| System | Labs · Audit log · Privacy & data |
+
+While the account loads, the rail draws its outline. It used to draw the cut-down rail a member
+without settings access sees, so every admin was told "Workspace settings are managed by your
+admins" for a moment on every visit. Every URL and permission is unchanged.
+
+**Bugs fixed on the way.**
+- **Document defaults** dropped characters as you typed, and lost focus after each save (every
+  keystroke saved, and the snippet rows were keyed by their own title).
+- **Notifications:** quick clicks undid each other, and the route refused the `mobile` channel, so
+  anyone whose routing carried `team.message → mobile` (everyone since Sep 2026) got a 400 on every
+  tick. Email, Slack, the Push master, digest cadence and quiet hours were controls the server never
+  reads; they are hidden, with a comment saying why, until the dispatcher can deliver them.
+- **Onboarding** cancelled the last edit's save when you left the builder, said "Saved ✓" when a
+  save failed, and its preview hid the heading the live page shows.
+- **Launchpad's** options box stripped spaces and new lines as you typed, nothing could set the
+  default template, and "All templates" threw away unsaved edits without asking.
+- **Integrations:** a failed email save was silent, a banner said email wasn't active (it sends
+  every password reset), and the branded share domain told people to point a CNAME at Vercel,
+  which would break their links. That section is hidden until a VPS-side domain flow exists.
+- **Developer:** the "API authentication" block told people to set a key in Vercel's project
+  settings. It is gone, and so is the hand-kept list of 134 endpoints; the page is API keys plus
+  the base URL and a link to `/api-docs`.
+- **Pulse checks:** the editor's Enable switch read a stale copy, so it didn't flip. **AI agents:**
+  a failed save spun for ever, and a click outside the drawer threw away a pasted prompt.
+- **Privacy & data** was all placeholders, and its retention table was wrong. It is now real: who
+  sees money (the Developer rates switch, moved from Document defaults, where Admins saw a switch
+  only Super Admins could save), Drive backup, and a retention table built only from what runs.
+
+**The rules it settled** are in DESIGN.md → Settings sections: one control per kind of choice
+(Switch for instant on/off, Segmented for two to four options, a radio for "the default",
+`app-table` for rows of fields, one `⋯` menu instead of a button per action, `Modal` for anything
+destructive), a Save beside what it saves, saved secrets shown as "Connected · Replace", and
+anything that doesn't work hidden rather than shown disabled.
+
+**Moved.** Bulk candidate import is Hiring's "Import CSV" button. Figma is connected on its
+Knowledge base row (with Check links), not on the Dispatch page; the Dispatch page is the switch
+and AI spend. Foreman's daily findings stay on the Desk; Settings keeps only the muted and
+dismissed ones, to restore.
+
+**Checked.** Full `tsc`, lint (no new warnings), the whole vitest suite (the known Node 26
+failures aside), `audit:ui` and its self-test. `/demo/knowledge` at 1440 and 375 wide. The
+signed-in pages were checked on production after the deploy.
 ---
 
-## §251 — A missing optional feature took the whole editor down
+## §252 — A missing optional feature took the whole editor down
 
 §249 made `createDocOpsTransport()` **throw**, on the stated reasoning that a throw "names itself
 at the call site rather than surfacing later as an empty panel". That reasoning was written
@@ -2803,16 +2863,16 @@ throw. Where the check runs on mount, a throw is not a loud failure — it is an
 
 ---
 
-## §252 — The inherited AI comes out: 17,924 lines nobody could reach
+## §253 — The inherited AI comes out: 17,924 lines nobody could reach
 
 The fork arrived with a complete local-LLM writing stack. **None of it had ever run in Foundry.**
 The DocOps panel gates on `window.__casualFeatures__.docops` or the Tauri desktop shell; nothing
 sets that flag and we are not Tauri. `press-editor.tsx` passes six props and neither `ai` nor
 `features` is among them. The writer pipeline was equally unreachable — its worker went in §248
 and `setWriterWorkerUrl` is never called, so `ensureWorker()` throws the moment anything reaches
-it, the same landmine as §251 with a click in front of it instead of a mount.
+it, the same landmine as §252 with a click in front of it instead of a mount.
 
-So §251 was a crash in code whose only job was deciding whether to light up a button that could
+So §252 was a crash in code whose only job was deciding whether to light up a button that could
 not light up. That is the argument for removing it rather than fixing it.
 
 **What went.** `docops/` (panel, bridge, tool catalog, transports). `lib/writer/` entire (intents,

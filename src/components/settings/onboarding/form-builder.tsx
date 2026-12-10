@@ -21,6 +21,7 @@ import { CSS } from "@dnd-kit/utilities";
 import {
   ArrowLeftIcon,
   Bars2Icon,
+  CheckCircleIcon,
   PlusIcon,
   TrashIcon,
   ChevronDownIcon,
@@ -30,6 +31,10 @@ import {
   ClipboardDocumentCheckIcon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { Segmented } from "@/components/ui/segmented";
+import { Switch } from "@/components/ui/switch";
+import { useToast } from "@/components/ui/toast";
+import { Spinner } from "@/components/ui/motion/spinner";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { cn } from "@/lib/format";
 import { fieldIdSet, isFieldVisible } from "@/lib/onboarding/structure";
@@ -38,6 +43,8 @@ import { RECOMMENDED_REQUIRED_KEYS } from "@/lib/onboarding/system-fields";
 import { useOnboardingForm, useUpdateOnboardingForm } from "@/hooks/use-onboarding-forms";
 import { FieldRenderer, type BankInput, type BankSummary } from "@/components/onboarding/field-renderer";
 import { AddFieldPalette } from "@/components/settings/onboarding/add-field-palette";
+import { OptionsEditor } from "@/components/settings/onboarding/options-editor";
+import { defaultBadgeClass } from "@/components/settings/onboarding/template-list";
 import type {
   OnboardingAnswers,
   OnboardingAnswerValue,
@@ -49,54 +56,135 @@ import type {
 const WIDTH_TYPES = new Set(["short_text", "email", "phone", "url", "number", "select"]);
 const REQUIRABLE = new Set(["short_text", "long_text", "email", "phone", "url", "number", "select", "multiselect", "checkbox"]);
 const RECOMMENDED = new Set(RECOMMENDED_REQUIRED_KEYS);
+/** Autosave waits this long after the last edit. */
+const SAVE_DELAY_MS = 700;
 
 function newId(prefix: string): string {
   return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
 }
 
+function errorText(err: unknown): string | undefined {
+  return err instanceof Error && err.message ? err.message : undefined;
+}
+
 type Selection = { kind: "welcome" } | { kind: "review" } | { kind: "step"; id: string };
 
-export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBack: () => void }) {
+export function OnboardingFormBuilder({
+  formId,
+  focusName = false,
+  onBack,
+}: {
+  formId: string;
+  /** A brand-new form: put the caret in its name so "Untitled form" gets replaced. */
+  focusName?: boolean;
+  onBack: () => void;
+}) {
   const { data, isPending } = useOnboardingForm(formId);
   const update = useUpdateOnboardingForm();
+  const toast = useToast();
 
   const [structure, setStructure] = useState<OnboardingFormStructure | null>(null);
   const [name, setName] = useState("");
-  const [isDefault, setIsDefault] = useState(false);
   const [sel, setSel] = useState<Selection>({ kind: "welcome" });
+  const [mode, setMode] = useState<"edit" | "preview">("edit");
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [previewAnswers, setPreviewAnswers] = useState<OnboardingAnswers>({});
+  // A save is waiting on the debounce timer (so the status says "Saving…" straight away).
+  const [queued, setQueued] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const [edited, setEdited] = useState(false);
   const loadedRef = useRef<string | null>(null);
   const saveTimer = useRef<number | null>(null);
+  /** The structure the debounce timer will save. Flushed on unmount so the last edit lands. */
+  const pendingRef = useRef<OnboardingFormStructure | null>(null);
+  /** Always the latest structure, for undo handlers that run after a later render. */
+  const structureRef = useRef<OnboardingFormStructure | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  const mutateRef = useRef(update.mutate);
+  mutateRef.current = update.mutate;
 
   // Initialise local state once when the form loads (don't clobber edits on refetch).
   useEffect(() => {
     if (data?.form && loadedRef.current !== data.form.id) {
       loadedRef.current = data.form.id;
+      structureRef.current = data.form.structure;
       setStructure(data.form.structure);
       setName(data.form.name);
-      setIsDefault(data.form.isDefault);
       if (data.form.structure.steps[0]) setSel({ kind: "step", id: data.form.structure.steps[0].id });
     }
   }, [data]);
 
+  useEffect(() => {
+    if (focusName && structure && nameRef.current && document.activeElement !== nameRef.current) {
+      nameRef.current.focus();
+      nameRef.current.select();
+    }
+    // Only when the form first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusName, structure === null]);
+
+  // Leaving the builder (All forms, or another Settings page) must not lose the last edit:
+  // send whatever the debounce timer was still holding, rather than cancelling it.
   useEffect(
     () => () => {
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
+      saveTimer.current = null;
+      const pending = pendingRef.current;
+      pendingRef.current = null;
+      if (pending) mutateRef.current({ id: formId, structure: pending });
     },
-    [],
+    [formId],
+  );
+
+  const save = useCallback(
+    (next: OnboardingFormStructure) => {
+      update.mutate(
+        { id: formId, structure: next },
+        {
+          onSuccess: () => setSaveFailed(false),
+          onError: (err) => {
+            setSaveFailed(true);
+            toast.error("Couldn't save the form", errorText(err));
+          },
+        },
+      );
+    },
+    [formId, update, toast],
   );
 
   const commitStructure = useCallback(
     (next: OnboardingFormStructure) => {
+      structureRef.current = next;
+      pendingRef.current = next;
       setStructure(next);
+      setEdited(true);
+      setQueued(true);
       if (saveTimer.current) window.clearTimeout(saveTimer.current);
       saveTimer.current = window.setTimeout(() => {
-        update.mutate({ id: formId, structure: next });
-      }, 700);
+        saveTimer.current = null;
+        pendingRef.current = null;
+        setQueued(false);
+        save(next);
+      }, SAVE_DELAY_MS);
     },
-    [formId, update],
+    [save],
   );
+
+  const saveName = () => {
+    const trimmed = name.trim();
+    if (!trimmed || trimmed === data?.form.name) return;
+    setEdited(true);
+    update.mutate(
+      { id: formId, name: trimmed },
+      {
+        onSuccess: () => setSaveFailed(false),
+        onError: (err) => {
+          setSaveFailed(true);
+          toast.error("Couldn't rename the form", errorText(err));
+        },
+      },
+    );
+  };
 
   const sensors = useSensors(
     useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
@@ -134,9 +222,21 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
   };
   const updateStep = (id: string, patch: Partial<OnboardingStepDef>) =>
     setSteps(steps.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+
   const deleteStep = (id: string) => {
+    const index = steps.findIndex((s) => s.id === id);
+    const removed = steps[index];
+    if (!removed) return;
     setSteps(steps.filter((s) => s.id !== id));
     if (sel.kind === "step" && sel.id === id) setSel({ kind: "welcome" });
+    toast.undo(`Deleted “${removed.title || "Untitled"}”`, () => {
+      const current = structureRef.current;
+      if (!current || current.steps.some((s) => s.id === removed.id)) return;
+      const next = [...current.steps];
+      next.splice(Math.min(index, next.length), 0, removed);
+      commitStructure({ ...current, steps: next });
+      setSel({ kind: "step", id: removed.id });
+    });
   };
 
   const addField = (stepId: string, field: OnboardingFieldDef) =>
@@ -149,8 +249,26 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
           : s,
       ),
     );
-  const deleteField = (stepId: string, fieldId: string) =>
+  const deleteField = (stepId: string, fieldId: string) => {
+    const step = steps.find((s) => s.id === stepId);
+    const index = step?.fields.findIndex((f) => f.id === fieldId) ?? -1;
+    const removed = step?.fields[index];
+    if (!removed) return;
     setSteps(steps.map((s) => (s.id === stepId ? { ...s, fields: s.fields.filter((f) => f.id !== fieldId) } : s)));
+    toast.undo(`Deleted “${removed.label || fieldTypeMeta(removed.type).displayName}”`, () => {
+      const current = structureRef.current;
+      if (!current) return;
+      commitStructure({
+        ...current,
+        steps: current.steps.map((s) => {
+          if (s.id !== stepId || s.fields.some((f) => f.id === removed.id)) return s;
+          const fields = [...s.fields];
+          fields.splice(Math.min(index, fields.length), 0, removed);
+          return { ...s, fields };
+        }),
+      });
+    });
+  };
 
   const onStepsDragEnd = (event: DragEndEvent) => {
     const { active, over } = event;
@@ -174,6 +292,8 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
   const setPreviewAnswer = (id: string, value: OnboardingAnswerValue) =>
     setPreviewAnswers((prev) => ({ ...prev, [id]: value }));
 
+  const saving = queued || update.isPending;
+
   return (
     <div className="space-y-5">
       {/* Toolbar */}
@@ -189,36 +309,28 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
             All forms
           </Button>
           <input
+            ref={nameRef}
+            aria-label="Form name"
             value={name}
             onChange={(e) => setName(e.target.value)}
-            onBlur={() => name.trim() && name !== data?.form.name && update.mutate({ id: formId, name: name.trim() })}
-            className="app-input max-w-xs text-sm font-semibold"
+            onBlur={saveName}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") e.currentTarget.blur();
+            }}
+            className="app-input max-w-xs text-base font-semibold sm:text-sm"
             placeholder="Form name"
           />
-          {isDefault ? (
-            <span className="rounded-[4px] bg-[var(--brand-200)] px-2 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-700)]">
-              DEFAULT
-            </span>
-          ) : (
-            <button
-              type="button"
-              onClick={() => {
-                setIsDefault(true);
-                update.mutate({ id: formId, isDefault: true });
-              }}
-              className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-700)] hover:underline"
-            >
-              Make default
-            </button>
-          )}
+          {data?.form.isDefault ? <span className={defaultBadgeClass}>Default</span> : null}
         </div>
-        <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-          {update.isPending ? "Saving…" : "Saved ✓"}
-        </span>
+        <SaveStatus
+          saving={saving}
+          failed={saveFailed}
+          edited={edited}
+          onRetry={() => structureRef.current && save(structureRef.current)}
+        />
       </div>
 
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        {/* ── 01 // Structure ── */}
         <div className="lg:col-span-4">
           <SettingsCard title="Structure" bodyClassName="space-y-1">
             <OutlineItem
@@ -227,9 +339,7 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
               active={sel.kind === "welcome"}
               onClick={() => setSel({ kind: "welcome" })}
             />
-            <p className="px-1 pt-3 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-              Steps
-            </p>
+            <p className="px-1 pt-3 text-xs font-medium text-[var(--text-4)]">Steps</p>
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onStepsDragEnd}>
               <SortableContext items={steps.map((s) => s.id)} strategy={verticalListSortingStrategy}>
                 <div className="space-y-1">
@@ -265,45 +375,59 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
           </SettingsCard>
         </div>
 
-        {/* ── 02 // {selection} ── */}
         <div className="lg:col-span-8">
-          <SettingsCard title={editorTitle} bodyClassName="space-y-4">
-            {sel.kind === "welcome" && (
-              <WelcomeEditor structure={structure} onChange={(welcome) => commitStructure({ ...structure, welcome })} />
-            )}
-            {sel.kind === "review" && (
-              <ReviewEditor structure={structure} onChange={(review) => commitStructure({ ...structure, review })} />
-            )}
-            {selStep && (
-              <StepEditor
-                step={selStep}
-                sensors={sensors}
-                onStepChange={(patch) => updateStep(selStep.id, patch)}
-                onFieldChange={(fieldId, patch) => updateField(selStep.id, fieldId, patch)}
-                onFieldDelete={(fieldId) => deleteField(selStep.id, fieldId)}
-                onFieldsDragEnd={onFieldsDragEnd(selStep.id)}
-                onAddField={() => setPaletteOpen(true)}
+          <SettingsCard
+            title={editorTitle}
+            right={
+              <Segmented
+                label="Show"
+                value={mode}
+                onChange={setMode}
+                options={[
+                  { value: "edit", label: "Edit" },
+                  { value: "preview", label: "Preview" },
+                ]}
               />
+            }
+            bodyClassName="space-y-4"
+          >
+            {mode === "preview" ? (
+              // What the client sees on this screen, using the copy being edited.
+              <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-canvas)] p-4 sm:p-6">
+                <div className="mx-auto max-w-md">
+                  <StepPreview
+                    structure={structure}
+                    selStep={selStep}
+                    sel={sel}
+                    answers={previewAnswers}
+                    setAnswer={setPreviewAnswer}
+                  />
+                </div>
+              </div>
+            ) : (
+              <>
+                {sel.kind === "welcome" && (
+                  <WelcomeEditor structure={structure} onChange={(welcome) => commitStructure({ ...structure, welcome })} />
+                )}
+                {sel.kind === "review" && (
+                  <ReviewEditor structure={structure} onChange={(review) => commitStructure({ ...structure, review })} />
+                )}
+                {selStep && (
+                  <StepEditor
+                    step={selStep}
+                    sensors={sensors}
+                    onStepChange={(patch) => updateStep(selStep.id, patch)}
+                    onFieldChange={(fieldId, patch) => updateField(selStep.id, fieldId, patch)}
+                    onFieldDelete={(fieldId) => deleteField(selStep.id, fieldId)}
+                    onFieldsDragEnd={onFieldsDragEnd(selStep.id)}
+                    onAddField={() => setPaletteOpen(true)}
+                  />
+                )}
+              </>
             )}
           </SettingsCard>
         </div>
-
       </div>
-
-      {/* ── 03 // Preview — full-width 16:9 viewport, mirrors the public flow ── */}
-      <SettingsCard title="Preview" right="LIVE">
-        <div className="aspect-[16/9] w-full overflow-auto rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-canvas)]">
-          <div className="mx-auto max-w-2xl px-6 py-8">
-            <StepPreview
-              structure={structure}
-              selStep={selStep}
-              sel={sel}
-              answers={previewAnswers}
-              setAnswer={setPreviewAnswer}
-            />
-          </div>
-        </div>
-      </SettingsCard>
 
       {paletteOpen && selStep && (
         <AddFieldPalette
@@ -314,6 +438,52 @@ export function OnboardingFormBuilder({ formId, onBack }: { formId: string; onBa
         />
       )}
     </div>
+  );
+}
+
+// ─── Save status ────────────────────────────────────────────────────────────────
+
+function SaveStatus({
+  saving,
+  failed,
+  edited,
+  onRetry,
+}: {
+  saving: boolean;
+  failed: boolean;
+  edited: boolean;
+  onRetry: () => void;
+}) {
+  const base = "inline-flex items-center gap-1.5 text-xs";
+  if (saving) {
+    return (
+      <span className={cn(base, "text-[var(--text-4)]")} aria-live="polite">
+        <Spinner size="xs" tone="muted" />
+        Saving…
+      </span>
+    );
+  }
+  if (failed) {
+    return (
+      <span className={cn(base, "text-[var(--danger-600)]")} aria-live="polite">
+        Couldn&apos;t save
+        <Button type="button" variant="tertiary" size="xs" onClick={onRetry}>
+          Try again
+        </Button>
+      </span>
+    );
+  }
+  return (
+    <span className={cn(base, "text-[var(--text-4)]")} aria-live="polite">
+      {edited ? (
+        <>
+          <span className="widget-status-dot widget-status-dot--success" />
+          Saved
+        </>
+      ) : (
+        "Changes save as you go"
+      )}
+    </span>
   );
 }
 
@@ -364,7 +534,7 @@ function SortableStepRow({
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
       className={cn(
-        "group flex items-center gap-1.5 rounded-[8px] px-2 py-1.5 transition",
+        "flex items-center gap-1.5 rounded-[8px] px-2 py-1.5 transition",
         active ? "bg-[var(--brand-200)]" : "hover:bg-[var(--surface-1)]",
         isDragging && "opacity-60",
       )}
@@ -374,7 +544,7 @@ function SortableStepRow({
         className="cursor-grab text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
         {...attributes}
         {...listeners}
-        aria-label="Drag to reorder"
+        aria-label={`Drag to reorder ${step.title || "step"}`}
       >
         <Bars2Icon className="h-4 w-4" />
       </button>
@@ -386,14 +556,15 @@ function SortableStepRow({
           active ? "font-semibold text-[var(--brand-800)]" : "text-[var(--text-2)]",
         )}
       >
-        <span className="font-mono text-[10px] text-[var(--text-4)]">{index < 10 ? `0${index}` : index} </span>
+        <span className="text-xs text-[var(--text-4)]">{index}. </span>
         {step.title || "Untitled"}
       </button>
+      {/* Always visible (a hover-only control can't be found on a touch screen), but quiet. */}
       <button
         type="button"
         onClick={onDelete}
-        className="text-[var(--text-4)] opacity-0 transition hover:text-[var(--danger-500)] group-hover:opacity-100"
-        aria-label="Delete step"
+        className="text-[var(--text-4)] opacity-60 transition hover:text-[var(--danger-500)] hover:opacity-100 focus-visible:opacity-100"
+        aria-label={`Delete ${step.title || "step"}`}
       >
         <TrashIcon className="h-3.5 w-3.5" />
       </button>
@@ -422,9 +593,9 @@ function LabeledInput({
     <label className="block space-y-1.5">
       <span className="app-field-label">{label}</span>
       {textarea ? (
-        <textarea className="app-textarea text-sm" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows ?? 3} />
+        <textarea className="app-textarea text-base sm:text-sm" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} rows={rows ?? 3} />
       ) : (
-        <input className="app-input text-sm" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
+        <input className="app-input text-base sm:text-sm" value={value} onChange={(e) => onChange(e.target.value)} placeholder={placeholder} />
       )}
     </label>
   );
@@ -441,18 +612,17 @@ function WelcomeEditor({
   const patch = (p: Partial<OnboardingFormStructure["welcome"]>) => onChange({ ...w, ...p });
   return (
     <div className="space-y-4">
-      <p className="text-sm text-[var(--text-3)]">
-        The landing page clients see first, before the form starts.
-      </p>
-      <LabeledInput label="Eyebrow" value={w.eyebrow ?? ""} onChange={(v) => patch({ eyebrow: v })} placeholder="Onboarding · ~3 mins" />
-      <LabeledInput label="Hero heading" value={w.heading} onChange={(v) => patch({ heading: v })} />
+      <p className="text-sm text-[var(--text-3)]">The first page clients see, before the form starts.</p>
+      <LabeledInput label="Title" value={w.heading} onChange={(v) => patch({ heading: v })} />
+      <LabeledInput label="Line above the title" value={w.eyebrow ?? ""} onChange={(v) => patch({ eyebrow: v })} placeholder="Onboarding · ~3 mins" />
       <LabeledInput label="Sub-heading" value={w.subheading ?? ""} onChange={(v) => patch({ subheading: v })} textarea rows={2} />
       <div className="space-y-2">
         <span className="app-field-label">Bullets</span>
         {w.bullets.map((b, i) => (
           <div key={i} className="flex items-center gap-2">
             <input
-              className="app-input text-sm"
+              aria-label={`Bullet ${i + 1}`}
+              className="app-input text-base sm:text-sm"
               value={b}
               onChange={(e) => patch({ bullets: w.bullets.map((x, j) => (j === i ? e.target.value : x)) })}
             />
@@ -467,9 +637,15 @@ function WelcomeEditor({
           </div>
         ))}
         {w.bullets.length < 8 && (
-          <button type="button" onClick={() => patch({ bullets: [...w.bullets, ""] })} className="text-xs text-[var(--brand-700)] hover:underline">
-            + Add bullet
-          </button>
+          <Button
+            type="button"
+            variant="tertiary"
+            size="xs"
+            leadingIcon={<PlusIcon className="h-3.5 w-3.5" />}
+            onClick={() => patch({ bullets: [...w.bullets, ""] })}
+          >
+            Add bullet
+          </Button>
         )}
       </div>
       <LabeledInput label="Button label" value={w.ctaLabel ?? ""} onChange={(v) => patch({ ctaLabel: v })} placeholder="Get started" />
@@ -489,12 +665,11 @@ function ReviewEditor({
   return (
     <div className="space-y-4">
       <p className="text-sm text-[var(--text-3)]">
-        The final step of the form: clients see a summary of every answer, then submit. The summary
-        list is generated automatically — here you edit the copy shown around it.
+        The last screen lists every answer for the client to check. Edit the words around that list.
       </p>
       <LabeledInput label="Intro line" value={r.blurb ?? ""} onChange={(v) => patch({ blurb: v })} placeholder="Quick check before you send…" />
       <LabeledInput label="Reassurance note" value={r.legal ?? ""} onChange={(v) => patch({ legal: v })} textarea rows={2} />
-      <LabeledInput label="Submit fine-print" value={r.agreement ?? ""} onChange={(v) => patch({ agreement: v })} textarea rows={3} />
+      <LabeledInput label="Small print by Submit" value={r.agreement ?? ""} onChange={(v) => patch({ agreement: v })} textarea rows={3} />
     </div>
   );
 }
@@ -577,11 +752,12 @@ function SortableFieldRow({
   const meta = fieldTypeMeta(field.type);
   const isSystem = Boolean(field.systemKey);
   const isRecommended = field.systemKey ? RECOMMENDED.has(field.systemKey) : false;
+  const title = field.label || meta.displayName;
   return (
     <div
       ref={setNodeRef}
       style={{ transform: CSS.Transform.toString(transform), transition }}
-      className={cn("rounded-[8px] border border-[var(--border-2)] bg-white", isDragging && "opacity-60")}
+      className={cn("rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)]", isDragging && "opacity-60")}
     >
       <div className="flex items-center gap-1.5 px-2 py-1.5">
         <button
@@ -589,22 +765,22 @@ function SortableFieldRow({
           className="cursor-grab text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
           {...attributes}
           {...listeners}
-          aria-label="Drag to reorder"
+          aria-label={`Drag to reorder ${title}`}
         >
           <Bars2Icon className="h-4 w-4" />
         </button>
-        <button type="button" onClick={onToggle} className="flex min-w-0 flex-1 items-center gap-2 text-left">
-          {expanded ? <ChevronDownIcon className="h-3.5 w-3.5 text-[var(--text-4)]" /> : <ChevronRightIcon className="h-3.5 w-3.5 text-[var(--text-4)]" />}
-          <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-2)]">{field.label || meta.displayName}</span>
-          <span className="rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-1.5 py-0.5 font-mono text-[10px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]">
-            {isSystem ? "Client" : meta.displayName}
+        <button type="button" onClick={onToggle} aria-expanded={expanded} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {expanded ? <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" /> : <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />}
+          <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-2)]">{title}</span>
+          <span className="shrink-0 rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-1.5 py-0.5 text-[11px] text-[var(--text-4)]">
+            {isSystem ? "Client record" : meta.displayName}
           </span>
         </button>
         <button
           type="button"
           onClick={onDelete}
-          className="text-[var(--text-4)] transition hover:text-[var(--danger-500)]"
-          aria-label="Delete field"
+          className="text-[var(--text-4)] opacity-60 transition hover:text-[var(--danger-500)] hover:opacity-100 focus-visible:opacity-100"
+          aria-label={`Delete ${title}`}
         >
           <TrashIcon className="h-3.5 w-3.5" />
         </button>
@@ -613,9 +789,9 @@ function SortableFieldRow({
         <div className="space-y-3 border-t border-[var(--border-3)] px-3 py-3">
           <FieldEditor field={field} onChange={onChange} />
           {isRecommended && (
-            <p className="flex items-start gap-1.5 text-[11px] text-amber-700">
+            <p className="flex items-start gap-1.5 text-[11px] text-[var(--warning-500)]">
               <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0" />
-              Recommended field — removing it may leave new client records incomplete.
+              Recommended. Without it, new client records may be incomplete.
             </p>
           )}
         </div>
@@ -645,7 +821,7 @@ function FieldEditor({ field, onChange }: { field: OnboardingFieldDef; onChange:
       <LabeledInput label="Label" value={field.label} onChange={(v) => onChange({ label: v })} />
       {field.type === "bank_details" ? (
         <p className="text-[11px] text-[var(--text-4)]">
-          Encrypted bank capture. The account/sort-code inputs are built in and can&apos;t be edited.
+          Bank details are stored encrypted. The account number and sort code boxes are built in.
         </p>
       ) : (
         <>
@@ -654,73 +830,39 @@ function FieldEditor({ field, onChange }: { field: OnboardingFieldDef; onChange:
             <LabeledInput label="Placeholder (optional)" value={field.placeholder ?? ""} onChange={(v) => onChange({ placeholder: v })} />
           )}
           {(field.type === "select" || field.type === "multiselect") && (
-            <OptionsEditor field={field} onChange={onChange} />
+            <OptionsEditor options={field.options ?? []} onChange={(options) => onChange({ options })} />
           )}
-          <div className="flex flex-wrap items-center gap-4">
+          <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
             {REQUIRABLE.has(field.type) && (
-              <label className="flex items-center gap-2 text-sm text-[var(--text-2)]">
-                <input
-                  type="checkbox"
-                  className="app-checkbox"
+              <div className="flex items-center gap-2">
+                <Switch
                   checked={Boolean(field.required)}
-                  onChange={(e) => onChange({ required: e.target.checked })}
+                  onChange={(required) => onChange({ required })}
+                  label="Required"
                 />
-                Required
-              </label>
+                <span className="text-sm text-[var(--text-2)]">Required</span>
+              </div>
             )}
             {WIDTH_TYPES.has(field.type) && (
-              <label className="flex items-center gap-2 text-sm text-[var(--text-2)]">
-                Width
-                <select
-                  className="app-input h-8 w-auto text-sm"
+              <div className="flex items-center gap-2">
+                <span className="text-sm text-[var(--text-2)]">Width</span>
+                <Segmented
+                  label="Width"
                   value={cfg.width ?? "full"}
-                  onChange={(e) => setCfg({ width: e.target.value as "full" | "half" })}
-                >
-                  <option value="full">Full</option>
-                  <option value="half">Half</option>
-                </select>
-              </label>
+                  onChange={(width) => setCfg({ width })}
+                  options={[
+                    { value: "full", label: "Full" },
+                    { value: "half", label: "Half" },
+                  ]}
+                />
+              </div>
             )}
           </div>
           {field.systemKey && (
-            <p className="font-mono text-[10px] text-[var(--text-4)]">Maps to client field: {field.systemKey}</p>
+            <p className="text-[11px] text-[var(--text-4)]">The answer is saved on the client record.</p>
           )}
         </>
       )}
-    </div>
-  );
-}
-
-function OptionsEditor({ field, onChange }: { field: OnboardingFieldDef; onChange: (patch: Partial<OnboardingFieldDef>) => void }) {
-  const options = field.options ?? [];
-  const set = (next: typeof options) => onChange({ options: next });
-  return (
-    <div className="space-y-2">
-      <span className="app-field-label">Options</span>
-      {options.map((o, i) => (
-        <div key={o.id} className="flex items-center gap-2">
-          <input
-            className="app-input text-sm"
-            value={o.label}
-            onChange={(e) => set(options.map((x, j) => (j === i ? { ...x, label: e.target.value } : x)))}
-          />
-          <button
-            type="button"
-            onClick={() => set(options.filter((_, j) => j !== i))}
-            className="text-[var(--text-4)] hover:text-[var(--danger-500)]"
-            aria-label="Remove option"
-          >
-            <TrashIcon className="h-4 w-4" />
-          </button>
-        </div>
-      ))}
-      <button
-        type="button"
-        onClick={() => set([...options, { id: newId("opt"), label: `Option ${options.length + 1}` }])}
-        className="text-xs text-[var(--brand-700)] hover:underline"
-      >
-        + Add option
-      </button>
     </div>
   );
 }
@@ -738,6 +880,12 @@ const PREVIEW_BANK: BankInput = {
 };
 const PREVIEW_BANK_SUMMARY: BankSummary = { onFile: false, currency: null, accountNumberLast4: null };
 
+/**
+ * One screen of the client's onboarding flow, drawn with the copy being edited. Mirrors the
+ * live page (`src/app/onboarding/[token]/onboarding-flow.tsx`): the welcome screen shows the
+ * title on the blue panel AND the line above / sub-heading beside it, and the review screen
+ * shows the intro, the answer list, the reassurance note and the small print.
+ */
 function StepPreview({
   structure,
   selStep,
@@ -757,14 +905,31 @@ function StepPreview({
   if (sel.kind === "welcome") {
     const w = structure.welcome;
     return (
-      <div className="space-y-3">
-        {w.eyebrow ? <p className="font-mono text-[11px] uppercase tracking-[0.18em] text-[var(--text-4)]">{w.eyebrow}</p> : null}
-        <h2 className="text-xl font-semibold text-[var(--text-1)]">{w.subheading || w.heading}</h2>
-        <ul className="space-y-2 text-sm text-[var(--text-3)]">
-          {w.bullets.map((b, i) => (
-            <li key={i}>• {b}</li>
-          ))}
-        </ul>
+      <div className="space-y-6">
+        <div
+          className="rounded-[10px] px-5 py-6 text-white"
+          style={{ background: "linear-gradient(140deg, var(--brand-700) 0%, var(--brand-800) 100%)" }}
+        >
+          <p className="text-2xl leading-tight tracking-[-0.02em]" style={{ fontFamily: "var(--font-display)" }}>
+            {w.heading || "Title"}
+          </p>
+        </div>
+        <div className="space-y-2">
+          {w.eyebrow ? (
+            <p className="font-mono text-[11px] font-semibold uppercase tracking-[0.18em] text-[var(--text-4)]">{w.eyebrow}</p>
+          ) : null}
+          {w.subheading ? <h2 className="text-xl font-semibold text-[var(--text-1)]">{w.subheading}</h2> : null}
+        </div>
+        {w.bullets.length > 0 && (
+          <ul className="space-y-3 text-sm leading-relaxed text-[var(--text-3)]">
+            {w.bullets.map((b, i) => (
+              <li key={i} className="flex gap-2">
+                <CheckCircleIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--brand-700)]" />
+                {b}
+              </li>
+            ))}
+          </ul>
+        )}
         <Button variant="primary" className="app-button-md w-full" disabled>
           {w.ctaLabel || "Get started"}
         </Button>
@@ -773,10 +938,30 @@ function StepPreview({
   }
 
   if (sel.kind === "review" || !selStep) {
+    const r = structure.review;
     return (
-      <p className="text-sm text-[var(--text-4)]">
-        The review screen is auto-generated from the steps — a tap-to-edit summary of every answer.
-      </p>
+      <div className="space-y-4">
+        {r.blurb ? <p className="text-sm text-[var(--text-3)]">{r.blurb}</p> : null}
+        <ul className="divide-y divide-[var(--border-3)] rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]">
+          {structure.steps.map((s) => (
+            <li key={s.id} className="flex items-center justify-between gap-3 px-4 py-3">
+              <div className="min-w-0">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-[var(--text-4)]">{s.title || "Untitled"}</p>
+                <p className="truncate text-sm text-[var(--text-2)]">The client&apos;s answers</p>
+              </div>
+              <span className="app-button app-button-tertiary app-button-xs" aria-hidden>
+                Edit
+              </span>
+            </li>
+          ))}
+        </ul>
+        {r.legal ? (
+          <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3 text-xs leading-relaxed text-[var(--text-3)]">
+            {r.legal}
+          </div>
+        ) : null}
+        {r.agreement ? <p className="text-xs leading-relaxed text-[var(--text-4)]">{r.agreement}</p> : null}
+      </div>
     );
   }
 

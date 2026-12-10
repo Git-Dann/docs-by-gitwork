@@ -13,34 +13,62 @@
  *
  * Edits are held locally and saved explicitly. An autosave-per-keystroke on a master
  * template is the wrong trade: this is the document every future client kit is minted
- * from, so a half-typed label should not be what a new kit freezes.
+ * from, so a half-typed label should not be what a new kit freezes. The Save sits in a
+ * bar stuck to the bottom of the page while there are unsaved edits, and leaving with
+ * unsaved edits asks first.
+ *
+ * Rows match the Onboarding builder: collapsed until clicked, titled with the label, and
+ * reordered by a drag handle (dnd-kit, so the keyboard can reorder them too).
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  ArrowDownIcon,
+  DndContext,
+  closestCenter,
+  KeyboardSensor,
+  PointerSensor,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+} from "@dnd-kit/core";
+import {
+  SortableContext,
+  arrayMove,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from "@dnd-kit/sortable";
+import { CSS } from "@dnd-kit/utilities";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import {
   ArrowLeftIcon,
-  ArrowUpIcon,
+  Bars2Icon,
+  ChevronDownIcon,
+  ChevronRightIcon,
   PlusIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { Segmented } from "@/components/ui/segmented";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { OptionsEditor } from "@/components/settings/onboarding/options-editor";
+import { defaultBadgeClass } from "@/components/settings/onboarding/template-list";
 import { useToast } from "@/components/ui/toast";
 import { useLaunchpadTemplate, useUpdateLaunchpadTemplate } from "@/hooks/use-launchpad";
 import { LAUNCHPAD_FIELD_TYPE_REGISTRY } from "@/lib/launchpad/field-types";
 import { allFields } from "@/lib/launchpad/structure";
-import { LAUNCHPAD_DOC_KEYS } from "@/types/launchpad";
+import { cn } from "@/lib/format";
 import type {
+  LaunchpadDocKey,
   LaunchpadFieldDef,
   LaunchpadFieldType,
   LaunchpadModule,
   LaunchpadStructure,
 } from "@/types/launchpad";
 
-const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
-
-/** Types offered in the palette, in the order an operator reaches for them. */
+/** Types offered in the Add field menu, in the order an operator reaches for them. */
 const PALETTE: LaunchpadFieldType[] = [
   "checklist_item",
   "link",
@@ -54,13 +82,11 @@ const PALETTE: LaunchpadFieldType[] = [
   "static",
 ];
 
-function move<T>(list: T[], from: number, to: number): T[] {
-  if (to < 0 || to >= list.length) return list;
-  const next = [...list];
-  const [item] = next.splice(from, 1);
-  next.splice(to, 0, item);
-  return next;
-}
+const DOC_OPTIONS: { value: LaunchpadDocKey; label: string }[] = [
+  { value: "cookie", label: "Cookie policy" },
+  { value: "terms", label: "Terms" },
+  { value: "privacy", label: "Privacy policy" },
+];
 
 /** A structure-unique id. The id is the answer key AND the `LaunchpadItem.itemId`, so
  *  a collision would make two requirements share one status row. */
@@ -71,11 +97,18 @@ function freshId(structure: LaunchpadStructure, base: string): string {
   return candidate;
 }
 
+function plural(n: number, word: string): string {
+  return `${n} ${word}${n === 1 ? "" : "s"}`;
+}
+
 export function LaunchpadTemplateBuilder({
   templateId,
+  focusName = false,
   onBack,
 }: {
   templateId: string;
+  /** A brand-new template: put the caret in its name so "Untitled Launchpad" gets replaced. */
+  focusName?: boolean;
   onBack: () => void;
 }) {
   const { data, isPending } = useLaunchpadTemplate(templateId);
@@ -85,17 +118,51 @@ export function LaunchpadTemplateBuilder({
   const [structure, setStructure] = useState<LaunchpadStructure | null>(null);
   const [name, setName] = useState("");
   const [openModule, setOpenModule] = useState<string | null>(null);
+  const [openField, setOpenField] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
+  const [leaving, setLeaving] = useState(false);
+  const loadedRef = useRef<string | null>(null);
+  const nameRef = useRef<HTMLInputElement>(null);
+  /** Always the latest structure, for undo handlers that run after a later render. */
+  const structureRef = useRef<LaunchpadStructure | null>(null);
 
   const template = data?.template;
 
+  // Load once per template. A refetch after Save must not collapse the open module or
+  // overwrite edits made while it was in flight.
   useEffect(() => {
-    if (!template) return;
+    if (!template || loadedRef.current === template.id) return;
+    loadedRef.current = template.id;
+    structureRef.current = template.structure;
     setStructure(template.structure);
     setName(template.name);
     setOpenModule(template.structure.modules[0]?.id ?? null);
     setDirty(false);
   }, [template]);
+
+  useEffect(() => {
+    if (focusName && structure && nameRef.current && document.activeElement !== nameRef.current) {
+      nameRef.current.focus();
+      nameRef.current.select();
+    }
+    // Only when the template first appears.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [focusName, structure === null]);
+
+  // Closing the tab or reloading with unsaved edits: the browser's own "Leave site?" prompt.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
+  const sensors = useSensors(
+    useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates }),
+  );
 
   const itemCount = useMemo(
     () =>
@@ -104,54 +171,51 @@ export function LaunchpadTemplateBuilder({
   );
 
   const edit = (next: LaunchpadStructure) => {
+    structureRef.current = next;
     setStructure(next);
     setDirty(true);
   };
 
-  const patchModule = (moduleId: string, patch: Partial<LaunchpadModule>) => {
+  const mapModules = (fn: (m: LaunchpadModule) => LaunchpadModule) => {
     if (!structure) return;
-    edit({
-      modules: structure.modules.map((m) => (m.id === moduleId ? { ...m, ...patch } : m)),
-    });
+    edit({ modules: structure.modules.map(fn) });
   };
 
-  const patchField = (moduleId: string, fieldId: string, patch: Partial<LaunchpadFieldDef>) => {
-    if (!structure) return;
-    edit({
-      modules: structure.modules.map((m) =>
-        m.id === moduleId
-          ? { ...m, fields: m.fields.map((f) => (f.id === fieldId ? { ...f, ...patch } : f)) }
-          : m,
-      ),
-    });
-  };
+  const patchModule = (moduleId: string, patch: Partial<LaunchpadModule>) =>
+    mapModules((m) => (m.id === moduleId ? { ...m, ...patch } : m));
+
+  const patchField = (moduleId: string, fieldId: string, patch: Partial<LaunchpadFieldDef>) =>
+    mapModules((m) =>
+      m.id === moduleId
+        ? { ...m, fields: m.fields.map((f) => (f.id === fieldId ? { ...f, ...patch } : f)) }
+        : m,
+    );
 
   const addField = (moduleId: string, type: LaunchpadFieldType) => {
     if (!structure) return;
     const base = LAUNCHPAD_FIELD_TYPE_REGISTRY[type].makeDefault();
     const id = freshId(structure, type === "checklist_item" ? "requirement" : type);
-    edit({
-      modules: structure.modules.map((m) =>
-        m.id === moduleId ? { ...m, fields: [...m.fields, { ...base, id }] } : m,
-      ),
-    });
+    mapModules((m) => (m.id === moduleId ? { ...m, fields: [...m.fields, { ...base, id }] } : m));
+    setOpenField(id);
   };
 
   const removeField = (moduleId: string, fieldId: string) => {
-    if (!structure) return;
-    edit({
-      modules: structure.modules.map((m) =>
-        m.id === moduleId ? { ...m, fields: m.fields.filter((f) => f.id !== fieldId) } : m,
-      ),
-    });
-  };
-
-  const moveField = (moduleId: string, index: number, delta: number) => {
-    if (!structure) return;
-    edit({
-      modules: structure.modules.map((m) =>
-        m.id === moduleId ? { ...m, fields: move(m.fields, index, index + delta) } : m,
-      ),
+    const target = structure?.modules.find((m) => m.id === moduleId);
+    const index = target?.fields.findIndex((f) => f.id === fieldId) ?? -1;
+    const removed = target?.fields[index];
+    if (!removed) return;
+    mapModules((m) => (m.id === moduleId ? { ...m, fields: m.fields.filter((f) => f.id !== fieldId) } : m));
+    toast.undo(`Removed “${removed.label || LAUNCHPAD_FIELD_TYPE_REGISTRY[removed.type].displayName}”`, () => {
+      const current = structureRef.current;
+      if (!current) return;
+      edit({
+        modules: current.modules.map((m) => {
+          if (m.id !== moduleId || m.fields.some((f) => f.id === removed.id)) return m;
+          const fields = [...m.fields];
+          fields.splice(Math.min(index, fields.length), 0, removed);
+          return { ...m, fields };
+        }),
+      });
     });
   };
 
@@ -160,9 +224,7 @@ export function LaunchpadTemplateBuilder({
     const taken = new Set(structure.modules.map((m) => m.id));
     let id = "module";
     for (let i = 2; taken.has(id); i += 1) id = `module_${i}`;
-    edit({
-      modules: [...structure.modules, { id, title: "New module", blurb: "", fields: [] }],
-    });
+    edit({ modules: [...structure.modules, { id, title: "New module", blurb: "", fields: [] }] });
     setOpenModule(id);
   };
 
@@ -170,26 +232,71 @@ export function LaunchpadTemplateBuilder({
     if (!structure) return;
     // Named `target`, not `module` — `no-assign-module-variable` forbids assigning to
     // `module` because it shadows the CommonJS binding Next relies on.
-    const target = structure.modules.find((m) => m.id === moduleId);
+    const index = structure.modules.findIndex((m) => m.id === moduleId);
+    const target = structure.modules[index];
     if (!target) return;
-    if (
-      !window.confirm(
-        `Remove "${target.title}" and its ${target.fields.length} field(s) from this template? Kits already assigned keep their own frozen copy.`,
-      )
-    )
-      return;
     edit({ modules: structure.modules.filter((m) => m.id !== moduleId) });
+    toast.undo(`Removed “${target.title || "module"}”`, () => {
+      const current = structureRef.current;
+      if (!current || current.modules.some((m) => m.id === target.id)) return;
+      const modules = [...current.modules];
+      modules.splice(Math.min(index, modules.length), 0, target);
+      edit({ modules });
+    });
   };
 
-  const save = async () => {
-    if (!structure) return;
+  const onModulesDragEnd = (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!structure || !over || active.id === over.id) return;
+    const from = structure.modules.findIndex((m) => m.id === active.id);
+    const to = structure.modules.findIndex((m) => m.id === over.id);
+    if (from < 0 || to < 0) return;
+    edit({ modules: arrayMove(structure.modules, from, to) });
+  };
+
+  const onFieldsDragEnd = (moduleId: string) => (event: DragEndEvent) => {
+    const { active, over } = event;
+    if (!over || active.id === over.id) return;
+    mapModules((m) => {
+      if (m.id !== moduleId) return m;
+      const from = m.fields.findIndex((f) => f.id === active.id);
+      const to = m.fields.findIndex((f) => f.id === over.id);
+      if (from < 0 || to < 0) return m;
+      return { ...m, fields: arrayMove(m.fields, from, to) };
+    });
+  };
+
+  const save = async (): Promise<boolean> => {
+    if (!structure) return false;
     try {
       await update.mutateAsync({ id: templateId, name: name.trim() || "Untitled Launchpad", structure });
       setDirty(false);
       toast.success("Template saved.");
+      return true;
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : "Could not save the template.");
+      toast.error("Couldn't save the template", err instanceof Error ? err.message : undefined);
+      return false;
     }
+  };
+
+  const discard = () => {
+    if (!template || !structure) return;
+    const snapshot = { structure, name };
+    structureRef.current = template.structure;
+    setStructure(template.structure);
+    setName(template.name);
+    setDirty(false);
+    toast.undo("Changes discarded", () => {
+      structureRef.current = snapshot.structure;
+      setStructure(snapshot.structure);
+      setName(snapshot.name);
+      setDirty(true);
+    });
+  };
+
+  const back = () => {
+    if (dirty) setLeaving(true);
+    else onBack();
   };
 
   if (isPending || !structure || !template) {
@@ -198,41 +305,26 @@ export function LaunchpadTemplateBuilder({
 
   return (
     <div className="space-y-6">
-      <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="flex flex-wrap items-center gap-3">
         <Button
           type="button"
           variant="tertiary"
           size="sm"
           leadingIcon={<ArrowLeftIcon className="h-3.5 w-3.5" />}
-          onClick={onBack}
+          onClick={back}
         >
           All templates
         </Button>
-        <div className="flex flex-wrap items-center gap-2">
-          {dirty ? (
-            <span className="text-xs text-[var(--warning-500)]" style={{ fontFamily: MONO }}>
-              UNSAVED CHANGES
-            </span>
-          ) : null}
-          <Button
-            type="button"
-            variant="primary"
-            size="sm"
-            loading={update.isPending}
-            disabled={!dirty}
-            onClick={() => void save()}
-          >
-            Save template
-          </Button>
-        </div>
+        {template.isDefault ? <span className={defaultBadgeClass}>Default</span> : null}
       </div>
 
-      <SettingsCard title="Template" bodyClassName="space-y-4">
+      <SettingsCard title="Template" bodyClassName="space-y-2">
         {/* Stacked, not crammed — DESIGN.md's rail rule. */}
         <label className="block">
           <span className="app-field-label">Name</span>
           <input
-            className="app-input mt-1 text-sm"
+            ref={nameRef}
+            className="app-input mt-1 text-base sm:text-sm"
             value={name}
             onChange={(e) => {
               setName(e.target.value);
@@ -241,284 +333,341 @@ export function LaunchpadTemplateBuilder({
           />
         </label>
         <p className="text-xs text-[var(--text-4)]">
-          {structure.modules.length} module{structure.modules.length === 1 ? "" : "s"} ·{" "}
-          {itemCount} requirement{itemCount === 1 ? "" : "s"} · assigned to {template.kitCount}{" "}
-          client{template.kitCount === 1 ? "" : "s"}
+          {plural(structure.modules.length, "module")} · {plural(itemCount, "requirement")}
+          {template.kitCount > 0
+            ? ` · used by ${plural(template.kitCount, "client")}. Each keeps its own copy, so changes here only reach clients you assign it to next.`
+            : null}
         </p>
-        {template.kitCount > 0 ? (
-          <p className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2 text-xs leading-relaxed text-[var(--text-3)]">
-            {template.kitCount} client kit{template.kitCount === 1 ? "" : "s"} were minted from this
-            template and hold their own frozen copy. Saving changes here affects{" "}
-            <strong>new assignments only</strong> — nobody mid-way through their Launchpad will see
-            their questions change under them.
-          </p>
-        ) : null}
       </SettingsCard>
 
       <SettingsCard
         title="Modules"
         right={
-          <button
+          <Button
             type="button"
+            variant="secondary"
+            size="xs"
+            leadingIcon={<PlusIcon className="h-3.5 w-3.5" />}
             onClick={addModule}
-            className="app-button app-button-secondary app-button-xs"
           >
-            <PlusIcon className="h-3 w-3" />
             Module
-          </button>
+          </Button>
         }
         bodyClassName="space-y-2"
       >
-        {structure.modules.map((module, moduleIndex) => {
-          const open = openModule === module.id;
-          return (
-            <div
-              key={module.id}
-              className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]"
-            >
-              {/* Header row: controls sit in their own row, never beside the fields. */}
-              <div className="flex flex-wrap items-center gap-2 px-3 py-2.5">
-                <button
-                  type="button"
-                  onClick={() => setOpenModule(open ? null : module.id)}
-                  className="min-w-0 flex-1 text-left"
-                >
-                  <span className="text-sm font-medium text-[var(--text-1)]">{module.title}</span>
-                  <span className="ml-2 text-xs text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                    {module.fields.length} FIELD{module.fields.length === 1 ? "" : "S"}
-                    {module.alwaysOn ? " · ALWAYS ON" : ""}
-                  </span>
-                </button>
-                <div className="flex shrink-0 items-center gap-1">
-                  <button
-                    type="button"
-                    aria-label="Move module up"
-                    className="app-button app-button-tertiary app-button-icon-sm"
-                    onClick={() => edit({ modules: move(structure.modules, moduleIndex, moduleIndex - 1) })}
-                  >
-                    <ArrowUpIcon className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Move module down"
-                    className="app-button app-button-tertiary app-button-icon-sm"
-                    onClick={() => edit({ modules: move(structure.modules, moduleIndex, moduleIndex + 1) })}
-                  >
-                    <ArrowDownIcon className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    aria-label="Remove module"
-                    className="app-button app-button-tertiary app-button-icon-sm"
-                    onClick={() => removeModule(module.id)}
-                  >
-                    <TrashIcon className="h-3.5 w-3.5" />
-                  </button>
+        <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onModulesDragEnd}>
+          <SortableContext items={structure.modules.map((m) => m.id)} strategy={verticalListSortingStrategy}>
+            {structure.modules.map((module) => (
+              <SortableModule
+                key={module.id}
+                module={module}
+                open={openModule === module.id}
+                onToggle={() => setOpenModule(openModule === module.id ? null : module.id)}
+                onRemove={() => removeModule(module.id)}
+              >
+                <label className="block">
+                  <span className="app-field-label">Module title</span>
+                  <input
+                    className="app-input mt-1 text-base sm:text-sm"
+                    value={module.title}
+                    onChange={(e) => patchModule(module.id, { title: e.target.value })}
+                  />
+                </label>
+                <label className="block">
+                  <span className="app-field-label">Intro line</span>
+                  <textarea
+                    className="app-textarea mt-1 text-base sm:text-sm"
+                    rows={2}
+                    value={module.blurb ?? ""}
+                    onChange={(e) => patchModule(module.id, { blurb: e.target.value })}
+                  />
+                </label>
+                <label className="flex items-center gap-2.5">
+                  <input
+                    type="checkbox"
+                    className="app-checkbox"
+                    checked={Boolean(module.alwaysOn)}
+                    onChange={(e) => patchModule(module.id, { alwaysOn: e.target.checked })}
+                  />
+                  <span className="text-sm text-[var(--text-2)]">Always on (can&apos;t be switched off for a client)</span>
+                </label>
+
+                <div className="space-y-1.5">
+                  <span className="app-field-label">Fields</span>
+                  <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onFieldsDragEnd(module.id)}>
+                    <SortableContext items={module.fields.map((f) => f.id)} strategy={verticalListSortingStrategy}>
+                      {module.fields.map((field) => (
+                        <SortableFieldRow
+                          key={field.id}
+                          field={field}
+                          open={openField === field.id}
+                          onToggle={() => setOpenField(openField === field.id ? null : field.id)}
+                          onPatch={(patch) => patchField(module.id, field.id, patch)}
+                          onRemove={() => removeField(module.id, field.id)}
+                        />
+                      ))}
+                    </SortableContext>
+                  </DndContext>
+                  {module.fields.length === 0 ? (
+                    <p className="rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-4 text-center text-xs text-[var(--text-4)]">
+                      No fields yet.
+                    </p>
+                  ) : null}
+                  <AddFieldMenu onPick={(type) => addField(module.id, type)} />
                 </div>
-              </div>
-
-              {open ? (
-                <div className="space-y-4 border-t border-[var(--border-1)] p-3">
-                  <label className="block">
-                    <span className="app-field-label">Module title</span>
-                    <input
-                      className="app-input mt-1 text-sm"
-                      value={module.title}
-                      onChange={(e) => patchModule(module.id, { title: e.target.value })}
-                    />
-                  </label>
-                  <label className="block">
-                    <span className="app-field-label">Intro line</span>
-                    <textarea
-                      className="app-textarea mt-1 text-sm"
-                      rows={2}
-                      value={module.blurb ?? ""}
-                      onChange={(e) => patchModule(module.id, { blurb: e.target.value })}
-                    />
-                  </label>
-                  <label className="flex items-center gap-2.5">
-                    <input
-                      type="checkbox"
-                      className="app-checkbox"
-                      checked={Boolean(module.alwaysOn)}
-                      onChange={(e) => patchModule(module.id, { alwaysOn: e.target.checked })}
-                    />
-                    <span className="text-sm text-[var(--text-2)]">
-                      Always on — can&apos;t be switched off per client
-                    </span>
-                  </label>
-
-                  <div className="space-y-2">
-                    {module.fields.map((field, fieldIndex) => (
-                      <FieldEditor
-                        key={field.id}
-                        field={field}
-                        onPatch={(patch) => patchField(module.id, field.id, patch)}
-                        onRemove={() => removeField(module.id, field.id)}
-                        onMove={(delta) => moveField(module.id, fieldIndex, delta)}
-                      />
-                    ))}
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-1.5 border-t border-[var(--border-1)] pt-3">
-                    <span
-                      className="mr-1 text-[10px] font-semibold uppercase tracking-wide text-[var(--text-4)]"
-                      style={{ fontFamily: MONO }}
-                    >
-                      Add
-                    </span>
-                    {PALETTE.map((type) => (
-                      <button
-                        key={type}
-                        type="button"
-                        onClick={() => addField(module.id, type)}
-                        className="app-button app-button-secondary app-button-xs"
-                      >
-                        {LAUNCHPAD_FIELD_TYPE_REGISTRY[type].displayName}
-                      </button>
-                    ))}
-                  </div>
-                </div>
-              ) : null}
-            </div>
-          );
-        })}
+              </SortableModule>
+            ))}
+          </SortableContext>
+        </DndContext>
+        {structure.modules.length === 0 ? (
+          <p className="py-6 text-center text-sm text-[var(--text-4)]">No modules yet.</p>
+        ) : null}
       </SettingsCard>
+
+      {dirty ? (
+        // Stuck to the bottom of the scrolling <main>, which already stops above the Desk dock.
+        <div className="sticky bottom-0 z-10 flex flex-wrap items-center justify-between gap-3 border-t border-[var(--border-2)] bg-[var(--surface-canvas)] py-3">
+          <span className="inline-flex items-center gap-2 text-sm text-[var(--text-2)]">
+            <span className="widget-status-dot widget-status-dot--warning" />
+            Unsaved changes
+          </span>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={discard} disabled={update.isPending}>
+              Discard
+            </Button>
+            <Button type="button" variant="primary" size="sm" loading={update.isPending} onClick={() => void save()}>
+              Save template
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <Modal open={leaving} onClose={() => setLeaving(false)} title="Leave without saving?" panelClassName="w-full max-w-md">
+        <div className="p-5">
+          <p className="text-sm text-[var(--text-2)]">This template has changes you haven&apos;t saved.</p>
+          <div className="mt-5 flex flex-wrap justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={() => setLeaving(false)}>
+              Keep editing
+            </Button>
+            <Button
+              type="button"
+              variant="danger"
+              onClick={() => {
+                setLeaving(false);
+                setDirty(false);
+                onBack();
+              }}
+            >
+              Discard changes
+            </Button>
+            <Button
+              type="button"
+              variant="primary"
+              loading={update.isPending}
+              onClick={async () => {
+                if (await save()) {
+                  setLeaving(false);
+                  onBack();
+                }
+              }}
+            >
+              Save and leave
+            </Button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }
 
-function FieldEditor({
+function SortableModule({
+  module,
+  open,
+  onToggle,
+  onRemove,
+  children,
+}: {
+  module: LaunchpadModule;
+  open: boolean;
+  onToggle: () => void;
+  onRemove: () => void;
+  children: React.ReactNode;
+}) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: module.id });
+  const title = module.title || "Untitled module";
+  return (
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)]", isDragging && "relative z-10 opacity-60")}
+    >
+      <div className="flex items-center gap-1.5 px-2 py-2">
+        <button
+          type="button"
+          className="cursor-grab text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${title}`}
+        >
+          <Bars2Icon className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {open ? (
+            <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+          ) : (
+            <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+          )}
+          <span className="min-w-0 truncate text-sm font-medium text-[var(--text-1)]">{title}</span>
+          <span className="shrink-0 text-xs text-[var(--text-4)]">
+            {plural(module.fields.length, "field")}
+            {module.alwaysOn ? " · always on" : ""}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="text-[var(--text-4)] opacity-60 transition hover:text-[var(--danger-500)] hover:opacity-100 focus-visible:opacity-100"
+          aria-label={`Remove ${title}`}
+        >
+          <TrashIcon className="h-3.5 w-3.5" />
+        </button>
+      </div>
+      {open ? <div className="space-y-4 border-t border-[var(--border-3)] p-3">{children}</div> : null}
+    </div>
+  );
+}
+
+function SortableFieldRow({
   field,
+  open,
+  onToggle,
   onPatch,
   onRemove,
-  onMove,
 }: {
   field: LaunchpadFieldDef;
+  open: boolean;
+  onToggle: () => void;
   onPatch: (patch: Partial<LaunchpadFieldDef>) => void;
   onRemove: () => void;
-  onMove: (delta: number) => void;
 }) {
+  const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({ id: field.id });
   const meta = LAUNCHPAD_FIELD_TYPE_REGISTRY[field.type];
+  const title = field.label || meta.displayName;
 
   return (
-    <div className="rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-1)] p-2.5">
-      {/* ItemCard grammar: move/delete in a header row, label min-w-0 truncate. */}
-      <div className="flex items-center gap-2">
-        <span
-          className="shrink-0 rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-0)] px-1.5 py-0.5 text-[9px] font-semibold uppercase tracking-wide text-[var(--text-4)]"
-          style={{ fontFamily: MONO }}
+    <div
+      ref={setNodeRef}
+      style={{ transform: CSS.Transform.toString(transform), transition }}
+      className={cn("rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)]", isDragging && "relative z-10 opacity-60")}
+    >
+      <div className="flex items-center gap-1.5 px-2 py-1.5">
+        <button
+          type="button"
+          className="cursor-grab text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
+          {...attributes}
+          {...listeners}
+          aria-label={`Drag to reorder ${title}`}
         >
-          {meta.displayName}
-        </span>
-        <span className="min-w-0 flex-1 truncate text-xs text-[var(--text-3)]">{field.id}</span>
-        <div className="flex shrink-0 items-center gap-0.5">
-          <button
-            type="button"
-            aria-label="Move field up"
-            className="app-button app-button-tertiary app-button-icon-sm"
-            onClick={() => onMove(-1)}
-          >
-            <ArrowUpIcon className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            aria-label="Move field down"
-            className="app-button app-button-tertiary app-button-icon-sm"
-            onClick={() => onMove(1)}
-          >
-            <ArrowDownIcon className="h-3 w-3" />
-          </button>
-          <button
-            type="button"
-            aria-label="Remove field"
-            className="app-button app-button-tertiary app-button-icon-sm"
-            onClick={onRemove}
-          >
-            <TrashIcon className="h-3 w-3" />
-          </button>
-        </div>
+          <Bars2Icon className="h-4 w-4" />
+        </button>
+        <button type="button" onClick={onToggle} aria-expanded={open} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+          {open ? (
+            <ChevronDownIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+          ) : (
+            <ChevronRightIcon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+          )}
+          <span className="min-w-0 flex-1 truncate text-sm text-[var(--text-2)]">{title}</span>
+          <span className="shrink-0 rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-1)] px-1.5 py-0.5 text-[11px] text-[var(--text-4)]">
+            {meta.displayName}
+          </span>
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="text-[var(--text-4)] opacity-60 transition hover:text-[var(--danger-500)] hover:opacity-100 focus-visible:opacity-100"
+          aria-label={`Remove ${title}`}
+        >
+          <TrashIcon className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      {/* Fields stack full-width below the header. */}
-      <div className="mt-2 space-y-2">
-        <label className="block">
-          <span className="app-field-label">Label</span>
-          <input
-            className="app-input mt-1 text-sm"
-            value={field.label}
-            onChange={(e) => onPatch({ label: e.target.value })}
-          />
-        </label>
-        <label className="block">
-          <span className="app-field-label">Why we need it / how to get it</span>
-          <textarea
-            className="app-textarea mt-1 text-sm"
-            rows={2}
-            value={field.helper ?? ""}
-            placeholder="The one line that stops the client having to guess."
-            onChange={(e) => onPatch({ helper: e.target.value })}
-          />
-        </label>
-
-        {field.type === "checklist_item" ? (
-          <label className="flex items-center gap-2.5">
+      {open ? (
+        // Fields stack full-width below the header.
+        <div className="space-y-3 border-t border-[var(--border-3)] px-3 py-3">
+          <label className="block">
+            <span className="app-field-label">{field.type === "static" ? "Heading (optional)" : "Label"}</span>
             <input
-              type="checkbox"
-              className="app-checkbox"
-              checked={field.ownedByClient ?? false}
-              onChange={(e) => onPatch({ ownedByClient: e.target.checked })}
+              className="app-input mt-1 text-base sm:text-sm"
+              value={field.label}
+              onChange={(e) => onPatch({ label: e.target.value })}
             />
-            <span className="text-sm text-[var(--text-2)]">
-              The client owns this account or asset
-            </span>
           </label>
-        ) : null}
-
-        {field.type === "legal_doc" ? (
           <label className="block">
-            <span className="app-field-label">Which document</span>
-            <select
-              // pr-9 clears app-select-chevron's arrow (audit:ui SELECT-PAD).
-              className="app-select app-select-chevron mt-1 w-full pr-9 text-sm"
-              value={field.docKey ?? ""}
-              onChange={(e) =>
-                onPatch({ docKey: (e.target.value || undefined) as LaunchpadFieldDef["docKey"] })
-              }
-            >
-              <option value="">Select…</option>
-              {LAUNCHPAD_DOC_KEYS.map((key) => (
-                <option key={key} value={key}>
-                  {key}
-                </option>
-              ))}
-            </select>
-          </label>
-        ) : null}
-
-        {meta.supportsOptions ? (
-          <label className="block">
-            <span className="app-field-label">Options — one per line</span>
+            <span className="app-field-label">Why we need it / how to get it</span>
             <textarea
-              className="app-textarea mt-1 font-mono text-xs"
-              rows={3}
-              value={(field.options ?? []).map((o) => o.label).join("\n")}
-              onChange={(e) =>
-                onPatch({
-                  options: e.target.value
-                    .split("\n")
-                    .map((line) => line.trim())
-                    .filter(Boolean)
-                    .map((label, i) => ({
-                      id: label.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 40) || `opt_${i}`,
-                      label,
-                    })),
-                })
-              }
+              className="app-textarea mt-1 text-base sm:text-sm"
+              rows={2}
+              value={field.helper ?? ""}
+              placeholder="The one line that stops the client having to guess."
+              onChange={(e) => onPatch({ helper: e.target.value })}
             />
           </label>
-        ) : null}
-      </div>
+
+          {field.type === "checklist_item" ? (
+            <label className="flex items-center gap-2.5">
+              <input
+                type="checkbox"
+                className="app-checkbox"
+                checked={field.ownedByClient ?? false}
+                onChange={(e) => onPatch({ ownedByClient: e.target.checked })}
+              />
+              <span className="text-sm text-[var(--text-2)]">The client owns this account or asset</span>
+            </label>
+          ) : null}
+
+          {field.type === "legal_doc" ? (
+            <div className="space-y-1.5">
+              <span className="app-field-label">Which document</span>
+              <Segmented<LaunchpadDocKey | "">
+                label="Which document"
+                className="flex-wrap"
+                value={field.docKey ?? ""}
+                onChange={(docKey) => onPatch({ docKey: docKey || undefined })}
+                options={DOC_OPTIONS}
+              />
+            </div>
+          ) : null}
+
+          {meta.supportsOptions ? (
+            <OptionsEditor options={field.options ?? []} onChange={(options) => onPatch({ options })} />
+          ) : null}
+        </div>
+      ) : null}
     </div>
+  );
+}
+
+/** One "Add field" button with the field types in a menu (it was ten buttons in a row). */
+function AddFieldMenu({ onPick }: { onPick: (type: LaunchpadFieldType) => void }) {
+  return (
+    <Menu>
+      <MenuButton className="flex w-full items-center gap-2 rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-2 text-xs font-medium text-[var(--text-3)] transition hover:border-[var(--brand-300)] hover:text-[var(--brand-700)]">
+        <PlusIcon className="h-4 w-4" />
+        Add field
+      </MenuButton>
+      <MenuItems anchor="bottom start" className={`${menuPanel} max-h-[60vh] w-72 overflow-y-auto`}>
+        {PALETTE.map((type) => {
+          const meta = LAUNCHPAD_FIELD_TYPE_REGISTRY[type];
+          return (
+            <MenuItem key={type}>
+              <button type="button" className={cn(menuItem, "flex-col items-start")} onClick={() => onPick(type)}>
+                <span className="text-[13px] text-[var(--text-1)]">{meta.displayName}</span>
+                <span className="text-xs leading-4 text-[var(--text-4)]">{meta.description}</span>
+              </button>
+            </MenuItem>
+          );
+        })}
+      </MenuItems>
+    </Menu>
   );
 }
