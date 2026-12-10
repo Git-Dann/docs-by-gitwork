@@ -78,7 +78,7 @@ describe("MCP creatable document types", () => {
   });
 
   it("excludes the two nobody could then fill", () => {
-    // DECK's bytes are a vendored slide app's own format. GRID's editor is parked (§246), so a
+    // DECK's bytes are a vendored slide app's own format. GRID's editor is parked (§247), so a
     // workbook an agent wrote would have nothing to open it — which is the same failure in a
     // different disguise, and the reason this is NOT simply "is it file-backed".
     expect(MCP_CREATABLE_DOCUMENT_TYPES).not.toContain("DECK");

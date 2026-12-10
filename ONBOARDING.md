@@ -235,7 +235,7 @@ npm run audit:clipping -- --self-test
   that walks a document's sections, decide what it should do with the one that has none.
   **Never build a document URL by hand** — call `documentHref()` from `src/lib/document-href.ts`,
   or a Press document lands in Blocks, which shows an empty block list over a .docx it cannot see
-  (§238). There was a third editor, **Grid**, until §246. `GRID` and `Document.gridDoc` still
+  (§238). There was a third editor, **Grid**, until §247. `GRID` and `Document.gridDoc` still
   exist so it can come back without a migration, but nothing reads or writes them — don't build
   on them.
 

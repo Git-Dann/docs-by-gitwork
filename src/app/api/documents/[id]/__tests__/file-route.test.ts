@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
  * which column a type writes to, and that a caller cannot choose. A request-level test would need
  * a database and would still not show that PRESS can never write `gridDoc`.
  *
- * It covered Grid too until §246 parked it. The `gridDoc` column is deliberately still in the
+ * It covered Grid too until §247 parked it. The `gridDoc` column is deliberately still in the
  * schema, and the last case below keeps asserting that — a dormant column that quietly vanished
  * would make bringing Grid back a migration rather than a revert.
  */
@@ -52,14 +52,14 @@ describe("the document's own type decides the substrate", () => {
     const press = put.slice(put.indexOf('=== "PRESS"'));
 
     expect(press).toContain("pressDoc:");
-    // The route must not touch the dormant column (§246). It is kept in the schema so Grid can
+    // The route must not touch the dormant column (§247). It is kept in the schema so Grid can
     // return, not so something else can write to it in the meantime.
     expect(put).not.toContain("gridDoc:");
   });
 
   it("refuses a document that is not Press", () => {
     // A PROPOSAL's content is its sections; writing a .docx onto one would be silent corruption.
-    // A GRID now lands here too, which is correct: nothing can read or write one (§246).
+    // A GRID now lands here too, which is correct: nothing can read or write one (§247).
     for (const method of ["GET", "PUT"] as const) {
       expect(handler(method), method).toContain("Not a Press document");
     }
@@ -88,7 +88,7 @@ describe("the columns exist and are nullable", () => {
   it("pressDoc is Bytes and gridDoc is Json, both optional", () => {
     // Bytes for .docx (binary), Json for a workbook snapshot (already JSON) — and nullable,
     // because a document exists before its content does. `gridDoc` is asserted even though
-    // nothing reads or writes it: §246 kept the column ON PURPOSE so Grid can come back as a
+    // nothing reads or writes it: §247 kept the column ON PURPOSE so Grid can come back as a
     // revert rather than a migration, and a column nobody guards is a column that drifts out.
     expect(schema).toMatch(/pressDoc\s+Bytes\?/);
     expect(schema).toMatch(/gridDoc\s+Json\?/);
