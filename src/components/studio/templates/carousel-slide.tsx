@@ -6,6 +6,7 @@
 
 import type { Size, StudioContent, StylePreset } from "../config";
 import { artboardStyle, Eyebrow, Headline, px, Wordmark } from "./shared";
+import { SlideImageLayer } from "./image-layer";
 
 export function EditorialArtboard({
   size,
@@ -35,6 +36,11 @@ export function EditorialArtboard({
 
   return (
     <div style={artboardStyle(preset)}>
+      {/* Free image layers — behind the branded text, positioned by the user. */}
+      {(slide.images ?? []).map((img) => (
+        <SlideImageLayer key={img.id} img={img} artboardW={size.w} />
+      ))}
+
       {content.showTopBar ? (
         <div style={{ position: "absolute", top: 0, left: 0, width: "100%", height: px(8, u), backgroundColor: preset.accent }} />
       ) : null}
