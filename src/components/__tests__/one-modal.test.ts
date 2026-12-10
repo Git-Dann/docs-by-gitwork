@@ -56,7 +56,6 @@ const ALLOWED = new Set([
  * an outage. Take them a screen at a time, each one rendered and measured.
  */
 const KNOWN_HAND_ROLLED = [
-  "src/components/settings/team-section.tsx",
   "src/components/tasks/task-attachments.tsx",
 ];
 

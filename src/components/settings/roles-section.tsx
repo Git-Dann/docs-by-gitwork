@@ -7,9 +7,12 @@
 // every member's effective permissions server-side.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowPathIcon, CheckIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
+import { CheckIcon, ChevronRightIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { isSubRow, needsParent, parentLabel } from "@/components/settings/team/permission-groups";
 import { cn } from "@/lib/format";
 import { getRolePermissions, updateRolePermissions } from "@/lib/api";
 import {
@@ -26,6 +29,7 @@ import { PermissionLabel } from "@/components/settings/permission-label";
 // Guests get nothing by role: each guest is granted access per person on Members.
 const CONFIGURABLE: ConfigurableRoleId[] = ["ADMIN", "STAFF", "DEVELOPER"];
 const COLUMNS = ROLES.filter((r) => r.id === "SUPER_ADMIN" || (CONFIGURABLE as string[]).includes(r.id));
+const ROLE_LABEL = new Map<string, string>(ROLES.map((r) => [r.id, r.label]));
 
 // Shared column template: permission label + one column per role shown.
 const GRID = "grid grid-cols-[minmax(0,1fr)_repeat(4,64px)] items-center gap-x-2";
@@ -37,15 +41,15 @@ function sameMatrix(a: RoleMatrix, b: RoleMatrix): boolean {
 }
 
 export function RolesSection() {
+  const toast = useToast();
   const [matrix, setMatrix] = useState<RoleMatrix | null>(null);
   const [initial, setInitial] = useState<RoleMatrix | null>(null);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [justSaved, setJustSaved] = useState(false);
-  // Which product groups are expanded. Collapsed by default so the matrix stays compact;
-  // each collapsed header still shows a per-role count so you get the overview at a glance.
-  const [open, setOpen] = useState<Set<string>>(new Set());
+  const [confirmRestore, setConfirmRestore] = useState(false);
+  // Every product group starts open, so you land on what each role can actually do.
+  const [open, setOpen] = useState<Set<string>>(() => new Set(PERMISSION_CATALOG.map((g) => g.product)));
   const allOpen = open.size === PERMISSION_CATALOG.length;
   const toggleOpen = (product: string) =>
     setOpen((prev) => {
@@ -64,7 +68,7 @@ export function RolesSection() {
       setMatrix(matrix);
       setInitial(matrix);
     } catch {
-      setError("Couldn't load the role matrix.");
+      setError("Couldn't load the roles.");
     } finally {
       setLoading(false);
     }
@@ -79,8 +83,18 @@ export function RolesSection() {
     [matrix, initial],
   );
 
+  // Leaving the page with unsaved changes asks first.
+  useEffect(() => {
+    if (!dirty) return;
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", onBeforeUnload);
+    return () => window.removeEventListener("beforeunload", onBeforeUnload);
+  }, [dirty]);
+
   function toggle(role: ConfigurableRoleId, id: string) {
-    setJustSaved(false);
     setMatrix((prev) => {
       if (!prev) return prev;
       const set = new Set(prev[role]);
@@ -90,14 +104,14 @@ export function RolesSection() {
     });
   }
 
-  function resetToDefaults() {
-    setJustSaved(false);
+  function restoreDefaults() {
     setMatrix({
       ADMIN: [...DEFAULT_ROLE_PERMISSIONS.ADMIN],
       STAFF: [...DEFAULT_ROLE_PERMISSIONS.STAFF],
       DEVELOPER: [...DEFAULT_ROLE_PERMISSIONS.DEVELOPER],
       GUEST: [...DEFAULT_ROLE_PERMISSIONS.GUEST],
     });
+    setConfirmRestore(false);
   }
 
   async function save() {
@@ -108,9 +122,11 @@ export function RolesSection() {
       const { matrix: saved } = await updateRolePermissions(matrix);
       setMatrix(saved);
       setInitial(saved);
-      setJustSaved(true);
+      toast.success("Roles saved", "Everyone's access updates within five minutes.");
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Save failed");
+      const message = err instanceof Error ? err.message : "Save failed";
+      setError(message);
+      toast.error("Couldn't save the roles", message);
     } finally {
       setSaving(false);
     }
@@ -119,52 +135,38 @@ export function RolesSection() {
   return (
     <div className="proposal-form-theme space-y-6">
       <SettingsCard
-        title="Roles & permissions"
+        title="What each role can do"
+        description="The defaults for each role. Change one person from their Access on Members."
         right={
-          <span className="flex shrink-0 items-center gap-2">
-            <button
-              type="button"
-              onClick={toggleAll}
-              className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
-            >
-              {allOpen ? "Collapse all" : "Expand all"}
-            </button>
-            <button
-              type="button"
-              onClick={resetToDefaults}
-              className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] px-2.5 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
-            >
-              <ArrowPathIcon className="h-3.5 w-3.5" />
-              Reset
-            </button>
-          </span>
+          matrix ? (
+            <>
+              <Button type="button" variant="tertiary" size="xs" onClick={toggleAll}>
+                {allOpen ? "Collapse all" : "Expand all"}
+              </Button>
+              <Button type="button" variant="secondary" size="xs" onClick={() => setConfirmRestore(true)}>
+                Restore defaults
+              </Button>
+            </>
+          ) : null
         }
       >
-        <p className="max-w-2xl text-xs text-[var(--text-4)]">
-          What each role gets by default. A person can be given more, or less, on Members. Super
-          Admins always have everything; Guests start with nothing and are granted access per person.
-        </p>
-
-        {loading || !matrix ? (
-          <p className="mt-6 text-sm text-[var(--text-3)]">Loading…</p>
+        {loading ? (
+          <p className="text-sm text-[var(--text-3)]">Loading…</p>
+        ) : !matrix ? (
+          <p role="alert" className="text-sm text-[var(--danger-500)]">
+            {error ?? "Couldn't load the roles."}
+          </p>
         ) : (
-          <div className="mt-5 overflow-x-auto">
+          <div className="overflow-x-auto">
             <div className="min-w-[560px]">
-              {/* Sticky role-column header */}
-              <div
-                className={cn(
-                  GRID,
-                  "sticky top-0 z-10 border-b border-[var(--border-2)] bg-white px-3 pb-2",
-                )}
-              >
-                <span className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)]">
-                  Permission
-                </span>
+              {/* Role-column header */}
+              <div className={cn(GRID, "border-b border-[var(--border-2)] bg-[var(--surface-0)] px-3 pb-2")}>
+                <span className="text-xs font-medium text-[var(--text-4)]">Permission</span>
                 {COLUMNS.map((r) => (
                   <span key={r.id} className="text-center">
                     <span className="block text-xs font-semibold text-[var(--text-1)]">{r.label}</span>
                     {!r.configurable ? (
-                      <span className="block text-[10px] leading-tight text-[var(--text-4)]">locked</span>
+                      <span className="block text-[10px] leading-tight text-[var(--text-4)]">always all</span>
                     ) : null}
                   </span>
                 ))}
@@ -189,29 +191,47 @@ export function RolesSection() {
         )}
       </SettingsCard>
 
-      {/* Sticky-ish save bar */}
-      <div className="flex items-center justify-between gap-3">
-        <p className="text-xs text-[var(--text-4)]">
-          {error ? (
-            <span className="text-[var(--danger-500)]">{error}</span>
-          ) : justSaved ? (
-            <span className="text-green-600">Saved — every member&apos;s access has been updated.</span>
-          ) : dirty ? (
-            "Unsaved changes."
-          ) : (
-            "Changes reach everyone within five minutes."
-          )}
-        </p>
-        <Button type="button" variant="primary" onClick={save} loading={saving} disabled={!dirty}>
-          Save
-        </Button>
-      </div>
+      {/* Save bar: sticks above the Desk dock while there are changes to save. */}
+      {dirty ? (
+        <div className="sticky bottom-14 z-20 flex flex-wrap items-center justify-between gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3 shadow-[0_12px_32px_-4px_rgba(0,0,0,0.18)]">
+          <p className="text-sm text-[var(--text-2)]">
+            Unsaved changes. Everyone&rsquo;s access updates within five minutes of saving.
+          </p>
+          <div className="flex items-center gap-2">
+            <Button type="button" variant="secondary" onClick={() => initial && setMatrix(initial)} disabled={saving}>
+              Discard
+            </Button>
+            <Button type="button" variant="primary" onClick={save} loading={saving}>
+              Save
+            </Button>
+          </div>
+        </div>
+      ) : null}
+
+      <Modal
+        open={confirmRestore}
+        onClose={() => setConfirmRestore(false)}
+        title="Restore the default roles?"
+        panelClassName="w-full max-w-md"
+      >
+        <div className="px-5 py-4 text-sm text-[var(--text-2)]">
+          Every role goes back to Foundry&rsquo;s defaults. Nothing changes for anyone until you save.
+        </div>
+        <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+          <Button type="button" variant="secondary" onClick={() => setConfirmRestore(false)}>
+            Cancel
+          </Button>
+          <Button type="button" variant="primary" onClick={restoreDefaults}>
+            Restore defaults
+          </Button>
+        </div>
+      </Modal>
     </div>
   );
 }
 
-/** One collapsible product card: a header (name + per-role count summary) and, when
- *  expanded, the permission rows aligned under the role columns. */
+/** One collapsible product: a header (name + "granted/total" per role) and, when open,
+ *  the permission rows aligned under the role columns, sub-rows indented under the module. */
 function ProductGroup({
   product,
   permissions,
@@ -228,10 +248,8 @@ function ProductGroup({
   onToggleOpen: () => void;
 }) {
   const total = permissions.length;
-  const summary = (role: ConfigurableRoleId): string => {
-    const n = permissions.filter((p) => matrix[role].includes(p.id)).length;
-    return n === 0 ? "—" : n === total ? "all" : String(n);
-  };
+  const count = (role: ConfigurableRoleId) => permissions.filter((p) => matrix[role].includes(p.id)).length;
+  const group = { permissions };
 
   return (
     <div className="overflow-hidden rounded-[10px] border border-[var(--border-2)]">
@@ -247,20 +265,21 @@ function ProductGroup({
             className={cn("h-4 w-4 shrink-0 text-[var(--text-4)] transition-transform", open && "rotate-90")}
           />
           <span className="truncate text-sm font-semibold text-[var(--text-1)]">{product}</span>
-          <span className="shrink-0 text-[11px] text-[var(--text-4)]">{total}</span>
         </span>
-        <span className="text-center text-xs text-[var(--text-4)]">all</span>
+        <span className="text-center text-xs tabular-nums text-[var(--text-4)]">
+          {total}/{total}
+        </span>
         {CONFIGURABLE.map((role) => {
-          const label = summary(role);
+          const n = count(role);
           return (
             <span
               key={role}
               className={cn(
                 "text-center text-xs tabular-nums",
-                label === "—" ? "text-[var(--text-4)]" : "font-medium text-[var(--brand-700)]",
+                n === 0 ? "text-[var(--text-4)]" : "font-medium text-[var(--brand-700)]",
               )}
             >
-              {label}
+              {n}/{total}
             </span>
           );
         })}
@@ -268,28 +287,44 @@ function ProductGroup({
 
       {open ? (
         <div className="divide-y divide-[var(--border-3)] border-t border-[var(--border-2)]">
-          {permissions.map((perm) => (
-            <div key={perm.id} className={cn(GRID, "px-3 py-2.5")}>
-              <div className="min-w-0 pr-2">
-                <PermissionLabel perm={perm} />
-              </div>
-              {/* Super Admin — always on, locked. */}
-              <div className="flex items-center justify-center">
-                <CheckIcon className="h-4 w-4 text-[var(--text-4)]" aria-label="Always on" />
-              </div>
-              {CONFIGURABLE.map((role) => (
-                <div key={role} className="flex items-center justify-center">
-                  <input
-                    type="checkbox"
-                    className="h-4 w-4 cursor-pointer accent-[var(--brand-700)]"
-                    checked={matrix[role].includes(perm.id)}
-                    onChange={() => onToggle(role, perm.id)}
-                    aria-label={`${role}: ${perm.label}`}
-                  />
+          {permissions.map((perm) => {
+            const sub = isSubRow(perm, group);
+            return (
+              <div key={perm.id} className={cn(GRID, "px-3 py-2.5")}>
+                <div className={cn("min-w-0 pr-2", sub && "pl-6")}>
+                  <PermissionLabel perm={perm} />
                 </div>
-              ))}
-            </div>
-          ))}
+                {/* Super Admin — always on, locked. */}
+                <div className="flex items-center justify-center">
+                  <CheckIcon className="h-4 w-4 text-[var(--text-4)]" aria-label="Always on" />
+                </div>
+                {CONFIGURABLE.map((role) => {
+                  const checked = matrix[role].includes(perm.id);
+                  // A sub-permission does nothing without its module, so it can't be
+                  // ticked while the module is off. A box already ticked stays usable,
+                  // so an old grant can still be taken away. Nothing is changed for you.
+                  const blocked = needsParent(perm.id, matrix[role], checked);
+                  const needs = blocked ? parentLabel(perm.id) : null;
+                  return (
+                    <div
+                      key={role}
+                      className="flex items-center justify-center"
+                      title={needs ? `Turn on ${needs} for ${ROLE_LABEL.get(role) ?? role} first` : undefined}
+                    >
+                      <input
+                        type="checkbox"
+                        className={cn("app-checkbox", blocked ? "cursor-not-allowed opacity-40" : "cursor-pointer")}
+                        checked={checked}
+                        disabled={blocked}
+                        onChange={() => onToggle(role, perm.id)}
+                        aria-label={`${ROLE_LABEL.get(role) ?? role}: ${perm.label}`}
+                      />
+                    </div>
+                  );
+                })}
+              </div>
+            );
+          })}
         </div>
       ) : null}
     </div>
