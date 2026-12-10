@@ -2,14 +2,14 @@ import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getRecipe, updateRecipe, deleteRecipe } from "@/server/starter-recipes";
 import { starterRecipeUpdateSchema } from "@/server/validators";
-import { assertCan, canManageStarters, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, getEffectiveUserOrNull, canUseStarters, canEditStarters } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "view starter recipes");
+    assertCan(await getEffectiveUserOrNull(request), canUseStarters, "view starter recipes");
     const { id } = await params;
     const recipe = await getRecipe(await workspaceIdForRequest(request), id);
     if (!recipe) return apiError("Recipe not found", 404);
@@ -21,7 +21,7 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
 
 export async function PATCH(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "update starter recipes");
+    assertCan(await getEffectiveUserOrNull(request), canEditStarters, "update starter recipes");
     const { id } = await params;
     const body = await request.json();
     const data = starterRecipeUpdateSchema.parse(body);
@@ -38,7 +38,7 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
 
 export async function DELETE(request: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageStarters, "delete starter recipes");
+    assertCan(await getEffectiveUserOrNull(request), canEditStarters, "delete starter recipes");
     const { id } = await params;
     const ok = await deleteRecipe(await workspaceIdForRequest(request), id);
     if (!ok) return apiError("Recipe not found", 404);

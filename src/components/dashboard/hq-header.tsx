@@ -26,7 +26,7 @@ import {
   Squares2X2Icon,
 } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
-import { isSuperAdmin } from "@/types/auth";
+import { isSuperAdmin, isExternalRole } from "@/types/auth";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 
 export type HqPlace = "dashboard" | "my-work" | "money" | "analytics" | "starters";
@@ -57,7 +57,8 @@ export function hqPlaces(viewer: { role: string; permissions: string[]; workspac
   const out: HqPlace[] = ["dashboard", "my-work"];
   if ((superAdmin || viewer.permissions.includes("clients.viewFinancials")) && workspaceHasModule("clients", mods)) out.push("money");
   if (superAdmin && workspaceHasModule("analytics", mods)) out.push("analytics");
-  if (superAdmin && workspaceHasModule("starters", mods)) out.push("starters");
+  // Starters is everyone inside the business's since §288.
+  if (!isExternalRole(viewer.role) && workspaceHasModule("starters", mods)) out.push("starters");
   return out;
 }
 

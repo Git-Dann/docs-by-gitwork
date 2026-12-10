@@ -306,10 +306,15 @@ export default auth(async (req) => {
       return NextResponse.redirect(new URL("/app", req.url));
     }
 
-    // Starters tools are Super-Admin-ONLY (Foundry-internal; the GitHub repo just stores the
-    // sources). This runs before the Admin-bypass module gate so Admins are excluded too.
-    if (pathname.startsWith("/app/starters") && !isAtLeast(req.auth.user.role, "SUPER_ADMIN")) {
-      return NextResponse.redirect(new URL("/app", req.url));
+    // Starters is open to everyone inside the business (§288; guests are refused by
+    // INTERNAL_ONLY_PREFIXES). Adding a starter and the recipes are for editors: a Super Admin
+    // or the `starters.manage` grant. The API checks the same, live, on every write.
+    if (
+      /^\/app\/starters\/(new|recipes)(\/|$)/.test(pathname) &&
+      !isAtLeast(req.auth.user.role, "SUPER_ADMIN") &&
+      !(req.auth.user.permissions ?? []).includes("starters.manage")
+    ) {
+      return NextResponse.redirect(new URL("/app/starters", req.url));
     }
 
     // The Handbook (internal developer knowledgebase) is Admin + Super Admin only — both viewing and

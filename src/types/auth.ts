@@ -399,7 +399,19 @@ export const PERMISSION_CATALOG: readonly ProductPermissions[] = [
       },
     ],
   },
-  // Starters has no entry: it is Super-Admin-only by a role check, not a grantable permission.
+  {
+    // Everyone inside the business opens Starters, copies and downloads (§288): that is not a
+    // switch. Adding and editing is, and a Super Admin always has it.
+    product: "Starters",
+    permissions: [
+      {
+        id: "starters.manage",
+        category: "action",
+        label: "Add and edit starters",
+        description: "Add, edit, duplicate and delete starters and recipes. Everyone can already open, copy and download them.",
+      },
+    ],
+  },
   {
     // One per Settings section. People & access and this matrix are role-gated, so they
     // aren't here. Branding and Content were retired (Oct 2026): those pages redirect to
