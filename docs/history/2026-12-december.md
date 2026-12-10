@@ -2704,6 +2704,7 @@ with `ReferenceError: fs is not defined`. The embed-runtime config below it stil
 And `npx next build` was run end to end **with no webpack hook** before this was raised: it
 completed, every route rendered, so the hook's removal is proven rather than assumed.
 
+
 ## §249 — The editor could call Anthropic straight from the browser; it can't now
 
 `DocOpsPanel` is the Press editor's own AI panel. Its default transport was `DirectTransport`,
