@@ -1032,3 +1032,4 @@ be resolved by reading. Do not renumber either one.
 - **§275** — HQ shows less at once: four figures, Needs you, and one tabbed panel
 - **§276** — Platform moves from the sidebar into Settings → Labs
 - **§277** — Docs: your own, shared with you, or everyone, and cards that scale
+- **§278** — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
