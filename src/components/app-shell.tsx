@@ -15,6 +15,7 @@ import {
   LifebuoyIcon,
   ServerStackIcon,
   SignalIcon,
+  SwatchIcon,
   UserGroupIcon,
   WrenchScrewdriverIcon,
   XMarkIcon,
@@ -270,10 +271,16 @@ export function AppShell({
         icon: WrenchScrewdriverIcon,
         module: "backstage",
       },
-      // Studio moved to Settings → Labs (Aug 2026). Analytics + Starters moved to
-      // the HQ context strip. The sidebar is the products and nothing else;
-      // everything that isn't a product you'd open daily lives behind an entry
-      // point instead — see §4a in CLAUDE.md.
+      {
+        href: "/app/studio",
+        label: "Studio",
+        description: "Brand assets",
+        icon: SwatchIcon,
+        module: "studio",
+      },
+      // Studio was promoted from Settings → Labs back to the sidebar (Dec 2026) — it's a real brand
+      // tool people open daily. Its own extra tools (Demo builder, Costing) stay in Labs. Analytics +
+      // Starters remain in the HQ context strip; see §4a in CLAUDE.md.
       ...(CARE_UI_VISIBLE
         ? [{ href: "/app/care", label: "Care", description: "Support and aftercare", icon: LifebuoyIcon, module: "support" }]
         : []),
