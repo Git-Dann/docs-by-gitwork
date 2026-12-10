@@ -1,6 +1,6 @@
 import { apiOk, fromError } from "@/lib/api-response";
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { ensureBaseRecords } from "@/server/bootstrap";
-import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { seedBuiltInStarters } from "@/server/starters-catalog";
 import { seedStarterAdditions } from "@/server/starters-additions-seed";
 import { seedDesignSystemStarters } from "@/server/design-starters-seed";
@@ -12,7 +12,8 @@ export const dynamic = "force-dynamic";
 // force a refresh (idempotent upsert by slug + prune of stale built-ins).
 export async function POST(request: Request) {
   try {
-    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
+    // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
+    await requirePlatformAdminOrServerKey(request);
     const { workspace } = await ensureBaseRecords();
     const count = await seedBuiltInStarters(workspace.id);
     const additionsCount = await seedStarterAdditions(workspace.id);

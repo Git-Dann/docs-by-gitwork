@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { assertGitworkCaller } from "@/server/workspaces/home";
 import { apiOk, fromError } from "@/lib/api-response";
 import { listPulseLeads } from "@/server/pulse-lite/leads-admin";
 import { assertInternal, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -15,7 +16,10 @@ export const dynamic = "force-dynamic";
  */
 export async function GET(request: NextRequest) {
   try {
-    assertInternal(await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    assertInternal(user);
+    // The public scanner's leads are Gitwork's (§270).
+    await assertGitworkCaller(user);
     const leads = await listPulseLeads();
     return apiOk({ leads });
   } catch (error) {

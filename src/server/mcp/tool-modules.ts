@@ -1,0 +1,65 @@
+/**
+ * Which workspace module each MCP tool belongs to (CLAUDE.md §270).
+ *
+ * The middleware checks a workspace's modules for browser sessions only, and the MCP endpoint is
+ * one route for every tool, so a business without Pulse could still call `pulse_scan`. Each tool
+ * call is checked against this map instead. Gitwork is unrestricted, so nothing changes for it.
+ *
+ * Almost every tool works on clients, their wikis and tasks, so a tool not listed below belongs to
+ * Portal (`clients`). That is the safe default: a new tool is refused to a business without
+ * Portal until someone decides otherwise here.
+ */
+
+import { prisma } from "@/lib/prisma";
+import { WORKSPACE_MODULES, resolveWorkspaceModules, workspaceHasModule } from "@/lib/workspace-modules";
+
+const TOOLS_BY_MODULE: Record<string, readonly string[]> = {
+  pulse: ["list_pulse_scans", "pulse_scan", "pulse_scan_result"],
+  proposals: [
+    "create_document",
+    "delete_document",
+    "export_document",
+    "get_document",
+    "get_document_analytics",
+    "list_documents",
+    "list_signature_requests",
+    "set_press_content",
+    "share_document",
+    "update_document",
+  ],
+  support: ["list_conversations"],
+};
+
+/** Shared ground: who you are, and who's in your workspace. */
+const SHARED_TOOLS = new Set(["whoami", "list_members"]);
+
+/** The module a tool belongs to, or null for shared ground. */
+export function mcpToolModule(name: string): string | null {
+  if (SHARED_TOOLS.has(name)) return null;
+  for (const [moduleId, names] of Object.entries(TOOLS_BY_MODULE)) {
+    if (names.includes(name)) return moduleId;
+  }
+  return "clients";
+}
+
+/** The workspace's modules: null when unrestricted (Gitwork, and every older workspace). */
+export async function mcpWorkspaceModules(workspaceId: string): Promise<string[] | null> {
+  const ws = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { modulesRestricted: true, enabledModules: true },
+  });
+  return resolveWorkspaceModules(ws);
+}
+
+/** Does a workspace with these modules get this tool? */
+export function mcpToolAllowed(name: string, modules: readonly string[] | null): boolean {
+  const moduleId = mcpToolModule(name);
+  return moduleId === null || workspaceHasModule(moduleId, modules);
+}
+
+/** What to tell the caller when a tool is refused. */
+export function mcpToolRefusal(name: string): string {
+  const moduleId = mcpToolModule(name);
+  const label = WORKSPACE_MODULES.find((m) => m.id === moduleId)?.label ?? moduleId;
+  return `${name} is part of ${label}, which this workspace doesn't have.`;
+}

@@ -22,7 +22,7 @@ import { resolveDispatchConfig } from "@/server/dispatch/config";
 import { budgetStatus } from "@/server/dispatch/assistant/budget";
 import { readSecret, storeSecret } from "@/server/stored-secret";
 import { recordAuditEntry } from "@/server/audit-log";
-import { anthropicAdminKey, anthropicBilledSince } from "@/server/ai-cost";
+import { anthropicAdminKey, anthropicAdminKeyFromServer, anthropicBilledSince } from "@/server/ai-cost";
 import { designChoices } from "@/lib/dispatch/figma";
 
 export const dynamic = "force-dynamic";
@@ -38,9 +38,9 @@ async function view(workspaceId: string) {
     budgetUsd: config.budgetUsd,
     budgetSince: config.budgetSince,
     figmaConnected: Boolean(readSecret(ws?.figmaToken)),
-    anthropicConnected: Boolean(ws && anthropicAdminKey(ws)),
-    /** Set on the server (ANTHROPIC_ADMIN_KEY), so it can't be changed here. */
-    anthropicKeyFromServer: Boolean(process.env.ANTHROPIC_ADMIN_KEY?.trim()),
+    anthropicConnected: Boolean(ws && (await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }))),
+    /** Set on the server (ANTHROPIC_ADMIN_KEY, Gitwork only, §270), so it can't be changed here. */
+    anthropicKeyFromServer: await anthropicAdminKeyFromServer(workspaceId),
     spend: await budgetStatus(workspaceId),
   };
 }

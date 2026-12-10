@@ -152,6 +152,9 @@ import { PROJECT_LIMITS, PROJECT_STATUSES, PROJECT_STATUS_LABELS, percentText } 
 import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
+import { starterTemplateFor } from "@/server/documents-scope";
+import { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { workspaceHasModule } from "@/lib/workspace-modules";
 import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { resolveDocumentOwnerName, templateOwnerName } from "@/lib/document-owner";
@@ -3294,10 +3297,15 @@ const TOOLS: ToolDef[] = [
       // helper. If a third caller shows up, extract into src/server/documents.ts.
       const workspace = { id: user.workspaceId };
       const { user: defaultUser, template } = await ensureBaseRecords();
-      const selectedTemplate =
-        (await prisma.documentTemplate.findFirst({
-          where: { slug: TEMPLATE_SLUG_BY_TYPE[documentType] },
-        })) ?? template;
+      // Another business never starts from Gitwork's stock row: its own template, or none (§270).
+      const selectedTemplate = await starterTemplateFor(
+        workspace.id,
+        documentType,
+        async () =>
+          (await prisma.documentTemplate.findFirst({
+            where: { slug: TEMPLATE_SLUG_BY_TYPE[documentType] },
+          })) ?? template,
+      );
 
       const templateSections =
         selectedTemplate?.sections && Array.isArray(selectedTemplate.sections)
@@ -4222,17 +4230,24 @@ export async function dispatch(
       case "notifications/cancelled":
         // Spec says these are notifications — no response.
         return null;
-      case "tools/list":
+      case "tools/list": {
+        // Only the tools for modules this workspace has (§270); Gitwork is unrestricted.
+        const modules = await mcpWorkspaceModules(user.workspaceId);
         return rpcResult(id, {
-          tools: TOOLS.map((t) => ({
+          tools: TOOLS.filter((t) => mcpToolAllowed(t.name, modules)).map((t) => ({
             name: t.name,
             description: t.description,
             inputSchema: t.inputSchema,
           })),
         });
+      }
       case "tools/call":
         return await handleToolCall(user, id, body.params);
       case "prompts/list":
+        // Starters are a module too: a workspace without it lists none (§270).
+        if (!workspaceHasModule("starters", await mcpWorkspaceModules(user.workspaceId))) {
+          return rpcResult(id, { prompts: [] });
+        }
         return rpcResult(id, { prompts: await listStarterPrompts(user) });
       case "prompts/get":
         return await handlePromptGet(user, id, body.params);
@@ -4268,6 +4283,11 @@ async function handleToolCall(
   const tool = TOOL_BY_NAME.get(name);
   if (!tool) {
     return rpcError(id, ERR_METHOD_NOT_FOUND, `Unknown tool: ${name}`);
+  }
+  // A tool for a module the workspace doesn't have is refused, the way the middleware refuses
+  // the module's pages (§270). Gitwork is unrestricted.
+  if (!mcpToolAllowed(name, await mcpWorkspaceModules(user.workspaceId))) {
+    return rpcResult(id, { isError: true, content: [{ type: "text", text: mcpToolRefusal(name) }] });
   }
   try {
     const args = callParams?.arguments ?? {};
@@ -4319,6 +4339,9 @@ async function handlePromptGet(
 ): Promise<JsonRpcResponse> {
   if (!canManageStarters(user)) {
     return rpcError(id, -32002, "You don't have permission to use starters.");
+  }
+  if (!workspaceHasModule("starters", await mcpWorkspaceModules(user.workspaceId))) {
+    return rpcError(id, -32002, "This workspace doesn't have Starters.");
   }
   const name = (params as { name?: string } | null | undefined)?.name;
   if (!name || typeof name !== "string") {

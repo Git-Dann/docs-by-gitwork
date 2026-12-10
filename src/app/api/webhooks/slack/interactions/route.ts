@@ -14,16 +14,14 @@
  *
  * Mirrors src/app/api/webhooks/github/[monitorId]/route.ts otherwise.
  *
- * Single-workspace shortcut: this app currently runs against one Workspace row,
- * so we look up the first Workspace whose signing secret is set. If/when we
- * multi-tenant this, switch to looking up by `payload.team.id` against
- * `Workspace.slackTeamId`.
+ * The workspace is found by `payload.team.id` against `Workspace.slackTeamId`
+ * (src/server/slack/workspace-routing.ts, §270).
  */
 
+import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { NextRequest, after } from "next/server";
 import { apiError, apiOk } from "@/lib/api-response";
 import { decryptNullable } from "@/lib/encryption";
-import { prisma } from "@/lib/prisma";
 import { verifySlackSignature } from "@/server/slack/signature";
 import { handleInteraction, parseInteractionBody } from "@/server/slack/interactions";
 import { isDispatchSlackAction } from "@/lib/dispatch/slack-format";
@@ -32,17 +30,9 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
 async function resolveSigningSecret(teamId: string | undefined): Promise<string | null> {
-  // Prefer a workspace whose Slack team id matches the payload; fall back to
-  // any workspace with a configured signing secret (single-tenant deploys).
-  const ws = teamId
-    ? await prisma.workspace.findFirst({
-        where: { slackTeamId: teamId },
-        select: { slackSigningSecretEncrypted: true },
-      })
-    : await prisma.workspace.findFirst({
-        where: { slackSigningSecretEncrypted: { not: null } },
-        select: { slackSigningSecretEncrypted: true },
-      });
+  // By Slack team id; the only fallback is Gitwork's own workspace while its team id is
+  // unrecorded (src/server/slack/workspace-routing.ts, §270).
+  const ws = await slackWorkspaceForTeam(teamId, { slackSigningSecretEncrypted: true });
   if (!ws?.slackSigningSecretEncrypted) return null;
   try {
     return decryptNullable(ws.slackSigningSecretEncrypted);

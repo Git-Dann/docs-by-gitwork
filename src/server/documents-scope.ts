@@ -10,10 +10,11 @@
  * token's claim, so for Gitwork every row that matched before still matches.
  */
 
-import type { Prisma } from "@prisma/client";
+import type { DocumentTemplate, DocumentType, Prisma } from "@prisma/client";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 /**
  * The caller's workspace. A null caller is the workspace API key, which belongs to Gitwork
@@ -28,6 +29,27 @@ export async function docsWorkspaceId(user: Pick<EffectiveUser, "workspaceId"> |
 /** Templates a workspace can see: its own, plus Foundry's stock templates (workspaceId null). */
 export function templateVisibleWhere(workspaceId: string): Prisma.DocumentTemplateWhereInput {
   return { OR: [{ workspaceId }, { workspaceId: null }] };
+}
+
+/**
+ * The template a new document starts from when the caller named none (CLAUDE.md §270).
+ *
+ * The stock templates are rows in Gitwork's workspace, keyed by a global slug, so a lookup by
+ * slug alone handed every business Gitwork's own copy. Gitwork keeps exactly its existing choice
+ * (`gitworkChoice`, the call site's own lookup). Another business gets its own template for the
+ * type, or a stock one with no workspace, and otherwise `null`: the document is built from the
+ * code blueprint with no template, never from Gitwork's row.
+ */
+export async function starterTemplateFor<T>(
+  workspaceId: string,
+  documentType: DocumentType,
+  gitworkChoice: () => Promise<T>,
+): Promise<T | DocumentTemplate | null> {
+  if (await isGitworkWorkspace(workspaceId)) return gitworkChoice();
+  return prisma.documentTemplate.findFirst({
+    where: { AND: [templateVisibleWhere(workspaceId), { documentType }] },
+    orderBy: [{ isDefault: "desc" }, { updatedAt: "desc" }],
+  });
 }
 
 function notFound(what: string): Error {

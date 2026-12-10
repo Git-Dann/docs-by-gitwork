@@ -18,19 +18,18 @@
  * SupportClient whose name contains "wedge".
  */
 
+import { requirePlatformAdmin } from "@/server/platform/admin";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { requireAuthedUser } from "@/server/auth/effective-user";
 import { backfillGmailBodies } from "@/server/support-channels/gmail";
-import { isAtLeast } from "@/types/auth";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 120;
 
 export async function POST(req: Request) {
   try {
-    const user = await requireAuthedUser(req);
-    if (!isAtLeast(user.role, "ADMIN")) return apiError("Admin only", 403);
+    // Platform admins only, never a workspace's Super Admin (§270).
+    await requirePlatformAdmin(req);
 
     const body = (await req.json().catch(() => ({}))) as {
       dryRun?: boolean;

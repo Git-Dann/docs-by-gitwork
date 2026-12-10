@@ -12,6 +12,7 @@
  * Slack are authoritative — we never trust a raw taskId from the client.
  */
 
+import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { columnNameFor, parseBoardColumns } from "@/lib/tasks/board-columns";
 import { prisma } from "@/lib/prisma";
 import { getSlackBotToken, openView, updateMessage, deleteMessage, postEphemeral } from "./client";
@@ -90,21 +91,13 @@ function parseOverflowValue(raw: string | undefined | null): {
 }
 
 /**
- * Look up the workspace whose Slack team id matches the payload (single-tenant
- * deploys fall back to the first workspace with a token). Returns null if no
+ * Look up the workspace whose Slack team id matches the payload (Gitwork's own while its
+ * team id is unrecorded; src/server/slack/workspace-routing.ts). Returns null if no
  * workspace is connected.
  */
 async function resolveWorkspaceForPayload(payload: SlackInteractionPayload) {
-  const teamId = payload.team?.id;
-  const ws = teamId
-    ? await prisma.workspace.findFirst({
-        where: { slackTeamId: teamId },
-        select: { id: true, slackBotToken: true, slackBotTokenEncrypted: true },
-      })
-    : await prisma.workspace.findFirst({
-        where: { slackBotTokenEncrypted: { not: null } },
-        select: { id: true, slackBotToken: true, slackBotTokenEncrypted: true },
-      });
+  // By Slack team id, never "the first workspace with a token" (§270).
+  const ws = await slackWorkspaceForTeam(payload.team?.id, { id: true, slackBotToken: true, slackBotTokenEncrypted: true });
   if (!ws) return null;
   const token = getSlackBotToken(ws);
   if (!token) return null;

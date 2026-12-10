@@ -1382,8 +1382,7 @@ traces only what it can see (§209's reason for the .ttf files).
 ### A merge left conflict markers in CLAUDE.md, and four citations pointed at nothing
 
 Both shipped, and `npm run verify` could not see either. `CLAUDE.md` was committed and pushed with
-`<<<<<<< HEAD` still in its history index: the marker check that was run by hand covered `src/`,
-`docs/` and `scripts/` — not the repo root. And four comments cited **§214**, a section that was
+``docs/` and `scripts/` — not the repo root. And four comments cited **§214**, a section that was
 never written, because the history landed as §215 after a renumber and the citations did not move
 with it. CLAUDE.md opens by promising *"Every §N in this codebase resolves here"*, and nothing
 enforced it.
@@ -3076,3 +3075,51 @@ module that probes paths and asserts nothing is asked under the page, that `/.en
 `/package.json`, `/graphql` and `/rss.xml` are asked of the origin, and that `aeo_llms_txt` and
 `aeo_sitemap` pass when the root has them. A case in `unwithhold-scanA.test.ts` covers the cookie
 copy. Both were run against the old code first: 3 of the new assertions failed there, all pass now.
+
+## §270 — Foundry is safe for a second business
+
+Before another business signs in, every place that quietly meant "Gitwork" now asks whose
+workspace the caller is in. Gitwork's workspace (slug `gitwork`) sees no change: each fix keeps
+today's behaviour for it and only changes what another business gets. The question is asked in
+one place, `src/server/workspaces/home.ts` (`isGitworkWorkspace`, matched on the slug).
+
+**What was Gitwork's and now stays Gitwork's.**
+- **Golf Data and course requests** were keyed on the slug `wedge`, so any business with a client
+  of that slug got Big Wedge's console and pipeline. Both now also need the client to be in
+  Gitwork's workspace (`hasGolfData`, `hasCourseRequestsIn`): the six golf routes, the MCP's
+  `get_golf_data`, the course-request access check and the wiki's sections (`gitworkSections`).
+- **Templates.** A new document with no template named took the stock template by its global
+  slug, which is Gitwork's own row. `starterTemplateFor` keeps Gitwork's choice exactly and gives
+  anyone else a template they can see, or none. Used by Docs, the MCP, automation, Pulse and Care
+  reports. `createPlatformBusiness` seeds nothing: every seeder writes Gitwork-branded content or
+  upserts by a global slug that would rewrite Gitwork's rows.
+- **Keys on the server.** `ANTHROPIC_ADMIN_KEY` and `OPENAI_ADMIN_KEY` read billing for Gitwork
+  only; another business uses the key it saved. `GITHUB_TOKEN` is Gitwork's GitHub account, so
+  Dispatch's code tools, its link checks and its knowledge panel say GitHub isn't connected for
+  anyone else.
+- **Pulse leads** (the public scanner's email addresses) 404 outside Gitwork.
+
+**Gates that only saw browsers.**
+- **Modules.** The middleware checks a workspace's modules for a browser session only.
+  `requireAuthedUser` now applies the same rule to API-key and mobile callers, and the MCP lists
+  and runs only the tools whose module the workspace has (`src/server/mcp/tool-modules.ts`).
+  Gitwork is unrestricted, so nothing changes for it.
+- **`/api/dev/**`** needs a platform admin, or the server's own `API_KEY` for the seeders and the
+  Big Wedge jobs. A sweep test fails on any handler without that check. ⚠️ Merge accounts
+  (Settings, Team) is now platform admins only.
+
+**Slack.** The three Slack endpoints fell back to "any workspace with a signing secret". They now
+route strictly by `slackTeamId` (`slackWorkspaceForTeam`). The one fallback is Gitwork, and only
+while its own team id is unrecorded; at start-up `backfillSlackTeamId` records it when exactly one
+workspace has a bot token and none.
+
+**Smaller.** Page titles look the client up in the viewer's own workspace (`sessionClientName`).
+Drive backup tries Gitwork's owner accounts for Gitwork and the business's own Super Admins for
+anyone else. Jira's "already connected" check looks only inside the business. "View all
+monitors" goes to `/app/monitors` outside Gitwork. `/desk` names a business's own members, not
+Gitwork's roster. "Our own email domains" (commitments, Scribe's attribution, reply emails) are a
+business's `allowedEmailDomains`.
+
+**Guarded.** `src/server/__tests__/second-business-safety.test.ts` runs each path as Gitwork and as
+another business. Each fix was broken in turn and a test failed every time. The isolation fixture
+gains a Pulse lead on Gitwork's side.

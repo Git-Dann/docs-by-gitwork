@@ -15,6 +15,8 @@
 
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
+import type { Prisma } from "@prisma/client";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { renderDocumentToHtml } from "@/server/document-to-html";
 
@@ -181,11 +183,15 @@ export async function resolveWorkspaceGoogleAccount(
   workspaceId: string,
 ): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
   const ofThisWorkspace = { memberships: { some: { workspaceId } } };
+  // Gitwork's owner accounts first for Gitwork, as before; another business's own Super Admin
+  // first for it, never a Gitwork address (§270).
+  const preferred: Prisma.UserWhereInput = (await isGitworkWorkspace(workspaceId))
+    ? { OR: [{ email: "owner@gitwork.io" }, { email: "dan@gitwork.co.uk" }], ...ofThisWorkspace }
+    : { memberships: { some: { workspaceId, role: "SUPER_ADMIN", archivedAt: null } } };
   const owner = await prisma.user.findFirst({
     where: {
       googleOAuthRefreshToken: { not: null },
-      OR: [{ email: "owner@gitwork.io" }, { email: "dan@gitwork.co.uk" }],
-      ...ofThisWorkspace,
+      ...preferred,
     },
     select: { googleOAuthRefreshToken: true, googleOAuthEmail: true },
     orderBy: { createdAt: "asc" },

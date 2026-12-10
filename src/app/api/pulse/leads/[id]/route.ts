@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { assertGitworkCaller } from "@/server/workspaces/home";
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCan, assertInternal, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -17,6 +18,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     const user = await getEffectiveUserOrNull(request);
     assertInternal(user);
+    // The public scanner's leads are Gitwork's (§270).
+    await assertGitworkCaller(user);
     assertCan(user, canManagePulse, "edit Pulse leads");
     const { id } = await params;
     await updatePulseLead(id, patchSchema.parse(await request.json()));
@@ -31,6 +34,8 @@ export async function DELETE(request: NextRequest, { params }: { params: Promise
   try {
     const user = await getEffectiveUserOrNull(request);
     assertInternal(user);
+    // The public scanner's leads are Gitwork's (§270).
+    await assertGitworkCaller(user);
     assertCan(user, canManagePulse, "delete Pulse leads");
     const { id } = await params;
     await deletePulseLead(id);

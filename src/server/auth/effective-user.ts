@@ -8,6 +8,7 @@ import { recordWorkspaceShadow } from "@/server/auth/request-workspace";
 import { getRequestUser } from "@/server/auth/request-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { allowedDocTypes } from "@/lib/templates";
+import { resolveWorkspaceModules, workspaceAllowsPath } from "@/lib/workspace-modules";
 import type { DocumentType } from "@/types/proposal";
 import {
   isAtLeast,
@@ -87,6 +88,24 @@ export class ForbiddenError extends Error {
   }
 }
 
+/**
+ * Refuse a request to a path whose module the workspace doesn't have (`modules` null means
+ * unrestricted). The same rule the middleware applies to browser sessions
+ * (src/lib/workspace-modules.ts), for callers the middleware doesn't gate.
+ */
+export function assertWorkspaceAllowsRequest(req: Request, modules: readonly string[] | null): void {
+  if (modules == null) return;
+  let pathname: string;
+  try {
+    pathname = new URL(req.url).pathname;
+  } catch {
+    return;
+  }
+  if (!workspaceAllowsPath(pathname, modules)) {
+    throw new ForbiddenError("This workspace doesn't have that module.");
+  }
+}
+
 // Resolve the authenticated user for an API route. Bridges:
 //   • Mobile JWT path (headers set by middleware after verifyMobileToken)
 //   • Web NextAuth session
@@ -156,6 +175,13 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
   if (!membership) {
     // Removed or archived everywhere (or a pre-archive removal that deleted the row).
     throw new RevokedAccessError();
+  }
+  // The middleware checks the workspace's modules for browser sessions only. An API key or a
+  // mobile token reaches the route without that gate, so it is checked here: a business without
+  // Pulse can't reach /api/pulse with its key either. Gitwork is unrestricted, so this never
+  // refuses it (§270).
+  if (claimedWorkspace.via !== "session") {
+    assertWorkspaceAllowsRequest(req, resolveWorkspaceModules(membership.workspace));
   }
   // Resolve effective permissions LIVE from the role matrix + this member's
   // overrides — independent of the cached `permissions` column and the JWT. This

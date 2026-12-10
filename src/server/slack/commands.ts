@@ -20,6 +20,8 @@ import { prisma } from "@/lib/prisma";
 import { createReminderForUser } from "@/server/desk";
 import { TEAM_ROSTER, normalizeRosterName, findRosterByName } from "@/lib/team-roster-aliases";
 import type { RosterEntry } from "@/lib/team-roster-aliases";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 
 const SLACK_API = "https://slack.com/api";
 const USAGE = "Try: `/desk chase the DPA` for yourself, or `/desk @harry chase the DPA` for a teammate.";
@@ -36,6 +38,47 @@ const FIRST_NAME_INDEX: Map<string, RosterEntry | null> = (() => {
   return m;
 })();
 
+type Person = { name: string; email: string };
+
+/** Who a typed name can mean: by full name or alias, or by a unique first name. */
+export type DeskRoster = {
+  byName: (name: string) => Person | null;
+  byFirstName: (first: string) => Person | null;
+};
+
+const GITWORK_ROSTER: DeskRoster = {
+  byName: (name) => findRosterByName(name),
+  byFirstName: (first) => FIRST_NAME_INDEX.get(normalizeRosterName(first)) ?? null,
+};
+
+/**
+ * The people `/desk` can name. Gitwork's is the hand-kept team roster, as before. Another business
+ * has no entry there, so its own active members are the roster (§270): a name from Gitwork's team
+ * never resolves in someone else's Slack.
+ */
+export async function deskRosterFor(workspaceId: string): Promise<DeskRoster> {
+  if (await isGitworkWorkspace(workspaceId)) return GITWORK_ROSTER;
+  const members = await prisma.workspaceMember.findMany({
+    where: { workspaceId, ...ACTIVE_MEMBER },
+    select: { user: { select: { name: true, email: true } } },
+  });
+  const full = new Map<string, Person>();
+  const first = new Map<string, Person | null>();
+  for (const { user } of members) {
+    if (!user.name || !user.email) continue;
+    const person = { name: user.name, email: user.email };
+    const key = normalizeRosterName(user.name);
+    if (!key) continue;
+    full.set(key, person);
+    const f = key.split(" ")[0];
+    first.set(f, first.has(f) ? null : person);
+  }
+  return {
+    byName: (name) => full.get(normalizeRosterName(name)) ?? null,
+    byFirstName: (f) => first.get(normalizeRosterName(f)) ?? null,
+  };
+}
+
 export async function handleDeskCommand(args: {
   workspaceId: string;
   text: string | null;
@@ -46,6 +89,7 @@ export async function handleDeskCommand(args: {
   const trimmed = (args.text ?? "").trim();
   if (!trimmed) return USAGE;
 
+  const roster = await deskRosterFor(args.workspaceId);
   let targetEmail: string | null = null;
   let body = "";
   let isSelf = false;
@@ -59,11 +103,11 @@ export async function handleDeskCommand(args: {
   } else {
     // 2. Typed name — longest leading match, then unique-first-name fallback.
     const tokens = trimmed.split(/\s+/);
-    let entry: RosterEntry | null = null;
+    let entry: Person | null = null;
     let consumed = 0;
     for (const n of [3, 2, 1]) {
       if (tokens.length < n + 1) continue; // leave at least one token for the body
-      const cand = findRosterByName(tokens.slice(0, n).join(" "));
+      const cand = roster.byName(tokens.slice(0, n).join(" "));
       if (cand) {
         entry = cand;
         consumed = n;
@@ -71,7 +115,7 @@ export async function handleDeskCommand(args: {
       }
     }
     if (!entry && tokens.length >= 2) {
-      const byFirst = FIRST_NAME_INDEX.get(normalizeRosterName(tokens[0]));
+      const byFirst = roster.byFirstName(tokens[0]);
       if (byFirst) {
         entry = byFirst;
         consumed = 1;
@@ -102,7 +146,7 @@ export async function handleDeskCommand(args: {
   });
   if (!target) {
     if (isSelf) return "Your Slack account isn't linked to a Foundry account.";
-    const label = findRosterByName(targetEmail)?.name ?? targetEmail;
+    const label = roster.byName(targetEmail)?.name ?? targetEmail;
     return `${label} isn't set up in Foundry yet.`;
   }
 

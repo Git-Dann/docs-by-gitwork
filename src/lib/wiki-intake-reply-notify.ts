@@ -11,10 +11,13 @@ import type { StoredMention } from "@/lib/wiki-mentions";
  *  thread in Foundry. Matches the domain and any subdomain of it. */
 export const INTERNAL_EMAIL_DOMAINS = ["gitwork.co.uk", "gitwork.io"] as const;
 
-export function isInternalEmail(email: string | null | undefined): boolean {
+export function isInternalEmail(
+  email: string | null | undefined,
+  internalDomains: readonly string[] = INTERNAL_EMAIL_DOMAINS,
+): boolean {
   const domain = email?.trim().toLowerCase().split("@")[1];
   if (!domain) return false;
-  return INTERNAL_EMAIL_DOMAINS.some((d) => domain === d || domain.endsWith(`.${d}`));
+  return internalDomains.some((d) => domain === d || domain.endsWith(`.${d}`));
 }
 
 /**
@@ -88,6 +91,8 @@ export interface WikiUserContact {
 export function pickRaiserEmail(
   requestedBy: string | null | undefined,
   users: readonly WikiUserContact[],
+  /** The workspace's own domains; Gitwork's by default. Another business passes its own (§270). */
+  internalDomains: readonly string[] = INTERNAL_EMAIL_DOMAINS,
 ): string | null {
   const who = requestedBy?.trim().toLowerCase();
   if (!who) return null;
@@ -96,7 +101,7 @@ export function pickRaiserEmail(
   const byName = byEmail.length > 0 ? byEmail : users.filter((u) => u.name?.trim().toLowerCase() === who);
   if (byName.length !== 1) return null;
   const email = byName[0].email.trim();
-  if (!email.includes("@") || isInternalEmail(email)) return null;
+  if (!email.includes("@") || isInternalEmail(email, internalDomains)) return null;
   return email;
 }
 

@@ -3,6 +3,7 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { runCourseJob } from "@/server/bigwedge-course-api";
 import { requireAuthedUser, assertCan, canManageClients } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
+import { hasGolfData } from "@/server/workspaces/home";
 import { z } from "zod";
 
 export const maxDuration = 60;
@@ -26,6 +27,8 @@ export async function POST(
     const user = await requireAuthedUser(req);
     assertCan(user, canManageClients, "run course enrichment jobs");
 
+    // Big Wedge's console, in Gitwork's workspace only (§270).
+    if (!(await hasGolfData(user.workspaceId, slug))) return apiError("Client not found", 404);
     const client = await prisma.workspaceClient.findUnique({
       where: { workspaceId_slug: { workspaceId: user.workspaceId, slug } },
       select: { id: true },

@@ -4,12 +4,20 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const db = vi.hoisted(() => ({ wiki: null as Record<string, unknown> | null }));
+const db = vi.hoisted(() => ({ wiki: null as Record<string, unknown> | null, domains: [] as string[] }));
 const dispatch = vi.hoisted(() => vi.fn());
 const send = vi.hoisted(() => vi.fn(async () => ({ ok: true as const, id: "e1" })));
 
 vi.mock("@/lib/prisma", () => ({
-  prisma: { clientWiki: { findUnique: vi.fn(async () => db.wiki) } },
+  prisma: {
+    clientWiki: { findUnique: vi.fn(async () => db.wiki) },
+    // "ws1" is Gitwork's workspace here; any other id reads its own sign-in domains (§270).
+    workspace: {
+      findUnique: vi.fn(async ({ where }: { where: { slug?: string; id?: string } }) =>
+        where.slug === "gitwork" ? { id: "ws1" } : where.id ? { allowedEmailDomains: db.domains } : null,
+      ),
+    },
+  },
 }));
 vi.mock("@/server/notifications", () => ({ dispatchNotification: dispatch }));
 vi.mock("@/server/email", () => ({ sendWorkspaceEmail: send }));
@@ -17,6 +25,7 @@ vi.mock("@/server/email", () => ({ sendWorkspaceEmail: send }));
 import { emailRaiserOnTeamReply, notifyTeamMentionsOnRequest } from "../wiki-intake-reply-notify";
 
 beforeEach(() => {
+  db.domains = [];
   dispatch.mockClear();
   send.mockClear();
   db.wiki = {
@@ -101,6 +110,26 @@ describe("emailRaiserOnTeamReply", () => {
     const res = await emailRaiserOnTeamReply({ wikiId: "w1", itemId: "i1", authorName: "Harry", body: "x" });
     expect(res.sent).toBe(false);
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it("another business's own domain is internal there, and a Gitwork address is not (§270)", async () => {
+    db.domains = ["acme.test"];
+    db.wiki = {
+      ...db.wiki!,
+      client: { id: "c9", slug: "northwind", name: "Northwind", workspaceId: "ws-acme" },
+      wikiUsers: [
+        { email: "pat@acme.test", name: "Pat Acme" },
+        { email: "dev@gitwork.co.uk", name: "Gitwork Dev" },
+      ],
+      intakeItems: [{ title: "x", requestedBy: "Pat Acme" }],
+    };
+    expect((await emailRaiserOnTeamReply({ wikiId: "w1", itemId: "i1", authorName: "Harry", body: "x" })).sent).toBe(false);
+    expect(send).not.toHaveBeenCalled();
+
+    // Gitwork's domain means nothing to Acme: a client who happens to be on it is emailed.
+    db.wiki = { ...db.wiki!, intakeItems: [{ title: "x", requestedBy: "Gitwork Dev" }] };
+    expect((await emailRaiserOnTeamReply({ wikiId: "w1", itemId: "i1", authorName: "Harry", body: "x" })).sent).toBe(true);
+    expect((send.mock.calls[0] as unknown as [{ to: string }])[0].to).toBe("dev@gitwork.co.uk");
   });
 
   it("does not link to the wiki when sharing is off", async () => {

@@ -11,6 +11,7 @@
  * platform access with it, through the same revocation requireAuthedUser enforces.
  */
 
+import { createHmac, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requireAuthedUser, type EffectiveUser } from "@/server/auth/effective-user";
 
@@ -30,6 +31,30 @@ export async function requirePlatformAdmin(req: Request): Promise<EffectiveUser>
   });
   if (!isPlatformAdminRecord(user)) throw new ForbiddenError("Platform admins only");
   return caller;
+}
+
+/**
+ * Is this request carrying the server's own env `API_KEY` (Gitwork's master key, used by the
+ * staging deploy to seed demo data)? Constant-time, and false when no key is configured.
+ */
+export function isServerApiKeyCall(req: Request): boolean {
+  const apiKey = (process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? "").trim();
+  if (!apiKey) return false;
+  const header = req.headers.get("authorization") ?? "";
+  const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
+  const a = createHmac("sha256", "server-key-compare").update(presented).digest();
+  const b = createHmac("sha256", "server-key-compare").update(apiKey).digest();
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * The gate on every `/api/dev/**` route (§270): a platform admin, or the server's own env API key
+ * (returns null then). A workspace's Super Admin is not enough: these routes seed and repair
+ * across Foundry, so they belong to the people who run it, not to any one business.
+ */
+export async function requirePlatformAdminOrServerKey(req: Request): Promise<EffectiveUser | null> {
+  if (isServerApiKeyCall(req)) return null;
+  return requirePlatformAdmin(req);
 }
 
 /** For pages and /api/account: is this user id a platform admin? Never throws. */

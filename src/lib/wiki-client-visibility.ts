@@ -116,7 +116,8 @@ export function clientVisibleSections(wiki: WikiDTO): WikiSection[] {
     ...(wiki.designSystem ? (["design-system"] as const) : []),
     ...existingDocSections,
     ...(wiki.changelog.length > 0 ? (["changelog"] as const) : []),
-    ...(COURSE_REQUESTS_SLUGS.includes(wiki.clientSlug)
+    // Big Wedge's pipeline, so only for a client in Gitwork's workspace (§270).
+    ...(COURSE_REQUESTS_SLUGS.includes(wiki.clientSlug) && wiki.gitworkSections !== false
       ? (["course-requests"] as const)
       : []),
   ];

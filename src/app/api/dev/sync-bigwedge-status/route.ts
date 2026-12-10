@@ -11,12 +11,11 @@
  * without writing anything. Re-POST { "dryRun": false } to commit.
  */
 
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
-import { requireAuthedUser } from "@/server/auth/effective-user";
 import { syncBigWedgeStatus } from "@/server/wiki-bigwedge-sync";
-import { isAtLeast } from "@/types/auth";
 import { z } from "zod";
 
 export const dynamic = "force-dynamic";
@@ -28,26 +27,10 @@ const bodySchema = z.object({
   apiToken: z.string().optional(),
 });
 
-function isWorkspaceApiKeyCall(req: Request): boolean {
-  const apiKey = process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? null;
-  if (!apiKey) return false;
-  const bearer = req.headers.get("Authorization")?.replace(/^Bearer\s+/, "").trim() ?? null;
-  return bearer === apiKey;
-}
-
 export async function POST(req: Request) {
   try {
-    if (!isWorkspaceApiKeyCall(req)) {
-      // requireAuthedUser, NOT requireAuthedUserOrDefault. The ...OrDefault variant
-      // falls back to the default workspace owner when no per-user identity resolves,
-      // and that owner is a Super Admin — so the isAtLeast(ADMIN) check below passed
-      // for an identity-less caller instead of returning 401. Its own docstring rules
-      // this out ("Do NOT use where a specific privilege must be proven"), and the
-      // sibling import-bigwedge-courses route already does it this way. No effect on
-      // real users, who always have a session.
-      const user = await requireAuthedUser(req);
-      if (!isAtLeast(user.role, "ADMIN")) return apiError("Admin only", 403);
-    }
+    // Platform admins (or the server's own env API key) only, never a workspace's admin (§270).
+    await requirePlatformAdminOrServerKey(req);
 
     const { dryRun = true, clientSlug = "wedge", apiToken } = bodySchema.parse(
       await req.json().catch(() => ({})),

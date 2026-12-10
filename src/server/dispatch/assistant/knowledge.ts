@@ -7,6 +7,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { hasGithubToken } from "@/lib/github";
+import { serverGithubFor } from "@/server/workspaces/home";
 import { parseFigmaUrl } from "@/lib/dispatch/figma";
 import { KNOWLEDGE_SOURCES, disabledSources, type KnowledgeSource, type SourceId } from "@/lib/dispatch/sources";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -59,6 +60,7 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
   const { getSlackBotToken } = await import("@/server/slack/client");
   const slackToken = getSlackBotToken(ws);
 
+  const githubOn = await serverGithubFor(workspaceId);
   const clientWhere = { workspaceId, status: "ACTIVE" as const };
   const [
     activeClients,
@@ -185,8 +187,13 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
       lastSyncedAt: null,
     },
     github: {
-      state: !hasGithubToken() ? "setup" : repos ? "ready" : "partly",
-      detail: hasGithubToken() ? `Gitwork's GitHub account reads ${repos} linked repositor${repos === 1 ? "y" : "ies"}.` : "No GitHub token on the server.",
+      // The server's token is Gitwork's GitHub account, so it reads for Gitwork only (§270).
+      state: !githubOn ? "setup" : repos ? "ready" : "partly",
+      detail: githubOn
+        ? `Gitwork's GitHub account reads ${repos} linked repositor${repos === 1 ? "y" : "ies"}.`
+        : hasGithubToken()
+          ? "GitHub isn't connected for this workspace."
+          : "No GitHub token on the server.",
       stats: [{ label: "Repositories linked", value: n(repos) }],
       lastSyncedAt: null,
     },

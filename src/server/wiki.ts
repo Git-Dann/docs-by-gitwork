@@ -110,6 +110,7 @@ import { countCourseRequests, type CourseRequestCounts } from "@/lib/course-requ
 import { EMPTY_UPDATES_SUMMARY, type WikiUpdatesSummary } from "@/lib/wiki-updates";
 import { loadWikiUpdatesSummary } from "@/server/wiki-updates";
 import { placementAvatarUrl } from "@/lib/client-developers";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export interface CourseRequestRecord {
   id: string;
@@ -380,6 +381,12 @@ export interface WikiDTO {
   clientId: string;
   clientName: string;
   clientSlug: string;
+  /**
+   * The client is in Gitwork's own workspace, so Gitwork-only sections (Big Wedge's course
+   * requests and golf console) may show for it (§270). Optional for fixtures: missing reads as
+   * true, and the server always sets it.
+   */
+  gitworkSections?: boolean;
   /** The client's website (from the Portal record), shown in the dashboard hero. */
   website: string | null;
   /** Primary contact pulled from the Portal record (null when none set). */
@@ -1123,6 +1130,7 @@ async function buildDTO(
   client: {
     name: string;
     slug: string;
+    workspaceId?: string;
     website?: string | null;
     primaryContactName?: string | null;
     primaryContactEmail?: string | null;
@@ -1298,6 +1306,7 @@ async function buildDTO(
     clientId: wiki.clientId,
     clientName: wiki.client.name,
     clientSlug: wiki.client.slug,
+    gitworkSections: await isGitworkWorkspace(wiki.client.workspaceId),
     website: wiki.client.website ?? null,
     contact:
       wiki.client.primaryContactName ||
@@ -1397,6 +1406,7 @@ const WIKI_INCLUDE = {
     select: {
       name: true,
       slug: true,
+      workspaceId: true,
       website: true,
       primaryContactName: true,
       primaryContactEmail: true,

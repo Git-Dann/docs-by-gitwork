@@ -23,6 +23,7 @@ import {
   type RepoChoice,
 } from "@/lib/dispatch/code";
 import { GitHubRequestError, githubRequest, hasGithubToken } from "@/lib/github";
+import { serverGithubFor } from "@/server/workspaces/home";
 import type { DispatchScope } from "./scope";
 import type { DispatchTool, ToolOutcome } from "./tools";
 
@@ -46,6 +47,10 @@ const ghUrl = (r: RepoChoice, rest = "") => `https://github.com/${r.owner}/${r.r
 /** The repository for this call, or a refusal the model can read. */
 async function repoFor(scope: DispatchScope, wanted: string | undefined): Promise<RepoChoice | ToolOutcome> {
   if (!hasGithubToken()) return { text: "GitHub isn't connected to Foundry on this server, so I can't read code.", isError: true };
+  // The server's token is Gitwork's GitHub account: another business never reads with it (§270).
+  if (!(await serverGithubFor(scope.user.workspaceId))) {
+    return { text: "GitHub isn't connected for this workspace, so I can't read code.", isError: true };
+  }
   const platforms = await prisma.clientPlatform.findMany({
     where: { clientId: scope.client.id, repoUrl: { not: null } },
     select: { name: true, repoUrl: true },

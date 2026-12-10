@@ -10,9 +10,9 @@
  * Body: { keepEmail: string, mergeEmail: string }
  */
 
+import { requirePlatformAdmin } from "@/server/platform/admin";
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
-import { assertSuperAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 import { mergeUserAccounts } from "@/server/team";
 
 export const dynamic = "force-dynamic";
@@ -24,8 +24,8 @@ const bodySchema = z.object({
 
 export async function POST(req: Request) {
   try {
-    const user = await requireAuthedUser(req);
-    assertSuperAdmin(user);
+    // Platform admins only, never a workspace's Super Admin (§270).
+    await requirePlatformAdmin(req);
     const { keepEmail, mergeEmail } = bodySchema.parse(await req.json());
     const result = await mergeUserAccounts(keepEmail, mergeEmail);
     return apiOk(result);

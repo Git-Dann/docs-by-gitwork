@@ -27,7 +27,7 @@ export const NON_CLIENT_DOMAINS = new Set([
   "gitwork.co.uk",
 ]);
 /** Ours. A client on these is the house client (Gitwork's own wiki). */
-const OWN_DOMAINS = new Set(["gitwork.co.uk"]);
+export const OWN_DOMAINS: ReadonlySet<string> = new Set(["gitwork.co.uk"]);
 
 /** First words too common in a meeting title to stand for a client on their own. */
 const COMMON_WORDS = new Set([
@@ -79,9 +79,9 @@ export function clientDomains(c: AttributionClient): string[] {
   return [...new Set(all.filter((d): d is string => !!d && !NON_CLIENT_DOMAINS.has(d)))];
 }
 
-function isHouse(c: AttributionClient): boolean {
+function isHouse(c: AttributionClient, own: ReadonlySet<string> = OWN_DOMAINS): boolean {
   const d = urlDomain(c.website) ?? emailDomain(c.primaryContactEmail);
-  return (d !== null && OWN_DOMAINS.has(d)) || condense(c.slug) === "gitwork";
+  return (d !== null && own.has(d)) || condense(c.slug) === "gitwork";
 }
 
 /** The first word of a multi-word name, when it is distinctive enough to stand alone. */
@@ -102,10 +102,13 @@ function one(ids: string[]): string | null | "ambiguous" {
 type Level = [AttributionReason, (c: AttributionClient) => boolean, boolean];
 
 /** The four tests, strongest first; the boolean marks the title ones (never the house client). */
-function levels(call: { attendees: readonly string[]; title: string | null | undefined }): Level[] {
+function levels(
+  call: { attendees: readonly string[]; title: string | null | undefined },
+  own: ReadonlySet<string> = OWN_DOMAINS,
+): Level[] {
   const attendees = call.attendees.map((e) => e.trim().toLowerCase()).filter((e) => e.includes("@"));
   // Our own people never identify a client, at any level.
-  const outside = attendees.filter((e) => !OWN_DOMAINS.has(emailDomain(e) ?? ""));
+  const outside = attendees.filter((e) => !own.has(emailDomain(e) ?? ""));
   const condensedTitle = condense(call.title ?? "");
   const titleWords = (call.title ?? "").toLowerCase().split(/[^a-z0-9]+/);
   return [
@@ -148,9 +151,12 @@ export function callInvolvesClient(
 export function attributeMeeting(
   call: { attendees: readonly string[]; title: string | null | undefined },
   clients: readonly AttributionClient[],
+  /** The workspace's own domains; Gitwork's by default. Another business passes its own (§270). */
+  ownDomains?: readonly string[],
 ): { clientId: string; reason: AttributionReason } | null {
-  for (const [reason, test, byTitle] of levels(call)) {
-    const picked = one(clients.filter((c) => !(byTitle && isHouse(c)) && test(c)).map((c) => c.id));
+  const own = ownDomains ? new Set(ownDomains) : OWN_DOMAINS;
+  for (const [reason, test, byTitle] of levels(call, own)) {
+    const picked = one(clients.filter((c) => !(byTitle && isHouse(c, own)) && test(c)).map((c) => c.id));
     if (picked === "ambiguous") return null;
     if (picked) return { clientId: picked, reason };
   }

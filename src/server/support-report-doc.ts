@@ -15,6 +15,7 @@
 import { resolveDocumentOwnerName, type DocumentOwnerIdentity } from "@/lib/document-owner";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
+import { starterTemplateFor } from "@/server/documents-scope";
 import {
   decryptScraperConfig,
   getTicketStatsForPeriod,
@@ -141,10 +142,14 @@ export async function generateSupportReportDocument(
 
   const data = await buildSupportReportData({ clientId, periodStart, periodEnd, periodLabel });
 
-  const reportTemplate = await prisma.documentTemplate.findFirst({
-    where: { slug: TEMPLATE_SLUG_BY_TYPE.REPORT },
-    select: { id: true },
-  });
+  // Gitwork's stock report template (or proposal template) for Gitwork; another business its
+  // own, or none (§270).
+  const reportTemplate = await starterTemplateFor(client.workspaceId, "REPORT", async () =>
+    (await prisma.documentTemplate.findFirst({
+      where: { slug: TEMPLATE_SLUG_BY_TYPE.REPORT },
+      select: { id: true },
+    })) ?? template,
+  );
 
   const today = new Date().toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric" });
 
@@ -154,7 +159,7 @@ export async function generateSupportReportDocument(
     data: {
       workspaceId: client.workspaceId,
       ownerId: actor?.id ?? user.id,
-      templateId: reportTemplate?.id ?? template.id,
+      templateId: reportTemplate?.id ?? null,
       documentType: "REPORT",
       status: "DRAFT",
       title: `${client.name} — Support Report — ${periodLabel}`,

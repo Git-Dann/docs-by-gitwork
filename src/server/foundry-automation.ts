@@ -5,6 +5,7 @@ import { resolveDocumentOwnerName } from "@/lib/document-owner";
 import { GITWORK } from "@/lib/gitwork";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
+import { starterTemplateFor } from "@/server/documents-scope";
 import { allocateDocumentNumber } from "@/server/documents";
 import { createOnboardingLinkForClient } from "@/server/onboarding";
 import { recordAuditEntry } from "@/server/audit-log";
@@ -1217,7 +1218,8 @@ async function resolveProposalDraftSource(
   user: EffectiveUser,
   input: DraftProposalRequest | ProposalDraftPreviewRequest,
 ) {
-  const { template } = await ensureBaseRecords();
+  // Gitwork drafts on its stock proposal template; another business on its own, or none (§270).
+  const template = await starterTemplateFor(user.workspaceId, "PROPOSAL", async () => (await ensureBaseRecords()).template);
   await assertClientInScope(user, input.clientId);
 
   const client = await prisma.workspaceClient.findFirst({
@@ -1368,7 +1370,7 @@ export async function draftProposalFromMeeting(
     data: {
       workspaceId: user.workspaceId,
       ownerId: user.id,
-      templateId: template.id,
+      templateId: template?.id ?? null,
       documentType: "PROPOSAL",
       documentNumber,
       status: "DRAFT",

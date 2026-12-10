@@ -162,4 +162,11 @@ describe("clientVisibleSections", () => {
     expect(sections).toContain("course-requests");
     expect(sections).not.toContain("golf-data");
   });
+
+  it("offers course requests to Gitwork's Wedge only, not a `wedge` client of another business (§270)", () => {
+    const gitwork = { ...bare(), clientSlug: "wedge", gitworkSections: true } as unknown as AnyWiki;
+    const other = { ...bare(), clientSlug: "wedge", gitworkSections: false } as unknown as AnyWiki;
+    expect(clientVisibleSections(gitwork)).toContain("course-requests");
+    expect(clientVisibleSections(other)).not.toContain("course-requests");
+  });
 });

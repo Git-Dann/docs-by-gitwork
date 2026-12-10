@@ -17,6 +17,8 @@ const WEDGE = { id: "client-2", slug: "wedge", name: "Big Wedge Golf" };
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // "w" (the test user's workspace) is Gitwork's here (src/server/workspaces/home.ts).
+    workspace: { findUnique: vi.fn(async ({ where }: { where: { slug?: string } }) => (where.slug === "gitwork" ? { id: "w" } : null)) },
     clientWiki: {
       findUnique: vi.fn(async ({ where }: { where: { clientId: string } }) =>
         where.clientId === "client-1" ? { id: "wiki-1" } : where.clientId === "client-2" ? { id: "wiki-2" } : null,
@@ -343,6 +345,10 @@ describe("get_golf_data", () => {
 
   it("is Wedge's only", async () => {
     await expect(tool("get_golf_data").handler(user(), { client: "campfire" })).rejects.toThrow(/only on Wedge's wiki/);
+  });
+
+  it("is Gitwork's Wedge only: a `wedge` client in another business gets no console (§270)", async () => {
+    await expect(tool("get_golf_data").handler(user({ workspaceId: "w-other" }), { client: "wedge" })).rejects.toThrow(/only on Wedge's wiki/);
   });
 });
 

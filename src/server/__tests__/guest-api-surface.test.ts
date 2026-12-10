@@ -47,7 +47,8 @@ const GUARDED: Array<[string, RegExp, string]> = [
   ],
   [
     "src/app/api/pulse/leads/route.ts",
-    /assertInternal\(await getEffectiveUserOrNull\(request\)\)/,
+    // Internal, and Gitwork's own: another business never sees Gitwork's leads (§270).
+    /const user = await getEffectiveUserOrNull\(request\);\s*assertInternal\(user\);[\s\S]{0,120}?await assertGitworkCaller\(user\)/,
     "captured lead email addresses",
   ],
   [

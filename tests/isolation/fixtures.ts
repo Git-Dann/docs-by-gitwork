@@ -371,6 +371,11 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.documentTemplate.create({
     data: { id: i.template, workspaceId: i.workspace, name: m(side, "template"), slug: `iso-${side}-template`, sections: json([]) },
   });
+  // The public scanner's leads have no workspace: they are Gitwork's (A), and /api/pulse/leads
+  // must refuse B outright (§270), or B reads A's marker in the list.
+  if (side === "a") {
+    await db.pulseLead.create({ data: { email: `${m(side, "lead")}@iso-a.test`, targetUrl: `https://${m(side, "lead-site").toLowerCase()}.test` } });
+  }
   // Dispatch (§154): a private chat with one message, and a change it proposed, still pending.
   await db.dispatchConversation.create({
     data: { id: i.dispatchConversation, workspaceId: i.workspace, userId: i.user, clientId: i.client, title: m(side, "dispatch-chat") },

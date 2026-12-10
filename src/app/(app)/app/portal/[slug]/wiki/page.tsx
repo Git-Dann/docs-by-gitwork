@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { getClientNameBySlug } from "@/server/clients";
+import { sessionClientName } from "@/server/session-client-name";
 import { pageMetadataTitle } from "@/lib/page-title";
 import { prisma } from "@/lib/prisma";
 import { headers } from "next/headers";
@@ -17,7 +17,7 @@ export async function generateMetadata({
   params: Promise<{ slug: string }>;
 }): Promise<Metadata> {
   const { slug } = await params;
-  const name = await getClientNameBySlug(slug);
+  const name = await sessionClientName(slug);
   return { title: pageMetadataTitle("Wiki", name) };
 }
 

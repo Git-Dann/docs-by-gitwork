@@ -1,6 +1,6 @@
 import { apiOk, fromError } from "@/lib/api-response";
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { prisma } from "@/lib/prisma";
-import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { issueCountermark, revokeCountermark } from "@/server/provenance/issue";
 import { SAS_1 } from "@/server/provenance/standard";
@@ -32,7 +32,8 @@ export const maxDuration = 120;
 
 export async function POST(request: Request) {
   try {
-    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
+    // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
+    await requirePlatformAdminOrServerKey(request);
     const { workspace } = await ensureBaseRecords();
 
     // Idempotent re-seed. Countermarks are deleted explicitly because `scanId` is a loose

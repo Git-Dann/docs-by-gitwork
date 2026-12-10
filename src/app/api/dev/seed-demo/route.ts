@@ -1,7 +1,7 @@
 import { apiOk, apiError, fromError } from "@/lib/api-response";
+import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
-import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
 
@@ -545,7 +545,8 @@ const CHECKS: Array<{ category: string; checkKey: string; label: string; status:
 
 export async function POST(request: Request) {
   try {
-    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
+    // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
+    await requirePlatformAdminOrServerKey(request);
     const workspace = await prisma.workspace.findFirst({
       where: { slug: "gitwork" },
       select: { id: true },

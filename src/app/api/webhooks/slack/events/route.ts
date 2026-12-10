@@ -15,12 +15,12 @@
  * still signature-checked, and it echoes only the challenge Slack itself sent.
  */
 
+import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
 import { after } from "next/server";
 import { apiError, apiOk } from "@/lib/api-response";
 import { decryptNullable } from "@/lib/encryption";
-import { prisma } from "@/lib/prisma";
 import { getSlackBotToken } from "@/server/slack/client";
 import { handleSlackEvent, parseEventBody } from "@/server/slack/events";
 import { verifySlackSignature } from "@/server/slack/signature";
@@ -42,19 +42,11 @@ const WS_SELECT = {
 } as const satisfies Prisma.WorkspaceSelect;
 
 /**
- * Resolve the workspace this event belongs to. `Workspace.slackTeamId` is not reliably
- * populated (see the commands route), so fall back to the single-tenant "any workspace with a
- * signing secret" — the same shortcut the other two Slack endpoints take.
+ * Resolve the workspace this event belongs to: by Slack team id, never "any workspace with a
+ * signing secret" (src/server/slack/workspace-routing.ts, §270).
  */
 async function resolveWorkspace(teamId: string | undefined) {
-  const byTeam = teamId
-    ? await prisma.workspace.findFirst({ where: { slackTeamId: teamId }, select: WS_SELECT })
-    : null;
-  if (byTeam?.slackSigningSecretEncrypted) return byTeam;
-  return prisma.workspace.findFirst({
-    where: { slackSigningSecretEncrypted: { not: null } },
-    select: WS_SELECT,
-  });
+  return slackWorkspaceForTeam(teamId, WS_SELECT);
 }
 
 export async function POST(request: NextRequest) {
