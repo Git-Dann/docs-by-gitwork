@@ -9,6 +9,8 @@
  * which discovers meetings without a client context and matches by attendee email domain.
  */
 
+import { workspaceIdentity, type WorkspaceIdentity } from "@/lib/workspace-identity";
+import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import { google } from "googleapis";
 import { SUMMARY_RETRY_MAX, summaryFailureReason, summaryRetryDue, type SummaryFailureKind } from "@/lib/meeting-summary";
 import { Prisma } from "@prisma/client";
@@ -229,6 +231,12 @@ Respond with ONLY a JSON object, no prose, no code fences, in exactly this shape
 }
 Use empty arrays when there are no decisions or action items.`;
 
+/** Gitwork's prompt exactly; another business's names that business instead (§271). */
+export function scribeSystemFor(identity: WorkspaceIdentity): string {
+  if (identity.isGitwork) return SUMMARY_SYSTEM;
+  return SUMMARY_SYSTEM.replace("for Gitwork, a UK digital design-and-build agency", `for ${identity.companyName}`);
+}
+
 /**
  * Summarise a meeting's stored transcript into summary + decisions + action items.
  * Replaces any existing action-item rows. Falls back to storing the raw model text as the
@@ -252,6 +260,7 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
   const ws = await prisma.workspace.findUnique({
     where: { id: meeting.workspaceId },
     select: {
+      slug: true, name: true, branding: true,
       aiProvider: true,
       anthropicApiKey: true, platformAiKeysAllowed: true, anthropicModel: true,
       openaiApiKey: true, openaiModel: true,
@@ -285,7 +294,7 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
     // small, operator-caught quality margin. Revert to standard if summaries thin out.
     raw = await completeText({
       config,
-      system: SUMMARY_SYSTEM,
+      system: scribeSystemFor(workspaceIdentity({ slug: ws.slug, name: ws.name, branding: parseWorkspaceBranding(ws.branding) })),
       user: userPrompt,
       maxTokens: 4000,
       tier: "light",

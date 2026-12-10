@@ -3123,3 +3123,61 @@ business's `allowedEmailDomains`.
 **Guarded.** `src/server/__tests__/second-business-safety.test.ts` runs each path as Gitwork and as
 another business. Each fix was broken in turn and a test failed every time. The isolation fixture
 gains a Pulse lead on Gitwork's side.
+
+
+## §271 — Branding for every business
+
+Foundry now wears the business it belongs to. Until this, every workspace other than Gitwork saw
+Gitwork's name, logo, company number and footer on its own documents, e-sign emails and client
+pages, because those were read from `src/lib/gitwork.ts` directly.
+
+**One resolver.** `workspaceIdentity({ slug, name, branding })` in `src/lib/workspace-identity.ts`
+is what every surface reads. It is pure, so the server and the browser agree. For Gitwork it
+returns Gitwork's fixed identity whatever is stored, and every formatter (`disclosureLineFor`,
+`letterheadLinesFor`, `coverFooterFor` and the rest) hands back the very string `gitwork.ts` would.
+For anyone else it returns their own branding, and a legal field they have not filled in is left
+out, never borrowed. `loadWorkspaceBrand(workspaceId)` (`src/server/workspace-identity.ts`) loads it
+once per request.
+
+**The shape.** `Workspace.branding` is the same Json column; its shape grew in code
+(`src/lib/workspace-branding.ts`): product name, business name, light and dark logos, a mark, a
+favicon, an accent colour, legal details, an email footer and a "Powered by Foundry" switch. The
+parser still returns the six document defaults exactly as before. The PATCH route validates the
+new fields (images must be https, a site path or an uploaded image; the accent a six-digit hex).
+
+**Where it shows.**
+- The app: the sidebar logo (`AppLogo`), tab titles and favicon, and the accent. `src/app/(app)/layout.tsx`
+  resolves the signed-in workspace on the server and renders the accent as a `<style>`, so there is
+  no flash of Foundry blue. Gitwork gets no style and no metadata change.
+- The accent: `brandScale()` in `src/lib/brand-scale.ts` turns one colour into the `--brand-*`
+  scale for both themes, clamped so buttons and links pass AA. A seasonal theme still wins.
+- Public pages: `/docs`, `/sign`, `/onboarding`, `/wiki`, `/timeline`, `/report`, `/connect` and
+  `/invite` read the RECORD's workspace, not the viewer's. A document under a share link used to
+  fetch branding anonymously, which answered for Gitwork; the page now hands the document its own.
+- Documents: the cover letterhead, the running header, the parties and signature placeholders, and
+  the Press template. A new document's blueprint is written in Gitwork's words, so for another
+  business `rebrandValue` swaps them for its own (enum values such as `brandLockup` are left
+  alone). The same goes for the workspace document defaults and the Care monthly report.
+- E-sign emails: another business's carry its name, mark and small print, and go out through its
+  own email settings (`sendWorkspaceEmail`). Gitwork's keep the Gmail SMTP path, the sender, Harry's
+  sign-off and every byte of the HTML.
+- AI prompts: Scribe and Dispatch's answer call name the business rather than Gitwork.
+- Settings → General → Branding (Admin and above), and the getting-started step counts a logo or a
+  business name.
+
+**A bug on the way.** The shared Pulse report read `prisma.workspace.findFirst()` with no `where`,
+so every business's report wore whichever workspace the database returned first. It now reads the
+scan's own workspace.
+
+**Left as Foundry or Gitwork, on purpose.** The sign-in pages (`/login`, `/portal/login`) are the
+platform's front door and are graded by Pulse as such. The OG images keep the Foundry card. "Foundry
+HQ", the Atlassian app name "Foundry by Gitwork", the demos and Gitwork OS are Gitwork's own. Foundry
+OS's assistant prompt still says Gitwork (the phone is Gitwork's). Hard-coded Tailwind `blue-*`
+classes do not follow the accent; `--brand-*` does.
+
+**Proved.** Gitwork-unchanged tests compare against output rendered by the code as it was before
+this change: the three e-sign emails byte for byte (`fixtures/esign-emails.gitwork.json`) and the
+Press template part for part, for all three covers (`fixtures/press-template.gitwork.sha256.json`).
+The resolver, the page titles, the accent and the report page each have a Gitwork case and another
+business's case, and `branding-sweep.test.ts` fails if a public page or an outgoing builder imports
+`gitwork.ts`. Each test was checked by breaking the code it guards and watching it fail.

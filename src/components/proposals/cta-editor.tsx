@@ -1,14 +1,15 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { GITWORK } from "@/lib/gitwork";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { placeholderEmail, placeholderUrl } from "@/lib/workspace-identity";
 import type { CTAInput, LinkType } from "@/types/proposal";
 
 const destinationOptions: Array<{ value: LinkType; label: string; placeholder: string }> = [
-  { value: "EXTERNAL_URL", label: "Website link", placeholder: GITWORK.url },
+  { value: "EXTERNAL_URL", label: "Website link", placeholder: "" },
   { value: "DOCUMENT_LINK", label: "Document link", placeholder: "https://docs.google.com/..." },
   { value: "DECK_LINK", label: "Deck link", placeholder: "https://pitch.com/..." },
-  { value: "EMAIL_LINK", label: "Email action", placeholder: GITWORK.email },
+  { value: "EMAIL_LINK", label: "Email action", placeholder: "" },
   { value: "INTERNAL_ROUTE", label: "Internal page", placeholder: "/app/docs/123" },
 ];
 
@@ -89,6 +90,14 @@ function RoleCard({
   onChange: (patch: Partial<CTAInput>) => void;
 }) {
   const selectedOption = destinationOptions.find((option) => option.value === value.destinationType) ?? destinationOptions[0];
+  // Website and email examples are the workspace's own (§271); Gitwork's read as they always did.
+  const identity = useWorkspaceIdentity();
+  const destinationExample =
+    selectedOption.value === "EXTERNAL_URL"
+      ? placeholderUrl(identity)
+      : selectedOption.value === "EMAIL_LINK"
+        ? placeholderEmail(identity)
+        : selectedOption.placeholder;
 
   return (
     <section className="@container space-y-4 rounded-[10px] border border-[var(--border-2)] bg-white p-4 shadow-[var(--shadow-xs)]">
@@ -145,7 +154,7 @@ function RoleCard({
           onChange={(event) => onChange({ destination: event.target.value })}
           onBlur={(event) => onChange({ destination: normalizeDestination(event.target.value, value.destinationType) })}
           className="app-input-compact"
-          placeholder={selectedOption.placeholder}
+          placeholder={destinationExample}
         />
       </label>
     </section>

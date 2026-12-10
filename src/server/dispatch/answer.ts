@@ -204,8 +204,16 @@ export interface AnswerResult {
   fellBack: boolean;
 }
 
+/** Gitwork's prompt exactly; another business's names that business instead (§271). */
+export function dispatchSystemFor(companyName: string | null | undefined): string {
+  if (!companyName) return SYSTEM_PROMPT;
+  return SYSTEM_PROMPT.replace("for Gitwork, a design-and-build\nagency", `for ${companyName}`);
+}
+
 export async function runAnswer(opts: {
   workspaceId: string;
+  /** Set for a business other than Gitwork; omitted keeps Gitwork's prompt. */
+  companyName?: string | null;
   aiFields: WorkspaceAiFields;
   question: string;
   evidence: DispatchEvidence;
@@ -233,7 +241,7 @@ export async function runAnswer(opts: {
       compute: async () => {
         const text = await completeText({
           config,
-          system: SYSTEM_PROMPT,
+          system: dispatchSystemFor(opts.companyName),
           user: JSON.stringify({ question: opts.question, evidence: inputs }),
           maxTokens: 900,
           tier: "light",

@@ -1,5 +1,6 @@
 import { NextRequest } from "next/server";
-import { getOnboardingByTokenPublic } from "@/server/onboarding";
+import { getOnboardingByTokenPublic, onboardingWorkspaceIdByToken } from "@/server/onboarding";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { buildOnboardingPdf } from "@/server/onboarding-pdf";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +26,13 @@ export async function GET(
     year: "numeric",
   });
 
-  const pdfBytes = await buildOnboardingPdf(session, { generatedOn });
+  // The business the client is onboarding with names the PDF (§271); Gitwork's is unchanged.
+  const identity = await loadWorkspaceIdentity(await onboardingWorkspaceIdByToken(token));
+  const pdfBytes = await buildOnboardingPdf(session, {
+    generatedOn,
+    brand: { companyName: identity.companyName, website: identity.legal.website },
+  });
+  const filePrefix = identity.isGitwork ? "gitwork" : identity.companyName.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "onboarding";
 
   const company = session.fields.companyName?.trim() || "onboarding";
   const slug = company.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "") || "onboarding";
@@ -34,7 +41,7 @@ export async function GET(
     status: 200,
     headers: {
       "Content-Type": "application/pdf",
-      "Content-Disposition": `attachment; filename="gitwork-${slug}.pdf"`,
+      "Content-Disposition": `attachment; filename="${filePrefix}-${slug}.pdf"`,
       "Cache-Control": "no-store",
     },
   });

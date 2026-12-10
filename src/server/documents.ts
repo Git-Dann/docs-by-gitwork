@@ -476,43 +476,10 @@ export async function findSharedDocumentByToken(token: string) {
 }
 
 // ── Workspace branding ────────────────────────────────────────────────────
+// The shape and parser are pure and shared with the client: src/lib/workspace-branding.ts (§271).
 
-export interface WorkspaceBranding {
-  brandLogoUrl?: string;
-  coverTopAccentUrl?: string;
-  coverBottomAccentUrl?: string;
-  defaultConfidentialityInternal?: string;
-  defaultConfidentialityExternal?: string;
-  defaultBrandLockup?: "GITWORK" | "CLIENT_X_GITWORK";
-}
-
-export const EMPTY_WORKSPACE_BRANDING: WorkspaceBranding = {
-  brandLogoUrl: "",
-  coverTopAccentUrl: "",
-  coverBottomAccentUrl: "",
-  defaultConfidentialityInternal: "Confidential — Internal use only.",
-  defaultConfidentialityExternal: "Confidential. Subject to NDA.",
-  defaultBrandLockup: "GITWORK",
-};
-
-export function parseWorkspaceBranding(value: Prisma.JsonValue | null | undefined): WorkspaceBranding {
-  if (!value || typeof value !== "object" || Array.isArray(value)) {
-    return { ...EMPTY_WORKSPACE_BRANDING };
-  }
-  const v = value as Record<string, unknown>;
-  const lockup = v.defaultBrandLockup === "CLIENT_X_GITWORK" ? "CLIENT_X_GITWORK" : "GITWORK";
-  return {
-    brandLogoUrl: typeof v.brandLogoUrl === "string" ? v.brandLogoUrl : "",
-    coverTopAccentUrl: typeof v.coverTopAccentUrl === "string" ? v.coverTopAccentUrl : "",
-    coverBottomAccentUrl: typeof v.coverBottomAccentUrl === "string" ? v.coverBottomAccentUrl : "",
-    defaultConfidentialityInternal:
-      typeof v.defaultConfidentialityInternal === "string"
-        ? v.defaultConfidentialityInternal
-        : EMPTY_WORKSPACE_BRANDING.defaultConfidentialityInternal,
-    defaultConfidentialityExternal:
-      typeof v.defaultConfidentialityExternal === "string"
-        ? v.defaultConfidentialityExternal
-        : EMPTY_WORKSPACE_BRANDING.defaultConfidentialityExternal,
-    defaultBrandLockup: lockup,
-  };
-}
+export {
+  EMPTY_WORKSPACE_BRANDING,
+  parseWorkspaceBranding,
+  type WorkspaceBranding,
+} from "@/lib/workspace-branding";

@@ -29,6 +29,7 @@ import { strToU8, zipSync } from "fflate";
 import { deflateSync } from "node:zlib";
 
 import { GITWORK } from "@/lib/gitwork";
+import type { WorkspaceIdentity } from "@/lib/workspace-identity";
 import { embedPressFonts } from "@/server/documents/press-fonts";
 import type { PressCover } from "@/types/proposal";
 
@@ -219,6 +220,35 @@ export interface PressTemplateOptions {
   status?: string;
   /** Overrides today's date. Only so tests can assert a fixed string. */
   date?: Date;
+  /**
+   * Whose document it is (§271). Omitted, or Gitwork: the house template, unchanged. Another
+   * business: its name in the wordmark, eyebrow, header and footer, its website and company number
+   * in the footer, and no Gitwork mark.
+   */
+  identity?: WorkspaceIdentity;
+}
+
+/** The agency name as the template prints it, and the footer's register line. */
+function agency(identity: WorkspaceIdentity | undefined): { name: string; upper: string; footer: string; tagline: string; mark: boolean } {
+  if (!identity || identity.isGitwork) {
+    return {
+      name: "Gitwork",
+      upper: "GITWORK",
+      footer: `GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}`,
+      tagline: "gitwork.co.uk  ·  From prompt to production.",
+      mark: true,
+    };
+  }
+  const { legal } = identity;
+  return {
+    name: identity.companyName,
+    upper: identity.companyName.toUpperCase(),
+    footer: [legal.website.toUpperCase(), legal.companyNumber ? `COMPANY NO. ${legal.companyNumber}` : ""]
+      .filter(Boolean)
+      .join("  ·  "),
+    tagline: legal.website,
+    mark: false,
+  };
 }
 
 /** The cover's contents, as paragraphs inside the panel. */
@@ -251,7 +281,8 @@ export function coverBody(
   const field = (name: string, text: string, after: number): string =>
     para(label(name) + value(text), { after });
 
-  const eyebrow = clientName ? `${clientName.toUpperCase()}   ×   GITWORK` : "GITWORK";
+  const who = agency(options.identity);
+  const eyebrow = clientName ? `${clientName.toUpperCase()}   ×   ${who.upper}` : who.upper;
 
   return [
     // The mark, then the wordmark set in the display face. 240pt of space after it is what pushes
@@ -259,8 +290,8 @@ export function coverBody(
     // measurement, not a fixed row height.
     para(
       bleed +
-        markDrawing(markRel) +
-        run("  Gitwork", { font: DISPLAY, size: 26, color: palette.ink, bold: true }) +
+        (who.mark ? markDrawing(markRel) : "") +
+        run(who.mark ? `  ${who.name}` : who.name, { font: DISPLAY, size: 26, color: palette.ink, bold: true }) +
         run(".", { font: DISPLAY, size: 26, color: palette.accent, bold: true }),
       { after: 240 },
     ),
@@ -284,7 +315,7 @@ export function coverBody(
     preparedBy ? field("PREPARED BY", preparedBy, 5) : "",
     field("DATE", printed, 5),
     field("STATUS", status, 22),
-    para(run("gitwork.co.uk  ·  From prompt to production.", { font: MONO, size: 7, color: palette.quiet })),
+    who.tagline ? para(run(who.tagline, { font: MONO, size: 7, color: palette.quiet })) : "",
   ].join("");
 }
 
@@ -412,20 +443,20 @@ export function blankBand(tag: "hdr" | "ftr"): string {
   );
 }
 
-function headerPart(title: string): string {
+function headerPart(title: string, identity?: WorkspaceIdentity): string {
   // The document's name and the agency, split by a double slash. Mono, like the footer — the two
   // bands are one piece of furniture and reading as one face is the point.
   return (
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:hdr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
-    para(run(`${title.toUpperCase()} // GITWORK`, { font: MONO, size: 7, color: RULE_GREY }), {
+    para(run(`${title.toUpperCase()} // ${agency(identity).upper}`, { font: MONO, size: 7, color: RULE_GREY }), {
       align: "right",
     }) +
     `</w:hdr>`
   );
 }
 
-function footerPart(): string {
+function footerPart(identity?: WorkspaceIdentity): string {
   const style: RunStyle = { font: MONO, size: 7, color: RULE_GREY };
   // One line, three things: where we are, who we are on the register, and where you are in the
   // document. The company number comes from `GITWORK` rather than being typed here — it is a
@@ -440,7 +471,7 @@ function footerPart(): string {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:ftr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
     para(
-      run(`GITWORK.CO.UK  ·  COMPANY NO. ${GITWORK.companyNumber}`, style) +
+      run(agency(identity).footer, style) +
         tab(style) +
         pageNumberField(style),
       { tabRight: textWidth, mark: style },
@@ -517,8 +548,8 @@ export async function buildGitworkPressTemplate(
     "_rels/.rels": strToU8(packageRels),
     "word/document.xml": strToU8(document),
     "word/_rels/document.xml.rels": strToU8(documentRels),
-    "word/header1.xml": strToU8(headerPart(title)),
-    "word/footer1.xml": strToU8(footerPart()),
+    "word/header1.xml": strToU8(headerPart(title, options.identity)),
+    "word/footer1.xml": strToU8(footerPart(options.identity)),
     "word/media/mark.png": new Uint8Array(mark) as Uint8Array<ArrayBuffer>,
     "word/media/cover.png": solidPng(palette.panel) as Uint8Array<ArrayBuffer>,
     "word/header2.xml": strToU8(blankBand("hdr")),

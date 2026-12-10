@@ -3,6 +3,10 @@ import { getPublicTimeline } from "@/server/client-timeline";
 import type { GanttBlock } from "@/components/tasks/gantt-chart";
 import { PublicTimelineGantt } from "@/components/tasks/public-timeline-gantt";
 import { formatDate } from "@/lib/format";
+import { prisma } from "@/lib/prisma";
+import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
+import { poweredByLabel } from "@/lib/workspace-identity";
+import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -42,8 +46,17 @@ export default async function PublicTimelinePage({
   // Worked out server-side by the one project rule, so this share says what the wiki says.
   const overall = timeline.overallPercent;
 
+  // The footer names the business that shares it (§271): "Powered by Gitwork" for Gitwork.
+  const owner = await prisma.workspaceClient.findFirst({
+    where: { timelineShareToken: token, timelineShareEnabled: true },
+    select: { workspaceId: true },
+  });
+  const { identity } = await loadWorkspaceBrand(owner?.workspaceId);
+  const powered = poweredByLabel(identity);
+
   return (
     <main className="min-h-[100dvh] bg-[#FAFAF9] px-4 py-10 sm:px-8">
+      <BrandAccentStyle css={accentCssFor(identity)} />
       <div className="mx-auto max-w-[1800px]">
         <header className="mb-6">
           <p
@@ -65,11 +78,13 @@ export default async function PublicTimelinePage({
 
         <PublicTimelineGantt blocks={blocks} releases={releases} />
 
-        <footer className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[var(--text-4)]">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/foundry-logo.svg" alt="" className="h-4 w-auto opacity-60" />
-          <span>Powered by Gitwork</span>
-        </footer>
+        {powered ? (
+          <footer className="mt-8 flex items-center justify-center gap-1.5 text-xs text-[var(--text-4)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src="/foundry-logo.svg" alt="" className="h-4 w-auto opacity-60" />
+            <span>{powered}</span>
+          </footer>
+        ) : null}
       </div>
     </main>
   );

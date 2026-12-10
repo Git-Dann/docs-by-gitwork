@@ -5,6 +5,8 @@ import { getInviteByToken, acceptInvite } from "@/server/team";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 import { INVITE_REFUSAL_MESSAGE, inviteRefusal } from "@/lib/invite-rules";
 import { AuthCard, authButtonClass } from "@/components/auth/auth-card";
+import { loadWorkspaceBrand, accentCssFor } from "@/server/workspace-identity";
+import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import AcceptButton from "./accept-button";
 import PasswordSignup from "./password-signup";
 
@@ -51,17 +53,20 @@ export default async function InvitePage({ params }: { params: Promise<{ token: 
   }
 
   const isGitwork = invite.workspace.slug === HOME_WORKSPACE_SLUG;
+  // Another business's invite carries its own name, product name and accent (§271).
+  const identity = isGitwork ? null : (await loadWorkspaceBrand(invite.workspaceId)).identity;
   return (
     <AuthCard
-      title={`Join ${invite.workspace.name}`}
+      title={`Join ${identity?.companyName ?? invite.workspace.name}`}
       subtitle={
         isGitwork ? (
           <>Sign in with your <strong>@gitwork.co.uk</strong> Google account to join Foundry.</>
         ) : (
-          <>Create your Foundry account to join {invite.workspace.name}.</>
+          <>Create your {identity?.productName ?? "Foundry"} account to join {identity?.companyName ?? invite.workspace.name}.</>
         )
       }
     >
+      {identity ? <BrandAccentStyle css={accentCssFor(identity)} /> : null}
       {invite.label ? (
         <p className="mb-4 rounded-[6px] bg-[var(--surface-2)] px-3 py-2 text-xs text-[var(--text-3)]">{invite.label}</p>
       ) : null}

@@ -15,7 +15,9 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
-import { useUpdateWorkspaceBranding, useWorkspaceBranding } from "@/hooks/use-workspace-branding";
+import { useUpdateWorkspaceBranding, useWorkspaceBrandingSettings } from "@/hooks/use-workspace-branding";
+import { BrandingCard } from "@/components/settings/branding-card";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
 import {
   useUpdateWorkspaceDefaults,
   useWorkspaceDefaults,
@@ -85,11 +87,13 @@ export function GeneralTab() {
   const toast = useToast();
   const defaultsQuery = useWorkspaceDefaults();
   const updateDefaults = useUpdateWorkspaceDefaults();
-  const brandingQuery = useWorkspaceBranding();
+  // Settings edits what is STORED, not the resolved render branding (§271).
+  const brandingQuery = useWorkspaceBrandingSettings();
+  const identity = useWorkspaceIdentity();
   const updateBranding = useUpdateWorkspaceBranding();
 
   const defaults = defaultsQuery.data;
-  const branding = brandingQuery.data;
+  const branding = brandingQuery.data?.stored;
 
   const onSaveError = useCallback(
     (error: unknown) =>
@@ -124,6 +128,9 @@ export function GeneralTab() {
 
   return (
     <div className="proposal-form-theme space-y-6">
+      {identity.isGitwork ? null : <BrandingCard />}
+
+      {identity.isGitwork ? (
       <SettingsCard
         title="Logo"
         description="On covers and reports when a document has no logo of its own."
@@ -147,6 +154,7 @@ export function GeneralTab() {
           </Button>
         )}
       </SettingsCard>
+      ) : null}
 
       <SettingsCard
         title="Sender details"

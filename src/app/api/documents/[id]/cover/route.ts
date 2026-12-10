@@ -19,6 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
 import { CoverRefused, insertCover } from "@/server/documents/press-cover";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
 interface RouteContext {
@@ -47,6 +48,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         pressDoc: true,
         clientName: true,
         documentNumber: true,
+        workspaceId: true,
       },
     });
     if (!document) return apiError("Document not found", 404);
@@ -69,6 +71,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
         cover,
         clientName: document.clientName ?? undefined,
         documentNumber: document.documentNumber ?? undefined,
+        // The document's own business on the cover (§271); Gitwork's house cover for Gitwork.
+        identity: await loadWorkspaceIdentity(document.workspaceId),
       },
     );
 

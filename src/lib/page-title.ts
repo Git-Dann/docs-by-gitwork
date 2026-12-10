@@ -22,14 +22,23 @@ const SEP = " · ";
  * name — the thing that distinguishes one tab from four others — has to come
  * before the feature, and "Foundry" last since it is the same on every tab.
  */
-export function buildPageTitle(feature: string, context?: string | null): string {
+export function buildPageTitle(
+  feature: string,
+  context?: string | null,
+  /**
+   * Whose app this is (§271). Omitted, or Gitwork: exactly the titles above. Another business:
+   * its product name in place of "Foundry", and no "by Gitwork" on the bare fallback.
+   */
+  brand?: { productName: string; isGitwork: boolean } | null,
+): string {
+  const appName = brand && !brand.isGitwork ? brand.productName.trim() || APP_NAME : APP_NAME;
   const parts = [context?.trim(), feature?.trim()].filter(
     (p): p is string => Boolean(p && p.length > 0),
   );
-  if (parts.length === 0) return `${APP_NAME} by Gitwork`;
+  if (parts.length === 0) return brand && !brand.isGitwork ? appName : `${APP_NAME} by Gitwork`;
   // De-duplicate: a page whose title already names the client shouldn't repeat it.
   const unique = parts.filter((p, i) => parts.findIndex((q) => q.toLowerCase() === p.toLowerCase()) === i);
-  return [...unique, APP_NAME].join(SEP);
+  return [...unique, appName].join(SEP);
 }
 
 /**

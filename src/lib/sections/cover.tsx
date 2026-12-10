@@ -10,7 +10,8 @@ import { BookOpenIcon } from "@heroicons/react/24/outline";
 import { CoverEditor } from "@/components/proposals/cover-editor";
 import { DocumentCover, DocumentVersionChip } from "@/components/document-cover";
 import { useWorkspaceBranding } from "@/hooks/use-workspace-branding";
-import { GITWORK, letterheadLines } from "@/lib/gitwork";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { coverFooterFor } from "@/lib/workspace-identity";
 import { defineSection } from "@/lib/sections/types";
 import type { SignatureBlockLike } from "@/lib/sections/parties-text";
 import { coverPartiesFromSignatures, toCoverParties } from "@/lib/sections/parties-text";
@@ -238,6 +239,7 @@ export const coverSection = defineSection<CoverSectionData>({
     const editing = Boolean(editable && onChange);
     const brandingQuery = useWorkspaceBranding();
     const branding = brandingQuery.data;
+    const identity = useWorkspaceIdentity();
 
     const signoff = proposal.sections.find((entry) => entry.key === "signoff_footer")?.data as
       | { preparedBy?: string; team?: string }
@@ -323,11 +325,9 @@ export const coverSection = defineSection<CoverSectionData>({
     // Company footer (agency letterhead). From workspace branding when provided, else the Gitwork
     // default — so the live product is unchanged and a white-label / demo workspace can override or
     // blank it (empty arrays → the cover renders no footer strip).
-    const companyFooter = branding?.companyFooter ?? {
-      left: letterheadLines("/"),
-      // Reference NDA footer copy — the positioning line, then the domain.
-      right: [GITWORK.strapline.toUpperCase(), GITWORK.website.toUpperCase()],
-    };
+    // The default is the workspace's own letterhead (§271): for Gitwork, the reference NDA footer
+    // (registration lines, then the positioning line and the domain), exactly as before.
+    const companyFooter = branding?.companyFooter ?? coverFooterFor(identity);
 
     const visibleSections = proposal.sections.filter((s) => s.isVisible).length;
     const phasesCount = proposal.timelinePhases.length;

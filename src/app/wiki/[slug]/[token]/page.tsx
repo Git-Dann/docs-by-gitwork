@@ -20,9 +20,21 @@ import { WikiPublicView } from "@/components/clients/wiki/wiki-public-view";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DashboardEditButton } from "@/components/clients/wiki/dashboard-edit";
 import { WikiBrandCell } from "@/components/clients/wiki/wiki-brand-cell";
+import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
+import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
+import { poweredByLabel } from "@/lib/workspace-identity";
+import { prisma } from "@/lib/prisma";
+import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 
 // Session/cookie-dependent (the access lockdown) — render per request.
 export const dynamic = "force-dynamic";
+
+/** The unfurl's site name: "Foundry by Gitwork" for Gitwork's wikis, the product name for others (§271). */
+async function wikiSiteName(token: string): Promise<string> {
+  const meta = await resolvePublicWikiMeta(token).catch(() => null);
+  const { identity } = await loadWorkspaceBrand(meta?.workspaceId);
+  return identity.isGitwork ? "Foundry by Gitwork" : identity.productName;
+}
 
 export async function generateMetadata({
   params,
@@ -47,7 +59,7 @@ export async function generateMetadata({
       title: { absolute: title },
       description,
       robots: { index: false },
-      openGraph: { title, description, siteName: "Foundry by Gitwork", images: [image] },
+      openGraph: { title, description, siteName: await wikiSiteName(token), images: [image] },
       twitter: { card: "summary_large_image", title, description, images: [image.url] },
     };
   }
@@ -115,7 +127,17 @@ export default async function PublicWikiPage({
   const viewer = await publicCommentViewer(resolved.wiki.id, cookieValue);
   const wiki = await applyCommentViewer(resolved.wiki, viewer);
 
+  // The wiki is branded as the business that runs it, whoever is looking (§271).
+  const owner = await prisma.clientWiki.findUnique({
+    where: { id: resolved.wiki.id },
+    select: { client: { select: { workspaceId: true } } },
+  });
+  const { identity } = await loadWorkspaceBrand(owner?.client.workspaceId);
+  const powered = poweredByLabel(identity);
+
   return (
+    <WorkspaceIdentityProvider identity={identity}>
+    <BrandAccentStyle css={accentCssFor(identity)} />
     <div className="flex min-h-screen flex-col bg-[var(--surface-0)]">
       {/* Header: the Foundry logo above the sidebar (WikiBrandCell), level with the bar beside it,
           as on the team's wiki. */}
@@ -154,16 +176,21 @@ export default async function PublicWikiPage({
           <span>
             {wiki.clientName} · Knowledge Wiki
           </span>
-          <Link
-            href="https://gitwork.co.uk"
-            target="_blank"
-            rel="noreferrer"
-            className="hover:text-[var(--text-2)] transition"
-          >
-            Powered by Gitwork
-          </Link>
+          {identity.isGitwork ? (
+            <Link
+              href="https://gitwork.co.uk"
+              target="_blank"
+              rel="noreferrer"
+              className="hover:text-[var(--text-2)] transition"
+            >
+              Powered by Gitwork
+            </Link>
+          ) : powered ? (
+            <span>{powered}</span>
+          ) : null}
         </div>
       </footer>
     </div>
+    </WorkspaceIdentityProvider>
   );
 }

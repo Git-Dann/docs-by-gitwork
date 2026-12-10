@@ -1,7 +1,9 @@
 import { prisma } from "@/lib/prisma";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { renderSignatureRequestEmailHtml } from "@/server/email-templates";
+import { emailBrandFor, renderSignatureRequestEmailHtml } from "@/server/email-templates";
 import { sendSmtpEmail } from "@/server/smtp";
+import { sendWorkspaceEmail } from "@/server/email";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { originFrom } from "@/lib/request-origin";
 import { z } from "zod";
@@ -28,6 +30,7 @@ export async function POST(
       where: { id: documentId },
       select: {
         id: true,
+        workspaceId: true,
         title: true,
         documentType: true,
         clientName: true,
@@ -72,30 +75,45 @@ export async function POST(
 
     const clientFirstName = signer.name.trim().split(" ")[0] || signer.name;
     const documentTitle = doc.title?.trim() || doc.documentType || "Document";
+    // Gitwork's email is exactly what it was; another business's carries its own name (§271).
+    const identity = await loadWorkspaceIdentity(doc.workspaceId);
+    const brand = emailBrandFor(identity, origin);
     const senderName =
       user?.name?.trim() ||
       doc.owner?.name?.trim() ||
       signer.request.createdBy?.name?.trim() ||
-      "Gitwork";
+      brand.name;
 
     // Always send the standard signature request email using the existing token.
     // Links are not single-use — the signer can open and re-open as needed.
     const signingUrl = `${origin}/sign/${signer.accessToken}`;
 
-    const subject = `${documentTitle} for signature, from Gitwork`;
+    const subject = `${documentTitle} for signature, from ${brand.name}`;
     const htmlContent = renderSignatureRequestEmailHtml({
       documentTitle,
       clientFirstName,
       signingUrl,
       senderName,
+      ...(identity.isGitwork ? {} : { brand }),
     });
 
-    // 3. Send Email via Gmail SMTP Transporter
-    await sendSmtpEmail({
-      to: signer.email,
-      subject,
-      html: htmlContent,
-    });
+    // 3. Send. Gitwork keeps its own Gmail SMTP path and sender; any other business sends
+    //    through its own email settings, so the mail comes from that business, not Gitwork.
+    if (identity.isGitwork) {
+      await sendSmtpEmail({
+        to: signer.email,
+        subject,
+        html: htmlContent,
+      });
+    } else {
+      const sent = await sendWorkspaceEmail({
+        workspaceId: doc.workspaceId,
+        to: signer.email,
+        subject,
+        html: htmlContent,
+      });
+      if (!sent.ok) return apiError(sent.error, 502);
+    }
 
     return apiOk({
       success: true,

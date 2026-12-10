@@ -31,6 +31,15 @@ The system pairs **Geist** (a crisp geometric sans) with **Lora** (a transitiona
 - **Blue Tint** (`{colors.primary-tint}`): `#EFF6FF` — Very light blue surface for feature callout cards on light mode.
 - **Blue Soft** (`{colors.primary-soft}`): `#DBEAFE` — Subtle blue fill for badge backgrounds and table row highlights.
 
+**Another business's accent (§271).** A workspace other than Gitwork may set an accent colour in
+Settings → General → Branding. It replaces the `--brand-*` scale (and `--brand-gradient`,
+`--signal-stripe`, `--surface-brand*`) through one server-rendered `<style>` from
+`BrandAccentStyle`, built by `brandStyleCss()` in `src/lib/brand-scale.ts`, which clamps the colour
+so white text on `--brand-500…800` and `--brand-700` as text on the canvas pass AA in light mode,
+and `#0B0B0C` text on the dark fill passes in dark mode. Gitwork never gets one. Use the
+`--brand-*` variables, never a hard-coded blue, for anything that should follow the business's
+colour; a Tailwind `blue-*` class stays Foundry blue for everyone.
+
 ### Surface (Light Mode)
 
 - **Canvas** (`{colors.canvas}`): `#FAFAF9` — Primary page and card background. Warm off-white, not pure white.
@@ -463,6 +472,12 @@ in the Add-platform modal, Sep 2026, where the field column measured 0px of room
 **When `hideContentHeader` is true** — grid collapses to single row (`grid-rows-[minmax(0,1fr)]`). Brand cell and content header are both hidden. Sidebar fills full height.
 
 **Do not add** `BrandGlyph` components, "Foundry by Gitwork" text, or "Prompt-to-production suite" subtitles to the sidebar. The logo SVG is the only brand mark in the sidebar.
+
+**The sidebar logo is `<AppLogo />`** (`src/components/brand/app-logo.tsx`): Foundry's SVG for
+Gitwork and for any business without a logo, otherwise that business's light and dark logos
+(§271). Do not put an `<img src="/foundry-logo.svg">` in the chrome by hand. On a public token page
+use `<PublicBrandLogo identity={…} />`, with the identity of the RECORD's workspace, never the
+viewer's.
 
 ### Signature Components
 

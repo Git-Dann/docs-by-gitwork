@@ -19,6 +19,24 @@ import {
   type WorkspaceProposalDefaults,
 } from "@/server/workspace-defaults";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { parseWorkspaceBranding } from "@/lib/workspace-branding";
+import { rebrandValue, workspaceIdentity } from "@/lib/workspace-identity";
+
+/**
+ * The built-in fallbacks name Gitwork ("Gitwork Delivery Team", its email). Another business gets
+ * its own name and email in their place (§271); Gitwork's read exactly as before.
+ */
+function defaultsFor(
+  workspace: { slug: string; name: string; branding: Prisma.JsonValue },
+  value: Prisma.JsonValue,
+): WorkspaceProposalDefaults {
+  const identity = workspaceIdentity({
+    slug: workspace.slug,
+    name: workspace.name,
+    branding: parseWorkspaceBranding(workspace.branding),
+  });
+  return rebrandValue(parseWorkspaceProposalDefaults(value), identity);
+}
 
 const snippetSchema = z.object({
   title: z.string().max(200),
@@ -35,7 +53,7 @@ const patchSchema = z.object({
 export async function GET(request: Request) {
   try {
     const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: await workspaceIdForRequest(request) } });
-    const defaults = parseWorkspaceProposalDefaults(workspace.proposalDefaults);
+    const defaults = defaultsFor(workspace, workspace.proposalDefaults);
     return apiOk({ defaults });
   } catch (error) {
     return fromError(error);
@@ -55,7 +73,7 @@ export async function PATCH(request: NextRequest) {
       return apiError(parsed.error.issues.map((issue) => issue.message).join(", "), 400);
     }
 
-    const current = parseWorkspaceProposalDefaults(workspace.proposalDefaults);
+    const current = defaultsFor(workspace, workspace.proposalDefaults);
     const next: WorkspaceProposalDefaults = {
       ...EMPTY_PROPOSAL_DEFAULTS,
       ...current,
@@ -86,7 +104,7 @@ export async function PATCH(request: NextRequest) {
       });
     }
 
-    return apiOk({ defaults: parseWorkspaceProposalDefaults(updated.proposalDefaults) });
+    return apiOk({ defaults: defaultsFor(workspace, updated.proposalDefaults) });
   } catch (error) {
     return fromError(error);
   }

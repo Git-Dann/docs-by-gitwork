@@ -17,9 +17,12 @@ type Decision = "ACCEPTED" | "DECLINED" | "PENDING";
 export function DocsAcceptBar({
   token,
   initialStatus,
+  companyName = "Gitwork",
 }: {
   token: string;
   initialStatus: Decision;
+  /** The business that sent the document (§271). */
+  companyName?: string;
 }) {
   const [status, setStatus] = useState<Decision>(initialStatus);
   const [mode, setMode] = useState<"idle" | "accept" | "decline">("idle");
@@ -56,7 +59,7 @@ export function DocsAcceptBar({
               ACCEPTED
             </p>
             <p className="mt-0.5 text-sm text-[var(--text-2)]">
-              Thank you — your acceptance has been sent to the Gitwork team. We&rsquo;ll be in touch
+              Thank you — your acceptance has been sent to the {companyName} team. We&rsquo;ll be in touch
               to get started.
             </p>
           </div>
@@ -73,7 +76,7 @@ export function DocsAcceptBar({
             RESPONSE RECORDED
           </p>
           <p className="mt-1 text-sm text-[var(--text-2)]">
-            Thanks for letting us know. Your Gitwork contact will follow up.
+            Thanks for letting us know. Your {companyName} contact will follow up.
           </p>
         </div>
       </div>

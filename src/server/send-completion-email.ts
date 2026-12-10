@@ -1,6 +1,8 @@
 import { prisma } from "@/lib/prisma";
-import { renderSignedCompletionEmailHtml } from "@/server/email-templates";
+import { emailBrandFor, renderSignedCompletionEmailHtml } from "@/server/email-templates";
 import { sendSmtpEmail } from "@/server/smtp";
+import { sendWorkspaceEmail } from "@/server/email";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { downloadDocuSealSignedPdf } from "@/server/docuseal";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 
@@ -14,9 +16,12 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
       where: { id: requestId },
       include: {
         signers: true,
+        createdBy: { select: { name: true } },
         document: {
           select: {
             id: true,
+            workspaceId: true,
+            owner: { select: { name: true } },
             title: true,
             documentType: true,
             clientName: true,
@@ -65,7 +70,13 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
 
     // 2. Dispatch completion email with attached PDF to every signer
     const subject = `Signed, ${documentTitle}`;
-    const senderName = "Harry Brown";
+    // Gitwork's completion email is signed by Harry, as it always was. Another business's is
+    // signed by whoever asked for the signatures, or the document's owner (§271).
+    const identity = await loadWorkspaceIdentity(req.document.workspaceId);
+    const brand = emailBrandFor(identity, appOrigin);
+    const senderName = identity.isGitwork
+      ? "Harry Brown"
+      : req.createdBy?.name?.trim() || req.document.owner?.name?.trim() || brand.name;
 
     for (const signer of req.signers) {
       if (!signer.email || signer.email.includes("@client.com")) continue;
@@ -75,6 +86,7 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
         documentTitle,
         clientFirstName,
         senderName,
+        ...(identity.isGitwork ? {} : { brand }),
       });
 
       const attachments = pdfBuffer
@@ -87,12 +99,28 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
         ]
         : [];
 
-      await sendSmtpEmail({
-        to: signer.email,
-        subject,
-        html: htmlContent,
-        attachments,
-      });
+      if (identity.isGitwork) {
+        await sendSmtpEmail({
+          to: signer.email,
+          subject,
+          html: htmlContent,
+          attachments,
+        });
+      } else {
+        const sent = await sendWorkspaceEmail({
+          workspaceId: req.document.workspaceId,
+          to: signer.email,
+          subject,
+          html: htmlContent,
+          attachments: pdfBuffer
+            ? [{ filename: attachments[0].filename, content: new Uint8Array(pdfBuffer) }]
+            : undefined,
+        });
+        if (!sent.ok) {
+          console.warn(`[Completion Email] Not sent to ${signer.email}: ${sent.error}`);
+          continue;
+        }
+      }
       console.log(`[Completion Email] Sent signed document completion email to ${signer.email}`);
     }
   } catch (err) {

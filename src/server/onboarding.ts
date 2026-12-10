@@ -350,6 +350,16 @@ export async function listOnboardingLinks(workspaceId: string, options?: {
   return { links: rows.map(toAdminRecord) };
 }
 
+/** The workspace an onboarding link belongs to, for branding its public page (§271). */
+export async function onboardingWorkspaceIdByToken(token: string): Promise<string | null> {
+  if (!token || token.length < 16) return null;
+  const row = await prisma.clientOnboarding.findUnique({
+    where: { accessToken: token },
+    select: { workspaceId: true },
+  });
+  return row?.workspaceId ?? null;
+}
+
 export async function getOnboardingByTokenPublic(
   token: string,
 ): Promise<OnboardingPublicPayload | null> {

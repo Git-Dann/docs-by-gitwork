@@ -10,14 +10,21 @@ import Image from "next/image";
 import { CheckCircleIcon } from "@heroicons/react/24/outline";
 import { Button, buttonStyles } from "@/components/ui/button";
 import type { ConnectLinkView, ConnectProjectChoice } from "@/types/integrations";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+
+/** The business the client is connecting to (§271): the link's own workspace, Gitwork for Gitwork. */
+function useCompany(): string {
+  return useWorkspaceIdentity().companyName;
+}
 
 function Shell({ step, title, children }: { step: string; title: string; children: React.ReactNode }) {
+  const company = useCompany();
   return (
     <div className="min-h-screen bg-[var(--surface-canvas)]">
       <main className="mx-auto max-w-xl px-4 py-8 sm:px-6">
         <div className="mb-6 flex items-center gap-3">
           <Image src="/foundry-logo.png" alt="Foundry" width={28} height={28} className="rounded-md" />
-          <span className="text-sm font-semibold text-[var(--text-2)]">Gitwork · Connect Jira</span>
+          <span className="text-sm font-semibold text-[var(--text-2)]">{company} · Connect Jira</span>
         </div>
         <section className="widget-card">
           <div className="widget-header">
@@ -48,6 +55,7 @@ function ChooseProject({ token, onDone }: { token: string; onDone: (projectName:
   const [choice, setChoice] = useState("");
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState<string | null>(null);
+  const company = useCompany();
 
   useEffect(() => {
     let cancelled = false;
@@ -98,7 +106,7 @@ function ChooseProject({ token, onDone }: { token: string; onDone: (projectName:
   return (
     <>
       <label className="block">
-        <span className="mb-1.5 block text-[13px] font-medium text-[var(--text-1)]">Which project should Gitwork work from?</span>
+        <span className="mb-1.5 block text-[13px] font-medium text-[var(--text-1)]">Which project should {company} work from?</span>
         <select value={choice} onChange={(e) => setChoice(e.target.value)} className="app-select w-full">
           <option value="">Choose a project…</option>
           {sites.map((site) => (
@@ -122,6 +130,7 @@ function ChooseProject({ token, onDone }: { token: string; onDone: (projectName:
 
 export function ConnectFlow({ token, view, error }: { token: string; view: ConnectLinkView; error: string | null }) {
   const [doneProject, setDoneProject] = useState<string | null>(null);
+  const company = useCompany();
 
   if (doneProject || view.step === "done") {
     const project = doneProject ?? (view.step === "done" ? view.projectName : null);
@@ -129,15 +138,15 @@ export function ConnectFlow({ token, view, error }: { token: string; view: Conne
       <Shell step="03" title="CONNECTED">
         <p className="flex items-center gap-2 text-[16px] font-medium text-[var(--text-1)]">
           <CheckCircleIcon className="h-5 w-5 text-[var(--success-500)]" aria-hidden />
-          {project ? `${project} is connected to Gitwork.` : "Your Jira is connected to Gitwork."}
+          {project ? `${project} is connected to ${company}.` : `Your Jira is connected to ${company}.`}
         </p>
         <p>
-          Gitwork&apos;s team will see your issues on their board for {view.clientName}, kept up to date as you work. There&apos;s
+          {company}&apos;s team will see your issues on their board for {view.clientName}, kept up to date as you work. There&apos;s
           nothing else you need to do. You can close this page.
         </p>
         <p className="text-[13px] text-[var(--text-3)]">
           To stop it at any time, remove &ldquo;Foundry by Gitwork&rdquo; under Connected apps in your Atlassian account settings, or ask
-          Gitwork.
+          {company}.
         </p>
       </Shell>
     );
@@ -146,7 +155,7 @@ export function ConnectFlow({ token, view, error }: { token: string; view: Conne
   if (view.step === "expired") {
     return (
       <Shell step="01" title="LINK EXPIRED">
-        <p>This connect link has expired or been replaced. Ask your contact at Gitwork for a new one.</p>
+        <p>This connect link has expired or been replaced. Ask your contact at {company} for a new one.</p>
       </Shell>
     );
   }
@@ -156,7 +165,7 @@ export function ConnectFlow({ token, view, error }: { token: string; view: Conne
       <Shell step="02" title="CHOOSE YOUR PROJECT">
         {error ? <ErrorNote message={error} /> : null}
         <p>
-          Access approved{view.siteName ? ` for ${view.siteName}` : ""}. Now pick the Jira project Gitwork works from for {view.clientName}.
+          Access approved{view.siteName ? ` for ${view.siteName}` : ""}. Now pick the Jira project {company} works from for {view.clientName}.
         </p>
         <ChooseProject token={token} onDone={setDoneProject} />
       </Shell>
@@ -166,19 +175,19 @@ export function ConnectFlow({ token, view, error }: { token: string; view: Conne
   return (
     <Shell step="01" title="CONNECT JIRA">
       {error ? <ErrorNote message={error} /> : null}
-      <p className="text-[16px] font-medium text-[var(--text-1)]">Connect your Jira to Gitwork for {view.clientName}.</p>
+      <p className="text-[16px] font-medium text-[var(--text-1)]">Connect your Jira to {company} for {view.clientName}.</p>
       <p>It takes about two minutes:</p>
       <ol className="list-decimal space-y-1 pl-5">
         <li>Approve access on Atlassian&apos;s own screen.</li>
-        <li>Pick the project Gitwork should work from.</li>
+        <li>Pick the project {company} should work from.</li>
       </ol>
       <p>
-        Gitwork will see and update issues in that project only, and its board stays in step with yours. If you and Gitwork change
+        {company} will see and update issues in that project only, and its board stays in step with yours. If you and {company} change
         the same thing, your Jira&apos;s version wins.
       </p>
       <p className="rounded-[8px] bg-[var(--surface-1)] px-3 py-2 text-[13px] text-[var(--text-3)]">
-        Tip: approve while signed in as a dedicated user (for example &ldquo;Gitwork&rdquo;) rather than your own account. Changes
-        Gitwork makes will show under that name, and the connection keeps working if someone leaves.
+        Tip: approve while signed in as a dedicated user (for example &ldquo;{company}&rdquo;) rather than your own account. Changes
+        {company} makes will show under that name, and the connection keeps working if someone leaves.
       </p>
       <a href={`/api/integration-connect/${encodeURIComponent(token)}/start`} className={buttonStyles({ variant: "primary", size: "md" })}>
         Connect Jira

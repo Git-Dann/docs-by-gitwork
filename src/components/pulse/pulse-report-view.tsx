@@ -222,9 +222,15 @@ export function PulseReportView({
   scan,
   brandLogoUrl,
   example = false,
+  brand,
 }: {
   scan: PulseScanRecord;
   brandLogoUrl?: string;
+  /**
+   * The business that shared the report (§271). Omitted: Gitwork's own pitch, as before. Given:
+   * "Talk to <them>" at their website or email, and the powered-by line they chose.
+   */
+  brand?: { companyName: string; href: string; poweredBy: string | null };
   /** An illustrative report (the /pulse/features examples): says so on the cover. */
   example?: boolean;
 }) {
@@ -538,6 +544,26 @@ export function PulseReportView({
           padded column: as a rounded card it left the page's light background
           visible around and below it. Square corners, edge-to-edge, and last
           child of the flex column so it always closes the page. */}
+      {brand ? (
+        <div className="pulse-report-cta bg-gray-900 px-4 py-8 text-center sm:px-6">
+          <div className="mx-auto max-w-3xl">
+            <p className="text-sm font-semibold text-white">Want to act on this report?</p>
+            {brand.href ? (
+              <div className="mt-4">
+                <Link
+                  href={brand.href}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="inline-flex items-center gap-2 rounded-[10px] bg-white px-5 py-2.5 text-sm font-semibold text-gray-900 hover:bg-gray-100"
+                >
+                  Talk to {brand.companyName}
+                </Link>
+              </div>
+            ) : null}
+            {brand.poweredBy ? <p className="mt-4 text-[10px] text-gray-600">{brand.poweredBy}</p> : null}
+          </div>
+        </div>
+      ) : (
       <div className="pulse-report-cta bg-gray-900 px-4 py-8 text-center sm:px-6">
         <div className="mx-auto max-w-3xl">
           <p className="text-sm font-semibold text-white">Want to act on this report?</p>
@@ -559,6 +585,7 @@ export function PulseReportView({
           </p>
         </div>
       </div>
+      )}
     </div>
   );
 }

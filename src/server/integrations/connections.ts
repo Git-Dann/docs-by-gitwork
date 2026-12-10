@@ -163,8 +163,13 @@ async function connectionForToken(token: string) {
   if (!looksLikeToken(token)) return null;
   return prisma.integrationConnection.findFirst({
     where: { connectTokenHash: hashToken(token) },
-    include: { client: { select: { name: true } } },
+    include: { client: { select: { name: true, workspaceId: true } } },
   });
+}
+
+/** The workspace a connect link belongs to, for branding its page (§271). */
+export async function connectLinkWorkspaceId(token: string): Promise<string | null> {
+  return (await connectionForToken(token))?.client.workspaceId ?? null;
 }
 
 /** What the connect page shows. Says nothing about the client beyond its name. */

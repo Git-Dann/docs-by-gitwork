@@ -12,6 +12,8 @@
  * never confirms that a client it won't discuss exists.
  */
 
+import { isGitworkSlug, workspaceIdentity } from "@/lib/workspace-identity";
+import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
 import { TEAM_ROSTER, normalizeRosterName } from "@/lib/team-roster-aliases";
@@ -61,7 +63,7 @@ export async function answerQuestion(args: AnswerQuestionArgs): Promise<Dispatch
 
   const ws = await prisma.workspace.findUnique({
     where: { id: args.workspaceId },
-    select: { id: true, dispatchConfig: true, ...AI_FIELDS },
+    select: { id: true, slug: true, name: true, branding: true, dispatchConfig: true, ...AI_FIELDS },
   });
   if (!ws) return { ...empty, status: "error", message: "Workspace not found." };
 
@@ -151,6 +153,10 @@ export async function answerQuestion(args: AnswerQuestionArgs): Promise<Dispatch
     aiFields: ws as WorkspaceAiFields,
     question,
     evidence,
+    // Another business's Dispatch speaks for that business, not Gitwork (§271).
+    companyName: isGitworkSlug(ws.slug)
+      ? null
+      : workspaceIdentity({ slug: ws.slug, name: ws.name, branding: parseWorkspaceBranding(ws.branding) }).companyName,
   });
 
   return { status: "answered", subject: resolved.subject, answer, evidence, aiModel, cached, message: null };

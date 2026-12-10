@@ -34,6 +34,8 @@ import {
   HEADER_TITLE_CLASS,
 } from "@/components/shell-header";
 import { buildPageTitle } from "@/lib/page-title";
+import { AppLogo } from "@/components/brand/app-logo";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
 import { avatarPosition, resolveAvatar } from "@/lib/avatar";
 import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -189,9 +191,10 @@ export function AppShell({
    * Client-scoped pages also set it server-side via generateMetadata (no flash
    * on first paint); both call buildPageTitle, so they produce the same string.
    */
+  const identity = useWorkspaceIdentity();
   useEffect(() => {
-    document.title = buildPageTitle(title, titleContext);
-  }, [title, titleContext]);
+    document.title = buildPageTitle(title, titleContext, identity);
+  }, [title, titleContext, identity]);
 
   // Close drawer on route change
   useEffect(() => {
@@ -339,8 +342,7 @@ export function AppShell({
       {/* ── Mobile top bar (hidden on lg+) ── */}
       <div className="flex shrink-0 items-center justify-between border-b border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3 lg:hidden">
         <span className="relative">
-          {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src="/foundry-logo.svg" alt="Foundry" width={245} height={64} className="h-8 w-auto dark:brightness-0 dark:invert" />
+          <AppLogo />
           <HalloweenLogoBadge />
           <ChristmasLogoBadge />
         </span>
@@ -594,8 +596,7 @@ function ExpandedRail({
       >
         {!collapsed ? (
           <span className="relative">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src="/foundry-logo.svg" alt="Foundry" width={245} height={64} className="h-8 w-auto dark:brightness-0 dark:invert" />
+            <AppLogo />
             <HalloweenLogoBadge />
             <ChristmasLogoBadge />
           </span>

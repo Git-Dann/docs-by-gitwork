@@ -50,7 +50,8 @@ import { meetingDate, openActionCount } from "./wiki-meetings-section";
 import { RenewalLine } from "./wiki-platforms-section";
 import { TrendBadge } from "@/components/analytics/analytics-widgets";
 import { footerFacts, latestWikiActivity, type FooterFact } from "@/lib/wiki-footer";
-import { GITWORK, companyDisclosureLine } from "@/lib/gitwork";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { disclosureLineFor } from "@/lib/workspace-identity";
 import type { WikiDTO } from "@/lib/api";
 import type { WikiSection } from "./wiki-sidebar";
 import { WikiStandupsCard } from "./wiki-standups-card";
@@ -1160,6 +1161,10 @@ const FACT_TONE: Record<NonNullable<FooterFact["tone"]>, string> = {
  * new one included: the readout simply has fewer facts, never zeroes.
  */
 function WikiFooter({ clientName, facts }: { clientName: string; facts: FooterFact[] }) {
+  // Who built it: the wiki's own workspace (§271). Gitwork's footer reads exactly as before.
+  const identity = useWorkspaceIdentity();
+  const { legal } = identity;
+  const disclosure = disclosureLineFor(identity);
   return (
     <footer className="mt-4 rounded-[14px] bg-[#0F172A] px-6 py-5 md:px-8">
       <div className="flex flex-col gap-4 lg:flex-row lg:items-end lg:justify-between">
@@ -1203,31 +1208,39 @@ function WikiFooter({ clientName, facts }: { clientName: string; facts: FooterFa
       <div className="mt-4 flex flex-col gap-2 border-t border-white/10 pt-4 text-[12px] text-white/60 sm:flex-row sm:items-center sm:justify-between">
         <p>
           Built and maintained by{" "}
-          <a
-            href={GITWORK.url}
-            target="_blank"
-            rel="noreferrer"
-            className="text-white transition hover:text-white/80"
-          >
-            {GITWORK.name}
-          </a>
+          {legal.url ? (
+            <a
+              href={legal.url}
+              target="_blank"
+              rel="noreferrer"
+              className="text-white transition hover:text-white/80"
+            >
+              {legal.name}
+            </a>
+          ) : (
+            <span className="text-white">{legal.name}</span>
+          )}
         </p>
-        <p>
-          Questions?{" "}
-          <a
-            href={`mailto:${GITWORK.email}`}
-            className="text-white transition hover:text-white/80"
-          >
-            {GITWORK.email}
-          </a>
-        </p>
+        {legal.email ? (
+          <p>
+            Questions?{" "}
+            <a
+              href={`mailto:${legal.email}`}
+              className="text-white transition hover:text-white/80"
+            >
+              {legal.email}
+            </a>
+          </p>
+        ) : null}
       </div>
-      <p
-        className="mt-3 text-[10px] leading-relaxed tracking-[0.04em] text-white/60"
-        style={{ fontFamily: MONO }}
-      >
-        {companyDisclosureLine()}
-      </p>
+      {disclosure ? (
+        <p
+          className="mt-3 text-[10px] leading-relaxed tracking-[0.04em] text-white/60"
+          style={{ fontFamily: MONO }}
+        >
+          {disclosure}
+        </p>
+      ) : null}
     </footer>
   );
 }
