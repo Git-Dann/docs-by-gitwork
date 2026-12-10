@@ -2,9 +2,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { findSessionMembership } from "@/server/auth/home-membership";
 import { isSuperAdmin } from "@/types/auth";
-import { AppShell } from "@/components/app-shell";
 import { MoneyWorkspace } from "@/components/money/money-workspace";
-import { HqPlacesNav } from "@/components/dashboard/hq-header";
 
 export const dynamic = "force-dynamic";
 
@@ -19,10 +17,6 @@ export default async function MoneyPage() {
   const perms = Array.isArray(member?.permissions) ? (member.permissions as unknown[]) : [];
   if (!isSuperAdmin(role) && !perms.includes("clients.viewFinancials")) notFound();
 
-  return (
-    <AppShell title="Money" subtitle="Revenue under contract, what's still to bill, and what's in the pipeline.">
-      <HqPlacesNav active="money" />
-      <MoneyWorkspace />
-    </AppShell>
-  );
+  // The title bar and HQ's header come from the (hq) layout (§286).
+  return <MoneyWorkspace />;
 }

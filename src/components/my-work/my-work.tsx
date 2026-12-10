@@ -14,7 +14,6 @@ import { useSearchParams, useRouter } from "next/navigation";
 import { ArrowUpRightIcon, CalendarDaysIcon, InboxIcon, PlusIcon, SunIcon, TrashIcon, Bars3BottomLeftIcon } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
 import { cn } from "@/lib/format";
-import { useAccount } from "@/hooks/use-account";
 import { useTasks } from "@/hooks/use-tasks";
 import {
   useCreateMyWorkItem,
@@ -27,7 +26,6 @@ import {
 } from "@/hooks/use-my-work";
 import { addDays, parseQuickAdd } from "@/lib/my-work/quick-add";
 import { groupByDay, localToday, rowsForView, viewCount, type MyWorkRow, type MyWorkView } from "@/lib/my-work/views";
-import { HqHeader, greetingPart, hqPlaces } from "@/components/dashboard/hq-header";
 import { Modal } from "@/components/ui/modal";
 import { REPEATS, REPEAT_LABEL, type Repeat } from "@/lib/my-work/repeat";
 import { MyWorkBoard } from "./my-work-board";
@@ -72,7 +70,6 @@ function dayLabel(ymd: string, today: string): string {
 }
 
 export function MyWork() {
-  const account = useAccount();
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const router = useRouter();
@@ -115,16 +112,9 @@ export function MyWork() {
   // A list that was deleted (or a stale link) falls back to Today rather than an empty page.
   const effectiveView: MyWorkView = view.kind === "list" && work.data && !activeList ? { kind: "today" } : view;
 
-  const firstName = (account.data?.name ?? "").trim().split(/\s+/)[0];
-  const places = hqPlaces({
-    role: account.data?.role ?? "",
-    permissions: account.data?.permissions ?? [],
-    workspaceModules: account.data?.workspaceModules,
-  });
-
+  // HQ's header is drawn by the (hq) layout, so it stays put between HQ's places (§286).
   return (
     <div className="space-y-5">
-      <HqHeader active="my-work" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()} />
 
       {work.isError ? (
         <div className="widget-card">

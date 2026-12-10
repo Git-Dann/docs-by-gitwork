@@ -3,9 +3,7 @@ import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { findSessionMembership } from "@/server/auth/home-membership";
 import { isSuperAdmin } from "@/types/auth";
-import { AppShell } from "@/components/app-shell";
 import { AnalyticsDashboard } from "@/components/analytics/analytics-dashboard";
-import { HqPlacesNav } from "@/components/dashboard/hq-header";
 
 export const dynamic = "force-dynamic";
 
@@ -18,15 +16,10 @@ export default async function AnalyticsPage() {
   const role = member?.role ?? sessionUser?.role ?? "";
   if (!isSuperAdmin(role)) notFound();
 
+  // The title bar and HQ's header come from the (hq) layout (§286).
   return (
-    <AppShell
-      title="Analytics"
-      subtitle="Delivery and output across the workspace — throughput, mix, and per-dev and per-client activity."
-    >
-      <HqPlacesNav active="analytics" />
       <Suspense fallback={<p className="text-sm text-[var(--text-3)]">Loading analytics…</p>}>
         <AnalyticsDashboard />
       </Suspense>
-    </AppShell>
   );
 }

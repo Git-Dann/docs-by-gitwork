@@ -96,7 +96,11 @@ function Pager({
  * `places` are the HQ cards this person gets, worked out by HQ (hq-header.tsx). The no-login
  * demo leaves them out and gets the two everyone has.
  */
-export function DevOverview({ places = ["dashboard", "my-work"] }: { places?: HqPlace[] } = {}) {
+/**
+ * `showHeader` is off inside the app, where the (hq) layout draws HQ's header once (§286); the
+ * no-login demo has no such layout, so it keeps its own.
+ */
+export function DevOverview({ places = ["dashboard", "my-work"], showHeader = true }: { places?: HqPlace[]; showHeader?: boolean } = {}) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const firstName = (session?.user?.name ?? "").trim().split(/\s+/)[0];
@@ -141,9 +145,13 @@ export function DevOverview({ places = ["dashboard", "my-work"] }: { places?: Hq
     // the grid. The `lg:` columns still win at ≥1024px, so desktop is untouched.
     <div className="space-y-4">
     {/* What needs you now: your tasks, your standup and your next meeting. */}
-    <HqHeader active="dashboard" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}>
+    {showHeader ? (
+      <HqHeader active="dashboard" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}>
+        <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
+      </HqHeader>
+    ) : (
       <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
-    </HqHeader>
+    )}
     <div className="grid items-stretch gap-4 grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {/* Left — My Day standup */}
       <FadeIn>

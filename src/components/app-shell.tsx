@@ -1163,7 +1163,11 @@ function ProfileMenu({
 
 function isActivePath(pathname: string | null, href: string) {
   if (href === "/app") {
-    return pathname === "/app" || Boolean(pathname?.startsWith("/app/projects/"));
+    // HQ's places share its header (§286), so they keep HQ lit too.
+    return (
+      pathname === "/app" ||
+      Boolean(pathname && /^\/app\/(projects|my-work|money|analytics|starters)(\/|$)/.test(pathname))
+    );
   }
   // Staff owns /app/staff/** (Developers and Hiring included). /app/code and /app/codeclear
   // are legacy redirect stubs, kept lit for the moment before the redirect lands.

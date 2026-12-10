@@ -7,8 +7,8 @@
  * One rule underneath closes it off.
  *
  * Drawn by the admin HQ, the developer HQ and My work, so you can move between them from any.
- * Money, Analytics and Starters have their own page titles, so they draw only the cards
- * (`HqPlacesNav`), which is also their way back to the Dashboard.
+ * Since §286 the (hq) layout draws it once for all five places (hq-layout-header.tsx), so it
+ * stays put as you move between them. The no-login demo's developer HQ still draws its own.
  * Each card keeps the permission it had as a link in the old strip:
  *   Money      Super Admin, or `clients.viewFinancials`, and the business has Portal
  *   Analytics  Super Admin, and the business has Analytics
@@ -28,7 +28,6 @@ import {
 import { cn } from "@/lib/format";
 import { isSuperAdmin } from "@/types/auth";
 import { workspaceHasModule } from "@/lib/workspace-modules";
-import { useAccount } from "@/hooks/use-account";
 
 export type HqPlace = "dashboard" | "my-work" | "money" | "analytics" | "starters";
 
@@ -107,27 +106,6 @@ export function HqHeader({
 
       {children}
     </header>
-  );
-}
-
-/**
- * The cards on their own, for a page in HQ that has its own title (Money, Analytics, Starters):
- * how you get back to the Dashboard or across to another place. Works out the viewer's places
- * itself; until the account loads it shows the two everyone has.
- */
-export function HqPlacesNav({ active }: { active: HqPlace }) {
-  const account = useAccount();
-  const places = hqPlaces({
-    role: account.data?.role ?? "",
-    permissions: account.data?.permissions ?? [],
-    workspaceModules: account.data?.workspaceModules,
-  });
-  // The page you're on is always a card, even before the account says you may see it.
-  const withActive = places.includes(active) ? places : [...places, active];
-  return (
-    <div className="mb-6 border-b border-[var(--border-1)] pb-5">
-      <PlacesNav active={active} places={withActive} />
-    </div>
   );
 }
 
