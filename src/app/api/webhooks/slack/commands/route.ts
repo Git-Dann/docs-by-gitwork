@@ -14,8 +14,8 @@
 import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { NextRequest, NextResponse } from "next/server";
 import type { Prisma } from "@prisma/client";
-import { decryptNullable } from "@/lib/encryption";
 import { verifySlackSignature } from "@/server/slack/signature";
+import { slackSigningSecretFor } from "@/server/slack/signing";
 import { getSlackBotToken } from "@/server/slack/client";
 import { handleDeskCommand } from "@/server/slack/commands";
 
@@ -56,20 +56,18 @@ export async function POST(request: NextRequest) {
   if (!ws) {
     return ephemeral("No workspace found. (reason: no-workspace)");
   }
-  if (!ws.slackSigningSecretEncrypted) {
+  // Its own signing secret (Gitwork), or the shared Foundry app's for a workspace that
+  // installed it (src/server/slack/signing.ts, §273).
+  const signing = await slackSigningSecretFor(ws);
+  if (!signing.secret && signing.reason === "no-secret") {
     return ephemeral("No Slack signing secret is saved in Foundry. (reason: no-secret)");
   }
-  let signingSecret: string | null = null;
-  try {
-    signingSecret = decryptNullable(ws.slackSigningSecretEncrypted);
-  } catch {
-    signingSecret = null;
-  }
-  if (!signingSecret) {
+  if (!signing.secret) {
     return ephemeral(
       "Couldn't read the saved Slack signing secret — re-paste it in Settings → Integrations and Save. (reason: decrypt)",
     );
   }
+  const signingSecret = signing.secret;
 
   const verdict = verifySlackSignature({ rawBody, signature, timestamp, signingSecret });
   if (!verdict.ok) {

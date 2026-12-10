@@ -34,7 +34,7 @@ export async function GET(req: NextRequest, context: RouteContext) {
     if (!client) return apiError("Client not found", 404);
 
     const folderUrl = client.googleDriveFolderUrl?.trim() || null;
-    const auth = await getUserGoogleAuth();
+    const auth = await getUserGoogleAuth({ needs: ["driveRead"] });
     const drive = auth.ok ? google.drive({ version: "v3", auth: auth.client }) : null;
     return apiOk(
       await driveResponse(drive, {

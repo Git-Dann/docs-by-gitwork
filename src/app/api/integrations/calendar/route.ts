@@ -47,7 +47,7 @@ function meetingLinkFromEvent(event: CalendarEventLike): string | null {
  */
 export async function GET() {
   try {
-    const authResult = await getUserGoogleAuth();
+    const authResult = await getUserGoogleAuth({ needs: ["calendar"] });
     if (!authResult.ok) {
       // For UI: any non-ok result renders the "Re-connect via Google" state. We don't
       // differentiate reasons since they all point to the same fix (sign in again).

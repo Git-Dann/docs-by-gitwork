@@ -8,8 +8,10 @@
 // promotes the first real account to ADMIN when only the bootstrap user exists).
 //
 // Public route (no API_KEY required) — this is the bootstrap for all other
-// authenticated calls. Domain gate (@gitwork.co.uk) is enforced inside the
-// Google ID token verifier.
+// authenticated calls. Gitwork's people are gated on the @gitwork.co.uk hosted domain; since
+// §273 someone at another business is admitted by the same rules as the web's business Google
+// sign-in (src/server/auth/business-google.ts). Both use the same iOS client, so the audience
+// check is unchanged.
 
 import { tidyPersonName } from "@/lib/person-name";
 import { NextRequest } from "next/server";
@@ -21,6 +23,7 @@ import {
   verifyGoogleIdToken,
 } from "@/server/auth/google-id-token";
 import { signMobileToken } from "@/server/auth/mobile-jwt";
+import { businessGoogleAllowed, provisionBusinessGoogleUser } from "@/server/auth/business-google";
 import { findHomeMembership } from "@/server/auth/home-membership";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { KNOWN_SUPER_ADMIN_EMAILS, recomputeMember } from "@/server/permissions";
@@ -36,15 +39,47 @@ const requestSchema = z.object({
 
 export const dynamic = "force-dynamic";
 
+/**
+ * The token for a user who has been admitted. Refuses someone with no active membership
+ * anywhere, so a removed or archived person never gets one.
+ */
+async function mintFor(dbUser: { id: string; email: string; name: string | null }) {
+  // Which workspace this token is for: Gitwork for every Gitwork member, else their own.
+  const membership = await findHomeMembership(dbUser.id, null);
+  if (!membership) return apiError("Your access to this workspace has been removed.", 403);
+  const role = membership.role ?? DEFAULT_PROVISIONED_ROLE;
+  // Resolve + persist effective permissions from the role matrix.
+  const permissions = await recomputeMember(membership.id);
+
+  const token = await signMobileToken({
+    sub: dbUser.id,
+    email: dbUser.email,
+    role,
+    permissions,
+    workspaceId: membership.workspaceId,
+  });
+
+  return apiOk({
+    token,
+    user: {
+      id: dbUser.id,
+      email: dbUser.email,
+      name: dbUser.name,
+      role,
+      permissions,
+    },
+  });
+}
+
 export async function POST(request: NextRequest) {
   try {
     const body = requestSchema.parse(await request.json());
 
     let profile;
     try {
-      profile = await verifyGoogleIdToken(body.idToken, {
-        requiredHostedDomain: WORKSPACE_DOMAIN,
-      });
+      // The domain is checked below, per audience: Gitwork's people by `hd`, exactly as before,
+      // and everyone else by the business rules (§273). The audience check stays inside.
+      profile = await verifyGoogleIdToken(body.idToken);
     } catch (error) {
       if (error instanceof GoogleIdTokenError) {
         return apiError(error.message, 401);
@@ -52,11 +87,28 @@ export async function POST(request: NextRequest) {
       throw error;
     }
 
-    // Confirm workspace domain on email too (belt-and-braces — hd claim is
-    // only present for Workspace accounts; this guards against personal
-    // accounts that share the domain).
-    if (!profile.email.toLowerCase().endsWith(`@${WORKSPACE_DOMAIN}`)) {
-      return apiError("Account is not in the Gitwork workspace.", 403);
+    const isGitworkEmail = profile.email.toLowerCase().endsWith(`@${WORKSPACE_DOMAIN}`);
+
+    // Gitwork: the same `hd` gate the verifier applied before, with the same message.
+    if (isGitworkEmail && profile.hostedDomain?.toLowerCase() !== WORKSPACE_DOMAIN) {
+      return apiError(`Account is not in the required workspace domain (${WORKSPACE_DOMAIN}).`, 401);
+    }
+
+    // Someone at another business (§273): admitted by exactly the rules the web's "Continue with
+    // Google" uses (businessGoogleAllowed), given their membership from an invite or their domain,
+    // and never provisioned into Gitwork's workspace.
+    if (!isGitworkEmail) {
+      if (profile.hostedDomain?.toLowerCase() === WORKSPACE_DOMAIN) {
+        return apiError("Account is not in the Gitwork workspace.", 403);
+      }
+      const verdict = await businessGoogleAllowed(profile.email);
+      if (verdict === "revoked") return apiError("Your access to this workspace has been removed.", 403);
+      // Not admitted: the same refusal an unknown domain got before (§273 adds no new signal).
+      if (verdict !== "ok") return apiError(`Account is not in the required workspace domain (${WORKSPACE_DOMAIN}).`, 401);
+      await provisionBusinessGoogleUser(profile.email, profile.name ?? null);
+      const businessUser = await prisma.user.findUnique({ where: { email: profile.email.toLowerCase() } });
+      if (!businessUser) return apiError("Account is not in the Gitwork workspace.", 403);
+      return await mintFor(businessUser);
     }
 
     // Find or create the user. Mirrors the auto-provisioning in src/auth.ts.
@@ -126,30 +178,7 @@ export async function POST(request: NextRequest) {
       dbUser.memberships[0].role = "SUPER_ADMIN";
     }
 
-    // Which workspace this token is for: Gitwork for every Gitwork member, else their own.
-    const membership = await findHomeMembership(dbUser.id, null);
-    const role = membership?.role ?? DEFAULT_PROVISIONED_ROLE;
-    // Resolve + persist effective permissions from the role matrix.
-    const permissions = membership ? await recomputeMember(membership.id) : [];
-
-    const token = await signMobileToken({
-      sub: dbUser.id,
-      email: dbUser.email,
-      role,
-      permissions,
-      workspaceId: membership?.workspaceId ?? null,
-    });
-
-    return apiOk({
-      token,
-      user: {
-        id: dbUser.id,
-        email: dbUser.email,
-        name: dbUser.name,
-        role,
-        permissions,
-      },
-    });
+    return await mintFor(dbUser);
   } catch (error) {
     return fromError(error);
   }

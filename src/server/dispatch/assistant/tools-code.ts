@@ -23,7 +23,8 @@ import {
   type RepoChoice,
 } from "@/lib/dispatch/code";
 import { GitHubRequestError, githubRequest, hasGithubToken } from "@/lib/github";
-import { serverGithubFor } from "@/server/workspaces/home";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
+import { githubAccessFor } from "@/server/github-connection";
 import type { DispatchScope } from "./scope";
 import type { DispatchTool, ToolOutcome } from "./tools";
 
@@ -45,10 +46,14 @@ function tool<S extends z.ZodTypeAny>(t: DispatchTool<S>): DispatchTool {
 const ghUrl = (r: RepoChoice, rest = "") => `https://github.com/${r.owner}/${r.repo}${rest}`;
 
 /** The repository for this call, or a refusal the model can read. */
-async function repoFor(scope: DispatchScope, wanted: string | undefined): Promise<RepoChoice | ToolOutcome> {
-  if (!hasGithubToken()) return { text: "GitHub isn't connected to Foundry on this server, so I can't read code.", isError: true };
-  // The server's token is Gitwork's GitHub account: another business never reads with it (§270).
-  if (!(await serverGithubFor(scope.user.workspaceId))) {
+async function repoFor(scope: DispatchScope, wanted: string | undefined): Promise<GhRepo | ToolOutcome> {
+  // Gitwork reads with the server's token; another business with the token it connected in
+  // Settings, never Gitwork's (§273).
+  const access = await githubAccessFor(scope.user.workspaceId);
+  if (!access) {
+    if (!hasGithubToken() && (await isGitworkWorkspace(scope.user.workspaceId))) {
+      return { text: "GitHub isn't connected to Foundry on this server, so I can't read code.", isError: true };
+    }
     return { text: "GitHub isn't connected for this workspace, so I can't read code.", isError: true };
   }
   const platforms = await prisma.clientPlatform.findMany({
@@ -57,8 +62,11 @@ async function repoFor(scope: DispatchScope, wanted: string | undefined): Promis
     orderBy: { name: "asc" },
   });
   const picked = pickRepo(repoChoices(platforms), wanted);
-  return typeof picked === "string" ? { text: picked, isError: true } : picked;
+  return typeof picked === "string" ? { text: picked, isError: true } : { ...picked, gh: { token: access.token } };
 }
+
+/** A repository plus the GitHub access to read it with. */
+type GhRepo = RepoChoice & { gh: { token?: string } };
 
 function githubProblem(err: unknown, r: RepoChoice): ToolOutcome {
   if (err instanceof GitHubRequestError) {
@@ -82,7 +90,7 @@ function githubProblem(err: unknown, r: RepoChoice): ToolOutcome {
   return { text: "GitHub didn't answer just now.", isError: true };
 }
 
-const isRepo = (v: RepoChoice | ToolOutcome): v is RepoChoice => "owner" in v;
+const isRepo = (v: GhRepo | ToolOutcome): v is GhRepo => "owner" in v;
 
 interface ContentEntry {
   type: string;
@@ -106,7 +114,7 @@ const repoFiles = tool({
     const p = cleanRepoPath(path);
     if (p === null) return { text: "That path isn't valid.", isError: true };
     try {
-      const data = await githubRequest<ContentEntry[] | ContentEntry>(contentsPath(r, p));
+      const data = await githubRequest<ContentEntry[] | ContentEntry>(contentsPath(r, p), r.gh);
       if (!Array.isArray(data)) return { text: `${p} is a file. Use read_code to read it.` };
       const rows = data
         .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1))
@@ -143,7 +151,7 @@ const readCode = tool({
     if (!p) return { text: "That path isn't valid.", isError: true };
     if (isSensitivePath(p)) return { text: `${p} holds secrets, so I don't read it.`, isError: true };
     try {
-      const data = await githubRequest<ContentEntry | ContentEntry[]>(contentsPath(r, p));
+      const data = await githubRequest<ContentEntry | ContentEntry[]>(contentsPath(r, p), r.gh);
       if (Array.isArray(data)) return { text: `${p} is a folder. Use repo_files to list it.` };
       if (data.type !== "file") return { text: `${p} isn't a file I can read.` };
       if (!data.content || data.encoding !== "base64") return { text: `${p} is too large to read here (${Math.ceil((data.size ?? 0) / 1024)} KB). Open it on GitHub.` };
@@ -176,6 +184,7 @@ const searchCode = tool({
     try {
       const data = await githubRequest<{ total_count: number; items: { path: string; html_url: string }[] }>(
         `/search/code?per_page=20&q=${encodeURIComponent(`"${words}" repo:${r.owner}/${r.repo}`)}`,
+        r.gh,
       );
       const items = data.items.filter((i) => !isSensitivePath(i.path));
       if (!items.length) return { text: `Nothing in ${repoLabel(r)} matches "${words}". GitHub only searches the default branch.` };
@@ -219,7 +228,7 @@ const recentCommits = tool({
     if (p) qs.set("path", p);
     if (ref) qs.set("sha", ref);
     try {
-      const rows = await githubRequest<CommitRow[]>(`/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/commits?${qs}`);
+      const rows = await githubRequest<CommitRow[]>(`/repos/${encodeURIComponent(r.owner)}/${encodeURIComponent(r.repo)}/commits?${qs}`, r.gh);
       if (!rows.length) return { text: `No commits in the last ${days ?? 14} days${p ? ` touching ${p}` : ""}.` };
       const lines = rows.map((c) => `${c.sha.slice(0, 7)} ${c.commit.author?.date?.slice(0, 10) ?? ""} ${c.commit.author?.name ?? "?"}: ${c.commit.message.split("\n")[0].slice(0, 160)}`);
       return {
@@ -268,13 +277,14 @@ const compareCode = tool({
       if (pullRequest) {
         const pr = await githubRequest<{ title: string; body: string | null; base: { sha: string; ref: string }; head: { sha: string; ref: string } }>(
           `${repoPath}/pulls/${pullRequest}`,
+          r.gh,
         );
         b = pr.base.sha;
         h = pr.head.sha;
         title = `Pull request #${pullRequest}: ${pr.title} (${pr.head.ref} into ${pr.base.ref})\n${(pr.body ?? "").slice(0, 1500)}\n\n`;
       }
       if (!b || !h) return { text: "Give a pull request number, or both base and head.", isError: true };
-      const cmp = await githubRequest<CompareResult>(`${repoPath}/compare/${encodeURIComponent(b)}...${encodeURIComponent(h)}`);
+      const cmp = await githubRequest<CompareResult>(`${repoPath}/compare/${encodeURIComponent(b)}...${encodeURIComponent(h)}`, r.gh);
       const commits = cmp.commits.slice(-30).map((c) => `- ${c.sha.slice(0, 7)} ${c.commit.author?.name ?? "?"}: ${c.commit.message.split("\n")[0].slice(0, 160)}`);
       const files = (cmp.files ?? []).slice(0, 60).map((f) => {
         const head = `${f.status} ${f.filename} (+${f.additions} -${f.deletions})`;

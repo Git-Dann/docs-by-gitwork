@@ -4,6 +4,7 @@ import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import nodemailer from "nodemailer";
 import { readSmtpPassword } from "@/server/smtp-password";
 import { readSecret } from "@/server/stored-secret";
+import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 
 // Workspace email. Reads the config from the DB on each send — it is small and
 // infrequent, so no cache. Two providers, chosen in Settings → Integrations → Email:
@@ -31,6 +32,8 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
   const ws = msg.workspaceId === null ? null : await prisma.workspace.findUnique({
     where: { id: msg.workspaceId },
     select: {
+      name: true,
+      slug: true,
       emailProvider: true,
       emailApiKey: true,
       emailFromAddress: true,
@@ -53,7 +56,10 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
     if (!ws?.emailProvider && !ws?.emailApiKey) {
       const env = envSmtp();
       if (!env) return { ok: false, error: "Email is not configured: set it in Settings → Integrations → Email" };
-      return await sendViaSmtp(env, { from: env.from, replyTo, toList, msg });
+      // Another business's email goes out as "{its name} via Foundry", from the server's own
+      // address (§273). Gitwork's keeps SMTP_FROM exactly.
+      const from = ws?.slug && ws.slug !== HOME_WORKSPACE_SLUG ? viaFoundryFrom(ws.name ?? "", env.from) : env.from;
+      return await sendViaSmtp(env, { from, replyTo, toList, msg });
     }
 
     if (!ws.emailFromAddress) {
@@ -113,6 +119,16 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
 }
 
 type SmtpServer = { host: string; port: number; user: string; pass: string };
+
+/**
+ * `"Acme via Foundry" <the server's address>`: the business's name, Foundry's mailbox. The address
+ * stays the server's so SPF and DKIM still pass; only the display name changes.
+ */
+export function viaFoundryFrom(workspaceName: string, serverFrom: string): string {
+  const address = /<([^>]+)>/.exec(serverFrom)?.[1]?.trim() || serverFrom.trim();
+  const name = `${workspaceName.replace(/["\\\r\n<>]/g, "").trim() || "Foundry"} via Foundry`;
+  return `"${name}" <${address}>`;
+}
 
 /** The server-level SMTP account from the environment, or null when it is not set. */
 export function envSmtp(env: Record<string, string | undefined> = process.env): (SmtpServer & { from: string }) | null {

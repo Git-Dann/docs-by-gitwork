@@ -21,8 +21,8 @@
 import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { NextRequest, after } from "next/server";
 import { apiError, apiOk } from "@/lib/api-response";
-import { decryptNullable } from "@/lib/encryption";
 import { verifySlackSignature } from "@/server/slack/signature";
+import { slackSigningSecretFor } from "@/server/slack/signing";
 import { handleInteraction, parseInteractionBody } from "@/server/slack/interactions";
 import { isDispatchSlackAction } from "@/lib/dispatch/slack-format";
 
@@ -31,14 +31,10 @@ export const maxDuration = 60;
 
 async function resolveSigningSecret(teamId: string | undefined): Promise<string | null> {
   // By Slack team id; the only fallback is Gitwork's own workspace while its team id is
-  // unrecorded (src/server/slack/workspace-routing.ts, §270).
-  const ws = await slackWorkspaceForTeam(teamId, { slackSigningSecretEncrypted: true });
-  if (!ws?.slackSigningSecretEncrypted) return null;
-  try {
-    return decryptNullable(ws.slackSigningSecretEncrypted);
-  } catch {
-    return null;
-  }
+  // unrecorded (src/server/slack/workspace-routing.ts). Its own signing secret, or the
+  // shared Foundry app's for a workspace that installed it (src/server/slack/signing.ts, §273).
+  const ws = await slackWorkspaceForTeam(teamId, { id: true, slackSigningSecretEncrypted: true });
+  return (await slackSigningSecretFor(ws)).secret;
 }
 
 export async function POST(request: NextRequest) {

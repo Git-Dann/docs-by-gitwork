@@ -20,6 +20,17 @@ export interface PlatformWorkspace {
   allowedEmailDomains: string[];
   /** Billing (§272). Optional so older fixtures still type-check; the server always sends them. */
   billing?: PlatformWorkspaceBilling;
+  /** What it has connected (CLAUDE.md §273). Only on a single business's read, not the list. */
+  integrations?: PlatformIntegrationHealth;
+}
+
+/** Plain words for the business popup's Overview: connected or not, never a credential. */
+export interface PlatformIntegrationHealth {
+  slack: string;
+  google: string;
+  github: string;
+  email: string;
+  ai: string;
 }
 
 /** A business's billing, as the Platform console shows it. Stripe ids are read-only. */

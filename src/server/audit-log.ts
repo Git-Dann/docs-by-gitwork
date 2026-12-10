@@ -56,6 +56,8 @@ export type AuditAction =
   | "integration.google.disconnected"
   | "integration.slack.connected"
   | "integration.slack.disconnected"
+  | "integration.github.connected"
+  | "integration.github.disconnected"
   | "integration.email.configured"
   | "integration.mcp.enabled"
   | "integration.mcp.disabled"

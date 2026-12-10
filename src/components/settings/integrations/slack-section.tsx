@@ -54,14 +54,17 @@ function errorText(error: unknown) {
 export function SlackSections({
   config,
   onSaved,
+  channelsOnly = false,
 }: {
   config: IntegrationsResponse;
   onSaved: (updated: IntegrationsResponse) => void;
+  /** Slack added with "Add to Slack" (§273): no credentials to paste, only channels and routing. */
+  channelsOnly?: boolean;
 }) {
-  const isConnected = Boolean(config.slackBotTokenMasked);
+  const isConnected = channelsOnly || Boolean(config.slackBotTokenMasked);
   return (
     <>
-      <SlackConnectionSection config={config} onSaved={onSaved} />
+      {channelsOnly ? null : <SlackConnectionSection config={config} onSaved={onSaved} />}
       {isConnected ? (
         <>
           <SlackChannelsSection config={config} onSaved={onSaved} />

@@ -31,13 +31,13 @@ const BOOTSTRAP_USER_EMAIL = "owner@gitwork.io";
 // so this is not an open redirect.
 const CALLBACK = "foundry://auth-callback";
 
-function schemeHandoff(fragment: string, kind: "signedin" | "error") {
+function schemeHandoff(fragment: string, kind: "signedin" | "error", errorMessage?: string) {
   const target = `${CALLBACK}#${fragment}`;
   const heading = kind === "signedin" ? "Signed in" : "Sign-in problem";
   const message =
     kind === "signedin"
       ? "Returning you to Foundry…"
-      : "Only @gitwork.co.uk Google accounts can use Foundry.";
+      : (errorMessage ?? "Only @gitwork.co.uk Google accounts can use Foundry.");
   // Browsers (Chrome/Arc/Edge) silently block an automatic redirect to a custom URL scheme
   // without a user gesture, so return an interstitial that BOTH auto-attempts the handoff and
   // offers a click button (the gesture those browsers require).
@@ -85,9 +85,23 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(signInUrl);
   }
 
-  // Belt-and-braces domain gate (NextAuth's signIn callback already enforces this).
+  // Someone at another business (§273), already signed in on the web (their business Google or
+  // their password). Nothing is created or promoted here: they get a token only for the active
+  // membership they already have, and never anything in Gitwork's workspace by provisioning.
   if (!email.toLowerCase().endsWith(`@${WORKSPACE_DOMAIN}`)) {
-    return schemeHandoff("error=domain", "error");
+    const businessUser = await prisma.user.findUnique({ where: { email }, select: { id: true, email: true } });
+    const businessMembership = businessUser ? await findHomeMembership(businessUser.id, session.user?.workspaceId ?? null) : null;
+    if (!businessUser || !businessMembership) {
+      return schemeHandoff("error=domain", "error", "This account isn&rsquo;t a member of a business on Foundry.");
+    }
+    const businessToken = await signMobileToken({
+      sub: businessUser.id,
+      email: businessUser.email,
+      role: businessMembership.role,
+      permissions: await recomputeMember(businessMembership.id),
+      workspaceId: businessMembership.workspaceId,
+    });
+    return schemeHandoff(`token=${encodeURIComponent(businessToken)}`, "signedin");
   }
 
   // Find or provision the user — mirrors /api/auth/mobile-callback and src/auth.ts.
