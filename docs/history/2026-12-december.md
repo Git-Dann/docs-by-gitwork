@@ -3510,6 +3510,41 @@ link to `/app/platform`; a Super Admin who isn't one, and an account without the
 and `app-shell.tsx` no longer contains `/app/platform`. Proved by breaking the filter (every group
 shown): both hiding tests failed.
 
+## §277 — Care's screens are hidden; its connections keep running
+
+Dan (10 Dec 2026): *"remove all care front end right now... i want to really look at the product
+but for now it just doesn't serve much purpose... keep the connections it has etc just don't need it
+visible"*. (Asked a moment earlier to move it into Labs; this replaced that.)
+
+### One switch
+
+`CARE_UI_VISIBLE` in `src/lib/care-links.ts` is `false`. Every way into Care reads it, so turning
+Care back on is that one line:
+
+- **Sidebar, mobile drawer and ⌘K "Go to"**: the Care item is only added to `primaryNav` when the
+  switch is on. The scoped-user query that used to hide it (`shouldScopeCareNav`) is gone; the
+  module gate already hides it from anyone without `support`.
+- **`/app/care/**`**: a new `layout.tsx` redirects to `/app`, the report print view included.
+  `/app/support/**` redirects into `/app/care`, so old links land on HQ too.
+- **HQ**: the Care card and the "Care waiting" today tile.
+- **Portal**: the Care icon on a client card and the Care pill on a client's page.
+- **⌘K record search** no longer searches Care conversations; **Needs you** raises no Care items;
+  the **member tour** for a new business doesn't offer Care.
+
+### What did not change
+
+Connectors, ingest, the support crons, every `/api/support/**` route, the MCP's Care tools, Care
+alerts and their notification settings, the `support` permission and `MODULE_PATHS`. Alerts still
+fire; a link in one now lands on HQ. The components under `src/components/care/` are kept, unused,
+for when Care comes back.
+
+### Tests
+
+`src/lib/__tests__/care-hidden.test.ts`: the switch is off, `/app/care` redirects, the tour leaves
+Care out, every entry point reads the switch, Labs doesn't list it, and the backend is in place.
+`global-search.test.ts` now covers both settings of the switch.
+The browser smoke suite (`scripts/smoke.mjs`) no longer visits `/app/care`, which now redirects.
+
 ## §278 — Portal's Add client, Add lead and onboarding-link dialogs use the house Modal
 
 Dan (10 Dec 2026), with a screenshot of Add client: *"this pop up is not a house one"*.

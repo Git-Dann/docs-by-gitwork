@@ -40,7 +40,8 @@ import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isExternalRole } from "@/types/auth";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useViewAs, type ViewAsRole, type ViewAsUser } from "@/lib/view-as";
-import { listSupportClients, listTeamMembers } from "@/lib/api";
+import { listTeamMembers } from "@/lib/api";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { useQuery } from "@tanstack/react-query";
 import { AiSpendCard } from "@/components/ai-spend-card";
 import { ThemeSoundToggle, ThemeToggle } from "@/components/theme-toggle";
@@ -166,18 +167,6 @@ export function AppShell({
   const realPermissions = useMemo(() => account.data?.permissions ?? [], [account.data?.permissions]);
   const workspaceModules = account.data?.workspaceModules ?? null;
   const isFullAccessAdmin = isAdmin && realPermissions.length === 0;
-  const shouldScopeCareNav =
-    Boolean(account.data) &&
-    realPermissions.includes("support") &&
-    !realPermissions.includes("seeAllClients") &&
-    !isFullAccessAdmin;
-  const scopedCareClients = useQuery({
-    queryKey: ["support", "clients", "nav-scope"],
-    queryFn: () => listSupportClients(),
-    enabled: shouldScopeCareNav,
-    staleTime: 60_000,
-  });
-  const hideCareForScopedUser = shouldScopeCareNav && (scopedCareClients.data?.clients.length ?? 0) === 0;
 
   /**
    * Keep the browser tab named after the page.
@@ -268,13 +257,6 @@ export function AppShell({
         module: "clients",
       },
       {
-        href: "/app/care",
-        label: "Care",
-        description: "Support and aftercare",
-        icon: LifebuoyIcon,
-        module: "support",
-      },
-      {
         href: "/app/monitors",
         label: "Monitors",
         description: "Client uptime",
@@ -289,9 +271,12 @@ export function AppShell({
         module: "backstage",
       },
       // Studio moved to Settings → Labs (Aug 2026). Analytics + Starters moved to
-      // the HQ context strip. The sidebar is the seven products and nothing else;
+      // the HQ context strip. The sidebar is the products and nothing else;
       // everything that isn't a product you'd open daily lives behind an entry
       // point instead — see §4a in CLAUDE.md.
+      ...(CARE_UI_VISIBLE
+        ? [{ href: "/app/care", label: "Care", description: "Support and aftercare", icon: LifebuoyIcon, module: "support" }]
+        : []),
     ];
     // The business's own module list (src/lib/workspace-modules.ts) applies on top of
     // everything below, admins included: a Super Admin of a business without Care must
@@ -318,11 +303,8 @@ export function AppShell({
       return forWorkspace(all).filter((item) => !item.module || effectivePermissions.includes(item.module));
     }
     if (isAdmin && realPermissions.length === 0) return forWorkspace(all); // Super Admin / full-access admin
-    return forWorkspace(all).filter((item) => {
-      if (item.module === "support" && hideCareForScopedUser) return false;
-      return !item.module || realPermissions.includes(item.module);
-    });
-  }, [isAdmin, effectivePermissions, account.isPending, realPermissions, hideCareForScopedUser, cachedModules, workspaceModules]);
+    return forWorkspace(all).filter((item) => !item.module || realPermissions.includes(item.module));
+  }, [isAdmin, effectivePermissions, account.isPending, realPermissions, cachedModules, workspaceModules]);
 
   // Analytics + Starters are Super-Admin-only tools, not products, so they no
   // longer take sidebar rows — they're links in the HQ context strip beside DECKS

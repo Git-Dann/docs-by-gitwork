@@ -7,6 +7,14 @@
  * links, the iOS app) is a redirect into the matching place here — pure, so it is tested.
  */
 
+/**
+ * Care's screens are hidden while the product is rethought (Dan, 10 Dec 2026, §277). Everything
+ * behind them keeps running: connectors, ingest, crons, the API, the MCP tools and alerts. Flip
+ * this back to `true` and every entry point returns: the sidebar item, /app/care itself, HQ's Care
+ * card and today tile, the Portal links, ⌘K results, Needs you items and the member tour.
+ */
+export const CARE_UI_VISIBLE = false;
+
 /** The sections of one client's Care. `conversations` is the queue (index + record). */
 export const CARE_SECTIONS = ["conversations", "reports", "automation", "settings"] as const;
 export type CareSection = (typeof CARE_SECTIONS)[number];

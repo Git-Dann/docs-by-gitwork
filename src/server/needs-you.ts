@@ -9,6 +9,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
 import { canSeeAllClients, canViewMonitors, type EffectiveUser } from "@/server/auth/effective-user";
 import { assignedClientIds } from "@/server/tasks";
@@ -130,7 +131,8 @@ export async function loadNeedsYou(
     };
   }
 
-  if (!external && has("support")) {
+  // Care's screens are hidden (§277), so it raises nothing to open.
+  if (CARE_UI_VISIBLE && !external && has("support")) {
     readers.care = async () => {
       const summaries = await getClientQueueSummaries(workspaceId);
       const ids = Object.keys(summaries);
