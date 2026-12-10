@@ -405,7 +405,7 @@ function Pane({
         </div>
       ) : mode === "calendar" ? (
         <div className="mt-4">
-          <MyWorkCalendar items={items} tasks={tasks} today={today} includeTasks={withTasks} onOpen={(i) => setEditingId(i.id)} />
+          <MyWorkCalendar items={items} lists={lists} tasks={tasks} today={today} includeTasks={withTasks} onOpen={(i) => setEditingId(i.id)} />
         </div>
       ) : mode === "board" ? (
         <div className="mt-4">

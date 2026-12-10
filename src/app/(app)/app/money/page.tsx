@@ -4,6 +4,7 @@ import { findSessionMembership } from "@/server/auth/home-membership";
 import { isSuperAdmin } from "@/types/auth";
 import { AppShell } from "@/components/app-shell";
 import { MoneyWorkspace } from "@/components/money/money-workspace";
+import { HqPlacesNav } from "@/components/dashboard/hq-header";
 
 export const dynamic = "force-dynamic";
 
@@ -20,6 +21,7 @@ export default async function MoneyPage() {
 
   return (
     <AppShell title="Money" subtitle="Revenue under contract, what's still to bill, and what's in the pipeline.">
+      <HqPlacesNav active="money" />
       <MoneyWorkspace />
     </AppShell>
   );
