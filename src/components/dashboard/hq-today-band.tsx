@@ -33,6 +33,7 @@ import { formatAge } from "@/components/care/care-constants";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { StatusDot } from "@/components/ui/motion/status-dot";
 import { BigFigure, MONO, SplitBar } from "@/components/dashboard/tile-parts";
+import { TODAY_BAND_GRID } from "@/lib/hq-rows";
 
 export type TodayBandAccess = {
   tasks: boolean;
@@ -55,14 +56,10 @@ export function HqTodayBand({ access }: { access: TodayBandAccess }) {
   if (access.pulse) tiles.push(<PulseTile key="pulse" />);
   if (access.calendar) tiles.push(<NextMeetingTile key="meeting" />);
   if (tiles.length === 0) return null;
+  // Every count fills its rows at every width, so no row ends in an empty cell (§275).
   return (
     <div
-      className={cn(
-        "grid grid-cols-1 gap-3 sm:grid-cols-2",
-        tiles.length >= 3 && "lg:grid-cols-3",
-        tiles.length === 4 && "xl:grid-cols-4",
-        tiles.length >= 5 && "xl:grid-cols-5",
-      )}
+      className={cn("grid gap-3", (TODAY_BAND_GRID[tiles.length] ?? TODAY_BAND_GRID[6]).className)}
       data-hq-today
     >
       {tiles}
@@ -87,31 +84,42 @@ function Tile({
   children: ReactNode;
   external?: boolean;
 }) {
-  const className = cn(
-    "group relative flex min-h-[112px] min-w-0 flex-col justify-between overflow-hidden rounded-[10px] border bg-[var(--surface-0)] px-4 py-3 transition-colors hover:bg-[var(--surface-1)] focus-visible:bg-[var(--surface-1)]",
-    "border-[var(--border-2)]",
-    // A straight 3px stroke on the left says which tiles want you. Square corners on that side.
-    tone !== "neutral" && "border-l-[3px] rounded-l-[0px]",
-    tone === "danger" && "border-l-[var(--danger-500)]",
-    tone === "warning" && "border-l-[var(--warning-500)]",
-    tone === "success" && "border-l-[var(--success-500)]",
-    tone === "brand" && "border-l-[var(--brand-500)]",
-  );
+  // Plain tiles (§275). The coloured side strokes that used to mark a tile wanting you made
+  // four of five tiles shout at once; a small dot by the label says it now, and only for
+  // what needs you (danger, warning). Success and brand stay quiet.
+  const className =
+    "group relative flex min-h-[104px] min-w-0 flex-col justify-between overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3.5 py-3 transition-colors hover:bg-[var(--surface-1)] focus-visible:bg-[var(--surface-1)] sm:px-4";
   const head = (
-    <p className="flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-3)]" style={MONO}>
-      <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
-      {label}
-      <span aria-hidden className="ml-auto text-[var(--text-4)] transition-transform group-hover:translate-x-0.5">
+    <p className="flex min-w-0 items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-3)]" style={MONO}>
+      <Icon className="hidden h-3.5 w-3.5 shrink-0 text-[var(--text-4)] sm:block" />
+      <span className="min-w-0 truncate">{label}</span>
+      {tone === "danger" || tone === "warning" ? (
+        <StatusDot tone={tone} size="xs" className="shrink-0" label={tone === "danger" ? "Needs you" : "Worth a look"} />
+      ) : null}
+      <span aria-hidden className="ml-auto shrink-0 text-[var(--text-4)] transition-transform group-hover:translate-x-0.5">
         →
       </span>
     </p>
   );
-  return external ? (
-    <a href={href} target="_blank" rel="noreferrer" className={className} data-hq-card="today">
-      {head}
-      {children}
-    </a>
-  ) : (
+  if (external) {
+    return (
+      <a href={href} target="_blank" rel="noreferrer" className={className} data-hq-card="today">
+        {head}
+        {children}
+      </a>
+    );
+  }
+  // An in-page link ("#hq-desk") is a plain anchor: Next's <Link> moves the hash through the
+  // router, which never fires `hashchange`, and HQ listens for that to open the Desk tab (§275).
+  if (href.startsWith("#")) {
+    return (
+      <a href={href} className={className} data-hq-card="today">
+        {head}
+        {children}
+      </a>
+    );
+  }
+  return (
     <Link href={href} className={className} data-hq-card="today">
       {head}
       {children}
@@ -121,7 +129,7 @@ function Tile({
 
 function TileSkeleton() {
   return (
-    <div className="flex min-h-[112px] flex-col justify-between rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
+    <div className="flex min-h-[104px] flex-col justify-between rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 py-3">
       <Skeleton className="h-3 w-24" />
       <Skeleton className="h-8 w-16" />
       <Skeleton className="h-2 w-full" />
@@ -218,7 +226,7 @@ function CareTile() {
     .filter((d): d is string => !!d)
     .sort()[0];
   return (
-    <Tile href="/app/care" icon={LifebuoyIcon} label="Care awaiting reply" tone={awaiting > 0 ? "warning" : "success"}>
+    <Tile href="/app/care" icon={LifebuoyIcon} label="Care waiting" tone={awaiting > 0 ? "warning" : "success"}>
       <BigFigure value={awaiting} unit={awaiting === 1 ? "conversation" : "conversations"} />
       <p className="mt-2 truncate text-[10px] text-[var(--text-4)]" style={MONO}>
         {awaiting === 0 ? "ALL REPLIED" : oldest ? `LONGEST WAIT ${formatAge(oldest).toUpperCase()}` : " "}

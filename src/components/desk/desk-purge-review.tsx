@@ -26,10 +26,10 @@ export function PurgeReviewBanner({ enabled }: { enabled: boolean }) {
   const attention = useDeskAttention({ enabled });
   const [open, setOpen] = useState(false);
 
-  const count = attention.data?.purgeReview.count ?? 0;
+  const count = attention.data?.purgeReview?.count ?? 0;
   if (!enabled || count === 0) return null;
 
-  const bytes = attention.data?.purgeReview.reclaimableBytes ?? 0;
+  const bytes = attention.data?.purgeReview?.reclaimableBytes ?? 0;
 
   return (
     <>
