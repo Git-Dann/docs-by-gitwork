@@ -12,7 +12,6 @@ COPY prisma ./prisma/
 # the sources themselves arrive with the `COPY . .` in the builder stage, which
 # keeps this layer cacheable across ordinary edits to the editor.
 COPY vendor/docx-editor/packages/core/package.json ./vendor/docx-editor/packages/core/
-COPY vendor/docx-editor/packages/docops/package.json ./vendor/docx-editor/packages/docops/
 COPY vendor/docx-editor/packages/react/package.json ./vendor/docx-editor/packages/react/
 RUN npm ci
 

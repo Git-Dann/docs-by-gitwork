@@ -3,7 +3,14 @@
  */
 
 /**
- * markdown → PM Fragment converter for AI insertions.
+ * markdown → PM Fragment converter.
+ *
+ * ⚠️ Gitwork (§251): this used to live in `lib/writer/`, the inherited local-LLM
+ * pipeline, and the comment below still describes that origin. It is a PURE
+ * markdown→ProseMirror walker with no AI dependency at all — its only import is
+ * `prosemirror-model` — so when the whole writer pipeline was deleted this was
+ * lifted out and kept. The tracked-change bridge methods (`proposeChange`,
+ * `suggestRewrite`) need it, and they are not AI-specific either.
  *
  * Llama-3.2-1B's output routinely carries markdown — `**bold**`,
  * `*italic*`, `` `code` ``, bullets, numbered lists, headings. The

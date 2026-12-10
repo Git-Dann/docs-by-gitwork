@@ -2724,9 +2724,11 @@ flag is a global anyone can set from a console.
 
 All three transports are gone. `DirectTransport` for the reason above; `CollabTransport`, a
 websocket to a collab server Gitwork does not run; `DesktopTransport`, a Tauri shell that is not
-us either. `createDocOpsTransport()` now throws instead of silently picking one, so the failure
-names itself at the call site rather than surfacing later as an empty panel, and the panel's
-`transport` prop is **required**.
+us either. `createDocOpsTransport()` no longer silently picks one.
+
+> ⚠️ **This paragraph used to say it THROWS, and that was wrong — see §254.** It returned a throw
+> for a few hours and broke Press in production, because `DocxEditor` calls it in a mount effect.
+> It returns `null`, and §255 removed the whole surface anyway.
 
 The INTERFACE stays on purpose. If DocOps is ever wanted here, the right shape is a transport that
 posts to a Foundry route and comes out through `ai.generate`, with the model from workspace
@@ -2835,6 +2837,19 @@ dismissed ones, to restore.
 **Checked.** Full `tsc`, lint (no new warnings), the whole vitest suite (the known Node 26
 failures aside), `audit:ui` and its self-test. `/demo/knowledge` at 1440 and 375 wide. The
 signed-in pages were checked on production after the deploy.
+
+**After it went live** (checked page by page on production, 10 Dec). Three things looked wrong in
+the real data that the demo hadn't shown:
+- Every `app-table` header sat centred over left-aligned cells. A `<th>` centres itself by
+  default and the shared rule never said otherwise; `.app-table thead th` now aligns left.
+- Claude (MCP) drew an empty grey square before every connection, the placeholder for an app
+  logo that no app sends. It's gone, and the dates no longer wrap.
+- Templates was a dozen boxed cards of one row each. It is one section with a plain sub-head per
+  document type, and the default radio shows only where a type has more than one template.
+
+Knowledge base shows "Not yet" under Last used for every source. That is what the server returns
+(no `DispatchSourceUse` rows), not a display fault; whether Dispatch has simply not been asked
+anything since 9 Dec, or the write is failing, is still to be checked.
 
 ## §252 — Settings shows what Foundry runs on, and what's out of date
 
@@ -2956,16 +2971,72 @@ Search Console or Bing Webmaster verification tag (needs an owner account), no L
 Review schema (not applicable / would be invented). The audit's price and duration are not stated
 because the repo states neither; if they are agreed, they go in `content.ts` and every output picks
 them up.
+---
 
-**After it went live** (checked page by page on production, 10 Dec). Three things looked wrong in
-the real data that the demo hadn't shown:
-- Every `app-table` header sat centred over left-aligned cells. A `<th>` centres itself by
-  default and the shared rule never said otherwise; `.app-table thead th` now aligns left.
-- Claude (MCP) drew an empty grey square before every connection, the placeholder for an app
-  logo that no app sends. It's gone, and the dates no longer wrap.
-- Templates was a dozen boxed cards of one row each. It is one section with a plain sub-head per
-  document type, and the default radio shows only where a type has more than one template.
+## §254 — A missing optional feature took the whole editor down
 
-Knowledge base shows "Not yet" under Last used for every source. That is what the server returns
-(no `DispatchSourceUse` rows), not a display fault; whether Dispatch has simply not been asked
-anything since 9 Dec, or the write is failing, is still to be checked.
+§249 made `createDocOpsTransport()` **throw**, on the stated reasoning that a throw "names itself
+at the call site rather than surfacing later as an empty panel". That reasoning was written
+without reading the call sites.
+
+`DocxEditor` calls it unconditionally in an effect on mount, purely to decide whether to light up
+an AI button. A throw inside an effect escapes it and takes the component down with it. The result
+in production was not a console warning: **Press rendered a full-screen Next.js runtime error and
+no document at all** — `PressDocumentPage → PressEditor → Zu`. Every Press document, for the hours
+between the two deploys.
+
+It was found by driving the real app in a browser, not by a test: `tsc`, lint and 12,000 unit
+tests were all green on the broken build, because nothing mounts the editor in a test. The three
+call sites now treat a missing transport as "no AI in this build" — the enable effect sets
+`aiEnabled(false)` and returns, the panel is not rendered, `CasualEditor` passes `?? undefined`.
+
+The rule this leaves behind, which is the whole point of the entry: **a missing optional feature
+must never be able to take the editor down.** A capability check returns a value; it does not
+throw. Where the check runs on mount, a throw is not a loud failure — it is an outage.
+
+---
+
+## §255 — The inherited AI comes out: 17,924 lines nobody could reach
+
+The fork arrived with a complete local-LLM writing stack. **None of it had ever run in Foundry.**
+The DocOps panel gates on `window.__casualFeatures__.docops` or the Tauri desktop shell; nothing
+sets that flag and we are not Tauri. `press-editor.tsx` passes six props and neither `ai` nor
+`features` is among them. The writer pipeline was equally unreachable — its worker went in §248
+and `setWriterWorkerUrl` is never called, so `ensureWorker()` throws the moment anything reaches
+it, the same landmine as §254 with a click in front of it instead of a mount.
+
+So §254 was a crash in code whose only job was deciding whether to light up a button that could
+not light up. That is the argument for removing it rather than fixing it.
+
+**What went.** `docops/` (panel, bridge, tool catalog, transports). `lib/writer/` entire (intents,
+registry, `validateAndRetry`, `applyAsSuggestion`, `docContext`, pipeline). Seven panels and
+dialogs: `AISuggestionPanel`, `SelectionAskAi`, `ChatPanel`, `WritingAssistantSheet`,
+`TranslateDialog`, `TranslateDocumentDialog`, `InlinePreviewPopover`, `WriterStatusPill`. Both
+translate paths — they are LLM-backed, not a dictionary. The AI context-menu entries, the Cmd+J
+pill, the rail toggles, the `ai` SDK prop.
+
+And **`packages/docops`**, a separate npm **workspace** found on the way: an MCP server, an agent
+runtime and BM25 retrieval, 2,518 lines, no dependencies, no `dist/`, and not imported by
+anything. It was being copied into the container by the Dockerfile and asserted by a guard test;
+both were updated.
+
+**Kept on purpose.** `markdownToFragment`, lifted to `lib/`. It lived under `lib/writer/` so it
+read as AI, but its only import is `prosemirror-model` — a pure markdown→ProseMirror walker that
+the tracked-change bridge methods (`proposeChange`, `suggestRewrite`) depend on, and those are not
+AI-specific. Deleting a working non-AI utility because of the folder it sat in would have been the
+easy mistake here.
+
+**Why not wire it to our own key instead.** Because the MCP already does this job properly:
+`set_press_content` writes Press content server-side through `ai.generate`, with the model from
+workspace settings and the spend on the AI budget (§159). The inherited `DirectTransport` called
+`api.anthropic.com` straight from the browser with a key out of `localStorage` — around the
+workspace settings and around the budget. Reviving it would have meant building a route, a
+tool-call proxy and budget accounting to duplicate something that works.
+
+This does not close off in-editor AI. A non-technical person in Press cannot reach the MCP, and
+"rewrite this paragraph" is a fair thing to want. It is far smaller to build fresh — one
+selection, one `completeText` call, one suggestion — than to revive a 12-round tool loop.
+
+**Verified by rendering it.** Press on the stripped build: editor renders, canvas editable, typing
+lands, **0 page errors**, and the screenshot is pixel-identical to before — same toolbar, same
+rail, same cover, same word count. Nothing a user can see changed.

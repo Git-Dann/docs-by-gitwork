@@ -34,7 +34,6 @@ import { applyCspNonce } from '../components/cspNonce';
 import { EmbedTransport } from '../embed/EmbedTransport';
 import { createIframeFileSource } from '../embed/IframeFileSource';
 import type { CasualApp } from '../embed/protocol';
-import { setWorkspaceDocs } from '../docops/workspaceStore';
 
 /** Parsed shape of the iframe URL — what `mountEmbedded()` reads
  *  before the host's `casual.hello` arrives. */
@@ -181,11 +180,10 @@ export function mountEmbedded(opts: MountEmbeddedOptions): void {
       opts.root.setAttribute('data-view-mode', viewMode);
       render(viewMode);
     },
-    // On-device workspace RAG: the host pushes plain text extracted from the
-    // user's local folder into the shared workspace index the AI searches.
-    onCommandSetWorkspace: ({ docs }) => {
-      setWorkspaceDocs(docs);
-    },
+    // §251 — the on-device workspace RAG index went with the inherited AI
+    // stack. The host command is still accepted so an older embed host does
+    // not error; it now has nothing to feed.
+    onCommandSetWorkspace: () => {},
   });
 }
 

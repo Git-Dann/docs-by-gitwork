@@ -1018,3 +1018,5 @@ be resolved by reading. Do not renumber either one.
 - **§251** — Settings, page by page: the right control for each choice, and a rail you can scan
 - **§252** — Settings shows what Foundry runs on, and what's out of date
 - **§253** — /production-ready is the marketing page: an audit to book, for search and for AI answers
+- **§254** — A missing optional feature took the whole editor down
+- **§255** — The inherited AI comes out: 17,924 lines nobody could reach
