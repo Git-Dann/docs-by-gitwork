@@ -3543,3 +3543,4 @@ for when Care comes back.
 `src/lib/__tests__/care-hidden.test.ts`: the switch is off, `/app/care` redirects, the tour leaves
 Care out, every entry point reads the switch, Labs doesn't list it, and the backend is in place.
 `global-search.test.ts` now covers both settings of the switch.
+The browser smoke suite (`scripts/smoke.mjs`) no longer visits `/app/care`, which now redirects.
