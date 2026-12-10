@@ -526,6 +526,7 @@ export function DesignSystemWorkspace({
           clientLogoUrl={client?.logoUrl ?? null}
           showFoundryBranding={showFoundryBranding}
           downloadable={false}
+          onManageLogos={() => setLogoOpen(true)}
         />
       )}
 

@@ -3656,3 +3656,46 @@ Remove and Open original are unchanged.
 
 Test: `wiki-board-card-dialog.test.tsx`: the viewer's parent is `<body>`, it is `fixed`, and a click
 on the dark area closes it without closing the card.
+
+## §281 — The design system page: the jump nav stays put, the brand's fonts load, and logos go in from the Logo section
+
+Dan (10 Dec 2026), on Leisure Tech's design system in its wiki: *"I clicked logo, it kicked me back to
+the dashboard... also I have SVGs I want IN... I also have a font that isn't being shown.. why? This
+need to be right so it can serve the 'Studio' product"*.
+
+### The jump nav sent you to the dashboard
+
+Inside a client's wiki the URL hash is the page (`#design-system`, read by `readSectionFromHash` in
+`wiki-workspace.tsx`). The design system's jump nav was plain `<a href="#ds-logo">` links, so any
+click set the hash to a section the wiki doesn't know, and it fell back to the dashboard. That was
+true of every item in the sub-nav, not just Logo. The links now cancel the default and
+`scrollIntoView` the section, leaving the URL alone. The same change applies on the public
+`/brand/[token]` page, where it is harmless.
+
+### The brand's font never loaded
+
+The viewer set `font-family: Archivo` and loaded nothing, so the font showed only on a machine that
+had it installed; everyone else got the system fallback. `src/lib/design-system/brand-fonts.ts`
+(pure, tested) turns the tokens into Google Fonts stylesheet URLs: one per family at the weights the
+type scale uses, skipping system fonts and anything that isn't a plain family name. It uses one URL
+per family because Google rejects a whole request over one unknown family, and a proprietary font
+must not take the real ones with it. `useBrandFonts` / `BrandFontLoader`
+(`src/components/clients/design-system/use-brand-fonts.tsx`) add them to the page once, in both the
+token viewer and the guidelines deck.
+
+**Width.** Leisure Tech's headings are Archivo at `font-stretch: 122%`, a cut that Google serves only
+when asked for the width axis. A type role can now carry `fontStretch` (`TypographyToken`, the zod
+schema, the specimen, DESIGN.md's type table). A family with a stretched role gets a second request
+for `wdth,wght@…`; a family without that axis just fails that one request.
+
+### Logos
+
+SVG upload already existed in "Manage logos…", but only in the design system's ⋯ menu. The Logo
+section now has its own **+ Add logos** button (**Manage logos** once some exist), where the team
+edits it (`onManageLogos`, not on public pages). The section shows for the team even before any
+logo is added. Logos are stored in the tokens as `logoRules.assets`, which is what Studio reads.
+
+### Tests
+
+`src/lib/design-system/brand-fonts.test.ts` (URLs, weights, the width axis, one request per family,
+system and unsafe names skipped) and `src/components/clients/design-system/__tests__/jump-nav-hash.test.ts`.

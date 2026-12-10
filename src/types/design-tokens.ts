@@ -27,6 +27,8 @@ export interface TypographyToken {
   lineHeight: number;
   letterSpacing?: string;
   textTransform?: string;
+  /** CSS font-stretch, e.g. "122%" for a wide cut of a variable font (Archivo's width axis). */
+  fontStretch?: string;
   usage?: string;
   /** Optional specimen string; the viewer synthesises one from the role when absent. */
   sample?: string;
