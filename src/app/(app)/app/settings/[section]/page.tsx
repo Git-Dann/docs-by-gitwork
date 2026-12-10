@@ -208,15 +208,15 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   knowledge: {
     title: "Knowledge base",
-    subtitle: "Dispatch's second brain: what it can read, how it's connected, when each source was last used or synced, and which are switched on.",
+    subtitle: "What Dispatch can read, whether it's working, and what to connect.",
   },
   library: {
     title: "Library",
-    subtitle: "Files Dispatch can read and quote: policies, contracts, price lists, handbooks.",
+    subtitle: "Files Dispatch can read and quote, and who it reads them for.",
   },
   dispatch: {
     title: "Dispatch",
-    subtitle: "The assistant for the team: switch it on, set the AI budget it alerts against, and connect Figma.",
+    subtitle: "Switch the assistant on for the team, and keep an eye on AI spend.",
   },
   foreman: {
     title: "Foreman",

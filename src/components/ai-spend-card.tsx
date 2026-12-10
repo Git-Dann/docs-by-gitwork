@@ -5,7 +5,7 @@
 // Shows the AI budget: what has been spent this period against the budget set in Settings →
 // Dispatch (default $200), as a figure and a bar that turns amber at 80% and red at 95%, the
 // same levels the alerts use. The spend is Anthropic's own billed figure when an Anthropic Admin
-// key is connected (Settings → Dispatch → Anthropic billing), labelled "Anthropic"; otherwise
+// key is connected (Settings → Dispatch → AI spend), labelled "Anthropic"; otherwise
 // Foundry's estimate from list prices, labelled "est.". Every AI feature on the key counts.
 //
 // It used to show only once an Admin key worked, and read Anthropic's cents as dollars; no key
