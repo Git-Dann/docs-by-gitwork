@@ -6,6 +6,7 @@
 // matches the rest of Foundry. All edits go through the CanvasApi (so they're undoable).
 
 import {
+  ArrowsPointingInIcon,
   ArrowsRightLeftIcon,
   ArrowsUpDownIcon,
   ChevronDoubleDownIcon,
@@ -23,13 +24,75 @@ import { Field, FieldInput, IconBtn, SectionRule, Segmented, Toggle, btnSecondar
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
-import { CANVAS_SIZES, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import { CANVAS_SIZES, fontStack, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
 import type { CanvasApi } from "./use-canvas";
 
 function readFileAsDataUrl(file: File, cb: (url: string) => void) {
   const r = new FileReader();
   r.onload = () => cb(String(r.result));
   r.readAsDataURL(file);
+}
+
+// ── Fit a layer's box to its visible content ──
+// Text: measure the text as it wraps at the current width, then tighten the box to the longest line
+// and the real height (so the bounds hug the glyphs). Image: use the image's natural aspect to drop
+// the `contain` letterbox (re-centring so it stays put), or square the box up under `cover`.
+function measureTextBox(layer: TextLayer): { w: number; h: number } | null {
+  if (typeof document === "undefined") return null;
+  const el = document.createElement("div");
+  const s = el.style;
+  s.position = "absolute";
+  s.left = "-99999px";
+  s.top = "0";
+  s.visibility = "hidden";
+  s.width = `${layer.w}px`;
+  s.fontFamily = fontStack(layer.font);
+  s.fontSize = `${layer.sizePx}px`;
+  s.fontWeight = String(layer.weight);
+  s.lineHeight = String(layer.lineHeight);
+  s.letterSpacing = `${layer.letterSpacing}em`;
+  s.textTransform = layer.uppercase ? "uppercase" : "none";
+  s.whiteSpace = "pre-wrap";
+  s.wordBreak = "break-word";
+  el.textContent = layer.text || " ";
+  document.body.appendChild(el);
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  let maxLine = 0;
+  for (const r of Array.from(range.getClientRects())) maxLine = Math.max(maxLine, r.width);
+  const height = el.getBoundingClientRect().height;
+  document.body.removeChild(el);
+  return { w: Math.max(4, Math.ceil(maxLine) + 2), h: Math.max(4, Math.ceil(height)) };
+}
+
+function fitToContent(layer: Layer, api: CanvasApi) {
+  if (layer.type === "text") {
+    const box = measureTextBox(layer);
+    if (box) api.update(layer.id, box);
+    return;
+  }
+  if (layer.type === "image") {
+    const img = new Image();
+    img.onload = () => {
+      const natW = img.naturalWidth;
+      const natH = img.naturalHeight;
+      if (!natW || !natH) return; // e.g. an SVG with no intrinsic size — leave it be
+      if (layer.fit === "contain") {
+        const scale = Math.min(layer.w / natW, layer.h / natH);
+        const vw = natW * scale;
+        const vh = natH * scale;
+        api.update(layer.id, {
+          w: Math.round(vw),
+          h: Math.round(vh),
+          x: Math.round(layer.x + (layer.w - vw) / 2),
+          y: Math.round(layer.y + (layer.h - vh) / 2),
+        });
+      } else {
+        api.update(layer.id, { h: Math.round(layer.w * (natH / natW)) });
+      }
+    };
+    img.src = layer.src;
+  }
 }
 
 export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
@@ -108,6 +171,11 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.duplicate(layer.id)}>
           <Square2StackIcon className="h-4 w-4" /> Duplicate
         </button>
+        {layer.type === "text" || layer.type === "image" ? (
+          <IconBtn onClick={() => fitToContent(layer, api)} aria="Fit bounds to content">
+            <ArrowsPointingInIcon className="h-4 w-4" />
+          </IconBtn>
+        ) : null}
         <IconBtn onClick={() => api.update(layer.id, { locked: !layer.locked })} aria="Lock">
           {layer.locked ? <LockClosedIcon className="h-4 w-4" /> : <LockOpenIcon className="h-4 w-4" />}
         </IconBtn>
