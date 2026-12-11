@@ -512,32 +512,6 @@ const myCalendar = tool({
   },
 });
 
-const myTodos = tool({
-  name: "my_todos",
-  description:
-    "The person asking's own private to-do list in Foundry (My work): their personal to-dos for today, coming up and with no day, with any time, list and repeat. Not client tasks (use my_work for those). Use for 'what's on my list?', 'what did I say I'd do today?', 'plan my day'.",
-  input_schema: obj({}),
-  schema: z.object({}).strict(),
-  status: "Looking at your list",
-  async run(scope) {
-    // Private to its owner (§282): read into the app or a DM, never a channel everyone reads.
-    if (scope.inChannel) {
-      return { text: "That's the person's own private list, so I don't read it in a channel. They can ask in a direct message to Foundry.", isError: true };
-    }
-    const { myWorkForDispatch } = await import("@/server/my-work");
-    const { DEFAULT_TIME_ZONE } = await import("@/lib/dispatch/time");
-    const today = new Intl.DateTimeFormat("en-CA", { timeZone: scope.timeZone ?? DEFAULT_TIME_ZONE, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
-    try {
-      return {
-        text: asSource("my-work", "mine", `Their own list (today is ${today}):\n${await myWorkForDispatch(scope.user, today)}`),
-        sources: [{ kind: "overview", id: "my-work", label: "My work", href: "/app/my-work" }],
-      };
-    } catch {
-      return { text: "I can't read their list here.", isError: true };
-    }
-  },
-});
-
 const checkLinks = tool({
   name: "check_links",
   description:
@@ -647,7 +621,7 @@ const projectOverview = tool({
 const myWork = tool({
   name: "my_work",
   description:
-    "The asker's own tasks on this client. range: this_week (in progress or due by Sunday), next_week (due next week), done (finished in the last 14 days), flagged (flagged for follow-up, anyone's), stuck (in progress 5+ days).",
+    "The asker's own tasks on this client (never their private My work to-dos, which Dispatch can't see). range: this_week (in progress or due by Sunday), next_week (due next week), done (finished in the last 14 days), flagged (flagged for follow-up, anyone's), stuck (in progress 5+ days).",
   input_schema: obj({ range: { type: "string", enum: ["this_week", "next_week", "done", "flagged", "stuck"] } }, ["range"]),
   schema: z.object({ range: z.enum(["this_week", "next_week", "done", "flagged", "stuck"]) }).strict(),
   status: "Looking at your tasks",
@@ -1437,8 +1411,7 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   proposeYearReview,
   // §245: the files uploaded to the library, and the asker's own Gmail (in WIDE_TOOLS, admins only).
   ...LIBRARY_TOOLS,
-  // §282: the asker's own private to-do list (never in a channel).
-  myTodos,
+  // No my_todos: a person's own My work list never goes to a model (§291).
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

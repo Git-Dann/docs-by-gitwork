@@ -256,31 +256,6 @@ export async function createMyWorkItemFromSlack(args: {
   return itemToDTO(row);
 }
 
-/**
- * Dispatch's view of the asker's own list (§282), as plain lines. Only ever the asker's: the
- * Dispatch tool passes its own EffectiveUser, and refuses in a Slack channel.
- */
-export async function myWorkForDispatch(user: EffectiveUser, today: string): Promise<string> {
-  const { items, lists } = await loadMyWork(user);
-  const listName = new Map(lists.map((l) => [l.id, l.name]));
-  const open = items.filter((i) => i.status !== "DONE");
-  const line = (i: MyWorkItemDTO) =>
-    `- ${i.title}${i.dueDate ? ` · ${i.dueDate < today ? `late (was ${i.dueDate})` : i.dueDate}${i.dueTime ? ` ${i.dueTime}` : ""}` : ""}${
-      i.listId && listName.get(i.listId) ? ` · ${listName.get(i.listId)}` : ""
-    }${i.repeat ? ` · repeats ${i.repeat.toLowerCase()}` : ""}${i.status === "DOING" ? " · doing" : ""}`;
-  const todayItems = open.filter((i) => i.dueDate && i.dueDate <= today);
-  const later = open.filter((i) => i.dueDate && i.dueDate > today).sort((a, b) => (a.dueDate! < b.dueDate! ? -1 : 1));
-  const undated = open.filter((i) => !i.dueDate);
-  const doneToday = items.filter((i) => i.status === "DONE" && (i.completedAt ?? "").slice(0, 10) === today);
-  const block = (title: string, rows: MyWorkItemDTO[]) => (rows.length ? `${title}:\n${rows.slice(0, 40).map(line).join("\n")}` : `${title}: nothing.`);
-  return [
-    block("Today (and anything still open from before)", todayItems),
-    block("Coming up", later),
-    block("No day yet", undated),
-    `Done today: ${doneToday.length}.`,
-  ].join("\n\n");
-}
-
 export async function deleteMyWorkItem(user: EffectiveUser, id: string): Promise<void> {
   assertCanUseMyWork(user);
   const res = await prisma.myWorkItem.deleteMany({ where: { id, ...own(user) } });
