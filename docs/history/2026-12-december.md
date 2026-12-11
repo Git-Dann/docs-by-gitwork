@@ -4006,3 +4006,24 @@ Checked in a browser against sample data (a throwaway page, not committed, since
 needs a login and a database): light and dark at 1440px, and a phone at 375px with no sideways
 scroll; opening an item, moving its day, adding with "fri 3pm #Hiring", the ⋯ menus, Board and
 Calendar.
+## §291 — My work never goes to an AI: Dispatch stops reading it
+
+Dan, 10 Dec 2026, turning down a Claude-powered quick add for My work: "I don't want private
+things coming to us or Claude." My work is private to its owner by design (§282), and he wants
+that to hold for AI too, not only for other people.
+
+One thing already broke it. §283 gave Dispatch a `my_todos` tool: ask "what's on my list today?"
+in the app or a DM and it read your own to-dos (titles, days, lists) and sent them to Claude to
+phrase the answer. It never read anyone else's and refused in a channel, but the text still left
+for a model.
+
+- **`my_todos` is gone** from Dispatch's tools and from the knowledge-base page's Foundry source,
+  and `myWorkForDispatch` is gone from `src/server/my-work.ts`. Dispatch's `my_work` tool (client
+  tasks assigned to you) now says it can't see private to-dos, so it doesn't offer to.
+- **A test keeps it that way.** `my-work-private.test.ts` fails if Dispatch's tools mention My
+  work, if the server module grows a "ForDispatch" export, or if anything other than My work's own
+  API routes and Slack `/desk` imports `src/server/my-work.ts`. `/desk` only adds an item, through
+  the rule-based parser in `src/lib/my-work/quick-add.ts`; nothing in it calls a model.
+
+No AI features will be built on My work. Matching a to-do's text to a client name, with no model,
+is still fair game.
