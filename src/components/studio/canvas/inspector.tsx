@@ -6,6 +6,8 @@
 // matches the rest of Foundry. All edits go through the CanvasApi (so they're undoable).
 
 import {
+  ArrowsRightLeftIcon,
+  ArrowsUpDownIcon,
   ChevronDoubleDownIcon,
   ChevronDoubleUpIcon,
   ChevronDownIcon,
@@ -16,8 +18,8 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useMemo, useState } from "react";
-import { BackgroundEditor, ColorField, Slider } from "../controls";
-import { Field, IconBtn, NumberInput, SectionRule, Segmented, Toggle, btnSecondary } from "../studio-ui";
+import { BackgroundEditor, ColorField } from "../controls";
+import { Field, FieldInput, IconBtn, SectionRule, Segmented, Toggle, btnSecondary } from "../studio-ui";
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
@@ -37,7 +39,7 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
       <div className="flex items-center border-b border-[var(--border-2)] px-4 py-3">
         <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">{selected ? "Layer" : "Canvas"}</span>
       </div>
-      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
         {selected ? <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} /> : <DocPanel api={api} brandSwatches={brandSwatches} />}
         <SectionRule label="Layers" />
         <LayersList api={api} />
@@ -56,8 +58,8 @@ const TEXT_ALIGNS: { value: TextLayer["align"]; label: string }[] = [
 function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { label: string; fill: Fill }[] }) {
   const textCount = api.doc.layers.filter((l) => l.type === "text").length;
   return (
-    <div className="space-y-4">
-      <Field label="Size">
+    <div className="space-y-3.5">
+      <Field plain label="Size">
         <select className="app-select w-full" value={api.doc.sizeId} onChange={(e) => api.setSizeId(e.target.value)}>
           {CANVAS_SIZES.map((s) => (
             <option key={s.id} value={s.id}>
@@ -66,11 +68,11 @@ function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { la
           ))}
         </select>
       </Field>
-      <Field label="Background">
+      <Field plain label="Background">
         <BackgroundEditor theme={{ fill: api.doc.background }} onChange={(t) => api.setBackground(t.fill)} swatches={brandSwatches} />
       </Field>
       {textCount > 0 ? (
-        <Field label="Align all text" hint={`${textCount} text layer${textCount === 1 ? "" : "s"}`}>
+        <Field plain label="Align all text" hint={`${textCount} text layer${textCount === 1 ? "" : "s"}`}>
           {/* a document-wide action, not a toggle: unify every text layer's alignment in one click */}
           <div className="grid grid-cols-4 gap-1.5">
             {TEXT_ALIGNS.map((a) => (
@@ -100,7 +102,7 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
   const alignY = (m: "top" | "middle" | "bottom") =>
     u({ y: m === "top" ? 0 : m === "middle" ? Math.round((size.h - layer.h) / 2) : Math.round(size.h - layer.h) });
   return (
-    <div className="space-y-4">
+    <div className="space-y-3.5">
       {/* actions */}
       <div className="flex items-center gap-1">
         <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.duplicate(layer.id)}>
@@ -120,7 +122,7 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
       {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
 
       <SectionRule label="Arrange" />
-      <Field label="Align to canvas">
+      <Field plain label="Align to canvas">
         <div className="flex items-center gap-1">
           <AlignBtn onClick={() => alignX("left")} aria="Align left" bar={{ x: 2.5, y: 4, w: 3.5, h: 8 }} />
           <AlignBtn onClick={() => alignX("center")} aria="Align centre horizontally" bar={{ x: 6.25, y: 4, w: 3.5, h: 8 }} />
@@ -131,23 +133,27 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
           <AlignBtn onClick={() => alignY("bottom")} aria="Align bottom" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
         </div>
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="X">
-          <NumberInput value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n })} />
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field plain label="X">
+          <FieldInput icon={<span className="font-mono text-[11px]">X</span>} value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n }, "x")} />
         </Field>
-        <Field label="Y">
-          <NumberInput value={Math.round(layer.y)} min={-5000} max={10000} onChange={(n) => u({ y: n })} />
+        <Field plain label="Y">
+          <FieldInput icon={<span className="font-mono text-[11px]">Y</span>} value={Math.round(layer.y)} min={-5000} max={10000} onChange={(n) => u({ y: n }, "y")} />
         </Field>
-        <Field label="W">
-          <NumberInput value={Math.round(layer.w)} min={4} max={10000} onChange={(n) => u({ w: n })} />
+        <Field plain label="W">
+          <FieldInput icon={<span className="font-mono text-[11px]">W</span>} value={Math.round(layer.w)} min={4} max={10000} onChange={(n) => u({ w: n }, "w")} />
         </Field>
-        <Field label="H">
-          <NumberInput value={Math.round(layer.h)} min={4} max={10000} onChange={(n) => u({ h: n })} />
+        <Field plain label="H">
+          <FieldInput icon={<span className="font-mono text-[11px]">H</span>} value={Math.round(layer.h)} min={4} max={10000} onChange={(n) => u({ h: n }, "h")} />
+        </Field>
+        <Field plain label="Rotation">
+          <FieldInput value={Math.round(layer.rotation)} min={-180} max={180} suffix="°" onChange={(n) => u({ rotation: n }, "rot")} />
+        </Field>
+        <Field plain label="Opacity">
+          <FieldInput value={layer.opacity} min={0} max={100} suffix="%" onChange={(n) => u({ opacity: n }, "op")} />
         </Field>
       </div>
-      <Slider label="Rotation" value={Math.round(layer.rotation)} min={-180} max={180} step={1} suffix="°" onChange={(v) => u({ rotation: v }, "rot")} />
-      <Slider label="Opacity" value={layer.opacity} min={0} max={100} step={1} suffix="%" onChange={(v) => u({ opacity: v }, "op")} />
-      <Field label="Order">
+      <Field plain label="Order">
         <div className="grid grid-cols-2 gap-2">
           <button type="button" className={btnSecondary} onClick={() => api.toBack(layer.id)}>
             <ChevronDoubleDownIcon className="h-4 w-4" /> To back
@@ -198,44 +204,69 @@ function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer
   }, [brand]);
   return (
     <>
-      <Field label="Text">
+      <Field plain label="Text">
         <textarea className="app-input min-h-[70px] w-full resize-y" value={layer.text} onChange={(e) => u({ text: e.target.value }, "text")} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Field label="Font">
-          <select className="app-select w-full" value={layer.font} onChange={(e) => u({ font: e.target.value })}>
-            {fontOptions.map((f) => (
-              <option key={f.id} value={f.id}>
-                {f.label}
+      <Field plain label="Font">
+        <select className="app-select w-full" value={layer.font} onChange={(e) => u({ font: e.target.value })}>
+          {fontOptions.map((f) => (
+            <option key={f.id} value={f.id}>
+              {f.label}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field plain label="Size">
+          <FieldInput value={layer.sizePx} min={8} max={400} suffix="px" onChange={(n) => u({ sizePx: n }, "size")} />
+        </Field>
+        <Field plain label="Weight">
+          <select className="app-select w-full" value={layer.weight} onChange={(e) => u({ weight: Number(e.target.value) })}>
+            {WEIGHTS.map((w) => (
+              <option key={w.value} value={w.value}>
+                {w.label}
               </option>
             ))}
           </select>
         </Field>
-        <Field label="Align">
-          <Segmented
-            full
-            value={layer.align}
-            options={[{ value: "left", label: "L" }, { value: "center", label: "C" }, { value: "right", label: "R" }, { value: "justify", label: "J" }]}
-            onChange={(v) => u({ align: v })}
-          />
+        <Field plain label="Line height">
+          <FieldInput icon={<ArrowsUpDownIcon className="h-3.5 w-3.5" />} value={layer.lineHeight} min={0.8} max={2} step={0.05} onChange={(n) => u({ lineHeight: n }, "lh")} />
+        </Field>
+        <Field plain label="Letter spacing">
+          <FieldInput icon={<ArrowsRightLeftIcon className="h-3.5 w-3.5" />} value={layer.letterSpacing} min={-0.1} max={0.5} step={0.01} suffix="em" onChange={(n) => u({ letterSpacing: n }, "ls")} />
         </Field>
       </div>
-      <Slider label="Size" value={layer.sizePx} min={8} max={400} step={1} onChange={(v) => u({ sizePx: v }, "size")} />
-      <Slider label="Weight" value={layer.weight} min={100} max={900} step={100} onChange={(v) => u({ weight: v })} />
-      <Field label="Colour">
+      <Field plain label="Alignment">
+        <Segmented
+          full
+          value={layer.align}
+          options={[{ value: "left", label: "L" }, { value: "center", label: "C" }, { value: "right", label: "R" }, { value: "justify", label: "J" }]}
+          onChange={(v) => u({ align: v })}
+        />
+      </Field>
+      <Field plain label="Colour">
         <ColorField value={layer.color} onChange={(c) => u({ color: c }, "col")} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
-        <Slider label="Line height" value={layer.lineHeight} min={0.8} max={2} step={0.02} onChange={(v) => u({ lineHeight: v }, "lh")} />
-        <Slider label="Letter spacing" value={layer.letterSpacing} min={-0.1} max={0.5} step={0.01} onChange={(v) => u({ letterSpacing: v }, "ls")} />
-      </div>
-      <div className="flex flex-wrap gap-4">
+      <div className="flex flex-wrap gap-4 pt-0.5">
         <Toggle checked={layer.uppercase} onChange={(v) => u({ uppercase: v })} label="Uppercase" />
         <Toggle checked={layer.shadow} onChange={(v) => u({ shadow: v })} label="Shadow" />
       </div>
     </>
   );
 }
+
+// Named font weights for the Weight select ("Bold" reads easier than "700").
+const WEIGHTS: { value: number; label: string }[] = [
+  { value: 100, label: "Thin" },
+  { value: 200, label: "Extra Light" },
+  { value: 300, label: "Light" },
+  { value: 400, label: "Regular" },
+  { value: 500, label: "Medium" },
+  { value: 600, label: "Semibold" },
+  { value: 700, label: "Bold" },
+  { value: 800, label: "Extrabold" },
+  { value: 900, label: "Black" },
+];
 
 function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasApi; u: (p: Partial<Layer>, c?: string) => void; brand: StudioBrand }) {
   // The brand's logo lockups from its design system — primary mark + any extra assets (dedup by src).
@@ -256,7 +287,7 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
   return (
     <>
       {showLogoPicker ? (
-        <Field label="Brand logo" hint={brand.name}>
+        <Field plain label="Brand logo" hint={brand.name}>
           <select
             className="app-select w-full"
             value={logoOptions.some((o) => o.dataUrl === layer.src) ? layer.src : ""}
@@ -271,7 +302,7 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
           </select>
         </Field>
       ) : null}
-      <Field label="Image">
+      <Field plain label="Image">
         <div className="flex items-center gap-3">
           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)]">
             {/* eslint-disable-next-line @next/next/no-img-element */}
@@ -292,10 +323,14 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
           </label>
         </div>
       </Field>
-      <Field label="Fit">
-        <Segmented full value={layer.fit} options={[{ value: "cover", label: "Cover" }, { value: "contain", label: "Contain" }]} onChange={(v) => u({ fit: v })} />
-      </Field>
-      <Slider label="Corner radius" value={layer.radius} min={0} max={400} step={2} onChange={(v) => u({ radius: v }, "rad")} />
+      <div className="grid grid-cols-2 gap-2.5">
+        <Field plain label="Fit">
+          <Segmented full value={layer.fit} options={[{ value: "cover", label: "Cover" }, { value: "contain", label: "Contain" }]} onChange={(v) => u({ fit: v })} />
+        </Field>
+        <Field plain label="Corner radius">
+          <FieldInput value={layer.radius} min={0} max={400} suffix="px" onChange={(n) => u({ radius: n }, "rad")} />
+        </Field>
+      </div>
     </>
   );
 }
@@ -303,18 +338,26 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
 function ShapeProps({ layer, u, brandSwatches }: { layer: ShapeLayer; u: (p: Partial<Layer>, c?: string) => void; brandSwatches?: { label: string; fill: Fill }[] }) {
   return (
     <>
-      <Field label="Shape">
+      <Field plain label="Shape">
         <Segmented full value={layer.shape} options={[{ value: "rect", label: "Rectangle" }, { value: "ellipse", label: "Ellipse" }]} onChange={(v) => u({ shape: v })} />
       </Field>
-      <Field label="Fill">
+      <Field plain label="Fill">
         <BackgroundEditor theme={{ fill: layer.fill }} onChange={(t) => u({ fill: t.fill }, "fill")} swatches={brandSwatches} />
       </Field>
-      {layer.shape === "rect" ? <Slider label="Corner radius" value={layer.radius} min={0} max={400} step={2} onChange={(v) => u({ radius: v }, "rad")} /> : null}
+      {layer.shape === "rect" ? (
+        <Field plain label="Corner radius">
+          <FieldInput value={layer.radius} min={0} max={400} suffix="px" onChange={(n) => u({ radius: n }, "rad")} />
+        </Field>
+      ) : null}
       <Toggle checked={layer.stroke.on} onChange={(v) => u({ stroke: { ...layer.stroke, on: v } })} label="Border" />
       {layer.stroke.on ? (
-        <div className="space-y-3">
-          <ColorField value={layer.stroke.color} onChange={(c) => u({ stroke: { ...layer.stroke, color: c } }, "stroke")} />
-          <Slider label="Border width" value={layer.stroke.width} min={1} max={40} step={1} onChange={(v) => u({ stroke: { ...layer.stroke, width: v } }, "sw")} />
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field plain label="Border colour">
+            <ColorField value={layer.stroke.color} onChange={(c) => u({ stroke: { ...layer.stroke, color: c } }, "stroke")} />
+          </Field>
+          <Field plain label="Border width">
+            <FieldInput value={layer.stroke.width} min={1} max={40} suffix="px" onChange={(n) => u({ stroke: { ...layer.stroke, width: n } }, "sw")} />
+          </Field>
         </div>
       ) : null}
     </>
