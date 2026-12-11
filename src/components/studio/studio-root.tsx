@@ -8,7 +8,7 @@
 // Demo builder and Costing used to be extra modes here; they are separate Settings → Labs tools now
 // (/app/studio/demo, /app/studio/costing) so Studio stays focused on brand assets.
 
-import { DevicePhoneMobileIcon, PaintBrushIcon, PhotoIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
+import { DevicePhoneMobileIcon, PaintBrushIcon, PhotoIcon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { StudioBrandProvider, useStudioBrand } from "./brand";
 import { CanvasWorkspace } from "./canvas/canvas-workspace";
@@ -18,7 +18,9 @@ import { StudioWorkspace } from "./studio-workspace";
 
 type Mode = "canvas" | "social" | "screenshots" | "icons";
 const MODE_KEY = "gitwork.studio.mode.v1";
-const MODES: Mode[] = ["canvas", "social", "screenshots", "icons"];
+// "social" stays in the Mode union (its workspace is kept) but is left out of MODES so it isn't a
+// selectable/persisted tab — Social is hidden for now (Dan, Dec 2026). Drop the tab, keep the code.
+const MODES: Mode[] = ["canvas", "screenshots", "icons"];
 
 export function StudioRoot() {
   return (
@@ -52,7 +54,6 @@ function StudioRootInner() {
       <div className="flex shrink-0 flex-wrap items-center gap-3">
         <div className="flex items-center gap-1 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1">
           <ModeButton active={mode === "canvas"} onClick={() => setMode("canvas")} icon={<PaintBrushIcon className="h-4 w-4" />} label="Canvas" />
-          <ModeButton active={mode === "social"} onClick={() => setMode("social")} icon={<Squares2X2Icon className="h-4 w-4" />} label="Social" />
           <ModeButton active={mode === "screenshots"} onClick={() => setMode("screenshots")} icon={<PhotoIcon className="h-4 w-4" />} label="App Screenshots" />
           <ModeButton active={mode === "icons"} onClick={() => setMode("icons")} icon={<DevicePhoneMobileIcon className="h-4 w-4" />} label="App Icons" />
         </div>

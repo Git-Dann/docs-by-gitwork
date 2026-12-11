@@ -176,26 +176,30 @@ export function CanvasWorkspace() {
     <div className="flex h-full min-h-0 flex-col gap-2.5">
       {/* top bar — template + history on the left, size + export on the right. One slim row, no card. */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-0.5">
-        <select
-          className="app-select-compact min-w-[150px]"
-          value=""
-          aria-label="Start from a template"
-          onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}
-        >
-          <option value="">Start from…</option>
-          {CANVAS_TEMPLATES.map((t) => (
-            <option key={t.id} value={t.id}>
-              {t.label} — {t.hint}
-            </option>
-          ))}
-        </select>
-        <div className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5">
-          <HistoryBtn onClick={api.undo} disabled={!api.canUndo} aria="Undo">
-            <ArrowUturnLeftIcon className="h-4 w-4" />
-          </HistoryBtn>
-          <HistoryBtn onClick={api.redo} disabled={!api.canRedo} aria="Redo">
-            <ArrowUturnRightIcon className="h-4 w-4" />
-          </HistoryBtn>
+        <div className="flex items-center gap-1.5">
+          {/* explicit width: .app-select-compact is width:100%, which would stretch it full-row as a
+              direct flex child (the brand picker escapes this only via its wrapper div). */}
+          <select
+            className="app-select-compact !w-[164px]"
+            value=""
+            aria-label="Start from a template"
+            onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}
+          >
+            <option value="">Start from…</option>
+            {CANVAS_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label} — {t.hint}
+              </option>
+            ))}
+          </select>
+          <div className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5">
+            <HistoryBtn onClick={api.undo} disabled={!api.canUndo} aria="Undo">
+              <ArrowUturnLeftIcon className="h-4 w-4" />
+            </HistoryBtn>
+            <HistoryBtn onClick={api.redo} disabled={!api.canRedo} aria="Redo">
+              <ArrowUturnRightIcon className="h-4 w-4" />
+            </HistoryBtn>
+          </div>
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
