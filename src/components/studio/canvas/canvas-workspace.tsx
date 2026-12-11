@@ -5,16 +5,18 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
-import { btnPrimary, Segmented } from "../studio-ui";
+import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
 import { exportOne } from "../export";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
 import { Stage } from "./stage";
-import { buildDoc, CANVAS_TEMPLATES, makeImage, makeShape, makeText, sizeById } from "./model";
+import { TemplateGallery } from "./template-gallery";
+import { clientKeyOf } from "./templates-store";
+import { buildDoc, makeImage, makeShape, makeText, sizeById } from "./model";
 import { useCanvas } from "./use-canvas";
 
 function slug(s: string): string {
@@ -44,6 +46,7 @@ export function CanvasWorkspace() {
   const [format, setFormat] = useState<ExportFormat>("png");
   const [scale, setScale] = useState<ExportScale>(2);
   const [busy, setBusy] = useState(false);
+  const [galleryOpen, setGalleryOpen] = useState(false);
 
   const size = sizeById(api.doc.sizeId);
 
@@ -203,21 +206,9 @@ export function CanvasWorkspace() {
       {/* top bar — template + history on the left, size + export on the right. One slim row, no card. */}
       <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-0.5">
         <div className="flex items-center gap-1.5">
-          {/* explicit width: .app-select-compact is width:100%, which would stretch it full-row as a
-              direct flex child (the brand picker escapes this only via its wrapper div). */}
-          <select
-            className="app-select-compact !w-[164px]"
-            value=""
-            aria-label="Start from a template"
-            onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}
-          >
-            <option value="">Start from…</option>
-            {CANVAS_TEMPLATES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label} — {t.hint}
-              </option>
-            ))}
-          </select>
+          <button type="button" className={btnSecondary} onClick={() => setGalleryOpen(true)}>
+            <RectangleStackIcon className="h-4 w-4" /> Templates
+          </button>
           <div className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5">
             <HistoryBtn onClick={api.undo} disabled={!api.canUndo} aria="Undo">
               <ArrowUturnLeftIcon className="h-4 w-4" />
@@ -266,6 +257,8 @@ export function CanvasWorkspace() {
         </div>
         <Inspector api={api} brand={brand} brandSwatches={brandSwatches} />
       </div>
+
+      <TemplateGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} api={api} brand={brand} clientKey={clientKeyOf(brand.slug)} />
     </div>
   );
 }

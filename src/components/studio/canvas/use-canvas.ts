@@ -19,7 +19,7 @@ interface Persisted {
   doc: CanvasDoc;
 }
 
-function loadDoc(fallback: CanvasDoc): CanvasDoc {
+function loadPersistedDoc(fallback: CanvasDoc): CanvasDoc {
   if (typeof window === "undefined") return fallback;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_CANVAS);
@@ -49,6 +49,7 @@ export interface CanvasApi {
   setSizeId: (id: string) => void;
   setBackground: (fill: Fill) => void;
   loadTemplate: (templateId: string) => void;
+  loadDoc: (doc: CanvasDoc) => void;
   reskin: (from: StudioBrand, to: StudioBrand) => void;
 
   addLayer: (layer: Layer, opts?: { select?: boolean }) => void;
@@ -75,7 +76,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   const coalesce = useRef<{ key: string; at: number } | null>(null);
 
   useEffect(() => {
-    setDocState(loadDoc(initial));
+    setDocState(loadPersistedDoc(initial));
     setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
@@ -132,6 +133,16 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
       setEditingId(null);
     },
     [doc.sizeId, brand, setDoc],
+  );
+  const loadDoc = useCallback(
+    (next: CanvasDoc) => {
+      // keep the current artboard size — a saved template carries its own, but the user's chosen
+      // canvas size should win so the template drops onto the size they're working at.
+      setDoc({ ...next, sizeId: doc.sizeId || next.sizeId });
+      setSelectedId(null);
+      setEditingId(null);
+    },
+    [doc.sizeId, setDoc],
   );
   const reskin = useCallback(
     (from: StudioBrand, to: StudioBrand) => {
@@ -249,6 +260,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     setSizeId,
     setBackground,
     loadTemplate,
+    loadDoc,
     reskin,
     addLayer,
     update,
