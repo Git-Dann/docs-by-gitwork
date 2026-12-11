@@ -4,7 +4,7 @@
 // studio-workspace.tsx so both the Social and App-Screenshots modes reuse them without
 // duplication. Purely presentational — no Studio domain logic lives here.
 
-import type { ReactNode } from "react";
+import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 
 // The design system's buttons (DESIGN.md: every button is `app-button` + a variant + a size).
 // Studio used to hand-roll these; these aliases keep the call sites unchanged while adopting the
@@ -35,7 +35,11 @@ export function Field({ label, hint, plain, children }: { label: string; hint?: 
 }
 
 // Compact numeric field — a boxed input (matching .app-input) with an optional leading icon and a
-// trailing unit. The Figma-panel alternative to a full-width slider: type a value, ↑/↓ to step.
+// trailing unit. The Figma-panel alternative to a full-width slider: type a value, ↑/↓ to step, or
+// DRAG left/right across the field to scrub it (hold Shift for ×10). A plain click still focuses the
+// input to type; a drag past a few px takes over and scrubs instead.
+const SCRUB_PX_PER_STEP = 4;
+
 export function FieldInput({
   value,
   onChange,
@@ -53,10 +57,53 @@ export function FieldInput({
   suffix?: string;
   icon?: ReactNode;
 }) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  const drag = useRef<{ x: number; v: number; active: boolean } | null>(null);
+
+  const clampSnap = (v: number) => {
+    const c = Math.min(max, Math.max(min, v));
+    return Number((Math.round(c / step) * step).toFixed(4));
+  };
+
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    drag.current = { x: e.clientX, v: value, active: false };
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onPointerMove = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    if (!d.active) {
+      if (Math.abs(dx) < 3) return; // let a plain click through to focus/type
+      d.active = true;
+      inputRef.current?.blur();
+      document.body.style.userSelect = "none";
+      window.getSelection()?.removeAllRanges();
+    }
+    e.preventDefault();
+    const steps = Math.round(dx / SCRUB_PX_PER_STEP) * (e.shiftKey ? 10 : 1);
+    onChange(clampSnap(d.v + steps * step));
+  };
+  const endDrag = (e: ReactPointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    drag.current = null;
+    if (d?.active) document.body.style.userSelect = "";
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+  };
+
   return (
-    <div className="flex min-h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 shadow-[var(--shadow-xs)] transition focus-within:border-[var(--brand-400)]">
-      {icon ? <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-4)]">{icon}</span> : null}
+    <div
+      onPointerDown={onPointerDown}
+      onPointerMove={onPointerMove}
+      onPointerUp={endDrag}
+      onPointerCancel={endDrag}
+      title="Drag to adjust · click to type · Shift for ×10"
+      className="flex min-h-9 touch-none cursor-ew-resize items-center gap-1.5 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 shadow-[var(--shadow-xs)] transition focus-within:border-[var(--brand-400)]"
+    >
+      {icon ? <span className="pointer-events-none flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-4)]">{icon}</span> : null}
       <input
+        ref={inputRef}
         type="number"
         value={Number.isInteger(value) ? value : Number(value.toFixed(3))}
         min={min}
@@ -67,9 +114,9 @@ export function FieldInput({
           if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
         }}
         onFocus={(e) => e.currentTarget.select()}
-        className="min-w-0 flex-1 bg-transparent text-[14px] tabular-nums text-[var(--text-1)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+        className="min-w-0 flex-1 cursor-ew-resize bg-transparent text-[14px] tabular-nums text-[var(--text-1)] outline-none focus:cursor-text [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      {suffix ? <span className="shrink-0 text-[12px] text-[var(--text-4)]">{suffix}</span> : null}
+      {suffix ? <span className="pointer-events-none shrink-0 text-[12px] text-[var(--text-4)]">{suffix}</span> : null}
     </div>
   );
 }
