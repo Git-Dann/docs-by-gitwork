@@ -34,7 +34,7 @@ export interface TextLayer extends LayerBase {
   sizePx: number; // design px
   weight: number;
   color: string;
-  align: "left" | "center" | "right";
+  align: "left" | "center" | "right" | "justify";
   lineHeight: number; // unitless multiplier
   letterSpacing: number; // em
   uppercase: boolean;
