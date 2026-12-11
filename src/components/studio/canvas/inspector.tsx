@@ -13,7 +13,7 @@ import {
   Square2StackIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
-import { useMemo } from "react";
+import { useMemo, useState } from "react";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { Field, IconBtn, NumberInput, SectionRule, Segmented, Toggle, btnSecondary } from "../studio-ui";
 import { FONT_OPTIONS } from "../screenshots/config";
@@ -82,7 +82,7 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
       </div>
 
       {layer.type === "text" ? <TextProps layer={layer} u={u} brand={brand} /> : null}
-      {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} /> : null}
+      {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} brand={brand} /> : null}
       {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
 
       <SectionRule label="Arrange" />
@@ -166,9 +166,40 @@ function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer
   );
 }
 
-function ImageProps({ layer, api, u }: { layer: ImageLayer; api: CanvasApi; u: (p: Partial<Layer>, c?: string) => void }) {
+function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasApi; u: (p: Partial<Layer>, c?: string) => void; brand: StudioBrand }) {
+  // The brand's logo lockups from its design system — primary mark + any extra assets (dedup by src).
+  const logoOptions = useMemo(() => {
+    const out: { label: string; dataUrl: string }[] = [];
+    const seen = new Set<string>();
+    const add = (label: string, dataUrl: string | null) => {
+      if (dataUrl && !seen.has(dataUrl)) {
+        out.push({ label, dataUrl });
+        seen.add(dataUrl);
+      }
+    };
+    add("Primary", brand.logo.dataUrl);
+    brand.logo.assets.forEach((a, i) => add(a.label || `Logo ${i + 2}`, a.dataUrl));
+    return out;
+  }, [brand]);
+  const showLogoPicker = layer.brandLogo && logoOptions.length > 1;
   return (
     <>
+      {showLogoPicker ? (
+        <Field label="Brand logo" hint={brand.name}>
+          <select
+            className="app-select w-full"
+            value={logoOptions.some((o) => o.dataUrl === layer.src) ? layer.src : ""}
+            onChange={(e) => e.target.value && api.update(layer.id, { src: e.target.value, brandLogo: true })}
+          >
+            {!logoOptions.some((o) => o.dataUrl === layer.src) ? <option value="">Custom</option> : null}
+            {logoOptions.map((o) => (
+              <option key={o.dataUrl} value={o.dataUrl}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+      ) : null}
       <Field label="Image">
         <div className="flex items-center gap-3">
           <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)]">
@@ -219,7 +250,29 @@ function ShapeProps({ layer, u, brandSwatches }: { layer: ShapeLayer; u: (p: Par
   );
 }
 
+// A layer's row label: text layers mirror their typed text until the user renames them; everything
+// else shows its name. (Double-click the label to rename — sets a custom name.)
+function layerLabel(l: Layer): string {
+  if (l.type === "text" && !l.customName) return l.text.split("\n")[0] || "Text";
+  return l.name || (l.type === "text" ? "Text" : l.type === "image" ? "Image" : "Shape");
+}
+
 function LayersList({ api }: { api: CanvasApi }) {
+  const [renamingId, setRenamingId] = useState<string | null>(null);
+  const [draft, setDraft] = useState("");
+
+  const startRename = (l: Layer) => {
+    setRenamingId(l.id);
+    setDraft(layerLabel(l));
+  };
+  const commitRename = () => {
+    if (renamingId) {
+      const name = draft.trim();
+      if (name) api.update(renamingId, { name, customName: true });
+    }
+    setRenamingId(null);
+  };
+
   // Show front-most first (reverse of paint order).
   const ordered = [...api.doc.layers].reverse();
   if (!ordered.length) return <p className="text-[11px] text-[var(--text-4)]">No layers yet — pick a template or add one.</p>;
@@ -227,15 +280,38 @@ function LayersList({ api }: { api: CanvasApi }) {
     <div className="space-y-1">
       {ordered.map((l) => {
         const active = api.selectedId === l.id;
-        const label = l.type === "text" ? l.text.split("\n")[0] || "Text" : l.name;
+        const renaming = renamingId === l.id;
         return (
           <div
             key={l.id}
-            className={"flex items-center gap-2 rounded-[8px] border px-2 py-1.5 text-[12px] transition " + (active ? "border-[var(--brand-300)] bg-[var(--surface-1)]" : "border-transparent hover:bg-[var(--surface-1)]")}
+            className={"flex items-center gap-1 rounded-[8px] border px-2 py-1.5 text-[12px] transition " + (active ? "border-[var(--brand-300)] bg-[var(--surface-1)]" : "border-transparent hover:bg-[var(--surface-1)]")}
           >
-            <button type="button" onClick={() => api.select(l.id)} className="min-w-0 flex-1 truncate text-left text-[var(--text-1)]">
-              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--text-4)]">{l.type}</span> {label}
-            </button>
+            {renaming ? (
+              <input
+                autoFocus
+                className="app-input app-input-compact min-w-0 flex-1 py-0.5 text-[12px]"
+                value={draft}
+                onChange={(e) => setDraft(e.target.value)}
+                onBlur={commitRename}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") commitRename();
+                  else if (e.key === "Escape") setRenamingId(null);
+                }}
+              />
+            ) : (
+              <button
+                type="button"
+                onClick={() => api.select(l.id)}
+                onDoubleClick={() => startRename(l)}
+                title="Double-click to rename"
+                className={"min-w-0 flex-1 truncate text-left " + (l.locked ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}
+              >
+                <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--text-4)]">{l.type}</span> {layerLabel(l)}
+              </button>
+            )}
+            <IconBtn onClick={() => api.update(l.id, { locked: !l.locked })} aria={l.locked ? "Unlock layer" : "Lock layer"}>
+              {l.locked ? <LockClosedIcon className="h-3.5 w-3.5 text-[var(--text-2)]" /> : <LockOpenIcon className="h-3.5 w-3.5" />}
+            </IconBtn>
             <IconBtn onClick={() => api.reorder(l.id, 1)} aria="Bring forward">
               <ChevronUpIcon className="h-3.5 w-3.5" />
             </IconBtn>

@@ -17,6 +17,7 @@ export type { Fill } from "../screenshots/config";
 interface LayerBase {
   id: string;
   name: string;
+  customName?: boolean; // true once the user has renamed it (so a text layer stops mirroring its text)
   x: number; // top-left, design px
   y: number;
   w: number;
