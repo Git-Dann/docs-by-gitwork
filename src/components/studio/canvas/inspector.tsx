@@ -6,8 +6,6 @@
 // matches the rest of Foundry. All edits go through the CanvasApi (so they're undoable).
 
 import {
-  ArrowUturnLeftIcon,
-  ArrowUturnRightIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   LockClosedIcon,
@@ -34,16 +32,8 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
   const { selected } = api;
   return (
     <aside className="widget-card flex w-full shrink-0 flex-col overflow-hidden lg:w-[320px]">
-      <div className="flex items-center justify-between border-b border-[var(--border-2)] px-4 py-3">
+      <div className="flex items-center border-b border-[var(--border-2)] px-4 py-3">
         <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">{selected ? "Layer" : "Canvas"}</span>
-        <div className="flex items-center gap-0.5">
-          <IconBtn onClick={api.undo} aria="Undo">
-            <ArrowUturnLeftIcon className={"h-4 w-4 " + (api.canUndo ? "" : "opacity-30")} />
-          </IconBtn>
-          <IconBtn onClick={api.redo} aria="Redo">
-            <ArrowUturnRightIcon className={"h-4 w-4 " + (api.canRedo ? "" : "opacity-30")} />
-          </IconBtn>
-        </div>
       </div>
       <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
         {selected ? <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} /> : <DocPanel api={api} brandSwatches={brandSwatches} />}

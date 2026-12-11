@@ -5,10 +5,10 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, PhotoIcon, PlusIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
-import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
+import { btnPrimary, Segmented } from "../studio-ui";
 import { exportOne } from "../export";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
@@ -19,6 +19,20 @@ import { useCanvas } from "./use-canvas";
 
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "canvas";
+}
+
+// One vertical tool on the left rail: icon over a small label, quiet until hovered. Shared class so
+// the file-upload <label> for Image reads identically to the <button> tools beside it.
+const railBtnCls =
+  "flex w-full flex-col items-center gap-1 rounded-[9px] px-1 py-2.5 text-[11px] font-medium leading-none text-[var(--text-3)] transition hover:bg-[var(--surface-0)] hover:text-[var(--text-1)]";
+
+function RailButton({ onClick, icon, label, title }: { onClick: () => void; icon: ReactNode; label: string; title?: string }) {
+  return (
+    <button type="button" onClick={onClick} title={title ?? label} className={railBtnCls}>
+      {icon}
+      {label}
+    </button>
+  );
 }
 
 export function CanvasWorkspace() {
@@ -159,37 +173,35 @@ export function CanvasWorkspace() {
   }, [api, brand, size.w, size.h, format, scale]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3">
-      {/* toolbar */}
-      <div className="widget-card flex shrink-0 flex-wrap items-center gap-3 px-4 py-2.5">
-        <div className="flex items-center gap-2">
-          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-4)]">Template</span>
-          <select className="app-select-compact" value="" onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}>
-            <option value="">Start from…</option>
-            {CANVAS_TEMPLATES.map((t) => (
-              <option key={t.id} value={t.id}>
-                {t.label} — {t.hint}
-              </option>
-            ))}
-          </select>
+    <div className="flex h-full min-h-0 flex-col gap-2.5">
+      {/* top bar — template + history on the left, size + export on the right. One slim row, no card. */}
+      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-2 px-0.5">
+        <select
+          className="app-select-compact min-w-[150px]"
+          value=""
+          aria-label="Start from a template"
+          onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}
+        >
+          <option value="">Start from…</option>
+          {CANVAS_TEMPLATES.map((t) => (
+            <option key={t.id} value={t.id}>
+              {t.label} — {t.hint}
+            </option>
+          ))}
+        </select>
+        <div className="flex items-center gap-0.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5">
+          <HistoryBtn onClick={api.undo} disabled={!api.canUndo} aria="Undo">
+            <ArrowUturnLeftIcon className="h-4 w-4" />
+          </HistoryBtn>
+          <HistoryBtn onClick={api.redo} disabled={!api.canRedo} aria="Redo">
+            <ArrowUturnRightIcon className="h-4 w-4" />
+          </HistoryBtn>
         </div>
-        <span className="h-5 w-px bg-[var(--border-2)]" />
-        <div className="flex flex-wrap items-center gap-1.5">
-          <button type="button" className={btnSecondary} onClick={addText}>
-            <PlusIcon className="h-4 w-4" /> Text
-          </button>
-          <label className={btnSecondary + " cursor-pointer"}>
-            <PhotoIcon className="h-4 w-4" /> Image
-            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={(e) => onImageFile(e.target.files?.[0] ?? null)} />
-          </label>
-          <button type="button" className={btnSecondary} onClick={() => addShape("rect")} title="Add rectangle">
-            <Squares2X2Icon className="h-4 w-4" /> Rect
-          </button>
-          <button type="button" className={btnSecondary} onClick={() => addShape("ellipse")} title="Add ellipse">
-            <StopIcon className="h-4 w-4 rounded-full" /> Ellipse
-          </button>
-        </div>
+
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <span className="font-mono text-[11px] tabular-nums text-[var(--text-4)]">
+            {size.w} × {size.h}
+          </span>
           <Segmented value={format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={setFormat} />
           <Segmented value={scale} options={[{ value: 1, label: "1×" }, { value: 2, label: "2×" }]} onChange={setScale} />
           <button type="button" className={btnPrimary} disabled={busy} onClick={download}>
@@ -199,13 +211,47 @@ export function CanvasWorkspace() {
         </div>
       </div>
 
-      {/* editor */}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
-        <section className="widget-card min-h-[420px] min-w-0 flex-1 overflow-hidden">
-          <Stage api={api} exportRef={exportRef} />
-        </section>
+      {/* editor — thin left tool-rail · canvas · inspector */}
+      <div className="flex min-h-0 flex-1 flex-col gap-2.5 lg:flex-row">
+        <div className="flex min-h-0 min-w-0 flex-1 gap-2.5">
+          {/* tool rail — adding layers lives here, off the top bar */}
+          <div className="flex w-[68px] shrink-0 flex-col gap-0.5 self-start rounded-[12px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1.5">
+            <RailButton onClick={addText} icon={<PlusIcon className="h-5 w-5" />} label="Text" />
+            <label className={railBtnCls + " cursor-pointer"} title="Add image">
+              <PhotoIcon className="h-5 w-5" /> Image
+              <input
+                type="file"
+                accept="image/png,image/jpeg,image/webp,image/svg+xml"
+                className="hidden"
+                onChange={(e) => onImageFile(e.target.files?.[0] ?? null)}
+              />
+            </label>
+            <RailButton onClick={() => addShape("rect")} icon={<Squares2X2Icon className="h-5 w-5" />} label="Rect" title="Add rectangle" />
+            <RailButton onClick={() => addShape("ellipse")} icon={<StopIcon className="h-5 w-5 rounded-full" />} label="Ellipse" title="Add ellipse" />
+          </div>
+
+          <section className="widget-card min-h-[420px] min-w-0 flex-1 overflow-hidden">
+            <Stage api={api} exportRef={exportRef} />
+          </section>
+        </div>
         <Inspector api={api} brand={brand} brandSwatches={brandSwatches} />
       </div>
     </div>
+  );
+}
+
+// Undo / redo on the top bar: quiet, with a real disabled state (IconBtn has none).
+function HistoryBtn({ onClick, disabled, aria, children }: { onClick: () => void; disabled: boolean; aria: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={aria}
+      title={aria}
+      className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-3)] transition enabled:hover:bg-[var(--surface-0)] enabled:hover:text-[var(--text-1)] disabled:opacity-35"
+    >
+      {children}
+    </button>
   );
 }
