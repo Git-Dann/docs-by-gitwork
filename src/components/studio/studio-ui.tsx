@@ -20,14 +20,56 @@ export function PanelHeader({ label }: { label: string }) {
   );
 }
 
-export function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+export function Field({ label, hint, plain, children }: { label: string; hint?: string; plain?: boolean; children: ReactNode }) {
+  // `plain` = the quieter, sentence-case label (Figma-style compact panels); default is the
+  // mono/uppercase rail label used elsewhere in Studio.
   return (
     <div>
-      <div className="mb-1.5 flex items-baseline justify-between gap-2">
-        <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-3)]">{label}</span>
+      <div className="mb-1 flex items-baseline justify-between gap-2">
+        <span className={plain ? "text-[11px] font-medium text-[var(--text-3)]" : "text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-3)]"}>{label}</span>
         {hint ? <span className="text-[10px] text-[var(--text-4)]">{hint}</span> : null}
       </div>
       {children}
+    </div>
+  );
+}
+
+// Compact numeric field — a boxed input (matching .app-input) with an optional leading icon and a
+// trailing unit. The Figma-panel alternative to a full-width slider: type a value, ↑/↓ to step.
+export function FieldInput({
+  value,
+  onChange,
+  min,
+  max,
+  step = 1,
+  suffix,
+  icon,
+}: {
+  value: number;
+  onChange: (n: number) => void;
+  min: number;
+  max: number;
+  step?: number;
+  suffix?: string;
+  icon?: ReactNode;
+}) {
+  return (
+    <div className="flex min-h-9 items-center gap-1.5 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 shadow-[var(--shadow-xs)] transition focus-within:border-[var(--brand-400)]">
+      {icon ? <span className="flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-4)]">{icon}</span> : null}
+      <input
+        type="number"
+        value={Number.isInteger(value) ? value : Number(value.toFixed(3))}
+        min={min}
+        max={max}
+        step={step}
+        onChange={(e) => {
+          const n = Number(e.target.value);
+          if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+        }}
+        onFocus={(e) => e.currentTarget.select()}
+        className="min-w-0 flex-1 bg-transparent text-[14px] tabular-nums text-[var(--text-1)] outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+      />
+      {suffix ? <span className="shrink-0 text-[12px] text-[var(--text-4)]">{suffix}</span> : null}
     </div>
   );
 }
