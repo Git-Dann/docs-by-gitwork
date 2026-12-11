@@ -337,9 +337,10 @@ function Pane({
   const viewKey = viewParam(view);
   useEffect(() => setOpenId(null), [viewKey, mode]);
 
-  // A list reads best at a measure; Board and Calendar want the width.
+  // Every mode takes the full width under HQ's header. A list capped at a reading measure left a
+  // wide empty band to its right on a big screen, under a header that runs edge to edge (§290).
   return (
-    <section className={cn("min-w-0", mode === "list" && "max-w-[880px]")}>
+    <section className="min-w-0">
       <header className="flex min-h-9 items-center justify-between gap-3 pb-4">
         {renaming && list ? (
           <RenameList list={list} onDone={() => setRenaming(false)} />
@@ -649,14 +650,28 @@ export function QuickAdd({
 
   return (
     <form onSubmit={submit}>
+      {/* The whole box is the target: a press anywhere in it (but the Add button) puts the cursor
+          in the field. On hover the edge darkens, a shadow comes up, and the + turns a quarter. */}
       <div
+        onPointerDown={(e) => {
+          if ((e.target as HTMLElement).closest("input, button")) return;
+          e.preventDefault();
+          inputRef.current?.focus();
+        }}
         className={cn(
-          "flex items-center gap-2.5 border bg-[var(--surface-0)] px-3 transition-[border-color,box-shadow]",
-          "border-[var(--border-2)] focus-within:border-[var(--brand-500)] focus-within:shadow-[0_0_0_4px_var(--brand-focus-ring)]",
+          "group/add flex cursor-text items-center gap-2.5 border bg-[var(--surface-0)] px-3 transition-[border-color,box-shadow] duration-200 ease-out",
+          "border-[var(--border-2)] hover:border-[var(--border-3)] hover:shadow-[var(--shadow-xs)]",
+          "focus-within:border-[var(--brand-500)] focus-within:shadow-[0_0_0_4px_var(--brand-focus-ring)] focus-within:hover:border-[var(--brand-500)]",
           compact ? "h-9 rounded-[8px]" : "h-11 rounded-[12px]",
         )}
       >
-        <PlusIcon className="size-4 shrink-0 text-[var(--text-4)]" aria-hidden />
+        <PlusIcon
+          className={cn(
+            "size-4 shrink-0 text-[var(--text-4)] transition-[color,rotate] duration-200 ease-out",
+            "group-hover/add:text-[var(--brand-600)] group-focus-within/add:text-[var(--brand-600)] motion-safe:group-hover/add:rotate-90",
+          )}
+          aria-hidden
+        />
         <input
           ref={inputRef}
           autoFocus={autoFocus}
