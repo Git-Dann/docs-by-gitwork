@@ -3971,7 +3971,9 @@ every list. The add box drew two blue rings, and every textarea in Foundry two r
 - **The page is a title and an add box.** No explainer lines. Board and Calendar sit behind a
   small icon switch by the title; Rename list, Delete list and "Show client tasks" are in its ⋯
   menu. "n" anywhere on the page (not while typing) jumps to the add box, and the box says what
-  it read as you type ("Fri", "3pm", "# Hiring") before you press Enter.
+  it read as you type ("Fri", "3pm", "# Hiring") before you press Enter. A press anywhere in the box
+  puts the cursor in it, and on hover its edge darkens, a shadow comes up and the + turns brand blue
+  (and a quarter turn, unless reduced motion is on).
 - **Your to-dos first, client work after.** Your own rows, then a **Client work** section with the
   client tasks assigned to you, capped at five with "Show all". They open their real card and are
   never ticked here, as before. The rail counts your own to-dos only.
@@ -3986,8 +3988,9 @@ every list. The add box drew two blue rings, and every textarea in Foundry two r
 - **Board** shows the client tasks too, read only and dashed, in To do or Doing by their own
   status, so Today's board isn't empty when Today isn't. Empty columns say "Nothing here".
 - **Calendar** keeps the rail: in a list it shows that list, otherwise every list's days. Week
-  titles wrap to two lines instead of cutting to a word, and Board and Calendar use the full width
-  while the list keeps a reading measure.
+  titles wrap to two lines instead of cutting to a word. Every mode uses the full width: the list
+  first shipped capped at 880px, which on Dan's wide screen left an empty band to the right of a
+  header that runs edge to edge, so the cap came off the next morning.
 - Days and times are said one way everywhere: `dayLabel`, `timeLabel` and `nextMonday` in
   `src/lib/my-work/labels.ts`, tested (`labels.test.ts`). "15:00" reads "3pm".
 
