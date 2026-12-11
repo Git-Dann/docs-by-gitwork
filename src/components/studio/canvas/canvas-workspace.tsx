@@ -47,6 +47,32 @@ export function CanvasWorkspace() {
 
   const size = sizeById(api.doc.sizeId);
 
+  // ── re-skin on brand change ──
+  // Switching the brand restyles the canvas — colour, fonts, logo — the way the other Studio modes
+  // already restyle live. Keyed on the brand's visual signature so a logo that loads a beat after its
+  // colours still lands; prevBrandRef holds the brand the doc is currently skinned for.
+  const prevBrandRef = useRef(brand);
+  const brandSig = [
+    brand.source,
+    brand.name,
+    brand.colors.primary,
+    brand.colors.accent,
+    brand.colors.onDark,
+    brand.colors.neutralLight,
+    brand.fontIds.display,
+    brand.fontIds.body,
+    brand.fontIds.mono,
+    brand.fontWeights.display,
+    brand.logo.dataUrl ? `logo:${brand.logo.dataUrl.length}` : "nologo",
+  ].join("|");
+  useEffect(() => {
+    const prev = prevBrandRef.current;
+    prevBrandRef.current = brand;
+    if (!api.hydrated) return;
+    api.reskin(prev, brand);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [brandSig, api.hydrated]);
+
   // ── add tools ──
   const addText = useCallback(() => {
     const defFont = brand.source === "client" ? brand.fontIds.display : "sans";

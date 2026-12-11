@@ -183,7 +183,8 @@ function ImageProps({ layer, api, u }: { layer: ImageLayer; api: CanvasApi; u: (
               className="hidden"
               onChange={(e) => {
                 const f = e.target.files?.[0];
-                if (f) readFileAsDataUrl(f, (url) => api.update(layer.id, { src: url }));
+                // a replaced image is the user's own — drop the brand-logo tag so a brand switch won't overwrite it
+                if (f) readFileAsDataUrl(f, (url) => api.update(layer.id, { src: url, brandLogo: false }));
               }}
             />
           </label>
