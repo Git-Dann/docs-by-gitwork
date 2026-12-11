@@ -19,7 +19,7 @@ import { Field, IconBtn, NumberInput, SectionRule, Segmented, Toggle, btnSeconda
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
-import { CANVAS_SIZES, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import { CANVAS_SIZES, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
 import type { CanvasApi } from "./use-canvas";
 
 function readFileAsDataUrl(file: File, cb: (url: string) => void) {
@@ -66,6 +66,11 @@ function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { la
 
 function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; layer: Layer; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
   const u = (patch: Partial<Layer>, coalesce?: string) => api.update(layer.id, patch, coalesce ? { coalesce: `${coalesce}-${layer.id}` } : undefined);
+  const size = sizeById(api.doc.sizeId);
+  const alignX = (m: "left" | "center" | "right") =>
+    u({ x: m === "left" ? 0 : m === "center" ? Math.round((size.w - layer.w) / 2) : Math.round(size.w - layer.w) });
+  const alignY = (m: "top" | "middle" | "bottom") =>
+    u({ y: m === "top" ? 0 : m === "middle" ? Math.round((size.h - layer.h) / 2) : Math.round(size.h - layer.h) });
   return (
     <div className="space-y-4">
       {/* actions */}
@@ -86,6 +91,17 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
       {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
 
       <SectionRule label="Arrange" />
+      <Field label="Align to canvas">
+        <div className="flex items-center gap-1">
+          <AlignBtn onClick={() => alignX("left")} aria="Align left" bar={{ x: 2.5, y: 4, w: 3.5, h: 8 }} />
+          <AlignBtn onClick={() => alignX("center")} aria="Align centre horizontally" bar={{ x: 6.25, y: 4, w: 3.5, h: 8 }} />
+          <AlignBtn onClick={() => alignX("right")} aria="Align right" bar={{ x: 10, y: 4, w: 3.5, h: 8 }} />
+          <span className="mx-1 h-5 w-px bg-[var(--border-2)]" />
+          <AlignBtn onClick={() => alignY("top")} aria="Align top" bar={{ x: 4, y: 2.5, w: 8, h: 3.5 }} />
+          <AlignBtn onClick={() => alignY("middle")} aria="Align middle vertically" bar={{ x: 4, y: 6.25, w: 8, h: 3.5 }} />
+          <AlignBtn onClick={() => alignY("bottom")} aria="Align bottom" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
+        </div>
+      </Field>
       <div className="grid grid-cols-2 gap-3">
         <Field label="X">
           <NumberInput value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n })} />
@@ -111,6 +127,25 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         </button>
       </div>
     </div>
+  );
+}
+
+// Align the selected layer to the artboard. The glyph is a frame (the canvas) with a bar showing
+// where the layer lands — a vertical bar for horizontal aligns, a horizontal bar for vertical ones.
+function AlignBtn({ onClick, aria, bar }: { onClick: () => void; aria: string; bar: { x: number; y: number; w: number; h: number } }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      aria-label={aria}
+      title={aria}
+      className="flex h-7 w-7 items-center justify-center rounded-[6px] border border-[var(--border-2)] text-[var(--text-3)] transition hover:border-[var(--border-1)] hover:bg-[var(--surface-0)] hover:text-[var(--text-1)]"
+    >
+      <svg viewBox="0 0 16 16" className="h-4 w-4" fill="none" aria-hidden="true">
+        <rect x="1" y="1" width="14" height="14" rx="2" stroke="currentColor" strokeWidth="1" opacity="0.4" />
+        <rect x={bar.x} y={bar.y} width={bar.w} height={bar.h} rx="1" fill="currentColor" />
+      </svg>
+    </button>
   );
 }
 
@@ -146,7 +181,12 @@ function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer
           </select>
         </Field>
         <Field label="Align">
-          <Segmented full value={layer.align} options={[{ value: "left", label: "L" }, { value: "center", label: "C" }, { value: "right", label: "R" }]} onChange={(v) => u({ align: v })} />
+          <Segmented
+            full
+            value={layer.align}
+            options={[{ value: "left", label: "L" }, { value: "center", label: "C" }, { value: "right", label: "R" }, { value: "justify", label: "J" }]}
+            onChange={(v) => u({ align: v })}
+          />
         </Field>
       </div>
       <Slider label="Size" value={layer.sizePx} min={8} max={400} step={1} onChange={(v) => u({ sizePx: v }, "size")} />
