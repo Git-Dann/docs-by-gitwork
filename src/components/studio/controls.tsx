@@ -28,10 +28,24 @@ export function Slider({
   return (
     <div>
       {label ? (
-        <div className="mb-1 flex items-baseline justify-between">
+        <div className="mb-1 flex items-baseline justify-between gap-2">
           <span className="text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-3)]">{label}</span>
-          <span className="font-mono text-[10px] tabular-nums text-[var(--text-4)]">
-            {Number.isInteger(value) ? value : value.toFixed(2)}
+          {/* the readout is editable — click and type an exact value rather than nudging the track */}
+          <span className="flex items-baseline font-mono text-[10px] tabular-nums text-[var(--text-4)]">
+            <input
+              type="number"
+              min={min}
+              max={max}
+              step={step}
+              value={Number.isInteger(value) ? value : Number(value.toFixed(2))}
+              onChange={(e) => {
+                const n = Number(e.target.value);
+                if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+              }}
+              onFocus={(e) => e.currentTarget.select()}
+              aria-label={label}
+              className="w-10 bg-transparent text-right tabular-nums text-[var(--text-3)] outline-none focus:text-[var(--text-1)] [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
+            />
             {suffix ?? ""}
           </span>
         </div>
