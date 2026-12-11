@@ -1,0 +1,438 @@
+// Studio Canvas — document model + branded templates. A canvas is one artboard (a chosen size) with
+// a background fill and an ordered stack of free layers (text / image / shape). Every layer carries
+// an axis-aligned box in DESIGN pixels + a rotation about its centre, so the geometry helpers and
+// the renderer share one coordinate space, and the on-screen preview is exactly what exports.
+//
+// "Start simply with templates, then push and pull" (Dan): a TEMPLATE is just a function
+// (brand, w, h) → Layer[] that seeds an on-brand arrangement. Once seeded, nothing is special about
+// a template's layers — they're ordinary editable layers.
+
+import type { StudioBrand } from "../brand";
+import { fontStack } from "../screenshots/config";
+import type { Fill } from "../screenshots/config";
+
+export type { Fill } from "../screenshots/config";
+
+// ── Layer model ────────────────────────────────────────────────────────────────
+interface LayerBase {
+  id: string;
+  name: string;
+  x: number; // top-left, design px
+  y: number;
+  w: number;
+  h: number;
+  rotation: number; // degrees about the layer centre
+  opacity: number; // 0–100
+  locked: boolean;
+}
+
+export interface TextLayer extends LayerBase {
+  type: "text";
+  text: string;
+  font: string; // FONT_OPTIONS id or a brand-* id
+  sizePx: number; // design px
+  weight: number;
+  color: string;
+  align: "left" | "center" | "right";
+  lineHeight: number; // unitless multiplier
+  letterSpacing: number; // em
+  uppercase: boolean;
+  shadow: boolean;
+}
+
+export interface ImageLayer extends LayerBase {
+  type: "image";
+  src: string; // data: URI or export-safe proxied URL
+  radius: number; // corner radius, design px
+  fit: "cover" | "contain";
+}
+
+export interface ShapeLayer extends LayerBase {
+  type: "shape";
+  shape: "rect" | "ellipse";
+  fill: Fill;
+  radius: number; // rect corner radius, design px
+  stroke: { on: boolean; color: string; width: number };
+}
+
+export type Layer = TextLayer | ImageLayer | ShapeLayer;
+
+export interface CanvasDoc {
+  sizeId: string;
+  background: Fill;
+  layers: Layer[]; // paint order: index 0 = back, last = front
+}
+
+// ── Size presets ───────────────────────────────────────────────────────────────
+export interface CanvasSize {
+  id: string;
+  label: string;
+  sub: string;
+  w: number;
+  h: number;
+}
+
+export const CANVAS_SIZES: CanvasSize[] = [
+  { id: "ig-portrait", label: "Instagram portrait", sub: "1080 × 1350", w: 1080, h: 1350 },
+  { id: "square", label: "Square post", sub: "1080 × 1080", w: 1080, h: 1080 },
+  { id: "story", label: "Story / Reel", sub: "1080 × 1920", w: 1080, h: 1920 },
+  { id: "li-portrait", label: "LinkedIn portrait", sub: "1200 × 1500", w: 1200, h: 1500 },
+  { id: "wide", label: "Wide / X", sub: "1600 × 900", w: 1600, h: 900 },
+  { id: "li-banner", label: "LinkedIn banner", sub: "1584 × 396", w: 1584, h: 396 },
+];
+
+export function sizeById(id: string): CanvasSize {
+  return CANVAS_SIZES.find((s) => s.id === id) ?? CANVAS_SIZES[0];
+}
+
+// ── ids / factories ──────────────────────────────────────────────────────────
+let seq = 0;
+export function newLayerId(prefix: string): string {
+  seq += 1;
+  return `${prefix}-${seq}-${Date.now().toString(36)}`;
+}
+
+const baseDefaults = (over: Partial<LayerBase>): LayerBase => ({
+  id: newLayerId("l"),
+  name: "Layer",
+  x: 0,
+  y: 0,
+  w: 100,
+  h: 100,
+  rotation: 0,
+  opacity: 100,
+  locked: false,
+  ...over,
+});
+
+export function makeText(over: Partial<TextLayer> = {}): TextLayer {
+  return {
+    ...baseDefaults({ name: "Text", w: 600, h: 120, ...over }),
+    type: "text",
+    text: over.text ?? "Double-click to edit",
+    font: over.font ?? "sans",
+    sizePx: over.sizePx ?? 64,
+    weight: over.weight ?? 600,
+    color: over.color ?? "#FFFFFF",
+    align: over.align ?? "left",
+    lineHeight: over.lineHeight ?? 1.1,
+    letterSpacing: over.letterSpacing ?? 0,
+    uppercase: over.uppercase ?? false,
+    shadow: over.shadow ?? false,
+  };
+}
+
+export function makeImage(src: string, over: Partial<ImageLayer> = {}): ImageLayer {
+  return {
+    ...baseDefaults({ name: "Image", w: 520, h: 520, ...over }),
+    type: "image",
+    src,
+    radius: over.radius ?? 0,
+    fit: over.fit ?? "cover",
+  };
+}
+
+export function makeShape(over: Partial<ShapeLayer> = {}): ShapeLayer {
+  return {
+    ...baseDefaults({ name: "Shape", w: 360, h: 360, ...over }),
+    type: "shape",
+    shape: over.shape ?? "rect",
+    fill: over.fill ?? { kind: "solid", color: "#3B82F6" },
+    radius: over.radius ?? 24,
+    stroke: over.stroke ?? { on: false, color: "#FFFFFF", width: 4 },
+  };
+}
+
+// ── Brand helpers for templates ────────────────────────────────────────────────
+// A template reads the active brand so its seeded layers are on-brand from the first click.
+function ink(brand: StudioBrand): { bg: Fill; onBg: string; muted: string; accent: string } {
+  const bg: Fill = { kind: "solid", color: brand.colors.primary };
+  const onBg = brand.colors.onDark;
+  const light = onBg === "#FFFFFF";
+  return {
+    bg,
+    onBg,
+    muted: light ? "rgba(255,255,255,0.6)" : "rgba(17,17,20,0.6)",
+    accent: brand.colors.accent,
+  };
+}
+const displayFont = (b: StudioBrand) => b.fontIds.display;
+const bodyFont = (b: StudioBrand) => b.fontIds.body;
+const monoFont = (b: StudioBrand) => b.fontIds.mono;
+
+/** The brand's primary logo as an image layer, if one is available (export-safe src). */
+function brandLogoLayer(brand: StudioBrand, w: number, h: number): ImageLayer | null {
+  if (!brand.logo.dataUrl) return null;
+  const lw = Math.round(w * 0.2);
+  return makeImage(brand.logo.dataUrl, {
+    name: "Logo",
+    x: Math.round(w * 0.08),
+    y: Math.round(h * 0.08),
+    w: lw,
+    h: Math.round(lw * 0.4),
+    fit: "contain",
+  });
+}
+
+// ── Templates ──────────────────────────────────────────────────────────────────
+export interface CanvasTemplate {
+  id: string;
+  label: string;
+  hint: string;
+  build: (brand: StudioBrand, w: number, h: number) => CanvasDoc;
+}
+
+const pad = (w: number) => Math.round(w * 0.08);
+
+export const CANVAS_TEMPLATES: CanvasTemplate[] = [
+  {
+    id: "blank",
+    label: "Blank",
+    hint: "Start from nothing",
+    build: (brand) => ({ sizeId: "", background: ink(brand).bg, layers: [] }),
+  },
+  {
+    id: "title",
+    label: "Title",
+    hint: "Eyebrow + big headline",
+    build: (brand, w, h) => {
+      const t = ink(brand);
+      const p = pad(w);
+      const layers: Layer[] = [
+        makeText({
+          name: "Eyebrow",
+          text: "CASE STUDY",
+          font: monoFont(brand),
+          sizePx: Math.round(w * 0.022),
+          weight: 600,
+          color: t.accent,
+          letterSpacing: 0.18,
+          uppercase: true,
+          x: p,
+          y: Math.round(h * 0.52),
+          w: w - p * 2,
+          h: Math.round(w * 0.04),
+        }),
+        makeText({
+          name: "Headline",
+          text: "A headline that\ncarries the whole slide.",
+          font: displayFont(brand),
+          sizePx: Math.round(w * 0.085),
+          weight: brand.fontWeights.display,
+          color: t.onBg,
+          lineHeight: 1.02,
+          x: p,
+          y: Math.round(h * 0.58),
+          w: w - p * 2,
+          h: Math.round(h * 0.3),
+        }),
+      ];
+      const logo = brandLogoLayer(brand, w, h);
+      if (logo) layers.unshift(logo);
+      return { sizeId: "", background: t.bg, layers };
+    },
+  },
+  {
+    id: "quote",
+    label: "Quote",
+    hint: "Pull-quote + attribution",
+    build: (brand, w, h) => {
+      const t = ink(brand);
+      const p = pad(w);
+      const layers: Layer[] = [
+        makeText({
+          name: "Quote",
+          text: "“The work didn't just ship — it moved the number we cared about.”",
+          font: displayFont(brand),
+          sizePx: Math.round(w * 0.06),
+          weight: brand.fontWeights.display,
+          color: t.onBg,
+          lineHeight: 1.12,
+          x: p,
+          y: Math.round(h * 0.26),
+          w: w - p * 2,
+          h: Math.round(h * 0.4),
+        }),
+        makeText({
+          name: "Attribution",
+          text: "— Name, Role",
+          font: monoFont(brand),
+          sizePx: Math.round(w * 0.024),
+          weight: 500,
+          color: t.muted,
+          letterSpacing: 0.08,
+          uppercase: true,
+          x: p,
+          y: Math.round(h * 0.7),
+          w: w - p * 2,
+          h: Math.round(w * 0.05),
+        }),
+      ];
+      const logo = brandLogoLayer(brand, w, h);
+      if (logo) layers.unshift(logo);
+      return { sizeId: "", background: t.bg, layers };
+    },
+  },
+  {
+    id: "feature",
+    label: "Feature",
+    hint: "Headline, body + image",
+    build: (brand, w, h) => {
+      const t = ink(brand);
+      const p = pad(w);
+      const half = Math.round(h * 0.46);
+      const layers: Layer[] = [
+        makeShape({
+          name: "Image area",
+          shape: "rect",
+          fill: { kind: "solid", color: brand.colors.neutralLight },
+          radius: Math.round(w * 0.03),
+          x: p,
+          y: p,
+          w: w - p * 2,
+          h: half,
+          opacity: 100,
+        }),
+        makeText({
+          name: "Headline",
+          text: "The feature, named plainly.",
+          font: displayFont(brand),
+          sizePx: Math.round(w * 0.06),
+          weight: brand.fontWeights.display,
+          color: t.onBg,
+          lineHeight: 1.04,
+          x: p,
+          y: half + p * 2,
+          w: w - p * 2,
+          h: Math.round(h * 0.16),
+        }),
+        makeText({
+          name: "Body",
+          text: "One or two sentences of supporting copy that explains what it is and why it matters.",
+          font: bodyFont(brand),
+          sizePx: Math.round(w * 0.03),
+          weight: 400,
+          color: t.muted,
+          lineHeight: 1.4,
+          x: p,
+          y: half + Math.round(h * 0.26),
+          w: w - p * 2,
+          h: Math.round(h * 0.2),
+        }),
+      ];
+      return { sizeId: "", background: t.bg, layers };
+    },
+  },
+  {
+    id: "stat",
+    label: "Stat",
+    hint: "Big number + label",
+    build: (brand, w, h) => {
+      const t = ink(brand);
+      const p = pad(w);
+      const layers: Layer[] = [
+        makeText({
+          name: "Number",
+          text: "10,000+",
+          font: displayFont(brand),
+          sizePx: Math.round(w * 0.18),
+          weight: brand.fontWeights.display,
+          color: t.accent,
+          align: "center",
+          lineHeight: 1,
+          x: p,
+          y: Math.round(h * 0.32),
+          w: w - p * 2,
+          h: Math.round(w * 0.2),
+        }),
+        makeText({
+          name: "Label",
+          text: "PAYING MEMBERS IN THE FIRST YEAR",
+          font: monoFont(brand),
+          sizePx: Math.round(w * 0.026),
+          weight: 600,
+          color: t.muted,
+          align: "center",
+          letterSpacing: 0.14,
+          uppercase: true,
+          x: p,
+          y: Math.round(h * 0.56),
+          w: w - p * 2,
+          h: Math.round(w * 0.06),
+        }),
+      ];
+      const logo = brandLogoLayer(brand, w, h);
+      if (logo) layers.unshift(logo);
+      return { sizeId: "", background: t.bg, layers };
+    },
+  },
+  {
+    id: "cta",
+    label: "Call to action",
+    hint: "Headline + button",
+    build: (brand, w, h) => {
+      const t = ink(brand);
+      const p = pad(w);
+      const btnW = Math.round(w * 0.42);
+      const btnH = Math.round(h * 0.08);
+      const onAccent = brand.colors.onDark; // best-effort; editable afterwards
+      const layers: Layer[] = [
+        makeText({
+          name: "Headline",
+          text: "Ready when you are.",
+          font: displayFont(brand),
+          sizePx: Math.round(w * 0.075),
+          weight: brand.fontWeights.display,
+          color: t.onBg,
+          lineHeight: 1.04,
+          x: p,
+          y: Math.round(h * 0.34),
+          w: w - p * 2,
+          h: Math.round(h * 0.2),
+        }),
+        makeShape({
+          name: "Button",
+          shape: "rect",
+          fill: { kind: "solid", color: t.accent },
+          radius: Math.round(btnH / 2),
+          x: p,
+          y: Math.round(h * 0.6),
+          w: btnW,
+          h: btnH,
+        }),
+        makeText({
+          name: "Button text",
+          text: "Book a call",
+          font: bodyFont(brand),
+          sizePx: Math.round(w * 0.028),
+          weight: 600,
+          color: onAccent,
+          align: "center",
+          x: p,
+          y: Math.round(h * 0.6 + btnH * 0.28),
+          w: btnW,
+          h: Math.round(btnH * 0.5),
+        }),
+      ];
+      const logo = brandLogoLayer(brand, w, h);
+      if (logo) layers.unshift(logo);
+      return { sizeId: "", background: t.bg, layers };
+    },
+  },
+];
+
+export function templateById(id: string): CanvasTemplate {
+  return CANVAS_TEMPLATES.find((t) => t.id === id) ?? CANVAS_TEMPLATES[0];
+}
+
+/** Build a doc from a template at a chosen size, stamping the sizeId in. */
+export function buildDoc(templateId: string, sizeId: string, brand: StudioBrand): CanvasDoc {
+  const size = sizeById(sizeId);
+  const doc = templateById(templateId).build(brand, size.w, size.h);
+  return { ...doc, sizeId };
+}
+
+// Resolve a layer's font id to a CSS font-family stack (bundled or brand-registered).
+export { fontStack };
+
+export const STORAGE_KEY_CANVAS = "gitwork.studio.canvas.v1";

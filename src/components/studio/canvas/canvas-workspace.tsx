@@ -1,0 +1,211 @@
+"use client";
+
+// Studio Canvas — the free-form, Canva-style editor. Templates to start from, then push and pull:
+// a centre artboard you edit directly (stage.tsx), a roomy property inspector (inspector.tsx), and a
+// toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
+// html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
+
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, PhotoIcon, PlusIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
+import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
+import { exportOne } from "../export";
+import { fillBase } from "../screenshots/config";
+import type { ExportFormat, ExportScale } from "../config";
+import { Inspector } from "./inspector";
+import { Stage } from "./stage";
+import { buildDoc, CANVAS_TEMPLATES, makeImage, makeShape, makeText, sizeById } from "./model";
+import { useCanvas } from "./use-canvas";
+
+function slug(s: string): string {
+  return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "canvas";
+}
+
+export function CanvasWorkspace() {
+  const { brand } = useStudioBrand();
+  const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
+  const initial = useMemo(() => buildDoc("title", "ig-portrait", brand), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const api = useCanvas(initial, brand);
+  const exportRef = useRef<HTMLDivElement>(null);
+  const [format, setFormat] = useState<ExportFormat>("png");
+  const [scale, setScale] = useState<ExportScale>(2);
+  const [busy, setBusy] = useState(false);
+
+  const size = sizeById(api.doc.sizeId);
+
+  // ── add tools ──
+  const addText = useCallback(() => {
+    const defFont = brand.source === "client" ? brand.fontIds.display : "sans";
+    const defWeight = brand.source === "client" ? brand.fontWeights.display : 600;
+    const t = makeText({
+      text: "New text",
+      font: defFont,
+      weight: defWeight,
+      color: brand.colors.onDark,
+      sizePx: Math.round(size.w * 0.06),
+      x: Math.round(size.w * 0.12),
+      y: Math.round(size.h * 0.42),
+      w: Math.round(size.w * 0.76),
+      h: Math.round(size.h * 0.14),
+    });
+    api.addLayer(t);
+    api.setEditing(t.id);
+  }, [api, brand, size.w, size.h]);
+
+  const addShape = useCallback(
+    (shape: "rect" | "ellipse") => {
+      const s = Math.round(size.w * 0.3);
+      api.addLayer(
+        makeShape({
+          shape,
+          fill: { kind: "solid", color: brand.colors.accent },
+          x: Math.round((size.w - s) / 2),
+          y: Math.round((size.h - s) / 2),
+          w: s,
+          h: s,
+        }),
+      );
+    },
+    [api, brand, size.w, size.h],
+  );
+
+  const onImageFile = useCallback(
+    (file: File | null) => {
+      if (!file) return;
+      const r = new FileReader();
+      r.onload = () => {
+        const src = String(r.result);
+        const probe = new Image();
+        probe.onload = () => {
+          const aspect = probe.naturalHeight && probe.naturalWidth ? probe.naturalHeight / probe.naturalWidth : 1;
+          const w = Math.round(size.w * 0.5);
+          const h = Math.round(w * aspect);
+          api.addLayer(makeImage(src, { x: Math.round((size.w - w) / 2), y: Math.round((size.h - h) / 2), w, h, fit: "contain" }));
+        };
+        probe.onerror = () => {
+          const w = Math.round(size.w * 0.5);
+          api.addLayer(makeImage(src, { x: Math.round(size.w * 0.25), y: Math.round(size.h * 0.3), w, h: w }));
+        };
+        probe.src = src;
+      };
+      r.readAsDataURL(file);
+    },
+    [api, size.w, size.h],
+  );
+
+  // ── keyboard ──
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const t = e.target as HTMLElement | null;
+      const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "z") {
+        e.preventDefault();
+        if (e.shiftKey) api.redo();
+        else api.undo();
+        return;
+      }
+      if (mod && e.key.toLowerCase() === "y") {
+        e.preventDefault();
+        api.redo();
+        return;
+      }
+      if (typing) return; // let the inline editor / inputs handle their own keys
+      if (mod && e.key.toLowerCase() === "d" && api.selectedId) {
+        e.preventDefault();
+        api.duplicate(api.selectedId);
+        return;
+      }
+      if ((e.key === "Backspace" || e.key === "Delete") && api.selectedId) {
+        e.preventDefault();
+        api.remove(api.selectedId);
+        return;
+      }
+      if (e.key === "Escape") {
+        api.select(null);
+        return;
+      }
+      if (api.selected && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+        e.preventDefault();
+        const step = e.shiftKey ? 10 : 1;
+        const l = api.selected;
+        const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
+        const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
+        api.update(l.id, { x: l.x + dx, y: l.y + dy }, { coalesce: "nudge" });
+      }
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [api]);
+
+  // ── export ──
+  const download = useCallback(async () => {
+    const node = exportRef.current;
+    if (!node) return;
+    api.setEditing(null);
+    api.select(null);
+    setBusy(true);
+    try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
+      await document.fonts.ready;
+      // let the deselect paint before rasterising
+      await new Promise((r) => requestAnimationFrame(() => r(null)));
+      const firstText = api.doc.layers.find((l) => l.type === "text");
+      const base = `${slug(firstText && firstText.type === "text" ? firstText.text : brand.name)}__${size.w}x${size.h}`;
+      await exportOne({ filename: base, node, background: fillBase(api.doc.background) }, format, scale);
+    } finally {
+      setBusy(false);
+    }
+  }, [api, brand, size.w, size.h, format, scale]);
+
+  return (
+    <div className="flex h-full min-h-0 flex-col gap-3">
+      {/* toolbar */}
+      <div className="widget-card flex shrink-0 flex-wrap items-center gap-3 px-4 py-2.5">
+        <div className="flex items-center gap-2">
+          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-4)]">Template</span>
+          <select className="app-select-compact" value="" onChange={(e) => e.target.value && api.loadTemplate(e.target.value)}>
+            <option value="">Start from…</option>
+            {CANVAS_TEMPLATES.map((t) => (
+              <option key={t.id} value={t.id}>
+                {t.label} — {t.hint}
+              </option>
+            ))}
+          </select>
+        </div>
+        <span className="h-5 w-px bg-[var(--border-2)]" />
+        <div className="flex flex-wrap items-center gap-1.5">
+          <button type="button" className={btnSecondary} onClick={addText}>
+            <PlusIcon className="h-4 w-4" /> Text
+          </button>
+          <label className={btnSecondary + " cursor-pointer"}>
+            <PhotoIcon className="h-4 w-4" /> Image
+            <input type="file" accept="image/png,image/jpeg,image/webp,image/svg+xml" className="hidden" onChange={(e) => onImageFile(e.target.files?.[0] ?? null)} />
+          </label>
+          <button type="button" className={btnSecondary} onClick={() => addShape("rect")} title="Add rectangle">
+            <Squares2X2Icon className="h-4 w-4" /> Rect
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => addShape("ellipse")} title="Add ellipse">
+            <StopIcon className="h-4 w-4 rounded-full" /> Ellipse
+          </button>
+        </div>
+        <div className="ml-auto flex flex-wrap items-center gap-2">
+          <Segmented value={format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={setFormat} />
+          <Segmented value={scale} options={[{ value: 1, label: "1×" }, { value: 2, label: "2×" }]} onChange={setScale} />
+          <button type="button" className={btnPrimary} disabled={busy} onClick={download}>
+            {busy ? <ArrowUpTrayIcon className="h-4 w-4 animate-pulse" /> : <ArrowDownTrayIcon className="h-4 w-4" />}
+            {busy ? "Exporting…" : "Download"}
+          </button>
+        </div>
+      </div>
+
+      {/* editor */}
+      <div className="flex min-h-0 flex-1 flex-col gap-3 lg:flex-row">
+        <section className="widget-card min-h-[420px] min-w-0 flex-1 overflow-hidden">
+          <Stage api={api} exportRef={exportRef} />
+        </section>
+        <Inspector api={api} brand={brand} brandSwatches={brandSwatches} />
+      </div>
+    </div>
+  );
+}

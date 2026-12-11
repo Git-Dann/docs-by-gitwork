@@ -1,0 +1,259 @@
+"use client";
+
+// Studio Canvas — the inspector (right rail). This is the "get the options out of the cramped bar"
+// surface: document settings (size + background) when nothing is selected, the full property set for
+// the selected layer otherwise, and a layers list. Reuses the design-system control primitives so it
+// matches the rest of Foundry. All edits go through the CanvasApi (so they're undoable).
+
+import {
+  ArrowUturnLeftIcon,
+  ArrowUturnRightIcon,
+  ChevronDownIcon,
+  ChevronUpIcon,
+  LockClosedIcon,
+  LockOpenIcon,
+  Square2StackIcon,
+  TrashIcon,
+} from "@heroicons/react/24/outline";
+import { useMemo } from "react";
+import { BackgroundEditor, ColorField, Slider } from "../controls";
+import { Field, IconBtn, NumberInput, SectionRule, Segmented, Toggle, btnSecondary } from "../studio-ui";
+import { FONT_OPTIONS } from "../screenshots/config";
+import type { StudioBrand } from "../brand";
+import type { Fill } from "../screenshots/config";
+import { CANVAS_SIZES, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import type { CanvasApi } from "./use-canvas";
+
+function readFileAsDataUrl(file: File, cb: (url: string) => void) {
+  const r = new FileReader();
+  r.onload = () => cb(String(r.result));
+  r.readAsDataURL(file);
+}
+
+export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
+  const { selected } = api;
+  return (
+    <aside className="widget-card flex w-full shrink-0 flex-col overflow-hidden lg:w-[320px]">
+      <div className="flex items-center justify-between border-b border-[var(--border-2)] px-4 py-3">
+        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">{selected ? "Layer" : "Canvas"}</span>
+        <div className="flex items-center gap-0.5">
+          <IconBtn onClick={api.undo} aria="Undo">
+            <ArrowUturnLeftIcon className={"h-4 w-4 " + (api.canUndo ? "" : "opacity-30")} />
+          </IconBtn>
+          <IconBtn onClick={api.redo} aria="Redo">
+            <ArrowUturnRightIcon className={"h-4 w-4 " + (api.canRedo ? "" : "opacity-30")} />
+          </IconBtn>
+        </div>
+      </div>
+      <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-4">
+        {selected ? <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} /> : <DocPanel api={api} brandSwatches={brandSwatches} />}
+        <SectionRule label="Layers" />
+        <LayersList api={api} />
+      </div>
+    </aside>
+  );
+}
+
+function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { label: string; fill: Fill }[] }) {
+  return (
+    <div className="space-y-4">
+      <Field label="Size">
+        <select className="app-select w-full" value={api.doc.sizeId} onChange={(e) => api.setSizeId(e.target.value)}>
+          {CANVAS_SIZES.map((s) => (
+            <option key={s.id} value={s.id}>
+              {s.label} · {s.sub}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field label="Background">
+        <BackgroundEditor theme={{ fill: api.doc.background }} onChange={(t) => api.setBackground(t.fill)} swatches={brandSwatches} />
+      </Field>
+      <p className="text-[11px] text-[var(--text-4)]">Select a layer on the canvas to edit it. Double-click text to type.</p>
+    </div>
+  );
+}
+
+function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; layer: Layer; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
+  const u = (patch: Partial<Layer>, coalesce?: string) => api.update(layer.id, patch, coalesce ? { coalesce: `${coalesce}-${layer.id}` } : undefined);
+  return (
+    <div className="space-y-4">
+      {/* actions */}
+      <div className="flex items-center gap-1">
+        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.duplicate(layer.id)}>
+          <Square2StackIcon className="h-4 w-4" /> Duplicate
+        </button>
+        <IconBtn onClick={() => api.update(layer.id, { locked: !layer.locked })} aria="Lock">
+          {layer.locked ? <LockClosedIcon className="h-4 w-4" /> : <LockOpenIcon className="h-4 w-4" />}
+        </IconBtn>
+        <IconBtn onClick={() => api.remove(layer.id)} aria="Delete">
+          <TrashIcon className="h-4 w-4 text-[var(--danger-500)]" />
+        </IconBtn>
+      </div>
+
+      {layer.type === "text" ? <TextProps layer={layer} u={u} brand={brand} /> : null}
+      {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} /> : null}
+      {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
+
+      <SectionRule label="Arrange" />
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="X">
+          <NumberInput value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n })} />
+        </Field>
+        <Field label="Y">
+          <NumberInput value={Math.round(layer.y)} min={-5000} max={10000} onChange={(n) => u({ y: n })} />
+        </Field>
+        <Field label="W">
+          <NumberInput value={Math.round(layer.w)} min={4} max={10000} onChange={(n) => u({ w: n })} />
+        </Field>
+        <Field label="H">
+          <NumberInput value={Math.round(layer.h)} min={4} max={10000} onChange={(n) => u({ h: n })} />
+        </Field>
+      </div>
+      <Slider label="Rotation" value={Math.round(layer.rotation)} min={-180} max={180} step={1} suffix="°" onChange={(v) => u({ rotation: v }, "rot")} />
+      <Slider label="Opacity" value={layer.opacity} min={0} max={100} step={1} suffix="%" onChange={(v) => u({ opacity: v }, "op")} />
+      <div className="flex items-center gap-1">
+        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.toBack(layer.id)}>
+          To back
+        </button>
+        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.toFront(layer.id)}>
+          To front
+        </button>
+      </div>
+    </div>
+  );
+}
+
+function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer>, c?: string) => void; brand: StudioBrand }) {
+  const fontOptions = useMemo(() => {
+    const base = FONT_OPTIONS.map((f) => ({ id: f.id, label: f.label }));
+    if (brand.source !== "client") return base;
+    const seen = new Set(base.map((b) => b.id));
+    const extra: { id: string; label: string }[] = [];
+    const add = (id: string, label: string) => {
+      if (id && !seen.has(id)) {
+        extra.push({ id, label });
+        seen.add(id);
+      }
+    };
+    add(brand.fontIds.display, `${brand.name} display`);
+    add(brand.fontIds.body, `${brand.name} body`);
+    return [...extra, ...base];
+  }, [brand]);
+  return (
+    <>
+      <Field label="Text">
+        <textarea className="app-input min-h-[70px] w-full resize-y" value={layer.text} onChange={(e) => u({ text: e.target.value }, "text")} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Font">
+          <select className="app-select w-full" value={layer.font} onChange={(e) => u({ font: e.target.value })}>
+            {fontOptions.map((f) => (
+              <option key={f.id} value={f.id}>
+                {f.label}
+              </option>
+            ))}
+          </select>
+        </Field>
+        <Field label="Align">
+          <Segmented full value={layer.align} options={[{ value: "left", label: "L" }, { value: "center", label: "C" }, { value: "right", label: "R" }]} onChange={(v) => u({ align: v })} />
+        </Field>
+      </div>
+      <Slider label="Size" value={layer.sizePx} min={8} max={400} step={1} onChange={(v) => u({ sizePx: v }, "size")} />
+      <Slider label="Weight" value={layer.weight} min={100} max={900} step={100} onChange={(v) => u({ weight: v })} />
+      <Field label="Colour">
+        <ColorField value={layer.color} onChange={(c) => u({ color: c }, "col")} />
+      </Field>
+      <div className="grid grid-cols-2 gap-3">
+        <Slider label="Line height" value={layer.lineHeight} min={0.8} max={2} step={0.02} onChange={(v) => u({ lineHeight: v }, "lh")} />
+        <Slider label="Letter spacing" value={layer.letterSpacing} min={-0.1} max={0.5} step={0.01} onChange={(v) => u({ letterSpacing: v }, "ls")} />
+      </div>
+      <div className="flex flex-wrap gap-4">
+        <Toggle checked={layer.uppercase} onChange={(v) => u({ uppercase: v })} label="Uppercase" />
+        <Toggle checked={layer.shadow} onChange={(v) => u({ shadow: v })} label="Shadow" />
+      </div>
+    </>
+  );
+}
+
+function ImageProps({ layer, api, u }: { layer: ImageLayer; api: CanvasApi; u: (p: Partial<Layer>, c?: string) => void }) {
+  return (
+    <>
+      <Field label="Image">
+        <div className="flex items-center gap-3">
+          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)]">
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={layer.src} alt="" className="h-full w-full object-cover" />
+          </div>
+          <label className={btnSecondary + " cursor-pointer"}>
+            Replace
+            <input
+              type="file"
+              accept="image/png,image/jpeg,image/webp,image/svg+xml"
+              className="hidden"
+              onChange={(e) => {
+                const f = e.target.files?.[0];
+                if (f) readFileAsDataUrl(f, (url) => api.update(layer.id, { src: url }));
+              }}
+            />
+          </label>
+        </div>
+      </Field>
+      <Field label="Fit">
+        <Segmented full value={layer.fit} options={[{ value: "cover", label: "Cover" }, { value: "contain", label: "Contain" }]} onChange={(v) => u({ fit: v })} />
+      </Field>
+      <Slider label="Corner radius" value={layer.radius} min={0} max={400} step={2} onChange={(v) => u({ radius: v }, "rad")} />
+    </>
+  );
+}
+
+function ShapeProps({ layer, u, brandSwatches }: { layer: ShapeLayer; u: (p: Partial<Layer>, c?: string) => void; brandSwatches?: { label: string; fill: Fill }[] }) {
+  return (
+    <>
+      <Field label="Shape">
+        <Segmented full value={layer.shape} options={[{ value: "rect", label: "Rectangle" }, { value: "ellipse", label: "Ellipse" }]} onChange={(v) => u({ shape: v })} />
+      </Field>
+      <Field label="Fill">
+        <BackgroundEditor theme={{ fill: layer.fill }} onChange={(t) => u({ fill: t.fill }, "fill")} swatches={brandSwatches} />
+      </Field>
+      {layer.shape === "rect" ? <Slider label="Corner radius" value={layer.radius} min={0} max={400} step={2} onChange={(v) => u({ radius: v }, "rad")} /> : null}
+      <Toggle checked={layer.stroke.on} onChange={(v) => u({ stroke: { ...layer.stroke, on: v } })} label="Border" />
+      {layer.stroke.on ? (
+        <div className="space-y-3">
+          <ColorField value={layer.stroke.color} onChange={(c) => u({ stroke: { ...layer.stroke, color: c } }, "stroke")} />
+          <Slider label="Border width" value={layer.stroke.width} min={1} max={40} step={1} onChange={(v) => u({ stroke: { ...layer.stroke, width: v } }, "sw")} />
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+function LayersList({ api }: { api: CanvasApi }) {
+  // Show front-most first (reverse of paint order).
+  const ordered = [...api.doc.layers].reverse();
+  if (!ordered.length) return <p className="text-[11px] text-[var(--text-4)]">No layers yet — pick a template or add one.</p>;
+  return (
+    <div className="space-y-1">
+      {ordered.map((l) => {
+        const active = api.selectedId === l.id;
+        const label = l.type === "text" ? l.text.split("\n")[0] || "Text" : l.name;
+        return (
+          <div
+            key={l.id}
+            className={"flex items-center gap-2 rounded-[8px] border px-2 py-1.5 text-[12px] transition " + (active ? "border-[var(--brand-300)] bg-[var(--surface-1)]" : "border-transparent hover:bg-[var(--surface-1)]")}
+          >
+            <button type="button" onClick={() => api.select(l.id)} className="min-w-0 flex-1 truncate text-left text-[var(--text-1)]">
+              <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--text-4)]">{l.type}</span> {label}
+            </button>
+            <IconBtn onClick={() => api.reorder(l.id, 1)} aria="Bring forward">
+              <ChevronUpIcon className="h-3.5 w-3.5" />
+            </IconBtn>
+            <IconBtn onClick={() => api.reorder(l.id, -1)} aria="Send back">
+              <ChevronDownIcon className="h-3.5 w-3.5" />
+            </IconBtn>
+          </div>
+        );
+      })}
+    </div>
+  );
+}

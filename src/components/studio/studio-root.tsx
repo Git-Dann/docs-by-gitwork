@@ -8,16 +8,17 @@
 // Demo builder and Costing used to be extra modes here; they are separate Settings → Labs tools now
 // (/app/studio/demo, /app/studio/costing) so Studio stays focused on brand assets.
 
-import { DevicePhoneMobileIcon, PhotoIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
+import { DevicePhoneMobileIcon, PaintBrushIcon, PhotoIcon, Squares2X2Icon } from "@heroicons/react/24/outline";
 import { useEffect, useState } from "react";
 import { StudioBrandProvider, useStudioBrand } from "./brand";
+import { CanvasWorkspace } from "./canvas/canvas-workspace";
 import { IconsWorkspace } from "./icons/icons-workspace";
 import { ScreenshotsWorkspace } from "./screenshots/screenshots-workspace";
 import { StudioWorkspace } from "./studio-workspace";
 
-type Mode = "social" | "screenshots" | "icons";
+type Mode = "canvas" | "social" | "screenshots" | "icons";
 const MODE_KEY = "gitwork.studio.mode.v1";
-const MODES: Mode[] = ["social", "screenshots", "icons"];
+const MODES: Mode[] = ["canvas", "social", "screenshots", "icons"];
 
 export function StudioRoot() {
   return (
@@ -28,7 +29,7 @@ export function StudioRoot() {
 }
 
 function StudioRootInner() {
-  const [mode, setMode] = useState<Mode>("social");
+  const [mode, setMode] = useState<Mode>("canvas");
   const [hydrated, setHydrated] = useState(false);
 
   useEffect(() => {
@@ -50,6 +51,7 @@ function StudioRootInner() {
     <div className="flex h-full min-h-0 flex-col gap-3">
       <div className="flex shrink-0 flex-wrap items-center gap-3">
         <div className="flex items-center gap-1 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1">
+          <ModeButton active={mode === "canvas"} onClick={() => setMode("canvas")} icon={<PaintBrushIcon className="h-4 w-4" />} label="Canvas" />
           <ModeButton active={mode === "social"} onClick={() => setMode("social")} icon={<Squares2X2Icon className="h-4 w-4" />} label="Social" />
           <ModeButton active={mode === "screenshots"} onClick={() => setMode("screenshots")} icon={<PhotoIcon className="h-4 w-4" />} label="App Screenshots" />
           <ModeButton active={mode === "icons"} onClick={() => setMode("icons")} icon={<DevicePhoneMobileIcon className="h-4 w-4" />} label="App Icons" />
@@ -57,7 +59,15 @@ function StudioRootInner() {
         <ClientBrandPicker />
       </div>
       <div className="min-h-0 flex-1">
-        {mode === "social" ? <StudioWorkspace /> : mode === "screenshots" ? <ScreenshotsWorkspace /> : <IconsWorkspace />}
+        {mode === "canvas" ? (
+          <CanvasWorkspace />
+        ) : mode === "social" ? (
+          <StudioWorkspace />
+        ) : mode === "screenshots" ? (
+          <ScreenshotsWorkspace />
+        ) : (
+          <IconsWorkspace />
+        )}
       </div>
     </div>
   );
