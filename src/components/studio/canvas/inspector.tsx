@@ -6,6 +6,8 @@
 // matches the rest of Foundry. All edits go through the CanvasApi (so they're undoable).
 
 import {
+  ChevronDoubleDownIcon,
+  ChevronDoubleUpIcon,
   ChevronDownIcon,
   ChevronUpIcon,
   LockClosedIcon,
@@ -86,6 +88,7 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         </IconBtn>
       </div>
 
+      <SectionRule label={layer.type === "text" ? "Text" : layer.type === "image" ? "Image" : "Shape"} />
       {layer.type === "text" ? <TextProps layer={layer} u={u} brand={brand} /> : null}
       {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} brand={brand} /> : null}
       {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
@@ -118,14 +121,16 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
       </div>
       <Slider label="Rotation" value={Math.round(layer.rotation)} min={-180} max={180} step={1} suffix="°" onChange={(v) => u({ rotation: v }, "rot")} />
       <Slider label="Opacity" value={layer.opacity} min={0} max={100} step={1} suffix="%" onChange={(v) => u({ opacity: v }, "op")} />
-      <div className="flex items-center gap-1">
-        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.toBack(layer.id)}>
-          To back
-        </button>
-        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.toFront(layer.id)}>
-          To front
-        </button>
-      </div>
+      <Field label="Order">
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={btnSecondary} onClick={() => api.toBack(layer.id)}>
+            <ChevronDoubleDownIcon className="h-4 w-4" /> To back
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => api.toFront(layer.id)}>
+            <ChevronDoubleUpIcon className="h-4 w-4" /> To front
+          </button>
+        </div>
+      </Field>
     </div>
   );
 }
