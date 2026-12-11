@@ -46,7 +46,15 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
   );
 }
 
+const TEXT_ALIGNS: { value: TextLayer["align"]; label: string }[] = [
+  { value: "left", label: "L" },
+  { value: "center", label: "C" },
+  { value: "right", label: "R" },
+  { value: "justify", label: "J" },
+];
+
 function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { label: string; fill: Fill }[] }) {
+  const textCount = api.doc.layers.filter((l) => l.type === "text").length;
   return (
     <div className="space-y-4">
       <Field label="Size">
@@ -61,6 +69,24 @@ function DocPanel({ api, brandSwatches }: { api: CanvasApi; brandSwatches?: { la
       <Field label="Background">
         <BackgroundEditor theme={{ fill: api.doc.background }} onChange={(t) => api.setBackground(t.fill)} swatches={brandSwatches} />
       </Field>
+      {textCount > 0 ? (
+        <Field label="Align all text" hint={`${textCount} text layer${textCount === 1 ? "" : "s"}`}>
+          {/* a document-wide action, not a toggle: unify every text layer's alignment in one click */}
+          <div className="grid grid-cols-4 gap-1.5">
+            {TEXT_ALIGNS.map((a) => (
+              <button
+                key={a.value}
+                type="button"
+                onClick={() => api.alignAllText(a.value)}
+                title={`Align all text ${a.value}`}
+                className="rounded-[7px] border border-[var(--border-2)] py-1.5 text-[12px] font-medium text-[var(--text-2)] transition hover:border-[var(--border-1)] hover:bg-[var(--surface-0)] hover:text-[var(--text-1)]"
+              >
+                {a.label}
+              </button>
+            ))}
+          </div>
+        </Field>
+      ) : null}
       <p className="text-[11px] text-[var(--text-4)]">Select a layer on the canvas to edit it. Double-click text to type.</p>
     </div>
   );

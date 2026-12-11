@@ -7,7 +7,7 @@
 // into one entry via a coalesce key. All state is client-side and autosaved to localStorage.
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import type { CanvasDoc, Layer } from "./model";
+import type { CanvasDoc, Layer, TextLayer } from "./model";
 import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, reskinDoc, sizeById } from "./model";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
@@ -50,6 +50,7 @@ export interface CanvasApi {
   setBackground: (fill: Fill) => void;
   loadTemplate: (templateId: string) => void;
   loadDoc: (doc: CanvasDoc) => void;
+  alignAllText: (align: TextLayer["align"]) => void;
   reskin: (from: StudioBrand, to: StudioBrand) => void;
 
   addLayer: (layer: Layer, opts?: { select?: boolean }) => void;
@@ -143,6 +144,15 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
       setEditingId(null);
     },
     [doc.sizeId, setDoc],
+  );
+  const alignAllText = useCallback(
+    (align: TextLayer["align"]) => {
+      // Unify every text layer's alignment in one step (so one undo reverts the lot). No-op — and no
+      // history entry — when nothing would change.
+      if (!doc.layers.some((l) => l.type === "text" && l.align !== align)) return;
+      setDoc({ ...doc, layers: doc.layers.map((l) => (l.type === "text" ? { ...l, align } : l)) });
+    },
+    [doc, setDoc],
   );
   const reskin = useCallback(
     (from: StudioBrand, to: StudioBrand) => {
@@ -261,6 +271,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     setBackground,
     loadTemplate,
     loadDoc,
+    alignAllText,
     reskin,
     addLayer,
     update,

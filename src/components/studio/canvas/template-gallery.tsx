@@ -20,6 +20,7 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
   const saved = useSavedTemplates(clientKey);
   const toast = useToast();
   const [name, setName] = useState("");
+  const [justSaved, setJustSaved] = useState(false);
   const [renamingId, setRenamingId] = useState<string | null>(null);
   const [draft, setDraft] = useState("");
 
@@ -36,6 +37,8 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
     if (ok) {
       toast.success("Template saved", `Saved to ${clientLabel}`);
       setName("");
+      setJustSaved(true);
+      window.setTimeout(() => setJustSaved(false), 1600);
     } else {
       toast.error("Couldn't save template", "This browser's storage is full — delete a few saved templates.");
     }
@@ -63,7 +66,7 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
             />
           </div>
           <button type="button" className={btnPrimary} onClick={doSave}>
-            Save for {clientLabel}
+            {justSaved ? "Saved ✓" : `Save for ${clientLabel}`}
           </button>
         </div>
 
