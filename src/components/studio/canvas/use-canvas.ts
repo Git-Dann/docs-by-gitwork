@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CanvasDoc, Layer } from "./model";
-import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, sizeById } from "./model";
+import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, reskinDoc, sizeById } from "./model";
+import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
 
 const MAX_HISTORY = 60;
@@ -48,6 +49,7 @@ export interface CanvasApi {
   setSizeId: (id: string) => void;
   setBackground: (fill: Fill) => void;
   loadTemplate: (templateId: string) => void;
+  reskin: (from: StudioBrand, to: StudioBrand) => void;
 
   addLayer: (layer: Layer, opts?: { select?: boolean }) => void;
   update: (id: string, patch: Partial<Layer>, opts?: { history?: boolean; coalesce?: string }) => void;
@@ -130,6 +132,13 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
       setEditingId(null);
     },
     [doc.sizeId, brand, setDoc],
+  );
+  const reskin = useCallback(
+    (from: StudioBrand, to: StudioBrand) => {
+      const next = reskinDoc(doc, from, to);
+      if (next !== doc) setDoc(next);
+    },
+    [doc, setDoc],
   );
 
   const addLayer = useCallback(
@@ -240,6 +249,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     setSizeId,
     setBackground,
     loadTemplate,
+    reskin,
     addLayer,
     update,
     remove,

@@ -45,6 +45,7 @@ export interface ImageLayer extends LayerBase {
   src: string; // data: URI or export-safe proxied URL
   radius: number; // corner radius, design px
   fit: "cover" | "contain";
+  brandLogo?: boolean; // true if this is the brand's logo — re-skinned when the brand changes
 }
 
 export interface ShapeLayer extends LayerBase {
@@ -129,6 +130,7 @@ export function makeImage(src: string, over: Partial<ImageLayer> = {}): ImageLay
     src,
     radius: over.radius ?? 0,
     fit: over.fit ?? "cover",
+    ...(over.brandLogo ? { brandLogo: true } : {}),
   };
 }
 
@@ -144,15 +146,17 @@ export function makeShape(over: Partial<ShapeLayer> = {}): ShapeLayer {
 }
 
 // ── Brand helpers for templates ────────────────────────────────────────────────
+// The muted on-background colour the templates use — a translucent tint of the on-dark ink.
+export function mutedFor(brand: StudioBrand): string {
+  return brand.colors.onDark === "#FFFFFF" ? "rgba(255,255,255,0.6)" : "rgba(17,17,20,0.6)";
+}
+
 // A template reads the active brand so its seeded layers are on-brand from the first click.
 function ink(brand: StudioBrand): { bg: Fill; onBg: string; muted: string; accent: string } {
-  const bg: Fill = { kind: "solid", color: brand.colors.primary };
-  const onBg = brand.colors.onDark;
-  const light = onBg === "#FFFFFF";
   return {
-    bg,
-    onBg,
-    muted: light ? "rgba(255,255,255,0.6)" : "rgba(17,17,20,0.6)",
+    bg: { kind: "solid", color: brand.colors.primary },
+    onBg: brand.colors.onDark,
+    muted: mutedFor(brand),
     accent: brand.colors.accent,
   };
 }
@@ -171,6 +175,7 @@ function brandLogoLayer(brand: StudioBrand, w: number, h: number): ImageLayer | 
     w: lw,
     h: Math.round(lw * 0.4),
     fit: "contain",
+    brandLogo: true,
   });
 }
 
@@ -423,6 +428,103 @@ export const CANVAS_TEMPLATES: CanvasTemplate[] = [
 
 export function templateById(id: string): CanvasTemplate {
   return CANVAS_TEMPLATES.find((t) => t.id === id) ?? CANVAS_TEMPLATES[0];
+}
+
+// ── Re-skin: carry a document onto a new brand ──────────────────────────────────
+// Switching the brand should restyle the canvas the way the templates would have — colours, fonts
+// and the logo — WITHOUT discarding the user's text, positions or their own custom choices. So this
+// remaps only the exact values a template bakes in: any layer colour/font/fill that still equals the
+// OLD brand's role is moved to the NEW brand's equivalent; everything else is left alone. The logo is
+// carried by its `brandLogo` tag (absolute), so it still swaps when a new brand's logo loads a beat
+// after its colours. Pure + idempotent: re-running with from===to is a no-op.
+interface BrandRoles {
+  bg: string;
+  onBg: string;
+  accent: string;
+  muted: string;
+  neutralLight: string;
+  display: string;
+  body: string;
+  mono: string;
+  displayWeight: number;
+  logo: string | null;
+}
+function rolesOf(b: StudioBrand): BrandRoles {
+  return {
+    bg: b.colors.primary,
+    onBg: b.colors.onDark,
+    accent: b.colors.accent,
+    muted: mutedFor(b),
+    neutralLight: b.colors.neutralLight,
+    display: b.fontIds.display,
+    body: b.fontIds.body,
+    mono: b.fontIds.mono,
+    displayWeight: b.fontWeights.display,
+    logo: b.logo.dataUrl || null,
+  };
+}
+const sameColor = (a: string | undefined, b: string | undefined) =>
+  !!a && !!b && a.trim().toLowerCase() === b.trim().toLowerCase();
+
+export function reskinDoc(doc: CanvasDoc, from: StudioBrand, to: StudioBrand): CanvasDoc {
+  const f = rolesOf(from);
+  const t = rolesOf(to);
+
+  const remapColor = (c: string): string => {
+    if (sameColor(c, f.onBg)) return t.onBg;
+    if (sameColor(c, f.accent)) return t.accent;
+    if (sameColor(c, f.muted)) return t.muted;
+    if (sameColor(c, f.neutralLight)) return t.neutralLight;
+    return c;
+  };
+  const remapFont = (id: string): { font: string; wasDisplay: boolean } => {
+    if (id === f.display) return { font: t.display, wasDisplay: true };
+    if (id === f.body) return { font: t.body, wasDisplay: false };
+    if (id === f.mono) return { font: t.mono, wasDisplay: false };
+    return { font: id, wasDisplay: false };
+  };
+
+  let changed = false;
+
+  const background: Fill =
+    doc.background.kind === "solid" && sameColor(doc.background.color, f.bg) && !sameColor(doc.background.color, t.bg)
+      ? ((changed = true), { kind: "solid", color: t.bg })
+      : doc.background;
+
+  const layers = doc.layers.map((l): Layer => {
+    if (l.type === "text") {
+      const fr = remapFont(l.font);
+      const color = remapColor(l.color);
+      const weight = fr.wasDisplay && l.weight === f.displayWeight ? t.displayWeight : l.weight;
+      if (color !== l.color || fr.font !== l.font || weight !== l.weight) {
+        changed = true;
+        return { ...l, color, font: fr.font, weight };
+      }
+      return l;
+    }
+    if (l.type === "shape") {
+      if (l.fill.kind === "solid") {
+        const color = remapColor(l.fill.color);
+        if (color !== l.fill.color) {
+          changed = true;
+          return { ...l, fill: { ...l.fill, color } };
+        }
+      }
+      return l;
+    }
+    // image: the brand logo (tagged, or — for pre-tag docs — one still holding the old brand's logo)
+    const isLogo = l.brandLogo === true || (!!f.logo && l.src === f.logo);
+    if (isLogo) {
+      const src = t.logo ?? l.src;
+      if (src !== l.src || l.brandLogo !== true) {
+        changed = true;
+        return { ...l, src, brandLogo: true };
+      }
+    }
+    return l;
+  });
+
+  return changed ? { ...doc, background, layers } : doc;
 }
 
 /** Build a doc from a template at a chosen size, stamping the sizeId in. */
