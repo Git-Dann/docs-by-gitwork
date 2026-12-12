@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CanvasDoc, Layer, TextLayer } from "./model";
 import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, reskinDoc, sizeById } from "./model";
+import { adaptDoc } from "./resize";
 import { cloneLayers } from "./selection";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
@@ -143,7 +144,10 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   }, []);
 
   const setSizeId = useCallback(
-    (id: string) => setDoc({ ...doc, sizeId: id }),
+    // a new size re-lays the design to fit it (one undo puts it back)
+    (id: string) => {
+      if (id !== doc.sizeId) setDoc(adaptDoc(doc, id));
+    },
     [doc, setDoc],
   );
   const setBackground = useCallback(
@@ -162,8 +166,8 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   const loadDoc = useCallback(
     (next: CanvasDoc) => {
       // keep the current artboard size — a saved template carries its own, but the user's chosen
-      // canvas size should win so the template drops onto the size they're working at.
-      setDoc({ ...next, sizeId: doc.sizeId || next.sizeId });
+      // canvas size should win so the template drops onto the size they're working at, re-laid to fit.
+      setDoc(adaptDoc(next, doc.sizeId || next.sizeId));
       setSelectedIds([]);
       setEditingId(null);
     },

@@ -47,6 +47,39 @@ export interface ImageLayer extends LayerBase {
   radius: number; // corner radius, design px
   fit: "cover" | "contain";
   brandLogo?: boolean; // true if this is the brand's logo — re-skinned when the brand changes
+  // Optional so designs saved before §294 load unchanged; read them through imageLook().
+  mask?: "none" | "circle";
+  focusX?: number; // 0–100: which part of the picture stays in view when it's cropped
+  focusY?: number;
+  zoom?: number; // 100–400 %: crops in further, about the focus point
+  brightness?: number; // %, 100 = as is
+  contrast?: number;
+  saturation?: number; // 0 = black and white
+  wash?: { color: string; opacity: number }; // a colour laid over the picture, opacity 0–100
+}
+
+/** An image layer's look, with the defaults filled in. */
+export function imageLook(l: ImageLayer) {
+  return {
+    mask: l.mask ?? "none",
+    focusX: l.focusX ?? 50,
+    focusY: l.focusY ?? 50,
+    zoom: l.zoom ?? 100,
+    brightness: l.brightness ?? 100,
+    contrast: l.contrast ?? 100,
+    saturation: l.saturation ?? 100,
+    wash: l.wash ?? { color: "#000000", opacity: 0 },
+  };
+}
+
+/** The CSS filter for an image's adjustments, or undefined when it's untouched. */
+export function imageFilter(l: ImageLayer): string | undefined {
+  const k = imageLook(l);
+  const parts: string[] = [];
+  if (k.brightness !== 100) parts.push(`brightness(${k.brightness}%)`);
+  if (k.contrast !== 100) parts.push(`contrast(${k.contrast}%)`);
+  if (k.saturation !== 100) parts.push(`saturate(${k.saturation}%)`);
+  return parts.length ? parts.join(" ") : undefined;
 }
 
 export interface ShapeLayer extends LayerBase {

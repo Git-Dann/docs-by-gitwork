@@ -6,9 +6,9 @@
 // positioning of its own. The stage wraps the visual in a frame div that also carries the pointer
 // handler, so the pointer target, the on-screen pixels and the exported pixels are the same element.
 
-import type { CSSProperties } from "react";
+import type { CSSProperties, Ref } from "react";
 import { resolveFill } from "../screenshots/config";
-import { fontStack, type Layer, type TextLayer } from "./model";
+import { fontStack, imageFilter, imageLook, sizeById, type CanvasDoc, type Layer, type TextLayer } from "./model";
 
 export function layerFrameStyle(layer: Layer): CSSProperties {
   return {
@@ -45,11 +45,28 @@ export function LayerVisual({ layer }: { layer: Layer }) {
     return <div style={{ ...textStyle(layer), width: "100%", height: "100%", overflow: "visible" }}>{layer.text}</div>;
   }
   if (layer.type === "image") {
+    const k = imageLook(layer);
+    const origin = `${k.focusX}% ${k.focusY}%`;
     return (
-      <div style={{ width: "100%", height: "100%", overflow: "hidden", borderRadius: layer.radius }}>
+      <div style={{ position: "relative", width: "100%", height: "100%", overflow: "hidden", borderRadius: k.mask === "circle" ? "50%" : layer.radius }}>
         {/* user-supplied image — next/image can't rasterise through html-to-image */}
         {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img src={layer.src} alt="" style={{ width: "100%", height: "100%", objectFit: layer.fit, display: "block" }} draggable={false} />
+        <img
+          src={layer.src}
+          alt=""
+          draggable={false}
+          style={{
+            width: "100%",
+            height: "100%",
+            objectFit: layer.fit,
+            objectPosition: origin,
+            display: "block",
+            transform: k.zoom !== 100 ? `scale(${k.zoom / 100})` : undefined,
+            transformOrigin: origin,
+            filter: imageFilter(layer),
+          }}
+        />
+        {k.wash.opacity > 0 ? <div style={{ position: "absolute", inset: 0, backgroundColor: k.wash.color, opacity: k.wash.opacity / 100 }} /> : null}
       </div>
     );
   }
@@ -65,5 +82,22 @@ export function LayerVisual({ layer }: { layer: Layer }) {
         border: layer.stroke.on ? `${layer.stroke.width}px solid ${layer.stroke.color}` : undefined,
       }}
     />
+  );
+}
+
+/**
+ * A whole design drawn at its true size with nothing interactive: the node "Download all sizes"
+ * rasterises for each size, off-screen (§294).
+ */
+export function ArtboardView({ doc, nodeRef }: { doc: CanvasDoc; nodeRef?: Ref<HTMLDivElement> }) {
+  const size = sizeById(doc.sizeId);
+  return (
+    <div ref={nodeRef} style={{ position: "relative", width: size.w, height: size.h, overflow: "hidden", ...resolveFill(doc.background) }}>
+      {doc.layers.map((layer) => (
+        <div key={layer.id} style={layerFrameStyle(layer)}>
+          <LayerVisual layer={layer} />
+        </div>
+      ))}
+    </div>
   );
 }

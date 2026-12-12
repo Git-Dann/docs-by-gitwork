@@ -5,20 +5,22 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuItem, menuPanel } from "../../ui/menu-styles";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
-import { exportOne } from "../export";
+import { exportAllZip, exportOne } from "../export";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
 import { Stage } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
-import { brandLogoOptions, buildDoc, makeImage, makeShape, makeText, sizeById } from "./model";
+import { ArtboardView } from "./layer-view";
+import { CANVAS_SIZES, brandLogoOptions, buildDoc, makeImage, makeShape, makeText, sizeById, type CanvasDoc } from "./model";
+import { adaptDoc } from "./resize";
 import { cloneLayers, parseClipboard } from "./selection";
 import type { Layer } from "./model";
 import { useCanvas } from "./use-canvas";
@@ -144,6 +146,10 @@ export function CanvasWorkspace() {
   const [busy, setBusy] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
   const pasteCount = useRef(0);
+  // "Download all sizes": the design re-laid for every size, drawn off-screen while it exports
+  const [batch, setBatch] = useState<CanvasDoc[] | null>(null);
+  const batchRefs = useRef<(HTMLDivElement | null)[]>([]);
+  const [progress, setProgress] = useState<string | null>(null);
   const clipboardStamp = useRef("");
 
   const size = sizeById(api.doc.sizeId);
@@ -334,6 +340,22 @@ export function CanvasWorkspace() {
   }, [api]);
 
   // ── export ──
+  const baseName = useCallback(() => {
+    const firstText = api.doc.layers.find((l) => l.type === "text");
+    return slug(firstText && firstText.type === "text" ? firstText.text : brand.name);
+  }, [api.doc.layers, brand.name]);
+
+  // Fonts and pictures must be ready before a node is rasterised, or they export missing.
+  const settle = useCallback(
+    async (nodes: HTMLElement[]) => {
+      await ensureBrandFonts(brand.fontLoadSpecs);
+      await document.fonts.ready;
+      await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(null))));
+      await Promise.all(nodes.flatMap((n) => [...n.querySelectorAll("img")].map((img) => img.decode().catch(() => undefined))));
+    },
+    [brand.fontLoadSpecs],
+  );
+
   const download = useCallback(async () => {
     const node = exportRef.current;
     if (!node) return;
@@ -341,17 +363,45 @@ export function CanvasWorkspace() {
     api.select(null);
     setBusy(true);
     try {
-      await ensureBrandFonts(brand.fontLoadSpecs);
-      await document.fonts.ready;
-      // let the deselect paint before rasterising
-      await new Promise((r) => requestAnimationFrame(() => r(null)));
-      const firstText = api.doc.layers.find((l) => l.type === "text");
-      const base = `${slug(firstText && firstText.type === "text" ? firstText.text : brand.name)}__${size.w}x${size.h}`;
-      await exportOne({ filename: base, node, background: fillBase(api.doc.background) }, format, scale);
+      await settle([node]);
+      await exportOne({ filename: `${baseName()}__${size.w}x${size.h}`, node, background: fillBase(api.doc.background) }, format, scale);
     } finally {
       setBusy(false);
     }
-  }, [api, brand, size.w, size.h, format, scale]);
+  }, [api, baseName, settle, size.w, size.h, format, scale]);
+
+  const downloadAll = useCallback(async () => {
+    api.setEditing(null);
+    api.select(null);
+    setBusy(true);
+    const docs = CANVAS_SIZES.map((s) => adaptDoc(api.doc, s.id));
+    batchRefs.current = [];
+    setBatch(docs);
+    try {
+      // wait for the off-screen artboards to mount
+      for (let i = 0; i < 20 && batchRefs.current.filter(Boolean).length < docs.length; i++) {
+        await new Promise((r) => requestAnimationFrame(() => r(null)));
+      }
+      const nodes = batchRefs.current.slice(0, docs.length).filter((n): n is HTMLDivElement => !!n);
+      if (nodes.length !== docs.length) throw new Error("The sizes could not be drawn for export.");
+      await settle(nodes);
+      const base = baseName();
+      await exportAllZip(
+        docs.map((d, i) => {
+          const s = sizeById(d.sizeId);
+          return { filename: `${base}__${s.w}x${s.h}`, node: nodes[i], background: fillBase(d.background) };
+        }),
+        format,
+        scale,
+        `${base}__all-sizes.zip`,
+        (done, total) => setProgress(`${done}/${total}`),
+      );
+    } finally {
+      setBatch(null);
+      setProgress(null);
+      setBusy(false);
+    }
+  }, [api, baseName, settle, format, scale]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5">
@@ -377,10 +427,29 @@ export function CanvasWorkspace() {
           </span>
           <Segmented value={format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={setFormat} />
           <Segmented value={scale} options={[{ value: 1, label: "1×" }, { value: 2, label: "2×" }]} onChange={setScale} />
-          <button type="button" className={btnPrimary} disabled={busy} onClick={download}>
-            {busy ? <ArrowUpTrayIcon className="h-4 w-4 animate-pulse" /> : <ArrowDownTrayIcon className="h-4 w-4" />}
-            {busy ? "Exporting…" : "Download"}
-          </button>
+          <Menu>
+            <MenuButton className={btnPrimary} disabled={busy}>
+              {busy ? <ArrowUpTrayIcon className="h-4 w-4 animate-pulse" /> : <ArrowDownTrayIcon className="h-4 w-4" />}
+              {busy ? (progress ? `Exporting ${progress}…` : "Exporting…") : "Download"}
+              <ChevronDownIcon className="h-3.5 w-3.5 opacity-80" />
+            </MenuButton>
+            <MenuItems anchor="bottom end" className={menuPanel + " mt-1.5 w-[260px]"}>
+              <MenuItem>
+                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={download}>
+                  <span>This size</span>
+                  <span className="text-[11px] text-[var(--text-4)]">
+                    {size.label} · {size.w} × {size.h}
+                  </span>
+                </button>
+              </MenuItem>
+              <MenuItem>
+                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={downloadAll}>
+                  <span>All sizes (.zip)</span>
+                  <span className="text-[11px] text-[var(--text-4)]">{CANVAS_SIZES.length} sizes, each re-laid to fit</span>
+                </button>
+              </MenuItem>
+            </MenuItems>
+          </Menu>
         </div>
       </div>
 
@@ -410,6 +479,15 @@ export function CanvasWorkspace() {
         </div>
         <Inspector api={api} brand={brand} brandSwatches={brandSwatches} />
       </div>
+
+      {/* off-screen artboards for "All sizes": real size, out of view, never interactive */}
+      {batch ? (
+        <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
+          {batch.map((d, i) => (
+            <ArtboardView key={d.sizeId} doc={d} nodeRef={(n) => void (batchRefs.current[i] = n)} />
+          ))}
+        </div>
+      ) : null}
 
       <TemplateGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} api={api} brand={brand} clientKey={clientKeyOf(brand.slug)} />
     </div>

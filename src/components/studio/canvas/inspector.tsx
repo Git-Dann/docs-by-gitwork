@@ -19,12 +19,12 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { useMemo, useState, type ReactNode } from "react";
-import { BackgroundEditor, ColorField } from "../controls";
+import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { Field, FieldInput, IconBtn, Segmented, Toggle, btnSecondary } from "../studio-ui";
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
-import { CANVAS_SIZES, brandLogoOptions, fontStack, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import { CANVAS_SIZES, brandLogoOptions, fontStack, imageLook, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
 import { alignPatches, distributePatches, type AlignMode } from "./selection";
 import type { CanvasApi } from "./use-canvas";
 
@@ -249,6 +249,7 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} brand={brand} /> : null}
         {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
       </Block>
+      {layer.type === "image" ? <ImageLookBlocks layer={layer} u={u} brand={brand} /> : null}
 
       <Block title="Align to canvas">
         <div className="flex items-center gap-1">
@@ -464,6 +465,7 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
   // The brand's logo lockups from its design system — primary mark + any extra assets (dedup by src).
   const logoOptions = useMemo(() => brandLogoOptions(brand), [brand]);
   const showLogoPicker = layer.brandLogo && logoOptions.length > 1;
+  const look = imageLook(layer);
   return (
     <>
       {showLogoPicker ? (
@@ -507,10 +509,85 @@ function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasAp
         <Field plain label="Fit">
           <Segmented full value={layer.fit} options={[{ value: "cover", label: "Cover" }, { value: "contain", label: "Contain" }]} onChange={(v) => u({ fit: v })} />
         </Field>
+        <Field plain label="Shape">
+          <Segmented full value={look.mask} options={[{ value: "none", label: "Frame" }, { value: "circle", label: "Circle" }]} onChange={(v) => u({ mask: v })} />
+        </Field>
+      </div>
+      {look.mask === "none" ? (
         <Field plain label="Corner radius">
           <FieldInput value={layer.radius} min={0} max={400} suffix="px" onChange={(n) => u({ radius: n }, "rad")} />
         </Field>
-      </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Crop and adjust a picture: which part stays in view and how far in it's cropped, then brightness,
+ * contrast, colour and a wash of colour over the top. Every change is undoable and exports as seen.
+ */
+function ImageLookBlocks({ layer, u, brand }: { layer: ImageLayer; u: (p: Partial<Layer>, c?: string) => void; brand: StudioBrand }) {
+  const k = imageLook(layer);
+  const touched = k.brightness !== 100 || k.contrast !== 100 || k.saturation !== 100 || k.wash.opacity > 0;
+  const washSwatches = [...new Set([brand.colors.primary, brand.colors.accent, "#000000", "#FFFFFF"])];
+  return (
+    <>
+      <Block
+        title="Crop"
+        actions={
+          k.zoom !== 100 || k.focusX !== 50 || k.focusY !== 50 ? (
+            <button type="button" className="text-[11.5px] font-medium text-[var(--text-3)] hover:text-[var(--text-1)]" onClick={() => u({ zoom: 100, focusX: 50, focusY: 50 })}>
+              Reset
+            </button>
+          ) : null
+        }
+      >
+        <Slider label="Zoom" value={k.zoom} min={100} max={400} step={1} suffix="%" onChange={(n) => u({ zoom: n }, "zoom")} />
+        <Slider label="Left – right" value={k.focusX} min={0} max={100} step={1} suffix="%" onChange={(n) => u({ focusX: n }, "fx")} />
+        <Slider label="Top – bottom" value={k.focusY} min={0} max={100} step={1} suffix="%" onChange={(n) => u({ focusY: n }, "fy")} />
+      </Block>
+      <Block
+        title="Adjust"
+        actions={
+          touched ? (
+            <button
+              type="button"
+              className="text-[11.5px] font-medium text-[var(--text-3)] hover:text-[var(--text-1)]"
+              onClick={() => u({ brightness: 100, contrast: 100, saturation: 100, wash: { ...k.wash, opacity: 0 } })}
+            >
+              Reset
+            </button>
+          ) : null
+        }
+      >
+        <Slider label="Brightness" value={k.brightness} min={0} max={200} step={1} suffix="%" onChange={(n) => u({ brightness: n }, "bri")} />
+        <Slider label="Contrast" value={k.contrast} min={0} max={200} step={1} suffix="%" onChange={(n) => u({ contrast: n }, "con")} />
+        <Slider label="Colour" value={k.saturation} min={0} max={200} step={1} suffix="%" onChange={(n) => u({ saturation: n }, "sat")} />
+        <Toggle checked={k.saturation === 0} onChange={(on) => u({ saturation: on ? 0 : 100 })} label="Black and white" />
+        <Field plain label="Colour wash">
+          <div className="flex items-center gap-1.5">
+            {washSwatches.map((c) => (
+              <button
+                key={c}
+                type="button"
+                title={c}
+                aria-label={`Wash with ${c}`}
+                aria-pressed={k.wash.color.toLowerCase() === c.toLowerCase()}
+                onClick={() => u({ wash: { color: c, opacity: k.wash.opacity || 40 } })}
+                className={
+                  "h-7 w-7 rounded-[7px] border transition " +
+                  (k.wash.color.toLowerCase() === c.toLowerCase() && k.wash.opacity > 0 ? "border-[var(--brand-500)] ring-2 ring-[var(--brand-500)]/30" : "border-[var(--border-2)]")
+                }
+                style={{ backgroundColor: c }}
+              />
+            ))}
+            <div className="min-w-0 flex-1">
+              <ColorField value={k.wash.color} onChange={(c) => u({ wash: { color: c, opacity: k.wash.opacity || 40 } }, "washc")} />
+            </div>
+          </div>
+        </Field>
+        <Slider label="Wash strength" value={k.wash.opacity} min={0} max={100} step={1} suffix="%" onChange={(n) => u({ wash: { ...k.wash, opacity: n } }, "washo")} />
+      </Block>
     </>
   );
 }
