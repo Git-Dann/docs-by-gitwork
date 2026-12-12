@@ -251,6 +251,8 @@ export interface ScreenshotState {
   logo: LogoBg;
   scenes: Scene[];
   format: ExportFormat;
+  /** One background runs across every scene, as a panorama, instead of each starting afresh (§298). */
+  panorama: boolean;
 }
 
 export const STORAGE_KEY_SHOTS = "gitwork.studio.shots.v1";
@@ -303,4 +305,5 @@ export const DEFAULT_SCREENSHOT_STATE: ScreenshotState = {
     },
   ],
   format: "png",
+  panorama: false,
 };

@@ -13,6 +13,8 @@ export function FeatureGraphic({
   u,
   logo,
   logoImage,
+  editingTextId,
+  onCommitText,
 }: {
   size: { w: number; h: number };
   background: BackgroundTheme;
@@ -20,6 +22,8 @@ export function FeatureGraphic({
   u: number;
   logo?: LogoBg | null;
   logoImage?: string | null;
+  editingTextId?: string | null;
+  onCommitText?: (textId: string, text: string | null) => void;
 }) {
   return (
     <div style={{ position: "relative", width: size.w, height: size.h, overflow: "hidden" }}>
@@ -32,7 +36,7 @@ export function FeatureGraphic({
         </div>
       ) : null}
       {scene.texts.map((t) => (
-        <TextLayer key={t.id} layer={t} u={u} />
+        <TextLayer key={t.id} layer={t} u={u} editing={editingTextId === t.id} onCommit={(text) => onCommitText?.(t.id, text)} />
       ))}
     </div>
   );
