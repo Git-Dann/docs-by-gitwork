@@ -171,13 +171,13 @@ describe("who a file is read for", () => {
   ])("library_search for %s reaches admin-only files: %s", async (_who, over, expected) => {
     searchLibrary.mockClear();
     await runTool(scope(over), "library_search", { query: "rate card" }, ctx);
-    expect(searchLibrary).toHaveBeenCalledWith("w1", "rate card", expected);
+    expect(searchLibrary).toHaveBeenCalledWith("w1", "rate card", expect.objectContaining({ allowAdmins: expected, clientId: "c1" }));
   });
 
   it("library_read asks with the same rule", async () => {
     readLibraryPassages.mockClear();
     const out = await runTool(scope(), "library_read", { id: "f1" }, ctx);
-    expect(readLibraryPassages).toHaveBeenCalledWith("w1", "f1", false, 0);
+    expect(readLibraryPassages).toHaveBeenCalledWith("w1", "f1", expect.objectContaining({ allowAdmins: false }), 0);
     expect(out.isError).toBe(true);
   });
 });

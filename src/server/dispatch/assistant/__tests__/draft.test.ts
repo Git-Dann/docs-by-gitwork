@@ -65,7 +65,7 @@ describe("draftBrief", () => {
   });
 
   it("says plainly when nothing is linked", () => {
-    expect(draftBrief(base)).toContain("no repository or Drive folder linked");
+    expect(draftBrief(base)).toContain("no repository, Drive folder or source of truth linked");
   });
 
   it("carries the card, the parent, the other field and the developer's own notes", () => {

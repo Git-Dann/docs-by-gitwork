@@ -21,10 +21,17 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
 }
 
 const patchSchema = z
-  .object({ title: z.string().trim().min(1).max(200).optional(), audience: z.enum(["admins", "everyone"]).optional() })
+  .object({
+    title: z.string().trim().min(1).max(200).optional(),
+    audience: z.enum(["admins", "everyone"]).optional(),
+    // §303: tie it to one client (read only for people who can open that client), or null for none.
+    clientId: z.string().min(1).max(40).nullable().optional(),
+    // §303: Pin, Normal, Lower or Exclude (Afterdesk's "Source priority").
+    priority: z.enum(["pin", "normal", "lower", "exclude"]).optional(),
+  })
   .strict();
 
-/** PATCH /api/dispatch/library/[id] { title?, audience? } */
+/** PATCH /api/dispatch/library/[id] { title?, audience?, clientId?, priority? } */
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuthedUser(req);
@@ -39,8 +46,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       actorId: user.id,
       action: "dispatch.library_change",
       target: id,
-      before: { title: before.title, audience: before.audience },
-      after: { title: file.title, audience: file.audience },
+      before: { title: before.title, audience: before.audience, clientId: before.client?.id ?? null, priority: before.priority },
+      after: { title: file.title, audience: file.audience, clientId: file.client?.id ?? null, priority: file.priority },
     });
     return apiOk({ file });
   } catch (err) {

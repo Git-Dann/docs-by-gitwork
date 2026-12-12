@@ -1058,3 +1058,4 @@ be resolved by reading. Do not renumber either one.
 - **§300** — Studio Canvas: brand checks, and templates that pass them at every size
 - **§301** — Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
 - **§302** — Draft with Dispatch on a task, and a task drawer you can read
+- **§303** — Dispatch's library takes links: sources of truth, tied to a client, with a weight

@@ -277,6 +277,25 @@ Super Admins upload files in Settings → Knowledge base → Library; Dispatch f
 channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
 Never select `LibraryFile.file` or `.text` in a list.
 
+### Links as sources of truth, client ties and weights (§303)
+
+"Add a link" beside the upload saves a web page (or a PDF, text or Office file behind a link) as a
+library entry with `sourceUrl`. It's fetched through Pulse's SSRF guard (`fetchScannableUrl`: http(s)
+only, no private addresses, every redirect re-checked, the connection pinned), with no cookies,
+capped at 5 MB and 20 seconds; a 401/403 is refused as "needs a sign-in". HTML is read by
+`htmlToText` (`src/lib/dispatch/web-page.ts`), a page with almost no text is "needs a look" (it
+needs JavaScript). `/api/cron/library-refresh` fetches links older than a week again, 25 a run:
+unchanged text only moves `fetchedAt`; a failed fetch keeps the last good copy, marked with why.
+
+Any entry can be tied to one client (`clientId`): `library_search` / `library_read` then read it
+only for someone who can open that client (`readerFor` in `tools-library.ts`), in a channel only on
+that client's own, and rank it first in that client's chats. Drafting (§302) can search the library,
+and a client with sources of truth counts as something to draft from.
+
+Each entry has a weight (`priority`), after Afterdesk's "Source priority" design: Pin (searched
+first), Normal, Lower (only when nothing better matches), Exclude (kept, never read).
+`weighScore` in `src/lib/dispatch/library.ts` applies it.
+
 ### Draft with Dispatch on a task (§302)
 
 "✦ Draft with Dispatch" beside a task's Description and Acceptance criteria (drawer and form)

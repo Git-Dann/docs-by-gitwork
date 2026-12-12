@@ -18,6 +18,7 @@ import { strFromU8, unzipSync } from "fflate";
 import pdfParse from "pdf-parse/lib/pdf-parse.js";
 import { prisma } from "@/lib/prisma";
 import type { LibraryKind } from "@/lib/dispatch/library";
+import { htmlToText, WEB_THIN_CHARS } from "@/lib/dispatch/web-page";
 import { DISPATCH_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
@@ -213,6 +214,18 @@ export async function readLibraryFile(workspaceId: string, kind: LibraryKind, mi
       const read = await transcribe(workspaceId, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") } });
       if (!read) return { text: "", status: "review", detail: NEEDS_KEY };
       return done(read.text, read.partial ? "Only part of it was read." : null);
+    }
+    case "web": {
+      // A page added as a link (§303). Almost no text means it draws itself with JavaScript.
+      const text = htmlToText(buf.toString("utf8"));
+      if (text.replace(/\s/g, "").length < WEB_THIN_CHARS) {
+        return {
+          text,
+          status: "review",
+          detail: "The page has almost no text until JavaScript runs, and Dispatch reads it without. Link a plain or printable version if the site has one.",
+        };
+      }
+      return done(text);
     }
     default:
       void mime;

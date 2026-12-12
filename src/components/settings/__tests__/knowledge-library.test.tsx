@@ -16,7 +16,7 @@ import { KnowledgeLibrary } from "@/components/settings/knowledge-library";
  */
 
 const ago = (h: number) => new Date(Date.now() - h * 3_600_000).toISOString();
-const row = (id: string, title: string, status: string, statusDetail: string | null = null) => ({
+const row = (id: string, title: string, status: string, statusDetail: string | null = null, over: Record<string, unknown> = {}) => ({
   id,
   title,
   fileName: `${id}.pdf`,
@@ -30,8 +30,13 @@ const row = (id: string, title: string, status: string, statusDetail: string | n
   citedCount: status === "ready" ? 4 : 0,
   lastCitedAt: status === "ready" ? ago(2) : null,
   uploadedBy: "Alex Rivera",
+  sourceUrl: null as string | null,
+  fetchedAt: null as string | null,
+  client: null as { id: string; name: string } | null,
+  priority: "normal",
   createdAt: ago(30),
   updatedAt: ago(5),
+  ...over,
 });
 
 function list(files: ReturnType<typeof row>[]) {
@@ -98,5 +103,29 @@ describe("Settings → Library", () => {
     expect(bodyRows()).toHaveLength(2);
     expect(host.querySelector("table")?.textContent).toContain("HEIC can't be read.");
     expect(host.querySelector("table")?.textContent).not.toContain("Staff handbook");
+  });
+
+  it("links (§303): the page's address, its client and weight on the row, and Add a link beside Upload", async () => {
+    await render([
+      row("l", "Orders API", "ready", null, {
+        kind: "web",
+        fileName: "docs.acme.com/api/orders",
+        sourceUrl: "https://docs.acme.com/api/orders",
+        fetchedAt: ago(3),
+        client: { id: "c1", name: "Acme" },
+        priority: "pin",
+      }),
+      row("a", "Staff handbook", "ready"),
+    ]);
+    const table = host.querySelector("table")!.textContent!;
+    expect(table).toContain("docs.acme.com/api/orders");
+    expect(table).toContain("for Acme");
+    expect(table).toContain("Pin");
+    // A Normal weight says nothing, and rows still keep one ⋯ menu, no inline controls.
+    expect(bodyRows()[1].textContent).not.toMatch(/Pin|Lower|Exclude/);
+    expect(host.querySelector('[role="radiogroup"]')).toBeNull();
+    const buttons = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
+    expect(buttons).toContain("Add a link");
+    expect(buttons).toContain("Upload files");
   });
 });

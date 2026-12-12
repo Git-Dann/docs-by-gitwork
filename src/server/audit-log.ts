@@ -27,6 +27,8 @@ export type AuditAction =
   | "dispatch.foundry_action"
   | "dispatch.library_upload"
   | "dispatch.library_change"
+  // §303: a web page added (or fetched again) as a source of truth; target = the library row.
+  | "dispatch.library_link"
   | "dispatch.library_delete"
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"

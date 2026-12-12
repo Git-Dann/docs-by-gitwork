@@ -1134,6 +1134,7 @@ function SourceChips({ sources }: { sources: Source[] }) {
               key={`${s.kind}:${s.id}`}
               href={s.href}
               target={s.href.startsWith("http") ? "_blank" : undefined}
+              rel={s.href.startsWith("http") ? "noopener noreferrer" : undefined}
               className="max-w-[200px] truncate rounded-[4px] border border-[var(--border-2)] px-1.5 py-0.5 text-[11px] text-[var(--text-3)] hover:text-[var(--brand-700)]"
               title={s.label}
             >
