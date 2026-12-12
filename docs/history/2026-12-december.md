@@ -4056,3 +4056,23 @@ changing computer lost them.
   blocks: the layer's name and actions, its own settings, Align to canvas, Position & size, Layer
   (rotation, opacity, to front/back).
 - `/demo/studio` keeps templates in memory, so saving works in the demo too.
+## §293 — Studio Canvas: several layers at once, copy and paste, zoom, safe areas
+
+The first of the Studio pass Harry asked for on 12 Dec 2026 ("make this a nice editor").
+
+- **Several layers at once.** Shift-click (on the canvas or in the Layers list) adds or removes a
+  layer; a drag from empty space, or from the grey around the artboard, draws a marquee that
+  catches every unlocked layer it touches. ⌘A selects all. The selection drags as one box, and that
+  box is what snaps. The inspector shows a Selection panel: align to each other or to the canvas,
+  space evenly across or down (three or more), and lock, duplicate or delete them together.
+- **Copy, cut and paste** (⌘C, ⌘X, ⌘V), between designs and tabs. The copy is kept in the browser's
+  storage, not the system clipboard; one too big for storage still pastes within the page. Repeated
+  pastes step down and right. Duplicate, delete and the arrow keys work on the whole selection.
+- **Zoom and pan.** ⌘= / ⌘− / ⌘0, ⌘-scroll or a pinch, and the − / Fit / + control in the corner;
+  zooming keeps the middle of the view in place. Scroll pans, and Space-drag pans like Figma.
+- **Safe areas.** A toggle beside the zoom shades what to keep clear: a story's top 250px and
+  bottom 340px (the app's own controls), a 5% margin on every other size. Like the snap guides,
+  it is drawn outside the export node, so no download carries it.
+
+The maths (union box, marquee hits counting rotation, align, distribute, clipboard parsing, safe
+areas) is pure in `canvas/selection.ts`, tested in `selection.test.ts`.

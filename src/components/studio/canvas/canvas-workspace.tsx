@@ -19,7 +19,53 @@ import { Stage } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
 import { brandLogoOptions, buildDoc, makeImage, makeShape, makeText, sizeById } from "./model";
+import { cloneLayers, parseClipboard } from "./selection";
+import type { Layer } from "./model";
 import { useCanvas } from "./use-canvas";
+
+// Copy and paste between designs, tabs and Studio sessions: the copied layers are kept in this
+// browser's storage, not the system clipboard, so nothing else on the computer is overwritten.
+const CLIPBOARD_KEY = "gitwork.studio.canvas.clipboard.v1";
+// a copy too big for the browser's storage (large photos) still pastes within this page
+let memoryClipboard: { layers: Layer[]; at: string } = { layers: [], at: "" };
+function writeClipboard(layers: Layer[]) {
+  memoryClipboard = { layers, at: String(Date.now()) };
+  try {
+    window.localStorage.setItem(CLIPBOARD_KEY, JSON.stringify(layers));
+    window.localStorage.setItem(CLIPBOARD_KEY + ".at", memoryClipboard.at);
+  } catch {
+    // too big or blocked: clear the stored copy so an older one can't paste instead of this one
+    try {
+      window.localStorage.removeItem(CLIPBOARD_KEY);
+      window.localStorage.removeItem(CLIPBOARD_KEY + ".at");
+    } catch {
+      /* storage unavailable: the in-page copy above still works */
+    }
+  }
+}
+function storedAt(): string {
+  try {
+    return window.localStorage.getItem(CLIPBOARD_KEY + ".at") ?? "";
+  } catch {
+    return "";
+  }
+}
+/** The newest copy: this page's own, or one stored by another tab. */
+function readClipboard(): Layer[] {
+  const at = storedAt();
+  if (at && at > memoryClipboard.at) {
+    try {
+      return parseClipboard(window.localStorage.getItem(CLIPBOARD_KEY));
+    } catch {
+      return memoryClipboard.layers;
+    }
+  }
+  return memoryClipboard.layers;
+}
+function clipboardVersion(): string {
+  const at = storedAt();
+  return at > memoryClipboard.at ? at : memoryClipboard.at;
+}
 
 function slug(s: string): string {
   return s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 48) || "canvas";
@@ -97,6 +143,8 @@ export function CanvasWorkspace() {
   const [scale, setScale] = useState<ExportScale>(2);
   const [busy, setBusy] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const pasteCount = useRef(0);
+  const clipboardStamp = useRef("");
 
   const size = sizeById(api.doc.sizeId);
 
@@ -234,27 +282,51 @@ export function CanvasWorkspace() {
         return;
       }
       if (typing) return; // let the inline editor / inputs handle their own keys
-      if (mod && e.key.toLowerCase() === "d" && api.selectedId) {
+      const ids = api.selectedIds;
+      const key = e.key.toLowerCase();
+      if (mod && key === "a") {
         e.preventDefault();
-        api.duplicate(api.selectedId);
+        api.selectMany(api.doc.layers.filter((l) => !l.locked).map((l) => l.id));
         return;
       }
-      if ((e.key === "Backspace" || e.key === "Delete") && api.selectedId) {
+      if (mod && (key === "c" || key === "x") && ids.length) {
         e.preventDefault();
-        api.remove(api.selectedId);
+        writeClipboard(api.selection);
+        if (key === "x") api.removeMany(ids);
+        return;
+      }
+      if (mod && key === "v") {
+        const copied = readClipboard();
+        if (!copied.length) return;
+        e.preventDefault();
+        // each paste of the same copy lands a step further down and right, so they don't stack
+        pasteCount.current = clipboardStamp.current === clipboardVersion() ? pasteCount.current + 1 : 1;
+        clipboardStamp.current = clipboardVersion();
+        api.pasteLayers(cloneLayers(copied, 24 * pasteCount.current));
+        return;
+      }
+      if (mod && key === "d" && ids.length) {
+        e.preventDefault();
+        api.duplicateMany(ids);
+        return;
+      }
+      if ((e.key === "Backspace" || e.key === "Delete") && ids.length) {
+        e.preventDefault();
+        api.removeMany(ids);
         return;
       }
       if (e.key === "Escape") {
         api.select(null);
         return;
       }
-      if (api.selected && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
+      if (ids.length && ["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(e.key)) {
         e.preventDefault();
         const step = e.shiftKey ? 10 : 1;
-        const l = api.selected;
         const dx = e.key === "ArrowLeft" ? -step : e.key === "ArrowRight" ? step : 0;
         const dy = e.key === "ArrowUp" ? -step : e.key === "ArrowDown" ? step : 0;
-        api.update(l.id, { x: l.x + dx, y: l.y + dy }, { coalesce: "nudge" });
+        const patches: Record<string, { x: number; y: number }> = {};
+        for (const l of api.selection) if (!l.locked) patches[l.id] = { x: l.x + dx, y: l.y + dy };
+        api.updateMany(patches, { coalesce: "nudge" });
       }
     };
     window.addEventListener("keydown", onKey);

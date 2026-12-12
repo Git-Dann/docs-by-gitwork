@@ -25,6 +25,7 @@ import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
 import { CANVAS_SIZES, brandLogoOptions, fontStack, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import { alignPatches, distributePatches, type AlignMode } from "./selection";
 import type { CanvasApi } from "./use-canvas";
 
 function readFileAsDataUrl(file: File, cb: (url: string) => void) {
@@ -102,7 +103,7 @@ function fitToContent(layer: Layer, api: CanvasApi) {
  * its placement and its order read as separate things.
  */
 export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
-  const { selected } = api;
+  const { selected, selection } = api;
   const [tab, setTab] = useState<"design" | "layers">("design");
   const count = api.doc.layers.length;
   return (
@@ -110,7 +111,7 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
       <div className="flex items-center gap-1 border-b border-[var(--border-2)] px-2 py-2" role="tablist" aria-label="Inspector">
         {(
           [
-            { id: "design", label: selected ? "Design" : "Canvas" },
+            { id: "design", label: selection.length ? "Design" : "Canvas" },
             { id: "layers", label: "Layers", count },
           ] as const
         ).map((t) => {
@@ -138,6 +139,8 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
           <div className="p-3">
             <LayersList api={api} />
           </div>
+        ) : selection.length > 1 ? (
+          <MultiPanel api={api} />
         ) : selected ? (
           <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} />
         ) : (
@@ -291,6 +294,67 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
           </Field>
         </div>
       </Block>
+    </div>
+  );
+}
+
+/**
+ * Several layers selected: line them up with each other (or with the canvas), space them evenly,
+ * and lock, duplicate or delete them together. Each button is one undo step.
+ */
+function MultiPanel({ api }: { api: CanvasApi }) {
+  const ids = api.selectedIds;
+  const size = sizeById(api.doc.sizeId);
+  const [to, setTo] = useState<"selection" | "canvas">("selection");
+  const align = (m: AlignMode) => api.updateMany(alignPatches(api.doc.layers, ids, m, to === "canvas" ? size : undefined));
+  const allLocked = api.selection.every((l) => l.locked);
+  const lockAll = () => {
+    const patches: Record<string, { locked: boolean }> = {};
+    for (const id of ids) patches[id] = { locked: !allLocked };
+    api.updateMany(patches);
+  };
+  const canSpread = api.selection.filter((l) => !l.locked).length >= 3;
+  return (
+    <div>
+      <div className="flex items-center gap-2 border-b border-[var(--border-2)] px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--text-4)]">Selection</p>
+          <p className="truncate text-[13px] font-medium text-[var(--text-1)]">{ids.length} layers</p>
+        </div>
+        <IconBtn onClick={() => api.duplicateMany(ids)} aria="Duplicate all">
+          <Square2StackIcon className="h-4 w-4" />
+        </IconBtn>
+        <IconBtn onClick={lockAll} aria={allLocked ? "Unlock all" : "Lock all"}>
+          {allLocked ? <LockClosedIcon className="h-4 w-4" /> : <LockOpenIcon className="h-4 w-4" />}
+        </IconBtn>
+        <IconBtn onClick={() => api.removeMany(ids)} aria="Delete all">
+          <TrashIcon className="h-4 w-4 text-[var(--danger-500)]" />
+        </IconBtn>
+      </div>
+      <Block title="Align">
+        <Segmented full value={to} options={[{ value: "selection", label: "To each other" }, { value: "canvas", label: "To canvas" }]} onChange={setTo} />
+        <div className="flex items-center gap-1">
+          <AlignBtn onClick={() => align("left")} aria="Align left edges" bar={{ x: 2.5, y: 4, w: 3.5, h: 8 }} />
+          <AlignBtn onClick={() => align("center")} aria="Align centres horizontally" bar={{ x: 6.25, y: 4, w: 3.5, h: 8 }} />
+          <AlignBtn onClick={() => align("right")} aria="Align right edges" bar={{ x: 10, y: 4, w: 3.5, h: 8 }} />
+          <span className="mx-1 h-5 w-px bg-[var(--border-2)]" />
+          <AlignBtn onClick={() => align("top")} aria="Align top edges" bar={{ x: 4, y: 2.5, w: 8, h: 3.5 }} />
+          <AlignBtn onClick={() => align("middle")} aria="Align middles vertically" bar={{ x: 4, y: 6.25, w: 8, h: 3.5 }} />
+          <AlignBtn onClick={() => align("bottom")} aria="Align bottom edges" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
+        </div>
+      </Block>
+      <Block title="Space evenly">
+        <div className="grid grid-cols-2 gap-2">
+          <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={!canSpread} onClick={() => api.updateMany(distributePatches(api.doc.layers, ids, "x"))}>
+            Across
+          </button>
+          <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={!canSpread} onClick={() => api.updateMany(distributePatches(api.doc.layers, ids, "y"))}>
+            Down
+          </button>
+        </div>
+        {canSpread ? null : <p className="text-[11px] text-[var(--text-4)]">Select three or more unlocked layers to space them evenly.</p>}
+      </Block>
+      <p className="px-4 pb-4 text-[11px] text-[var(--text-4)]">Drag any of them to move them together. Shift-click a layer to add or remove it.</p>
     </div>
   );
 }
@@ -509,7 +573,7 @@ function LayersList({ api }: { api: CanvasApi }) {
   return (
     <div className="space-y-1">
       {ordered.map((l) => {
-        const active = api.selectedId === l.id;
+        const active = api.selectedIds.includes(l.id);
         const renaming = renamingId === l.id;
         return (
           <div
@@ -531,9 +595,9 @@ function LayersList({ api }: { api: CanvasApi }) {
             ) : (
               <button
                 type="button"
-                onClick={() => api.select(l.id)}
+                onClick={(e) => (e.shiftKey || e.metaKey || e.ctrlKey ? api.toggleSelect(l.id) : api.select(l.id))}
                 onDoubleClick={() => startRename(l)}
-                title="Double-click to rename"
+                title="Double-click to rename · Shift-click to add to the selection"
                 className={"min-w-0 flex-1 truncate text-left " + (l.locked ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}
               >
                 <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--text-4)]">{l.type}</span> {layerLabel(l)}
