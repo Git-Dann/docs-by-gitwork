@@ -4196,7 +4196,7 @@ A background that runs across slides (a panorama) is not done; each slide has it
 
 ## 301. Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
 
-- **Rail tabs** (`RailTabs` in `studio-ui.tsx`): equal-width tabs, the active one in full ink with a brand bar under it and a filled count. Canvas's Design/Layers tabs use it; the old pill was hard to tell apart.
+- **Rail tabs** (`RailTabs` in `studio-ui.tsx`): equal-width tabs, the active one in full ink with a brand bar under it and a filled count; the inactive one sits on a very soft grey (`--surface-1`). Canvas's Design/Layers tabs use it; the old pill was hard to tell apart.
 - **App Icons previews** lose the checkerboard tile round each shape, and sit closer together (104px, 16px gaps). The checkerboard stays only on the upload thumbnail, where transparency matters.
 - **App Icons rail** is three tabs (Artwork · Background · Export) instead of one long scroll; Background edits Light or Dark mode, one at a time.
 - **Spotlight** (`Fill.spotlight`, `spotlightCss` in `screenshots/config.ts`): a soft white glow over any fill, placed by dragging a dot on a small preview (arrow keys move it), with a strength slider. It's on the shared `BackgroundEditor`, so Canvas, App Screenshots and App Icons all get it, and it exports because it's part of the fill's CSS. Changing swatch or gradient type keeps it. The store contrast check ignores it (`fillCss`), since its see-through white would otherwise read as a white background.

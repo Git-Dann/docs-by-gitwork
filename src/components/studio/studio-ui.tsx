@@ -250,12 +250,12 @@ export function RailTabs<T extends string>({
             onClick={() => onChange(t.id)}
             className={
               "relative inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-[13px] transition " +
-              (active ? "font-semibold text-[var(--text-1)]" : "font-medium text-[var(--text-4)] hover:bg-[var(--surface-1)] hover:text-[var(--text-2)]")
+              (active ? "font-semibold text-[var(--text-1)]" : "bg-[var(--surface-1)] font-medium text-[var(--text-4)] hover:text-[var(--text-2)]")
             }
           >
             {t.label}
             {t.count !== undefined ? (
-              <span className={"rounded-full px-1.5 font-mono text-[10.5px] " + (active ? "bg-[var(--brand-600)] text-white" : "bg-[var(--surface-1)] text-[var(--text-4)]")}>{t.count}</span>
+              <span className={"rounded-full px-1.5 font-mono text-[10.5px] " + (active ? "bg-[var(--brand-600)] text-white" : "bg-[var(--surface-0)] text-[var(--text-4)]")}>{t.count}</span>
             ) : null}
             <span aria-hidden className={"absolute inset-x-3 bottom-[-1px] h-[2px] rounded-full transition " + (active ? "bg-[var(--brand-600)]" : "bg-transparent")} />
           </button>
