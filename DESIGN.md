@@ -571,9 +571,24 @@ fixed order: Backlog · To Do · Doing · In Review · Done.
 **Task priority** — a 6px `status-dot` only: High = `{colors.danger}`, Medium =
 `{colors.warning}`, Low = `{colors.muted}`. Label shown on hover / in the detail drawer.
 
-**`task-detail-drawer`** — Right-anchored slide-over (≤560px) at Elevation-3. Status
-quick-select chips, a meta grid (assignee, priority, due, creator), description, and an
-append-only **notes thread** (avatar + author + mono timestamp per note).
+**`task-detail-drawer`** — Right-anchored slide-over (≤560px) at Elevation-3 (§302). The
+first screen is for reading the task, not its metadata:
+- **Header:** client eyebrow + ref chip, title, then status as one `Listbox` button (dot + label +
+  chevron, the status tone) with the subtask count. Icon buttons right: copy as Markdown, ask
+  Dispatch, close.
+- **Properties:** a 2-column (3 from `sm`) grid, each a 10px mono uppercase label over a `text-sm`
+  value. No filled box, no row dividers. Who, Priority, Due always; optional fields only when
+  set, the unset ones folded into one `--text-4` line with a "Set" link. Created/Updated is a
+  quiet mono line at the foot of the drawer.
+- **Action row:** small outlined buttons (Flag for follow-up, Mark blocked); a used one opens into
+  its full-width amber / red panel.
+- **Description, then Acceptance criteria**, each a section with its eyebrow and, on the right,
+  "✦ Draft with Dispatch" in `--brand-700` text and Edit. Empty: a dashed `--border-1` box that
+  opens the editor. A draft is a `--surface-brand` card with a `--brand-300` border: a mono
+  "Dispatch's draft" label, the Markdown on `--surface-0`, source chips, then Save / Try again /
+  Discard. "Nothing to go on" is one `--surface-1` line, never an error.
+- Then dev tasks (cards), subtasks, client feedback, attachments, and the append-only **notes
+  thread** (avatar + author + mono timestamp per note).
 
 **`my-day`** — The developer standup surface (also the centre of the developer dashboard).
 A single `widget-card` (`01 // MY DAY`) with Doing / Up next / Done-today groups, a Monday

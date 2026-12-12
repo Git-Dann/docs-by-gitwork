@@ -6,6 +6,8 @@ import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { MarkdownField } from "@/components/proposals/markdown-field";
+import { DraftButton, DraftOutcome, useFieldDraft } from "@/components/dispatch/draft-with-dispatch";
+import type { DraftField } from "@/lib/dispatch/draft";
 import { useBackstageTeam } from "@/hooks/use-backstage";
 import { useClientList } from "@/hooks/use-proposals";
 import { useCreateTask, useUpdateTask, useFeatureBlocks, useReleases, useTasks } from "@/hooks/use-tasks";
@@ -126,6 +128,30 @@ export function TaskFormModal({
   const [dismissedFor, setDismissedFor] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
+
+  // "Draft with Dispatch" (draft-with-dispatch.tsx). It reads what's on screen when pressed: an
+  // existing task by id (its card, notes and subtasks come with it), a new one by client + title.
+  // "Put it in" fills the box; nothing is saved until Save.
+  const draftRequest = (field: DraftField) => () => {
+    const other = field === "description" ? acceptanceCriteria : description;
+    const hint = (field === "description" ? description : acceptanceCriteria).trim() || null;
+    return task
+      ? { field, taskId: task.id, hint }
+      : {
+          field,
+          hint,
+          draft: {
+            clientId,
+            title: title.trim(),
+            productCardId: itemType ? null : productCardId || null,
+            otherField: other.trim() || null,
+          },
+        };
+  };
+  const descriptionDraft = useFieldDraft(draftRequest("description"));
+  const criteriaDraft = useFieldDraft(draftRequest("acceptanceCriteria"));
+  // A new task needs its client and a title before there's anything to draft from.
+  const canDraft = Boolean(task) || (Boolean(clientId) && title.trim().length >= 3);
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   function toggleAssignee(id: string) {
@@ -345,9 +371,12 @@ export function TaskFormModal({
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
-                Description <span className="text-[var(--text-4)]">(optional)</span>
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[var(--text-2)]">
+                  Description <span className="text-[var(--text-4)]">(optional)</span>
+                </label>
+                {canDraft ? <DraftButton state={descriptionDraft} hasText={Boolean(description.trim())} /> : null}
+              </div>
               <MarkdownField
                 value={description}
                 onChange={setDescription}
@@ -355,12 +384,16 @@ export function TaskFormModal({
                 placeholder="Add detail, links, context…"
                 showMergeVars={false}
               />
+              <DraftOutcome state={descriptionDraft} useLabel="Put it in" onUse={(text) => setDescription(text)} />
             </div>
 
             <div>
-              <label className="mb-1 block text-xs font-medium text-[var(--text-2)]">
-                Acceptance criteria <span className="text-[var(--text-4)]">(optional)</span>
-              </label>
+              <div className="mb-1 flex items-center justify-between gap-2">
+                <label className="block text-xs font-medium text-[var(--text-2)]">
+                  Acceptance criteria <span className="text-[var(--text-4)]">(optional)</span>
+                </label>
+                {canDraft ? <DraftButton state={criteriaDraft} hasText={Boolean(acceptanceCriteria.trim())} /> : null}
+              </div>
               <MarkdownField
                 value={acceptanceCriteria}
                 onChange={setAcceptanceCriteria}
@@ -368,6 +401,7 @@ export function TaskFormModal({
                 placeholder="What does done look like?"
                 showMergeVars={false}
               />
+              <DraftOutcome state={criteriaDraft} useLabel="Put it in" onUse={(text) => setAcceptanceCriteria(text)} />
             </div>
           </div>
 

@@ -1057,3 +1057,4 @@ be resolved by reading. Do not renumber either one.
 - **§299** — Studio App Screenshots: headlines in every store language
 - **§300** — Studio Canvas: brand checks, and templates that pass them at every size
 - **§301** — Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
+- **§302** — Draft with Dispatch on a task, and a task drawer you can read

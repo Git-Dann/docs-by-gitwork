@@ -4200,3 +4200,50 @@ A background that runs across slides (a panorama) is not done; each slide has it
 - **App Icons previews** lose the checkerboard tile round each shape, and sit closer together (104px, 16px gaps). The checkerboard stays only on the upload thumbnail, where transparency matters.
 - **App Icons rail** is three tabs (Artwork · Background · Export) instead of one long scroll; Background edits Light or Dark mode, one at a time.
 - **Spotlight** (`Fill.spotlight`, `spotlightCss` in `screenshots/config.ts`): a soft white glow over any fill, placed by dragging a dot on a small preview (arrow keys move it), with a strength slider. It's on the shared `BackgroundEditor`, so Canvas, App Screenshots and App Icons all get it, and it exports because it's part of the fill's CSS. Changing swatch or gradient type keeps it. The store contrast check ignores it (`fillCss`), since its see-through white would otherwise read as a white background.
+
+## §302 — Draft with Dispatch on a task, and a task drawer you can read
+
+**Draft with Dispatch.** Developers wanted Dispatch to write a task's description or acceptance
+criteria in one click, from what's already known about the client, without getting in the way.
+
+- A small "✦ Draft with Dispatch" (or "Improve with Dispatch" when the field has text) beside
+  Description and Acceptance criteria, in the task drawer and in the task form. It shows only for
+  people who have the Dispatch assistant (`useDispatchAvailable`). Nothing runs until it's pressed.
+- `POST /api/dispatch/draft` (`src/server/dispatch/assistant/draft.ts`). The model starts from a
+  compact pack gathered without AI: the task, its parent, the product card it delivers (with the
+  card's own description and criteria), the card's other dev tasks, subtasks, the last notes, the
+  block ask and the Scribe source, plus which repositories and Drive folder the client has. It may
+  then make one or two lookups with **read-only** Dispatch tools only (`DRAFT_TOOL_NAMES`: project
+  search, task, wiki, meeting, document, the client's guide and Drive, repo files and code). No
+  `propose_*`, no Slack, no switching client, nothing admin-wide. Runs as the person, through
+  `openScope`, with access re-checked on every tool call, like the panel.
+- **Token friendly:** Claude Haiku 5.5 (`DISPATCH_MODELS.everyday`), thinking off, effort low, 900
+  output tokens, at most three calls (the last may not look anything up). The system prompt and
+  the tool subset are fixed, with a cache breakpoint, so a second draft within five minutes reads
+  them from the cache. A draft costs a fraction of a cent; logged under `DISPATCH`, operation
+  `draft`. 40 drafts per person per hour.
+- **Not in the way:** nothing is saved without a second click. The drawer shows the draft as a
+  preview with Save to task / Try again / Discard and the sources it used; the form's "Put it in"
+  fills the box, saved with the form. When there's nothing real to go on the model answers
+  `NOT_ENOUGH:` and the person sees one quiet, dismissable line saying what would help, never a
+  padded guess or a red error. Facts it couldn't find go under "Open questions".
+- Pure and tested: `src/lib/dispatch/draft.ts` (prompt, context pack, reply parsing),
+  `assistant/__tests__/draft.test.ts` (tool subset is read-only and in a fixed order, the prompt
+  carries nothing per task, Haiku with thinking off).
+
+**The task drawer, reorganised** (`task-detail-drawer.tsx`). The cream ten-row meta table took the
+first screen, so the description was below the fold.
+
+- Header: client, ref, title, and status as one menu (Headless UI `Listbox`) instead of six chips
+  over two lines, with the subtask count beside it. A copy icon puts the task on the clipboard as
+  Markdown (title, ref, description, criteria, blocked ask, subtasks as a checklist), for a PR or
+  an AI coding tool.
+- Properties: a compact two/three-column grid of small mono labels over values. Who, Priority and
+  Due always; Release, Category, Label, Estimate and the card only when set. Unset optional fields
+  fold into one line ("No category, release or label yet · Set"). Created by and Updated moved to
+  a quiet line at the foot.
+- Flag for follow-up and Mark blocked are one row of small outlined buttons; each opens into its
+  full-width panel when used.
+- Description and acceptance criteria come straight after, each with an empty state that opens the
+  editor, and the Dispatch draft. Then dev tasks (on a card), subtasks, client feedback,
+  attachments and notes.

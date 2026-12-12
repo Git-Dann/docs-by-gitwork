@@ -1,8 +1,9 @@
 "use client";
 
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import type { DispatchBrief } from "@/server/dispatch/assistant/brief";
+import type { DraftRequest, DraftResult } from "@/server/dispatch/assistant/draft";
 
 export type { DispatchBrief };
 
@@ -33,4 +34,18 @@ export function briefQuery(clientSlug: string, taskId: string | null) {
 /** What the panel opens on for a client (and the task it came from): no AI, so it's free. */
 export function useDispatchBrief(clientSlug: string, taskId: string | null, enabled: boolean) {
   return useQuery({ ...briefQuery(clientSlug, taskId), enabled: enabled && Boolean(clientSlug) });
+}
+
+export type { DraftRequest, DraftResult };
+
+/** "Draft with Dispatch": a task's description or acceptance criteria. Never saves anything. */
+export function useDispatchDraft() {
+  return useMutation({
+    mutationFn: (req: DraftRequest) =>
+      apiFetch<DraftResult>("/api/dispatch/draft", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(req),
+      }),
+  });
 }
