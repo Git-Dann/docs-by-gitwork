@@ -164,10 +164,19 @@ export function layoutById(id: LayoutId): LayoutPreset {
 }
 
 // ── Background ──────────────────────────────────────────────────────────────
-export type Fill =
+/** A soft white glow over any fill, centred at x/y (% of the box); strength 0–100. */
+export interface Spotlight {
+  x: number;
+  y: number;
+  strength: number;
+}
+export const DEFAULT_SPOTLIGHT: Spotlight = { x: 30, y: 20, strength: 45 };
+
+export type Fill = (
   | { kind: "solid"; color: string }
   | { kind: "linear"; angle: number; stops: { color: string; at: number }[] }
-  | { kind: "radial"; shape: "circle" | "ellipse"; stops: { color: string; at: number }[] };
+  | { kind: "radial"; shape: "circle" | "ellipse"; stops: { color: string; at: number }[] }
+) & { spotlight?: Spotlight };
 
 export interface BackgroundTheme {
   fill: Fill;
@@ -189,10 +198,23 @@ export function fillBase(fill: Fill): string {
 
 /** Resolve a Fill to CSS { backgroundColor, backgroundImage }. */
 export function resolveFill(fill: Fill): { backgroundColor: string; backgroundImage?: string } {
-  if (fill.kind === "solid") return { backgroundColor: fill.color };
+  const spot = fill.spotlight ? spotlightCss(fill.spotlight) : null;
+  const base = baseImage(fill);
+  const image = [spot, base].filter(Boolean).join(", ");
+  return image ? { backgroundColor: fillBase(fill), backgroundImage: image } : { backgroundColor: fillBase(fill) };
+}
+
+function baseImage(fill: Fill): string | null {
+  if (fill.kind === "solid") return null;
   const stops = fill.stops.map((s) => `${s.color} ${s.at}%`).join(", ");
-  if (fill.kind === "linear") return { backgroundColor: fillBase(fill), backgroundImage: `linear-gradient(${fill.angle}deg, ${stops})` };
-  return { backgroundColor: fillBase(fill), backgroundImage: `radial-gradient(${fill.shape} at 50% 40%, ${stops})` };
+  return fill.kind === "linear" ? `linear-gradient(${fill.angle}deg, ${stops})` : `radial-gradient(${fill.shape} at 50% 40%, ${stops})`;
+}
+
+/** The spotlight as a CSS layer: white fading to clear, so it lifts whatever colour is under it. */
+export function spotlightCss({ x, y, strength }: Spotlight): string {
+  const a = (Math.max(0, Math.min(100, strength)) / 100) * 0.55;
+  const r = (n: number) => Math.round(n * 1000) / 1000;
+  return `radial-gradient(circle at ${x}% ${y}%, rgba(255,255,255,${r(a)}) 0%, rgba(255,255,255,${r(a * 0.35)}) 28%, rgba(255,255,255,0) 62%)`;
 }
 
 // ── Content model ─────────────────────────────────────────────────────────────

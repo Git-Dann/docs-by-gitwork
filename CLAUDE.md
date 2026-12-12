@@ -1056,3 +1056,4 @@ be resolved by reading. Do not renumber either one.
 - **§298** — Studio App Screenshots: edit on the preview, a panorama background, store checks
 - **§299** — Studio App Screenshots: headlines in every store language
 - **§300** — Studio Canvas: brand checks, and templates that pass them at every size
+- **§301** — Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight

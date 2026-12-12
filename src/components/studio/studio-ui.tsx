@@ -221,3 +221,46 @@ export function Segmented<T extends string | number>({
     </div>
   );
 }
+
+/**
+ * Tabs across the top of a Studio rail. Equal-width, with the active one in full ink and a brand
+ * bar under it, so which tab you're on reads at a glance (the old pill was near-invisible).
+ */
+export function RailTabs<T extends string>({
+  value,
+  tabs,
+  onChange,
+  label,
+}: {
+  value: T;
+  tabs: readonly { id: T; label: string; count?: number }[];
+  onChange: (id: T) => void;
+  label: string;
+}) {
+  return (
+    <div className="flex border-b border-[var(--border-2)]" role="tablist" aria-label={label}>
+      {tabs.map((t) => {
+        const active = value === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            role="tab"
+            aria-selected={active}
+            onClick={() => onChange(t.id)}
+            className={
+              "relative inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-[13px] transition " +
+              (active ? "font-semibold text-[var(--text-1)]" : "font-medium text-[var(--text-4)] hover:bg-[var(--surface-1)] hover:text-[var(--text-2)]")
+            }
+          >
+            {t.label}
+            {t.count !== undefined ? (
+              <span className={"rounded-full px-1.5 font-mono text-[10.5px] " + (active ? "bg-[var(--brand-600)] text-white" : "bg-[var(--surface-1)] text-[var(--text-4)]")}>{t.count}</span>
+            ) : null}
+            <span aria-hidden className={"absolute inset-x-3 bottom-[-1px] h-[2px] rounded-full transition " + (active ? "bg-[var(--brand-600)]" : "bg-transparent")} />
+          </button>
+        );
+      })}
+    </div>
+  );
+}

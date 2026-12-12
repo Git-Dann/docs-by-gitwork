@@ -12,7 +12,7 @@ import { BackgroundEditor, Slider } from "../controls";
 import { brandBackgroundSwatches, useStudioBrand } from "../brand";
 import { clientKeyOf } from "../canvas/templates-store";
 import { SavedDesignsButton } from "../saved-designs";
-import { btnPrimary, btnSecondary, Field, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
+import { btnPrimary, btnSecondary, Field, RailTabs, Segmented, Toggle } from "../studio-ui";
 import { exportIcons } from "./export-icons";
 import { IconArt } from "./icon-art";
 import { ShapePreview } from "./shape-preview";
@@ -70,6 +70,12 @@ const PREVIEW_VIEWS: { value: PreviewView; label: string }[] = [
   { value: "small", label: "Small sizes" },
   { value: "compare", label: "Compare" },
 ];
+type RailTab = "artwork" | "background" | "export";
+const RAIL_TABS: { id: RailTab; label: string }[] = [
+  { id: "artwork", label: "Artwork" },
+  { id: "background", label: "Background" },
+  { id: "export", label: "Export" },
+];
 
 export function IconsWorkspace() {
   const [state, setState] = useState<IconState>(DEFAULT_ICON_STATE);
@@ -80,6 +86,8 @@ export function IconsWorkspace() {
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
   const [view, setView] = useState<PreviewView>("shapes");
   const [safeZone, setSafeZone] = useState(false);
+  const [railTab, setRailTab] = useState<RailTab>("artwork");
+  const [bgSide, setBgSide] = useState<"light" | "dark">("light");
   // Versions pinned to compare side by side. Kept in memory only: each holds its own artwork, and
   // a few of those would fill the browser's storage. Save one in Foundry to keep it.
   const [pinned, setPinned] = useState<{ id: number; state: IconState }[]>([]);
@@ -176,83 +184,88 @@ export function IconsWorkspace() {
     <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
       {/* ── Control rail ── */}
       <aside className="widget-card flex w-full shrink-0 flex-col overflow-hidden lg:w-[380px]">
-        <PanelHeader label="01 // CONTROLS" />
+        <RailTabs label="Icon controls" value={railTab} onChange={setRailTab} tabs={RAIL_TABS} />
         <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
-          <Field label="App icon artwork" hint={ICON_UPLOAD_HINT}>
-            <div className="flex items-center gap-3">
-              <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-[var(--border-2)]" style={{ background: CHECKER }}>
-                {state.foreground ? (
-                  // eslint-disable-next-line @next/next/no-img-element
-                  <img src={state.foreground} alt="" className="h-full w-full object-contain p-1.5" />
-                ) : (
-                  <ArrowDownTrayIcon className="h-5 w-5 rotate-180 text-[var(--text-4)]" />
-                )}
-              </div>
-              <label className={btnSecondary + " cursor-pointer"}>
-                {state.foreground ? "Replace" : "Upload"}
-                <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "light")} />
-              </label>
-              {state.foreground ? (
-                <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "light")}>
-                  Remove
-                </button>
-              ) : null}
-            </div>
-            {uploadNote ? (
-              <p className="mt-2 text-[11px]" style={{ color: uploadNote.kind === "error" ? "var(--danger-500)" : "#B45309" }}>
-                {uploadNote.text}
-              </p>
-            ) : null}
-          </Field>
-
-          <Field label="App name" hint="under the icon, and in the web manifest">
-            <input className="app-input w-full" value={state.appName} maxLength={40} onChange={(e) => patch({ appName: e.target.value })} />
-          </Field>
-
-          <Slider label="Artwork size" value={state.fgScale} min={30} max={100} step={1} suffix="%" onChange={(v) => patch({ fgScale: v })} />
-
-          <Field label="Dark-mode artwork" hint="on the dark background">
-            <Segmented full value={state.darkArt.mode} options={DARK_ART_MODES.map((m) => ({ value: m.id, label: m.label }))} onChange={(mode) => patch({ darkArt: { ...state.darkArt, mode: mode as DarkArtMode } })} />
-            {state.darkArt.mode === "upload" ? (
-              <div className="mt-3 flex items-center gap-3">
-                <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border-2)]" style={{ background: "#0A0A0E" }}>
-                  {state.darkArt.image ? (
-                    // eslint-disable-next-line @next/next/no-img-element
-                    <img src={state.darkArt.image} alt="" className="h-full w-full object-contain p-1" />
-                  ) : (
-                    <ArrowDownTrayIcon className="h-4 w-4 rotate-180 text-[var(--text-4)]" />
-                  )}
+          {railTab === "artwork" ? (
+            <>
+              <Field label="App icon artwork" hint={ICON_UPLOAD_HINT}>
+                <div className="flex items-center gap-3">
+                  <div className="flex h-14 w-14 shrink-0 items-center justify-center overflow-hidden rounded-[12px] border border-[var(--border-2)]" style={{ background: CHECKER }}>
+                    {state.foreground ? (
+                      // eslint-disable-next-line @next/next/no-img-element
+                      <img src={state.foreground} alt="" className="h-full w-full object-contain p-1.5" />
+                    ) : (
+                      <ArrowDownTrayIcon className="h-5 w-5 rotate-180 text-[var(--text-4)]" />
+                    )}
+                  </div>
+                  <label className={btnSecondary + " cursor-pointer"}>
+                    {state.foreground ? "Replace" : "Upload"}
+                    <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "light")} />
+                  </label>
+                  {state.foreground ? (
+                    <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "light")}>
+                      Remove
+                    </button>
+                  ) : null}
                 </div>
-                <label className={btnSecondary + " cursor-pointer"}>
-                  {state.darkArt.image ? "Replace" : "Upload dark"}
-                  <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "dark")} />
-                </label>
-                {state.darkArt.image ? (
-                  <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "dark")}>
-                    Remove
-                  </button>
+                {uploadNote ? (
+                  <p className="mt-2 text-[11px]" style={{ color: uploadNote.kind === "error" ? "var(--danger-500)" : "#B45309" }}>
+                    {uploadNote.text}
+                  </p>
                 ) : null}
-              </div>
-            ) : null}
-          </Field>
+              </Field>
 
-          <Field label="Platforms">
-            <div className="space-y-2.5">
-              <Toggle checked={state.platforms.ios} onChange={(v) => patch({ platforms: { ...state.platforms, ios: v } })} label="iOS (AppIcon.appiconset)" />
-              <Toggle checked={state.platforms.android} onChange={(v) => patch({ platforms: { ...state.platforms, android: v } })} label="Android (adaptive + legacy)" />
-              <Toggle checked={state.platforms.web} onChange={(v) => patch({ platforms: { ...state.platforms, web: v } })} label="Web (favicon, PWA manifest)" />
-              <Toggle checked={state.platforms.macos} onChange={(v) => patch({ platforms: { ...state.platforms, macos: v } })} label="macOS (AppIcon.appiconset)" />
-              <Toggle checked={state.platforms.watchos} onChange={(v) => patch({ platforms: { ...state.platforms, watchos: v } })} label="watchOS (AppIcon.appiconset)" />
-            </div>
-          </Field>
+              <Field label="App name" hint="under the icon, and in the web manifest">
+                <input className="app-input w-full" value={state.appName} maxLength={40} onChange={(e) => patch({ appName: e.target.value })} />
+              </Field>
 
-          <Toggle checked={state.tinted} onChange={(v) => patch({ tinted: v })} label="Tinted / monochrome layer" />
+              <Slider label="Artwork size" value={state.fgScale} min={30} max={100} step={1} suffix="%" onChange={(v) => patch({ fgScale: v })} />
 
-          <SectionRule label="Light background" />
-          <BackgroundEditor theme={state.light} onChange={(t) => patch({ light: t })} swatches={brandSwatches} />
+              <Field label="Dark-mode artwork" hint="on the dark background">
+                <Segmented full value={state.darkArt.mode} options={DARK_ART_MODES.map((m) => ({ value: m.id, label: m.label }))} onChange={(mode) => patch({ darkArt: { ...state.darkArt, mode: mode as DarkArtMode } })} />
+                {state.darkArt.mode === "upload" ? (
+                  <div className="mt-3 flex items-center gap-3">
+                    <div className="flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border-2)]" style={{ background: "#0A0A0E" }}>
+                      {state.darkArt.image ? (
+                        // eslint-disable-next-line @next/next/no-img-element
+                        <img src={state.darkArt.image} alt="" className="h-full w-full object-contain p-1" />
+                      ) : (
+                        <ArrowDownTrayIcon className="h-4 w-4 rotate-180 text-[var(--text-4)]" />
+                      )}
+                    </div>
+                    <label className={btnSecondary + " cursor-pointer"}>
+                      {state.darkArt.image ? "Replace" : "Upload dark"}
+                      <input type="file" accept="image/png,image/svg+xml,image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null, "dark")} />
+                    </label>
+                    {state.darkArt.image ? (
+                      <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onUpload(null, "dark")}>
+                        Remove
+                      </button>
+                    ) : null}
+                  </div>
+                ) : null}
+              </Field>
+            </>
+          ) : railTab === "background" ? (
+            <>
+              <Segmented full value={bgSide} options={[{ value: "light", label: "Light mode" }, { value: "dark", label: "Dark mode" }]} onChange={setBgSide} />
+              <BackgroundEditor key={bgSide} theme={state[bgSide]} onChange={(t) => patch({ [bgSide]: t })} swatches={brandSwatches} />
+            </>
+          ) : (
+            <>
+              <Field label="Platforms" hint="what the download includes">
+                <div className="space-y-2.5">
+                  <Toggle checked={state.platforms.ios} onChange={(v) => patch({ platforms: { ...state.platforms, ios: v } })} label="iOS (AppIcon.appiconset)" />
+                  <Toggle checked={state.platforms.android} onChange={(v) => patch({ platforms: { ...state.platforms, android: v } })} label="Android (adaptive + legacy)" />
+                  <Toggle checked={state.platforms.web} onChange={(v) => patch({ platforms: { ...state.platforms, web: v } })} label="Web (favicon, PWA manifest)" />
+                  <Toggle checked={state.platforms.macos} onChange={(v) => patch({ platforms: { ...state.platforms, macos: v } })} label="macOS (AppIcon.appiconset)" />
+                  <Toggle checked={state.platforms.watchos} onChange={(v) => patch({ platforms: { ...state.platforms, watchos: v } })} label="watchOS (AppIcon.appiconset)" />
+                </div>
+              </Field>
 
-          <SectionRule label="Dark background" />
-          <BackgroundEditor theme={state.dark} onChange={(t) => patch({ dark: t })} swatches={brandSwatches} />
+              <Toggle checked={state.tinted} onChange={(v) => patch({ tinted: v })} label="Tinted / monochrome layer" />
+            </>
+          )}
         </div>
       </aside>
 
@@ -282,7 +295,7 @@ export function IconsWorkspace() {
           {!state.foreground ? (
             <p className="text-[13px] text-[var(--text-4)]">Upload a transparent app-icon artwork to preview it.</p>
           ) : view === "shapes" ? (
-            <div className="space-y-8">
+            <div className="space-y-6">
               <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
                 <Toggle checked={safeZone} onChange={setSafeZone} label="Show Android safe zone" />
                 {safeZone && state.platforms.android && state.fgScale > ANDROID_SAFE_IN_VISIBLE * 100 ? (
@@ -291,15 +304,13 @@ export function IconsWorkspace() {
               </div>
               {appearances.map((ap) => (
                 <div key={ap.key}>
-                  <div className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{ap.label}</div>
-                  <div className="flex flex-wrap gap-6">
+                  <div className="mb-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{ap.label}</div>
+                  <div className="flex flex-wrap gap-4">
                     {SHAPES.map((shape) => (
-                      <div key={shape.id} className="flex flex-col items-center gap-2">
-                        <div className="rounded-[18px] p-2" style={{ background: CHECKER }}>
-                          <div className="relative">
-                            <ShapePreview size={112} fill={ap.fill} image={ap.image} fgScale={state.fgScale} shape={shape.id} grayscale={ap.grayscale} imageFilter={ap.imageFilter} />
-                            {safeZone ? <SafeZoneOverlay size={112} /> : null}
-                          </div>
+                      <div key={shape.id} className="flex flex-col items-center gap-1.5">
+                        <div className="relative">
+                          <ShapePreview size={104} fill={ap.fill} image={ap.image} fgScale={state.fgScale} shape={shape.id} grayscale={ap.grayscale} imageFilter={ap.imageFilter} />
+                          {safeZone ? <SafeZoneOverlay size={104} /> : null}
                         </div>
                         <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-4)]">{shape.label}</span>
                       </div>

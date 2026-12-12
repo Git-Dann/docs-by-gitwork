@@ -11,7 +11,8 @@ export interface StoreCheck {
 }
 
 export function fillCss(fill: Fill): string {
-  const r = resolveFill(fill);
+  // Without the spotlight: its white stops are see-through, so they'd read as a white background.
+  const r = resolveFill({ ...fill, spotlight: undefined });
   return [r.backgroundColor, r.backgroundImage].filter(Boolean).join(" ");
 }
 

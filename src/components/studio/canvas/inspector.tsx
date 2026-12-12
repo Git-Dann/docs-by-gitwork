@@ -20,7 +20,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { useMemo, useState, type ReactNode } from "react";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
-import { Field, FieldInput, IconBtn, Segmented, Toggle, btnSecondary } from "../studio-ui";
+import { Field, FieldInput, IconBtn, RailTabs, Segmented, Toggle, btnSecondary } from "../studio-ui";
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
@@ -108,32 +108,15 @@ export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand
   const count = api.doc.layers.length;
   return (
     <aside className="widget-card flex w-full shrink-0 flex-col overflow-hidden lg:w-[320px]">
-      <div className="flex items-center gap-1 border-b border-[var(--border-2)] px-2 py-2" role="tablist" aria-label="Inspector">
-        {(
-          [
-            { id: "design", label: selection.length ? "Design" : "Canvas" },
-            { id: "layers", label: "Layers", count },
-          ] as const
-        ).map((t) => {
-          const active = tab === t.id;
-          return (
-            <button
-              key={t.id}
-              type="button"
-              role="tab"
-              aria-selected={active}
-              onClick={() => setTab(t.id)}
-              className={
-                "inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[12.5px] font-medium transition " +
-                (active ? "bg-[var(--surface-1)] text-[var(--text-1)]" : "text-[var(--text-3)] hover:text-[var(--text-1)]")
-              }
-            >
-              {t.label}
-              {"count" in t ? <span className="font-mono text-[10.5px] text-[var(--text-4)]">{t.count}</span> : null}
-            </button>
-          );
-        })}
-      </div>
+      <RailTabs
+        label="Inspector"
+        value={tab}
+        onChange={setTab}
+        tabs={[
+          { id: "design", label: selection.length ? "Design" : "Canvas" },
+          { id: "layers", label: "Layers", count },
+        ]}
+      />
       <div className="min-h-0 flex-1 overflow-y-auto">
         {tab === "layers" ? (
           <div className="p-3">
