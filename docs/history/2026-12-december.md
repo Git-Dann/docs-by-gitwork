@@ -4096,3 +4096,17 @@ areas) is pure in `canvas/selection.ts`, tested in `selection.test.ts`.
   survives export (brightness 0 exports black).
 
 Tested in `resize.test.ts`.
+## §295 — Studio Canvas: carousels
+
+- **Slides.** A strip under the canvas holds the design's slides: click one to open it, + adds a
+  blank slide (same background) after the open one, and each thumbnail's ⋯ duplicates, moves or
+  deletes it. Thumbnails are the real design drawn small, so they match the export.
+- **One size for the whole carousel.** Changing the size re-lays every slide (§294), and a brand
+  switch re-skins every slide. Adding, duplicating, moving and deleting slides are undoable like
+  any other edit: history now holds the whole deck.
+- **Download → All slides (.zip)**, numbered in order (`<title>__01__1080x1350__2x.png`). "This
+  slide" and "All sizes" act on the open slide.
+- Saved in the browser as `{ slides, index }`; a design saved before carousels (`{ doc }`) loads
+  as one slide (`readPersistedDeck`, tested in `deck.test.ts`). Templates save and load one slide.
+
+A background that runs across slides (a panorama) is not done; each slide has its own.

@@ -8,7 +8,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CanvasDoc, Layer, TextLayer } from "./model";
-import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, reskinDoc, sizeById } from "./model";
+import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, newLayerId, reskinDoc, sizeById } from "./model";
 import { adaptDoc } from "./resize";
 import { cloneLayers } from "./selection";
 import type { StudioBrand } from "../brand";
@@ -17,27 +17,62 @@ import type { Fill } from "../screenshots/config";
 const MAX_HISTORY = 60;
 const COALESCE_MS = 600;
 
-interface Persisted {
-  doc: CanvasDoc;
+/** The slides of a carousel (one slide for a single post) and which one is open (§295). */
+export interface Deck {
+  slides: CanvasDoc[];
+  index: number;
 }
 
-function loadPersistedDoc(fallback: CanvasDoc): CanvasDoc {
-  if (typeof window === "undefined") return fallback;
+// Saved as { slides, index }; designs saved before carousels were { doc }, and still load.
+interface Persisted {
+  doc?: CanvasDoc;
+  slides?: CanvasDoc[];
+  index?: number;
+}
+
+const isDoc = (d: unknown): d is CanvasDoc =>
+  !!d && typeof d === "object" && Array.isArray((d as CanvasDoc).layers) && CANVAS_SIZES.some((s) => s.id === (d as CanvasDoc).sizeId);
+
+export function readPersistedDeck(raw: string | null, fallback: CanvasDoc): Deck {
   try {
-    const raw = window.localStorage.getItem(STORAGE_KEY_CANVAS);
-    if (!raw) return fallback;
-    const parsed = JSON.parse(raw) as Partial<Persisted>;
-    const doc = parsed.doc;
-    if (!doc || !Array.isArray(doc.layers) || !doc.sizeId) return fallback;
-    if (!CANVAS_SIZES.some((s) => s.id === doc.sizeId)) return fallback;
-    return doc;
+    if (!raw) return { slides: [fallback], index: 0 };
+    const parsed = JSON.parse(raw) as Persisted;
+    const slides = Array.isArray(parsed.slides) ? parsed.slides.filter(isDoc) : isDoc(parsed.doc) ? [parsed.doc] : [];
+    if (!slides.length) return { slides: [fallback], index: 0 };
+    // every slide of a carousel shares the first one's size
+    const sized = slides.map((d) => (d.sizeId === slides[0].sizeId ? d : { ...d, sizeId: slides[0].sizeId }));
+    const index = Number.isInteger(parsed.index) ? Math.min(Math.max(0, parsed.index as number), sized.length - 1) : 0;
+    return { slides: sized, index };
   } catch {
-    return fallback;
+    return { slides: [fallback], index: 0 };
   }
 }
 
+function loadPersistedDeck(fallback: CanvasDoc): Deck {
+  if (typeof window === "undefined") return { slides: [fallback], index: 0 };
+  try {
+    return readPersistedDeck(window.localStorage.getItem(STORAGE_KEY_CANVAS), fallback);
+  } catch {
+    return { slides: [fallback], index: 0 };
+  }
+}
+
+/** A slide's copy, with fresh layer ids so the two never share a selection. */
+function copySlide(d: CanvasDoc): CanvasDoc {
+  return { ...d, layers: d.layers.map((l) => ({ ...l, id: newLayerId(l.type) }) as Layer) };
+}
+
 export interface CanvasApi {
+  /** The open slide. */
   doc: CanvasDoc;
+  slides: CanvasDoc[];
+  slideIndex: number;
+  goToSlide: (i: number) => void;
+  /** A new slide after the open one, with its background and no layers. */
+  addSlide: () => void;
+  duplicateSlide: (i: number) => void;
+  removeSlide: (i: number) => void;
+  moveSlide: (i: number, dir: -1 | 1) => void;
   /** Every selected layer's id, in the order they were picked. */
   selectedIds: string[];
   /** The selected layers, in paint order. */
@@ -84,30 +119,31 @@ export interface CanvasApi {
 }
 
 export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>[2]): CanvasApi {
-  const [doc, setDocState] = useState<CanvasDoc>(initial);
+  const [deck, setDeck] = useState<Deck>({ slides: [initial], index: 0 });
+  const doc = deck.slides[deck.index] ?? deck.slides[0];
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
-  const past = useRef<CanvasDoc[]>([]);
-  const future = useRef<CanvasDoc[]>([]);
+  const past = useRef<Deck[]>([]);
+  const future = useRef<Deck[]>([]);
   const [histVersion, setHistVersion] = useState(0); // force re-render of can-undo/redo
   const coalesce = useRef<{ key: string; at: number } | null>(null);
 
   useEffect(() => {
-    setDocState(loadPersistedDoc(initial));
+    setDeck(loadPersistedDeck(initial));
     setHydrated(true);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
   useEffect(() => {
     if (!hydrated) return;
     try {
-      window.localStorage.setItem(STORAGE_KEY_CANVAS, JSON.stringify({ doc } satisfies Persisted));
+      window.localStorage.setItem(STORAGE_KEY_CANVAS, JSON.stringify({ slides: deck.slides, index: deck.index } satisfies Persisted));
     } catch {
-      /* ignore */
+      /* storage full or blocked: the design stays on screen, it just isn't kept for next time */
     }
-  }, [doc, hydrated]);
+  }, [deck, hydrated]);
 
-  const pushHistory = useCallback((snapshot: CanvasDoc) => {
+  const pushHistory = useCallback((snapshot: Deck) => {
     past.current.push(snapshot);
     if (past.current.length > MAX_HISTORY) past.current.shift();
     future.current = [];
@@ -122,12 +158,74 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
         const now = Date.now();
         const key = opts?.coalesce;
         const coalesced = key && coalesce.current && coalesce.current.key === key && now - coalesce.current.at < COALESCE_MS;
-        if (!coalesced) pushHistory(doc);
+        if (!coalesced) pushHistory(deck);
         coalesce.current = key ? { key, at: now } : null;
       }
-      setDocState(next);
+      setDeck({ ...deck, slides: deck.slides.map((s, i) => (i === deck.index ? next : s)) });
     },
-    [doc, pushHistory],
+    [deck, pushHistory],
+  );
+
+  // Change the whole deck (sizes, slides) as one undoable step.
+  const setDeckH = useCallback(
+    (next: Deck) => {
+      pushHistory(deck);
+      coalesce.current = null;
+      setDeck(next);
+    },
+    [deck, pushHistory],
+  );
+  const clearSelection = useCallback(() => {
+    setSelectedIds([]);
+    setEditingId(null);
+  }, []);
+  const goToSlide = useCallback(
+    (i: number) => {
+      if (i === deck.index || i < 0 || i >= deck.slides.length) return;
+      setDeck({ ...deck, index: i });
+      clearSelection();
+    },
+    [deck, clearSelection],
+  );
+  const addSlide = useCallback(() => {
+    const blank: CanvasDoc = { sizeId: doc.sizeId, background: doc.background, layers: [] };
+    const slides = [...deck.slides];
+    slides.splice(deck.index + 1, 0, blank);
+    setDeckH({ slides, index: deck.index + 1 });
+    clearSelection();
+  }, [deck, doc, setDeckH, clearSelection]);
+  const duplicateSlide = useCallback(
+    (i: number) => {
+      const src = deck.slides[i];
+      if (!src) return;
+      const slides = [...deck.slides];
+      slides.splice(i + 1, 0, copySlide(src));
+      setDeckH({ slides, index: i + 1 });
+      clearSelection();
+    },
+    [deck, setDeckH, clearSelection],
+  );
+  const removeSlide = useCallback(
+    (i: number) => {
+      if (deck.slides.length < 2 || !deck.slides[i]) return;
+      const slides = deck.slides.filter((_, j) => j !== i);
+      const index = deck.index > i || deck.index === slides.length ? deck.index - 1 : deck.index;
+      setDeckH({ slides, index: Math.max(0, index) });
+      clearSelection();
+    },
+    [deck, setDeckH, clearSelection],
+  );
+  const moveSlide = useCallback(
+    (i: number, dir: -1 | 1) => {
+      const j = i + dir;
+      if (!deck.slides[i] || j < 0 || j >= deck.slides.length) return;
+      const slides = [...deck.slides];
+      [slides[i], slides[j]] = [slides[j], slides[i]];
+      // the open slide follows itself
+      const index = deck.index === i ? j : deck.index === j ? i : deck.index;
+      setDeckH({ slides, index });
+    },
+    [deck, setDeckH],
   );
 
   const select = useCallback((id: string | null) => {
@@ -145,10 +243,11 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
 
   const setSizeId = useCallback(
     // a new size re-lays the design to fit it (one undo puts it back)
+    // every slide of a carousel shares one size, so they all re-lay together
     (id: string) => {
-      if (id !== doc.sizeId) setDoc(adaptDoc(doc, id));
+      if (id !== doc.sizeId) setDeckH({ ...deck, slides: deck.slides.map((s) => adaptDoc(s, id)) });
     },
-    [doc, setDoc],
+    [deck, doc.sizeId, setDeckH],
   );
   const setBackground = useCallback(
     (fill: Fill) => setDoc({ ...doc, background: fill }, { coalesce: "bg" }),
@@ -184,10 +283,10 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   );
   const reskin = useCallback(
     (from: StudioBrand, to: StudioBrand) => {
-      const next = reskinDoc(doc, from, to);
-      if (next !== doc) setDoc(next);
+      const slides = deck.slides.map((s) => reskinDoc(s, from, to));
+      if (slides.some((s, i) => s !== deck.slides[i])) setDeckH({ ...deck, slides });
     },
-    [doc, setDoc],
+    [deck, setDeckH],
   );
 
   const addLayer = useCallback(
@@ -275,26 +374,26 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   );
 
   const beginGesture = useCallback(() => {
-    pushHistory(doc);
+    pushHistory(deck);
     coalesce.current = null;
-  }, [doc, pushHistory]);
+  }, [deck, pushHistory]);
 
   const undo = useCallback(() => {
     const prev = past.current.pop();
     if (!prev) return;
-    future.current.push(doc);
+    future.current.push(deck);
     coalesce.current = null;
-    setDocState(prev);
+    setDeck(prev);
     setHistVersion((v) => v + 1);
-  }, [doc]);
+  }, [deck]);
   const redo = useCallback(() => {
     const next = future.current.pop();
     if (!next) return;
-    past.current.push(doc);
+    past.current.push(deck);
     coalesce.current = null;
-    setDocState(next);
+    setDeck(next);
     setHistVersion((v) => v + 1);
-  }, [doc]);
+  }, [deck]);
 
   // a selected id whose layer has gone (undo, a template load) is simply not selected
   const selection = doc.layers.filter((l) => selectedIds.includes(l.id));
@@ -305,6 +404,13 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   void histVersion;
   return {
     doc,
+    slides: deck.slides,
+    slideIndex: deck.index,
+    goToSlide,
+    addSlide,
+    duplicateSlide,
+    removeSlide,
+    moveSlide,
     selectedIds: selection.map((l) => l.id),
     selection,
     selectedId,
