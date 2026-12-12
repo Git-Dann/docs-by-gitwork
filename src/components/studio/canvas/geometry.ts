@@ -164,32 +164,60 @@ export function snap1d(value: number, candidates: number[], threshold: number): 
 }
 
 /**
- * Snap a moving box's centre to the artboard centre/edges and to other boxes' centres/edges.
- * Returns the adjusted top-left + the guide lines to draw. Only applied to un-rotated moves (drag);
- * rotation/resize don't snap in v1.
+ * Snap a moving box the way Figma does: its left edge, centre and right edge (and top, middle and
+ * bottom) are each tried against the artboard's edges and centre and against every other box's
+ * edges and centre. The closest match within `threshold` on each axis wins and moves the box.
+ * Then every line the moved box now sits on is returned, so the stage can draw all of them: a box
+ * whose left edge AND centre both line up shows two guides. Guides are drawn over the artboard,
+ * never inside it, so they are never exported. Only applied to un-rotated moves (drag).
  */
 export interface SnapGuides {
   box: Box;
   vLines: number[]; // vertical guide x positions (design px)
   hLines: number[];
 }
+
+/** One axis: the moving box's three lines, the candidates, the threshold → offset to apply. */
+function snapAxis(own: number[], candidates: number[], threshold: number): number {
+  let best = 0;
+  let bestDist = threshold + 1e-9;
+  for (const o of own) {
+    for (const c of candidates) {
+      const d = Math.abs(c - o);
+      if (d < bestDist) {
+        bestDist = d;
+        best = c - o;
+      }
+    }
+  }
+  return bestDist <= threshold ? best : 0;
+}
+
+/** Every candidate line one of `own` sits on (within half a pixel), sorted, no repeats. */
+function linesHit(own: number[], candidates: number[]): number[] {
+  const out = new Set<number>();
+  for (const c of candidates) if (own.some((o) => Math.abs(o - c) < 0.5)) out.add(c);
+  return [...out].sort((a, b) => a - b);
+}
+
 export function snapMove(
   box: Box,
   artboard: { w: number; h: number },
   others: Box[],
   threshold: number,
 ): SnapGuides {
-  const c = centreOf(box);
-  const xCandidates = [artboard.w / 2, 0, artboard.w, ...others.map((o) => o.x + o.w / 2)];
-  const yCandidates = [artboard.h / 2, 0, artboard.h, ...others.map((o) => o.y + o.h / 2)];
-  const sx = snap1d(c.x, xCandidates, threshold);
-  const sy = snap1d(c.y, yCandidates, threshold);
-  const nx = sx.line !== null ? sx.value - box.w / 2 : box.x;
-  const ny = sy.line !== null ? sy.value - box.h / 2 : box.y;
+  const xCandidates = [0, artboard.w / 2, artboard.w, ...others.flatMap((o) => [o.x, o.x + o.w / 2, o.x + o.w])];
+  const yCandidates = [0, artboard.h / 2, artboard.h, ...others.flatMap((o) => [o.y, o.y + o.h / 2, o.y + o.h])];
+  const xsOf = (b: Box) => [b.x, b.x + b.w / 2, b.x + b.w];
+  const ysOf = (b: Box) => [b.y, b.y + b.h / 2, b.y + b.h];
+
+  const dx = snapAxis(xsOf(box), xCandidates, threshold);
+  const dy = snapAxis(ysOf(box), yCandidates, threshold);
+  const moved: Box = { ...box, x: box.x + dx, y: box.y + dy };
   return {
-    box: { ...box, x: nx, y: ny },
-    vLines: sx.line !== null ? [sx.line] : [],
-    hLines: sy.line !== null ? [sy.line] : [],
+    box: moved,
+    vLines: dx !== 0 || xsOf(box).some((v) => xCandidates.includes(v)) ? linesHit(xsOf(moved), xCandidates) : [],
+    hLines: dy !== 0 || ysOf(box).some((v) => yCandidates.includes(v)) ? linesHit(ysOf(moved), yCandidates) : [],
   };
 }
 

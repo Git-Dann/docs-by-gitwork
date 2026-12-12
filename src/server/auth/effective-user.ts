@@ -455,6 +455,11 @@ function can(user: EffectiveUser, id: string): boolean {
   return isSuperAdmin(user.role) || user.permissions.includes(id);
 }
 
+/** Use Studio, including the templates saved in it. The same `studio` permission the page uses. */
+export function canUseStudio(user: EffectiveUser): boolean {
+  return can(user, "studio");
+}
+
 /** Create and delete Pulse scans. */
 export function canManagePulse(user: EffectiveUser): boolean {
   return can(user, "pulse.manage");
