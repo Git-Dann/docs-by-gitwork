@@ -4169,3 +4169,27 @@ A background that runs across slides (a panorama) is not done; each slide has it
 - Right-to-left languages are not offered yet: the text layer doesn't set a direction.
 - Pure and tested: `screenshots/i18n.ts` (`textOf`, `localize`, `localizePatch`,
   `missingTranslations`). `export.ts` gains `rasterizeAll` + `downloadZip` so passes share a zip.
+
+## §300 — Studio Canvas: brand checks, and templates that pass them at every size
+
+- **Brand checks** in the Canvas top bar read *On brand* or *N to check*, across every slide.
+  Clicking a finding opens its slide and selects the layer. They are checks, never blocks:
+  text hard to read on what's behind it (the topmost solid shape under it or the background,
+  4.5:1, or 3:1 from 36px; a picture behind can't be judged so isn't), a font that isn't the
+  brand's, a colour outside the palette (text, shape fill and stroke, background; a little
+  tolerance), text off the canvas or in the size's safe area. Pure and tested
+  (`canvas/brand-checks.ts`).
+- **The templates now pass their own brand's checks at every size**, which they didn't:
+  - Story: drawn in the band between the safe areas (app controls top and bottom), with
+    anything edge to edge stretched back to full height. Text had sat under the reply bar.
+  - Landscape (Wide, the LinkedIn banner): drawn in a square column the canvas's height (left
+    for Wide, right for the banner, clear of the profile photo). The templates size type by the
+    width and space it by the height, so Wide crowded and the banner ran off the canvas.
+  - Call to action: the button label is the first brand colour that reads on the button
+    (Gitwork: navy on blue, 4.9:1; white was 3.7:1). Title: a small eyebrow uses the accent only
+    where it reads on the ground. Feature: the body follows the headline instead of a fixed
+    share of the height, so the two can't overlap.
+  - Switching brand now also maps the old brand's ground colour to the new one's.
+- `canvas/build.ts` holds `buildDoc` (out of `model.ts`, to keep `resize.ts` and `selection.ts`
+  out of a cycle). `build.test.ts` builds every template at every size for two brands and
+  requires no findings, no overlapping text and nothing off the canvas.

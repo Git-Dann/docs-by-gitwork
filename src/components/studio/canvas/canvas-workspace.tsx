@@ -20,8 +20,11 @@ import { Stage } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
 import { ArtboardView } from "./layer-view";
-import { CANVAS_SIZES, brandLogoOptions, buildDoc, makeImage, makeShape, makeText, sizeById, type CanvasDoc } from "./model";
+import { CANVAS_SIZES, brandLogoOptions, makeImage, makeShape, makeText, sizeById, type CanvasDoc } from "./model";
+import { buildDoc } from "./build";
 import { adaptDoc } from "./resize";
+import { brandChecks } from "./brand-checks";
+import { BrandChecksButton, type SlideCheck } from "./brand-checks-button";
 import { cloneLayers, parseClipboard } from "./selection";
 import type { Layer } from "./model";
 import { useCanvas } from "./use-canvas";
@@ -154,6 +157,7 @@ export function CanvasWorkspace() {
   const clipboardStamp = useRef("");
 
   const size = sizeById(api.doc.sizeId);
+  const checks = useMemo<SlideCheck[]>(() => api.slides.flatMap((d, slide) => brandChecks(d, size, brand).map((c) => ({ ...c, slide }))), [api.slides, size, brand]);
 
   // ── re-skin on brand change ──
   // Switching the brand restyles the canvas — colour, fonts, logo — the way the other Studio modes
@@ -443,6 +447,14 @@ export function CanvasWorkspace() {
         </div>
 
         <div className="ml-auto flex flex-wrap items-center gap-2">
+          <BrandChecksButton
+            checks={checks}
+            slides={api.slides.length}
+            onPick={(c) => {
+              if (c.slide !== api.slideIndex) api.goToSlide(c.slide);
+              api.select(c.layerId);
+            }}
+          />
           <span className="font-mono text-[11px] tabular-nums text-[var(--text-4)]">
             {size.w} × {size.h}
           </span>

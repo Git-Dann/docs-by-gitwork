@@ -8,6 +8,7 @@
 // a template's layers — they're ordinary editable layers.
 
 import type { StudioBrand } from "../brand";
+import { AA_NORMAL, contrastRatio, ensureContrast } from "@/lib/contrast";
 import { fontStack } from "../screenshots/config";
 import type { Fill } from "../screenshots/config";
 
@@ -186,12 +187,15 @@ export function mutedFor(brand: StudioBrand): string {
 }
 
 // A template reads the active brand so its seeded layers are on-brand from the first click.
-function ink(brand: StudioBrand): { bg: Fill; onBg: string; muted: string; accent: string } {
+function ink(brand: StudioBrand): { bg: Fill; onBg: string; muted: string; accent: string; accentText: string } {
+  const accent = brand.colors.accent;
   return {
     bg: { kind: "solid", color: brand.colors.primary },
     onBg: brand.colors.onDark,
     muted: mutedFor(brand),
-    accent: brand.colors.accent,
+    accent,
+    // Small text in the accent only where the accent reads on the ground; else the light ink (§300).
+    accentText: contrastRatio(accent, brand.colors.primary) >= AA_NORMAL ? accent : brand.colors.onDark,
   };
 }
 const displayFont = (b: StudioBrand) => b.fontIds.display;
@@ -259,7 +263,7 @@ export const CANVAS_TEMPLATES: CanvasTemplate[] = [
           font: monoFont(brand),
           sizePx: Math.round(w * 0.022),
           weight: 600,
-          color: t.accent,
+          color: t.accentText,
           letterSpacing: 0.18,
           uppercase: true,
           x: p,
@@ -335,6 +339,12 @@ export const CANVAS_TEMPLATES: CanvasTemplate[] = [
       const t = ink(brand);
       const p = pad(w);
       const half = Math.round(h * 0.46);
+      // The body follows the headline (two lines' room) rather than a fixed share of the height,
+      // so the two never overlap whatever the size (§300).
+      const headSize = Math.round(w * 0.06);
+      const headY = half + p * 2;
+      const headH = Math.round(headSize * 1.04 * 2);
+      const bodySize = Math.round(w * 0.03);
       const layers: Layer[] = [
         makeShape({
           name: "Image area",
@@ -351,27 +361,27 @@ export const CANVAS_TEMPLATES: CanvasTemplate[] = [
           name: "Headline",
           text: "The feature, named plainly.",
           font: displayFont(brand),
-          sizePx: Math.round(w * 0.06),
+          sizePx: headSize,
           weight: brand.fontWeights.display,
           color: t.onBg,
           lineHeight: 1.04,
           x: p,
-          y: half + p * 2,
+          y: headY,
           w: w - p * 2,
-          h: Math.round(h * 0.16),
+          h: headH,
         }),
         makeText({
           name: "Body",
           text: "One or two sentences of supporting copy that explains what it is and why it matters.",
           font: bodyFont(brand),
-          sizePx: Math.round(w * 0.03),
+          sizePx: bodySize,
           weight: 400,
           color: t.muted,
           lineHeight: 1.4,
           x: p,
-          y: half + Math.round(h * 0.26),
+          y: headY + headH + Math.round(p * 0.4),
           w: w - p * 2,
-          h: Math.round(h * 0.2),
+          h: Math.round(bodySize * 1.4 * 3),
         }),
       ];
       return { sizeId: "", background: t.bg, layers };
@@ -429,7 +439,9 @@ export const CANVAS_TEMPLATES: CanvasTemplate[] = [
       const p = pad(w);
       const btnW = Math.round(w * 0.42);
       const btnH = Math.round(h * 0.08);
-      const onAccent = brand.colors.onDark; // best-effort; editable afterwards
+      // The label must read on the button (§300): the first brand colour that does, else the light
+      // ink walked until it does. Gitwork's white on its blue is 3.7:1, its navy 4.9:1.
+      const onAccent = [brand.colors.onDark, brand.colors.primary, brand.colors.ink].find((c) => contrastRatio(c, t.accent) >= AA_NORMAL) ?? ensureContrast(brand.colors.onDark, t.accent, AA_NORMAL);
       const layers: Layer[] = [
         makeText({
           name: "Headline",
@@ -520,6 +532,7 @@ export function reskinDoc(doc: CanvasDoc, from: StudioBrand, to: StudioBrand): C
   const t = rolesOf(to);
 
   const remapColor = (c: string): string => {
+    if (sameColor(c, f.bg)) return t.bg; // e.g. a button label in the brand's ground colour
     if (sameColor(c, f.onBg)) return t.onBg;
     if (sameColor(c, f.accent)) return t.accent;
     if (sameColor(c, f.muted)) return t.muted;
@@ -577,12 +590,6 @@ export function reskinDoc(doc: CanvasDoc, from: StudioBrand, to: StudioBrand): C
 }
 
 /** Build a doc from a template at a chosen size, stamping the sizeId in. */
-export function buildDoc(templateId: string, sizeId: string, brand: StudioBrand): CanvasDoc {
-  const size = sizeById(sizeId);
-  const doc = templateById(templateId).build(brand, size.w, size.h);
-  return { ...doc, sizeId };
-}
-
 // Resolve a layer's font id to a CSS font-family stack (bundled or brand-registered).
 export { fontStack };
 
