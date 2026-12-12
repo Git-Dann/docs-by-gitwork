@@ -1048,3 +1048,4 @@ be resolved by reading. Do not renumber either one.
 - **§290** — My work, calm: one list first, everything else when you want it
 - **§291** — My work never goes to an AI: Dispatch stops reading it
 - **§292** — Studio Canvas: templates saved in Foundry, a Logo tool, Figma-style guides, a tidier rail
+- **§293** — Studio Canvas: several layers at once, copy and paste, zoom, safe areas

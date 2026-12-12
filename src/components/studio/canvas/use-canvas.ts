@@ -9,6 +9,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CanvasDoc, Layer, TextLayer } from "./model";
 import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, reskinDoc, sizeById } from "./model";
+import { cloneLayers } from "./selection";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
 
@@ -36,6 +37,11 @@ function loadPersistedDoc(fallback: CanvasDoc): CanvasDoc {
 
 export interface CanvasApi {
   doc: CanvasDoc;
+  /** Every selected layer's id, in the order they were picked. */
+  selectedIds: string[];
+  /** The selected layers, in paint order. */
+  selection: Layer[];
+  /** The one selected layer's id, or null when none or several are selected. */
   selectedId: string | null;
   selected: Layer | null;
   editingId: string | null;
@@ -44,6 +50,9 @@ export interface CanvasApi {
   canRedo: boolean;
 
   select: (id: string | null) => void;
+  /** Shift-click: add a layer to the selection, or take it out. */
+  toggleSelect: (id: string) => void;
+  selectMany: (ids: string[]) => void;
   setEditing: (id: string | null) => void;
 
   setSizeId: (id: string) => void;
@@ -55,8 +64,15 @@ export interface CanvasApi {
 
   addLayer: (layer: Layer, opts?: { select?: boolean }) => void;
   update: (id: string, patch: Partial<Layer>, opts?: { history?: boolean; coalesce?: string }) => void;
+  /** Patch several layers as one step (one undo). */
+  updateMany: (patches: Record<string, Partial<Layer>>, opts?: { history?: boolean; coalesce?: string }) => void;
   remove: (id: string) => void;
+  removeMany: (ids: string[]) => void;
   duplicate: (id: string) => void;
+  /** Copies of these layers, a little down and right, selected. */
+  duplicateMany: (ids: string[]) => void;
+  /** Add layers from the clipboard (already given fresh ids), selected. */
+  pasteLayers: (layers: Layer[]) => void;
   reorder: (id: string, dir: -1 | 1) => void;
   toFront: (id: string) => void;
   toBack: (id: string) => void;
@@ -68,7 +84,7 @@ export interface CanvasApi {
 
 export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>[2]): CanvasApi {
   const [doc, setDocState] = useState<CanvasDoc>(initial);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [hydrated, setHydrated] = useState(false);
   const past = useRef<CanvasDoc[]>([]);
@@ -114,8 +130,16 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
   );
 
   const select = useCallback((id: string | null) => {
-    setSelectedId(id);
+    setSelectedIds(id ? [id] : []);
     setEditingId((e) => (e && e !== id ? null : e));
+  }, []);
+  const toggleSelect = useCallback((id: string) => {
+    setSelectedIds((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
+    setEditingId(null);
+  }, []);
+  const selectMany = useCallback((ids: string[]) => {
+    setSelectedIds([...new Set(ids)]);
+    setEditingId(null);
   }, []);
 
   const setSizeId = useCallback(
@@ -130,7 +154,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     (templateId: string) => {
       const next = buildDoc(templateId, doc.sizeId || sizeById("").id, brand);
       setDoc(next);
-      setSelectedId(null);
+      setSelectedIds([]);
       setEditingId(null);
     },
     [doc.sizeId, brand, setDoc],
@@ -140,7 +164,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
       // keep the current artboard size — a saved template carries its own, but the user's chosen
       // canvas size should win so the template drops onto the size they're working at.
       setDoc({ ...next, sizeId: doc.sizeId || next.sizeId });
-      setSelectedId(null);
+      setSelectedIds([]);
       setEditingId(null);
     },
     [doc.sizeId, setDoc],
@@ -166,7 +190,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     (layer: Layer, opts?: { select?: boolean }) => {
       setDoc({ ...doc, layers: [...doc.layers, layer] });
       if (opts?.select ?? true) {
-        setSelectedId(layer.id);
+        setSelectedIds([layer.id]);
         setEditingId(null);
       }
     },
@@ -183,25 +207,40 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     [doc, setDoc],
   );
 
-  const remove = useCallback(
-    (id: string) => {
-      setDoc({ ...doc, layers: doc.layers.filter((l) => l.id !== id) });
-      setSelectedId((s) => (s === id ? null : s));
-      setEditingId((e) => (e === id ? null : e));
+  const updateMany = useCallback(
+    (patches: Record<string, Partial<Layer>>, opts?: { history?: boolean; coalesce?: string }) => {
+      if (!Object.keys(patches).length) return;
+      setDoc({ ...doc, layers: doc.layers.map((l) => (patches[l.id] ? ({ ...l, ...patches[l.id] } as Layer) : l)) }, opts);
     },
     [doc, setDoc],
   );
 
-  const duplicate = useCallback(
-    (id: string) => {
-      const src = doc.layers.find((l) => l.id === id);
-      if (!src) return;
-      const copy = { ...src, id: `${src.type}-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e5)}`, x: src.x + 24, y: src.y + 24 } as Layer;
-      setDoc({ ...doc, layers: [...doc.layers, copy] });
-      setSelectedId(copy.id);
+  const removeMany = useCallback(
+    (ids: string[]) => {
+      if (!ids.length) return;
+      setDoc({ ...doc, layers: doc.layers.filter((l) => !ids.includes(l.id)) });
+      setSelectedIds((cur) => cur.filter((x) => !ids.includes(x)));
+      setEditingId((e) => (e && ids.includes(e) ? null : e));
     },
     [doc, setDoc],
   );
+  const remove = useCallback((id: string) => removeMany([id]), [removeMany]);
+
+  const pasteLayers = useCallback(
+    (layers: Layer[]) => {
+      if (!layers.length) return;
+      setDoc({ ...doc, layers: [...doc.layers, ...layers] });
+      setSelectedIds(layers.map((l) => l.id));
+      setEditingId(null);
+    },
+    [doc, setDoc],
+  );
+  const duplicateMany = useCallback(
+    // copies keep their paint order and land on top, in the order they sat in the doc
+    (ids: string[]) => pasteLayers(cloneLayers(doc.layers.filter((l) => ids.includes(l.id)), 24)),
+    [doc.layers, pasteLayers],
+  );
+  const duplicate = useCallback((id: string) => duplicateMany([id]), [duplicateMany]);
 
   const reorder = useCallback(
     (id: string, dir: -1 | 1) => {
@@ -253,12 +292,17 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     setHistVersion((v) => v + 1);
   }, [doc]);
 
-  const selected = doc.layers.find((l) => l.id === selectedId) ?? null;
+  // a selected id whose layer has gone (undo, a template load) is simply not selected
+  const selection = doc.layers.filter((l) => selectedIds.includes(l.id));
+  const selected = selection.length === 1 ? selection[0] : null;
+  const selectedId = selected?.id ?? null;
 
   // histVersion is referenced so can-undo/redo recompute; eslint sees the read below.
   void histVersion;
   return {
     doc,
+    selectedIds: selection.map((l) => l.id),
+    selection,
     selectedId,
     selected,
     editingId,
@@ -266,6 +310,8 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     canUndo: past.current.length > 0,
     canRedo: future.current.length > 0,
     select,
+    toggleSelect,
+    selectMany,
     setEditing: setEditingId,
     setSizeId,
     setBackground,
@@ -275,8 +321,12 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     reskin,
     addLayer,
     update,
+    updateMany,
     remove,
+    removeMany,
     duplicate,
+    duplicateMany,
+    pasteLayers,
     reorder,
     toFront,
     toBack,
