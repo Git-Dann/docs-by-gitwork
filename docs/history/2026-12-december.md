@@ -4123,3 +4123,21 @@ A background that runs across slides (a panorama) is not done; each slide has it
 - **Opening an older design still works:** each mode's localStorage loader became an exported
   normaliser (`normalizeScreenshotState`, `normalizeIconState`) that merges what was saved over
   today's defaults, and an opened design goes through the same one.
+
+## §297 — Studio App Icons: home screen, small sizes, safe zone, compare, and four more platforms
+
+- **The preview has four views.** *Shapes* (as before, plus a **Show Android safe zone** toggle
+  that draws the 66dp circle, 66/72 of the visible icon, and warns when the artwork is wider);
+  *Home screen*, the icon top-left among placeholder apps on a light and a dark wallpaper with the
+  **App name** under it; *Small sizes*, at the real 16–60px it is seen at; *Compare*, up to three
+  pinned versions beside the current one, each with **Use this**. Pins stay in memory only (each
+  carries its artwork; a few would fill the browser's storage); Saved (§296) keeps one for good.
+- **Web, macOS and watchOS** join iOS and Android as platforms (off by default):
+  - Web: `favicon.ico` (16/32/48, PNG-in-ICO), favicon PNGs, `apple-touch-icon.png`, 192/512,
+    a maskable 512 with the art inside the middle 80%, and `site.webmanifest` named after the app.
+    The `<head>` lines are in the README.
+  - macOS: the full `AppIcon.appiconset`, the art on Apple's 824/1024 rounded tile with
+    transparent corners (macOS doesn't mask icons). No drop shadow.
+  - watchOS: the single-size 1024, square and full-bleed (the watch crops it to a circle).
+- The formats are pure and tested (`icons/icon-formats.ts`): the ICO writer, both Contents.json
+  files and the manifest.

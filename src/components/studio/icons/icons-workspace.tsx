@@ -16,9 +16,12 @@ import { btnPrimary, btnSecondary, Field, PanelHeader, SectionRule, Segmented, T
 import { exportIcons } from "./export-icons";
 import { IconArt } from "./icon-art";
 import { ShapePreview } from "./shape-preview";
+import { HomeScreenPreview, SafeZoneOverlay, SmallSizes, type IconLook } from "./icon-previews";
+import { MASKABLE_SAFE } from "./icon-formats";
 import {
   DARK_ART_MODES,
   DEFAULT_ICON_STATE,
+  ANDROID_SAFE_IN_VISIBLE,
   ICON_UPLOAD_HINT,
   MAX_ICON_UPLOAD_BYTES,
   MAX_ICON_UPLOAD_LABEL,
@@ -26,6 +29,7 @@ import {
   SHAPES,
   STORAGE_KEY_ICONS,
   darkArtFilter,
+  fillBase,
   type BackgroundTheme,
   type DarkArtMode,
   type IconState,
@@ -58,6 +62,14 @@ const CHECKER =
   "repeating-conic-gradient(#e6e6ea 0% 25%, #ffffff 0% 50%) 50% / 16px 16px";
 
 const MASTER = 1024;
+const MAX_PINNED = 3;
+type PreviewView = "shapes" | "home" | "small" | "compare";
+const PREVIEW_VIEWS: { value: PreviewView; label: string }[] = [
+  { value: "shapes", label: "Shapes" },
+  { value: "home", label: "Home screen" },
+  { value: "small", label: "Small sizes" },
+  { value: "compare", label: "Compare" },
+];
 
 export function IconsWorkspace() {
   const [state, setState] = useState<IconState>(DEFAULT_ICON_STATE);
@@ -66,6 +78,11 @@ export function IconsWorkspace() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [uploadNote, setUploadNote] = useState<{ kind: "error" | "warn"; text: string } | null>(null);
   const nodeRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const [view, setView] = useState<PreviewView>("shapes");
+  const [safeZone, setSafeZone] = useState(false);
+  // Versions pinned to compare side by side. Kept in memory only: each holds its own artwork, and
+  // a few of those would fill the browser's storage. Save one in Foundry to keep it.
+  const [pinned, setPinned] = useState<{ id: number; state: IconState }[]>([]);
   const { brand } = useStudioBrand();
   const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
 
@@ -139,12 +156,21 @@ export function IconsWorkspace() {
     setProgress({ done: 0, total: 1 });
     try {
       await document.fonts.ready;
-      await exportIcons(nodes, { tinted: state.tinted, platforms: state.platforms }, (done, total) => setProgress({ done, total }));
+      const base = fillBase(state.light.fill);
+      await exportIcons(nodes, { tinted: state.tinted, platforms: state.platforms, web: { appName: state.appName, themeColor: base, backgroundColor: base } }, (done, total) => setProgress({ done, total }));
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [state.foreground, state.tinted, state.platforms]);
+  }, [state.foreground, state.tinted, state.platforms, state.appName, state.light.fill]);
+
+  const anyPlatform = Object.values(state.platforms).some(Boolean);
+  const lookOf = (st: IconState, which: "light" | "dark"): IconLook => {
+    const dImg = st.darkArt.mode === "upload" ? st.darkArt.image ?? st.foreground : st.foreground;
+    return which === "light"
+      ? { fill: st.light.fill, image: st.foreground, fgScale: st.fgScale }
+      : { fill: st.dark.fill, image: dImg, fgScale: st.fgScale, imageFilter: st.darkArt.mode === "upload" ? undefined : darkArtFilter(st.darkArt.mode) };
+  };
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 lg:flex-row">
@@ -179,6 +205,10 @@ export function IconsWorkspace() {
             ) : null}
           </Field>
 
+          <Field label="App name" hint="under the icon, and in the web manifest">
+            <input className="app-input w-full" value={state.appName} maxLength={40} onChange={(e) => patch({ appName: e.target.value })} />
+          </Field>
+
           <Slider label="Artwork size" value={state.fgScale} min={30} max={100} step={1} suffix="%" onChange={(v) => patch({ fgScale: v })} />
 
           <Field label="Dark-mode artwork" hint="on the dark background">
@@ -210,6 +240,9 @@ export function IconsWorkspace() {
             <div className="space-y-2.5">
               <Toggle checked={state.platforms.ios} onChange={(v) => patch({ platforms: { ...state.platforms, ios: v } })} label="iOS (AppIcon.appiconset)" />
               <Toggle checked={state.platforms.android} onChange={(v) => patch({ platforms: { ...state.platforms, android: v } })} label="Android (adaptive + legacy)" />
+              <Toggle checked={state.platforms.web} onChange={(v) => patch({ platforms: { ...state.platforms, web: v } })} label="Web (favicon, PWA manifest)" />
+              <Toggle checked={state.platforms.macos} onChange={(v) => patch({ platforms: { ...state.platforms, macos: v } })} label="macOS (AppIcon.appiconset)" />
+              <Toggle checked={state.platforms.watchos} onChange={(v) => patch({ platforms: { ...state.platforms, watchos: v } })} label="watchOS (AppIcon.appiconset)" />
             </div>
           </Field>
 
@@ -226,7 +259,10 @@ export function IconsWorkspace() {
       {/* ── Preview + export ── */}
       <section className="widget-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-2)] px-5 py-3">
-          <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">02 // PREVIEW · LIGHT · DARK · SHAPES</span>
+          <div className="flex flex-wrap items-center gap-3">
+            <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">02 // PREVIEW</span>
+            <Segmented value={view} options={PREVIEW_VIEWS} onChange={setView} />
+          </div>
           <div className="flex items-center gap-2">
             <SavedDesignsButton
               kind="icons"
@@ -235,7 +271,7 @@ export function IconsWorkspace() {
               current={state}
               onOpen={(d) => setState(normalizeIconState(d))}
             />
-            <button type="button" className={btnPrimary} disabled={busy || !state.foreground || (!state.platforms.ios && !state.platforms.android)} onClick={doDownload}>
+            <button type="button" className={btnPrimary} disabled={busy || !state.foreground || !anyPlatform} onClick={doDownload}>
               <ArrowDownTrayIcon className="h-4 w-4" />
               {busy && progress ? `${progress.done}/${progress.total}…` : "Download catalogs"}
             </button>
@@ -245,8 +281,14 @@ export function IconsWorkspace() {
         <div className="min-h-0 flex-1 overflow-auto bg-[var(--surface-canvas)] p-6">
           {!state.foreground ? (
             <p className="text-[13px] text-[var(--text-4)]">Upload a transparent app-icon artwork to preview it.</p>
-          ) : (
+          ) : view === "shapes" ? (
             <div className="space-y-8">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                <Toggle checked={safeZone} onChange={setSafeZone} label="Show Android safe zone" />
+                {safeZone && state.platforms.android && state.fgScale > ANDROID_SAFE_IN_VISIBLE * 100 ? (
+                  <span className="text-[12px] text-[#B45309]">The artwork is wider than the safe circle; some launchers will clip it.</span>
+                ) : null}
+              </div>
               {appearances.map((ap) => (
                 <div key={ap.key}>
                   <div className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{ap.label}</div>
@@ -254,7 +296,10 @@ export function IconsWorkspace() {
                     {SHAPES.map((shape) => (
                       <div key={shape.id} className="flex flex-col items-center gap-2">
                         <div className="rounded-[18px] p-2" style={{ background: CHECKER }}>
-                          <ShapePreview size={112} fill={ap.fill} image={ap.image} fgScale={state.fgScale} shape={shape.id} grayscale={ap.grayscale} imageFilter={ap.imageFilter} />
+                          <div className="relative">
+                            <ShapePreview size={112} fill={ap.fill} image={ap.image} fgScale={state.fgScale} shape={shape.id} grayscale={ap.grayscale} imageFilter={ap.imageFilter} />
+                            {safeZone ? <SafeZoneOverlay size={112} /> : null}
+                          </div>
                         </div>
                         <span className="font-mono text-[10px] uppercase tracking-[0.1em] text-[var(--text-4)]">{shape.label}</span>
                       </div>
@@ -262,6 +307,57 @@ export function IconsWorkspace() {
                   </div>
                 </div>
               ))}
+            </div>
+          ) : view === "home" ? (
+            <div className="flex flex-wrap gap-6">
+              {appearances.map((ap) => (
+                <div key={ap.key} className="flex flex-col gap-2">
+                  <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{ap.label}</span>
+                  <HomeScreenPreview look={{ fill: ap.fill, image: ap.image, fgScale: state.fgScale, imageFilter: ap.imageFilter, grayscale: ap.grayscale }} appName={state.appName} dark={ap.key !== "light"} />
+                </div>
+              ))}
+            </div>
+          ) : view === "small" ? (
+            <div className="space-y-8">
+              <p className="text-[12px] text-[var(--text-3)]">Actual size. Fine detail and thin strokes vanish first; if it stops reading at 29px, simplify the artwork.</p>
+              {appearances.map((ap) => (
+                <div key={ap.key}>
+                  <div className="mb-3 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{ap.label}</div>
+                  <SmallSizes look={{ fill: ap.fill, image: ap.image, fgScale: state.fgScale, imageFilter: ap.imageFilter, grayscale: ap.grayscale }} />
+                </div>
+              ))}
+            </div>
+          ) : (
+            <div className="space-y-4">
+              <div className="flex flex-wrap items-center gap-3">
+                <button type="button" className={btnSecondary} disabled={pinned.length >= MAX_PINNED} onClick={() => setPinned((p) => [...p, { id: Date.now(), state }])}>
+                  Pin this version
+                </button>
+                <span className="text-[12px] text-[var(--text-4)]">
+                  {pinned.length >= MAX_PINNED ? `Up to ${MAX_PINNED} at once.` : "Pin a version, change the design, pin again. Pins last until you leave; use Saved to keep one."}
+                </span>
+              </div>
+              <div className="flex flex-wrap gap-6">
+                {[{ id: 0, state }, ...pinned].map((v, i) => (
+                  <div key={v.id} className="flex flex-col gap-2">
+                    <div className="flex h-5 items-center justify-between gap-2">
+                      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">{i === 0 ? "Current" : `Pinned ${i}`}</span>
+                      {i > 0 ? (
+                        <span className="flex gap-3 text-[12px] font-medium">
+                          <button type="button" className="text-[var(--brand-600)]" onClick={() => setState(v.state)}>
+                            Use this
+                          </button>
+                          <button type="button" className="text-[var(--danger-500)]" onClick={() => setPinned((p) => p.filter((x) => x.id !== v.id))}>
+                            Remove
+                          </button>
+                        </span>
+                      ) : null}
+                    </div>
+                    <HomeScreenPreview look={lookOf(v.state, "light")} appName={v.state.appName} dark={false} />
+                    <HomeScreenPreview look={lookOf(v.state, "dark")} appName={v.state.appName} dark />
+                  </div>
+                ))}
+              </div>
             </div>
           )}
         </div>
@@ -284,6 +380,9 @@ export function IconsWorkspace() {
         </div>
         <div ref={(el) => register("bg", el)} style={{ width: MASTER, height: MASTER }}>
           <IconArt size={MASTER} fill={state.light.fill} image={state.foreground} fgScale={state.fgScale} layer="background" />
+        </div>
+        <div ref={(el) => register("maskable", el)} style={{ width: MASTER, height: MASTER }}>
+          <IconArt size={MASTER} fill={state.light.fill} image={state.foreground} fgScale={state.fgScale * MASKABLE_SAFE} layer="composite" />
         </div>
         <div ref={(el) => register("mono", el)} style={{ width: MASTER, height: MASTER }}>
           <IconArt size={MASTER} image={state.foreground} fgScale={state.fgScale} layer="mono" />
