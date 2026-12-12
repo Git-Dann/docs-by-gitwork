@@ -15,8 +15,36 @@ export const LIBRARY_MAX_CHARS = 2_000_000;
 /** About a page of text per passage, so a search hit is quotable on its own. */
 export const PASSAGE_CHARS = 1_400;
 
-export type LibraryKind = "pdf" | "word" | "excel" | "slides" | "csv" | "text" | "image";
+/** "web" is a page added as a link (§303); a link to a PDF or text file takes that file's kind. */
+export type LibraryKind = "pdf" | "word" | "excel" | "slides" | "csv" | "text" | "image" | "web";
 export type LibraryStatus = "processing" | "ready" | "review" | "failed";
+/**
+ * How much Dispatch trusts a source (§303), after Afterdesk's "Source priority": a pinned source is
+ * searched first, a lowered one only counts when nothing better matches, an excluded one is kept in
+ * the library but never read.
+ */
+export type LibraryPriority = "pin" | "normal" | "lower" | "exclude";
+export const PRIORITY_ORDER: LibraryPriority[] = ["pin", "normal", "lower", "exclude"];
+export const PRIORITY_LABEL: Record<LibraryPriority, string> = { pin: "Pin", normal: "Normal", lower: "Lower", exclude: "Exclude" };
+export const PRIORITY_MEANS: Record<LibraryPriority, string> = {
+  pin: "Searched first: Dispatch treats it as the authority.",
+  normal: "Ranked by how well it matches.",
+  lower: "Only used when nothing better matches.",
+  exclude: "Kept in the library, never read.",
+};
+export const asPriority = (p: string | null | undefined): LibraryPriority => (PRIORITY_ORDER.includes(p as LibraryPriority) ? (p as LibraryPriority) : "normal");
+
+/**
+ * A passage's score with its source's priority applied. A pin lifts it above any unpinned passage
+ * that matches as well; a lower sits below every normal one that matches at all.
+ */
+export function weighScore(score: number, priority: LibraryPriority): number {
+  if (score <= 0 || priority === "exclude") return 0;
+  if (priority === "pin") return score + 60;
+  if (priority === "lower") return Math.max(1, score - 200);
+  return score;
+}
+
 /** Who Dispatch reads a file for: Admins and Super Admins only (the default), or everyone at Gitwork. */
 export type LibraryAudience = "admins" | "everyone";
 
@@ -28,6 +56,7 @@ export const KIND_LABEL: Record<LibraryKind, string> = {
   csv: "CSV",
   text: "Text",
   image: "Image",
+  web: "Web page",
 };
 
 export const STATUS_LABEL: Record<LibraryStatus, string> = {

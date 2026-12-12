@@ -7145,7 +7145,7 @@ model LibraryFile {
   workspaceId  String
   title        String
   fileName     String
-  /// pdf | word | excel | slides | csv | text | image (src/lib/dispatch/library.ts).
+  /// pdf | word | excel | slides | csv | text | image | web (src/lib/dispatch/library.ts).
   kind         String
   mimeType     String
   sizeBytes    Int
@@ -7163,11 +7163,22 @@ model LibraryFile {
   citedCount   Int       @default(0)
   lastCitedAt  DateTime?
   uploadedById String?
+  /// A source of truth added as a link (§303): the page it's fetched from, and fetched again weekly.
+  /// Null for an upload. `file` then holds the bytes as last fetched.
+  sourceUrl    String?
+  fetchedAt    DateTime?
+  /// Optional (§303): read only for people who can open this client, and offered when drafting its tasks.
+  clientId     String?
+  /// How much Dispatch trusts it (§303, from Afterdesk's "Source priority"): pin (searched first) |
+  /// normal | lower (only when nothing better matches) | exclude (kept, never read).
+  priority     String    @default("normal")
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 
   @@index([workspaceId, updatedAt])
   @@index([workspaceId, fileName])
+  @@index([workspaceId, clientId])
+  @@index([sourceUrl, fetchedAt])
 }
 
 /// About a page of a LibraryFile's text, so a search finds and quotes the right part (§245).

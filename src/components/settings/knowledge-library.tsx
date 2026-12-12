@@ -14,6 +14,11 @@
  *  - with files: four figures, then the table, its rare actions in one ⋯ menu per row;
  *  - every dialog is padded (they weren't: `Modal` leaves the body to its caller);
  *  - how it works is three steps, not a list of sentences.
+ *
+ * Links as sources of truth (§303), Dan: "allow me to add resources, not only files, but URLS
+ * sources of truth I want it to reference". "Add a link" beside the upload: Foundry fetches the
+ * page, reads it like a file and fetches it again weekly. Any entry can be tied to one client, and
+ * given a weight (Pin · Normal · Lower · Exclude), from Afterdesk's "Source priority" design.
  */
 
 import { useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
@@ -24,11 +29,14 @@ import {
   ArrowPathIcon,
   ArrowUpTrayIcon,
   BookOpenIcon,
+  CheckIcon,
   ChatBubbleBottomCenterTextIcon,
   CurrencyPoundIcon,
   DocumentMagnifyingGlassIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
+  GlobeAltIcon,
+  LinkIcon,
   LockClosedIcon,
   MagnifyingGlassIcon,
   ScaleIcon,
@@ -47,18 +55,24 @@ import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
+import { useClientList } from "@/hooks/use-proposals";
 import { cn, formatRelative } from "@/lib/format";
 import {
   ACCEPT_ATTR,
   ACCEPTED_HINT,
   KIND_LABEL,
   LIBRARY_MAX_BYTES,
+  PRIORITY_LABEL,
+  PRIORITY_MEANS,
+  PRIORITY_ORDER,
   STATUS_LABEL,
   formatBytes,
   type LibraryAudience,
   type LibraryKind,
+  type LibraryPriority,
   type LibraryStatus,
 } from "@/lib/dispatch/library";
+import { linkName } from "@/lib/dispatch/web-page";
 import type { LibraryList, LibraryRow } from "@/server/dispatch/library";
 
 export const LIBRARY_KEY = ["dispatch-library"];
@@ -98,7 +112,7 @@ function StatusText({ status, detail }: { status: LibraryStatus; detail?: string
 
 /** A file's type as a small page with its extension on it. */
 function KindTile({ kind }: { kind: LibraryKind }) {
-  const ext = kind === "slides" ? "PPT" : kind === "excel" ? "XLS" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : kind === "text" ? "TXT" : kind.toUpperCase();
+  const ext = kind === "slides" ? "PPT" : kind === "excel" ? "XLS" : kind === "word" ? "DOC" : kind === "image" ? "IMG" : kind === "text" ? "TXT" : kind === "web" ? "WEB" : kind.toUpperCase();
   return (
     <span
       aria-hidden
@@ -108,6 +122,85 @@ function KindTile({ kind }: { kind: LibraryKind }) {
       <span className="absolute right-[-1px] top-[-1px] h-2.5 w-2.5 rounded-bl-[3px] border-b border-l border-[var(--border-1)] bg-[var(--surface-1)]" />
       {ext}
     </span>
+  );
+}
+
+/** Beside a title: only a weight that isn't Normal says anything. */
+function WeightTag({ priority }: { priority: LibraryPriority | undefined }) {
+  if (!priority || priority === "normal") return null;
+  return (
+    <span
+      title={PRIORITY_MEANS[priority]}
+      className={cn(
+        "shrink-0 rounded-[4px] px-1 text-[10px] font-medium uppercase tracking-[0.04em]",
+        priority === "pin" ? "bg-[var(--surface-brand)] text-[var(--brand-700)]" : priority === "exclude" ? "bg-[var(--danger-50)] text-[var(--danger-700)]" : "bg-[var(--surface-1)] text-[var(--text-3)]",
+      )}
+      style={MONO}
+    >
+      {PRIORITY_LABEL[priority]}
+    </span>
+  );
+}
+
+const PRIORITY_SHORT: Record<LibraryPriority, string> = { pin: "first", normal: "by match", lower: "fallback", exclude: "never" };
+
+/** Pin · Normal · Lower · Exclude, as one small segmented control (§303). In the preview dialog only. */
+function WeightControl({
+  value,
+  onChange,
+  disabled,
+  label,
+}: {
+  value: LibraryPriority;
+  onChange: (p: LibraryPriority) => void;
+  disabled?: boolean;
+  label: string;
+}) {
+  return (
+    <div role="radiogroup" aria-label={label} className="inline-flex rounded-[7px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5">
+      {PRIORITY_ORDER.map((p) => {
+        const on = value === p;
+        return (
+          <button
+            key={p}
+            type="button"
+            role="radio"
+            aria-checked={on}
+            disabled={disabled}
+            title={PRIORITY_MEANS[p]}
+            onClick={() => !on && onChange(p)}
+            className={cn(
+              "rounded-[5px] px-2 py-0.5 text-[11px] font-medium transition-colors disabled:opacity-50",
+              on
+                ? p === "exclude"
+                  ? "bg-[var(--surface-0)] text-[var(--danger-700)] shadow-sm"
+                  : p === "pin"
+                    ? "bg-[var(--surface-0)] text-[var(--brand-700)] shadow-sm"
+                    : "bg-[var(--surface-0)] text-[var(--text-1)] shadow-sm"
+                : "text-[var(--text-4)] hover:text-[var(--text-2)]",
+            )}
+          >
+            {PRIORITY_LABEL[p]}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+/** The clients a source can be tied to, as a plain select. "Every client" unties it. */
+function ClientSelect({ value, onChange, className, disabled }: { value: string | null; onChange: (id: string | null) => void; className?: string; disabled?: boolean }) {
+  const q = useClientList();
+  const clients = useMemo(() => [...(q.data?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [q.data]);
+  return (
+    <select aria-label="Client" value={value ?? ""} disabled={disabled} onChange={(e) => onChange(e.target.value || null)} className={cn("app-select-compact", className)}>
+      <option value="">Every client (company-wide)</option>
+      {clients.map((c) => (
+        <option key={c.id} value={c.id}>
+          {c.name}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -131,6 +224,7 @@ export function KnowledgeLibrary() {
   const [audience, setAudience] = useState<LibraryAudience | "all">("all");
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploadOpen, setUploadOpen] = useState(false);
+  const [linkOpen, setLinkOpen] = useState(false);
   const [previewId, setPreviewId] = useState<string | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<string[] | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
@@ -184,6 +278,9 @@ export function KnowledgeLibrary() {
       for (const id of ids) await apiFetch(`/api/dispatch/library/${id}/reread`, { method: "POST" });
     }, ids.length === 1 ? "Read again" : `${ids.length} files read again`);
 
+  const setPriorityFor = (id: string, p: LibraryPriority) =>
+    run("priority", () => apiFetch(`/api/dispatch/library/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ priority: p }) }), `${PRIORITY_LABEL[p]}: ${PRIORITY_MEANS[p]}`);
+
   const setAudienceFor = (ids: string[], a: LibraryAudience) =>
     run("audience", async () => {
       for (const id of ids) await apiFetch(`/api/dispatch/library/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ audience: a }) });
@@ -212,14 +309,20 @@ export function KnowledgeLibrary() {
     <div className="space-y-6">
       <SettingsCard
         title="Library"
-        description="Files Dispatch can read and quote when someone asks: policies, contracts, price lists, manuals, handbooks."
+        description="Files and web pages Dispatch can read and quote when someone asks: policies, contracts, price lists, manuals, a client's API docs and specs."
         right={
-          empty ? null : (
-            <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
-              <ArrowUpTrayIcon aria-hidden className="h-4 w-4" />
-              Upload files
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setLinkOpen(true)}>
+              <LinkIcon aria-hidden className="h-4 w-4" />
+              Add a link
             </Button>
-          )
+            {empty ? null : (
+              <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
+                <ArrowUpTrayIcon aria-hidden className="h-4 w-4" />
+                Upload files
+              </Button>
+            )}
+          </div>
         }
       >
         {empty ? (
@@ -344,9 +447,19 @@ export function KnowledgeLibrary() {
                                   v{f.version}
                                 </span>
                               ) : null}
+                              <WeightTag priority={f.priority} />
                             </span>
-                            <span className="block truncate text-xs text-[var(--text-4)]" title={f.fileName}>
-                              {f.fileName} · {formatBytes(f.sizeBytes)}
+                            <span className="block truncate text-xs text-[var(--text-4)]" title={f.sourceUrl ?? f.fileName}>
+                              {f.sourceUrl ? (
+                                <>
+                                  <GlobeAltIcon aria-hidden className="-mt-px mr-1 inline h-3.5 w-3.5" />
+                                  {linkName(f.sourceUrl)}
+                                  {f.fetchedAt ? ` · fetched ${formatRelative(f.fetchedAt)}` : ""}
+                                </>
+                              ) : (
+                                `${f.fileName} · ${formatBytes(f.sizeBytes)}`
+                              )}
+                              {f.client ? <span className="text-[var(--text-3)]"> · for {f.client.name}</span> : null}
                             </span>
                             {needsLook(f.status) && f.statusDetail ? (
                               <span
@@ -362,6 +475,7 @@ export function KnowledgeLibrary() {
                       <td>
                         <AudienceTag audience={f.audience} />
                       </td>
+
                       <td className="text-right tabular-nums text-sm text-[var(--text-2)]" style={MONO} title={f.lastCitedAt ? `Last used ${formatRelative(f.lastCitedAt)}` : "Not used yet"}>
                         {f.citedCount ? `${f.citedCount}×` : "—"}
                       </td>
@@ -376,6 +490,7 @@ export function KnowledgeLibrary() {
                           onPreview={() => setPreviewId(f.id)}
                           onReread={() => void reread([f.id])}
                           onAudience={(a) => void setAudienceFor([f.id], a)}
+                          onPriority={(p) => void setPriorityFor(f.id, p)}
                           onDelete={() => setConfirmDelete([f.id])}
                         />
                       </td>
@@ -403,8 +518,8 @@ export function KnowledgeLibrary() {
 
       <SettingsCard title="How Dispatch uses them">
         <ol className="grid gap-3 sm:grid-cols-3">
-          <Step n={1} icon={ArrowUpTrayIcon} title="You upload a file">
-            Choose who it&rsquo;s read for. The same name again saves a new version, keeping its settings and its count.
+          <Step n={1} icon={ArrowUpTrayIcon} title="You add a file or a link">
+            Choose who it&rsquo;s read for, and tie it to a client if it&rsquo;s theirs. A link is fetched again every week, so it stays the source of truth.
           </Step>
           <Step n={2} icon={ScissorsIcon} title="It's read once">
             Split into passages of about a page. Scans and pictures are read by Claude, on your Anthropic key.
@@ -416,6 +531,7 @@ export function KnowledgeLibrary() {
       </SettingsCard>
 
       <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />
+      <LinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} onDone={refresh} />
       {previewId ? (
         <PreviewDialog
           id={previewId}
@@ -539,6 +655,7 @@ function RowMenu({
   onPreview,
   onReread,
   onAudience,
+  onPriority,
   onDelete,
 }: {
   file: LibraryRow;
@@ -546,6 +663,7 @@ function RowMenu({
   onPreview: () => void;
   onReread: () => void;
   onAudience: (a: LibraryAudience) => void;
+  onPriority: (p: LibraryPriority) => void;
   onDelete: () => void;
 }) {
   const other: LibraryAudience = f.audience === "admins" ? "everyone" : "admins";
@@ -572,13 +690,41 @@ function RowMenu({
       <MenuItems anchor="bottom end" className={cn(menuPanel, "w-[210px]")}>
         {row(EyeIcon, "Preview", onPreview)}
         <MenuItem>
-          <a href={`/api/dispatch/library/${f.id}/file`} className={cn(menuItem, "gap-2.5")}>
-            <ArrowDownTrayIcon aria-hidden className="h-4 w-4 shrink-0" />
-            Download
-          </a>
+          {f.sourceUrl ? (
+            <a href={f.sourceUrl} target="_blank" rel="noopener noreferrer" className={cn(menuItem, "gap-2.5")}>
+              <GlobeAltIcon aria-hidden className="h-4 w-4 shrink-0" />
+              Open the page
+            </a>
+          ) : (
+            <a href={`/api/dispatch/library/${f.id}/file`} className={cn(menuItem, "gap-2.5")}>
+              <ArrowDownTrayIcon aria-hidden className="h-4 w-4 shrink-0" />
+              Download
+            </a>
+          )}
         </MenuItem>
-        {row(ArrowPathIcon, "Read again", onReread)}
+        {row(ArrowPathIcon, f.sourceUrl ? "Fetch again" : "Read again", onReread)}
         {row(Other.icon, other === "everyone" ? "Read for everyone" : "Read for Admins only", () => onAudience(other))}
+        <div className="my-1 h-px bg-[var(--border-2)]" />
+        <div className="px-2.5 pb-1 pt-1.5 text-[10px] uppercase tracking-[0.6px] text-[var(--text-4)]" style={MONO}>
+          Weight
+        </div>
+        {PRIORITY_ORDER.map((p) => (
+          <MenuItem key={p}>
+            <button
+              type="button"
+              disabled={disabled || f.priority === p}
+              onClick={() => onPriority(p)}
+              title={PRIORITY_MEANS[p]}
+              className={cn(menuItem, "gap-2.5 disabled:opacity-100", f.priority === p && "font-medium text-[var(--text-1)]")}
+            >
+              <span aria-hidden className="inline-flex w-4 justify-center">
+                {f.priority === p ? <CheckIcon className="h-4 w-4 text-[var(--brand-700)]" /> : null}
+              </span>
+              {PRIORITY_LABEL[p]}
+              <span className="ml-auto text-[11px] text-[var(--text-4)]">{PRIORITY_SHORT[p]}</span>
+            </button>
+          </MenuItem>
+        ))}
         <div className="my-1 h-px bg-[var(--border-2)]" />
         {row(TrashIcon, "Delete", onDelete, true)}
       </MenuItems>
@@ -587,10 +733,10 @@ function RowMenu({
 }
 
 /** Who Dispatch reads the upload for, as two cards that say what each means. */
-function AudiencePicker({ value, onChange }: { value: LibraryAudience; onChange: (a: LibraryAudience) => void }) {
+function AudiencePicker({ value, onChange, name = "library-audience", legend = "Dispatch reads them for" }: { value: LibraryAudience; onChange: (a: LibraryAudience) => void; name?: string; legend?: string }) {
   return (
     <fieldset>
-      <legend className="mb-1.5 text-xs font-medium text-[var(--text-2)]">Dispatch reads them for</legend>
+      <legend className="mb-1.5 text-xs font-medium text-[var(--text-2)]">{legend}</legend>
       <div className="grid gap-2 sm:grid-cols-2">
         {AUDIENCE_ORDER.map((a) => {
           const A = AUDIENCE[a];
@@ -603,7 +749,7 @@ function AudiencePicker({ value, onChange }: { value: LibraryAudience; onChange:
                 on ? "border-[var(--brand-300)] bg-[var(--surface-brand)]" : "border-[var(--border-2)] bg-[var(--surface-0)] hover:border-[var(--border-1)]",
               )}
             >
-              <input type="radio" name="library-audience" value={a} checked={on} onChange={() => onChange(a)} className="sr-only" />
+              <input type="radio" name={name} value={a} checked={on} onChange={() => onChange(a)} className="sr-only" />
               <A.icon aria-hidden className={cn("mt-0.5 h-4 w-4 shrink-0", on ? "text-[var(--brand-700)]" : "text-[var(--text-4)]")} />
               <span className="min-w-0">
                 <span className={cn("block text-sm font-medium", on ? "text-[var(--brand-800)]" : "text-[var(--text-1)]")}>
@@ -733,6 +879,124 @@ function UploadBox({ onDone, hasFiles }: { onDone: () => unknown; hasFiles: bool
   );
 }
 
+/**
+ * Add a web page as a source of truth (§303): its address, an optional title and client, and who
+ * it's read for. Foundry fetches it straight away, so the answer says whether it could be read.
+ */
+function LinkDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => unknown }) {
+  const toast = useToast();
+  const [url, setUrl] = useState("");
+  const [title, setTitle] = useState("");
+  const [clientId, setClientId] = useState<string | null>(null);
+  const [audience, setAudience] = useState<LibraryAudience>("admins");
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [added, setAdded] = useState<LibraryRow[]>([]);
+
+  function close() {
+    setUrl("");
+    setTitle("");
+    setError(null);
+    setAdded([]);
+    onClose();
+  }
+
+  async function add() {
+    if (!url.trim()) return;
+    setSaving(true);
+    setError(null);
+    try {
+      const reply = await apiFetch<{ file: LibraryRow; again: boolean }>("/api/dispatch/library/link", {
+        method: "POST",
+        headers: JSON_HEADERS,
+        body: JSON.stringify({ url: url.trim(), title: title.trim() || undefined, audience, clientId }),
+      });
+      setAdded((a) => [reply.file, ...a.filter((x) => x.id !== reply.file.id)]);
+      setUrl("");
+      setTitle("");
+      void onDone();
+      if (reply.again) toast.success("That link was already here, so it was fetched again.");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That link couldn't be added.");
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Modal open={open} onClose={close} title="Add a link" panelClassName="w-full max-w-[600px]">
+      <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
+        <p className="mb-4 text-sm text-[var(--text-3)]">
+          A page Dispatch should treat as a source of truth: API docs, a spec, a style guide, a supplier&rsquo;s terms. It&rsquo;s read now and fetched again every week. Public pages only.
+        </p>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void add();
+          }}
+        >
+          <label className="block text-xs font-medium text-[var(--text-2)]">
+            Address
+            <input
+              value={url}
+              onChange={(e) => setUrl(e.target.value)}
+              placeholder="https://docs.example.com/api"
+              inputMode="url"
+              autoComplete="off"
+              className="app-input mt-1.5 w-full font-normal"
+              aria-invalid={!!error}
+            />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-2">
+            <label className="block text-xs font-medium text-[var(--text-2)]">
+              Title <span className="font-normal text-[var(--text-4)]">(optional)</span>
+              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The page's own title" className="app-input mt-1.5 w-full font-normal" />
+            </label>
+            <label className="block text-xs font-medium text-[var(--text-2)]">
+              For
+              <ClientSelect value={clientId} onChange={setClientId} className="mt-1.5 w-full font-normal" />
+            </label>
+          </div>
+          <AudiencePicker value={audience} onChange={setAudience} name="link-audience" legend="Dispatch reads it for" />
+          {error ? (
+            <p role="alert" className="rounded-[10px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-3 py-2 text-sm text-[var(--danger-700)]">
+              {error}
+            </p>
+          ) : null}
+          {added.length ? (
+            <ul className="space-y-2" aria-live="polite">
+              {added.map((f) => (
+                <li key={f.id} className="flex items-center gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 text-sm">
+                  <KindTile kind={f.kind} />
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate font-medium text-[var(--text-1)]" title={f.title}>
+                      {f.title}
+                    </span>
+                    <span className="block truncate text-xs text-[var(--text-3)]" title={f.statusDetail ?? undefined}>
+                      {f.status === "ready" ? `${f.charCount.toLocaleString("en-GB")} characters read${f.client ? ` · for ${f.client.name}` : ""}` : (f.statusDetail ?? STATUS_LABEL[f.status])}
+                    </span>
+                  </span>
+                  <StatusText status={f.status} />
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" onClick={close}>
+              {added.length ? "Done" : "Cancel"}
+            </Button>
+            <Button type="submit" variant="primary" loading={saving} disabled={!url.trim()}>
+              <LinkIcon aria-hidden className="h-4 w-4" />
+              {saving ? "Reading the page…" : added.length ? "Add another" : "Add the link"}
+            </Button>
+          </div>
+        </form>
+      </div>
+    </Modal>
+  );
+}
+
 function UploadDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => unknown }) {
   return (
     <Modal open={open} onClose={onClose} title="Upload to the library" panelClassName="w-full max-w-[640px]">
@@ -773,6 +1037,16 @@ function PreviewDialog({
   const f = q.data?.file;
   const preview = q.data?.preview ?? { text: "", total: 0 };
   const value = title ?? f?.title ?? "";
+
+  async function patch(body: Record<string, unknown>, done: string) {
+    try {
+      await apiFetch(`/api/dispatch/library/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify(body) });
+      await Promise.all([q.refetch(), onRenamed()]);
+      toast.success(done);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't save.");
+    }
+  }
 
   async function rename() {
     if (!f || !value.trim() || value.trim() === f.title) return;
@@ -816,12 +1090,12 @@ function PreviewDialog({
             </div>
             <dl className="mt-4 grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--border-2)] sm:grid-cols-4">
               {[
-                ["File", f.fileName],
+                f.sourceUrl ? ["Page", linkName(f.sourceUrl)] : ["File", f.fileName],
                 ["Type", `${KIND_LABEL[f.kind]} · ${formatBytes(f.sizeBytes)}`],
                 ["Version", `v${f.version}`],
                 ["Read for", AUDIENCE[f.audience].label],
-                ["Uploaded by", f.uploadedBy ?? "—"],
-                ["Updated", formatRelative(f.updatedAt)],
+                [f.sourceUrl ? "Added by" : "Uploaded by", f.uploadedBy ?? "—"],
+                f.sourceUrl ? ["Fetched", f.fetchedAt ? formatRelative(f.fetchedAt) : "Not yet"] : ["Updated", formatRelative(f.updatedAt)],
                 ["Used by Dispatch", f.citedCount ? `${f.citedCount}×, last ${formatRelative(f.lastCitedAt!)}` : "Not yet"],
                 ["Read", `${f.charCount.toLocaleString("en-GB")} characters`],
               ].map(([k, v]) => (
@@ -835,6 +1109,25 @@ function PreviewDialog({
                 </div>
               ))}
             </dl>
+            <div className="mt-4 grid gap-3 sm:grid-cols-2">
+              <label className="block text-xs font-medium text-[var(--text-2)]">
+                For
+                <ClientSelect
+                  value={f.client?.id ?? null}
+                  disabled={busy}
+                  onChange={(c) => void patch({ clientId: c }, c ? "Tied to that client" : "For every client")}
+                  className="mt-1.5 w-full font-normal"
+                />
+                <span className="mt-1 block font-normal text-[var(--text-4)]">Tied to a client, it&rsquo;s read only for people who can open that client.</span>
+              </label>
+              <div className="text-xs font-medium text-[var(--text-2)]">
+                Weight
+                <div className="mt-1.5">
+                  <WeightControl value={f.priority} disabled={busy} label="Weight" onChange={(p) => void patch({ priority: p }, `${PRIORITY_LABEL[p]}: ${PRIORITY_MEANS[p]}`)} />
+                </div>
+                <span className="mt-1 block font-normal text-[var(--text-4)]">{PRIORITY_MEANS[f.priority]}</span>
+              </div>
+            </div>
             <div className="mt-4 flex items-center gap-1.5 text-xs text-[var(--text-3)]">
               <DocumentMagnifyingGlassIcon aria-hidden className="h-4 w-4 text-[var(--text-4)]" />
               The text Dispatch searches
@@ -859,12 +1152,19 @@ function PreviewDialog({
                 }}
               >
                 <ArrowPathIcon aria-hidden className="h-4 w-4" />
-                Read again
+                {f.sourceUrl ? "Fetch again" : "Read again"}
               </Button>
-              <a href={`/api/dispatch/library/${id}/file`} className={buttonStyles({ variant: "secondary" })}>
-                <ArrowDownTrayIcon className="h-4 w-4" aria-hidden />
-                Download
-              </a>
+              {f.sourceUrl ? (
+                <a href={f.sourceUrl} target="_blank" rel="noopener noreferrer" className={buttonStyles({ variant: "secondary" })}>
+                  <GlobeAltIcon className="h-4 w-4" aria-hidden />
+                  Open the page
+                </a>
+              ) : (
+                <a href={`/api/dispatch/library/${id}/file`} className={buttonStyles({ variant: "secondary" })}>
+                  <ArrowDownTrayIcon className="h-4 w-4" aria-hidden />
+                  Download
+                </a>
+              )}
             </div>
           </div>
         )}

@@ -4256,3 +4256,50 @@ first screen, so the description was below the fold.
 - Description and acceptance criteria come straight after, each with an empty state that opens the
   editor, and the Dispatch draft. Then dev tasks (on a card), subtasks, client feedback,
   attachments and notes.
+
+## §303 — Dispatch's library takes links: sources of truth, tied to a client, with a weight
+
+Dan, after §302: "I want the dispatch engine to allow me to add resources, not only files, but
+URLs, sources of truth I want it to reference. This will help the devs." Then, with Afterdesk's
+Hitch v2 designs (Figma, "Depot · Tuning"): "see what we can bring into Foundry".
+
+- **Add a link** (Settings → Dispatch → Library, Super Admins, beside Upload files). The page is
+  fetched straight away and read like an upload, so the dialog says at once whether it worked;
+  then `/api/cron/library-refresh` (daily, `deploy/crontab`) fetches every link whose copy is over
+  a week old. `LibraryFile` gains `sourceUrl`, `fetchedAt`, `clientId`, `priority` (all additive;
+  the same address again refreshes the one entry). "Read again" on a link means "Fetch again"; its
+  menu opens the page instead of downloading it.
+- **Safe to fetch.** `src/server/dispatch/library-web.ts` goes through Pulse's SSRF guard
+  (`fetchScannableUrl`): http(s) only, private and metadata addresses refused before any request,
+  every redirect hop re-checked and the connection pinned. No cookies or keys are sent; 5 MB and
+  20 seconds at most; 401/403/404 and other refusals come back as a sentence the person can act
+  on. A non-HTML link is checked by its own bytes (`detectKind`), exactly as an upload is.
+- **Readable pages.** `htmlToText` (`src/lib/dispatch/web-page.ts`, pure): scripts, styles, forms
+  and the site's navigation dropped, `<main>`/`<article>` preferred, headings kept as `#`, lists as
+  `-`, each table row as one `| a | b |` line. A page with almost no text without JavaScript is
+  kept and marked "needs a look", saying so. A weekly fetch that only changed the HTML (nonces,
+  timestamps) isn't a new version: links compare their readable text.
+- **A source can be one client's** (any library entry, from the link dialog or the preview). Dispatch
+  reads it only for someone who can open that client (the same `assertClientInScope` check as every
+  client tool), never in another client's channel, and ranks it first in that client's chats.
+  Draft with Dispatch (§302) may now use `library_search`/`library_read`, and "its sources of
+  truth" counts as something to draft from, so the button shows for a task whose client has one.
+- **A weight, from Afterdesk's Source priority.** Pin (searched first, the authority), Normal,
+  Lower (only when nothing better matches), Exclude (kept, never read). In each row's ⋯ menu, as a
+  tag beside the title when it isn't Normal, and as a segmented control in the preview. Kept out of
+  the row itself: §288 settled on one ⋯ menu per row, and its test holds that.
+- Tested: `server/dispatch/__tests__/library-links.test.ts` (page text, response kinds, the guarded
+  fetch and its refusals, weights), the Library page test (a link row), and the existing library
+  tool tests now pass the reader. Checked by hand against a local database: a GitHub page and a
+  raw README added and read, `localhost`, `169.254.169.254` and a 404 refused with reasons, a
+  re-fetch of an unchanged page kept its version, a client from another workspace refused.
+
+- **`effect` pinned to 3.22.6** (`overrides`, under `@prisma/config`). A high-severity ReDoS
+  advisory (GHSA-7589-6fvf-x4pw, effect ≤ 3.22.0) landed while this was being built and failed
+  `audit:dependencies` on `main` as well; npm's own fix was a breaking Prisma downgrade. The patch
+  release in the same 3.x line is a drop-in: `prisma generate` and `db push` were run with it.
+
+Not brought in from Afterdesk yet, and why: the Answer audit (needs Dispatch answers to be rated
+first, which they aren't), Vocabulary, Answer rules, Approved answers and Test questions with a
+Publish step. Each is worth doing; together they are their own piece of work (a "Tune Dispatch"
+tab) and are written up in the PR for Dan to choose from.

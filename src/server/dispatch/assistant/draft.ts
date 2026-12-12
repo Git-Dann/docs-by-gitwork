@@ -20,6 +20,7 @@ import { TASK_STATUS_LABELS, type TaskStatus } from "@/types/tasks";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { disabledSources } from "@/lib/dispatch/sources";
 import { repoChoices } from "@/lib/dispatch/code";
+import { clientSourceCount } from "@/server/dispatch/library";
 import {
   DRAFT_MAX_OUTPUT_TOKENS,
   DRAFT_MAX_ROUNDS,
@@ -150,13 +151,15 @@ async function gatherContext(user: EffectiveUser, req: DraftRequest): Promise<{ 
 }
 
 async function sourcesFor(scope: DispatchScope): Promise<DraftTaskContext["sources"]> {
-  const [platforms, client] = await Promise.all([
+  const [platforms, client, library] = await Promise.all([
     prisma.clientPlatform.findMany({ where: { clientId: scope.client.id, repoUrl: { not: null } }, select: { name: true, repoUrl: true } }),
     prisma.workspaceClient.findFirst({ where: { id: scope.client.id }, select: { googleDriveFolderUrl: true } }),
+    clientSourceCount(scope.user.workspaceId, scope.client.id),
   ]);
   return {
     repos: repoChoices(platforms).map((r) => `${r.owner}/${r.repo}`),
     drive: Boolean(client?.googleDriveFolderUrl?.trim()),
+    library,
   };
 }
 
@@ -300,6 +303,7 @@ export async function draftReadiness(user: EffectiveUser, req: Omit<DraftRequest
       ctx.blocked ? "the client's reply" : null,
       sources.repos.length ? "the client's code" : null,
       sources.drive ? "the client's Drive" : null,
+      sources.library ? "its sources of truth" : null,
     ].filter((s): s is string => Boolean(s));
     // The other field having real text is checked in the browser, which holds both fields.
     return { ready: from.length > 0, from };
