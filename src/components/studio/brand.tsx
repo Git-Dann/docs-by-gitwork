@@ -44,7 +44,7 @@ export interface StudioBrand {
   logo: { dataUrl: string | null; assets: { label: string; dataUrl: string }[] };
 }
 
-const GITWORK_BRAND: StudioBrand = {
+export const GITWORK_BRAND: StudioBrand = {
   source: "gitwork",
   name: "Gitwork",
   slug: null,

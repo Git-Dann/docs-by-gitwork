@@ -8,7 +8,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { CanvasDoc, Layer, TextLayer } from "./model";
-import { CANVAS_SIZES, STORAGE_KEY_CANVAS, buildDoc, newLayerId, reskinDoc, sizeById } from "./model";
+import { buildDoc } from "./build";
+import { CANVAS_SIZES, STORAGE_KEY_CANVAS, newLayerId, reskinDoc, sizeById } from "./model";
 import { adaptDoc } from "./resize";
 import { cloneLayers } from "./selection";
 import type { StudioBrand } from "../brand";
