@@ -1396,6 +1396,15 @@ export function toolDefinitions() {
   return DISPATCH_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
 }
 
+/**
+ * A subset of the tool definitions, in DISPATCH_TOOLS order (so the list, and its cache, is the
+ * same on every call): "Draft with Dispatch" gets only read-only lookups.
+ */
+export function toolDefinitionsNamed(names: readonly string[]) {
+  const wanted = new Set(names);
+  return toolDefinitions().filter((t) => wanted.has(t.name));
+}
+
 export function toolStatus(name: string): string {
   return BY_NAME.get(name)?.status ?? "Working";
 }

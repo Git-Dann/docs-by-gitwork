@@ -277,6 +277,18 @@ Super Admins upload files in Settings → Knowledge base → Library; Dispatch f
 channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
 Never select `LibraryFile.file` or `.text` in a list.
 
+### Draft with Dispatch on a task (§302)
+
+"✦ Draft with Dispatch" beside a task's Description and Acceptance criteria (drawer and form)
+writes that one field. `POST /api/dispatch/draft` → `src/server/dispatch/assistant/draft.ts`:
+the same gate and scope as the panel, Claude Haiku 5.5 with thinking off, at most three calls,
+and only the read-only tools in `DRAFT_TOOL_NAMES` (project, wiki, meetings, documents, the
+client's guide and Drive, code). Nothing is saved until the person presses Save / Put it in.
+With nothing real to go on it returns `not_enough` with a one-line reason instead of a guess.
+Usage is under module `DISPATCH`, operation `draft`. The button only renders when
+`GET /api/dispatch/draft` (no AI) finds something besides the title to work from. Dispatch's icon
+everywhere comes from `src/components/dispatch/dispatch-icon.tsx`.
+
 ### The brief (§161)
 
 The panel opens on a brief, not an empty chat: the person's own tasks that need them and why,

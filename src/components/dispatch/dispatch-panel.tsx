@@ -15,6 +15,7 @@
  * arrives as a card with Confirm / Cancel; nothing changes until the person confirms.
  */
 
+import { DispatchIcon, DispatchMark } from "@/components/dispatch/dispatch-icon";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
@@ -32,7 +33,6 @@ import {
   ClockIcon,
   PaperClipIcon,
   PencilSquareIcon,
-  SparklesIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions, Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
@@ -422,9 +422,7 @@ export function DispatchPanel() {
         {/* Header: who this is, and the client it's about */}
         <header className="shrink-0 border-b border-[var(--border-2)] px-4 pb-3 pt-3.5">
           <div className="flex items-center gap-2">
-            <span aria-hidden className="flex h-7 w-7 shrink-0 items-center justify-center rounded-[8px] bg-[var(--brand-700)] text-white">
-              <SparklesIcon className="h-4 w-4" />
-            </span>
+            <DispatchMark size={28} />
             <div className="min-w-0 flex-1 leading-tight">
               <p className="text-[13px] font-semibold text-[var(--text-1)]">Dispatch</p>
             </div>
@@ -1018,7 +1016,7 @@ function BriefLoading({ firstName, clientName }: { firstName: string | null; cli
           {firstName ? `, ${firstName}` : ""}.
         </p>
         <div className="mt-2 flex items-center gap-2 text-sm text-[var(--text-3)]">
-          <SparklesIcon className="h-4 w-4 shrink-0 animate-pulse text-[var(--brand-600)]" aria-hidden />
+          <DispatchIcon className="h-4 w-4 shrink-0 animate-pulse text-[var(--brand-600)]" aria-hidden />
           <TypedSteps steps={steps} />
         </div>
         <div className="motion-progress-track mt-3" aria-hidden>
@@ -1112,7 +1110,7 @@ function SuggestionCard({ s, onPick }: { s: BriefSuggestion; onPick: (s: { promp
       className="group flex w-full items-center gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 text-left transition hover:border-[var(--brand-300)] hover:bg-[var(--brand-50)]"
     >
       <span aria-hidden className="flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--brand-50)] text-[var(--brand-700)] transition group-hover:bg-[var(--surface-0)]">
-        <SparklesIcon className="h-4 w-4" />
+        <DispatchIcon className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">
         <span className="block truncate text-sm font-medium text-[var(--text-1)]">{s.title}</span>
@@ -1323,7 +1321,7 @@ export function DispatchButton({ className }: { className?: string }) {
         className,
       )}
     >
-      <SparklesIcon aria-hidden className="h-4 w-4" />
+      <DispatchIcon aria-hidden className="h-4 w-4" />
       <span className="hidden xl:inline">Dispatch</span>
     </button>
   );

@@ -57,6 +57,12 @@ vi.mock("@/hooks/use-proposals", () => ({
   useClientList: () => ({ data: { clients: [{ id: "c1", name: "Fellas Loaded" }] } }),
 }));
 vi.mock("@/hooks/use-account", () => ({ useAccount: () => ({ data: { id: ME } }) }));
+// "Draft with Dispatch" (§302) hides for anyone without Dispatch; these tests are about the plan.
+vi.mock("@/hooks/use-dispatch", () => ({
+  useDispatchAvailable: () => false,
+  useDraftReadiness: () => ({ data: { ready: false, from: [] } }),
+  useDispatchDraft: () => ({ mutateAsync: async () => ({ kind: "not_enough", reason: "" }), isPending: false }),
+}));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: () => {}, error: () => {}, info: () => {} }) }));
 vi.mock("@/components/proposals/markdown-field", () => ({ MarkdownField: () => null }));
 vi.mock("@/hooks/use-tasks", () => ({

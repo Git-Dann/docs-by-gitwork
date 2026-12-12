@@ -20,8 +20,15 @@ import {
   ArchiveBoxArrowDownIcon,
   ArchiveBoxXMarkIcon,
   BookmarkIcon,
+  DocumentDuplicateIcon,
+  NoSymbolIcon,
 } from "@heroicons/react/24/outline";
 import { useQuery } from "@tanstack/react-query";
+import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
+import { DraftButton, DraftOutcome, useFieldDraft } from "@/components/dispatch/draft-with-dispatch";
+import { useDraftReadiness } from "@/hooks/use-dispatch";
+import type { DraftField } from "@/lib/dispatch/draft";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { AskDispatchAboutTask } from "@/components/dispatch/ask-dispatch";
@@ -35,9 +42,9 @@ import {
   useCreateTask,
   useCardLinks,
 } from "@/hooks/use-tasks";
-import { TASK_STATUSES, TASK_STATUS_LABELS, type TaskDTO, type TaskDetailDTO, type TaskStatus } from "@/types/tasks";
+import { TASK_PRIORITY_LABELS, TASK_STATUSES, TASK_STATUS_LABELS, type TaskDTO, type TaskDetailDTO, type TaskStatus } from "@/types/tasks";
 import { TaskAvatar, AssigneeStack } from "@/components/tasks/task-avatar";
-import { TaskPriorityBadge, TaskLabelBadge } from "@/components/tasks/task-badges";
+import { TaskPriorityDot, TaskLabelBadge } from "@/components/tasks/task-badges";
 import { TaskFormModal } from "@/components/tasks/task-form";
 import { TaskAttachments } from "@/components/tasks/task-attachments";
 import { MentionInput, MentionText, type MentionCandidate } from "@/components/tasks/mention-input";
@@ -53,6 +60,10 @@ import Link from "next/link";
 const ADMIN_ROLES = new Set(["ADMIN", "SUPER_ADMIN"]);
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
+
+/** The small outlined buttons in the drawer's action row (flag, block, copy). */
+const TOOL_BUTTON =
+  "inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)] disabled:opacity-60";
 
 const STATUS_DOT: Record<TaskStatus, string> = {
   BACKLOG: "bg-[var(--text-4)]",
@@ -73,19 +84,137 @@ const STATUS_ACTIVE: Record<TaskStatus, string> = {
   DONE: "border-emerald-300 bg-emerald-50 text-emerald-700",
 };
 
-function MetaRow({ icon, label, children }: { icon: React.ReactNode; label: string; children: React.ReactNode }) {
+/** One property in the compact grid: a small mono label over its value. */
+function Prop({ icon, label, children, wide }: { icon: React.ReactNode; label: string; children: React.ReactNode; wide?: boolean }) {
   return (
-    <div className="grid grid-cols-[6.5rem_1fr] items-center gap-2 px-3 py-2.5">
-      <span
-        className="inline-flex items-center gap-1.5 text-[10px] font-medium uppercase tracking-[0.8px] text-[var(--text-4)]"
+    <div className={cn("min-w-0", wide ? "col-span-2" : "")}>
+      <p
+        className="mb-1 inline-flex items-center gap-1 text-[10px] font-medium uppercase tracking-[0.8px] text-[var(--text-4)]"
         style={MONO}
       >
         {icon}
         {label}
-      </span>
-      <div className="min-w-0 text-sm text-[var(--text-2)]">{children}</div>
+      </p>
+      <div className="flex min-h-[22px] min-w-0 items-center text-sm text-[var(--text-2)]">{children}</div>
     </div>
   );
+}
+
+/** A section's label, with an optional action on the right. */
+function SectionHead({ label, children }: { label: React.ReactNode; children?: React.ReactNode }) {
+  return (
+    <div className="mb-2 flex min-h-[24px] items-center justify-between gap-2">
+      <p className="app-eyebrow">{label}</p>
+      {children ? <div className="flex shrink-0 items-center gap-1">{children}</div> : null}
+    </div>
+  );
+}
+
+/** Status as one compact menu, rather than six chips across two lines. */
+function StatusPicker({ status, pending, disabled, onChange }: { status: TaskStatus; pending?: TaskStatus; disabled?: boolean; onChange: (s: TaskStatus) => void }) {
+  return (
+    <Listbox value={status} onChange={onChange} disabled={disabled}>
+      <ListboxButton
+        aria-label="Status"
+        className={cn(
+          "inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-xs font-medium transition disabled:opacity-60",
+          STATUS_ACTIVE[status],
+        )}
+      >
+        {pending ? <Spinner size="xs" /> : <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[status])} />}
+        {TASK_STATUS_LABELS[status]}
+        <ChevronDownIcon className="h-3 w-3 opacity-70" />
+      </ListboxButton>
+      <ListboxOptions anchor={{ to: "bottom start", gap: 4 }} className={cn(menuPanel, "z-[80] w-44")}>
+        {TASK_STATUSES.map((s) => (
+          <ListboxOption key={s} value={s} className={cn(menuItem, "gap-2")}>
+            <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[s])} />
+            <span className="flex-1">{TASK_STATUS_LABELS[s]}</span>
+            {s === status ? <CheckIcon className="h-3.5 w-3.5 text-[var(--brand-700)]" /> : null}
+          </ListboxOption>
+        ))}
+      </ListboxOptions>
+    </Listbox>
+  );
+}
+
+/**
+ * Description or acceptance criteria: the text, or an empty state that offers to write it, plus
+ * "Draft with Dispatch" (src/components/dispatch/draft-with-dispatch.tsx). A draft is only saved
+ * when the person presses Save.
+ */
+function TextFieldSection({
+  task,
+  field,
+  label,
+  emptyText,
+  onEdit,
+  readiness,
+}: {
+  task: TaskDetailDTO;
+  field: DraftField;
+  label: string;
+  emptyText: string;
+  onEdit: () => void;
+  readiness: { ready: boolean; from: string[] };
+}) {
+  const value = task[field];
+  const update = useUpdateTask();
+  const draft = useFieldDraft(() => ({ field, taskId: task.id, hint: value }));
+  const busy = draft.pending || Boolean(draft.outcome);
+
+  return (
+    <section>
+      <SectionHead label={label}>
+        <DraftButton
+          state={draft}
+          text={value}
+          // The other field, properly written, is enough to draft this one from.
+          ready={readiness.ready || (task[field === "description" ? "acceptanceCriteria" : "description"] ?? "").trim().length >= 40}
+          from={readiness.from}
+        />
+        {value ? (
+          <button type="button" onClick={onEdit} className="rounded-[6px] px-1.5 py-0.5 text-xs font-medium text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-2)]">
+            Edit
+          </button>
+        ) : null}
+      </SectionHead>
+      {value ? (
+        <div className="text-[var(--text-1)]">
+          <Markdown compact>{value}</Markdown>
+        </div>
+      ) : !busy ? (
+        <button
+          type="button"
+          onClick={onEdit}
+          className="w-full rounded-[8px] border border-dashed border-[var(--border-1)] px-3 py-2.5 text-left text-sm text-[var(--text-4)] transition hover:border-[var(--brand-300)] hover:text-[var(--text-2)]"
+        >
+          {emptyText}
+        </button>
+      ) : null}
+      <DraftOutcome
+        state={draft}
+        useLabel={value ? "Replace with this" : "Save to task"}
+        saving={update.isPending}
+        onUse={async (text) => {
+          await update.mutateAsync({ id: task.id, input: { [field]: text } });
+        }}
+      />
+    </section>
+  );
+}
+
+/** The task as Markdown, to paste into a PR, a ticket or an AI coding tool. */
+function taskAsMarkdown(task: TaskDetailDTO): string {
+  const lines = [`# ${task.title}`, "", `${task.client.name} · ${taskRef(task.id)} · ${TASK_STATUS_LABELS[task.status]}`];
+  if (task.productCard) lines.push(`Delivers: ${task.productCard.title}`);
+  if (task.description) lines.push("", "## Description", "", task.description.trim());
+  if (task.acceptanceCriteria) lines.push("", "## Acceptance criteria", "", task.acceptanceCriteria.trim());
+  if (task.blockedReason) lines.push("", "## Blocked on the client", "", task.blockedReason.trim());
+  if (task.subtasks.length) {
+    lines.push("", "## Subtasks", "", ...task.subtasks.map((s) => `- [${s.status === "DONE" ? "x" : " "}] ${s.title}`));
+  }
+  return lines.join("\n");
 }
 
 /**
@@ -104,7 +233,7 @@ function FollowUpRow({ task }: { task: TaskDTO }) {
 
   if (editing) {
     return (
-      <div className="flex flex-wrap items-center gap-2">
+      <div className="flex w-full flex-wrap items-center gap-2 rounded-[10px] border border-amber-200 bg-amber-50/50 p-2">
         <input
           autoFocus
           value={note}
@@ -130,19 +259,17 @@ function FollowUpRow({ task }: { task: TaskDTO }) {
 
   if (!task.flag) {
     return (
-      <button
-        type="button"
-        onClick={() => setEditing(true)}
-        className="text-sm font-medium text-[var(--brand-700)] transition hover:underline"
-      >
+      <button type="button" onClick={() => setEditing(true)} className={TOOL_BUTTON}>
+        <BookmarkIcon className="h-3.5 w-3.5" />
         Flag for follow-up
       </button>
     );
   }
 
   return (
-    <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-      <span className="inline-flex items-center rounded-[4px] bg-amber-50 px-1.5 py-0.5 text-[11px] font-semibold text-amber-700">
+    <div className="flex w-full min-w-0 flex-wrap items-center gap-x-2 gap-y-1 rounded-[10px] border border-amber-200 bg-amber-50/50 px-3 py-2">
+      <BookmarkIcon className="h-3.5 w-3.5 shrink-0 text-amber-700" />
+      <span className="inline-flex items-center rounded-[4px] bg-amber-100 px-1.5 py-0.5 text-[11px] font-semibold text-amber-800">
         Flagged
       </span>
       <span className="min-w-0 text-xs text-[var(--text-3)]">
@@ -197,7 +324,7 @@ function BlockedSection({ task }: { task: TaskDetailDTO }) {
 
   if (editing) {
     return (
-      <div className="rounded-[10px] border border-red-200 bg-red-50/60 p-3">
+      <div className="w-full rounded-[10px] border border-red-200 bg-red-50/60 p-3">
         <p className="app-eyebrow mb-2 text-red-700">What do we need from the client?</p>
         <textarea
           value={draft}
@@ -227,15 +354,16 @@ function BlockedSection({ task }: { task: TaskDetailDTO }) {
       <button
         type="button"
         onClick={() => { setDraft(""); setEditing(true); }}
-        className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-3)] transition hover:border-red-300 hover:text-red-700"
+        className={cn(TOOL_BUTTON, "hover:border-red-300 hover:text-red-700")}
       >
+        <NoSymbolIcon className="h-3.5 w-3.5" />
         Mark blocked (needs client)
       </button>
     );
   }
 
   return (
-    <div className="rounded-[10px] border border-red-200 bg-red-50/60 p-3">
+    <div className="w-full rounded-[10px] border border-red-200 bg-red-50/60 p-3">
       <div className="flex items-center justify-between">
         <p className="app-eyebrow text-red-700">Blocked — needs client</p>
         {task.blockedResponseAt ? (
@@ -469,7 +597,10 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   const [note, setNote] = useState("");
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<"ref" | "md" | null>(null);
+  // Whether Dispatch has anything to draft from (no AI). Until it says yes, no draft buttons.
+  const readinessQuery = useDraftReadiness({ taskId }, true);
+  const readiness = readinessQuery.data ?? { ready: false, from: [] };
 
   // Make the drawer a true modal: lock background scroll so the page behind can't
   // be scrolled/navigated, and close on Escape — but only when no layered form
@@ -487,16 +618,26 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
     };
   }, [editing, editingSubtask, onClose]);
 
-  async function copyRef() {
-    if (!task) return;
+  async function copy(kind: "ref" | "md", text: string) {
     try {
-      await navigator.clipboard.writeText(taskRef(task.id));
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
+      await navigator.clipboard.writeText(text);
+      setCopied(kind);
+      setTimeout(() => setCopied(null), 1500);
     } catch {
       /* clipboard blocked — no-op */
     }
   }
+  const copyRef = () => task && copy("ref", taskRef(task.id));
+  const copyMarkdown = () => task && copy("md", taskAsMarkdown(task));
+
+  // Optional fields with nothing in them: one quiet line instead of a row of dashes each.
+  const unsetFields = task
+    ? [
+        !task.featureBlock ? "category" : null,
+        !task.release ? "release" : null,
+        !task.label ? "label" : null,
+      ].filter((f): f is string => Boolean(f))
+    : [];
 
   async function addSubtask() {
     if (!subtaskTitle.trim() || !task) return;
@@ -561,159 +702,165 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
           </div>
         ) : (
           <>
-            {/* Header */}
-            <div className="flex items-start justify-between gap-3 border-b border-[var(--border-2)] px-6 py-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="app-eyebrow" style={MONO}>{task.client.name}</span>
+            {/* Header: where it is, what it is, and what state it's in. */}
+            <div className="border-b border-[var(--border-2)] px-5 pb-3 pt-4 sm:px-6">
+              <div className="flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <div className="flex min-w-0 items-center gap-2">
+                    <span className="app-eyebrow truncate" style={MONO}>{task.client.name}</span>
+                    <button
+                      type="button"
+                      onClick={copyRef}
+                      title="Copy reference"
+                      className="inline-flex shrink-0 items-center gap-1 rounded-[5px] border border-[var(--border-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-4)] transition hover:text-[var(--text-2)]"
+                      style={MONO}
+                    >
+                      {copied === "ref" ? <CheckIcon className="h-3 w-3 text-emerald-600" /> : <ClipboardDocumentIcon className="h-3 w-3" />}
+                      {copied === "ref" ? "Copied" : taskRef(task.id)}
+                    </button>
+                  </div>
+                  <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-[-0.02em] text-[var(--text-1)]">
+                    {task.title}
+                  </h3>
+                </div>
+                <div className="flex shrink-0 items-center gap-1">
                   <button
                     type="button"
-                    onClick={copyRef}
-                    title="Copy reference"
-                    className="inline-flex items-center gap-1 rounded-[5px] border border-[var(--border-2)] px-1.5 py-0.5 text-[10px] font-medium text-[var(--text-4)] transition hover:text-[var(--text-2)]"
-                    style={MONO}
+                    onClick={() => void copyMarkdown()}
+                    title="Copy the task as Markdown, for a PR, a ticket or an AI coding tool"
+                    aria-label="Copy the task as Markdown"
+                    className="shrink-0 rounded-[6px] p-1 text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
                   >
-                    {copied ? <CheckIcon className="h-3 w-3 text-emerald-600" /> : <ClipboardDocumentIcon className="h-3 w-3" />}
-                    {copied ? "Copied" : taskRef(task.id)}
+                    {copied === "md" ? <CheckIcon className="h-5 w-5 text-emerald-600" /> : <DocumentDuplicateIcon className="h-5 w-5" />}
+                  </button>
+                  <AskDispatchAboutTask clientSlug={task.client.slug} taskId={task.id} />
+                  <button
+                    type="button"
+                    onClick={onClose}
+                    aria-label="Close"
+                    className="shrink-0 text-[var(--text-4)] transition hover:text-[var(--text-1)]"
+                  >
+                    <XMarkIcon className="h-5 w-5" />
                   </button>
                 </div>
-                <h3 className="mt-1.5 text-lg font-semibold leading-snug tracking-[-0.02em] text-[var(--text-1)]">
-                  {task.title}
-                </h3>
               </div>
-              <div className="flex shrink-0 items-center gap-1">
-                <AskDispatchAboutTask clientSlug={task.client.slug} taskId={task.id} />
-                <button
-                  type="button"
-                  onClick={onClose}
-                  aria-label="Close"
-                  className="shrink-0 text-[var(--text-4)] transition hover:text-[var(--text-1)]"
-                >
-                  <XMarkIcon className="h-5 w-5" />
-                </button>
+              <div className="mt-3 flex flex-wrap items-center gap-2">
+                <StatusPicker status={task.status} pending={pendingStatus} disabled={update.isPending} onChange={(s) => void changeStatus(s)} />
+                {task.archivedAt ? (
+                  <span className="rounded-[4px] bg-[var(--surface-2)] px-1.5 py-0.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-3)]" style={MONO}>
+                    Archived
+                  </span>
+                ) : null}
+                {task.subtasks.length > 0 ? (
+                  <span className="text-xs text-[var(--text-4)]" style={MONO}>
+                    {task.subtaskDoneCount}/{task.subtasks.length} subtasks
+                  </span>
+                ) : null}
               </div>
             </div>
 
-            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto px-6 py-5">
-              {/* Status */}
+            <div className="min-h-0 flex-1 space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
+              {/* Properties: a compact grid of what's set. Unset optional fields fold into one line. */}
               <div>
-                <p className="app-eyebrow mb-2">Status</p>
-                <div className="flex flex-wrap gap-1.5">
-                  {TASK_STATUSES.map((s) => {
-                    const on = task.status === s;
-                    return (
-                      <button
-                        key={s}
-                        type="button"
-                        onClick={() => changeStatus(s)}
-                        disabled={update.isPending}
-                        className={cn(
-                          "inline-flex items-center gap-1.5 rounded-[6px] border px-2.5 py-1 text-xs font-medium transition disabled:opacity-60",
-                          on ? STATUS_ACTIVE[s] : "border-[var(--border-2)] bg-white text-[var(--text-3)] hover:bg-[var(--surface-1)]",
-                        )}
-                      >
-                        {pendingStatus === s ? (
-                          <Spinner size="xs" />
-                        ) : (
-                          <span className={cn("h-1.5 w-1.5 rounded-full", STATUS_DOT[s])} />
-                        )}
-                        {TASK_STATUS_LABELS[s]}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-
-              {/* Meta */}
-              <div className="divide-y divide-[var(--border-2)] overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)]">
-                <MetaRow icon={<UserGroupIcon className="h-3.5 w-3.5" />} label="Who">
-                  <div className="flex items-center gap-2">
-                    <AssigneeStack users={task.assignees} size={20} />
-                    <span className="truncate">
-                      {task.assignees.length ? task.assignees.map((a) => a.name).join(", ") : "Unassigned"}
+                <div className="grid grid-cols-2 gap-x-4 gap-y-3 sm:grid-cols-3">
+                  <Prop icon={<UserGroupIcon className="h-3 w-3" />} label="Who" wide={task.assignees.length > 1}>
+                    <span className="flex min-w-0 items-center gap-2">
+                      <AssigneeStack users={task.assignees} size={20} />
+                      <span className="truncate" title={task.assignees.map((a) => a.name).join(", ")}>
+                        {task.assignees.length ? task.assignees.map((a) => a.name).join(", ") : <span className="text-[var(--text-4)]">Unassigned</span>}
+                      </span>
                     </span>
-                  </div>
-                </MetaRow>
-                <MetaRow icon={<FlagIcon className="h-3.5 w-3.5" />} label="Priority">
-                  <TaskPriorityBadge priority={task.priority} />
-                </MetaRow>
-                <MetaRow icon={<BookmarkIcon className="h-3.5 w-3.5" />} label="Follow up">
-                  <FollowUpRow key={task.flag?.at ?? "none"} task={task} />
-                </MetaRow>
-                <MetaRow icon={<TagIcon className="h-3.5 w-3.5" />} label="Category">
-                  {task.featureBlock?.name ?? <span className="text-[var(--text-4)]">—</span>}
-                </MetaRow>
-                <MetaRow icon={<RocketLaunchIcon className="h-3.5 w-3.5" />} label="Release">
+                  </Prop>
+                  <Prop icon={<FlagIcon className="h-3 w-3" />} label="Priority">
+                    <span className="inline-flex items-center gap-1.5">
+                      <TaskPriorityDot priority={task.priority} />
+                      {TASK_PRIORITY_LABELS[task.priority]}
+                    </span>
+                  </Prop>
+                  <Prop icon={<CalendarDaysIcon className="h-3 w-3" />} label="Due">
+                    {task.dueDate ? <span style={MONO}>{formatDate(task.dueDate)}</span> : <span className="text-[var(--text-4)]">No date</span>}
+                  </Prop>
                   {task.release ? (
-                    <span style={MONO} title={releaseLabel(task.release)}>
-                      {task.release.version}
-                    </span>
-                  ) : (
-                    <span className="text-[var(--text-4)]">—</span>
-                  )}
-                </MetaRow>
-                {isProductCard(task) ? (
-                  <MetaRow icon={<TagIcon className="h-3.5 w-3.5" />} label="Card">
-                    <span className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <ItemTypeChip itemType={task.itemType} />
-                      <TierChip tier={task.tier} />
-                      {task.area ? <span className="truncate text-[var(--text-2)]" title={task.area}>{task.area}</span> : null}
-                    </span>
-                  </MetaRow>
-                ) : task.productCard ? (
-                  <MetaRow icon={<RocketLaunchIcon className="h-3.5 w-3.5" />} label="Delivers">
-                    <Link
-                      href={`/app/portal/${task.client.slug}/tasks?task=${task.productCard.id}`}
-                      className="flex min-w-0 items-center gap-1.5 hover:underline"
-                      title={task.productCard.title}
-                    >
-                      <ItemTypeChip itemType={task.productCard.itemType} />
-                      <span className="truncate">{task.productCard.title}</span>
-                    </Link>
-                  </MetaRow>
+                    <Prop icon={<RocketLaunchIcon className="h-3 w-3" />} label="Release">
+                      <span className="truncate" style={MONO} title={releaseLabel(task.release)}>
+                        {task.release.version}
+                      </span>
+                    </Prop>
+                  ) : null}
+                  {task.featureBlock ? (
+                    <Prop icon={<TagIcon className="h-3 w-3" />} label="Category">
+                      <span className="truncate" title={task.featureBlock.name}>{task.featureBlock.name}</span>
+                    </Prop>
+                  ) : null}
+                  {task.label ? (
+                    <Prop icon={<TagIcon className="h-3 w-3" />} label="Label">
+                      <TaskLabelBadge label={task.label} />
+                    </Prop>
+                  ) : null}
+                  {task.estimateHours != null ? (
+                    <Prop icon={<ClockIcon className="h-3 w-3" />} label="Estimate">
+                      <span style={MONO}>{task.estimateHours}h</span>
+                    </Prop>
+                  ) : null}
+                  {isProductCard(task) ? (
+                    <Prop icon={<TagIcon className="h-3 w-3" />} label="Card" wide>
+                      <span className="flex min-w-0 flex-wrap items-center gap-1.5">
+                        <ItemTypeChip itemType={task.itemType} />
+                        <TierChip tier={task.tier} />
+                        {task.area ? <span className="truncate text-[var(--text-2)]" title={task.area}>{task.area}</span> : null}
+                      </span>
+                    </Prop>
+                  ) : task.productCard ? (
+                    <Prop icon={<RocketLaunchIcon className="h-3 w-3" />} label="Delivers" wide>
+                      <Link
+                        href={`/app/portal/${task.client.slug}/tasks?task=${task.productCard.id}`}
+                        className="flex min-w-0 items-center gap-1.5 hover:underline"
+                        title={task.productCard.title}
+                      >
+                        <ItemTypeChip itemType={task.productCard.itemType} />
+                        <span className="truncate">{task.productCard.title}</span>
+                      </Link>
+                    </Prop>
+                  ) : null}
+                </div>
+                {unsetFields.length ? (
+                  <button
+                    type="button"
+                    onClick={() => setEditing(true)}
+                    className="mt-3 text-xs text-[var(--text-4)] transition hover:text-[var(--brand-700)]"
+                  >
+                    No {unsetFields.join(", ").replace(/, ([^,]*)$/, " or $1")} yet · <span className="font-medium underline-offset-2 hover:underline">Set</span>
+                  </button>
                 ) : null}
-                {task.estimateHours != null ? (
-                  <MetaRow icon={<ClockIcon className="h-3.5 w-3.5" />} label="Estimate">
-                    <span style={MONO}>{task.estimateHours}h</span>
-                  </MetaRow>
-                ) : null}
-                <MetaRow icon={<TagIcon className="h-3.5 w-3.5" />} label="Label">
-                  {task.label ? <TaskLabelBadge label={task.label} /> : <span className="text-[var(--text-4)]">—</span>}
-                </MetaRow>
-                <MetaRow icon={<CalendarDaysIcon className="h-3.5 w-3.5" />} label="Due">
-                  <span style={MONO}>{task.dueDate ? formatDate(task.dueDate) : "—"}</span>
-                </MetaRow>
-                <MetaRow icon={<UserIcon className="h-3.5 w-3.5" />} label="Created by">
-                  {task.createdBy?.name ?? <span className="text-[var(--text-4)]">—</span>}
-                </MetaRow>
-                <MetaRow icon={<ClockIcon className="h-3.5 w-3.5" />} label="Updated">
-                  <span style={MONO}>{formatDate(task.updatedAt)}</span>
-                </MetaRow>
               </div>
 
-              <BlockedSection task={task} />
+              {/* Actions on the task itself: follow up, and block on the client. */}
+              <div className="flex flex-wrap items-start gap-2">
+                <FollowUpRow key={task.flag?.at ?? "none"} task={task} />
+                <BlockedSection task={task} />
+              </div>
 
               {task.scribeSource ? <ScribeSourcePanel task={task} /> : null}
 
-              {/* Description */}
-              {task.description ? (
-                <div>
-                  <p className="app-eyebrow mb-2">Description</p>
-                  <Markdown compact>{task.description}</Markdown>
-                </div>
-              ) : null}
+              <TextFieldSection
+                task={task}
+                field="description"
+                label="Description"
+                emptyText="No description yet. Add what needs doing and why…"
+                onEdit={() => setEditing(true)}
+                readiness={readiness}
+              />
 
-              {/* Acceptance criteria */}
-              {task.acceptanceCriteria ? (
-                <div>
-                  <p className="app-eyebrow mb-2">Acceptance criteria</p>
-                  <Markdown compact>{task.acceptanceCriteria}</Markdown>
-                </div>
-              ) : null}
+              <TextFieldSection
+                task={task}
+                field="acceptanceCriteria"
+                label="Acceptance criteria"
+                emptyText="No acceptance criteria yet. What does done look like?"
+                onEdit={() => setEditing(true)}
+                readiness={readiness}
+              />
 
               {isProductCard(task) ? <DevTasksSection card={task} /> : null}
-
-              <ClientFeedbackSection task={task} alwaysShow={isProductCard(task) || Boolean(task.clientSignOff)} />
 
               {/* Subtasks */}
               <div>
@@ -777,6 +924,8 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
                 </div>
               </div>
 
+              <ClientFeedbackSection task={task} alwaysShow={isProductCard(task) || Boolean(task.clientSignOff)} />
+
               {/* Attachments */}
               <TaskAttachments taskId={task.id} attachments={task.attachments} />
 
@@ -813,6 +962,18 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
                   </Button>
                 </div>
               </div>
+
+              <p className="flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-[var(--border-2)] pt-3 text-[11px] text-[var(--text-4)]" style={MONO}>
+                <span className="inline-flex items-center gap-1">
+                  <UserIcon className="h-3 w-3" />
+                  {task.createdBy?.name ? `Created by ${task.createdBy.name}` : "Creator unknown"}
+                  {task.createdAt ? ` · ${formatDate(task.createdAt)}` : ""}
+                </span>
+                <span className="inline-flex items-center gap-1">
+                  <ClockIcon className="h-3 w-3" />
+                  Updated {formatDate(task.updatedAt)}
+                </span>
+              </p>
             </div>
 
             {/* Footer actions */}
