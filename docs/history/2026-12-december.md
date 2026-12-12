@@ -4076,3 +4076,23 @@ The first of the Studio pass Harry asked for on 12 Dec 2026 ("make this a nice e
 
 The maths (union box, marquee hits counting rotation, align, distribute, clipboard parsing, safe
 areas) is pure in `canvas/selection.ts`, tested in `selection.test.ts`.
+## §294 — Studio Canvas: one design in every size, and pictures you can crop and adjust
+
+- **Changing the size re-lays the design.** The Size menu used to keep every layer where it was,
+  so a portrait design switched to a story left a gap and one switched to a banner fell off the
+  edge. `adaptDoc` in `canvas/resize.ts` now places each layer per axis: a layer spanning the
+  artboard stretches to the new one, a layer near an edge keeps to it (its margin scaled), and the
+  rest keep their relative centre. Sizes, type, corners and strokes scale by the smaller of the two
+  ratios, so nothing new overlaps or spills; a very different shape (portrait to banner) fits but
+  comes out small, and is a starting point to adjust. One undo puts it back. A saved template
+  dropped onto a different size is re-laid the same way.
+- **Download → All sizes (.zip).** Every size at once, each re-laid by the same rule, drawn
+  off-screen at true size (`ArtboardView`) and zipped with the existing exporter, named
+  `<title>__<w>x<h>__<scale>x`. Fonts and pictures are waited for before each is rasterised.
+- **Pictures: crop and adjust.** Frame or circle; zoom in up to 400% about a focus point you
+  move left–right and top–bottom; brightness, contrast, colour (with a black and white switch);
+  and a colour wash from the brand's colours or any other. The fields are optional, so designs
+  saved before load unchanged (`imageLook` fills the defaults). Checked in a browser: a filter
+  survives export (brightness 0 exports black).
+
+Tested in `resize.test.ts`.
