@@ -9,15 +9,33 @@ import { LogoLayer } from "./logo-layer";
 import { TextLayer } from "./text-layer";
 import { bodyColor, canvasById, layoutById, type ScreenshotState, type Scene as SceneModel } from "./config";
 
-export function Scene({ state, scene, canvasId, logoImage }: { state: ScreenshotState; scene: SceneModel; canvasId: string; logoImage?: string | null }) {
+export function Scene({
+  state,
+  scene,
+  canvasId,
+  logoImage,
+  sceneIndex = 0,
+  editingTextId,
+  onCommitText,
+}: {
+  state: ScreenshotState;
+  scene: SceneModel;
+  canvasId: string;
+  logoImage?: string | null;
+  sceneIndex?: number;
+  editingTextId?: string | null;
+  onCommitText?: (textId: string, text: string | null) => void;
+}) {
   const canvas = canvasById(canvasId);
   const u = canvas.w / 1080;
   const background = scene.bgOverride ?? state.background;
+  // A panorama spans the scenes that share the main background; an overridden scene stands alone.
+  const span = state.panorama && !scene.bgOverride ? { index: sceneIndex, count: state.scenes.length } : undefined;
   const logo = state.logo.enabled && logoImage ? state.logo : null;
 
   // Feature graphic — no device frame.
   if (!canvas.framed) {
-    return <FeatureGraphic size={{ w: canvas.w, h: canvas.h }} background={background} scene={scene} u={u} logo={logo} logoImage={logoImage ?? null} />;
+    return <FeatureGraphic size={{ w: canvas.w, h: canvas.h }} background={background} scene={scene} u={u} logo={logo} logoImage={logoImage ?? null} editingTextId={editingTextId} onCommitText={onCommitText} />;
   }
 
   const layout = layoutById(state.layout);
@@ -48,7 +66,7 @@ export function Scene({ state, scene, canvasId, logoImage }: { state: Screenshot
 
   return (
     <div style={{ position: "relative", width: canvas.w, height: canvas.h, overflow: "hidden" }}>
-      <Background theme={background} />
+      <Background theme={background} span={span} />
       {/* Watermark logo sits behind the device + text; a lockup renders in front of the device. */}
       {logo && logo.mode === "watermark" && logoImage ? <LogoLayer image={logoImage} logo={logo} canvasW={canvas.w} /> : null}
       {layout.fullBleed && scene.screenImage ? (
@@ -58,7 +76,7 @@ export function Scene({ state, scene, canvasId, logoImage }: { state: Screenshot
       {deviceNode}
       {logo && logo.mode === "lockup" && logoImage ? <LogoLayer image={logoImage} logo={logo} canvasW={canvas.w} /> : null}
       {scene.texts.map((t) => (
-        <TextLayer key={t.id} layer={t} u={u} />
+        <TextLayer key={t.id} layer={t} u={u} editing={editingTextId === t.id} onCommit={(text) => onCommitText?.(t.id, text)} />
       ))}
     </div>
   );

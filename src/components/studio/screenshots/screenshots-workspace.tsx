@@ -6,16 +6,17 @@
 // autosaved to localStorage; export reuses the shared html-to-image + fflate pipeline. Admin/Super-
 // Admin gated at the route/nav/middleware layer (same `studio` permission as Social mode).
 
-import { ArrowDownTrayIcon, ChevronDownIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, CheckCircleIcon, ChevronDownIcon, ExclamationTriangleIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { exportAllZip, exportOne } from "../export";
-import { AA_LARGE, contrastRatio, ensureContrast, extractColorStops, readableInkOnGradient } from "@/lib/contrast";
+import { AA_LARGE, ensureContrast, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { clientKeyOf } from "../canvas/templates-store";
 import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, IconBtn, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
 import { Scene } from "./scene";
+import { fillCss, storeChecks, worstContrast } from "./checks";
 import {
   CANVAS_PRESETS,
   DEFAULT_SCREENSHOT_STATE,
@@ -27,7 +28,6 @@ import {
   canvasById,
   fillBase,
   layoutById,
-  resolveFill,
   newScene,
   newTextLayer,
   type Fill,
@@ -69,22 +69,6 @@ function slug(s: string): string {
 }
 
 // ── contrast helpers (readable text on a scene's background) ──
-function fillCss(fill: Fill): string {
-  const r = resolveFill(fill);
-  return [r.backgroundColor, r.backgroundImage].filter(Boolean).join(" ");
-}
-/** The background stop a text colour contrasts WORST against, + that ratio — null if unreadable css. */
-function worstContrast(color: string, bgCss: string): { ratio: number; stop: string } | null {
-  const stops = extractColorStops(bgCss);
-  if (!stops.length) return null;
-  let out = { ratio: Infinity, stop: stops[0] };
-  for (const s of stops) {
-    const r = contrastRatio(color, s);
-    if (r < out.ratio) out = { ratio: r, stop: s };
-  }
-  return out;
-}
-
 interface SBoard {
   key: string;
   targetId: string;
@@ -99,6 +83,9 @@ export function ScreenshotsWorkspace() {
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
   const [zoom, setZoom] = useState(1);
   const [openScene, setOpenScene] = useState(0);
+  // A text picked on the preview opens its card in the rail (§298).
+  const [focusText, setFocusText] = useState<{ id: string; n: number } | null>(null);
+  const [showChecks, setShowChecks] = useState(false);
   const nodeRefs = useRef<Map<string, HTMLDivElement>>(new Map());
   const { brand } = useStudioBrand();
   const brandSwatches = brand.source === "client" ? brandBackgroundSwatches(brand) : undefined;
@@ -297,6 +284,16 @@ export function ScreenshotsWorkspace() {
     }
   }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs]);
 
+  const checks = useMemo(() => storeChecks(state), [state]);
+  const errorCount = checks.filter((c) => c.level === "error").length;
+  const pickText = useCallback(
+    (sceneIndex: number, textId: string) => {
+      setOpenScene(sceneIndex);
+      setFocusText((f) => ({ id: textId, n: (f?.n ?? 0) + 1 }));
+    },
+    [],
+  );
+
   const setZoomClamped = (v: number) => setZoom(Math.min(3, Math.max(0.5, Math.round(v * 100) / 100)));
 
   return (
@@ -326,6 +323,7 @@ export function ScreenshotsWorkspace() {
 
           <SectionRule label="Background" />
           <BackgroundEditor theme={state.background} onChange={(t) => patch({ background: t })} swatches={brandSwatches} />
+          <Toggle checked={state.panorama} onChange={(v) => patch({ panorama: v })} label="Run it across all scenes (panorama)" />
 
           {anyFramed ? (
             <>
@@ -431,6 +429,7 @@ export function ScreenshotsWorkspace() {
                 onMoveText={(idx, dir) => moveText(sc.id, idx, dir)}
                 swatches={brandSwatches}
                 bgCss={fillCss((sc.bgOverride ?? state.background).fill)}
+                focusText={focusText && sc.texts.some((t) => t.id === focusText.id) ? focusText : null}
               />
             ))}
             <button type="button" className={btnSecondary + " w-full"} onClick={addScene}>
@@ -465,6 +464,18 @@ export function ScreenshotsWorkspace() {
               current={state}
               onOpen={(d) => setState(normalizeScreenshotState(d))}
             />
+            <button
+              type="button"
+              aria-expanded={showChecks}
+              onClick={() => setShowChecks((v) => !v)}
+              className={
+                "app-button app-button-sm " +
+                (checks.length === 0 ? "app-button-secondary" : errorCount ? "border-[var(--danger-500)] text-[var(--danger-500)]" : "border-[#B45309] text-[#B45309]")
+              }
+            >
+              {checks.length === 0 ? <CheckCircleIcon className="h-4 w-4" /> : <ExclamationTriangleIcon className="h-4 w-4" />}
+              {checks.length === 0 ? "Store-ready" : `${checks.length} to check`}
+            </button>
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">exact 1×</span>
             <Segmented value={state.format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={(v) => patch({ format: v })} />
             <button type="button" className={btnPrimary} disabled={busy || !boards.length} onClick={doDownload}>
@@ -475,6 +486,25 @@ export function ScreenshotsWorkspace() {
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto bg-[var(--surface-canvas)] p-5">
+          {showChecks ? (
+            <div className="mb-5 rounded-[12px] border border-[var(--border-2)] bg-[var(--surface-0)] p-4">
+              <div className="mb-2 font-mono text-[10px] font-medium uppercase tracking-[0.12em] text-[var(--text-4)]">Store checks</div>
+              {checks.length === 0 ? (
+                <p className="text-[13px] text-[var(--text-2)]">Nothing the stores will reject, and nothing that will read badly in a listing.</p>
+              ) : (
+                <ul className="space-y-1.5">
+                  {checks.map((c, i) => (
+                    <li key={i} className="flex gap-2 text-[13px] text-[var(--text-2)]">
+                      <span className="mt-[3px] shrink-0 font-mono text-[10px] font-semibold uppercase" style={{ color: c.level === "error" ? "var(--danger-500)" : "#B45309" }}>
+                        {c.level === "error" ? "Fix" : "Check"}
+                      </span>
+                      <span>{c.text}</span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </div>
+          ) : null}
           {groups.length === 0 ? (
             <p className="text-[13px] text-[var(--text-4)]">Select at least one store target to preview.</p>
           ) : (
@@ -490,7 +520,19 @@ export function ScreenshotsWorkspace() {
                 </div>
                 <div className="flex flex-wrap gap-5">
                   {gb.map((b) => (
-                    <SceneCardPreview key={b.key} board={b} state={state} logoImage={logoImage} zoom={zoom} registerRef={registerRef} onDownload={() => doExportOne(b)} onUpload={(f) => onSceneImage(b.scene.id, f)} busy={busy} />
+                    <SceneCardPreview
+                      key={b.key}
+                      board={b}
+                      state={state}
+                      logoImage={logoImage}
+                      zoom={zoom}
+                      registerRef={registerRef}
+                      onDownload={() => doExportOne(b)}
+                      onUpload={(f) => onSceneImage(b.scene.id, f)}
+                      onUpdateText={(tid, p) => updateText(b.scene.id, tid, p)}
+                      onPickText={(tid) => pickText(b.sceneIndex, tid)}
+                      busy={busy}
+                    />
                   ))}
                 </div>
               </div>
@@ -511,6 +553,8 @@ function SceneCardPreview({
   registerRef,
   onDownload,
   onUpload,
+  onUpdateText,
+  onPickText,
   busy,
 }: {
   board: SBoard;
@@ -520,28 +564,80 @@ function SceneCardPreview({
   registerRef: (key: string, el: HTMLDivElement | null) => void;
   onDownload: () => void;
   onUpload: (f: File | null) => void;
+  onUpdateText: (textId: string, p: Partial<TextLayerModel>) => void;
+  onPickText: (textId: string) => void;
   busy: boolean;
 }) {
   const canvas = canvasById(board.targetId);
   const maxW = 300 * zoom;
   const maxH = 560 * zoom;
   const scale = Math.min(maxW / canvas.w, maxH / canvas.h);
-  const needsImage = canvas.framed ? state.layout !== "feature" : true;
+  const layout = layoutById(state.layout);
+  const needsImage = canvas.framed && (layout.hasDevice || layout.fullBleed);
+  const [editing, setEditing] = useState<string | null>(null);
+  const drag = useRef<{ id: string; x: number; y: number; xPct: number; yPct: number; moved: boolean } | null>(null);
+
+  // Drag a headline to move it; click picks it in the rail; double-click edits it in place (§298).
+  const onPointerDown = (e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
+    const el = (e.target as HTMLElement).closest<HTMLElement>("[data-text-id]");
+    const id = el?.dataset.textId;
+    const layer = id ? board.scene.texts.find((t) => t.id === id) : undefined;
+    if (!layer || editing === layer.id) return;
+    e.preventDefault();
+    drag.current = { id: layer.id, x: e.clientX, y: e.clientY, xPct: layer.xPct, yPct: layer.yPct, moved: false };
+  };
+  const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
+    const d = drag.current;
+    if (!d) return;
+    const dx = e.clientX - d.x;
+    const dy = e.clientY - d.y;
+    if (!d.moved && Math.hypot(dx, dy) < 3) return;
+    // Capture only once it is a drag: captured, a double-click would land on the card, not the text.
+    if (!d.moved) e.currentTarget.setPointerCapture(e.pointerId);
+    d.moved = true;
+    const r1 = (v: number) => Math.round(v * 10) / 10;
+    onUpdateText(d.id, { xPct: r1(d.xPct + (dx / (canvas.w * scale)) * 100), yPct: r1(d.yPct + (dy / (canvas.h * scale)) * 100) });
+  };
+  const onPointerUp = () => {
+    const d = drag.current;
+    drag.current = null;
+    if (d && !d.moved) onPickText(d.id);
+  };
   return (
     <div className="flex flex-col gap-2">
       <div
-        className="group relative overflow-hidden rounded-[12px] border border-[var(--border-2)] shadow-sm transition hover:border-[var(--border-1)]"
+        className="group relative touch-none select-none overflow-hidden rounded-[12px] border border-[var(--border-2)] shadow-sm transition hover:border-[var(--border-1)] [&_[data-text-id]]:cursor-move"
         style={{ width: canvas.w * scale, height: canvas.h * scale }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={() => (drag.current = null)}
+        onDoubleClick={(e) => {
+          const id = (e.target as HTMLElement).closest<HTMLElement>("[data-text-id]")?.dataset.textId;
+          if (id) setEditing(id);
+        }}
       >
         <div style={{ transform: `scale(${scale})`, transformOrigin: "top left", width: canvas.w, height: canvas.h }}>
           <div ref={(el) => registerRef(board.key, el)} style={{ width: canvas.w, height: canvas.h }}>
-            <Scene state={state} scene={board.scene} canvasId={board.targetId} logoImage={logoImage} />
+            <Scene
+              state={state}
+              scene={board.scene}
+              canvasId={board.targetId}
+              logoImage={logoImage}
+              sceneIndex={board.sceneIndex}
+              editingTextId={editing}
+              onCommitText={(id, text) => {
+                setEditing(null);
+                if (text !== null) onUpdateText(id, { text });
+              }}
+            />
           </div>
         </div>
         {!board.scene.screenImage && needsImage ? (
-          <label className="absolute inset-0 flex cursor-pointer flex-col items-center justify-center gap-1 bg-black/30 text-white opacity-0 backdrop-blur-[1px] transition group-hover:opacity-100">
-            <ArrowDownTrayIcon className="h-5 w-5 rotate-180" />
-            <span className="text-[11px] font-medium">Upload screenshot</span>
+          <label className="absolute bottom-2.5 left-1/2 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-black/10 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-1)] opacity-0 shadow-sm backdrop-blur transition group-hover:opacity-100 hover:bg-white">
+            <ArrowDownTrayIcon className="h-3.5 w-3.5 rotate-180" />
+            Upload screenshot
             <input type="file" accept="image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null)} />
           </label>
         ) : null}
@@ -576,6 +672,7 @@ function SceneCard({
   onMoveText,
   swatches,
   bgCss,
+  focusText,
 }: {
   index: number;
   scene: SceneModel;
@@ -591,10 +688,17 @@ function SceneCard({
   onMoveText: (index: number, dir: -1 | 1) => void;
   swatches?: { label: string; fill: Fill }[];
   bgCss: string;
+  focusText?: { id: string; n: number } | null;
 }) {
   const [openText, setOpenText] = useState<string | null>(null);
+  const cardRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!focusText) return;
+    setOpenText(focusText.id);
+    requestAnimationFrame(() => cardRef.current?.scrollIntoView({ block: "nearest", behavior: "smooth" }));
+  }, [focusText]);
   return (
-    <div className={"overflow-hidden rounded-[12px] border bg-[var(--surface-0)] transition " + (open ? "border-[var(--brand-300)]" : "border-[var(--border-2)] hover:border-[var(--border-1)]")}>
+    <div ref={cardRef} className={"overflow-hidden rounded-[12px] border bg-[var(--surface-0)] transition " + (open ? "border-[var(--brand-300)]" : "border-[var(--border-2)] hover:border-[var(--border-1)]")}>
       <button type="button" onClick={onToggle} className="flex w-full items-center gap-3 px-3 py-2.5 text-left">
         <span className="shrink-0 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">S{index + 1}</span>
         <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-1)]">{scene.texts[0]?.text?.split("\n")[0] || "Untitled scene"}</span>

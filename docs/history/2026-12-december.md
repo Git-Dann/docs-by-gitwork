@@ -4141,3 +4141,18 @@ A background that runs across slides (a panorama) is not done; each slide has it
   - watchOS: the single-size 1024, square and full-bleed (the watch crops it to a circle).
 - The formats are pure and tested (`icons/icon-formats.ts`): the ICO writer, both Contents.json
   files and the manifest.
+
+## §298 — Studio App Screenshots: edit on the preview, a panorama background, store checks
+
+- **Edit on the preview.** Drag a headline to move it; click one to open its card in the rail;
+  double-click to edit the words in place (Enter or clicking away keeps them, Shift+Enter breaks
+  the line, Esc undoes). The pointer is captured only once a drag starts, so a double-click still
+  lands on the text. "Upload screenshot" became a small pill so it no longer covers the card.
+- **Run it across all scenes (panorama)**, under Background: the background is drawn as wide as
+  every scene side by side and each scene shows its slice, so a gradient flows from one
+  screenshot to the next in the store. A scene with its own background stands alone.
+- **Store checks.** A header button reads *Store-ready* or *N to check* and opens the list.
+  Fix: over a store's maximum, Google Play with fewer than 2 phone screenshots. Check: Play
+  without a feature graphic, a scene missing its screenshot, a headline over 60 characters,
+  text under 44px, text off the edge (estimated from the words, not the box), contrast under
+  3:1 against the worst background stop. Pure and tested in `screenshots/checks.ts`.
