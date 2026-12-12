@@ -1054,3 +1054,4 @@ be resolved by reading. Do not renumber either one.
 - **§296** — Studio: App Screenshots and App Icons designs saved in Foundry
 - **§297** — Studio App Icons: home screen, small sizes, safe zone, compare, and four more platforms
 - **§298** — Studio App Screenshots: edit on the preview, a panorama background, store checks
+- **§299** — Studio App Screenshots: headlines in every store language

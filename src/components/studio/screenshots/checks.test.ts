@@ -29,6 +29,13 @@ describe("storeChecks", () => {
     expect(storeChecks({ ...blank, targets: ["play-feature"] }).some((c) => /no app screenshot/.test(c.text))).toBe(false);
   });
 
+  it("lists each language's untranslated scenes", () => {
+    const sc = newScene("text-top");
+    sc.texts = [newTextLayer("text-top", { text: "Hello", i18n: { "de-DE": "Hallo" } })];
+    const r = storeChecks(state({ scenes: [sc, newScene("text-top")], languages: ["de-DE", "fr-FR"] }));
+    expect(r.map((c) => c.text)).toEqual(expect.arrayContaining(["German: Scene 2 still shows the default headline.", "French: Scene 1, Scene 2 still show the default headline."]));
+  });
+
   it("flags long, small, off-edge and low-contrast text", () => {
     const sc = newScene("text-top");
     sc.texts = [
