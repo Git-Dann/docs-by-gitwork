@@ -7,13 +7,16 @@
 
 import { toPng } from "html-to-image";
 import { zipSync, strToU8 } from "fflate";
-import { ANDROID_DENSITIES, ANDROID_PLAY_PX, IOS_ICONS, IOS_LIGHT_PX } from "./config";
+import { ANDROID_DENSITIES, ANDROID_PLAY_PX, IOS_ICONS, IOS_LIGHT_PX, type IconPlatforms } from "./config";
+import { buildIco, ICO_PX, MAC_PX, MAC_RADIUS, MAC_TILE, macContentsJson, WEB_HEAD, WEB_PNGS, watchContentsJson, webManifest } from "./icon-formats";
 
-type NodeMap = Record<string, HTMLElement>; // keys: light, dark, tinted, fg, bg, mono
+type NodeMap = Record<string, HTMLElement>; // keys: light, dark, tinted, fg, bg, mono, maskable
 
 interface ExportOpts {
   tinted: boolean;
-  platforms: { ios: boolean; android: boolean };
+  platforms: IconPlatforms;
+  /** For the web manifest. */
+  web?: { appName: string; themeColor: string; backgroundColor: string };
 }
 
 function dataUrlToBytes(dataUrl: string): Uint8Array {
@@ -56,6 +59,23 @@ function drawScaled(img: HTMLImageElement, size: number, circle = false): Uint8A
   return dataUrlToBytes(canvas.toDataURL("image/png"));
 }
 
+/** macOS icons are not masked by the system: the art sits on Apple's rounded tile, transparent round it. */
+function drawMac(img: HTMLImageElement, size: number): Uint8Array {
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  ctx.imageSmoothingEnabled = true;
+  ctx.imageSmoothingQuality = "high";
+  const tile = size * MAC_TILE;
+  const at = (size - tile) / 2;
+  ctx.beginPath();
+  ctx.roundRect(at, at, tile, tile, tile * MAC_RADIUS);
+  ctx.clip();
+  ctx.drawImage(img, at, at, tile, tile);
+  return dataUrlToBytes(canvas.toDataURL("image/png"));
+}
+
 function iosContentsJson(tinted: boolean): string {
   const images: Record<string, string>[] = IOS_ICONS.map((s) => ({
     size: s.size,
@@ -94,6 +114,18 @@ Android
     mipmap-anydpi-v26/ic_launcher.xml + ic_launcher_round.xml  (adaptive-icon)
     (optional) mipmap-*/ic_launcher_monochrome.png     (Android 13+ themed icons)
   play/ic_launcher-web-512.png is the 512×512 Play Store listing icon (not bundled in the APK).
+
+Web (if chosen)
+  Copy web/* to your site's root and add to <head>:
+${WEB_HEAD.split("\n").map((l) => "    " + l).join("\n")}
+
+macOS (if chosen)
+  Drag macos/AppIcon.appiconset into the Mac target's asset catalog. The art sits on Apple's
+  rounded tile (824 of 1024), transparent round it; add a drop shadow in your design tool if wanted.
+
+watchOS (if chosen)
+  Drag watchos/AppIcon.appiconset into the watch app's asset catalog. Square and full-bleed: the
+  watch crops it to a circle.
 `;
 
 /** Build + download the full icon asset-catalog zip. */
@@ -108,6 +140,7 @@ export async function exportIcons(nodes: NodeMap, opts: ExportOpts, onProgress?:
   if (platforms.ios && tinted) needed.push("tinted");
   if (platforms.android) needed.push("fg", "bg");
   if (platforms.android && tinted) needed.push("mono");
+  if (platforms.web) needed.push("maskable");
   for (const key of needed) {
     if (nodes[key]) masters[key] = await rasterizeMaster(nodes[key]);
   }
@@ -116,7 +149,10 @@ export async function exportIcons(nodes: NodeMap, opts: ExportOpts, onProgress?:
   let done = 0;
   const total =
     (platforms.ios ? IOS_LIGHT_PX.length + 1 + (tinted ? 1 : 0) : 0) +
-    (platforms.android ? ANDROID_DENSITIES.length * (3 + (tinted ? 1 : 0)) + 1 : 0);
+    (platforms.android ? ANDROID_DENSITIES.length * (3 + (tinted ? 1 : 0)) + 1 : 0) +
+    (platforms.web ? WEB_PNGS.length + 2 : 0) +
+    (platforms.macos ? MAC_PX.length : 0) +
+    (platforms.watchos ? 1 : 0);
   const tick = () => onProgress?.(++done, total);
 
   // ── iOS ──
@@ -154,6 +190,36 @@ export async function exportIcons(nodes: NodeMap, opts: ExportOpts, onProgress?:
     files["android/res/mipmap-anydpi-v26/ic_launcher.xml"] = strToU8(adaptiveXml(tinted && !!masters.mono));
     files["android/res/mipmap-anydpi-v26/ic_launcher_round.xml"] = strToU8(adaptiveXml(tinted && !!masters.mono));
     files["android/play/ic_launcher-web-512.png"] = drawScaled(masters.light, ANDROID_PLAY_PX);
+    tick();
+  }
+
+  // ── Web ──
+  if (platforms.web && masters.light) {
+    files["web/favicon.ico"] = buildIco(ICO_PX.map((px) => ({ px, png: drawScaled(masters.light, px) })));
+    tick();
+    for (const p of WEB_PNGS) {
+      files[`web/${p.file}`] = drawScaled(masters.light, p.px);
+      tick();
+    }
+    if (masters.maskable) files["web/icon-512-maskable.png"] = drawScaled(masters.maskable, 512);
+    tick();
+    const w = opts.web ?? { appName: "App", themeColor: "#000000", backgroundColor: "#ffffff" };
+    files["web/site.webmanifest"] = strToU8(webManifest(w.appName, w.themeColor, w.backgroundColor));
+  }
+
+  // ── macOS ──
+  if (platforms.macos && masters.light) {
+    files["macos/AppIcon.appiconset/Contents.json"] = strToU8(macContentsJson());
+    for (const px of MAC_PX) {
+      files[`macos/AppIcon.appiconset/icon_${px}.png`] = drawMac(masters.light, px);
+      tick();
+    }
+  }
+
+  // ── watchOS ──
+  if (platforms.watchos && masters.light) {
+    files["watchos/AppIcon.appiconset/Contents.json"] = strToU8(watchContentsJson());
+    files["watchos/AppIcon.appiconset/Icon-watch-1024.png"] = drawScaled(masters.light, 1024);
     tick();
   }
 

@@ -67,6 +67,8 @@ export const ANDROID_DENSITIES: AndroidDensity[] = [
 export const ANDROID_PLAY_PX = 512;
 // Fraction of the adaptive 108dp layer that is guaranteed visible after masking (safe zone ≈ 66dp).
 export const ANDROID_SAFE_ZONE = 66 / 108;
+/** The same safe circle as a share of the full-bleed preview, which shows the visible 72dp. */
+export const ANDROID_SAFE_IN_VISIBLE = 66 / 72;
 
 // ── Upload limits / guidance ──
 export const MAX_ICON_UPLOAD_BYTES = 3 * 1024 * 1024; // 3 MB
@@ -107,8 +109,17 @@ export interface IconState {
   light: { fill: Fill };
   dark: { fill: Fill };
   tinted: boolean; // include iOS tinted appearance + Android monochrome layer
-  platforms: { ios: boolean; android: boolean };
+  platforms: IconPlatforms;
   previewShape: ShapeId;
+  appName: string; // the label under the icon on a home screen, and the web manifest's name
+}
+
+export interface IconPlatforms {
+  ios: boolean;
+  android: boolean;
+  web: boolean; // favicon.ico + PNGs + site.webmanifest (§297)
+  macos: boolean; // macOS AppIcon.appiconset, the art on Apple's rounded tile
+  watchos: boolean; // watchOS single-size AppIcon
 }
 
 export const STORAGE_KEY_ICONS = "gitwork.studio.icons.v1";
@@ -120,6 +131,7 @@ export const DEFAULT_ICON_STATE: IconState = {
   light: { fill: { kind: "linear", angle: 155, stops: [{ color: "#3B82F6", at: 0 }, { color: "#122043", at: 100 }] } },
   dark: { fill: { kind: "linear", angle: 155, stops: [{ color: "#1E2A4A", at: 0 }, { color: "#05080F", at: 100 }] } },
   tinted: false,
-  platforms: { ios: true, android: true },
+  platforms: { ios: true, android: true, web: false, macos: false, watchos: false },
   previewShape: "squircle",
+  appName: "App",
 };

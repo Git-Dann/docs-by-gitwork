@@ -1052,3 +1052,4 @@ be resolved by reading. Do not renumber either one.
 - **§294** — Studio Canvas: one design in every size, and pictures you can crop and adjust
 - **§295** — Studio Canvas: carousels
 - **§296** — Studio: App Screenshots and App Icons designs saved in Foundry
+- **§297** — Studio App Icons: home screen, small sizes, safe zone, compare, and four more platforms
