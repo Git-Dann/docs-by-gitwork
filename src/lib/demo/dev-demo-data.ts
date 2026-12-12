@@ -5372,6 +5372,44 @@ function demoRollupRoster() {
   };
 }
 
+type DemoStudioTemplate = { id: string; clientKey: string; name: string; doc: unknown; createdAt: string; createdByName: string | null };
+const demoStudioTemplateStore: DemoStudioTemplate[] = [];
+function demoStudioTemplates(pathname: string, search?: URLSearchParams, init?: { method?: string; body?: unknown }): unknown {
+  const method = (init?.method ?? "GET").toUpperCase();
+  const body = (() => {
+    try {
+      return typeof init?.body === "string" ? (JSON.parse(init.body) as Record<string, unknown>) : {};
+    } catch {
+      return {};
+    }
+  })();
+  const id = pathname.split("/")[4];
+  if (!id) {
+    if (method === "POST") {
+      const t: DemoStudioTemplate = {
+        id: `demo-tpl-${demoStudioTemplateStore.length + 1}-${Date.now()}`,
+        clientKey: typeof body.client === "string" ? body.client : "",
+        name: typeof body.name === "string" && body.name.trim() ? body.name.trim() : "Untitled",
+        doc: body.doc,
+        createdAt: typeof body.createdAt === "string" ? body.createdAt : new Date().toISOString(),
+        createdByName: "You",
+      };
+      demoStudioTemplateStore.unshift(t);
+      return { template: t, __status: 201 };
+    }
+    const key = search?.get("client") ?? "";
+    return { templates: demoStudioTemplateStore.filter((t) => t.clientKey === key) };
+  }
+  const i = demoStudioTemplateStore.findIndex((t) => t.id === id);
+  if (i < 0) return { error: "Template not found", __status: 404 };
+  if (method === "DELETE") {
+    demoStudioTemplateStore.splice(i, 1);
+    return { ok: true };
+  }
+  if (method === "PATCH" && typeof body.name === "string") demoStudioTemplateStore[i] = { ...demoStudioTemplateStore[i], name: body.name.trim() || demoStudioTemplateStore[i].name };
+  return { template: demoStudioTemplateStore[i] };
+}
+
 export function resolveDemoApi(
   pathname: string,
   search?: URLSearchParams,
@@ -5410,6 +5448,8 @@ export function resolveDemoApi(
     case "/api/auth/session":
       return demoSession;
   }
+  // Studio Canvas templates (§292): kept in memory for the tab, so save / rename / remove work.
+  if (pathname === "/api/studio/templates" || pathname.startsWith("/api/studio/templates/")) return demoStudioTemplates(pathname, search, init);
   // Drive — the team's (by slug) and the client's (by share token) read the same fixture.
   if (/^\/api\/(clients\/[^/]+|wiki\/[^/]+)\/drive$/.test(pathname)) return resolveDemoDrive(search);
   if (pathname.startsWith("/api/team/members/")) {

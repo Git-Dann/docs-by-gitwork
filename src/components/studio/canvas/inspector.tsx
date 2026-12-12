@@ -18,13 +18,13 @@ import {
   Square2StackIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { BackgroundEditor, ColorField } from "../controls";
-import { Field, FieldInput, IconBtn, SectionRule, Segmented, Toggle, btnSecondary } from "../studio-ui";
+import { Field, FieldInput, IconBtn, Segmented, Toggle, btnSecondary } from "../studio-ui";
 import { FONT_OPTIONS } from "../screenshots/config";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
-import { CANVAS_SIZES, fontStack, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
+import { CANVAS_SIZES, brandLogoOptions, fontStack, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
 import type { CanvasApi } from "./use-canvas";
 
 function readFileAsDataUrl(file: File, cb: (url: string) => void) {
@@ -95,19 +95,71 @@ function fitToContent(layer: Layer, api: CanvasApi) {
   }
 }
 
+/**
+ * The right-hand rail, in two tabs so it is never one long scroll: Design (the selected layer's
+ * properties, or the canvas's when nothing is selected) and Layers (the stack). Design is split
+ * into blocks with full-width dividers, each with its own heading, so the layer's own settings,
+ * its placement and its order read as separate things.
+ */
 export function Inspector({ api, brand, brandSwatches }: { api: CanvasApi; brand: StudioBrand; brandSwatches?: { label: string; fill: Fill }[] }) {
   const { selected } = api;
+  const [tab, setTab] = useState<"design" | "layers">("design");
+  const count = api.doc.layers.length;
   return (
     <aside className="widget-card flex w-full shrink-0 flex-col overflow-hidden lg:w-[320px]">
-      <div className="flex items-center border-b border-[var(--border-2)] px-4 py-3">
-        <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">{selected ? "Layer" : "Canvas"}</span>
+      <div className="flex items-center gap-1 border-b border-[var(--border-2)] px-2 py-2" role="tablist" aria-label="Inspector">
+        {(
+          [
+            { id: "design", label: selected ? "Design" : "Canvas" },
+            { id: "layers", label: "Layers", count },
+          ] as const
+        ).map((t) => {
+          const active = tab === t.id;
+          return (
+            <button
+              key={t.id}
+              type="button"
+              role="tab"
+              aria-selected={active}
+              onClick={() => setTab(t.id)}
+              className={
+                "inline-flex items-center gap-1.5 rounded-[7px] px-2.5 py-1.5 text-[12.5px] font-medium transition " +
+                (active ? "bg-[var(--surface-1)] text-[var(--text-1)]" : "text-[var(--text-3)] hover:text-[var(--text-1)]")
+              }
+            >
+              {t.label}
+              {"count" in t ? <span className="font-mono text-[10.5px] text-[var(--text-4)]">{t.count}</span> : null}
+            </button>
+          );
+        })}
       </div>
-      <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-4">
-        {selected ? <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} /> : <DocPanel api={api} brandSwatches={brandSwatches} />}
-        <SectionRule label="Layers" />
-        <LayersList api={api} />
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {tab === "layers" ? (
+          <div className="p-3">
+            <LayersList api={api} />
+          </div>
+        ) : selected ? (
+          <LayerPanel api={api} layer={selected} brand={brand} brandSwatches={brandSwatches} />
+        ) : (
+          <div className="p-4">
+            <DocPanel api={api} brandSwatches={brandSwatches} />
+          </div>
+        )}
       </div>
     </aside>
+  );
+}
+
+/** One block of the Design tab: a heading (with optional controls on its right) over its fields. */
+function Block({ title, actions, children }: { title: string; actions?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="space-y-3 border-b border-[var(--border-2)] px-4 py-4 last:border-b-0">
+      <div className="flex min-h-6 items-center justify-between gap-2">
+        <h3 className="text-[12px] font-semibold text-[var(--text-1)]">{title}</h3>
+        {actions ? <div className="flex items-center gap-0.5">{actions}</div> : null}
+      </div>
+      {children}
+    </section>
   );
 }
 
@@ -164,19 +216,24 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
     u({ x: m === "left" ? 0 : m === "center" ? Math.round((size.w - layer.w) / 2) : Math.round(size.w - layer.w) });
   const alignY = (m: "top" | "middle" | "bottom") =>
     u({ y: m === "top" ? 0 : m === "middle" ? Math.round((size.h - layer.h) / 2) : Math.round(size.h - layer.h) });
+  const kind = layer.type === "text" ? "Text" : layer.type === "image" ? "Image" : "Shape";
   return (
-    <div className="space-y-3.5">
-      {/* actions */}
-      <div className="flex items-center gap-1">
-        <button type="button" className={btnSecondary + " flex-1"} onClick={() => api.duplicate(layer.id)}>
-          <Square2StackIcon className="h-4 w-4" /> Duplicate
-        </button>
+    <div>
+      {/* which layer this is, and what can be done to it as a whole */}
+      <div className="flex items-center gap-2 border-b border-[var(--border-2)] px-4 py-3">
+        <div className="min-w-0 flex-1">
+          <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--text-4)]">{kind}</p>
+          <p className="truncate text-[13px] font-medium text-[var(--text-1)]">{layerLabel(layer)}</p>
+        </div>
+        <IconBtn onClick={() => api.duplicate(layer.id)} aria="Duplicate">
+          <Square2StackIcon className="h-4 w-4" />
+        </IconBtn>
         {layer.type === "text" || layer.type === "image" ? (
           <IconBtn onClick={() => fitToContent(layer, api)} aria="Fit bounds to content">
             <ArrowsPointingInIcon className="h-4 w-4" />
           </IconBtn>
         ) : null}
-        <IconBtn onClick={() => api.update(layer.id, { locked: !layer.locked })} aria="Lock">
+        <IconBtn onClick={() => api.update(layer.id, { locked: !layer.locked })} aria={layer.locked ? "Unlock" : "Lock"}>
           {layer.locked ? <LockClosedIcon className="h-4 w-4" /> : <LockOpenIcon className="h-4 w-4" />}
         </IconBtn>
         <IconBtn onClick={() => api.remove(layer.id)} aria="Delete">
@@ -184,13 +241,13 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         </IconBtn>
       </div>
 
-      <SectionRule label={layer.type === "text" ? "Text" : layer.type === "image" ? "Image" : "Shape"} />
-      {layer.type === "text" ? <TextProps layer={layer} u={u} brand={brand} /> : null}
-      {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} brand={brand} /> : null}
-      {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
+      <Block title={kind}>
+        {layer.type === "text" ? <TextProps layer={layer} u={u} brand={brand} /> : null}
+        {layer.type === "image" ? <ImageProps layer={layer} api={api} u={u} brand={brand} /> : null}
+        {layer.type === "shape" ? <ShapeProps layer={layer} u={u} brandSwatches={brandSwatches} /> : null}
+      </Block>
 
-      <SectionRule label="Arrange" />
-      <Field plain label="Align to canvas">
+      <Block title="Align to canvas">
         <div className="flex items-center gap-1">
           <AlignBtn onClick={() => alignX("left")} aria="Align left" bar={{ x: 2.5, y: 4, w: 3.5, h: 8 }} />
           <AlignBtn onClick={() => alignX("center")} aria="Align centre horizontally" bar={{ x: 6.25, y: 4, w: 3.5, h: 8 }} />
@@ -200,37 +257,40 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
           <AlignBtn onClick={() => alignY("middle")} aria="Align middle vertically" bar={{ x: 4, y: 6.25, w: 8, h: 3.5 }} />
           <AlignBtn onClick={() => alignY("bottom")} aria="Align bottom" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
         </div>
-      </Field>
-      <div className="grid grid-cols-2 gap-2.5">
-        <Field plain label="X">
-          <FieldInput icon={<span className="font-mono text-[11px]">X</span>} value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n }, "x")} />
-        </Field>
-        <Field plain label="Y">
-          <FieldInput icon={<span className="font-mono text-[11px]">Y</span>} value={Math.round(layer.y)} min={-5000} max={10000} onChange={(n) => u({ y: n }, "y")} />
-        </Field>
-        <Field plain label="W">
-          <FieldInput icon={<span className="font-mono text-[11px]">W</span>} value={Math.round(layer.w)} min={4} max={10000} onChange={(n) => u({ w: n }, "w")} />
-        </Field>
-        <Field plain label="H">
-          <FieldInput icon={<span className="font-mono text-[11px]">H</span>} value={Math.round(layer.h)} min={4} max={10000} onChange={(n) => u({ h: n }, "h")} />
-        </Field>
-        <Field plain label="Rotation">
-          <FieldInput value={Math.round(layer.rotation)} min={-180} max={180} suffix="°" onChange={(n) => u({ rotation: n }, "rot")} />
-        </Field>
-        <Field plain label="Opacity">
-          <FieldInput value={layer.opacity} min={0} max={100} suffix="%" onChange={(n) => u({ opacity: n }, "op")} />
-        </Field>
-      </div>
-      <Field plain label="Order">
+      </Block>
+
+      {/* the letter inside each box is its label, so the fields carry no second label above */}
+      <Block title="Position & size">
         <div className="grid grid-cols-2 gap-2">
-          <button type="button" className={btnSecondary} onClick={() => api.toBack(layer.id)}>
-            <ChevronDoubleDownIcon className="h-4 w-4" /> To back
-          </button>
-          <button type="button" className={btnSecondary} onClick={() => api.toFront(layer.id)}>
-            <ChevronDoubleUpIcon className="h-4 w-4" /> To front
-          </button>
+          <FieldInput icon={<span className="font-mono text-[11px]">X</span>} value={Math.round(layer.x)} min={-5000} max={10000} onChange={(n) => u({ x: n }, "x")} />
+          <FieldInput icon={<span className="font-mono text-[11px]">Y</span>} value={Math.round(layer.y)} min={-5000} max={10000} onChange={(n) => u({ y: n }, "y")} />
+          <FieldInput icon={<span className="font-mono text-[11px]">W</span>} value={Math.round(layer.w)} min={4} max={10000} onChange={(n) => u({ w: n }, "w")} />
+          <FieldInput icon={<span className="font-mono text-[11px]">H</span>} value={Math.round(layer.h)} min={4} max={10000} onChange={(n) => u({ h: n }, "h")} />
         </div>
-      </Field>
+      </Block>
+
+      <Block
+        title="Layer"
+        actions={
+          <>
+            <IconBtn onClick={() => api.toBack(layer.id)} aria="Send to back">
+              <ChevronDoubleDownIcon className="h-4 w-4" />
+            </IconBtn>
+            <IconBtn onClick={() => api.toFront(layer.id)} aria="Bring to front">
+              <ChevronDoubleUpIcon className="h-4 w-4" />
+            </IconBtn>
+          </>
+        }
+      >
+        <div className="grid grid-cols-2 gap-2.5">
+          <Field plain label="Rotation">
+            <FieldInput value={Math.round(layer.rotation)} min={-180} max={180} suffix="°" onChange={(n) => u({ rotation: n }, "rot")} />
+          </Field>
+          <Field plain label="Opacity">
+            <FieldInput value={layer.opacity} min={0} max={100} suffix="%" onChange={(n) => u({ opacity: n }, "op")} />
+          </Field>
+        </div>
+      </Block>
     </div>
   );
 }
@@ -338,19 +398,7 @@ const WEIGHTS: { value: number; label: string }[] = [
 
 function ImageProps({ layer, api, u, brand }: { layer: ImageLayer; api: CanvasApi; u: (p: Partial<Layer>, c?: string) => void; brand: StudioBrand }) {
   // The brand's logo lockups from its design system — primary mark + any extra assets (dedup by src).
-  const logoOptions = useMemo(() => {
-    const out: { label: string; dataUrl: string }[] = [];
-    const seen = new Set<string>();
-    const add = (label: string, dataUrl: string | null) => {
-      if (dataUrl && !seen.has(dataUrl)) {
-        out.push({ label, dataUrl });
-        seen.add(dataUrl);
-      }
-    };
-    add("Primary", brand.logo.dataUrl);
-    brand.logo.assets.forEach((a, i) => add(a.label || `Logo ${i + 2}`, a.dataUrl));
-    return out;
-  }, [brand]);
+  const logoOptions = useMemo(() => brandLogoOptions(brand), [brand]);
   const showLogoPicker = layer.brandLogo && logoOptions.length > 1;
   return (
     <>

@@ -7343,3 +7343,19 @@ model IntegrationLink {
   @@index([connectionId, entityType, localId])
   @@index([localId])
 }
+
+/// A Studio Canvas design saved as a template (§292). Filed under one client, or under the
+/// workspace's own brand when clientId is null, and shared with everyone in the workspace who
+/// can use Studio. `doc` is the CanvasDoc as the editor holds it. Loose ids, no relations.
+model StudioTemplate {
+  id          String   @id @default(cuid())
+  workspaceId String
+  clientId    String?
+  name        String
+  doc         Json
+  createdById String?
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([workspaceId, clientId])
+}

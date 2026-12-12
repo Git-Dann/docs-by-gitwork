@@ -79,6 +79,36 @@ describe("snapMove", () => {
     expect(out.box.x).toBe(540 - 50); // centre pulled to 540
     expect(out.vLines).toEqual([540]);
   });
+
+  it("snaps a box's left edge to another layer's left edge, not just centres", () => {
+    // headline starts at x=120; the logo is dragged to x=126 (its centre is nowhere near anything)
+    const headline: Box = { x: 120, y: 700, w: 700, h: 200 };
+    const logo: Box = { x: 126, y: 100, w: 160, h: 64 };
+    const out = snapMove(logo, { w: 1080, h: 1350 }, [headline], 10);
+    expect(out.box.x).toBe(120);
+    expect(out.vLines).toContain(120);
+  });
+
+  it("snaps an edge to the artboard edge", () => {
+    const out = snapMove({ x: 1080 - 200 - 4, y: 400, w: 200, h: 100 }, { w: 1080, h: 1080 }, [], 10);
+    expect(out.box.x).toBe(880);
+    expect(out.vLines).toEqual([1080]);
+  });
+
+  it("shows every line the moved box sits on", () => {
+    // same width and x as the other box: left, centre and right all line up → three guides
+    const other: Box = { x: 100, y: 600, w: 300, h: 80 };
+    const out = snapMove({ x: 104, y: 100, w: 300, h: 80 }, { w: 1080, h: 1080 }, [other], 10);
+    expect(out.box.x).toBe(100);
+    expect(out.vLines).toEqual([100, 250, 400]);
+  });
+
+  it("leaves a box alone, with no guides, when nothing is within reach", () => {
+    const out = snapMove({ x: 300, y: 300, w: 77, h: 41 }, { w: 1080, h: 1080 }, [{ x: 700, y: 800, w: 50, h: 50 }], 8);
+    expect(out.box).toEqual({ x: 300, y: 300, w: 77, h: 41 });
+    expect(out.vLines).toEqual([]);
+    expect(out.hLines).toEqual([]);
+  });
 });
 
 describe("clamp", () => {

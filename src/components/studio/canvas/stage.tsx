@@ -135,7 +135,15 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   };
 
   return (
-    <div ref={wrapRef} className="flex h-full w-full items-center justify-center overflow-hidden bg-[var(--surface-canvas)] p-6">
+    <div
+      ref={wrapRef}
+      // A click on the grey area around the artboard deselects, like a click on the artboard
+      // itself. Only a press on this element: handles and layers stop their own events.
+      onPointerDown={(e) => {
+        if (e.target === e.currentTarget) api.select(null);
+      }}
+      className="flex h-full w-full items-center justify-center overflow-hidden bg-[var(--surface-canvas)] p-6"
+    >
       <div
         ref={stageRef}
         className="relative shrink-0 rounded-[2px] shadow-[0_8px_40px_rgba(0,0,0,0.18)]"
@@ -171,12 +179,13 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
           </div>
         </div>
 
-        {/* snap guides (display space) */}
-        {guides.v.map((x, i) => (
-          <div key={`v${i}`} className="pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--brand-500)]/80" style={{ left: x * scale }} />
+        {/* snap guides (display space): red, as in Figma, and outside the export node so a download
+            never carries them. They run a little past the artboard so an edge guide stays visible. */}
+        {guides.v.map((x) => (
+          <div key={`v${x}`} data-snap-guide className="pointer-events-none absolute -top-3 -bottom-3 w-px bg-[var(--danger-500)]" style={{ left: x * scale }} />
         ))}
-        {guides.h.map((y, i) => (
-          <div key={`h${i}`} className="pointer-events-none absolute left-0 right-0 h-px bg-[var(--brand-500)]/80" style={{ top: y * scale }} />
+        {guides.h.map((y) => (
+          <div key={`h${y}`} data-snap-guide className="pointer-events-none absolute -left-3 -right-3 h-px bg-[var(--danger-500)]" style={{ top: y * scale }} />
         ))}
 
         {/* selection overlay (display space) */}

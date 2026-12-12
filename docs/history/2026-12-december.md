@@ -4030,3 +4030,29 @@ for a model.
 
 No AI features will be built on My work. Matching a to-do's text to a client name, with no model,
 is still fair game.
+## §292 — Studio Canvas: templates saved in Foundry, a Logo tool, Figma-style guides, a tidier rail
+
+Harry, 12 Dec 2026: Canvas templates lived in the browser (localStorage), so clearing it or
+changing computer lost them.
+
+- **Templates are rows now.** `StudioTemplate` (additive: no drops, no `@unique`), filed under a
+  client or under the workspace's own brand (`clientId` null), shared with everyone in the
+  workspace who has the `studio` permission. `src/server/studio-templates.ts` holds the rules:
+  `canUseStudio`, workspace-scoped (another workspace's id is a 404), `assertClientAccess` for a
+  client's templates, and the canvas checked for shape and capped at 8MB because uploaded images
+  ride inside as data URIs. Routes: `GET/POST /api/studio/templates?client=`, `PATCH/DELETE
+  /api/studio/templates/[id]`. Tests: `src/server/__tests__/studio-templates.test.ts`.
+- **Browser templates move up by themselves.** The first time a client's gallery opens, each
+  template still in that browser is posted, oldest first with its original date, and removed
+  locally only once Foundry has it. A failed one stays and is tried next time.
+- **Clicking the grey area around the artboard deselects**, as it does in Figma.
+- **A Logo tool on the left rail.** One click adds the brand's logo; a brand with several opens a
+  menu of them. Each press adds another, offset a little, so several versions can sit on one canvas.
+- **Snapping works like Figma.** A dragged layer's left, centre and right (top, middle, bottom)
+  snap to the artboard's edges and centre and to every other layer's; each matching line shows in
+  red while dragging. Guides sit outside the export node, so no download carries them. Shift still
+  turns snapping off. `snapMove` in `canvas/geometry.ts`, tested.
+- **The right rail is two tabs**, Design and Layers, instead of one long scroll, and Design is in
+  blocks: the layer's name and actions, its own settings, Align to canvas, Position & size, Layer
+  (rotation, opacity, to front/back).
+- `/demo/studio` keeps templates in memory, so saving works in the demo too.

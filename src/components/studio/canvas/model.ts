@@ -165,6 +165,21 @@ const displayFont = (b: StudioBrand) => b.fontIds.display;
 const bodyFont = (b: StudioBrand) => b.fontIds.body;
 const monoFont = (b: StudioBrand) => b.fontIds.mono;
 
+/** Every logo the brand's design system offers: the primary mark, then any extra lockups (by src, no repeats). */
+export function brandLogoOptions(brand: StudioBrand): { label: string; dataUrl: string }[] {
+  const out: { label: string; dataUrl: string }[] = [];
+  const seen = new Set<string>();
+  const add = (label: string, dataUrl: string | null) => {
+    if (dataUrl && !seen.has(dataUrl)) {
+      out.push({ label, dataUrl });
+      seen.add(dataUrl);
+    }
+  };
+  add("Primary", brand.logo.dataUrl);
+  brand.logo.assets.forEach((a, i) => add(a.label || `Logo ${i + 2}`, a.dataUrl));
+  return out;
+}
+
 /** The brand's primary logo as an image layer, if one is available (export-safe src). */
 function brandLogoLayer(brand: StudioBrand, w: number, h: number): ImageLayer | null {
   if (!brand.logo.dataUrl) return null;

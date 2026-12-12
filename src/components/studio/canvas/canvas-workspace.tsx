@@ -6,7 +6,9 @@
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
 import { ArrowDownTrayIcon, ArrowUpTrayIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { menuItem, menuPanel } from "../../ui/menu-styles";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
 import { exportOne } from "../export";
@@ -16,7 +18,7 @@ import { Inspector } from "./inspector";
 import { Stage } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
-import { buildDoc, makeImage, makeShape, makeText, sizeById } from "./model";
+import { brandLogoOptions, buildDoc, makeImage, makeShape, makeText, sizeById } from "./model";
 import { useCanvas } from "./use-canvas";
 
 function slug(s: string): string {
@@ -34,6 +36,54 @@ function RailButton({ onClick, icon, label, title }: { onClick: () => void; icon
       {icon}
       {label}
     </button>
+  );
+}
+
+/** Simple logo mark for the rail: a hexagon, matching the 24px outline icons beside it. */
+function LogoIcon({ className }: { className?: string }) {
+  return (
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={1.5} className={className} aria-hidden>
+      <path d="M12 3l7.8 4.5v9L12 21l-7.8-4.5v-9L12 3z" strokeLinejoin="round" />
+      <circle cx="12" cy="12" r="3" />
+    </svg>
+  );
+}
+
+/**
+ * Add a brand logo. Every press adds another layer, so a design can carry several logos.
+ * One logo in the design system: the button adds it. Several: it opens a list to pick from.
+ * None: the button is off and says why.
+ */
+function LogoRailButton({ options, onAdd }: { options: { label: string; dataUrl: string }[]; onAdd: (src: string) => void }) {
+  if (options.length === 0) {
+    return (
+      <button type="button" disabled title="This brand has no logo in its design system" className={railBtnCls + " cursor-not-allowed opacity-50"}>
+        <LogoIcon className="h-5 w-5" />
+        Logo
+      </button>
+    );
+  }
+  if (options.length === 1) return <RailButton onClick={() => onAdd(options[0].dataUrl)} icon={<LogoIcon className="h-5 w-5" />} label="Logo" title="Add the logo" />;
+  return (
+    <Menu>
+      <MenuButton title="Add a logo" className={railBtnCls}>
+        <LogoIcon className="h-5 w-5" />
+        Logo
+      </MenuButton>
+      <MenuItems anchor="right start" className={menuPanel + " ml-2 w-[220px]"}>
+        {options.map((o) => (
+          <MenuItem key={o.dataUrl}>
+            <button type="button" className={menuItem + " gap-2.5"} onClick={() => onAdd(o.dataUrl)}>
+              <span className="flex h-8 w-12 shrink-0 items-center justify-center rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={o.dataUrl} alt="" className="max-h-full max-w-full object-contain" />
+              </span>
+              <span className="min-w-0 truncate" title={o.label}>{o.label}</span>
+            </button>
+          </MenuItem>
+        ))}
+      </MenuItems>
+    </Menu>
   );
 }
 
@@ -110,6 +160,36 @@ export function CanvasWorkspace() {
       );
     },
     [api, brand, size.w, size.h],
+  );
+
+  // Add a brand logo as its own layer (brand-tagged, so a brand switch re-skins it). Sized to the
+  // logo's own shape; each one lands a little lower-right of the last so they don't stack exactly.
+  const logoOptions = useMemo(() => brandLogoOptions(brand), [brand]);
+  const addLogo = useCallback(
+    (src: string) => {
+      const place = (aspect: number) => {
+        const w = Math.round(size.w * 0.24);
+        const h = Math.round(w * aspect);
+        const nth = api.doc.layers.filter((l) => l.type === "image" && l.brandLogo).length % 6;
+        const step = Math.round(size.w * 0.03);
+        api.addLayer(
+          makeImage(src, {
+            name: "Logo",
+            brandLogo: true,
+            fit: "contain",
+            x: Math.round((size.w - w) / 2) + nth * step,
+            y: Math.round((size.h - h) / 2) + nth * step,
+            w,
+            h,
+          }),
+        );
+      };
+      const probe = new Image();
+      probe.onload = () => place(probe.naturalWidth && probe.naturalHeight ? probe.naturalHeight / probe.naturalWidth : 0.4);
+      probe.onerror = () => place(0.4);
+      probe.src = src;
+    },
+    [api, size.w, size.h],
   );
 
   const onImageFile = useCallback(
@@ -247,6 +327,7 @@ export function CanvasWorkspace() {
                 onChange={(e) => onImageFile(e.target.files?.[0] ?? null)}
               />
             </label>
+            <LogoRailButton options={logoOptions} onAdd={addLogo} />
             <RailButton onClick={() => addShape("rect")} icon={<Squares2X2Icon className="h-5 w-5" />} label="Rect" title="Add rectangle" />
             <RailButton onClick={() => addShape("ellipse")} icon={<StopIcon className="h-5 w-5 rounded-full" />} label="Ellipse" title="Add ellipse" />
           </div>

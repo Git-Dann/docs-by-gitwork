@@ -1,7 +1,8 @@
 "use client";
 
 // Studio Canvas — the template gallery. Built-in starting points plus the templates the user has
-// saved for the selected client (templates-store.ts). Picking a built-in seeds it from the live
+// saved for the selected client (templates-store.ts), which are kept in Foundry and shared with the
+// team (§292). Picking a built-in seeds it from the live
 // brand; picking a saved one drops that exact canvas in. Save the current canvas from the field up
 // top. Previews are live mini-renders (template-preview.tsx), so nothing is rasterised or stored.
 
@@ -17,7 +18,8 @@ import { useSavedTemplates } from "./templates-store";
 import type { CanvasApi } from "./use-canvas";
 
 export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open: boolean; onClose: () => void; api: CanvasApi; brand: StudioBrand; clientKey: string }) {
-  const saved = useSavedTemplates(clientKey);
+  const saved = useSavedTemplates(clientKey, open);
+  const [saving, setSaving] = useState(false);
   const toast = useToast();
   const [name, setName] = useState("");
   const [justSaved, setJustSaved] = useState(false);
@@ -32,20 +34,33 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
     [brand, api.doc.sizeId],
   );
 
-  const doSave = () => {
-    const ok = saved.save(name, api.doc);
-    if (ok) {
-      toast.success("Template saved", `Saved to ${clientLabel}`);
+  const doSave = async () => {
+    if (saving) return;
+    setSaving(true);
+    try {
+      await saved.save(name, api.doc);
+      toast.success("Template saved", `Saved to ${clientLabel} in Foundry`);
       setName("");
       setJustSaved(true);
       window.setTimeout(() => setJustSaved(false), 1600);
-    } else {
-      toast.error("Couldn't save template", "This browser's storage is full — delete a few saved templates.");
+    } catch (e) {
+      toast.error("Couldn't save template", e instanceof Error ? e.message : "Try again in a moment.");
+    } finally {
+      setSaving(false);
     }
   };
   const commitRename = () => {
-    if (renamingId) saved.rename(renamingId, draft);
+    if (renamingId) {
+      saved.rename(renamingId, draft).catch((e: unknown) =>
+        toast.error("Couldn't rename template", e instanceof Error ? e.message : "Try again in a moment."),
+      );
+    }
     setRenamingId(null);
+  };
+  const doRemove = (id: string) => {
+    saved.remove(id).catch((e: unknown) =>
+      toast.error("Couldn't delete template", e instanceof Error ? e.message : "Try again in a moment."),
+    );
   };
 
   return (
@@ -61,12 +76,12 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
               value={name}
               onChange={(e) => setName(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter") doSave();
+                if (e.key === "Enter") void doSave();
               }}
             />
           </div>
-          <button type="button" className={btnPrimary} onClick={doSave}>
-            {justSaved ? "Saved ✓" : `Save for ${clientLabel}`}
+          <button type="button" className={btnPrimary} disabled={saving} onClick={() => void doSave()}>
+            {saving ? "Saving…" : justSaved ? "Saved ✓" : `Save for ${clientLabel}`}
           </button>
         </div>
 
@@ -120,7 +135,7 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
                           {tpl.name}
                         </button>
                       )}
-                      <IconBtn onClick={() => saved.remove(tpl.id)} aria="Delete template">
+                      <IconBtn onClick={() => doRemove(tpl.id)} aria="Delete template">
                         <TrashIcon className="h-3.5 w-3.5 text-[var(--danger-500)]" />
                       </IconBtn>
                     </div>
@@ -128,8 +143,14 @@ export function TemplateGallery({ open, onClose, api, brand, clientKey }: { open
                 );
               })}
             </div>
+          ) : saved.loading ? (
+            <p className="text-[12px] text-[var(--text-4)]">Loading saved templates…</p>
+          ) : saved.error ? (
+            <p className="text-[12px] text-[var(--danger-500)]">Couldn&apos;t load saved templates: {saved.error}</p>
           ) : (
-            <p className="text-[12px] text-[var(--text-4)]">No saved templates yet. Design a canvas, then save it above — it&apos;ll live here for {clientLabel}.</p>
+            <p className="text-[12px] text-[var(--text-4)]">
+              No saved templates yet. Design a canvas, then save it above. It&apos;s kept in Foundry for {clientLabel}, so everyone on the team who uses Studio can open it.
+            </p>
           )}
         </section>
 
