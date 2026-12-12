@@ -4,9 +4,9 @@
 // hex ColorField, and the BackgroundEditor (preset swatches + solid/linear/radial fill editor).
 // Kept mode-agnostic so both workspaces reuse them without duplication.
 
-import type { CSSProperties } from "react";
-import { Field, Segmented } from "./studio-ui";
-import { BACKGROUND_PRESETS, fillBase, type BackgroundTheme, type Fill } from "./screenshots/config";
+import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Field, Segmented, Toggle } from "./studio-ui";
+import { BACKGROUND_PRESETS, DEFAULT_SPOTLIGHT, fillBase, resolveFill, type BackgroundTheme, type Fill, type Spotlight } from "./screenshots/config";
 
 export function Slider({
   label,
@@ -88,7 +88,8 @@ export function BackgroundEditor({
   swatches?: { label: string; fill: Fill }[];
 }) {
   const fill = theme.fill;
-  const setFill = (f: Fill) => onChange({ fill: f });
+  // Every change keeps the spotlight, so picking a swatch or a gradient type doesn't lose it.
+  const setFill = (f: Fill) => onChange({ fill: { ...f, spotlight: fill.spotlight } });
   const setStop = (i: number, color: string) => {
     if (fill.kind === "solid") return;
     setFill({ ...fill, stops: fill.stops.map((s, j) => (j === i ? { ...s, color } : s)) });
@@ -99,7 +100,7 @@ export function BackgroundEditor({
       {shownSwatches.length ? (
         <div className="flex flex-wrap gap-2">
           {shownSwatches.map((p, i) => (
-            <button key={`${p.label}-${i}`} type="button" title={p.label} onClick={() => onChange({ fill: p.fill })} className="h-8 w-8 rounded-[8px] border border-[var(--border-1)] transition hover:border-[var(--text-4)]" style={resolveSwatch(p.fill)} />
+            <button key={`${p.label}-${i}`} type="button" title={p.label} onClick={() => setFill(p.fill)} className="h-8 w-8 rounded-[8px] border border-[var(--border-1)] transition hover:border-[var(--text-4)]" style={resolveSwatch(p.fill)} />
           ))}
         </div>
       ) : null}
@@ -132,6 +133,54 @@ export function BackgroundEditor({
           )}
         </>
       )}
+      <Toggle checked={!!fill.spotlight} onChange={(on) => onChange({ fill: { ...fill, spotlight: on ? DEFAULT_SPOTLIGHT : undefined } })} label="Spotlight" />
+      {fill.spotlight ? <SpotlightControls fill={fill} onChange={(spotlight) => onChange({ fill: { ...fill, spotlight } })} /> : null}
+    </div>
+  );
+}
+
+/** Drag the dot on the small preview to place the spotlight; the slider sets how bright it is. */
+function SpotlightControls({ fill, onChange }: { fill: Fill; onChange: (s: Spotlight) => void }) {
+  const spot = fill.spotlight ?? DEFAULT_SPOTLIGHT;
+  const pad = useRef<HTMLDivElement>(null);
+  const place = (e: ReactPointerEvent) => {
+    const r = pad.current?.getBoundingClientRect();
+    if (!r) return;
+    const clamp = (n: number) => Math.round(Math.max(0, Math.min(100, n)));
+    onChange({ ...spot, x: clamp(((e.clientX - r.left) / r.width) * 100), y: clamp(((e.clientY - r.top) / r.height) * 100) });
+  };
+  return (
+    <div className="flex items-center gap-3">
+      <div
+        ref={pad}
+        role="slider"
+        aria-label="Spotlight position"
+        aria-valuenow={spot.x}
+        aria-valuetext={`${spot.x}% across, ${spot.y}% down`}
+        tabIndex={0}
+        className="relative h-[72px] w-[72px] shrink-0 cursor-crosshair touch-none overflow-hidden rounded-[10px] border border-[var(--border-1)]"
+        style={resolveFill(fill)}
+        onPointerDown={(e) => {
+          e.currentTarget.setPointerCapture(e.pointerId);
+          place(e);
+        }}
+        onPointerMove={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) place(e);
+        }}
+        onKeyDown={(e) => {
+          const step = e.shiftKey ? 10 : 2;
+          const d = { ArrowLeft: [-step, 0], ArrowRight: [step, 0], ArrowUp: [0, -step], ArrowDown: [0, step] }[e.key];
+          if (!d) return;
+          e.preventDefault();
+          onChange({ ...spot, x: Math.max(0, Math.min(100, spot.x + d[0])), y: Math.max(0, Math.min(100, spot.y + d[1])) });
+        }}
+      >
+        <span className="pointer-events-none absolute h-3 w-3 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-white shadow-[0_0_0_1px_rgba(0,0,0,0.35)]" style={{ left: `${spot.x}%`, top: `${spot.y}%` }} />
+      </div>
+      <div className="min-w-0 flex-1 space-y-1">
+        <Slider label="Strength" value={spot.strength} min={5} max={100} step={1} suffix="%" onChange={(strength) => onChange({ ...spot, strength })} />
+        <p className="text-[11px] text-[var(--text-4)]">Drag the dot to move it.</p>
+      </div>
     </div>
   );
 }
