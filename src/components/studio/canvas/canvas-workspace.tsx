@@ -15,6 +15,7 @@ import { exportAllZip, exportOne } from "../export";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
+import { SlideStrip } from "./slide-strip";
 import { Stage } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
@@ -370,38 +371,58 @@ export function CanvasWorkspace() {
     }
   }, [api, baseName, settle, size.w, size.h, format, scale]);
 
-  const downloadAll = useCallback(async () => {
-    api.setEditing(null);
-    api.select(null);
-    setBusy(true);
-    const docs = CANVAS_SIZES.map((s) => adaptDoc(api.doc, s.id));
-    batchRefs.current = [];
-    setBatch(docs);
-    try {
-      // wait for the off-screen artboards to mount
-      for (let i = 0; i < 20 && batchRefs.current.filter(Boolean).length < docs.length; i++) {
-        await new Promise((r) => requestAnimationFrame(() => r(null)));
+  // Several artboards in one zip, drawn off-screen at true size.
+  const exportBatch = useCallback(
+    async (docs: CanvasDoc[], names: string[], zipName: string) => {
+      api.setEditing(null);
+      api.select(null);
+      setBusy(true);
+      batchRefs.current = [];
+      setBatch(docs);
+      try {
+        // wait for the off-screen artboards to mount
+        for (let i = 0; i < 20 && batchRefs.current.filter(Boolean).length < docs.length; i++) {
+          await new Promise((r) => requestAnimationFrame(() => r(null)));
+        }
+        const nodes = batchRefs.current.slice(0, docs.length).filter((n): n is HTMLDivElement => !!n);
+        if (nodes.length !== docs.length) throw new Error("The designs could not be drawn for export.");
+        await settle(nodes);
+        await exportAllZip(
+          docs.map((d, i) => ({ filename: names[i], node: nodes[i], background: fillBase(d.background) })),
+          format,
+          scale,
+          zipName,
+          (done, total) => setProgress(`${done}/${total}`),
+        );
+      } finally {
+        setBatch(null);
+        setProgress(null);
+        setBusy(false);
       }
-      const nodes = batchRefs.current.slice(0, docs.length).filter((n): n is HTMLDivElement => !!n);
-      if (nodes.length !== docs.length) throw new Error("The sizes could not be drawn for export.");
-      await settle(nodes);
-      const base = baseName();
-      await exportAllZip(
-        docs.map((d, i) => {
-          const s = sizeById(d.sizeId);
-          return { filename: `${base}__${s.w}x${s.h}`, node: nodes[i], background: fillBase(d.background) };
-        }),
-        format,
-        scale,
-        `${base}__all-sizes.zip`,
-        (done, total) => setProgress(`${done}/${total}`),
-      );
-    } finally {
-      setBatch(null);
-      setProgress(null);
-      setBusy(false);
-    }
-  }, [api, baseName, settle, format, scale]);
+    },
+    [api, settle, format, scale],
+  );
+
+  const downloadAll = useCallback(() => {
+    const docs = CANVAS_SIZES.map((s) => adaptDoc(api.doc, s.id));
+    const base = baseName();
+    return exportBatch(
+      docs,
+      docs.map((d) => `${base}__${sizeById(d.sizeId).w}x${sizeById(d.sizeId).h}`),
+      `${base}__all-sizes.zip`,
+    );
+  }, [api.doc, baseName, exportBatch]);
+
+  // A carousel: every slide, numbered in order, at this size.
+  const downloadSlides = useCallback(() => {
+    const base = baseName();
+    const pad = String(api.slides.length).length < 2 ? 2 : String(api.slides.length).length;
+    return exportBatch(
+      api.slides,
+      api.slides.map((_, i) => `${base}__${String(i + 1).padStart(pad, "0")}__${size.w}x${size.h}`),
+      `${base}__carousel.zip`,
+    );
+  }, [api.slides, baseName, exportBatch, size.w, size.h]);
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-2.5">
@@ -436,16 +457,27 @@ export function CanvasWorkspace() {
             <MenuItems anchor="bottom end" className={menuPanel + " mt-1.5 w-[260px]"}>
               <MenuItem>
                 <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={download}>
-                  <span>This size</span>
+                  <span>{api.slides.length > 1 ? "This slide" : "This size"}</span>
                   <span className="text-[11px] text-[var(--text-4)]">
                     {size.label} · {size.w} × {size.h}
                   </span>
                 </button>
               </MenuItem>
+              {api.slides.length > 1 ? (
+                <MenuItem>
+                  <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={downloadSlides}>
+                    <span>All slides (.zip)</span>
+                    <span className="text-[11px] text-[var(--text-4)]">{api.slides.length} slides, numbered in order</span>
+                  </button>
+                </MenuItem>
+              ) : null}
               <MenuItem>
                 <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={downloadAll}>
                   <span>All sizes (.zip)</span>
-                  <span className="text-[11px] text-[var(--text-4)]">{CANVAS_SIZES.length} sizes, each re-laid to fit</span>
+                  <span className="text-[11px] text-[var(--text-4)]">
+                    {api.slides.length > 1 ? "This slide, " : ""}
+                    {CANVAS_SIZES.length} sizes, each re-laid to fit
+                  </span>
                 </button>
               </MenuItem>
             </MenuItems>
@@ -473,9 +505,12 @@ export function CanvasWorkspace() {
             <RailButton onClick={() => addShape("ellipse")} icon={<StopIcon className="h-5 w-5 rounded-full" />} label="Ellipse" title="Add ellipse" />
           </div>
 
-          <section className="widget-card min-h-[420px] min-w-0 flex-1 overflow-hidden">
-            <Stage api={api} exportRef={exportRef} />
-          </section>
+          <div className="flex min-w-0 flex-1 flex-col gap-2.5">
+            <section className="widget-card min-h-[420px] min-w-0 flex-1 overflow-hidden">
+              <Stage api={api} exportRef={exportRef} />
+            </section>
+            <SlideStrip api={api} />
+          </div>
         </div>
         <Inspector api={api} brand={brand} brandSwatches={brandSwatches} />
       </div>
@@ -484,7 +519,7 @@ export function CanvasWorkspace() {
       {batch ? (
         <div aria-hidden className="pointer-events-none fixed left-[-100000px] top-0">
           {batch.map((d, i) => (
-            <ArtboardView key={d.sizeId} doc={d} nodeRef={(n) => void (batchRefs.current[i] = n)} />
+            <ArtboardView key={i} doc={d} nodeRef={(n) => void (batchRefs.current[i] = n)} />
           ))}
         </div>
       ) : null}
