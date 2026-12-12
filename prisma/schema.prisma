@@ -7352,10 +7352,13 @@ model StudioTemplate {
   workspaceId String
   clientId    String?
   name        String
+  /// Which Studio mode it belongs to: "canvas" (a template), "screenshots" or "icons" (§296).
+  kind        String   @default("canvas")
   doc         Json
   createdById String?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
   @@index([workspaceId, clientId])
+  @@index([workspaceId, clientId, kind])
 }

@@ -4110,3 +4110,16 @@ Tested in `resize.test.ts`.
   as one slide (`readPersistedDeck`, tested in `deck.test.ts`). Templates save and load one slide.
 
 A background that runs across slides (a panorama) is not done; each slide has its own.
+
+## §296 — Studio: App Screenshots and App Icons designs saved in Foundry
+
+- **Saved** in the App Screenshots and App Icons headers opens a list of designs saved in
+  Foundry for the selected client (or Gitwork): save what's open under a name, open one to carry
+  on, double-click to rename, delete. Shared with everyone who uses Studio, like Canvas templates.
+- **One store.** `StudioTemplate` gains `kind` (`canvas` · `screenshots` · `icons`, default
+  `canvas`, plus an index): additive only, so existing rows are Canvas templates and the deploy's
+  `db push` applies it. `GET/POST /api/studio/templates` take `kind`; an unknown kind is a 400.
+  Non-canvas designs are checked for being an object and for the 8MB limit, nothing more.
+- **Opening an older design still works:** each mode's localStorage loader became an exported
+  normaliser (`normalizeScreenshotState`, `normalizeIconState`) that merges what was saved over
+  today's defaults, and an opened design goes through the same one.

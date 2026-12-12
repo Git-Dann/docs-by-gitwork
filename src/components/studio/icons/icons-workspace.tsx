@@ -10,6 +10,8 @@ import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackgroundEditor, Slider } from "../controls";
 import { brandBackgroundSwatches, useStudioBrand } from "../brand";
+import { clientKeyOf } from "../canvas/templates-store";
+import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
 import { exportIcons } from "./export-icons";
 import { IconArt } from "./icon-art";
@@ -29,20 +31,24 @@ import {
   type IconState,
 } from "./config";
 
+/** Saved settings merged over the defaults, so a design saved by an older Studio still opens. */
+export function normalizeIconState(parsed: Partial<IconState> | null | undefined): IconState {
+  if (!parsed || typeof parsed !== "object") return DEFAULT_ICON_STATE;
+  return {
+    ...DEFAULT_ICON_STATE,
+    ...parsed,
+    light: parsed.light ?? DEFAULT_ICON_STATE.light,
+    dark: parsed.dark ?? DEFAULT_ICON_STATE.dark,
+    darkArt: { ...DEFAULT_ICON_STATE.darkArt, ...(parsed.darkArt ?? {}) },
+    platforms: { ...DEFAULT_ICON_STATE.platforms, ...(parsed.platforms ?? {}) },
+  };
+}
+
 function loadState(): IconState {
   if (typeof window === "undefined") return DEFAULT_ICON_STATE;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_ICONS);
-    if (!raw) return DEFAULT_ICON_STATE;
-    const parsed = JSON.parse(raw) as Partial<IconState>;
-    return {
-      ...DEFAULT_ICON_STATE,
-      ...parsed,
-      light: parsed.light ?? DEFAULT_ICON_STATE.light,
-      dark: parsed.dark ?? DEFAULT_ICON_STATE.dark,
-      darkArt: { ...DEFAULT_ICON_STATE.darkArt, ...(parsed.darkArt ?? {}) },
-      platforms: { ...DEFAULT_ICON_STATE.platforms, ...(parsed.platforms ?? {}) },
-    };
+    return raw ? normalizeIconState(JSON.parse(raw) as Partial<IconState>) : DEFAULT_ICON_STATE;
   } catch {
     return DEFAULT_ICON_STATE;
   }
@@ -221,10 +227,19 @@ export function IconsWorkspace() {
       <section className="widget-card flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[var(--border-2)] px-5 py-3">
           <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">02 // PREVIEW · LIGHT · DARK · SHAPES</span>
-          <button type="button" className={btnPrimary} disabled={busy || !state.foreground || (!state.platforms.ios && !state.platforms.android)} onClick={doDownload}>
-            <ArrowDownTrayIcon className="h-4 w-4" />
-            {busy && progress ? `${progress.done}/${progress.total}…` : "Download catalogs"}
-          </button>
+          <div className="flex items-center gap-2">
+            <SavedDesignsButton
+              kind="icons"
+              clientKey={clientKeyOf(brand.slug)}
+              clientLabel={brand.source === "client" ? brand.name : "Gitwork"}
+              current={state}
+              onOpen={(d) => setState(normalizeIconState(d))}
+            />
+            <button type="button" className={btnPrimary} disabled={busy || !state.foreground || (!state.platforms.ios && !state.platforms.android)} onClick={doDownload}>
+              <ArrowDownTrayIcon className="h-4 w-4" />
+              {busy && progress ? `${progress.done}/${progress.total}…` : "Download catalogs"}
+            </button>
+          </div>
         </div>
 
         <div className="min-h-0 flex-1 overflow-auto bg-[var(--surface-canvas)] p-6">

@@ -13,20 +13,23 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import type { CanvasDoc } from "./model";
 
-export interface SavedTemplate {
+/** Which Studio mode a saved design belongs to (§296). Canvas designs are its templates. */
+export type StudioKind = "canvas" | "screenshots" | "icons";
+
+export interface SavedTemplate<D = CanvasDoc> {
   id: string;
   name: string;
   createdAt: number;
   createdByName: string | null;
-  doc: CanvasDoc;
+  doc: D;
 }
 
-interface TemplateDTO {
+interface TemplateDTO<D> {
   id: string;
   name: string;
   createdAt: string;
   createdByName: string | null;
-  doc: CanvasDoc;
+  doc: D;
 }
 
 const LEGACY_KEY = "gitwork.studio.canvas.templates.v1";
@@ -96,28 +99,30 @@ async function moveLegacyTemplates(clientKey: string): Promise<number> {
 }
 
 // ── the hook the gallery uses ─────────────────────────────────────────────────
-export interface SavedTemplatesApi {
-  items: SavedTemplate[];
+export interface SavedTemplatesApi<D = CanvasDoc> {
+  items: SavedTemplate<D>[];
   loading: boolean;
   error: string | null;
   /** Resolves when Foundry has stored it; rejects with a reason it can show. */
-  save: (name: string, doc: CanvasDoc) => Promise<void>;
+  save: (name: string, doc: D) => Promise<void>;
   remove: (id: string) => Promise<void>;
   rename: (id: string, name: string) => Promise<void>;
 }
 
-export function useSavedTemplates(clientKey: string, enabled = true): SavedTemplatesApi {
+/** A client's saved designs of one kind, kept in Foundry. Canvas templates are kind "canvas". */
+export function useSavedTemplates<D = CanvasDoc>(clientKey: string, enabled = true, kind: StudioKind = "canvas"): SavedTemplatesApi<D> {
   const qc = useQueryClient();
-  const queryKey = useMemo(() => ["studio-templates", clientKey] as const, [clientKey]);
+  const queryKey = useMemo(() => ["studio-templates", clientKey, kind] as const, [clientKey, kind]);
   const slug = slugOfKey(clientKey);
 
   const query = useQuery({
     queryKey,
     enabled,
     queryFn: async () => {
-      const qs = slug ? `?client=${encodeURIComponent(slug)}` : "";
-      const data = await apiFetch<{ templates: TemplateDTO[] }>(`/api/studio/templates${qs}`);
-      return data.templates.map<SavedTemplate>((t) => ({
+      const qs = new URLSearchParams({ kind });
+      if (slug) qs.set("client", slug);
+      const data = await apiFetch<{ templates?: TemplateDTO<D>[] }>(`/api/studio/templates?${qs}`);
+      return (data.templates ?? []).map<SavedTemplate<D>>((t) => ({
         id: t.id,
         name: t.name,
         createdAt: Date.parse(t.createdAt),
@@ -129,7 +134,8 @@ export function useSavedTemplates(clientKey: string, enabled = true): SavedTempl
 
   // Move anything left in this browser up to Foundry, then show it.
   useEffect(() => {
-    if (!enabled) return;
+    // only canvas templates ever lived in the browser
+    if (!enabled || kind !== "canvas") return;
     let alive = true;
     void moveLegacyTemplates(clientKey).then((n) => {
       if (alive && n > 0) void qc.invalidateQueries({ queryKey });
@@ -137,16 +143,16 @@ export function useSavedTemplates(clientKey: string, enabled = true): SavedTempl
     return () => {
       alive = false;
     };
-  }, [clientKey, enabled, qc, queryKey]);
+  }, [clientKey, enabled, kind, qc, queryKey]);
 
   const refresh = useCallback(() => qc.invalidateQueries({ queryKey }), [qc, queryKey]);
 
   const saveM = useMutation({
-    mutationFn: (v: { name: string; doc: CanvasDoc }) =>
+    mutationFn: (v: { name: string; doc: D }) =>
       apiFetch("/api/studio/templates", {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: JSON.stringify({ client: slug, name: v.name, doc: v.doc }),
+        body: JSON.stringify({ client: slug, kind, name: v.name, doc: v.doc }),
       }),
     onSuccess: refresh,
   });
@@ -154,8 +160,8 @@ export function useSavedTemplates(clientKey: string, enabled = true): SavedTempl
     mutationFn: (id: string) => apiFetch(`/api/studio/templates/${encodeURIComponent(id)}`, { method: "DELETE" }),
     onMutate: async (id) => {
       await qc.cancelQueries({ queryKey });
-      const prev = qc.getQueryData<SavedTemplate[]>(queryKey);
-      qc.setQueryData<SavedTemplate[]>(queryKey, (old) => (old ?? []).filter((t) => t.id !== id));
+      const prev = qc.getQueryData<SavedTemplate<D>[]>(queryKey);
+      qc.setQueryData<SavedTemplate<D>[]>(queryKey, (old) => (old ?? []).filter((t) => t.id !== id));
       return { prev };
     },
     onError: (_e, _id, ctx) => ctx?.prev && qc.setQueryData(queryKey, ctx.prev),
@@ -170,9 +176,9 @@ export function useSavedTemplates(clientKey: string, enabled = true): SavedTempl
       }),
     onMutate: async (v) => {
       await qc.cancelQueries({ queryKey });
-      const prev = qc.getQueryData<SavedTemplate[]>(queryKey);
+      const prev = qc.getQueryData<SavedTemplate<D>[]>(queryKey);
       const name = v.name.trim();
-      if (name) qc.setQueryData<SavedTemplate[]>(queryKey, (old) => (old ?? []).map((t) => (t.id === v.id ? { ...t, name } : t)));
+      if (name) qc.setQueryData<SavedTemplate<D>[]>(queryKey, (old) => (old ?? []).map((t) => (t.id === v.id ? { ...t, name } : t)));
       return { prev };
     },
     onError: (_e, _v, ctx) => ctx?.prev && qc.setQueryData(queryKey, ctx.prev),

@@ -12,6 +12,8 @@ import { exportAllZip, exportOne } from "../export";
 import { AA_LARGE, contrastRatio, ensureContrast, extractColorStops, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
+import { clientKeyOf } from "../canvas/templates-store";
+import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, IconBtn, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
 import { Scene } from "./scene";
 import {
@@ -37,22 +39,26 @@ import {
   type TextLayer as TextLayerModel,
 } from "./config";
 
+/** Saved settings merged over the defaults, so a design saved by an older Studio still opens. */
+export function normalizeScreenshotState(parsed: Partial<ScreenshotState> | null | undefined): ScreenshotState {
+  if (!parsed || typeof parsed !== "object") return DEFAULT_SCREENSHOT_STATE;
+  return {
+    ...DEFAULT_SCREENSHOT_STATE,
+    ...parsed,
+    deviceConfig: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig, ...(parsed.deviceConfig ?? {}), bodyColor: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig.bodyColor, ...(parsed.deviceConfig?.bodyColor ?? {}) } },
+    statusBar: { ...DEFAULT_SCREENSHOT_STATE.statusBar, ...(parsed.statusBar ?? {}) },
+    logo: { ...DEFAULT_SCREENSHOT_STATE.logo, ...(parsed.logo ?? {}) },
+    background: parsed.background ?? DEFAULT_SCREENSHOT_STATE.background,
+    targets: Array.isArray(parsed.targets) && parsed.targets.length ? parsed.targets.filter((t) => CANVAS_PRESETS.some((c) => c.id === t)) : DEFAULT_SCREENSHOT_STATE.targets,
+    scenes: Array.isArray(parsed.scenes) && parsed.scenes.length ? parsed.scenes : DEFAULT_SCREENSHOT_STATE.scenes,
+  };
+}
+
 function loadState(): ScreenshotState {
   if (typeof window === "undefined") return DEFAULT_SCREENSHOT_STATE;
   try {
     const raw = window.localStorage.getItem(STORAGE_KEY_SHOTS);
-    if (!raw) return DEFAULT_SCREENSHOT_STATE;
-    const parsed = JSON.parse(raw) as Partial<ScreenshotState>;
-    return {
-      ...DEFAULT_SCREENSHOT_STATE,
-      ...parsed,
-      deviceConfig: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig, ...(parsed.deviceConfig ?? {}), bodyColor: { ...DEFAULT_SCREENSHOT_STATE.deviceConfig.bodyColor, ...(parsed.deviceConfig?.bodyColor ?? {}) } },
-      statusBar: { ...DEFAULT_SCREENSHOT_STATE.statusBar, ...(parsed.statusBar ?? {}) },
-      logo: { ...DEFAULT_SCREENSHOT_STATE.logo, ...(parsed.logo ?? {}) },
-      background: parsed.background ?? DEFAULT_SCREENSHOT_STATE.background,
-      targets: parsed.targets?.length ? parsed.targets.filter((t) => CANVAS_PRESETS.some((c) => c.id === t)) : DEFAULT_SCREENSHOT_STATE.targets,
-      scenes: parsed.scenes?.length ? parsed.scenes : DEFAULT_SCREENSHOT_STATE.scenes,
-    };
+    return raw ? normalizeScreenshotState(JSON.parse(raw) as Partial<ScreenshotState>) : DEFAULT_SCREENSHOT_STATE;
   } catch {
     return DEFAULT_SCREENSHOT_STATE;
   }
@@ -452,6 +458,13 @@ export function ScreenshotsWorkspace() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <SavedDesignsButton
+              kind="screenshots"
+              clientKey={clientKeyOf(brand.slug)}
+              clientLabel={brand.source === "client" ? brand.name : "Gitwork"}
+              current={state}
+              onOpen={(d) => setState(normalizeScreenshotState(d))}
+            />
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">exact 1×</span>
             <Segmented value={state.format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={(v) => patch({ format: v })} />
             <button type="button" className={btnPrimary} disabled={busy || !boards.length} onClick={doDownload}>
