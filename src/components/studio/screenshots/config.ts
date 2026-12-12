@@ -210,6 +210,8 @@ export interface TextLayer {
   rotation: number; // degrees
   opacity: number; // 0–100
   shadow: { on: boolean; x: number; y: number; blur: number; color: string };
+  /** Translations of `text`, by store locale code (§299). */
+  i18n?: Record<string, string>;
 }
 
 // A set-level logo element — the client's brand logo (or an uploaded one) placed as a faint
@@ -253,6 +255,9 @@ export interface ScreenshotState {
   format: ExportFormat;
   /** One background runs across every scene, as a panorama, instead of each starting afresh (§298). */
   panorama: boolean;
+  /** Extra store languages the headlines are written in, and the one showing ("" = the default copy). */
+  languages: string[];
+  language: string;
 }
 
 export const STORAGE_KEY_SHOTS = "gitwork.studio.shots.v1";
@@ -306,4 +311,6 @@ export const DEFAULT_SCREENSHOT_STATE: ScreenshotState = {
   ],
   format: "png",
   panorama: false,
+  languages: [],
+  language: "",
 };

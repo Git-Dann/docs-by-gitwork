@@ -4156,3 +4156,16 @@ A background that runs across slides (a panorama) is not done; each slide has it
   without a feature graphic, a scene missing its screenshot, a headline over 60 characters,
   text under 44px, text off the edge (estimated from the words, not the box), contrast under
   3:1 against the worst background stop. Pure and tested in `screenshots/checks.ts`.
+
+## §299 — Studio App Screenshots: headlines in every store language
+
+- **Languages**, above Scenes: add store languages (App Store Connect locale codes; Play takes
+  the same), then click one to show and edit its headlines, on the preview or in the rail. Only
+  the words are per language (`TextLayer.i18n[code]`); layout, colours and sizes are shared. A
+  headline not yet translated shows the default copy, and the store checks list it per language.
+- **All languages** downloads one zip with a folder per language (`default/`, `de-DE/`, …). Each
+  language is shown in turn and rasterized, then the language that was showing comes back.
+  File names keep the default headline's slug so the same shot matches across folders.
+- Right-to-left languages are not offered yet: the text layer doesn't set a direction.
+- Pure and tested: `screenshots/i18n.ts` (`textOf`, `localize`, `localizePatch`,
+  `missingTranslations`). `export.ts` gains `rasterizeAll` + `downloadZip` so passes share a zip.

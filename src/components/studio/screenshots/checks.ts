@@ -2,6 +2,7 @@
 // tested. Errors are what a store will reject; warnings are what will look wrong in a listing.
 
 import { AA_LARGE, contrastRatio, extractColorStops } from "@/lib/contrast";
+import { languageLabel, missingTranslations } from "./i18n";
 import { canvasById, layoutById, resolveFill, type Fill, type ScreenshotState, type TextLayer } from "./config";
 
 export interface StoreCheck {
@@ -79,5 +80,10 @@ export function storeChecks(state: ScreenshotState): StoreCheck[] {
       if (c && c.ratio < AA_LARGE) out.push({ level: "warn", text: `${label}: "${copy.slice(0, 24)}" is hard to read on its background (${c.ratio.toFixed(1)}:1).` });
     }
   });
+
+  for (const lang of state.languages ?? []) {
+    const missing = missingTranslations(state, lang);
+    if (missing.length) out.push({ level: "warn", text: `${languageLabel(lang)}: ${missing.join(", ")} still ${missing.length === 1 ? "shows" : "show"} the default headline.` });
+  }
   return out;
 }

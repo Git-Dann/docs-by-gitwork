@@ -8,7 +8,7 @@
 
 import { ArrowDownTrayIcon, CheckCircleIcon, ChevronDownIcon, ExclamationTriangleIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { exportAllZip, exportOne } from "../export";
+import { downloadZip, exportAllZip, exportOne, rasterizeAll } from "../export";
 import { AA_LARGE, ensureContrast, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
@@ -17,6 +17,7 @@ import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, IconBtn, PanelHeader, SectionRule, Segmented, Toggle } from "../studio-ui";
 import { Scene } from "./scene";
 import { fillCss, storeChecks, worstContrast } from "./checks";
+import { STORE_LANGUAGES, languageLabel, localize, localizePatch } from "./i18n";
 import {
   CANVAS_PRESETS,
   DEFAULT_SCREENSHOT_STATE,
@@ -51,7 +52,13 @@ export function normalizeScreenshotState(parsed: Partial<ScreenshotState> | null
     background: parsed.background ?? DEFAULT_SCREENSHOT_STATE.background,
     targets: Array.isArray(parsed.targets) && parsed.targets.length ? parsed.targets.filter((t) => CANVAS_PRESETS.some((c) => c.id === t)) : DEFAULT_SCREENSHOT_STATE.targets,
     scenes: Array.isArray(parsed.scenes) && parsed.scenes.length ? parsed.scenes : DEFAULT_SCREENSHOT_STATE.scenes,
+    ...languagesOf(parsed),
   };
+}
+
+function languagesOf(parsed: Partial<ScreenshotState>): Pick<ScreenshotState, "languages" | "language"> {
+  const languages = Array.isArray(parsed.languages) ? [...new Set(parsed.languages.filter((l): l is string => typeof l === "string" && l.length > 0))] : [];
+  return { languages, language: typeof parsed.language === "string" && languages.includes(parsed.language) ? parsed.language : "" };
 }
 
 function loadState(): ScreenshotState {
@@ -116,7 +123,8 @@ export function ScreenshotsWorkspace() {
   const updateText = useCallback((sceneId: string, textId: string, p: Partial<TextLayerModel>) => {
     setState((s) => ({
       ...s,
-      scenes: s.scenes.map((sc) => (sc.id === sceneId ? { ...sc, texts: sc.texts.map((t) => (t.id === textId ? { ...t, ...p } : t)) } : sc)),
+      // With a language showing, new words are that language's translation (§299).
+      scenes: s.scenes.map((sc) => (sc.id === sceneId ? { ...sc, texts: sc.texts.map((t) => (t.id === textId ? { ...t, ...localizePatch(t, s.language, p) } : t)) } : sc)),
     }));
   }, []);
 
@@ -210,6 +218,12 @@ export function ScreenshotsWorkspace() {
     }));
   }, []);
 
+  // What the previews, rail and export show: the design in the language that's showing.
+  const view = useMemo(() => localize(state, state.language), [state]);
+  const nodesSettled = () => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r())));
+  const languageRef = useRef(state.language);
+  languageRef.current = state.language;
+
   const selectedTargets = useMemo(() => state.targets.map((id) => canvasById(id)), [state.targets]);
   const devicesInPlay = useMemo(() => {
     const set = new Set<DeviceId>();
@@ -221,10 +235,10 @@ export function ScreenshotsWorkspace() {
   const boards = useMemo<SBoard[]>(() => {
     const out: SBoard[] = [];
     for (const targetId of state.targets) {
-      state.scenes.forEach((scene, i) => out.push({ key: `${targetId}__${scene.id}`, targetId, scene, sceneIndex: i }));
+      view.scenes.forEach((scene, i) => out.push({ key: `${targetId}__${scene.id}`, targetId, scene, sceneIndex: i }));
     }
     return out;
-  }, [state.targets, state.scenes]);
+  }, [state.targets, view.scenes]);
 
   const groups = useMemo(() => {
     const map = new Map<string, SBoard[]>();
@@ -241,7 +255,8 @@ export function ScreenshotsWorkspace() {
     (b: SBoard) => {
       const c = canvasById(b.targetId);
       const base = slug(b.scene.texts[0]?.text || `app-${c.store}`);
-      return `${base}__${c.store}__${c.id}-${c.w}x${c.h}__s${b.sceneIndex + 1}`;
+      const lang = languageRef.current ? `__${languageRef.current}` : "";
+      return `${base}__${c.store}__${c.id}-${c.w}x${c.h}__s${b.sceneIndex + 1}${lang}`;
     },
     [],
   );
@@ -284,7 +299,33 @@ export function ScreenshotsWorkspace() {
     }
   }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs]);
 
-  const checks = useMemo(() => storeChecks(state), [state]);
+  const checks = useMemo(() => storeChecks(view), [view]);
+
+  // Every language in one zip, a folder each: show each language in turn and rasterize it.
+  const doDownloadLanguages = useCallback(async () => {
+    const start = state.language;
+    const langs = ["", ...state.languages];
+    setBusy(true);
+    setProgress({ done: 0, total: boards.length * langs.length });
+    const files: Record<string, Uint8Array> = {};
+    try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
+      for (const [i, lang] of langs.entries()) {
+        setState((s) => ({ ...s, language: lang }));
+        await nodesSettled();
+        await document.fonts.ready;
+        const targets = boards
+          .map((b) => ({ filename: `${lang || "default"}/${fileBase(b)}`, node: nodeRefs.current.get(b.key), background: bgOf(b) }))
+          .filter((t): t is { filename: string; node: HTMLDivElement; background: string } => Boolean(t.node));
+        Object.assign(files, await rasterizeAll(targets, state.format, 1, (done) => setProgress({ done: i * boards.length + done, total: boards.length * langs.length })));
+      }
+      downloadZip(files, "gitwork-studio-screenshots-languages.zip");
+    } finally {
+      setState((s) => ({ ...s, language: start }));
+      setBusy(false);
+      setProgress(null);
+    }
+  }, [state.language, state.languages, state.format, boards, brand.fontLoadSpecs, fileBase, bgOf]);
   const errorCount = checks.filter((c) => c.level === "error").length;
   const pickText = useCallback(
     (sceneIndex: number, textId: string) => {
@@ -410,9 +451,60 @@ export function ScreenshotsWorkspace() {
             </div>
           ) : null}
 
+          <SectionRule label="Languages" />
+          <div className="space-y-2.5">
+            <div className="flex flex-wrap gap-1.5">
+              {["", ...state.languages].map((code) => {
+                const active = state.language === code;
+                return (
+                  <span
+                    key={code || "default"}
+                    className={
+                      "inline-flex items-center rounded-[8px] border text-[12px] font-medium transition " +
+                      (active ? "border-[var(--brand-300)] bg-[var(--surface-0)] text-[var(--text-1)] shadow-sm" : "border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]")
+                    }
+                  >
+                    <button type="button" aria-pressed={active} className="px-2.5 py-1" onClick={() => patch({ language: code })}>
+                      {languageLabel(code)}
+                    </button>
+                    {code ? (
+                      <button
+                        type="button"
+                        aria-label={`Remove ${languageLabel(code)}`}
+                        className="pr-2 text-[var(--text-4)] hover:text-[var(--danger-500)]"
+                        onClick={() => setState((s) => ({ ...s, languages: s.languages.filter((l) => l !== code), language: s.language === code ? "" : s.language }))}
+                      >
+                        ×
+                      </button>
+                    ) : null}
+                  </span>
+                );
+              })}
+            </div>
+            <select
+              className="app-select w-full"
+              value=""
+              aria-label="Add a language"
+              onChange={(e) => {
+                const code = e.target.value;
+                if (code) setState((s) => ({ ...s, languages: [...s.languages, code], language: code }));
+              }}
+            >
+              <option value="">Add a language…</option>
+              {STORE_LANGUAGES.filter((l) => !state.languages.includes(l.code)).map((l) => (
+                <option key={l.code} value={l.code}>
+                  {l.label}
+                </option>
+              ))}
+            </select>
+            {state.language ? (
+              <p className="text-[11px] text-[var(--text-4)]">Editing the {languageLabel(state.language)} headlines. Layout, colours and sizes are shared by every language.</p>
+            ) : null}
+          </div>
+
           <SectionRule label="Scenes" />
           <div className="space-y-2">
-            {state.scenes.map((sc, i) => (
+            {view.scenes.map((sc, i) => (
               <SceneCard
                 key={sc.id}
                 index={i}
@@ -478,6 +570,11 @@ export function ScreenshotsWorkspace() {
             </button>
             <span className="font-mono text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]">exact 1×</span>
             <Segmented value={state.format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={(v) => patch({ format: v })} />
+            {state.languages.length ? (
+              <button type="button" className={btnSecondary} disabled={busy || !boards.length} onClick={doDownloadLanguages}>
+                All languages
+              </button>
+            ) : null}
             <button type="button" className={btnPrimary} disabled={busy || !boards.length} onClick={doDownload}>
               <ArrowDownTrayIcon className="h-4 w-4" />
               {busy && progress ? `${progress.done}/${progress.total}…` : boards.length > 1 ? `Download ${boards.length}` : "Download"}
@@ -523,7 +620,7 @@ export function ScreenshotsWorkspace() {
                     <SceneCardPreview
                       key={b.key}
                       board={b}
-                      state={state}
+                      state={view}
                       logoImage={logoImage}
                       zoom={zoom}
                       registerRef={registerRef}

@@ -68,14 +68,27 @@ export async function exportAllZip(
   zipName: string,
   onProgress?: (done: number, total: number) => void,
 ): Promise<void> {
+  downloadZip(await rasterizeAll(targets, format, scale, (done) => onProgress?.(done, targets.length)), zipName);
+}
+
+/** Rasterize targets into zip entries without downloading, so several passes can share one zip. */
+export async function rasterizeAll(
+  targets: ExportTarget[],
+  format: ExportFormat,
+  scale: ExportScale,
+  onEach?: (done: number) => void,
+): Promise<Record<string, Uint8Array>> {
   const files: Record<string, Uint8Array> = {};
   let done = 0;
   for (const t of targets) {
     files[`${t.filename}__${scale}x.${ext(format)}`] = await rasterize(t.node, format, scale, t.background);
-    onProgress?.(++done, targets.length);
+    onEach?.(++done);
     await tick();
   }
+  return files;
+}
+
+export function downloadZip(files: Record<string, Uint8Array>, zipName: string): void {
   // level 0 (store) — PNG/JPEG are already compressed, so deflate wastes time for no gain.
-  const zipped = zipSync(files, { level: 0 });
-  downloadBytes(zipped, zipName, "application/zip");
+  downloadBytes(zipSync(files, { level: 0 }), zipName, "application/zip");
 }
