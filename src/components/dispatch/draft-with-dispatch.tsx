@@ -11,7 +11,8 @@
  */
 
 import { useState } from "react";
-import { ArrowPathIcon, SparklesIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, XMarkIcon } from "@heroicons/react/24/outline";
+import { DispatchIcon } from "@/components/dispatch/dispatch-icon";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { Markdown } from "@/lib/markdown";
@@ -44,31 +45,50 @@ export function useFieldDraft(request: () => DraftRequest) {
 
 export type FieldDraft = ReturnType<typeof useFieldDraft>;
 
-/** The quiet trigger: sparkle + a few words. Hidden for anyone without Dispatch. */
+/** Past this, a field is already written: "Improve with Dispatch" would only be in the way. */
+export const WELL_WRITTEN_CHARS = 240;
+
+/**
+ * The quiet trigger: Dispatch's icon + a few words. It only shows when it can help:
+ * - the person has Dispatch,
+ * - Dispatch has something besides the title to work from (`ready`, from useDraftReadiness: the
+ *   card, notes, the call, the client's code or Drive…), and
+ * - the field isn't already properly written (under WELL_WRITTEN_CHARS).
+ * Otherwise it renders nothing at all: no disabled button, no hint, nothing to read past.
+ */
 export function DraftButton({
   state,
-  hasText,
+  text,
+  ready,
+  from = [],
   className,
 }: {
   state: FieldDraft;
-  /** The field already has words: Dispatch builds on them rather than starting fresh. */
-  hasText?: boolean;
+  /** What's in the field now. With words in it, Dispatch builds on them ("Improve"). */
+  text?: string | null;
+  ready: boolean;
+  /** What it would draft from, in plain words, for the tooltip. */
+  from?: string[];
   className?: string;
 }) {
-  if (!state.available) return null;
+  const filled = (text ?? "").trim();
+  // Stay visible while a draft is running or showing, whatever else changed meanwhile.
+  const busy = state.pending || Boolean(state.outcome);
+  if (!state.available || (!busy && (!ready || filled.length >= WELL_WRITTEN_CHARS))) return null;
+  const source = from.length ? ` from ${from.join(", ").replace(/, ([^,]*)$/, " and $1")}` : "";
   return (
     <button
       type="button"
       onClick={() => void state.run()}
       disabled={state.pending}
-      title={hasText ? "Dispatch builds on what's here, from the task, its card, the client's code, Drive and wiki" : "Dispatch drafts this from the task, its card, the client's code, Drive and wiki"}
+      title={filled ? `Dispatch builds on what's here${source}` : `Dispatch drafts this${source}`}
       className={cn(
         "inline-flex items-center gap-1 rounded-[6px] px-1.5 py-0.5 text-xs font-medium text-[var(--brand-700)] transition hover:bg-[var(--surface-brand)] disabled:opacity-70",
         className,
       )}
     >
-      {state.pending ? <Spinner size="xs" tone="brand" /> : <SparklesIcon className="h-3.5 w-3.5" />}
-      {state.pending ? "Drafting…" : hasText ? "Improve with Dispatch" : "Draft with Dispatch"}
+      {state.pending ? <Spinner size="xs" tone="brand" /> : <DispatchIcon className="h-3.5 w-3.5" />}
+      {state.pending ? "Drafting…" : filled ? "Improve with Dispatch" : "Draft with Dispatch"}
     </button>
   );
 }
@@ -107,7 +127,7 @@ export function DraftOutcome({
   if (outcome.kind === "note") {
     return (
       <div className="mt-2 flex items-start gap-2 rounded-[8px] bg-[var(--surface-1)] px-3 py-2 text-xs text-[var(--text-3)]">
-        <SparklesIcon className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+        <DispatchIcon className="mt-px h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
         <span className="min-w-0 flex-1">{outcome.text}</span>
         <button type="button" onClick={state.clear} aria-label="Dismiss" className="shrink-0 text-[var(--text-4)] hover:text-[var(--text-2)]">
           <XMarkIcon className="h-3.5 w-3.5" />
@@ -119,7 +139,7 @@ export function DraftOutcome({
   return (
     <div className="mt-2 overflow-hidden rounded-[10px] border border-[var(--brand-300)] bg-[var(--surface-brand)]">
       <p className="flex items-center gap-1.5 border-b border-[var(--brand-200)] px-3 py-2 text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--brand-700)]" style={{ fontFamily: "var(--font-mono)" }}>
-        <SparklesIcon className="h-3.5 w-3.5" />
+        <DispatchIcon className="h-3.5 w-3.5" />
         Dispatch&rsquo;s draft · check it before you use it
       </p>
       <div className="max-h-[50vh] overflow-y-auto bg-[var(--surface-0)] px-3 py-2.5">

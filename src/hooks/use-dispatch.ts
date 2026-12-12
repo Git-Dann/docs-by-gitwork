@@ -3,7 +3,7 @@
 import { useMutation, useQuery } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
 import type { DispatchBrief } from "@/server/dispatch/assistant/brief";
-import type { DraftRequest, DraftResult } from "@/server/dispatch/assistant/draft";
+import type { DraftReadiness, DraftRequest, DraftResult } from "@/server/dispatch/assistant/draft";
 
 export type { DispatchBrief };
 
@@ -47,5 +47,22 @@ export function useDispatchDraft() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(req),
       }),
+  });
+}
+
+/**
+ * Whether "Draft with Dispatch" has anything to go on for this task (no AI; one cached request per
+ * task). The button stays hidden until this says yes.
+ */
+export function useDraftReadiness(target: { taskId?: string | null; clientId?: string | null; productCardId?: string | null; parentId?: string | null }, enabled: boolean) {
+  const params = new URLSearchParams();
+  for (const [k, v] of Object.entries(target)) if (v) params.set(k, v);
+  const qs = params.toString();
+  return useQuery({
+    queryKey: ["dispatch", "draft-ready", qs],
+    queryFn: () => apiFetch<DraftReadiness>(`/api/dispatch/draft?${qs}`),
+    enabled: enabled && Boolean(target.taskId || target.clientId),
+    staleTime: 5 * 60_000,
+    retry: false,
   });
 }

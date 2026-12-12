@@ -268,3 +268,42 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
   if (parsed.kind === "not_enough") return parsed;
   return { kind: "draft", text: parsed.text, sources: [...sources.values()].slice(0, 6) };
 }
+
+export interface DraftReadiness {
+  /** Dispatch has something besides the title to draft from. */
+  ready: boolean;
+  /** What it would draft from, in plain words ("the card", "the client's code"), for the tooltip. */
+  from: string[];
+}
+
+const NOT_READY: DraftReadiness = { ready: false, from: [] };
+
+/**
+ * Whether Dispatch has anything to draft from, worked out WITHOUT AI, so the button only appears
+ * when it can help (Dan, Dec 2026: "it doesn't get in the way"). A bare title on a client with
+ * no code or Drive linked shows nothing. Never throws: no access, no Dispatch, no button.
+ */
+export async function draftReadiness(user: EffectiveUser, req: Omit<DraftRequest, "field" | "hint">): Promise<DraftReadiness> {
+  try {
+    const { assistantAvailable } = await import("./access-gate");
+    if (!(await assistantAvailable(user))) return NOT_READY;
+    const { clientId, ctx } = await gatherContext(user, { ...req, field: "description" });
+    const scope = await openScope(user, { id: clientId }, "web");
+    const sources = await sourcesFor(scope);
+    const from = [
+      ctx.card && (ctx.card.description || ctx.card.acceptanceCriteria) ? "the card it delivers" : null,
+      ctx.related?.length ? "related dev tasks" : null,
+      ctx.parent?.description ? "the parent task" : null,
+      ctx.subtasks?.length ? "its subtasks" : null,
+      ctx.comments?.length ? "its notes" : null,
+      ctx.scribe ? "the call it came from" : null,
+      ctx.blocked ? "the client's reply" : null,
+      sources.repos.length ? "the client's code" : null,
+      sources.drive ? "the client's Drive" : null,
+    ].filter((s): s is string => Boolean(s));
+    // The other field having real text is checked in the browser, which holds both fields.
+    return { ready: from.length > 0, from };
+  } catch {
+    return NOT_READY;
+  }
+}

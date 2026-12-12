@@ -4222,6 +4222,15 @@ criteria in one click, from what's already known about the client, without getti
   the tool subset are fixed, with a cache breakpoint, so a second draft within five minutes reads
   them from the cache. A draft costs a fraction of a cent; logged under `DISPATCH`, operation
   `draft`. 40 drafts per person per hour.
+- **Only when it can help.** `GET /api/dispatch/draft?taskId=` (`draftReadiness`, no AI, cached
+  five minutes) says whether Dispatch has anything besides the title: the card it delivers, related
+  dev tasks, the parent, subtasks, notes, the call, the client's reply, the client's code or Drive.
+  With none of those, and the other field not written either, no button renders at all. It also
+  hides once a field is properly written (`WELL_WRITTEN_CHARS`, 240). The tooltip says what it
+  would draft from. Pinned by `components/dispatch/__tests__/draft-button.test.tsx`.
+- **One Dispatch icon.** `src/components/dispatch/dispatch-icon.tsx` (`DispatchIcon`,
+  `DispatchMark`) is drawn by the panel, "Ask Dispatch" and the draft button, so Dispatch's look
+  is swapped in one place. Foundry's other AI features keep their own icons.
 - **Not in the way:** nothing is saved without a second click. The drawer shows the draft as a
   preview with Save to task / Try again / Discard and the sources it used; the form's "Put it in"
   fills the box, saved with the form. When there's nothing real to go on the model answers

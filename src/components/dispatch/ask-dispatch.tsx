@@ -1,6 +1,7 @@
 "use client";
 
-import { ChatBubbleLeftRightIcon, SparklesIcon } from "@heroicons/react/24/outline";
+import { ChatBubbleLeftRightIcon } from "@heroicons/react/24/outline";
+import { DispatchIcon } from "@/components/dispatch/dispatch-icon";
 import { useDispatchAvailable } from "@/hooks/use-dispatch";
 import { openDispatch } from "@/lib/dispatch/open";
 
@@ -37,7 +38,7 @@ export function AskDispatchAboutTask({ clientSlug, taskId }: { clientSlug: strin
       aria-label="Ask Dispatch about this task"
       className="shrink-0 rounded-[6px] p-1 text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--brand-700)]"
     >
-      <SparklesIcon className="h-5 w-5" />
+      <DispatchIcon className="h-5 w-5" />
     </button>
   );
 }

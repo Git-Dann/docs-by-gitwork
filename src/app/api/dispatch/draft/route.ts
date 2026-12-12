@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { draftTaskField } from "@/server/dispatch/assistant/draft";
+import { draftReadiness, draftTaskField } from "@/server/dispatch/assistant/draft";
 import { DRAFT_FIELDS, DRAFT_HINT_MAX_CHARS } from "@/lib/dispatch/draft";
 
 export const dynamic = "force-dynamic";
@@ -39,6 +39,27 @@ export async function POST(req: Request) {
     const user = await requireAuthedUser(req);
     const body = bodySchema.parse(await req.json());
     return apiOk(await draftTaskField(user, body));
+  } catch (err) {
+    return fromError(err);
+  }
+}
+
+/**
+ * GET /api/dispatch/draft?taskId= (or ?clientId=&productCardId=&parentId= for a task still being
+ * written) — `{ ready, from }`: whether Dispatch has anything besides the title to draft from.
+ * No AI, so the button can ask before it shows. Never an error: no access means `ready: false`.
+ */
+export async function GET(req: Request) {
+  try {
+    const user = await requireAuthedUser(req);
+    const q = new URL(req.url).searchParams;
+    const pick = (k: string) => q.get(k)?.trim().slice(0, 40) || null;
+    const taskId = pick("taskId");
+    const clientId = pick("clientId");
+    if (!taskId && !clientId) return apiOk({ ready: false, from: [] });
+    return apiOk(
+      await draftReadiness(user, taskId ? { taskId } : { draft: { clientId: clientId!, title: "", productCardId: pick("productCardId"), parentId: pick("parentId") } }),
+    );
   } catch (err) {
     return fromError(err);
   }

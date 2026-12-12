@@ -285,7 +285,9 @@ the same gate and scope as the panel, Claude Haiku 5.5 with thinking off, at mos
 and only the read-only tools in `DRAFT_TOOL_NAMES` (project, wiki, meetings, documents, the
 client's guide and Drive, code). Nothing is saved until the person presses Save / Put it in.
 With nothing real to go on it returns `not_enough` with a one-line reason instead of a guess.
-Usage is under module `DISPATCH`, operation `draft`.
+Usage is under module `DISPATCH`, operation `draft`. The button only renders when
+`GET /api/dispatch/draft` (no AI) finds something besides the title to work from. Dispatch's icon
+everywhere comes from `src/components/dispatch/dispatch-icon.tsx`.
 
 ### The brief (§161)
 

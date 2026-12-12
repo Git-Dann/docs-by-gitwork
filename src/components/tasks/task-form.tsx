@@ -7,6 +7,7 @@ import { cn } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { MarkdownField } from "@/components/proposals/markdown-field";
 import { DraftButton, DraftOutcome, useFieldDraft } from "@/components/dispatch/draft-with-dispatch";
+import { useDraftReadiness } from "@/hooks/use-dispatch";
 import type { DraftField } from "@/lib/dispatch/draft";
 import { useBackstageTeam } from "@/hooks/use-backstage";
 import { useClientList } from "@/hooks/use-proposals";
@@ -152,6 +153,13 @@ export function TaskFormModal({
   const criteriaDraft = useFieldDraft(draftRequest("acceptanceCriteria"));
   // A new task needs its client and a title before there's anything to draft from.
   const canDraft = Boolean(task) || (Boolean(clientId) && title.trim().length >= 3);
+  // And Dispatch needs something besides the title (no AI): the card, notes, code, Drive…
+  const readinessQuery = useDraftReadiness(
+    task ? { taskId: task.id } : { clientId, productCardId: itemType ? null : productCardId || null },
+    canDraft,
+  );
+  const ready = readinessQuery.data?.ready ?? false;
+  const draftFrom = readinessQuery.data?.from ?? [];
   const titleInputRef = useRef<HTMLInputElement>(null);
 
   function toggleAssignee(id: string) {
@@ -375,7 +383,9 @@ export function TaskFormModal({
                 <label className="block text-xs font-medium text-[var(--text-2)]">
                   Description <span className="text-[var(--text-4)]">(optional)</span>
                 </label>
-                {canDraft ? <DraftButton state={descriptionDraft} hasText={Boolean(description.trim())} /> : null}
+                {canDraft ? (
+                  <DraftButton state={descriptionDraft} text={description} ready={ready || acceptanceCriteria.trim().length >= 40} from={draftFrom} />
+                ) : null}
               </div>
               <MarkdownField
                 value={description}
@@ -392,7 +402,9 @@ export function TaskFormModal({
                 <label className="block text-xs font-medium text-[var(--text-2)]">
                   Acceptance criteria <span className="text-[var(--text-4)]">(optional)</span>
                 </label>
-                {canDraft ? <DraftButton state={criteriaDraft} hasText={Boolean(acceptanceCriteria.trim())} /> : null}
+                {canDraft ? (
+                  <DraftButton state={criteriaDraft} text={acceptanceCriteria} ready={ready || description.trim().length >= 40} from={draftFrom} />
+                ) : null}
               </div>
               <MarkdownField
                 value={acceptanceCriteria}

@@ -27,6 +27,7 @@ import { useQuery } from "@tanstack/react-query";
 import { Listbox, ListboxButton, ListboxOption, ListboxOptions } from "@headlessui/react";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { DraftButton, DraftOutcome, useFieldDraft } from "@/components/dispatch/draft-with-dispatch";
+import { useDraftReadiness } from "@/hooks/use-dispatch";
 import type { DraftField } from "@/lib/dispatch/draft";
 import { Button } from "@/components/ui/button";
 import { Spinner } from "@/components/ui/motion/spinner";
@@ -148,12 +149,14 @@ function TextFieldSection({
   label,
   emptyText,
   onEdit,
+  readiness,
 }: {
   task: TaskDetailDTO;
   field: DraftField;
   label: string;
   emptyText: string;
   onEdit: () => void;
+  readiness: { ready: boolean; from: string[] };
 }) {
   const value = task[field];
   const update = useUpdateTask();
@@ -163,7 +166,13 @@ function TextFieldSection({
   return (
     <section>
       <SectionHead label={label}>
-        <DraftButton state={draft} hasText={Boolean(value)} />
+        <DraftButton
+          state={draft}
+          text={value}
+          // The other field, properly written, is enough to draft this one from.
+          ready={readiness.ready || (task[field === "description" ? "acceptanceCriteria" : "description"] ?? "").trim().length >= 40}
+          from={readiness.from}
+        />
         {value ? (
           <button type="button" onClick={onEdit} className="rounded-[6px] px-1.5 py-0.5 text-xs font-medium text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-2)]">
             Edit
@@ -589,6 +598,9 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   const [subtaskTitle, setSubtaskTitle] = useState("");
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [copied, setCopied] = useState<"ref" | "md" | null>(null);
+  // Whether Dispatch has anything to draft from (no AI). Until it says yes, no draft buttons.
+  const readinessQuery = useDraftReadiness({ taskId }, true);
+  const readiness = readinessQuery.data ?? { ready: false, from: [] };
 
   // Make the drawer a true modal: lock background scroll so the page behind can't
   // be scrolled/navigated, and close on Escape — but only when no layered form
@@ -836,6 +848,7 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
                 label="Description"
                 emptyText="No description yet. Add what needs doing and why…"
                 onEdit={() => setEditing(true)}
+                readiness={readiness}
               />
 
               <TextFieldSection
@@ -844,6 +857,7 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
                 label="Acceptance criteria"
                 emptyText="No acceptance criteria yet. What does done look like?"
                 onEdit={() => setEditing(true)}
+                readiness={readiness}
               />
 
               {isProductCard(task) ? <DevTasksSection card={task} /> : null}
