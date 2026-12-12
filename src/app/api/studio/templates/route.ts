@@ -1,12 +1,13 @@
 // Studio Canvas templates saved in Foundry (§292).
-//   GET  /api/studio/templates?client=<slug>   one client's templates (no client = the house brand)
-//   POST /api/studio/templates                 { client, name, doc, createdAt? }
+//   GET  /api/studio/templates?client=<slug>&kind=<canvas|screenshots|icons>
+//        one client's saved designs of that kind (no client = the house brand; no kind = canvas)
+//   POST /api/studio/templates                 { client, kind?, name, doc, createdAt? }
 // Rules in src/server/studio-templates.ts: Studio permission, workspace-scoped, client access.
 
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { createStudioTemplate, listStudioTemplates } from "@/server/studio-templates";
+import { createStudioTemplate, listStudioTemplates, parseKind } from "@/server/studio-templates";
 
 export const dynamic = "force-dynamic";
 
@@ -17,7 +18,8 @@ function slugOf(v: unknown): string | null {
 export async function GET(request: NextRequest) {
   try {
     const user = await requireAuthedUser(request);
-    const templates = await listStudioTemplates(user, slugOf(request.nextUrl.searchParams.get("client")));
+    const params = request.nextUrl.searchParams;
+    const templates = await listStudioTemplates(user, slugOf(params.get("client")), parseKind(params.get("kind")));
     return apiOk({ templates });
   } catch (e) {
     return fromError(e);
@@ -33,6 +35,7 @@ export async function POST(request: NextRequest) {
       name: body?.name,
       doc: body?.doc,
       createdAt: body?.createdAt,
+      kind: parseKind(body?.kind),
     });
     return apiOk({ template }, { status: 201 });
   } catch (e) {

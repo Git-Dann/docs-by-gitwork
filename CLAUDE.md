@@ -1051,3 +1051,4 @@ be resolved by reading. Do not renumber either one.
 - **§293** — Studio Canvas: several layers at once, copy and paste, zoom, safe areas
 - **§294** — Studio Canvas: one design in every size, and pictures you can crop and adjust
 - **§295** — Studio Canvas: carousels
+- **§296** — Studio: App Screenshots and App Icons designs saved in Foundry

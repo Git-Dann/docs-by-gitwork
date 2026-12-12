@@ -24,6 +24,16 @@ import { assertClientAccess } from "@/server/client-assignments";
 export const MAX_TEMPLATE_DOC_BYTES = 8 * 1024 * 1024;
 export const MAX_TEMPLATE_NAME = 120;
 
+/** The Studio modes a design can be saved from (§296). Canvas designs are its templates. */
+export const STUDIO_KINDS = ["canvas", "screenshots", "icons"] as const;
+export type StudioKind = (typeof STUDIO_KINDS)[number];
+
+export function parseKind(v: unknown): StudioKind {
+  if (v === undefined || v === null || v === "") return "canvas";
+  if (typeof v === "string" && (STUDIO_KINDS as readonly string[]).includes(v)) return v as StudioKind;
+  throw Object.assign(new Error("Unknown kind of Studio design."), { status: 400 });
+}
+
 export interface StudioTemplateDTO {
   id: string;
   name: string;
@@ -48,17 +58,20 @@ async function resolveClientId(user: EffectiveUser, slug: string | null): Promis
   return client.id;
 }
 
-/** The checks a saved canvas must pass. Pure, so it can be tested on its own. */
-export function validateTemplateDoc(doc: unknown): string | null {
-  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return "The template has no canvas.";
+/**
+ * The checks a saved design must pass. Pure, so it can be tested on its own. A canvas must look like
+ * one; screenshots and icons are settings objects, merged over the mode's defaults when opened.
+ */
+export function validateTemplateDoc(doc: unknown, kind: StudioKind = "canvas"): string | null {
+  if (!doc || typeof doc !== "object" || Array.isArray(doc)) return kind === "canvas" ? "The template has no canvas." : "There is nothing to save.";
   const d = doc as Record<string, unknown>;
-  if (typeof d.sizeId !== "string" || !Array.isArray(d.layers) || !d.background || typeof d.background !== "object") {
+  if (kind === "canvas" && (typeof d.sizeId !== "string" || !Array.isArray(d.layers) || !d.background || typeof d.background !== "object")) {
     return "That isn't a Studio canvas.";
   }
   const bytes = Buffer.byteLength(JSON.stringify(doc), "utf8");
   if (bytes > MAX_TEMPLATE_DOC_BYTES) {
     const mb = (bytes / 1024 / 1024).toFixed(1);
-    return `This canvas is ${mb}MB, over the 8MB limit for a template. Use smaller images and try again.`;
+    return `This design is ${mb}MB, over the 8MB limit. Use smaller images and try again.`;
   }
   return null;
 }
@@ -68,11 +81,11 @@ export function cleanTemplateName(name: unknown): string {
   return (s || "Untitled template").slice(0, MAX_TEMPLATE_NAME);
 }
 
-export async function listStudioTemplates(user: EffectiveUser, clientSlug: string | null): Promise<StudioTemplateDTO[]> {
+export async function listStudioTemplates(user: EffectiveUser, clientSlug: string | null, kind: StudioKind = "canvas"): Promise<StudioTemplateDTO[]> {
   assertStudio(user);
   const clientId = await resolveClientId(user, clientSlug);
   const rows = await prisma.studioTemplate.findMany({
-    where: { workspaceId: user.workspaceId, clientId },
+    where: { workspaceId: user.workspaceId, clientId, kind },
     orderBy: { createdAt: "desc" },
     take: 200,
   });
@@ -92,10 +105,11 @@ export async function listStudioTemplates(user: EffectiveUser, clientSlug: strin
 
 export async function createStudioTemplate(
   user: EffectiveUser,
-  input: { clientSlug: string | null; name: unknown; doc: unknown; createdAt?: unknown },
+  input: { clientSlug: string | null; name: unknown; doc: unknown; createdAt?: unknown; kind?: StudioKind },
 ): Promise<StudioTemplateDTO> {
   assertStudio(user);
-  const problem = validateTemplateDoc(input.doc);
+  const kind = input.kind ?? "canvas";
+  const problem = validateTemplateDoc(input.doc, kind);
   if (problem) throw Object.assign(new Error(problem), { status: 400 });
   const clientId = await resolveClientId(user, input.clientSlug);
   // A template moved up from the browser keeps the date it was first saved.
@@ -107,6 +121,7 @@ export async function createStudioTemplate(
     data: {
       workspaceId: user.workspaceId,
       clientId,
+      kind,
       name: cleanTemplateName(input.name),
       doc: input.doc as Prisma.InputJsonValue,
       createdById: user.id,

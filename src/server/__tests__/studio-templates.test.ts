@@ -25,6 +25,7 @@ import {
   createStudioTemplate,
   deleteStudioTemplate,
   listStudioTemplates,
+  parseKind,
   validateTemplateDoc,
 } from "@/server/studio-templates";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -53,6 +54,28 @@ describe("validateTemplateDoc", () => {
   });
 });
 
+describe("kinds (§296)", () => {
+  it("reads a kind, defaulting to canvas, and refuses an unknown one with a 400", () => {
+    expect(parseKind(undefined)).toBe("canvas");
+    expect(parseKind("")).toBe("canvas");
+    expect(parseKind("icons")).toBe("icons");
+    expect(() => parseKind("deck")).toThrow(expect.objectContaining({ status: 400 }));
+  });
+  it("only asks a canvas to look like a canvas; other kinds need an object", () => {
+    expect(validateTemplateDoc({ scenes: [] }, "screenshots")).toBeNull();
+    expect(validateTemplateDoc({ scenes: [] }, "canvas")).toMatch(/isn't a Studio canvas/);
+    expect(validateTemplateDoc([], "icons")).toMatch(/nothing to save/);
+  });
+  it("lists and saves under the kind asked for", async () => {
+    db.studioTemplate.findMany.mockResolvedValue([]);
+    await listStudioTemplates(user, null, "icons");
+    expect(db.studioTemplate.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "ws1", clientId: null, kind: "icons" });
+    db.studioTemplate.create.mockImplementation(async ({ data }) => ({ id: "t1", createdAt: new Date(), ...data }));
+    await createStudioTemplate(user, { clientSlug: null, name: "Set", doc: { light: {} }, kind: "icons" });
+    expect(db.studioTemplate.create.mock.calls[0][0].data).toMatchObject({ kind: "icons" });
+  });
+});
+
 describe("cleanTemplateName", () => {
   it("trims, defaults and caps", () => {
     expect(cleanTemplateName("  Launch post ")).toBe("Launch post");
@@ -74,13 +97,13 @@ describe("the walls", () => {
   it("lists only the caller's workspace, for the house brand or one client", async () => {
     db.studioTemplate.findMany.mockResolvedValue([]);
     await listStudioTemplates(user, null);
-    expect(db.studioTemplate.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "ws1", clientId: null });
+    expect(db.studioTemplate.findMany.mock.calls[0][0].where).toEqual({ workspaceId: "ws1", clientId: null, kind: "canvas" });
 
     db.workspaceClient.findFirst.mockResolvedValue({ id: "c1" });
     await listStudioTemplates(user, "acme");
     expect(db.workspaceClient.findFirst.mock.calls[0][0].where).toEqual({ workspaceId: "ws1", slug: "acme" });
     expect(access.assertClientAccess).toHaveBeenCalledWith(user, "c1");
-    expect(db.studioTemplate.findMany.mock.calls[1][0].where).toEqual({ workspaceId: "ws1", clientId: "c1" });
+    expect(db.studioTemplate.findMany.mock.calls[1][0].where).toEqual({ workspaceId: "ws1", clientId: "c1", kind: "canvas" });
   });
 
   it("a client the caller can't reach is refused before anything is read", async () => {

@@ -5372,7 +5372,7 @@ function demoRollupRoster() {
   };
 }
 
-type DemoStudioTemplate = { id: string; clientKey: string; name: string; doc: unknown; createdAt: string; createdByName: string | null };
+type DemoStudioTemplate = { id: string; clientKey: string; kind: string; name: string; doc: unknown; createdAt: string; createdByName: string | null };
 const demoStudioTemplateStore: DemoStudioTemplate[] = [];
 function demoStudioTemplates(pathname: string, search?: URLSearchParams, init?: { method?: string; body?: unknown }): unknown {
   const method = (init?.method ?? "GET").toUpperCase();
@@ -5389,6 +5389,7 @@ function demoStudioTemplates(pathname: string, search?: URLSearchParams, init?: 
       const t: DemoStudioTemplate = {
         id: `demo-tpl-${demoStudioTemplateStore.length + 1}-${Date.now()}`,
         clientKey: typeof body.client === "string" ? body.client : "",
+        kind: typeof body.kind === "string" && body.kind ? body.kind : "canvas",
         name: typeof body.name === "string" && body.name.trim() ? body.name.trim() : "Untitled",
         doc: body.doc,
         createdAt: typeof body.createdAt === "string" ? body.createdAt : new Date().toISOString(),
@@ -5398,7 +5399,8 @@ function demoStudioTemplates(pathname: string, search?: URLSearchParams, init?: 
       return { template: t, __status: 201 };
     }
     const key = search?.get("client") ?? "";
-    return { templates: demoStudioTemplateStore.filter((t) => t.clientKey === key) };
+    const kind = search?.get("kind") || "canvas";
+    return { templates: demoStudioTemplateStore.filter((t) => t.clientKey === key && t.kind === kind) };
   }
   const i = demoStudioTemplateStore.findIndex((t) => t.id === id);
   if (i < 0) return { error: "Template not found", __status: 404 };
