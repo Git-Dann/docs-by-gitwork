@@ -27,6 +27,7 @@ import { Markdown } from "@/lib/markdown";
 import {
   APPROVED_MAX,
   CUSTOM_RULES_MAX,
+  approvedClashes,
   FIND_FROM,
   RULE_LABEL,
   RULE_TEXT,
@@ -37,6 +38,7 @@ import {
   parseVocabPaste,
   previewMatches,
   suggestMustInclude,
+  testPhraseProblems,
   vocabClashes,
   vocabToText,
   tuningPromptBlock,
@@ -698,7 +700,11 @@ const RULE_KEYS = ["cite", "noGuess", "flagOld", "concise", "british"] as const;
 export function RulesEditor({ config }: { config: TuningConfig }) {
   const save = useSaveDraft();
   const [custom, setCustom] = useState("");
+  const [editing, setEditing] = useState<{ i: number; text: string } | null>(null);
   const rules = config.rules;
+  // A rule already there, case ignored (§325): a second copy says nothing new, and changes nothing.
+  const has = (list: string[], text: string, except = -1) => list.some((x, i) => i !== except && x.trim().toLowerCase() === text.trim().toLowerCase());
+  const duplicate = custom.trim() ? has(rules.custom, custom) : false;
   const set = (patch: (r: AnswerRules) => Partial<AnswerRules>, done?: string) => save((c) => ({ ...c, rules: { ...c.rules, ...patch(c.rules) } }), done);
 
   return (
@@ -738,10 +744,42 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
               <span className="mt-0.5 text-xs text-[var(--text-4)]" style={MONO}>
                 {String(i + 1).padStart(2, "0")}
               </span>
-              <span className="min-w-0 flex-1 text-sm text-[var(--text-1)]">{r}</span>
-              <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete rule ${i + 1}`} onClick={() => void set((cur) => ({ custom: cur.custom.filter((x) => x !== r) }), "Rule taken out")}>
-                <TrashIcon aria-hidden className="h-4 w-4" />
-              </Button>
+              {editing?.i === i ? (
+                <form
+                  className="flex min-w-0 flex-1 gap-2"
+                  onSubmit={async (e) => {
+                    e.preventDefault();
+                    const text = editing.text.trim();
+                    if (!text || has(rules.custom, text, i)) return;
+                    // Edits the rule at this place, if it's still the one that was opened.
+                    if (await set((cur) => ({ custom: cur.custom.map((x, n) => (n === i && x === r ? text : x)) }), "Rule saved to the draft")) setEditing(null);
+                  }}
+                >
+                  <input
+                    autoFocus
+                    aria-label={`Rule ${i + 1}`}
+                    value={editing.text}
+                    maxLength={300}
+                    onChange={(e) => setEditing({ i, text: e.target.value })}
+                    onKeyDown={(e) => e.key === "Escape" && setEditing(null)}
+                    className="app-input-compact min-w-0 flex-1"
+                  />
+                  <Button type="submit" variant="secondary" size="sm" disabled={!editing.text.trim() || has(rules.custom, editing.text, i)}>
+                    Save
+                  </Button>
+                </form>
+              ) : (
+                <>
+                  <span className="min-w-0 flex-1 text-sm text-[var(--text-1)]">{r}</span>
+                  <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Edit rule ${i + 1}`} onClick={() => setEditing({ i, text: r })}>
+                    <PencilSquareIcon aria-hidden className="h-4 w-4" />
+                  </Button>
+                  {/* Takes out this row only, not every rule with the same words (§325). */}
+                  <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete rule ${i + 1}`} onClick={() => void set((cur) => ({ custom: cur.custom.filter((x, n) => !(n === i && x === r)) }), "Rule taken out")}>
+                    <TrashIcon aria-hidden className="h-4 w-4" />
+                  </Button>
+                </>
+              )}
             </li>
           ))}
         </ol>
@@ -753,15 +791,16 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
         onSubmit={async (e) => {
           e.preventDefault();
           const text = custom.trim();
-          if (!text) return;
-          if (await set((cur) => ({ custom: [...cur.custom, text] }), "Rule added to the draft")) setCustom("");
+          if (!text || duplicate) return;
+          if (await set((cur) => ({ custom: has(cur.custom, text) ? cur.custom : [...cur.custom, text] }), "Rule added to the draft")) setCustom("");
         }}
       >
         <input aria-label="A new rule" value={custom} maxLength={300} onChange={(e) => setCustom(e.target.value)} placeholder="Add a rule" className="app-input-compact min-w-0 flex-1" disabled={rules.custom.length >= CUSTOM_RULES_MAX} />
-        <Button type="submit" variant="secondary" size="sm" disabled={!custom.trim() || rules.custom.length >= CUSTOM_RULES_MAX}>
+        <Button type="submit" variant="secondary" size="sm" disabled={!custom.trim() || duplicate || rules.custom.length >= CUSTOM_RULES_MAX}>
           Add
         </Button>
       </form>
+      {duplicate ? <p className="mt-1 text-xs text-[var(--warning-500)]">That rule is already there.</p> : null}
     </SettingsCard>
   );
 }
@@ -791,6 +830,7 @@ export function ApprovedEditor({
   const unused = liveIds ? list.filter((a) => liveIds.has(a.id) && !use[a.id]) : [];
   const viewing = view === "unused" && unused.length ? unused : list;
   const shown = finding ? viewing.filter((a) => matchesFind(find, [a.question, a.answer, a.clientId ? clientName(a.clientId) : "Every client"])) : viewing;
+  const clashes = approvedClashes(list, clientName);
 
   return (
     <SettingsCard
@@ -830,6 +870,12 @@ export function ApprovedEditor({
                 <span className="mt-1 block text-xs text-[var(--text-4)]">
                   {a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"} · {approvedUseLine(use[a.id], liveIds?.has(a.id) ?? false)}
                 </span>
+                {/* Two answers to one question: say so, rather than leave Dispatch to pick (§324). */}
+                {clashes[a.id]?.map((c, n) => (
+                  <span key={`${n}-${c}`} className="mt-1 block text-xs text-[var(--warning-500)]">
+                    {c}
+                  </span>
+                ))}
               </span>
               <span className="flex shrink-0 items-center gap-1">
                 <Button type="button" variant="tertiary" size="sm" aria-label={`Make a test from ${a.question}`} title="Make a test" onClick={() => setTesting(a)}>
@@ -1072,7 +1118,10 @@ export function TestDialog({ test, initial, onClose }: { test: TestRow | null; i
   const [must, setMust] = useState(test?.mustInclude.join(", ") ?? initial?.mustInclude?.join(", ") ?? "");
   const [mustNot, setMustNot] = useState(test?.mustNotInclude.join(", ") ?? "");
   const [busy, setBusy] = useState(false);
-  const ok = question.trim().length >= 3;
+  // A phrase in both lists can never pass; past ten, phrases are dropped (§323).
+  const problems = testPhraseProblems(splitList(must), splitList(mustNot));
+  const contradicts = problems.some((p) => p.includes("both lists"));
+  const ok = question.trim().length >= 3 && !contradicts;
 
   async function submit() {
     setBusy(true);
@@ -1110,6 +1159,13 @@ export function TestDialog({ test, initial, onClose }: { test: TestRow | null; i
         <Field label="It must not say (optional)">
           <input value={mustNot} onChange={(e) => setMustNot(e.target.value)} placeholder="I don't know" className="app-input-compact w-full" />
         </Field>
+        {problems.length ? (
+          <ul role="alert" className="space-y-1 text-xs text-[var(--warning-500)]">
+            {problems.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+        ) : null}
         <div className="flex justify-end gap-2">
           <Button type="button" variant="secondary" size="sm" onClick={onClose}>
             Cancel

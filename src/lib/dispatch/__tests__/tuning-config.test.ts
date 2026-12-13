@@ -6,6 +6,8 @@ import {
   changeList,
   configChanges,
   parseVocabPaste,
+  approvedClashes,
+  testPhraseProblems,
   vocabClashes,
   vocabToText,
   suggestMustInclude,
@@ -282,5 +284,29 @@ describe("vocabClashes (§322)", () => {
 
   it("finds nothing in a clean vocabulary, or in a term that repeats its own name", () => {
     expect(vocabClashes([v("a", "SOW", ["sow", "scope doc"]), v("b", "CO", ["change order"])])).toEqual({});
+  });
+});
+
+describe("approvedClashes (§324)", () => {
+  const a = (id: string, question: string, clientId: string | null) => ({ id, question, answer: "x", clientId });
+
+  it("flags the same question where both could apply, ignoring case and punctuation", () => {
+    const out = approvedClashes([a("1", "What's our day rate?", null), a("2", "whats our day rate", "acme"), a("3", "What's our day rate?", "other"), a("4", "Who leads Acme?", null)], (id) => (id === "acme" ? "Acme" : null));
+    expect(out["1"]).toEqual(["Another approved answer asks the same, for Acme", "Another approved answer asks the same, for one client"]);
+    expect(out["2"]).toEqual(["Another approved answer asks the same, for every client"]);
+    expect(out["4"]).toBeUndefined();
+  });
+
+  it("leaves the same question for two different clients alone", () => {
+    expect(approvedClashes([a("1", "Day rate?", "x"), a("2", "Day rate?", "y")])).toEqual({});
+  });
+});
+
+describe("testPhraseProblems (§323)", () => {
+  it("refuses a phrase in both lists and says what's past the limit", () => {
+    expect(testPhraseProblems(["£650", "VAT"], ["vat"])).toEqual(["“VAT” can't be in both lists: the test could never pass."]);
+    const many = Array.from({ length: 11 }, (_, i) => `p${i}`);
+    expect(testPhraseProblems(many, [])).toEqual(["Only the first 10 things it must say are kept."]);
+    expect(testPhraseProblems(["a"], ["b"])).toEqual([]);
   });
 });

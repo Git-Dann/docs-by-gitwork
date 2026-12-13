@@ -4655,3 +4655,25 @@ term's other name ("“brief” is also a name for Brief"), case ignored (`vocab
 
 - §319–§322 tested in `components/settings/__tests__/tuning-lists.test.tsx` and
   `lib/dispatch/__tests__/tuning-config.test.ts`.
+
+## §323 — Tune Dispatch: a test that could never pass is refused
+
+A phrase in both "must say" and "must not say" fails every run, whatever Dispatch answers. The
+test dialog now says so and won't save it. It also said nothing when a list went past ten
+phrases and quietly kept the first ten; it now says which list is cut (`testPhraseProblems` in
+`src/lib/dispatch/tuning-config.ts`).
+
+## §324 — Tune Dispatch: two approved answers to one question are flagged
+
+Two approved answers with the same question, where both could apply (the same client, or one of
+them for every client), left Dispatch to pick between them. Each now says "Another approved
+answer asks the same", naming the other's client. Case, punctuation and apostrophes are ignored
+(`approvedClashes`, `sameQuestionKey`); the same question for two different clients is fine.
+
+## §325 — Tune Dispatch: your own rules can be edited, and aren't doubled
+
+- A rule already there (case ignored) can't be added again, and says so.
+- Taking out a rule took out every rule with the same words. It now takes out that row only.
+- Each rule has an Edit button that turns it into a field: Enter saves, Escape cancels.
+- §323–§325 tested in `components/settings/__tests__/tuning-checks.test.tsx` and
+  `lib/dispatch/__tests__/tuning-config.test.ts`.
