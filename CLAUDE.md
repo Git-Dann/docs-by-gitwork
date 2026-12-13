@@ -1069,3 +1069,4 @@ be resolved by reading. Do not renumber either one.
 - **§311** — Tune Dispatch: discard a draft
 - **§312** — Tune Dispatch: the publish dialog lists what changes
 - **§313** — Tune Dispatch: paste a list of terms
+- **§314** — Tune Dispatch: run the tests from the publish dialog

@@ -125,6 +125,42 @@ describe("discard and Undo don't race other edits (§311)", () => {
   });
 });
 
+describe("running the tests from the publish dialog (§314)", () => {
+  it("offers to run every test when some haven't run on this draft, and runs each on the draft", async () => {
+    const withTests = { ...state(1), tests: { total: 2, passedOnDraft: 0, ranOnDraft: 0 } } as unknown as Parameters<typeof PublishBar>[0]["state"];
+    const row = (id: string) => ({ id, question: "q", client: null, mustInclude: [], mustNotInclude: [], lastRunAt: null, lastRanOn: "draft", lastPassed: true, lastAnswer: "a", lastDetail: null });
+    t.apiFetch.mockImplementation(async (url: string) => {
+      if (url === "/api/dispatch/tuning/tests") return { tests: [row("t1"), row("t2")] };
+      const id = /tests\/(\w+)\/run/.exec(url)?.[1];
+      return id ? { test: row(id) } : state(0);
+    });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    qc = new QueryClient();
+    act(() =>
+      root.render(
+        <QueryClientProvider client={qc}>
+          <PublishBar state={withTests} />
+        </QueryClientProvider>,
+      ),
+    );
+    await act(async () => [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Publish")!.click());
+    // The test list loads once the dialog opens; wait for it rather than assume a tick.
+    const findRunAll = () => [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Run all 2 now");
+    await vi.waitFor(async () => {
+      await act(async () => {});
+      expect(findRunAll()).toBeDefined();
+    });
+    const runAll = findRunAll();
+    await act(async () => runAll!.click());
+    const runs = t.apiFetch.mock.calls.filter(([u]) => String(u).endsWith("/run"));
+    expect(runs.map(([u]) => u)).toEqual(["/api/dispatch/tuning/tests/t1/run", "/api/dispatch/tuning/tests/t2/run"]);
+    expect(JSON.parse(runs[0][1].body)).toEqual({ on: "draft" });
+    expect(t.success).toHaveBeenCalledWith("2 of 2 pass on the draft");
+  });
+});
+
 describe("what a publish changes (§312)", () => {
   it("groups the changes by area and says what happened to each", () => {
     host = document.createElement("div");
