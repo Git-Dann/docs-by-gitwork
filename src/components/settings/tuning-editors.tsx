@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUturnLeftIcon, CheckCircleIcon, PencilSquareIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
+import { ArrowUturnLeftIcon, BeakerIcon, CheckCircleIcon, PencilSquareIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { ClientSelect } from "@/components/settings/knowledge-library";
 import { Button } from "@/components/ui/button";
@@ -33,6 +33,7 @@ import {
   newId,
   parseVocabPaste,
   previewMatches,
+  suggestMustInclude,
   tuningPromptBlock,
   type AnswerRules,
   type ApprovedAnswer,
@@ -708,6 +709,7 @@ export function ApprovedEditor({
 }) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<ApprovedAnswer | "new" | null>(null);
+  const [testing, setTesting] = useState<ApprovedAnswer | null>(null);
   const list = config.approved;
 
   return (
@@ -732,13 +734,24 @@ export function ApprovedEditor({
                   {a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"} · {approvedUseLine(use[a.id], liveIds?.has(a.id) ?? false)}
                 </span>
               </span>
-              <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
+              <span className="flex shrink-0 items-center gap-1">
+                <Button type="button" variant="tertiary" size="sm" aria-label={`Make a test from ${a.question}`} title="Make a test" onClick={() => setTesting(a)}>
+                  <BeakerIcon aria-hidden className="h-4 w-4" />
+                  {/* Icon only on a phone, so the question keeps its width. */}
+                  <span className="hidden sm:inline">Make a test</span>
+                </Button>
+                <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
+              </span>
             </li>
           ))}
         </ul>
       ) : (
         <Empty>No approved answers yet. Add one here, or from a rated answer in the Answer audit.</Empty>
       )}
+      {testing ? (
+        // A test from an approved answer (§315): its question and client, and the facts in its answer to look for.
+        <TestDialog test={null} initial={{ question: testing.question, clientId: testing.clientId, mustInclude: suggestMustInclude(testing.answer) }} onClose={() => setTesting(null)} />
+      ) : null}
       {editing ? (
         <ApprovedDialog
           entry={editing === "new" ? null : editing}
@@ -940,12 +953,12 @@ function TestMark({ test, running }: { test: TestRow; running: boolean }) {
   return <span aria-label="Not run" className="mt-0.5 inline-block h-5 w-5 shrink-0 rounded-full border-2 border-dashed border-[var(--border-1)]" />;
 }
 
-export function TestDialog({ test, initial, onClose }: { test: TestRow | null; initial?: { question: string; clientId: string | null }; onClose: () => void }) {
+export function TestDialog({ test, initial, onClose }: { test: TestRow | null; initial?: { question: string; clientId: string | null; mustInclude?: string[] }; onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [question, setQuestion] = useState(test?.question ?? initial?.question ?? "");
   const [clientId, setClientId] = useState<string | null>(test?.client?.id ?? initial?.clientId ?? null);
-  const [must, setMust] = useState(test?.mustInclude.join(", ") ?? "");
+  const [must, setMust] = useState(test?.mustInclude.join(", ") ?? initial?.mustInclude?.join(", ") ?? "");
   const [mustNot, setMustNot] = useState(test?.mustNotInclude.join(", ") ?? "");
   const [busy, setBusy] = useState(false);
   const ok = question.trim().length >= 3;

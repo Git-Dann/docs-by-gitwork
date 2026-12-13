@@ -4571,3 +4571,18 @@ has **Run all N now**.
 - The test list is fetched only once the dialog opens, and only if the business has tests.
 - Tested: `components/settings/__tests__/tuning-discard.test.tsx`. Checked in a browser at 1280px
   and 390px: no page errors, no sideways scroll. That also checked §312's change list in place.
+
+## §315 — Tune Dispatch: make a test from an approved answer
+
+An approved answer already says what the right answer is, which is exactly what a test question
+needs. Each approved answer now has **Make a test** (a beaker icon on a phone, so the question
+keeps its width).
+
+- The test dialog opens with the answer's question and client, and "A right answer must say"
+  filled with the facts in the answer: money, percentages, durations and other numbers of two
+  or more digits, at most three (`suggestMustInclude` in `src/lib/dispatch/tuning-config.ts`).
+  An answer with no such facts leaves it empty. Everything stays editable before Save.
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` and
+  `components/settings/__tests__/tuning-approved-test.test.tsx`. Checked in a browser at 1280px
+  and 390px: no page errors, no sideways scroll; the phone row first squeezed the question, hence
+  the icon.
