@@ -4558,3 +4558,16 @@ already written down somewhere. **Paste a list** sits beside Add a term.
 - Tested: `lib/dispatch/__tests__/tuning-config.test.ts` and
   `components/settings/__tests__/tuning-vocab-paste.test.tsx`. Checked in a browser at 1280px and
   390px: no page errors, no sideways scroll, the dialog closes and the terms list on Add.
+
+## §314 — Tune Dispatch: run the tests from the publish dialog
+
+The publish dialog warned that test questions hadn't been run on the draft, or failed on it, but
+running them meant cancelling, finding the Test questions tab and coming back. The warning now
+has **Run all N now**.
+
+- It runs every test on the draft, one call each as the Test questions tab does (`useRunTests`,
+  now shared by both), then refreshes the counts. When they all pass the warning goes; when some
+  fail it says how many. Publish waits while they run.
+- The test list is fetched only once the dialog opens, and only if the business has tests.
+- Tested: `components/settings/__tests__/tuning-discard.test.tsx`. Checked in a browser at 1280px
+  and 390px: no page errors, no sideways scroll. That also checked §312's change list in place.

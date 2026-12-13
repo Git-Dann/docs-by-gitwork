@@ -234,6 +234,9 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const { changes, live, tests } = state;
+  // The test list, only once the publish dialog is open, so it can offer to run them (§314).
+  const testList = useQuery({ queryKey: TESTS_KEY, queryFn: () => apiFetch<{ tests: TestRow[] }>("/api/dispatch/tuning/tests"), staleTime: 15_000, enabled: publishing && tests.total > 0 });
+  const { run: runTests, running } = useRunTests();
   const pending = changes.total > 0;
 
   async function publish() {
@@ -341,6 +344,19 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
                 ? `${tests.total - tests.ranOnDraft} of ${tests.total} test questions haven't been run on this draft.`
                 : `${tests.total - tests.passedOnDraft} of ${tests.total} test questions fail on this draft.`}{" "}
               You can still publish.
+              {testList.data?.tests.length ? (
+                <Button
+                  type="button"
+                  variant="tertiary"
+                  size="sm"
+                  className="ml-1 align-baseline"
+                  disabled={running.length > 0 || busy}
+                  loading={running.length > 0}
+                  onClick={() => void runTests(testList.data!.tests.map((t) => t.id))}
+                >
+                  {running.length ? `Running… ${testList.data.tests.length - running.length} of ${testList.data.tests.length}` : `Run all ${testList.data.tests.length} now`}
+                </Button>
+              ) : null}
             </p>
           ) : null}
           <label className="block">
@@ -351,7 +367,7 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
             <Button type="button" variant="secondary" size="sm" onClick={() => setPublishing(false)}>
               Cancel
             </Button>
-            <Button type="button" variant="primary" size="sm" loading={busy} onClick={() => void publish()}>
+            <Button type="button" variant="primary" size="sm" loading={busy} disabled={running.length > 0} onClick={() => void publish()}>
               Publish
             </Button>
           </div>
@@ -789,18 +805,14 @@ export function ApprovedDialog({
 
 // ─── Test questions ──────────────────────────────────────────────────────────
 
-export function TestsEditor() {
+/**
+ * Runs test questions on the draft, one call each so results land as they come, then refreshes
+ * the publish bar's counts. Shared by the tests list and the publish dialog (§314).
+ */
+export function useRunTests() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  const q = useQuery({ queryKey: TESTS_KEY, queryFn: () => apiFetch<{ tests: TestRow[] }>("/api/dispatch/tuning/tests"), staleTime: 15_000 });
-  const [editing, setEditing] = useState<TestRow | "new" | null>(null);
   const [running, setRunning] = useState<string[]>([]);
-  const [openId, setOpenId] = useState<string | null>(null);
-  const tests = q.data?.tests ?? [];
-
-  function put(row: TestRow) {
-    queryClient.setQueryData<{ tests: TestRow[] }>(TESTS_KEY, (old) => ({ tests: (old?.tests ?? []).map((t) => (t.id === row.id ? row : t)) }));
-  }
 
   async function run(ids: string[]) {
     setRunning(ids);
@@ -808,7 +820,7 @@ export function TestsEditor() {
     for (const id of ids) {
       try {
         const out = await apiFetch<{ test: TestRow }>(`/api/dispatch/tuning/tests/${id}/run`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ on: "draft" }) });
-        put(out.test);
+        queryClient.setQueryData<{ tests: TestRow[] }>(TESTS_KEY, (old) => (old ? { tests: old.tests.map((t) => (t.id === id ? out.test : t)) } : old));
         if (out.test.lastPassed) passed++;
       } catch (err) {
         toast.error(err instanceof Error ? err.message : "That test didn't run.");
@@ -818,6 +830,18 @@ export function TestsEditor() {
     await queryClient.invalidateQueries({ queryKey: CONFIG_KEY });
     if (ids.length > 1) toast.success(`${passed} of ${ids.length} pass on the draft`);
   }
+
+  return { run, running };
+}
+
+export function TestsEditor() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: TESTS_KEY, queryFn: () => apiFetch<{ tests: TestRow[] }>("/api/dispatch/tuning/tests"), staleTime: 15_000 });
+  const [editing, setEditing] = useState<TestRow | "new" | null>(null);
+  const { run, running } = useRunTests();
+  const [openId, setOpenId] = useState<string | null>(null);
+  const tests = q.data?.tests ?? [];
 
   async function remove(t: TestRow) {
     try {
