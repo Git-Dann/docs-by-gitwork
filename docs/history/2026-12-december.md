@@ -4303,3 +4303,44 @@ Not brought in from Afterdesk yet, and why: the Answer audit (needs Dispatch ans
 first, which they aren't), Vocabulary, Answer rules, Approved answers and Test questions with a
 Publish step. Each is worth doing; together they are their own piece of work (a "Tune Dispatch"
 tab) and are written up in the PR for Dan to choose from.
+
+## §304 — Tune Dispatch: answers are rated, and Super Admins fix what went wrong at the source
+
+Dan, after §303: "merge it, then start the Tune Dispatch tab". The first slice of Afterdesk's
+"Depot · Tuning" (Review → Fix the cause): rating, and the Answer audit.
+
+- **Thumbs up / down under every answer** in the panel (after Copy and Simpler, once the chat is
+  saved). A thumbs down opens a short "What was wrong? (optional)" box that says, before anything
+  is sent, who sees it: "Your question and this answer go to your Super Admins … The rest of the
+  chat stays private." The tooltip on thumbs up says the same. Rating the same answer again
+  replaces the rating (one per person per answer, enforced in code: no new `@unique`, §87).
+- **Chats stay private.** `POST /api/dispatch/ratings` reads the caller's OWN chat
+  (`getOwnConversation`), splits it into turns (`chatTurns`, `src/lib/dispatch/tuning.ts`, pure),
+  and copies onto `DispatchAnswerRating` that one question and answer (clipped to 8,000
+  characters), the tools it ran and the library entries it read. The audit reads ratings only,
+  never chats. A test checks a private follow-up in the same chat is not copied.
+- **The right answer, even when the count drifts.** The panel counts questions on screen, which
+  can run ahead of what was stored (a question refused before it was saved still shows). It sends
+  the opening of the answer too, and `matchTurn` picks the matching turn nearest the one counted,
+  ignoring whitespace (streamed text has no paragraph break where stored turns are joined).
+- **Settings → Dispatch → Tuning** (Super Admins; a tab on the Dispatch row, so the rail stays at
+  its 15-row cap). Four figures for the last 90 days (rated, helpful %, needs review, resolved),
+  filters (Needs review · Thumbs down · Thumbs up · Resolved) and the list. Opening one shows the
+  question, the answer, the rater's comment, what Dispatch did (each tool's own status line) and
+  the library sources it read, **each with its weight control right there** (Pin · Normal · Lower ·
+  Exclude, the §303 PATCH), then "Why it went wrong" (Outdated source · Wrong source · Missing
+  from Dispatch · Misread the question · Something else) with what to do about that cause, a note,
+  and Resolve / Reopen. Reviews are audited (`dispatch.rating_review`).
+- **Kept a year.** A rating is a copy its rater chose to share, so it outlives the 90-day chat
+  purge: `purge.ts` deletes ratings after 365 days (`RATING_RETENTION_DAYS`).
+- **Fixed on the way:** `chatTimeline` showed the "That was your last lookup" nudge, which rides
+  on a tool-results row, as if the person had asked it. It now uses the same `isQuestionRow` as
+  the ratings, so the panel's questions and the stored turns line up.
+- Tested: `lib/dispatch/__tests__/tuning.test.ts` (turns, the nudge, `matchTurn`, the summary,
+  and that the timeline counts the same questions), `server/dispatch/__tests__/tuning.test.ts`
+  (own chat only, one turn copied, a re-rating replaces and reopens), the purge test (a year) and
+  the settings rail test (the new tab).
+
+Not in this slice, from the same designs: Slack ratings (a reaction on Dispatch's reply), the
+"low confidence" and "no answer" queues (need a signal from the loop), Vocabulary, Answer rules,
+Approved answers, and Test questions with a Publish step.

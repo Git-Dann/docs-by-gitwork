@@ -145,7 +145,7 @@ function WeightTag({ priority }: { priority: LibraryPriority | undefined }) {
 const PRIORITY_SHORT: Record<LibraryPriority, string> = { pin: "first", normal: "by match", lower: "fallback", exclude: "never" };
 
 /** Pin · Normal · Lower · Exclude, as one small segmented control (§303). In the preview dialog only. */
-function WeightControl({
+export function WeightControl({
   value,
   onChange,
   disabled,

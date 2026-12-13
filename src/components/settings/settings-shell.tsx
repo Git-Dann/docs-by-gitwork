@@ -52,6 +52,7 @@ export type SettingsSectionId =
   | "dispatch"
   | "knowledge"
   | "library"
+  | "tuning"
   | "appearance"
   | "mcp"
   | "agents-checks" // legacy — redirects to "agents"
@@ -203,6 +204,7 @@ const GROUPS: SectionGroup[] = [
           { id: "dispatch", label: "Assistant", superAdminOnly: true },
           { id: "knowledge", label: "Knowledge base", superAdminOnly: true },
           { id: "library", label: "Library", superAdminOnly: true },
+          { id: "tuning", label: "Tuning", superAdminOnly: true },
         ],
       },
       {

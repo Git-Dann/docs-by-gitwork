@@ -1059,3 +1059,4 @@ be resolved by reading. Do not renumber either one.
 - **§301** — Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
 - **§302** — Draft with Dispatch on a task, and a task drawer you can read
 - **§303** — Dispatch's library takes links: sources of truth, tied to a client, with a weight
+- **§304** — Tune Dispatch: answers are rated, and Super Admins fix what went wrong at the source

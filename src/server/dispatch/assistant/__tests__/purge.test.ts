@@ -5,6 +5,7 @@ const db = vi.hoisted(() => ({
   deleteMessages: vi.fn(),
   deleteActions: vi.fn(),
   deleteConversations: vi.fn(),
+  deleteRatings: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -12,11 +13,12 @@ vi.mock("@/lib/prisma", () => ({
     dispatchConversation: { findMany: db.findMany, deleteMany: db.deleteConversations },
     dispatchMessage: { deleteMany: db.deleteMessages },
     dispatchAction: { deleteMany: db.deleteActions },
+    dispatchAnswerRating: { deleteMany: db.deleteRatings },
     $transaction: (ops: Promise<unknown>[]) => Promise.all(ops),
   },
 }));
 
-const { purgeOldDispatchChats, CHAT_RETENTION_DAYS } = await import("../purge");
+const { purgeOldDispatchChats, CHAT_RETENTION_DAYS, RATING_RETENTION_DAYS } = await import("../purge");
 
 describe("purgeOldDispatchChats", () => {
   beforeEach(() => {
@@ -45,5 +47,15 @@ describe("purgeOldDispatchChats", () => {
     db.findMany.mockResolvedValue([]);
     expect(await purgeOldDispatchChats()).toEqual({ chats: 0, messages: 0, actions: 0 });
     expect(db.deleteMessages).not.toHaveBeenCalled();
+  });
+
+  it("keeps a rated answer for a year, not 90 days (§304)", async () => {
+    const now = new Date("2026-12-13T00:00:00Z");
+    db.findMany.mockResolvedValue([]);
+    db.deleteRatings.mockResolvedValue({ count: 3 });
+    await purgeOldDispatchChats(now);
+    expect(RATING_RETENTION_DAYS).toBe(365);
+    const cutoff = db.deleteRatings.mock.calls[0][0].where.createdAt.lt as Date;
+    expect(now.getTime() - cutoff.getTime()).toBe(365 * 86_400_000);
   });
 });

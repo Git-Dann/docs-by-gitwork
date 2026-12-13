@@ -28,6 +28,7 @@ const AppearancePanel = dynamic(() => import("@/components/settings/appearance-p
 const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman-panel").then((m) => ({ default: m.ForemanPanel })));
 const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
 const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
+const TuningPanel = dynamic(() => import("@/components/settings/tuning-panel").then((m) => ({ default: m.TuningPanel })));
 const KnowledgeLibrary = dynamic(() => import("@/components/settings/knowledge-library").then((m) => ({ default: m.KnowledgeLibrary })));
 const DeveloperTab = dynamic(() =>
   import("@/components/settings-panel").then((m) => ({ default: m.DeveloperTab })),
@@ -69,6 +70,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "dispatch",
   "knowledge", // Dispatch's data pool: sources, state, switches (§244)
   "library", // files uploaded for Dispatch to read (§245)
+  "tuning", // rated answers, reviewed and fixed at the source (§304)
   "appearance",
   "mcp",
   "agents-checks", // legacy — redirects to "agents"
@@ -85,7 +87,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // Sections only Super Admins may open (the role matrix editor). MCP is no longer
 // here — the page itself is permission-gated (mcp.connect) and self-gates its
 // workspace-toggle section to Super Admins internally.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge", "library"]);
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge", "library", "tuning"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -221,6 +223,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   library: {
     title: "Library",
     subtitle: "Files Dispatch can read and quote, and who it reads them for.",
+  },
+  tuning: {
+    title: "Tuning",
+    subtitle: "Answers people rated. Find out why one went wrong, and fix it where it starts.",
   },
   dispatch: {
     title: "Dispatch",
@@ -383,6 +389,7 @@ export default async function SettingsSectionPage({
         {sectionId === "dispatch" ? <DispatchSettingsPanel /> : null}
         {sectionId === "knowledge" ? <KnowledgeBasePanel /> : null}
         {sectionId === "library" ? <KnowledgeLibrary /> : null}
+        {sectionId === "tuning" ? <TuningPanel /> : null}
         {sectionId === "appearance" ? <AppearancePanel /> : null}
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}

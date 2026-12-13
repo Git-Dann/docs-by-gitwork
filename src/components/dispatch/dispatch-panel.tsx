@@ -31,6 +31,8 @@ import {
   ChevronUpDownIcon,
   ClipboardDocumentIcon,
   ClockIcon,
+  HandThumbDownIcon,
+  HandThumbUpIcon,
   PaperClipIcon,
   PencilSquareIcon,
   XMarkIcon,
@@ -51,10 +53,12 @@ import { shortDay, type BriefSuggestion, type Tone } from "@/lib/dispatch/brief"
 import { DISPATCH_OPEN_EVENT, openDispatch, type OpenDispatchDetail } from "@/lib/dispatch/open";
 import { shrinkPicture } from "@/lib/dispatch/shrink-picture";
 import { MAX_ATTACHMENTS } from "@/lib/dispatch/limits";
+import { RATING_COMMENT_MAX, SHARE_NOTICE, type Rating } from "@/lib/dispatch/tuning";
+import { HandThumbDownIcon as ThumbDownSolid, HandThumbUpIcon as ThumbUpSolid } from "@heroicons/react/24/solid";
 
 type Item =
   | { type: "question"; text: string; key: string; pictures?: number }
-  | { type: "answer"; text: string; key: string; steps: string[]; working: boolean }
+  | { type: "answer"; text: string; key: string; steps: string[]; working: boolean; rating?: Rating }
   | { type: "action"; key: string; id: string; title: string; lines: string[]; status: string; message: string | null }
   | { type: "notice"; text: string; key: string };
 
@@ -248,17 +252,22 @@ export function DispatchPanel() {
         | { type: "action"; id: string; title: string; lines: string[]; status: string; message: string | null }
       )[];
     }>(`/api/dispatch/conversations/${id}`);
+    // What you already rated (§304). Ratings never stand in the way of opening the chat.
+    const rated = await apiFetch<{ ratings: { turn: number; rating: Rating }[] }>(`/api/dispatch/ratings?conversationId=${encodeURIComponent(id)}`).then(
+      (r) => new Map(r.ratings.map((x) => [x.turn, x.rating])),
+      () => new Map<number, Rating>(),
+    );
     setConversationId(res.id);
     if (res.client) setClientSlug(res.client.slug);
     setSources([]);
+    let turn = -1;
     setItems(
-      res.timeline.map((t): Item =>
-        t.type === "action"
-          ? { ...t, key: nextKey() }
-          : t.type === "answer"
-            ? { type: "answer", text: t.text, key: nextKey(), steps: [], working: false }
-            : { type: "question", text: t.text, pictures: t.pictures, key: nextKey() },
-      ),
+      res.timeline.map((t): Item => {
+        if (t.type === "action") return { ...t, key: nextKey() };
+        if (t.type === "answer") return { type: "answer", text: t.text, key: nextKey(), steps: [], working: false, rating: rated.get(turn) };
+        turn += 1;
+        return { type: "question", text: t.text, pictures: t.pictures, key: nextKey() };
+      }),
     );
   }
 
@@ -275,6 +284,20 @@ export function DispatchPanel() {
         setPictureError("That picture couldn't be read.");
       }
     }
+  }
+
+  /** Rate an answer (§304). Throws with the reason, so the panel can say it wasn't sent. */
+  async function rate(answerKey: string, rating: Rating, comment?: string) {
+    const index = items.findIndex((it) => it.key === answerKey);
+    const answer = items[index];
+    if (!conversationId || !answer || answer.type !== "answer") throw new Error("That answer can't be rated yet.");
+    const turn = items.slice(0, index).filter((it) => it.type === "question").length - 1;
+    await apiFetch("/api/dispatch/ratings", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ conversationId, turn, rating, answerStart: answer.text.slice(0, 400), ...(comment ? { comment } : {}) }),
+    });
+    setItems((prev) => prev.map((it) => (it.key === answerKey && it.type === "answer" ? { ...it, rating } : it)));
   }
 
   async function ask(question: string, opts: { taskId?: string } = {}) {
@@ -544,6 +567,7 @@ export function DispatchPanel() {
                   onDecide={decide}
                   // Only on the latest answer, and not while another is on its way.
                   onSimpler={it.type === "answer" && i === items.length - 1 && !busy ? () => void ask(SIMPLER_PROMPT) : undefined}
+                  onRate={it.type === "answer" && conversationId ? (r, c) => rate(it.key, r, c) : undefined}
                 />
               ))}
               {sources.length > 0 && !busy ? <SourceChips sources={sources} /> : null}
@@ -1187,15 +1211,112 @@ function StepTrail({ steps, working }: { steps: string[]; working: boolean }) {
   );
 }
 
+/**
+ * Thumbs up / down under an answer (§304). A thumbs down asks what was wrong (optional) and says
+ * who sees it before anything is sent.
+ */
+function RateAnswer({ rating, onRate }: { rating?: Rating; onRate: (rating: Rating, comment?: string) => Promise<void> }) {
+  const [asking, setAsking] = useState(false);
+  const [comment, setComment] = useState("");
+  const [sending, setSending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [thanks, setThanks] = useState(false);
+
+  async function send(r: Rating, c?: string) {
+    setSending(true);
+    setError(null);
+    try {
+      await onRate(r, c);
+      setAsking(false);
+      setComment("");
+      if (r === "down") setThanks(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "That wasn't sent.");
+    } finally {
+      setSending(false);
+    }
+  }
+
+  const Up = rating === "up" ? ThumbUpSolid : HandThumbUpIcon;
+  const Down = rating === "down" ? ThumbDownSolid : HandThumbDownIcon;
+  return (
+    <>
+      <button
+        type="button"
+        aria-label="Helpful"
+        aria-pressed={rating === "up"}
+        title="Helpful. Your Super Admins see this question and answer."
+        disabled={sending}
+        onClick={() => void send("up")}
+        className={cn(answerAction, rating === "up" && "text-[var(--brand-700)]")}
+      >
+        <Up className="h-3 w-3" />
+      </button>
+      <button
+        type="button"
+        aria-label="Not helpful"
+        aria-pressed={rating === "down"}
+        title="Not helpful"
+        disabled={sending}
+        onClick={() => {
+          setThanks(false);
+          setAsking((a) => !a);
+        }}
+        className={cn(answerAction, rating === "down" && "text-[var(--brand-700)]")}
+      >
+        <Down className="h-3 w-3" />
+      </button>
+      {thanks && rating === "down" && !asking ? <span className="text-[11px] text-[var(--text-4)]">Thanks. Sent for review.</span> : null}
+      {asking ? (
+        <form
+          className="mt-1 basis-full space-y-2 rounded-[10px] border border-[var(--border-1)] p-2.5"
+          onSubmit={(e) => {
+            e.preventDefault();
+            void send("down", comment.trim() || undefined);
+          }}
+        >
+          <label className="block text-xs font-medium text-[var(--text-2)]" htmlFor="dispatch-rate-comment">
+            What was wrong? <span className="font-normal text-[var(--text-4)]">(optional)</span>
+          </label>
+          <textarea
+            id="dispatch-rate-comment"
+            value={comment}
+            maxLength={RATING_COMMENT_MAX}
+            rows={2}
+            onChange={(e) => setComment(e.target.value)}
+            placeholder="Out of date, wrong client, missed something…"
+            className="w-full resize-none rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-0)] px-2.5 py-1.5 text-sm text-[var(--text-1)] outline-none focus:border-[var(--brand-500)]"
+          />
+          <p className="text-[11px] leading-4 text-[var(--text-4)]">{SHARE_NOTICE}</p>
+          {error ? <p className="text-[11px] text-[var(--danger-500)]">{error}</p> : null}
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="tertiary" size="xs" onClick={() => setAsking(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="xs" loading={sending}>
+              Send
+            </Button>
+          </div>
+        </form>
+      ) : error ? (
+        <span className="text-[11px] text-[var(--danger-500)]">{error}</span>
+      ) : null}
+    </>
+  );
+}
+
 function ChatItem({
   item,
   onDecide,
   onSimpler,
+  onRate,
 }: {
   item: Item;
   onDecide: (id: string, d: "confirm" | "cancel") => void;
   /** "Simpler": ask for the answer again in plainer words (the latest answer only). */
   onSimpler?: () => void;
+  /** Thumbs up or down (§304). Missing until the chat has been saved. */
+  onRate?: (rating: Rating, comment?: string) => Promise<void>;
 }) {
   const [copied, setCopied] = useState(false);
   if (item.type === "question") {
@@ -1226,7 +1347,7 @@ function ChatItem({
           </div>
         ) : null}
         {item.text.length > 40 && !item.working ? (
-          <div className="flex items-center gap-1">
+          <div className="flex flex-wrap items-center gap-1">
             <button
               type="button"
               onClick={() => {
@@ -1246,6 +1367,7 @@ function ChatItem({
                 Simpler
               </button>
             ) : null}
+            {onRate ? <RateAnswer rating={item.rating} onRate={onRate} /> : null}
           </div>
         ) : null}
       </div>

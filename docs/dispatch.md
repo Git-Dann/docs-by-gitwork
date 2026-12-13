@@ -296,6 +296,18 @@ Each entry has a weight (`priority`), after Afterdesk's "Source priority" design
 first), Normal, Lower (only when nothing better matches), Exclude (kept, never read).
 `weighScore` in `src/lib/dispatch/library.ts` applies it.
 
+### Rating answers and the Answer audit (§304)
+
+Each answer in the panel has a thumbs up and down. `POST /api/dispatch/ratings
+{conversationId, turn, rating, comment?, answerStart?}` works only on the caller's own chat: it
+rebuilds the turns with `chatTurns` (`src/lib/dispatch/tuning.ts`), finds the one meant
+(`matchTurn`) and stores a `DispatchAnswerRating` holding a copy of that question and answer, the
+tools it ran and the library ids it read. One per person per answer; a thumbs up is resolved from
+the start. Settings → Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
+`GET`/`PATCH /api/dispatch/tuning/[id]`, Super Admins) reviews them: a root cause, a note, the
+weight of each source used, Resolve / Reopen. The audit never reads a chat. Ratings are deleted
+after 365 days by the nightly purge.
+
 ### Draft with Dispatch on a task (§302)
 
 "✦ Draft with Dispatch" beside a task's Description and Acceptance criteria (drawer and form)
