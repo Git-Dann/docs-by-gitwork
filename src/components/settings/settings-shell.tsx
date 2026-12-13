@@ -371,7 +371,10 @@ export function SettingsShell({
       </div>
 
       <aside className="hidden xl:block">
-        <div className="sticky top-6 space-y-5">
+        {/* top-0, not top-6 (§309): <main> is the scroll container and its own top padding already
+            spaces the rail. top-6 pushed the rail 24px down on any page tall enough to scroll and
+            left it alone on short ones, so it jumped every time you changed section. */}
+        <div className="sticky top-0 space-y-5">
           {/* Until the account (role + permissions) has loaded, draw the rail's shape rather than
               the cut-down rail a member without settings access sees. That flashed "Workspace
               settings are managed by your admins" at every admin on every visit (10 Dec 2026). */}
