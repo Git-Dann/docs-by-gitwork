@@ -44,6 +44,15 @@ export interface TuningStateReply {
   changes: ConfigChanges;
   history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
+  approvedUse?: Record<string, { count: number; lastAt: string }>;
+  liveApprovedIds?: string[];
+}
+
+/** "Used 3 times in 90 days · last 2d ago", or that it hasn't been (§307). Live answers only. */
+export function approvedUseLine(use: { count: number; lastAt: string } | undefined, live: boolean): string {
+  if (!live) return "Not live yet: publish to use it";
+  if (!use?.count) return "Not used in the last 90 days";
+  return `Used ${use.count === 1 ? "once" : `${use.count} times`} in 90 days · last ${formatRelative(use.lastAt)}`;
 }
 
 export interface TestRow {
@@ -444,7 +453,18 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
 
 // ─── Approved answers ────────────────────────────────────────────────────────
 
-export function ApprovedEditor({ config, clientName }: { config: TuningConfig; clientName: (id: string) => string | null }) {
+export function ApprovedEditor({
+  config,
+  clientName,
+  use = {},
+  liveIds,
+}: {
+  config: TuningConfig;
+  clientName: (id: string) => string | null;
+  use?: Record<string, { count: number; lastAt: string }>;
+  /** Ids in the published config; null when nothing is published yet. */
+  liveIds: Set<string> | null;
+}) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<ApprovedAnswer | "new" | null>(null);
   const list = config.approved;
@@ -467,7 +487,9 @@ export function ApprovedEditor({ config, clientName }: { config: TuningConfig; c
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-[var(--text-1)]">{a.question}</span>
                 <span className="mt-0.5 line-clamp-2 block text-sm text-[var(--text-2)]">{a.answer}</span>
-                <span className="mt-1 block text-xs text-[var(--text-4)]">{a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"}</span>
+                <span className="mt-1 block text-xs text-[var(--text-4)]">
+                  {a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"} · {approvedUseLine(use[a.id], liveIds?.has(a.id) ?? false)}
+                </span>
               </span>
               <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
             </li>

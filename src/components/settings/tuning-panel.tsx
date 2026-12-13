@@ -119,7 +119,7 @@ export function TuningPanel() {
             <PublishBar state={state.data} />
             {tab === "vocabulary" ? <VocabularyEditor config={state.data.draft} /> : null}
             {tab === "rules" ? <RulesEditor config={state.data.draft} /> : null}
-            {tab === "approved" ? <ApprovedEditor config={state.data.draft} clientName={clientName} /> : null}
+            {tab === "approved" ? <ApprovedEditor config={state.data.draft} clientName={clientName} use={state.data.approvedUse} liveIds={state.data.live ? new Set(state.data.liveApprovedIds ?? []) : null} /> : null}
             {tab === "tests" ? <TestsEditor /> : null}
           </>
         )

@@ -134,3 +134,14 @@ describe("the publish bar's test line (§305)", () => {
     expect(testLine({ total: 1, ranOnDraft: 1, passedOnDraft: 1 })).toBe("1 of 1 test pass on the draft");
   });
 });
+
+describe("an approved answer's use line (§307)", () => {
+  it("says whether it's live, and how often it was used", async () => {
+    const { approvedUseLine } = await import("@/components/settings/tuning-editors");
+    expect(approvedUseLine(undefined, false)).toBe("Not live yet: publish to use it");
+    expect(approvedUseLine(undefined, true)).toBe("Not used in the last 90 days");
+    const lastAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
+    expect(approvedUseLine({ count: 1, lastAt }, true)).toBe("Used once in 90 days · last 2d ago");
+    expect(approvedUseLine({ count: 4, lastAt }, true)).toBe("Used 4 times in 90 days · last 2d ago");
+  });
+});

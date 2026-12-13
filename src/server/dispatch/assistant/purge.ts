@@ -23,6 +23,12 @@ export async function purgeOldDispatchChats(now: Date = new Date(), batch = 500)
   } catch {
     // Never in the way of purging chats.
   }
+  // When approved answers were used (§307): kept as long as "used N times" looks back.
+  try {
+    await prisma.dispatchApprovedUse.deleteMany({ where: { createdAt: { lt: new Date(now.getTime() - 90 * 86_400_000) } } });
+  } catch {
+    // Never in the way of purging chats.
+  }
   try {
     const ratingCutoff = new Date(now.getTime() - RATING_RETENTION_DAYS * 86_400_000);
     await prisma.dispatchAnswerRating.deleteMany({ where: { createdAt: { lt: ratingCutoff } } });

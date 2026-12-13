@@ -4427,3 +4427,23 @@ but nothing told a Super Admin they were waiting: Tuning is four clicks deep in 
   doesn't act and has no Settings UI. The older responder's four JSON options keep no UI on
   purpose: they only apply when the assistant is off.
 - Tested in `src/lib/__tests__/needs-you.test.ts` and `src/lib/dispatch/__tests__/slack-health.test.ts`.
+
+## §307 — Tune Dispatch shows which approved answers get used
+
+An approved answer was a guess until now: you couldn't tell whether a question ever matched it.
+The Approved answers tab now says, under each one, "Used 3 times in 90 days · last 2d ago",
+"Not used in the last 90 days", or "Not live yet: publish to use it" when it is only in the draft.
+An answer nobody asks for can be taken out; one that is used a lot is worth keeping right.
+
+- `runTurn` writes a `DispatchApprovedUse` row (workspace, approved answer id) for each matched
+  answer it hands Dispatch. Test runs (`dryRun`) never count: they ask with the draft, not what
+  people asked. The write is fire-and-forget and logs on failure; it never holds up an answer.
+- `tuningState` adds `approvedUse` (a `groupBy` over the last 90 days, the caller's workspace
+  only) and `liveApprovedIds` (the ids in the published version). The purge deletes rows older
+  than 90 days, alongside the source-use rows.
+- Schema, additive only: the `DispatchApprovedUse` table, indexed by workspace, answer and time.
+  No unique constraint. The isolation fixtures seed one row per business, keyed by a marker, so
+  a leak through the tuning reply would show.
+- Tested: `server/dispatch/__tests__/tuning-config.test.ts` (counts scoped to the business,
+  nothing live before the first publish), `lib/dispatch/__tests__/tuning-config.test.ts` (the
+  line's wording).
