@@ -3,7 +3,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PublishBar } from "@/components/settings/tuning-editors";
+import { ChangeListView, PublishBar } from "@/components/settings/tuning-editors";
 import { EMPTY_CONFIG } from "@/lib/dispatch/tuning-config";
 
 /** Tuning → Discard (§311): the draft goes back to what's live, and Undo puts it back. */
@@ -66,5 +66,29 @@ describe("discarding the tuning draft (§311)", () => {
     expect(url).toBe("/api/dispatch/tuning/config");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body).config.rules.custom).toEqual(["Quote prices without VAT"]);
+  });
+});
+
+describe("what a publish changes (§312)", () => {
+  it("groups the changes by area and says what happened to each", () => {
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    act(() =>
+      root.render(
+        <ChangeListView
+          items={[
+            { area: "rules", kind: "on", label: "British English" },
+            { area: "vocabulary", kind: "added", label: "SOW" },
+          ]}
+        />,
+      ),
+    );
+    const text = host.textContent ?? "";
+    // Vocabulary comes first whatever order the items arrive in.
+    expect(text.indexOf("Vocabulary")).toBeLessThan(text.indexOf("Answer rules"));
+    expect(text).toContain("AddedSOW");
+    expect(text).toContain("OnBritish English");
+    expect(text).not.toContain("Approved answers");
   });
 });

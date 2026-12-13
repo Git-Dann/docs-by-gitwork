@@ -35,6 +35,7 @@ import {
   tuningPromptBlock,
   type AnswerRules,
   type ApprovedAnswer,
+  type ChangeItem,
   type ConfigChanges,
   type TuningConfig,
   type VocabEntry,
@@ -44,6 +45,7 @@ export interface TuningStateReply {
   draft: TuningConfig;
   live: { version: number; publishedAt: string; by: string | null; note: string | null } | null;
   changes: ConfigChanges;
+  changeList?: ChangeItem[];
   history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
   approvedUse?: Record<string, { count: number; lastAt: string }>;
@@ -183,6 +185,40 @@ export function PreviewDialog({ open, onClose, config, clientName }: { open: boo
   );
 }
 
+const AREA_LABEL: Record<ChangeItem["area"], string> = { vocabulary: "Vocabulary", rules: "Answer rules", approved: "Approved answers" };
+const KIND_LABEL: Record<ChangeItem["kind"], string> = { added: "Added", removed: "Removed", edited: "Edited", on: "On", off: "Off" };
+const KIND_TONE: Record<ChangeItem["kind"], string> = {
+  added: "text-[var(--success-500)]",
+  on: "text-[var(--success-500)]",
+  removed: "text-[var(--danger-500)]",
+  off: "text-[var(--danger-500)]",
+  edited: "text-[var(--text-3)]",
+};
+
+/** Every change the draft makes, grouped by area (§312), so a publish can be read before it goes live. */
+export function ChangeListView({ items }: { items: ChangeItem[] }) {
+  const areas = (["vocabulary", "rules", "approved"] as const).filter((a) => items.some((i) => i.area === a));
+  return (
+    <div className="max-h-[40dvh] space-y-3 overflow-y-auto rounded-[10px] border border-[var(--border-2)] px-3.5 py-3">
+      {areas.map((area) => (
+        <div key={area}>
+          <p className="text-xs font-medium text-[var(--text-2)]">{AREA_LABEL[area]}</p>
+          <ul className="mt-1 space-y-1">
+            {items
+              .filter((i) => i.area === area)
+              .map((i, n) => (
+                <li key={`${i.kind}-${n}`} className="flex min-w-0 gap-2 text-sm">
+                  <span className={cn("w-16 shrink-0 text-xs font-medium leading-5", KIND_TONE[i.kind])}>{KIND_LABEL[i.kind]}</span>
+                  <span className="min-w-0 break-words text-[var(--text-1)]">{i.label}</span>
+                </li>
+              ))}
+          </ul>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function PublishBar({ state, clientName }: { state: TuningStateReply; clientName?: (id: string) => string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -282,6 +318,7 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
           <p className="text-sm text-[var(--text-2)]">
             Dispatch starts using it from the next question: {changeLine(changes)}.
           </p>
+          {state.changeList?.length ? <ChangeListView items={state.changeList} /> : null}
           {tests.total && tests.passedOnDraft < tests.total ? (
             <p className="rounded-[10px] bg-[var(--warning-50)] px-3.5 py-2.5 text-xs text-[var(--text-1)]">
               {tests.ranOnDraft < tests.total

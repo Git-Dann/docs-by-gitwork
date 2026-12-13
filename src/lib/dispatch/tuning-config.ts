@@ -238,6 +238,45 @@ export function configChanges(draft: TuningConfig, live: TuningConfig): ConfigCh
   return { vocabulary, rules, approved, total: vocabulary + rules + approved };
 }
 
+export interface ChangeItem {
+  area: "vocabulary" | "rules" | "approved";
+  kind: "added" | "removed" | "edited" | "on" | "off";
+  label: string;
+}
+
+function listById<T extends { id: string }>(area: ChangeItem["area"], a: T[], b: T[], label: (x: T) => string): ChangeItem[] {
+  const before = new Map(b.map((x) => [x.id, x]));
+  const after = new Set(a.map((x) => x.id));
+  const out: ChangeItem[] = [];
+  for (const x of a) {
+    const old = before.get(x.id);
+    if (!old) out.push({ area, kind: "added", label: label(x) });
+    else if (JSON.stringify(old) !== JSON.stringify(x)) out.push({ area, kind: "edited", label: label(x) });
+  }
+  for (const x of b) if (!after.has(x.id)) out.push({ area, kind: "removed", label: label(x) });
+  return out;
+}
+
+/**
+ * What the draft changes, item by item, for the publish dialog (§312). Compares exactly as
+ * `configChanges` does, so the list is always as long as its total.
+ */
+export function changeList(draft: TuningConfig, live: TuningConfig): ChangeItem[] {
+  const out = listById("vocabulary", draft.vocabulary, live.vocabulary, (v) => v.term);
+  for (const k of ["cite", "noGuess", "flagOld", "concise", "british"] as const) {
+    if (draft.rules[k] !== live.rules[k]) out.push({ area: "rules", kind: draft.rules[k] ? "on" : "off", label: RULE_LABEL[k] });
+  }
+  if (draft.rules.flagOld && live.rules.flagOld && draft.rules.staleDays !== live.rules.staleDays) {
+    out.push({ area: "rules", kind: "edited", label: `${RULE_LABEL.flagOld}: ${live.rules.staleDays} → ${draft.rules.staleDays} days` });
+  }
+  const a = new Set(draft.rules.custom);
+  const b = new Set(live.rules.custom);
+  for (const x of a) if (!b.has(x)) out.push({ area: "rules", kind: "added", label: x });
+  for (const x of b) if (!a.has(x)) out.push({ area: "rules", kind: "removed", label: x });
+  out.push(...listById("approved", draft.approved, live.approved, (q) => q.question));
+  return out;
+}
+
 // ─── Test questions ──────────────────────────────────────────────────────────
 
 /** A test question as the routes accept it. */

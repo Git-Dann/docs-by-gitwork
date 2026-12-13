@@ -8,10 +8,12 @@ import { prisma } from "@/lib/prisma";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import {
   checkTestAnswer,
+  changeList,
   configChanges,
   readConfig,
   tuningConfigSchema,
   TEST_MAX,
+  type ChangeItem,
   type ConfigChanges,
   type TuningConfig,
 } from "@/lib/dispatch/tuning-config";
@@ -55,6 +57,8 @@ export interface TuningState {
   draft: TuningConfig;
   live: { version: number; publishedAt: string; by: string | null; note: string | null } | null;
   changes: ConfigChanges;
+  /** The same changes, item by item (§312). */
+  changeList: ChangeItem[];
   history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
   /** Approved answer id → how often Dispatch was handed it in the last 90 days (§307). */
@@ -95,6 +99,7 @@ export async function tuningState(workspaceId: string): Promise<TuningState> {
     draft: draftConfig,
     live: history[0] ? { version: history[0].version, publishedAt: history[0].publishedAt, by: history[0].by, note: history[0].note } : null,
     changes: configChanges(draftConfig, liveConfig),
+    changeList: changeList(draftConfig, liveConfig),
     history,
     tests: { total: tests.length, ranOnDraft: onDraft.length, passedOnDraft: onDraft.filter((t) => t.lastPassed).length },
     liveApprovedIds: published[0] ? liveConfig.approved.map((a) => a.id) : [],
