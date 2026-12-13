@@ -301,3 +301,56 @@ export function checkTestAnswer(answer: string, mustInclude: string[], mustNotIn
 }
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
+
+export interface VocabPaste {
+  entries: VocabEntry[];
+  skipped: { line: number; text: string; reason: string }[];
+}
+
+const SEPARATORS = [" — ", " – ", " - ", ": "];
+
+/**
+ * Terms pasted as a list, one per line (§313): "SOW — Statement of work", "SOW: …", or a row
+ * copied from a spreadsheet (term, meaning, other names in tabbed columns). Other names can also
+ * go in brackets after the term: "SOW (statement of work, scope doc) — …". A term already in
+ * `existing`, or earlier in the paste, is skipped rather than overwritten, case ignored.
+ */
+export function parseVocabPaste(text: string, existing: VocabEntry[]): VocabPaste {
+  const seen = new Set(existing.map((v) => v.term.toLowerCase()));
+  const room = Math.max(0, VOCAB_MAX - existing.length);
+  const entries: VocabEntry[] = [];
+  const skipped: VocabPaste["skipped"] = [];
+  text.split(/\r?\n/).forEach((raw, n) => {
+    const line = raw.trim();
+    if (!line) return;
+    const skip = (reason: string) => skipped.push({ line: n + 1, text: line.slice(0, 120), reason });
+    let head: string;
+    let meaning: string;
+    let aliases: string[] = [];
+    if (raw.includes("\t")) {
+      const cols = raw.split("\t").map((c) => c.trim());
+      [head, meaning] = [cols[0] ?? "", cols[1] ?? ""];
+      aliases = (cols[2] ?? "").split(",").map((a) => a.trim()).filter(Boolean);
+    } else {
+      const sep = SEPARATORS.map((x) => ({ x, at: line.indexOf(x) })).filter((s) => s.at > 0).sort((a, b) => a.at - b.at)[0];
+      if (!sep) return skip("No meaning: put a dash or a colon after the term");
+      head = line.slice(0, sep.at).trim();
+      meaning = line.slice(sep.at + sep.x.length).trim();
+    }
+    const bracket = head.match(/^(.*?)\s*\(([^)]*)\)$/);
+    if (bracket) {
+      head = bracket[1].trim();
+      aliases = [...bracket[2].split(",").map((a) => a.trim()).filter(Boolean), ...aliases];
+    }
+    if (!head) return skip("No term before the dash");
+    if (!meaning) return skip("No meaning after the term");
+    if (head.length > 80) return skip("Term is longer than 80 characters");
+    if (meaning.length > 400) return skip("Meaning is longer than 400 characters");
+    if (seen.has(head.toLowerCase())) return skip("Already a term");
+    if (entries.length >= room) return skip(`Over the ${VOCAB_MAX}-term limit`);
+    seen.add(head.toLowerCase());
+    const uniq = [...new Set(aliases.map((a) => a.slice(0, 80)))].filter((a) => a.toLowerCase() !== head.toLowerCase()).slice(0, 10);
+    entries.push({ id: newId(), term: head, meaning, aliases: uniq });
+  });
+  return { entries, skipped };
+}

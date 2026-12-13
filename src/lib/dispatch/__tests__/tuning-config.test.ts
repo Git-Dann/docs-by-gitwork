@@ -5,6 +5,7 @@ import {
   checkTestAnswer,
   changeList,
   configChanges,
+  parseVocabPaste,
   matchApproved,
   readConfig,
   ruleLines,
@@ -192,5 +193,42 @@ describe("changeList (§312)", () => {
     ]);
     expect(list.length).toBe(configChanges(draft, live).total);
     expect(changeList(live, EMPTY_CONFIG).length).toBe(configChanges(live, EMPTY_CONFIG).total);
+  });
+});
+
+describe("parseVocabPaste (§313)", () => {
+  const existing = tuningConfigSchema.parse({ vocabulary: [{ id: "v1", term: "MSA", meaning: "Master agreement" }] }).vocabulary;
+
+  it("reads dashes, colons, brackets and spreadsheet rows", () => {
+    const out = parseVocabPaste(
+      ["SOW (statement of work, scope doc) — The signed scope", "CO: Change order", "", "Wedge – Big Wedge, the golf client", "DSA\tData sharing agreement\tdata agreement, DPA", "Run-sheet - the day's plan"].join("\n"),
+      existing,
+    );
+    expect(out.skipped).toEqual([]);
+    expect(out.entries.map(({ term, meaning, aliases }) => ({ term, meaning, aliases }))).toEqual([
+      { term: "SOW", meaning: "The signed scope", aliases: ["statement of work", "scope doc"] },
+      { term: "CO", meaning: "Change order", aliases: [] },
+      { term: "Wedge", meaning: "Big Wedge, the golf client", aliases: [] },
+      { term: "DSA", meaning: "Data sharing agreement", aliases: ["data agreement", "DPA"] },
+      { term: "Run-sheet", meaning: "the day's plan", aliases: [] },
+    ]);
+  });
+
+  it("skips what it can't use and says why, by line", () => {
+    const out = parseVocabPaste(["msa — again", "just a word", "SOW — one", "sow — two", "— no term"].join("\n"), existing);
+    expect(out.entries.map((e) => e.term)).toEqual(["SOW"]);
+    expect(out.skipped.map((s) => [s.line, s.reason])).toEqual([
+      [1, "Already a term"],
+      [2, "No meaning: put a dash or a colon after the term"],
+      [4, "Already a term"],
+      [5, "No meaning: put a dash or a colon after the term"],
+    ]);
+  });
+
+  it("stops at the term limit", () => {
+    const full = Array.from({ length: 199 }, (_, i) => ({ id: `v${i}`, term: `T${i}`, meaning: "m", aliases: [] }));
+    const out = parseVocabPaste("A — one\nB — two", full);
+    expect(out.entries.map((e) => e.term)).toEqual(["A"]);
+    expect(out.skipped[0].reason).toBe("Over the 200-term limit");
   });
 });
