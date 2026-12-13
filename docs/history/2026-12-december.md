@@ -4614,3 +4614,16 @@ compared with the version before it.
   config, so it lists everything it added. A version that changed nothing says so.
 - Tested: `server/dispatch/__tests__/tuning-config.test.ts` and
   `components/settings/__tests__/tuning-history.test.tsx`.
+
+## §318 — Tune Dispatch: copy the vocabulary as a list
+
+Paste a list (§313) brought terms in; nothing took them out again. Vocabulary now has **Copy as a
+list**, which puts every term on the clipboard in the format Paste a list reads: one term a
+line, tab-separated term, meaning and other names. It drops straight into a spreadsheet, and it
+pastes back as the same terms.
+
+- `vocabToText` in `src/lib/dispatch/tuning-config.ts`. A line break inside a meaning becomes a
+  space, since a paste reads one term a line. Pasting back into the same vocabulary skips every
+  term as "Already a term"; take them out first to replace them.
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` (the round trip) and
+  `components/settings/__tests__/tuning-vocab-paste.test.tsx` (the clipboard).

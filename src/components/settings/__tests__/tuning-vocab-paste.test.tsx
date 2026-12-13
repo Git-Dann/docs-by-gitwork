@@ -48,3 +48,26 @@ describe("pasting a list of terms (§313)", () => {
     expect(onAdd).toHaveBeenCalledWith("SOW — Statement of work\nmsa — again\nCO: Change order");
   });
 });
+
+describe("copying the vocabulary as a list (§318)", () => {
+  it("puts the paste format on the clipboard", async () => {
+    const { QueryClient, QueryClientProvider } = await import("@tanstack/react-query");
+    const { VocabularyEditor } = await import("@/components/settings/tuning-editors");
+    const { EMPTY_CONFIG } = await import("@/lib/dispatch/tuning-config");
+    const writeText = vi.fn(async () => undefined);
+    Object.defineProperty(navigator, "clipboard", { value: { writeText }, configurable: true });
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const config = { ...EMPTY_CONFIG, vocabulary: [{ id: "v1", term: "SOW", meaning: "Statement of work", aliases: ["scope doc"] }] };
+    act(() =>
+      createRoot(host!).render(
+        <QueryClientProvider client={new QueryClient()}>
+          <VocabularyEditor config={config} />
+        </QueryClientProvider>,
+      ),
+    );
+    const copy = [...document.body.querySelectorAll("button")].find((b) => b.textContent === "Copy as a list")!;
+    await act(async () => copy.click());
+    expect(writeText).toHaveBeenCalledWith("SOW\tStatement of work\tscope doc");
+  });
+});

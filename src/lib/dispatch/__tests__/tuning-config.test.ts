@@ -6,6 +6,7 @@ import {
   changeList,
   configChanges,
   parseVocabPaste,
+  vocabToText,
   suggestMustInclude,
   matchApproved,
   readConfig,
@@ -243,5 +244,26 @@ describe("suggestMustInclude (§315)", () => {
 
   it("gives nothing when there are no facts to pin", () => {
     expect(suggestMustInclude("Ask Dan, he looks after that account.")).toEqual([]);
+  });
+});
+
+describe("vocabToText (§318)", () => {
+  const strip = (v: { term: string; meaning: string; aliases: string[] }) => ({ term: v.term, meaning: v.meaning, aliases: v.aliases });
+
+  it("reads back through Paste a list as the same terms", () => {
+    const list = [
+      { id: "a", term: "SOW", meaning: "Statement of work - the signed scope: made in Docs", aliases: ["scope doc", "statement of work"] },
+      { id: "b", term: "Bench", meaning: "People not on a client", aliases: [] },
+    ];
+    const text = vocabToText(list);
+    expect(text).toBe("SOW\tStatement of work - the signed scope: made in Docs\tscope doc, statement of work\nBench\tPeople not on a client");
+    const back = parseVocabPaste(text, []);
+    expect(back.skipped).toEqual([]);
+    expect(back.entries.map(strip)).toEqual(list.map(strip));
+  });
+
+  it("keeps each term on one line", () => {
+    const text = vocabToText([{ id: "a", term: "CO", meaning: "Change order.\nSigned before work starts.", aliases: [] }]);
+    expect(text).toBe("CO\tChange order. Signed before work starts.");
   });
 });
