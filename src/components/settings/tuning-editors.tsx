@@ -26,10 +26,12 @@ import { Markdown } from "@/lib/markdown";
 import {
   APPROVED_MAX,
   CUSTOM_RULES_MAX,
+  FIND_FROM,
   RULE_LABEL,
   RULE_TEXT,
   TEST_MAX,
   VOCAB_MAX,
+  matchesFind,
   newId,
   parseVocabPaste,
   previewMatches,
@@ -410,6 +412,20 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-6 text-center text-sm text-[var(--text-3)]">{children}</p>;
 }
 
+/** The Find box a long list gets (§316), with how many rows it is showing. */
+function FindBox({ value, onChange, label, shown, total }: { value: string; onChange: (v: string) => void; label: string; shown: number; total: number }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3">
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={label} aria-label={label} className="app-input-compact w-full sm:w-64" />
+      {value.trim() ? (
+        <span className="text-xs text-[var(--text-4)]" aria-live="polite">
+          {shown} of {total}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
@@ -445,7 +461,10 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<VocabEntry | "new" | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [find, setFind] = useState("");
   const list = config.vocabulary;
+  const finding = list.length > FIND_FROM;
+  const shown = finding ? list.filter((v) => matchesFind(find, [v.term, v.meaning, ...v.aliases])) : list;
 
   return (
     <SettingsCard
@@ -463,9 +482,12 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
         </div>
       }
     >
-      {list.length ? (
+      {finding ? <FindBox value={find} onChange={setFind} label="Find a term" shown={shown.length} total={list.length} /> : null}
+      {list.length && !shown.length ? (
+        <Empty>No terms match &ldquo;{find.trim()}&rdquo;.</Empty>
+      ) : list.length ? (
         <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-          {list.map((v) => (
+          {shown.map((v) => (
             <li key={v.id} className="flex items-start gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-[var(--text-1)]">{v.term}</span>
@@ -710,7 +732,10 @@ export function ApprovedEditor({
   const save = useSaveDraft();
   const [editing, setEditing] = useState<ApprovedAnswer | "new" | null>(null);
   const [testing, setTesting] = useState<ApprovedAnswer | null>(null);
+  const [find, setFind] = useState("");
   const list = config.approved;
+  const finding = list.length > FIND_FROM;
+  const shown = finding ? list.filter((a) => matchesFind(find, [a.question, a.answer, a.clientId ? clientName(a.clientId) : "Every client"])) : list;
 
   return (
     <SettingsCard
@@ -723,9 +748,12 @@ export function ApprovedEditor({
         </Button>
       }
     >
-      {list.length ? (
+      {finding ? <FindBox value={find} onChange={setFind} label="Find an answer" shown={shown.length} total={list.length} /> : null}
+      {list.length && !shown.length ? (
+        <Empty>No approved answers match &ldquo;{find.trim()}&rdquo;.</Empty>
+      ) : list.length ? (
         <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-          {list.map((a) => (
+          {shown.map((a) => (
             <li key={a.id} className="flex items-start gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-[var(--text-1)]">{a.question}</span>

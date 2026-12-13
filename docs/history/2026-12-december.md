@@ -4586,3 +4586,18 @@ keeps its width).
   `components/settings/__tests__/tuning-approved-test.test.tsx`. Checked in a browser at 1280px
   and 390px: no page errors, no sideways scroll; the phone row first squeezed the question, hence
   the icon.
+
+## §316 — Tune Dispatch: find a term or an approved answer
+
+Vocabulary and Approved answers each hold up to 200 entries, and the paste from §313 makes a long
+Vocabulary easy to get. Once either list has more than eight entries it gets a **Find** box.
+
+- Every word typed must appear somewhere in the row, ignoring case and accents: a term, its
+  meaning and its other names; an approved answer's question, its answer and its client's name
+  ("Every client" for one that applies to all). It says how many it is showing, and says so
+  plainly when nothing matches (`matchesFind` and `FIND_FROM` in
+  `src/lib/dispatch/tuning-config.ts`).
+- It only hides rows on screen. Edit and Take out still act on the row they sit on, and saves
+  still go through the draft queue as before.
+- Tested: `components/settings/__tests__/tuning-find.test.tsx`. Checked in a browser at 1280px
+  and 390px with sixteen terms: one row left for "meaning 4", "1 of 16", no sideways scroll.

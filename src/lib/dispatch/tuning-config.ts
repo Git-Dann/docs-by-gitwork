@@ -371,3 +371,18 @@ export function parseVocabPaste(text: string, existing: VocabEntry[]): VocabPast
   });
   return { entries, skipped };
 }
+
+/** A list longer than this gets a Find box (§316). */
+export const FIND_FROM = 8;
+
+/**
+ * Whether a row matches what was typed in a Find box (§316): every word of the query appears
+ * somewhere in the row's texts, ignoring case and accents. An empty query matches everything.
+ */
+export function matchesFind(query: string, texts: (string | null | undefined)[]): boolean {
+  const fold = (t: string) => t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = fold(texts.filter(Boolean).join(" \n "));
+  return words.every((w) => hay.includes(w));
+}
