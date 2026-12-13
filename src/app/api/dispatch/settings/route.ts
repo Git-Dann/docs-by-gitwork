@@ -42,7 +42,20 @@ async function view(workspaceId: string) {
     /** Set on the server (ANTHROPIC_ADMIN_KEY, Gitwork only, §270), so it can't be changed here. */
     anthropicKeyFromServer: await anthropicAdminKeyFromServer(workspaceId),
     spend: await budgetStatus(workspaceId),
+    slack: await slackWeek(workspaceId),
   };
+}
+
+/** The last week in Slack (§306): status and timing only, never the text. */
+async function slackWeek(workspaceId: string) {
+  const { slackHealth } = await import("@/lib/dispatch/slack-health");
+  const days = 7;
+  const rows = await prisma.dispatchExchange.findMany({
+    where: { workspaceId, createdAt: { gte: new Date(Date.now() - days * 86_400_000) } },
+    select: { status: true, latencyMs: true },
+    take: 5000,
+  });
+  return slackHealth(rows, days);
 }
 
 /**

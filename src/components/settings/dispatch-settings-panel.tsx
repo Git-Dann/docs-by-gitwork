@@ -19,6 +19,7 @@ import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
 import { cn } from "@/lib/format";
 import { formatBudgetUsd } from "@/lib/dispatch/budget";
+import { formatLatency, type SlackHealth } from "@/lib/dispatch/slack-health";
 import { DatePicker } from "@/components/ui/date-picker";
 import { formatDisplayDate } from "@/lib/calendar-date";
 
@@ -38,6 +39,7 @@ interface DispatchSettings {
     anthropicError: boolean;
     period: { label: string };
   };
+  slack?: SlackHealth;
 }
 
 type PendingAction = "switch" | "budget" | "anthropic" | "anthropic-off";
@@ -123,6 +125,8 @@ export function DispatchSettingsPanel() {
           />
         </div>
       </SettingsCard>
+
+      {data.slack ? <SlackWeek health={data.slack} /> : null}
 
       <SettingsCard title="AI spend" description="Every AI feature on the Anthropic key counts, not only Dispatch.">
         <div>
@@ -273,5 +277,49 @@ export function DispatchSettingsPanel() {
         </div>
       </Modal>
     </div>
+  );
+}
+
+/**
+ * How Dispatch did in Slack over the last week (§306). Counts and timing only: no question or
+ * answer is shown, because chats stay private.
+ */
+function SlackWeek({ health }: { health: SlackHealth }) {
+  const figures: { label: string; value: string; tone?: "warning" }[] = [
+    { label: "Asked", value: health.asked.toLocaleString("en-GB") },
+    { label: "Answered", value: health.answered.toLocaleString("en-GB") },
+    { label: "Couldn't answer", value: health.failed.toLocaleString("en-GB"), tone: health.failed ? "warning" : undefined },
+    { label: "Typical reply", value: health.medianMs === null ? "–" : formatLatency(health.medianMs) },
+  ];
+  return (
+    <SettingsCard
+      title="In Slack this week"
+      description={`Questions asked of Dispatch in Slack over the last ${health.days} days. Counts only: what was asked stays private.`}
+    >
+      {health.asked === 0 ? (
+        <p className="text-sm text-[var(--text-3)]">Nobody has asked in Slack this week.</p>
+      ) : (
+        <>
+          <div className="grid grid-cols-2 gap-px overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--border-2)] sm:grid-cols-4">
+            {figures.map((f) => (
+              <div key={f.label} className="bg-[var(--surface-0)] px-4 py-3">
+                <span
+                  className={cn("block text-[22px] font-medium leading-none tabular-nums", f.tone === "warning" ? "text-[var(--warning-500)]" : "text-[var(--text-1)]")}
+                  style={{ fontFamily: "var(--font-mono)" }}
+                >
+                  {f.value}
+                </span>
+                <span className="mt-1.5 block text-xs text-[var(--text-3)]">{f.label}</span>
+              </div>
+            ))}
+          </div>
+          {health.limited ? (
+            <p className="mt-2 text-xs text-[var(--text-3)]">
+              {health.limited === 1 ? "1 question was" : `${health.limited} questions were`} turned away for coming too fast in one channel.
+            </p>
+          ) : null}
+        </>
+      )}
+    </SettingsCard>
   );
 }

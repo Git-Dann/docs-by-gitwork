@@ -32,6 +32,7 @@ import {
   foremanItems,
   monitorItems,
   pulseItems,
+  dispatchItems,
   rankItems,
   requestItems,
   type NeedsYouCaps,
@@ -232,6 +233,24 @@ export async function loadNeedsYou(
           href: `/app/pulse/projects/${p.slug}`,
         })),
       );
+    };
+  }
+
+  // Dispatch answers rated not helpful (§305): the Tuning page is Super Admin only, so is this.
+  if (isSuperAdmin(user.role)) {
+    readers.dispatch = async () => {
+      const open = await prisma.dispatchAnswerRating.findMany({
+        where: { workspaceId, rating: "down", status: "open", createdAt: { gte: new Date(now.getTime() - 90 * 86_400_000) } },
+        orderBy: { createdAt: "asc" },
+        take: 200,
+        select: { signal: true, createdAt: true },
+      });
+      return dispatchItems({
+        open: open.length,
+        noAnswer: open.filter((r) => r.signal === "no_answer").length,
+        lowConfidence: open.filter((r) => r.signal === "low_confidence").length,
+        oldestAt: open[0]?.createdAt.toISOString() ?? null,
+      });
     };
   }
 

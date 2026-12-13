@@ -121,3 +121,14 @@ describe("allClearLine", () => {
     expect(allClearLine(["monitors", "care", "requests"])).toBe("Nothing needs you. Checked Monitors, Care and Requests.");
   });
 });
+
+describe("dispatchItems (§305)", () => {
+  it("is one item for every open review, nothing when there are none, and comes back when another arrives", async () => {
+    const { dispatchItems } = await import("../needs-you");
+    expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null })).toEqual([]);
+    const [one] = dispatchItems({ open: 3, noAnswer: 1, lowConfidence: 2, oldestAt: "2026-12-01T00:00:00.000Z" });
+    expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/settings/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
+    expect(one.detail).toBe("Includes 1 it couldn't answer and 2 it wasn't sure of");
+    expect(dispatchItems({ open: 4, noAnswer: 0, lowConfidence: 0, oldestAt: null })[0].fingerprint).not.toBe(one.fingerprint);
+  });
+});

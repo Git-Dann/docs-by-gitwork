@@ -94,7 +94,7 @@ but set it anyway; it's the primary guard and the cheaper one.
 
 ### 3. Config — `Workspace.dispatchConfig`
 
-No Settings UI yet (deferred); flip the JSON directly.
+No Settings UI for these (they only apply when the assistant is off; see [Deliberate limits](#deliberate-limits)); flip the JSON directly.
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -394,20 +394,28 @@ whole chat, so Dispatch asks for a new chat rather than letting one grow.
 
 ## Deliberate limits
 
-- **It does not read Slack conversation.** No `channels:history` / `groups:history` scope is
-  requested — least privilege, and it keeps the answer's provenance honest. When the board is
-  quiet Dispatch says so explicitly rather than implying nothing happened. Reading and
-  reconciling channel history is Phase 3.
+> Rewritten Dec 2026 (§306). The list below first described the November pipeline; the assistant
+> (§154) and what came after changed most of it, so each line now says what is true today.
+
+- **It reads Slack as the asker.** The thread it was asked in is read for context (§172), and
+  with the Slack knowledge source on (§244, Settings → Dispatch → Knowledge base) it can search
+  and read channels too (`slack_search`, `read_slack`, `slack_channel`).
 - **There is no mission object yet.** Nothing in Foundry represents "the ElectricFire
   onboarding" as a durable thing with an owner, a completion target and an evidence log —
   `ClientOnboarding` is a form-fill session with a `currentStep`. Dispatch answers from
   *derived* state. That's Phase 2, and it's the real product work.
-- **It answers, it doesn't act.** No task creation, no status changes, no messages on your
-  behalf. Read-only by construction.
+- **It proposes, a person confirms.** The assistant can draft tasks, updates, comments, flags
+  and a Slack post (`propose_*` tools), but nothing is written or posted until the person
+  presses Confirm (`actions.ts`).
 - **Replies are always in-thread.** The point is to reduce Slack noise, so a bot answering into
   the channel body would be self-defeating.
-- **No Settings UI, no panel.** Config is JSON on the workspace; exchanges are queryable but
-  not yet rendered anywhere.
+- **Chats are private.** A Super Admin sees an answer only when its asker rated it (Settings →
+  Dispatch → Tuning, §304–§305), and Slack only as counts and timing (Settings → Dispatch →
+  Assistant, "In Slack this week", §306). Open reviews show in HQ's Needs you for Super Admins.
+- **The older Slack responder's options have no Settings UI.** `enabled`, `recentDays`,
+  `maxEvidenceItems` and `perChannelPerHour` (above) only apply to the November pipeline, which
+  runs when the assistant is off. They stay JSON on the workspace rather than controls that
+  would do nothing for most businesses.
 
 ## Also in this slice: the `slack` notification channel
 
