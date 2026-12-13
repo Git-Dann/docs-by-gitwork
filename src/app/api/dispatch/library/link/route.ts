@@ -14,6 +14,7 @@ const schema = z
     title: z.string().trim().max(200).optional(),
     audience: z.enum(["admins", "everyone"]).default("admins"),
     clientId: z.string().min(1).max(40).nullable().optional(),
+    group: z.string().max(60).nullable().optional(),
   })
   .strict();
 

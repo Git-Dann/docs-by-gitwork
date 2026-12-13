@@ -19,6 +19,11 @@
  * sources of truth I want it to reference". "Add a link" beside the upload: Foundry fetches the
  * page, reads it like a file and fetches it again weekly. Any entry can be tied to one client, and
  * given a weight (Pin · Normal · Lower · Exclude), from Afterdesk's "Source priority" design.
+ *
+ * Groups and several links at once (§305), Dan: "can we make sure we can group these things too…
+ * and do multi upload for URLs… also the modal needs to close after I have added a link". Any
+ * entry can go in a named group; the table shows each group under its own heading, folded or open.
+ * "Add links" takes one link per line, and closes itself once every link went in.
  */
 
 import { useMemo, useState, type ComponentType, type ReactNode, type SVGProps } from "react";
@@ -35,6 +40,8 @@ import {
   DocumentMagnifyingGlassIcon,
   EllipsisHorizontalIcon,
   EyeIcon,
+  FolderIcon,
+  ChevronDownIcon,
   GlobeAltIcon,
   LinkIcon,
   LockClosedIcon,
@@ -189,7 +196,7 @@ export function WeightControl({
 }
 
 /** The clients a source can be tied to, as a plain select. "Every client" unties it. */
-function ClientSelect({ value, onChange, className, disabled }: { value: string | null; onChange: (id: string | null) => void; className?: string; disabled?: boolean }) {
+export function ClientSelect({ value, onChange, className, disabled }: { value: string | null; onChange: (id: string | null) => void; className?: string; disabled?: boolean }) {
   const q = useClientList();
   const clients = useMemo(() => [...(q.data?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name)), [q.data]);
   return (
@@ -222,6 +229,10 @@ export function KnowledgeLibrary() {
   const [kind, setKind] = useState<LibraryKind | "all">("all");
   const [status, setStatus] = useState<StatusFilter>("all");
   const [audience, setAudience] = useState<LibraryAudience | "all">("all");
+  // Groups (§305): "all", "none" (not in a group) or a group's name.
+  const [group, setGroup] = useState<string>("all");
+  const [collapsed, setCollapsed] = useState<Set<string>>(new Set());
+  const [grouping, setGrouping] = useState<string[] | null>(null);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [uploadOpen, setUploadOpen] = useState(false);
   const [linkOpen, setLinkOpen] = useState(false);
@@ -238,17 +249,27 @@ export function KnowledgeLibrary() {
         (kind === "all" || f.kind === kind) &&
         (status === "all" || (status === "attention" ? needsLook(f.status) : f.status === status)) &&
         (audience === "all" || f.audience === audience) &&
+        (group === "all" || (group === "none" ? !f.group : f.group === group)) &&
         words.every((w) => `${f.title} ${f.fileName}`.toLowerCase().includes(w)),
     );
-  }, [files, search, kind, status, audience]);
+  }, [files, search, kind, status, audience, group]);
+  const groups = useMemo(() => [...new Set(files.flatMap((f) => (f.group ? [f.group] : [])))].sort((a, b) => a.localeCompare(b)), [files]);
+  // With groups and no group picked, the table is split under a heading per group, ungrouped last.
+  const sections = useMemo(() => {
+    if (!groups.length || group !== "all") return [{ key: "", name: null as string | null, rows: shown }];
+    const by = new Map<string, LibraryRow[]>();
+    for (const f of shown) by.set(f.group ?? "", [...(by.get(f.group ?? "") ?? []), f]);
+    return [...groups, ""].filter((g) => by.has(g)).map((g) => ({ key: g, name: g || "Not in a group", rows: by.get(g) ?? [] }));
+  }, [shown, groups, group]);
   const kinds = useMemo(() => [...new Set(files.map((f) => f.kind))], [files]);
-  const filtered = search || kind !== "all" || status !== "all" || audience !== "all";
+  const filtered = search || kind !== "all" || status !== "all" || audience !== "all" || group !== "all";
   const allShownSelected = shown.length > 0 && shown.every((f) => selected.has(f.id));
   const clearFilters = () => {
     setSearch("");
     setKind("all");
     setStatus("all");
     setAudience("all");
+    setGroup("all");
   };
 
   function toggle(id: string) {
@@ -286,6 +307,11 @@ export function KnowledgeLibrary() {
       for (const id of ids) await apiFetch(`/api/dispatch/library/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ audience: a }) });
     }, a === "everyone" ? "Dispatch reads it for everyone at Gitwork" : "Dispatch reads it for Admins only");
 
+  const setGroupFor = (ids: string[], g: string | null) =>
+    run("group", async () => {
+      for (const id of ids) await apiFetch(`/api/dispatch/library/${id}`, { method: "PATCH", headers: JSON_HEADERS, body: JSON.stringify({ group: g }) });
+    }, g ? `Moved to ${g}` : "Taken out of its group");
+
   async function remove(ids: string[]) {
     await run("delete", () => apiFetch("/api/dispatch/library", { method: "DELETE", headers: JSON_HEADERS, body: JSON.stringify({ ids }) }), ids.length === 1 ? "Deleted" : `${ids.length} files deleted`);
     setSelected((prev) => new Set([...prev].filter((id) => !ids.includes(id))));
@@ -314,7 +340,7 @@ export function KnowledgeLibrary() {
           <div className="flex flex-wrap gap-2">
             <Button type="button" variant="secondary" size="sm" onClick={() => setLinkOpen(true)}>
               <LinkIcon aria-hidden className="h-4 w-4" />
-              Add a link
+              Add links
             </Button>
             {empty ? null : (
               <Button type="button" variant="primary" size="sm" onClick={() => setUploadOpen(true)}>
@@ -373,6 +399,17 @@ export function KnowledgeLibrary() {
                   </option>
                 ))}
               </select>
+              {groups.length ? (
+                <select aria-label="Group" value={group} onChange={(e) => setGroup(e.target.value)} className="app-select-compact w-auto">
+                  <option value="all">Any group</option>
+                  {groups.map((g) => (
+                    <option key={g} value={g}>
+                      {g}
+                    </option>
+                  ))}
+                  <option value="none">Not in a group</option>
+                </select>
+              ) : null}
               {filtered ? (
                 <button type="button" className="px-1 text-xs font-medium text-[var(--brand-700)] hover:underline" onClick={clearFilters}>
                   Clear
@@ -396,6 +433,10 @@ export function KnowledgeLibrary() {
                     </Button>
                   );
                 })}
+                <Button type="button" variant="secondary" size="xs" disabled={!!busy} onClick={() => setGrouping([...selected])}>
+                  <FolderIcon aria-hidden className="h-3.5 w-3.5" />
+                  Group
+                </Button>
                 <Button type="button" variant="danger" size="xs" disabled={!!busy} onClick={() => setConfirmDelete([...selected])}>
                   <TrashIcon aria-hidden className="h-3.5 w-3.5" />
                   Delete
@@ -429,7 +470,22 @@ export function KnowledgeLibrary() {
                   </tr>
                 </thead>
                 <tbody>
-                  {shown.map((f) => (
+                  {sections.map((sec) => (
+                    <GroupRows
+                      key={sec.key}
+                      name={sec.name}
+                      count={sec.rows.length}
+                      open={!collapsed.has(sec.key)}
+                      onToggle={() =>
+                        setCollapsed((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(sec.key)) next.delete(sec.key);
+                          else next.add(sec.key);
+                          return next;
+                        })
+                      }
+                    >
+                  {sec.rows.map((f) => (
                     <tr key={f.id} className={selected.has(f.id) ? "bg-[var(--surface-brand-soft)]" : undefined}>
                       <td>
                         <input type="checkbox" aria-label={`Select ${f.title}`} checked={selected.has(f.id)} onChange={() => toggle(f.id)} />
@@ -491,10 +547,13 @@ export function KnowledgeLibrary() {
                           onReread={() => void reread([f.id])}
                           onAudience={(a) => void setAudienceFor([f.id], a)}
                           onPriority={(p) => void setPriorityFor(f.id, p)}
+                          onGroup={() => setGrouping([f.id])}
                           onDelete={() => setConfirmDelete([f.id])}
                         />
                       </td>
                     </tr>
+                  ))}
+                    </GroupRows>
                   ))}
                   {!shown.length ? (
                     <tr>
@@ -531,7 +590,20 @@ export function KnowledgeLibrary() {
       </SettingsCard>
 
       <UploadDialog open={uploadOpen} onClose={() => setUploadOpen(false)} onDone={refresh} />
-      <LinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} onDone={refresh} />
+      <LinkDialog open={linkOpen} onClose={() => setLinkOpen(false)} onDone={refresh} groups={groups} />
+      <GroupDialog
+        ids={grouping}
+        current={grouping?.length === 1 ? (files.find((f) => f.id === grouping[0])?.group ?? null) : null}
+        groups={groups}
+        busy={busy === "group"}
+        onClose={() => setGrouping(null)}
+        onSave={async (g) => {
+          if (!grouping) return;
+          await setGroupFor(grouping, g);
+          setGrouping(null);
+          setSelected(new Set());
+        }}
+      />
       {previewId ? (
         <PreviewDialog
           id={previewId}
@@ -656,6 +728,7 @@ function RowMenu({
   onReread,
   onAudience,
   onPriority,
+  onGroup,
   onDelete,
 }: {
   file: LibraryRow;
@@ -664,6 +737,7 @@ function RowMenu({
   onReread: () => void;
   onAudience: (a: LibraryAudience) => void;
   onPriority: (p: LibraryPriority) => void;
+  onGroup: () => void;
   onDelete: () => void;
 }) {
   const other: LibraryAudience = f.audience === "admins" ? "everyone" : "admins";
@@ -704,6 +778,7 @@ function RowMenu({
         </MenuItem>
         {row(ArrowPathIcon, f.sourceUrl ? "Fetch again" : "Read again", onReread)}
         {row(Other.icon, other === "everyone" ? "Read for everyone" : "Read for Admins only", () => onAudience(other))}
+        {row(FolderIcon, f.group ? "Move to another group" : "Add to a group", onGroup)}
         <div className="my-1 h-px bg-[var(--border-2)]" />
         <div className="px-2.5 pb-1 pt-1.5 text-[10px] uppercase tracking-[0.6px] text-[var(--text-4)]" style={MONO}>
           Weight
@@ -879,55 +954,77 @@ function UploadBox({ onDone, hasFiles }: { onDone: () => unknown; hasFiles: bool
   );
 }
 
+/** The links in what was pasted: one per line (commas and spaces split too), without repeats. */
+export function splitLinks(text: string): string[] {
+  return [...new Set(text.split(/[\s,]+/).map((s) => s.trim()).filter((s) => s.length >= 4))].slice(0, LINKS_AT_ONCE);
+}
+const LINKS_AT_ONCE = 20;
+
+type LinkResult = { url: string; state: "waiting" | "reading" | "added" | "failed"; file?: LibraryRow; reason?: string };
+
 /**
- * Add a web page as a source of truth (§303): its address, an optional title and client, and who
- * it's read for. Foundry fetches it straight away, so the answer says whether it could be read.
+ * Add one link or several (§305, Dan: "do multi upload for URLs… the modal needs to close after I
+ * have added a link"). Each is read in turn, with its own line. When every one went in, the dialog
+ * closes and says so; any that failed stay, with why, so they can be fixed and tried again.
  */
-function LinkDialog({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => unknown }) {
+function LinkDialog({ open, onClose, onDone, groups }: { open: boolean; onClose: () => void; onDone: () => unknown; groups: string[] }) {
   const toast = useToast();
-  const [url, setUrl] = useState("");
+  const [text, setText] = useState("");
   const [title, setTitle] = useState("");
+  const [group, setGroup] = useState("");
   const [clientId, setClientId] = useState<string | null>(null);
   const [audience, setAudience] = useState<LibraryAudience>("admins");
   const [saving, setSaving] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [added, setAdded] = useState<LibraryRow[]>([]);
+  const [results, setResults] = useState<LinkResult[]>([]);
+  const links = splitLinks(text);
+  const one = links.length <= 1;
 
   function close() {
-    setUrl("");
+    setText("");
     setTitle("");
-    setError(null);
-    setAdded([]);
+    setResults([]);
     onClose();
   }
 
   async function add() {
-    if (!url.trim()) return;
+    if (!links.length) return;
     setSaving(true);
-    setError(null);
-    try {
-      const reply = await apiFetch<{ file: LibraryRow; again: boolean }>("/api/dispatch/library/link", {
-        method: "POST",
-        headers: JSON_HEADERS,
-        body: JSON.stringify({ url: url.trim(), title: title.trim() || undefined, audience, clientId }),
-      });
-      setAdded((a) => [reply.file, ...a.filter((x) => x.id !== reply.file.id)]);
-      setUrl("");
-      setTitle("");
-      void onDone();
-      if (reply.again) toast.success("That link was already here, so it was fetched again.");
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "That link couldn't be added.");
-    } finally {
-      setSaving(false);
+    const out: LinkResult[] = links.map((url) => ({ url, state: "waiting" }));
+    setResults([...out]);
+    for (let i = 0; i < out.length; i++) {
+      out[i] = { ...out[i], state: "reading" };
+      setResults([...out]);
+      try {
+        const reply = await apiFetch<{ file: LibraryRow; again: boolean }>("/api/dispatch/library/link", {
+          method: "POST",
+          headers: JSON_HEADERS,
+          body: JSON.stringify({ url: out[i].url, title: one ? title.trim() || undefined : undefined, audience, clientId, group: group.trim() || null }),
+        });
+        out[i] = { ...out[i], state: "added", file: reply.file };
+      } catch (err) {
+        out[i] = { ...out[i], state: "failed", reason: err instanceof Error ? err.message : "It couldn't be added." };
+      }
+      setResults([...out]);
     }
+    setSaving(false);
+    void onDone();
+    const added = out.filter((r) => r.state === "added");
+    const failed = out.filter((r) => r.state === "failed");
+    if (!failed.length) {
+      toast.success(added.length === 1 ? `Added: ${added[0].file?.title ?? "the link"}` : `${added.length} links added`);
+      close();
+      return;
+    }
+    // Leave only what failed in the box, to fix and try again.
+    setText(failed.map((r) => r.url).join("\n"));
+    if (added.length) toast.success(`${added.length} added. ${failed.length} couldn't be: see why below.`);
   }
 
   return (
-    <Modal open={open} onClose={close} title="Add a link" panelClassName="w-full max-w-[600px]">
+    <Modal open={open} onClose={saving ? () => undefined : close} title="Add links" panelClassName="w-full max-w-[600px]">
       <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
         <p className="mb-4 text-sm text-[var(--text-3)]">
-          A page Dispatch should treat as a source of truth: API docs, a spec, a style guide, a supplier&rsquo;s terms. It&rsquo;s read now and fetched again every week. Public pages only.
+          Pages Dispatch should treat as sources of truth: API docs, a spec, a style guide, a supplier&rsquo;s terms. Each is read now and fetched again every week. Public pages only.
         </p>
         <form
           className="space-y-4"
@@ -937,62 +1034,195 @@ function LinkDialog({ open, onClose, onDone }: { open: boolean; onClose: () => v
           }}
         >
           <label className="block text-xs font-medium text-[var(--text-2)]">
-            Address
-            <input
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              placeholder="https://docs.example.com/api"
-              inputMode="url"
+            Addresses <span className="font-normal text-[var(--text-4)]">(one per line, up to {LINKS_AT_ONCE})</span>
+            <textarea
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && (e.metaKey || e.ctrlKey)) {
+                  e.preventDefault();
+                  void add();
+                }
+              }}
+              placeholder={"https://docs.example.com/api\nhttps://docs.example.com/webhooks"}
+              rows={4}
               autoComplete="off"
-              className="app-input mt-1.5 w-full font-normal"
-              aria-invalid={!!error}
+              spellCheck={false}
+              disabled={saving}
+              className="app-input mt-1.5 w-full resize-y py-2 font-normal"
+              style={{ minHeight: 96 }}
             />
           </label>
           <div className="grid gap-4 sm:grid-cols-2">
+            {one ? (
+              <label className="block text-xs font-medium text-[var(--text-2)]">
+                Title <span className="font-normal text-[var(--text-4)]">(optional)</span>
+                <input value={title} onChange={(e) => setTitle(e.target.value)} disabled={saving} placeholder="The page's own title" className="app-input mt-1.5 w-full font-normal" />
+              </label>
+            ) : null}
             <label className="block text-xs font-medium text-[var(--text-2)]">
-              Title <span className="font-normal text-[var(--text-4)]">(optional)</span>
-              <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="The page's own title" className="app-input mt-1.5 w-full font-normal" />
+              Group <span className="font-normal text-[var(--text-4)]">(optional)</span>
+              <input
+                value={group}
+                onChange={(e) => setGroup(e.target.value)}
+                disabled={saving}
+                list="library-groups"
+                maxLength={60}
+                placeholder={groups[0] ?? "e.g. Apple docs"}
+                className="app-input mt-1.5 w-full font-normal"
+              />
+              <datalist id="library-groups">
+                {groups.map((g) => (
+                  <option key={g} value={g} />
+                ))}
+              </datalist>
             </label>
             <label className="block text-xs font-medium text-[var(--text-2)]">
               For
-              <ClientSelect value={clientId} onChange={setClientId} className="mt-1.5 w-full font-normal" />
+              <ClientSelect value={clientId} onChange={setClientId} disabled={saving} className="mt-1.5 w-full font-normal" />
             </label>
           </div>
-          <AudiencePicker value={audience} onChange={setAudience} name="link-audience" legend="Dispatch reads it for" />
-          {error ? (
-            <p role="alert" className="rounded-[10px] border border-[var(--danger-200)] bg-[var(--danger-50)] px-3 py-2 text-sm text-[var(--danger-700)]">
-              {error}
-            </p>
-          ) : null}
-          {added.length ? (
-            <ul className="space-y-2" aria-live="polite">
-              {added.map((f) => (
-                <li key={f.id} className="flex items-center gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2.5 text-sm">
-                  <KindTile kind={f.kind} />
+          <AudiencePicker value={audience} onChange={setAudience} name="link-audience" legend="Dispatch reads them for" />
+          {results.length ? (
+            <ul className="space-y-1.5" aria-live="polite">
+              {results.map((r) => (
+                <li key={r.url} className="flex items-start gap-2.5 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-sm">
+                  <span className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center">
+                    {r.state === "reading" ? (
+                      <ArrowPathIcon aria-hidden className="h-4 w-4 animate-spin text-[var(--brand-700)]" />
+                    ) : r.state === "added" ? (
+                      <CheckIcon aria-hidden className="h-4 w-4 text-[var(--success-500)]" />
+                    ) : r.state === "failed" ? (
+                      <XMarkIcon aria-hidden className="h-4 w-4 text-[var(--danger-700)]" />
+                    ) : (
+                      <span aria-hidden className="h-1.5 w-1.5 rounded-full bg-[var(--text-4)]" />
+                    )}
+                  </span>
                   <span className="min-w-0 flex-1">
-                    <span className="block truncate font-medium text-[var(--text-1)]" title={f.title}>
-                      {f.title}
+                    <span className="block truncate text-[var(--text-1)]" title={r.url}>
+                      {r.file?.title ?? linkName(r.url)}
                     </span>
-                    <span className="block truncate text-xs text-[var(--text-3)]" title={f.statusDetail ?? undefined}>
-                      {f.status === "ready" ? `${f.charCount.toLocaleString("en-GB")} characters read${f.client ? ` · for ${f.client.name}` : ""}` : (f.statusDetail ?? STATUS_LABEL[f.status])}
+                    <span className={cn("block text-xs", r.state === "failed" ? "text-[var(--danger-700)]" : "text-[var(--text-4)]")}>
+                      {r.state === "waiting" ? "Waiting" : r.state === "reading" ? "Reading the page…" : r.state === "failed" ? r.reason : r.file?.status === "ready" ? `${r.file.charCount.toLocaleString("en-GB")} characters read` : (r.file?.statusDetail ?? "Added")}
                     </span>
                   </span>
-                  <StatusText status={f.status} />
                 </li>
               ))}
             </ul>
           ) : null}
           <div className="flex justify-end gap-2">
-            <Button type="button" variant="secondary" onClick={close}>
-              {added.length ? "Done" : "Cancel"}
+            <Button type="button" variant="secondary" onClick={close} disabled={saving}>
+              Cancel
             </Button>
-            <Button type="submit" variant="primary" loading={saving} disabled={!url.trim()}>
+            <Button type="submit" variant="primary" loading={saving} disabled={!links.length}>
               <LinkIcon aria-hidden className="h-4 w-4" />
-              {saving ? "Reading the page…" : added.length ? "Add another" : "Add the link"}
+              {saving ? "Reading…" : links.length > 1 ? `Add ${links.length} links` : "Add the link"}
             </Button>
           </div>
         </form>
       </div>
+    </Modal>
+  );
+}
+
+/** A group's heading row and its rows (§305). No heading when the table isn't grouped. */
+function GroupRows({ name, count, open, onToggle, children }: { name: string | null; count: number; open: boolean; onToggle: () => void; children: ReactNode }) {
+  if (name === null) return <>{children}</>;
+  return (
+    <>
+      <tr className="bg-[var(--surface-1)]">
+        <td colSpan={7} className="!py-1.5">
+          <button type="button" onClick={onToggle} aria-expanded={open} className="flex w-full items-center gap-2 text-left text-xs font-medium text-[var(--text-2)] hover:text-[var(--text-1)]">
+            <ChevronDownIcon aria-hidden className={cn("h-3.5 w-3.5 text-[var(--text-4)] transition-transform", !open && "-rotate-90")} />
+            <FolderIcon aria-hidden className="h-4 w-4 text-[var(--text-4)]" />
+            {name}
+            <span className="tabular-nums text-[var(--text-4)]" style={MONO}>
+              {count}
+            </span>
+          </button>
+        </td>
+      </tr>
+      {open ? children : null}
+    </>
+  );
+}
+
+/** Put entries in a group, move them, or take them out of one. */
+function GroupDialog({
+  ids,
+  current,
+  groups,
+  busy,
+  onClose,
+  onSave,
+}: {
+  ids: string[] | null;
+  current: string | null;
+  groups: string[];
+  busy: boolean;
+  onClose: () => void;
+  onSave: (group: string | null) => Promise<void>;
+}) {
+  const [name, setName] = useState("");
+  const [seenFor, setSeenFor] = useState<string[] | null>(null);
+  // A fresh dialog starts on the entry's own group.
+  if (ids !== seenFor) {
+    setSeenFor(ids);
+    setName(current ?? "");
+  }
+  const n = ids?.length ?? 0;
+  return (
+    <Modal open={!!ids} onClose={onClose} title={n === 1 ? "Group" : `Group ${n} entries`} panelClassName="w-full max-w-[460px]">
+      <form
+        className="space-y-4 p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) void onSave(name.trim());
+        }}
+      >
+        <label className="block text-xs font-medium text-[var(--text-2)]">
+          Group name
+          <input value={name} onChange={(e) => setName(e.target.value)} maxLength={60} autoComplete="off" placeholder="e.g. Apple docs" className="app-input mt-1.5 w-full font-normal" />
+        </label>
+        {groups.length ? (
+          <div>
+            <p className="mb-1.5 text-xs text-[var(--text-3)]">Or pick one</p>
+            <div className="flex flex-wrap gap-1.5">
+              {groups.map((g) => (
+                <button
+                  key={g}
+                  type="button"
+                  onClick={() => setName(g)}
+                  className={cn(
+                    "inline-flex items-center gap-1.5 rounded-full border px-2.5 py-1 text-xs",
+                    name === g ? "border-[var(--brand-300)] bg-[var(--surface-brand-soft)] text-[var(--brand-700)]" : "border-[var(--border-2)] text-[var(--text-2)] hover:bg-[var(--surface-1)]",
+                  )}
+                >
+                  <FolderIcon aria-hidden className="h-3.5 w-3.5" />
+                  {g}
+                </button>
+              ))}
+            </div>
+          </div>
+        ) : null}
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+          {current || n > 1 ? (
+            <Button type="button" variant="tertiary" size="sm" disabled={busy} onClick={() => void onSave(null)}>
+              Take out of its group
+            </Button>
+          ) : (
+            <span />
+          )}
+          <div className="flex gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" variant="primary" size="sm" loading={busy} disabled={!name.trim()}>
+              Save
+            </Button>
+          </div>
+        </div>
+      </form>
     </Modal>
   );
 }

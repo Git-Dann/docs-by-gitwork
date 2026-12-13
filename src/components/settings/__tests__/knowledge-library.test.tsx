@@ -105,7 +105,7 @@ describe("Settings → Library", () => {
     expect(host.querySelector("table")?.textContent).not.toContain("Staff handbook");
   });
 
-  it("links (§303): the page's address, its client and weight on the row, and Add a link beside Upload", async () => {
+  it("links (§303): the page's address, its client and weight on the row, and Add links beside Upload", async () => {
     await render([
       row("l", "Orders API", "ready", null, {
         kind: "web",
@@ -125,7 +125,7 @@ describe("Settings → Library", () => {
     expect(bodyRows()[1].textContent).not.toMatch(/Pin|Lower|Exclude/);
     expect(host.querySelector('[role="radiogroup"]')).toBeNull();
     const buttons = [...host.querySelectorAll("button")].map((b) => b.textContent?.trim());
-    expect(buttons).toContain("Add a link");
+    expect(buttons).toContain("Add links");
     expect(buttons).toContain("Upload files");
   });
 });

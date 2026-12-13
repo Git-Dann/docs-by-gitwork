@@ -308,6 +308,24 @@ the start. Settings → Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
 weight of each source used, Resolve / Reopen. The audit never reads a chat. Ratings are deleted
 after 365 days by the nightly purge.
 
+### Rating from Slack, the gap queues, and published tuning (§305)
+
+Slack replies carry 👍 / 👎 buttons (`dispatch.rate_up` / `dispatch.rate_down`, value
+`<conversationId>:<turn>`), handled in `src/server/slack/interactions.ts` through `rateAnswer`,
+so only the asker can rate. `answerSignal` marks an answer *no_answer* or *low_confidence*; the
+panel offers to send it, and the rating stores the signal (audit filters `no_answer`,
+`low_confidence`). Nothing is sent without the person.
+
+Vocabulary, Answer rules and Approved answers live in `DispatchTuningVersion` (one `draft` row,
+numbered `published` rows; `src/server/dispatch/tuning-config.ts`, pure rules in
+`src/lib/dispatch/tuning-config.ts`). `runTurn` reads the latest published config (or a
+`tuning` override, for tests): vocabulary and rules become a second cached system block, and a
+matching approved answer is added beside the question as `<approved_answers>`. Routes (Super
+Admins): `GET`/`PUT /api/dispatch/tuning/config`, `POST …/publish {note?}`,
+`POST …/restore {version}`, `GET`/`POST …/tests`, `PATCH`/`DELETE …/tests/[id]`,
+`POST …/tests/[id]/run {on: "draft"|"live"}`. A test run asks Dispatch for real and deletes the
+chat it made.
+
 ### Draft with Dispatch on a task (§302)
 
 "✦ Draft with Dispatch" beside a task's Description and Acceptance criteria (drawer and form)

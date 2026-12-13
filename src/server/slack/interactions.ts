@@ -19,8 +19,11 @@ import { getSlackBotToken, openView, updateMessage, deleteMessage, postEphemeral
 import { resolveSlackAsker } from "./asker";
 import {
   DISPATCH_SLACK_ACTIONS,
+  isDispatchRateAction,
   isDispatchSlackAction,
   markActionDecided,
+  markRated,
+  parseRateValue,
   type SlackBlock as DispatchSlackBlock,
 } from "@/lib/dispatch/slack-format";
 import {
@@ -262,10 +265,49 @@ async function handleDispatchDecision(
   }
 }
 
+/**
+ * 👍 / 👎 on a Dispatch answer (§305). Only the person who asked can rate it: the rating reads
+ * their own chat, exactly as the panel's does. The buttons are then replaced by what happened.
+ */
+async function handleDispatchRating(
+  payload: SlackInteractionPayload,
+  action: NonNullable<SlackInteractionPayload["actions"]>[number],
+): Promise<void> {
+  const target = parseRateValue(action.value);
+  const channel = payload.channel?.id;
+  const slackUser = payload.user?.id;
+  if (!target || !channel || !slackUser) return;
+  const ws = await resolveWorkspaceForPayload(payload);
+  if (!ws) return;
+  const tell = (text: string) => postEphemeral(ws.token, { channel, user: slackUser, text }).catch(() => undefined);
+  const asker = await resolveSlackAsker(ws.token, ws.workspaceId, slackUser);
+  if (!asker) {
+    await tell("I couldn't match your Slack account to Foundry, so I can't take that rating.");
+    return;
+  }
+  const rating = action.action_id === DISPATCH_SLACK_ACTIONS.RATE_UP ? "up" : "down";
+  try {
+    const { rateAnswer } = await import("@/server/dispatch/tuning");
+    await rateAnswer(asker, { conversationId: target.conversationId, turn: target.turn, rating });
+  } catch {
+    await tell("Only the person who asked Dispatch can rate this answer.");
+    return;
+  }
+  const outcome = rating === "up" ? "👍 Rated helpful. Thanks." : "👎 Sent to your Super Admins for review. Thanks.";
+  const blocks = (payload.message?.blocks ?? []) as DispatchSlackBlock[];
+  const ts = payload.message?.ts;
+  if (ts && blocks.length) await updateMessage(ws.token, { channel, ts, blocks: markRated(blocks, outcome) }).catch(() => undefined);
+  else await tell(outcome);
+}
+
 async function handleBlockAction(
   payload: SlackInteractionPayload,
   action: NonNullable<SlackInteractionPayload["actions"]>[number],
 ): Promise<void> {
+  if (isDispatchRateAction(action.action_id)) {
+    await handleDispatchRating(payload, action);
+    return;
+  }
   if (isDispatchSlackAction(action.action_id)) {
     await handleDispatchDecision(payload, action);
     return;

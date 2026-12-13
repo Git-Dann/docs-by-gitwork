@@ -50,6 +50,8 @@ export interface LibraryRow {
   /** The client it's tied to, if any (§303). */
   client: { id: string; name: string } | null;
   priority: LibraryPriority;
+  /** A group it's kept in (§305), or null. */
+  group: string | null;
   createdAt: string;
   updatedAt: string;
 }
@@ -72,6 +74,7 @@ const ROW_SELECT = {
   fetchedAt: true,
   clientId: true,
   priority: true,
+  group: true,
   createdAt: true,
   updatedAt: true,
 } as const satisfies Prisma.LibraryFileSelect;
@@ -79,7 +82,7 @@ const ROW_SELECT = {
 type RowFields = {
   id: string; title: string; fileName: string; kind: string; sizeBytes: number; charCount: number; status: string;
   statusDetail: string | null; audience: string; version: number; citedCount: number; lastCitedAt: Date | null;
-  uploadedById: string | null; sourceUrl: string | null; fetchedAt: Date | null; clientId: string | null; priority: string; createdAt: Date; updatedAt: Date;
+  uploadedById: string | null; sourceUrl: string | null; fetchedAt: Date | null; clientId: string | null; priority: string; group: string | null; createdAt: Date; updatedAt: Date;
 };
 
 type Names = { users: Map<string, string>; clients: Map<string, string> };
@@ -103,6 +106,7 @@ function toRow(r: RowFields, names: Names): LibraryRow {
     fetchedAt: r.fetchedAt?.toISOString() ?? null,
     client: r.clientId ? { id: r.clientId, name: names.clients.get(r.clientId) ?? "A client" } : null,
     priority: asPriority(r.priority),
+    group: r.group,
     createdAt: r.createdAt.toISOString(),
     updatedAt: r.updatedAt.toISOString(),
   };
@@ -262,6 +266,7 @@ export async function addLinkToLibrary(input: {
   title?: string;
   audience: LibraryAudience;
   clientId?: string | null;
+  group?: string | null;
 }): Promise<LinkOutcome> {
   let clientId: string | null;
   try {
@@ -292,13 +297,13 @@ export async function addLinkToLibrary(input: {
     ? (
         await prisma.libraryFile.update({
           where: { id: existing.id },
-          data: { ...content, version: { increment: 1 }, ...(input.title?.trim() ? { title } : {}), ...(input.clientId !== undefined ? { clientId } : {}) },
+          data: { ...content, version: { increment: 1 }, ...(input.title?.trim() ? { title } : {}), ...(input.clientId !== undefined ? { clientId } : {}), ...(input.group !== undefined ? { group: tidyGroup(input.group) } : {}) },
           select: { id: true },
         })
       ).id
     : (
         await prisma.libraryFile.create({
-          data: { ...content, workspaceId: input.workspaceId, title, audience: input.audience, sourceUrl: got.url, clientId, uploadedById: input.userId },
+          data: { ...content, workspaceId: input.workspaceId, title, audience: input.audience, sourceUrl: got.url, clientId, group: tidyGroup(input.group), uploadedById: input.userId },
           select: { id: true },
         })
       ).id;
@@ -385,10 +390,16 @@ async function checkClient(workspaceId: string, clientId: string | null | undefi
   return c.id;
 }
 
+/** A group name as stored: trimmed, single-spaced, at most 60 characters; empty is no group. */
+export function tidyGroup(g: string | null | undefined): string | null {
+  const t = (g ?? "").replace(/\s+/g, " ").trim().slice(0, 60);
+  return t || null;
+}
+
 export async function updateLibraryFile(
   workspaceId: string,
   id: string,
-  patch: { title?: string; audience?: LibraryAudience; clientId?: string | null; priority?: LibraryPriority },
+  patch: { title?: string; audience?: LibraryAudience; clientId?: string | null; priority?: LibraryPriority; group?: string | null },
 ): Promise<LibraryRow | null> {
   const exists = await prisma.libraryFile.findFirst({ where: { id, workspaceId }, select: { id: true } });
   if (!exists) return null;
@@ -400,6 +411,7 @@ export async function updateLibraryFile(
       ...(patch.audience ? { audience: patch.audience } : {}),
       ...(clientId !== undefined ? { clientId } : {}),
       ...(patch.priority ? { priority: patch.priority } : {}),
+      ...(patch.group !== undefined ? { group: tidyGroup(patch.group) } : {}),
     },
   });
   return getLibraryRow(workspaceId, id);
@@ -514,7 +526,7 @@ export async function libraryTitles(workspaceId: string, reader: LibraryReader, 
     reader,
     await prisma.libraryFile.findMany({
       where: { workspaceId, status: { in: ["ready", "review"] }, ...audienceWhere(reader.allowAdmins) },
-      select: { id: true, title: true, fileName: true, kind: true, updatedAt: true, sourceUrl: true, clientId: true, priority: true },
+      select: { id: true, title: true, fileName: true, kind: true, updatedAt: true, sourceUrl: true, clientId: true, priority: true, group: true },
       orderBy: { updatedAt: "desc" },
       take: 200,
     }),

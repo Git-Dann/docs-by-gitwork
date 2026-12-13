@@ -1060,3 +1060,4 @@ be resolved by reading. Do not renumber either one.
 - **§302** — Draft with Dispatch on a task, and a task drawer you can read
 - **§303** — Dispatch's library takes links: sources of truth, tied to a client, with a weight
 - **§304** — Tune Dispatch: answers are rated, and Super Admins fix what went wrong at the source
+- **§305** — Tune Dispatch: rating from Slack, two queues, Vocabulary, Answer rules, Approved answers and Test questions behind a Publish

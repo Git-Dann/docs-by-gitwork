@@ -43,10 +43,17 @@ export function isQuestionRow(row: StoredRow): boolean {
   return questionText(row.content).length > 0;
 }
 
-/** The person's own words in a question row, without the chat-context block. */
+/**
+ * Blocks Foundry adds beside a question for the model: the chat context, the Slack conversation
+ * around it (§172) and matching approved answers (§305). None of them is the person's words.
+ */
+const ADDED_BLOCK = /^<(chat_context>|approved_answers>|source kind="slack_conversation")/;
+export const isAddedBlock = (t: string) => ADDED_BLOCK.test(t);
+
+/** The person's own words in a question row, without the blocks Foundry added. */
 export function questionText(content: unknown): string {
   return textOf(content)
-    .filter((t) => !t.startsWith("<chat_context>"))
+    .filter((t) => !isAddedBlock(t))
     .join("\n")
     .trim();
 }
@@ -163,3 +170,46 @@ export function matchTurn(turns: ChatTurn[], turn: number, answerStart?: string 
   for (let i = 0; i < turns.length; i++) if (fits(i) && (best === -1 || Math.abs(i - turn) < Math.abs(best - turn))) best = i;
   return best;
 }
+
+// ─── Answers Dispatch couldn't give, or wasn't sure of (§305) ─────────────────
+
+/** "no_answer": it said it couldn't find or doesn't have it. "low_confidence": it hedged. */
+export type AnswerSignal = "no_answer" | "low_confidence";
+export const SIGNAL_LABEL: Record<AnswerSignal, string> = { no_answer: "No answer", low_confidence: "Low confidence" };
+
+const NO_ANSWER = [
+  /\b(couldn['’]t|could not|can['’]t|cannot|wasn['’]t able to|was unable to|unable to)\s+(find|see|locate|tell|work out|confirm)\b/i,
+  /\b(don['’]t|do not)\s+have\s+(any\s+)?(information|details|records?|data|access|anything)\b/i,
+  /\b(no|nothing)\s+(information|record|records|mention|details|data)\s+(of|about|on|for|in)\b/i,
+  /\bthere['’]s nothing (in|on|about)\b/i,
+  /\bI came up blank\b/i,
+];
+const HEDGE = [
+  /\bI['’]m not (entirely |completely |fully )?(sure|certain)\b/i,
+  /\bI (think|believe|assume|suspect)\b/i,
+  /\b(probably|possibly|presumably)\b/i,
+  /\b(it|this|that) (seems|appears) (to be|that)\b/i,
+  /\bmight (be|have)\b/i,
+  /\bif I['’]m reading (it|this|that) right\b/i,
+];
+
+/**
+ * What an answer says about itself, read from its text (the same reading in the panel and on
+ * the server). Only its opening counts: an answer that gives the facts and then says it couldn't
+ * find one detail is an answer. Two hedges make "low confidence"; one is just how people talk.
+ */
+export function answerSignal(answer: string): AnswerSignal | null {
+  const text = answer.replace(/\s+/g, " ").trim();
+  if (!text) return null;
+  const opening = text.slice(0, 280);
+  if (NO_ANSWER.some((re) => re.test(opening))) return "no_answer";
+  const hedges = HEDGE.filter((re) => re.test(text)).length;
+  return hedges >= 2 ? "low_confidence" : null;
+}
+export const asSignal = (s: string | null | undefined): AnswerSignal | null => (s === "no_answer" || s === "low_confidence" ? s : null);
+
+/** What a person is asked when an answer looks like a gap, before anything is sent. */
+export const SIGNAL_ASK: Record<AnswerSignal, { line: string; button: string }> = {
+  no_answer: { line: "Dispatch couldn't answer this.", button: "Send to Super Admins" },
+  low_confidence: { line: "Dispatch wasn't sure about this.", button: "Flag for review" },
+};

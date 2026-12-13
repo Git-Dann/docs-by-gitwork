@@ -32,6 +32,7 @@ import {
   roughTokens,
 } from "@/lib/dispatch/limits";
 import { DISPATCH_MODELS } from "@/server/ai-provider";
+import { approvedBlock, matchApproved, tuningPromptBlock, type TuningConfig } from "@/lib/dispatch/tuning-config";
 import { chooseDispatchTier } from "@/lib/dispatch/model";
 import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
@@ -72,6 +73,11 @@ export interface TurnInput {
   timeZone?: string | null;
   /** What was said around the question in Slack, already wrapped as a <source> (§172). */
   slackContext?: string | null;
+  /**
+   * Tune Dispatch (§305): the vocabulary, rules and approved answers to answer with. Left out,
+   * the business's latest PUBLISHED version is used; test questions pass the draft.
+   */
+  tuning?: TuningConfig;
   /** Pictures the person attached (already checked: src/lib/dispatch/images.ts). */
   images?: { mediaType: ToolImage["mediaType"]; data: string }[];
   emit: TurnEmitter;
@@ -193,6 +199,11 @@ export async function runTurn(
     });
   }
   if (input.slackContext) content.push({ type: "text", text: input.slackContext });
+  // Tune Dispatch (§305): this business's words and rules, and any approved answer that matches.
+  const tuning = input.tuning ?? (await (await import("@/server/dispatch/tuning-config")).liveTuning(scope.user.workspaceId));
+  const approved = approvedBlock(matchApproved(tuning, question, scope.client.id));
+  if (approved) content.push({ type: "text", text: approved });
+  const tuningBlock = tuningPromptBlock(tuning);
   const attached = (input.images ?? []).slice(0, MAX_IMAGES_PER_QUESTION);
   for (const img of attached) {
     content.push({ type: "image", source: { type: "base64", media_type: img.mediaType, data: img.data } });
@@ -249,7 +260,12 @@ export async function runTurn(
         model,
         max_tokens: MAX_OUTPUT_TOKENS,
         // Cached prefix: tools, then this exact text. Never put anything per-person here.
-        system: [{ type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
+        // The business's tuning (§305) is a second block with its own cache point, so the shared
+        // prompt above stays cached across every business.
+        system: [
+          { type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
+          ...(tuningBlock ? [{ type: "text" as const, text: tuningBlock, cache_control: { type: "ephemeral" as const } }] : []),
+        ],
         tools,
         // On the last allowed round the model must answer with what it has.
         ...(lastRound ? { tool_choice: { type: "none" as const } } : {}),

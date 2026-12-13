@@ -7149,6 +7149,8 @@ model DispatchAnswerRating {
   used           Json
   /// "open" | "resolved". A thumbs up is resolved from the start.
   status         String    @default("open")
+  /// What the answer said about itself (§305): no_answer | low_confidence, or null.
+  signal         String?
   /// Why it went wrong, once reviewed: outdated | wrong_source | missing | misread | other.
   cause          String?
   note           String?
@@ -7159,6 +7161,52 @@ model DispatchAnswerRating {
 
   @@index([workspaceId, status, createdAt])
   @@index([conversationId, turn])
+}
+
+/// Tune Dispatch's vocabulary, answer rules and approved answers (§305). One "draft" row per
+/// business (enforced in code) is what Super Admins edit and test; each Publish adds a
+/// "published" row with the next version, and live Dispatch reads the highest. Restoring copies
+/// an old version into the draft.
+model DispatchTuningVersion {
+  id            String   @id @default(cuid())
+  workspaceId   String
+  /// "draft" | "published".
+  status        String
+  /// 0 for the draft; 1, 2, 3… for published versions.
+  version       Int      @default(0)
+  /// { vocabulary, rules, approved } (src/lib/dispatch/tuning-config.ts).
+  config        Json
+  note          String?
+  createdById   String?
+  publishedById String?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([workspaceId, status, version])
+}
+
+/// A question Super Admins check Dispatch against before publishing (§305): what a good answer
+/// must say, and must not say. The last run's result is kept on the row.
+model DispatchTestQuestion {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  question       String
+  /// The client the question is asked about; null for the person's first client.
+  clientId       String?
+  mustInclude    String[]
+  mustNotInclude String[]
+  lastRunAt      DateTime?
+  /// "draft" or "v3": what it ran against.
+  lastRanOn      String?
+  lastPassed     Boolean?
+  lastAnswer     String?
+  /// { missing: string[], unwanted: string[] }
+  lastDetail     Json?
+  createdById    String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([workspaceId, createdAt])
 }
 
 /// When Dispatch used each knowledge source (§244), for Settings → Knowledge base's "last used".
@@ -7208,6 +7256,8 @@ model LibraryFile {
   /// How much Dispatch trusts it (§303, from Afterdesk's "Source priority"): pin (searched first) |
   /// normal | lower (only when nothing better matches) | exclude (kept, never read).
   priority     String    @default("normal")
+  /// A group to keep related sources together ("Apple docs", "Contracts"), §305. Free text.
+  group        String?
   createdAt    DateTime  @default(now())
   updatedAt    DateTime  @updatedAt
 

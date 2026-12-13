@@ -28,6 +28,8 @@ const patchSchema = z
     clientId: z.string().min(1).max(40).nullable().optional(),
     // §303: Pin, Normal, Lower or Exclude (Afterdesk's "Source priority").
     priority: z.enum(["pin", "normal", "lower", "exclude"]).optional(),
+    // §305: keep related sources together; null or "" takes it out of its group.
+    group: z.string().max(60).nullable().optional(),
   })
   .strict();
 
@@ -46,8 +48,8 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
       actorId: user.id,
       action: "dispatch.library_change",
       target: id,
-      before: { title: before.title, audience: before.audience, clientId: before.client?.id ?? null, priority: before.priority },
-      after: { title: file.title, audience: file.audience, clientId: file.client?.id ?? null, priority: file.priority },
+      before: { title: before.title, audience: before.audience, clientId: before.client?.id ?? null, priority: before.priority, group: before.group },
+      after: { title: file.title, audience: file.audience, clientId: file.client?.id ?? null, priority: file.priority, group: file.group },
     });
     return apiOk({ file });
   } catch (err) {

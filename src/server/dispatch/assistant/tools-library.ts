@@ -60,7 +60,7 @@ const librarySearch = tool({
         text: asSource(
           "library",
           "list",
-          files.map((f) => `- [${f.id}] ${f.title} (${KIND_LABEL[f.kind as LibraryKind] ?? f.kind}${where(f.sourceUrl)}, ${f.updatedAt.toISOString().slice(0, 10)})`).join("\n"),
+          files.map((f) => `- [${f.id}] ${f.title} (${KIND_LABEL[f.kind as LibraryKind] ?? f.kind}${where(f.sourceUrl)}${f.group ? `, group: ${f.group}` : ""}, ${f.updatedAt.toISOString().slice(0, 10)})`).join("\n"),
         ),
       };
     }

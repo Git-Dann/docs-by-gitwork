@@ -85,3 +85,26 @@ describe("markActionDecided", () => {
     expect(out[1]).toBe(blocks[1]);
   });
 });
+
+describe("rating from Slack (§305)", () => {
+  it("adds 👍 / 👎 for a stored chat, each asking first, and nothing without one", async () => {
+    const { RATE_BLOCK_ID, isDispatchRateAction, parseRateValue, markRated } = await import("../slack-format");
+    const reply = buildAssistantReply({ text: "Hi", actions: [], sources: [], clientName: null, rating: { conversationId: "conv_1", turn: 2 } });
+    const block = reply.blocks.find((b) => b.block_id === RATE_BLOCK_ID) as { elements: { action_id: string; value: string; confirm?: unknown }[] };
+    expect(block.elements.map((e) => e.action_id)).toEqual([DISPATCH_SLACK_ACTIONS.RATE_UP, DISPATCH_SLACK_ACTIONS.RATE_DOWN]);
+    expect(block.elements.every((e) => e.value === "conv_1:2" && e.confirm)).toBe(true);
+    expect(block.elements.every((e) => isDispatchRateAction(e.action_id))).toBe(true);
+    expect(isDispatchSlackAction(DISPATCH_SLACK_ACTIONS.RATE_UP)).toBe(false);
+
+    const plain = buildAssistantReply({ text: "Hi", actions: [], sources: [], clientName: null });
+    expect(plain.blocks.some((b) => b.block_id === RATE_BLOCK_ID)).toBe(false);
+
+    expect(parseRateValue("conv_1:2")).toEqual({ conversationId: "conv_1", turn: 2 });
+    expect(parseRateValue("bad value")).toBeNull();
+    expect(parseRateValue(undefined)).toBeNull();
+
+    const done = markRated(reply.blocks, "Rated helpful");
+    expect(done.some((b) => b.block_id === RATE_BLOCK_ID)).toBe(false);
+    expect(done).toHaveLength(reply.blocks.length);
+  });
+});

@@ -4344,3 +4344,58 @@ Dan, after §303: "merge it, then start the Tune Dispatch tab". The first slice 
 Not in this slice, from the same designs: Slack ratings (a reaction on Dispatch's reply), the
 "low confidence" and "no answer" queues (need a signal from the loop), Vocabulary, Answer rules,
 Approved answers, and Test questions with a Publish step.
+
+## §305 — Tune Dispatch: rating from Slack, two queues, Vocabulary, Answer rules, Approved answers and Test questions behind a Publish
+
+Dan, after §304: "build these next: … rating from Slack, queues for low-confidence or unanswered
+questions, Vocabulary, Answer rules, Approved answers, and Test questions with a Publish step."
+And, on the Library: "can we make sure we can group these things too… and do multi upload for
+URLs… also the modal needs to close after I have added a link".
+
+- **Rating from Slack.** Dispatch's reply in Slack ends with "👍 Helpful" and "👎 Not helpful"
+  (`DISPATCH_SLACK_ACTIONS.RATE_UP/RATE_DOWN`, value `<conversationId>:<turn>`). Buttons, not
+  reactions, so the Slack app's configuration doesn't change: they go through the existing
+  interactions endpoint. Each asks first, with the same share notice the panel shows (a test
+  checks they match). Only the asker can rate (`rateAnswer` reads their own chat; anyone else gets
+  an ephemeral "Only the person who asked…"), and the buttons are replaced by what happened.
+- **Two queues: No answer and Low confidence.** `answerSignal` (`src/lib/dispatch/tuning.ts`,
+  pure) reads an answer: "couldn't find / don't have" in its opening is *no answer*; two or more
+  hedges is *low confidence*; one hedge is just how people talk. The panel shows a line under such
+  an answer ("Dispatch couldn't answer this. Send to Super Admins" / "…wasn't sure… Flag for
+  review"), which opens the same thumbs-down form with its share notice. **Nothing is sent
+  automatically**: chats stay private, so a gap reaches the audit only when the person sends it.
+  The rating stores the signal (`DispatchAnswerRating.signal`), and the audit has two new filters
+  with open counts.
+- **Vocabulary, Answer rules, Approved answers** (new tabs on Settings → Dispatch → Tuning,
+  `tuning-editors.tsx`). Edited as a **draft** (`DispatchTuningVersion`, status `draft`); live
+  Dispatch reads only the latest **published** version (`liveTuning`). Vocabulary (term, meaning,
+  other names) and the rules (five switches: name the source, never guess, flag information older
+  than N days, answer first, British English; plus up to 20 of your own) go to Dispatch as a
+  **second, separately cached system block** (`tuningPromptBlock`), so the shared prompt's cache
+  is untouched. An approved answer is matched to a question by shared words, with vocabulary folded
+  in (`matchApproved`, 0.6 overlap, at most two, client-filtered) and added beside the question as
+  `<approved_answers>`; `isAddedBlock` keeps it (and the Slack context) out of what the panel and
+  the ratings treat as the person's words. A rated answer opens straight into "Add to approved
+  answers" or "Add to test questions".
+- **Test questions and Publish.** A test is a question, the client it's asked in, what a right
+  answer must say and must not say (case and markdown ignored, `checkTestAnswer`). Run one or all,
+  on the draft: each really asks Dispatch (`runTurn` with the draft's tuning; it counts against the
+  AI budget like any question), then deletes the chat it made, in `finally`. The **publish bar**
+  over every tab says how many changes the draft has, and how many tests pass on it (a run only
+  counts if it came after the draft last changed). Publish takes an optional note; History puts an
+  earlier version back in the draft. Publishing an unchanged draft is refused (409). Audited:
+  `dispatch.tuning_publish`, `dispatch.tuning_restore`.
+- **Library: groups, several links, and the dialog closes.** Any entry can go in a named group
+  (`LibraryFile.group`); the table shows each group under its own heading, folded or open, with a
+  group filter, "Add to a group" on the row's ⋯ menu and in the bulk bar. "Add links" takes one
+  link per line (up to 20), read one after another with a line each; when every one went in, the
+  dialog closes and says so, and any that failed stay, with why. Dispatch's library list shows the
+  group.
+- Schema, additive only: `DispatchAnswerRating.signal`, `LibraryFile.group`, and the
+  `DispatchTuningVersion` and `DispatchTestQuestion` tables. Every function is scoped by
+  workspace; the isolation fixtures seed both new tables per business (0 leaks).
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` (limits, the prompt block, matching,
+  changes, the test check, `answerSignal`, `isAddedBlock`, `splitLinks`, the share notice),
+  `server/dispatch/__tests__/tuning-config.test.ts` (publish refuses no change; a test run uses the
+  draft and deletes its chat even when Dispatch fails), and the Slack rating blocks in
+  `slack-format.test.ts`.
