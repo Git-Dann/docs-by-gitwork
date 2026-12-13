@@ -33,13 +33,16 @@ afterEach(() => {
   vi.clearAllMocks();
 });
 
+let qc = new QueryClient();
+
 function render(total: number) {
   host = document.createElement("div");
   document.body.appendChild(host);
   const root = createRoot(host);
+  qc = new QueryClient();
   act(() =>
     root.render(
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={qc}>
         <PublishBar state={state(total)} />
       </QueryClientProvider>,
     ),
@@ -66,6 +69,59 @@ describe("discarding the tuning draft (§311)", () => {
     expect(url).toBe("/api/dispatch/tuning/config");
     expect(init.method).toBe("PUT");
     expect(JSON.parse(init.body).config.rules.custom).toEqual(["Quote prices without VAT"]);
+  });
+});
+
+describe("discard and Undo don't race other edits (§311)", () => {
+  it("refuses Undo once the draft has been edited since, rather than wiping the edit", async () => {
+    t.apiFetch.mockResolvedValue(state(0));
+    render(1);
+    await act(async () => discardButton()!.click());
+    // Someone adds a term after the discard.
+    qc.setQueryData(["dispatch-tuning-config"], { ...state(1), draft: { ...EMPTY_CONFIG, vocabulary: [{ id: "v9", term: "SOW", meaning: "Statement of work", aliases: [] }] } });
+    await expect(act(async () => t.undo.mock.calls[0][1]())).rejects.toThrow(/changed since/);
+    expect(t.apiFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("waits for a save already in flight before discarding", async () => {
+    let release: (v: unknown) => void = () => {};
+    const order: string[] = [];
+    t.apiFetch.mockImplementation(async (url: string) => {
+      order.push(url);
+      if (order.length === 1) await new Promise((r) => (release = r));
+      return state(0);
+    });
+    const { useSaveDraft } = await import("@/components/settings/tuning-editors");
+    let save: ReturnType<typeof useSaveDraft> = async () => false;
+    function Saver() {
+      save = useSaveDraft();
+      return null;
+    }
+    host = document.createElement("div");
+    document.body.appendChild(host);
+    const root = createRoot(host);
+    qc = new QueryClient();
+    qc.setQueryData(["dispatch-tuning-config"], state(1));
+    act(() =>
+      root.render(
+        <QueryClientProvider client={qc}>
+          <Saver />
+          <PublishBar state={state(1)} />
+        </QueryClientProvider>,
+      ),
+    );
+    let saved: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      saved = save((d) => d);
+    });
+    await act(async () => discardButton()!.click());
+    expect(order).toEqual(["/api/dispatch/tuning/config"]);
+    await act(async () => {
+      release(undefined);
+      await saved;
+    });
+    await act(async () => {});
+    expect(order).toEqual(["/api/dispatch/tuning/config", "/api/dispatch/tuning/discard"]);
   });
 });
 

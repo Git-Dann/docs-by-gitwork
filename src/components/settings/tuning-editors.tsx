@@ -84,6 +84,13 @@ export function useTuningState() {
 /** Saves run one at a time, across every editor on the page. */
 let saving: Promise<unknown> = Promise.resolve();
 
+/** Run `job` after every save already queued, and hold later saves until it's done (§311). */
+function queued<T>(job: () => Promise<T>): Promise<T> {
+  const run = saving.then(job);
+  saving = run.catch(() => undefined);
+  return run;
+}
+
 /**
  * Saves the draft. `update` is applied to the LATEST draft in the cache when the save's turn
  * comes, not to what the editor last rendered, so two quick edits (two switches, two deletes)
@@ -93,7 +100,7 @@ export function useSaveDraft() {
   const queryClient = useQueryClient();
   const toast = useToast();
   return (update: (draft: TuningConfig) => TuningConfig, done?: string): Promise<boolean> => {
-    const run = saving.then(async () => {
+    return queued(async () => {
       const current = queryClient.getQueryData<TuningStateReply>(CONFIG_KEY)?.draft;
       if (!current) return false;
       try {
@@ -106,8 +113,6 @@ export function useSaveDraft() {
         return false;
       }
     });
-    saving = run;
-    return run;
   };
 }
 
@@ -246,15 +251,25 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
   }
 
   async function discard() {
-    const before = state.draft;
     setBusy(true);
     try {
-      const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/discard", { method: "POST", headers: JSON_HEADERS });
-      queryClient.setQueryData(CONFIG_KEY, out);
-      toast.undo(live ? `Draft discarded. Back to version ${live.version}.` : "Draft discarded.", async () => {
-        const back = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config: before }) });
-        queryClient.setQueryData(CONFIG_KEY, back);
+      // In the save queue, so an edit still saving can't land after the discard and bring the
+      // old draft back, and the draft kept for Undo includes it (§311).
+      const { before, after } = await queued(async () => {
+        const prior = queryClient.getQueryData<TuningStateReply>(CONFIG_KEY)?.draft ?? state.draft;
+        const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/discard", { method: "POST", headers: JSON_HEADERS });
+        queryClient.setQueryData(CONFIG_KEY, out);
+        return { before: prior, after: out.draft };
       });
+      toast.undo(live ? `Draft discarded. Back to version ${live.version}.` : "Draft discarded.", () =>
+        queued(async () => {
+          // Only if nothing has been edited since: putting the whole old draft back would wipe it.
+          const now = queryClient.getQueryData<TuningStateReply>(CONFIG_KEY)?.draft;
+          if (JSON.stringify(now) !== JSON.stringify(after)) throw new Error("The draft has changed since it was discarded.");
+          const back = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config: before }) });
+          queryClient.setQueryData(CONFIG_KEY, back);
+        }),
+      );
     } catch (err) {
       toast.error(err instanceof Error ? err.message : "That didn't discard.");
     } finally {

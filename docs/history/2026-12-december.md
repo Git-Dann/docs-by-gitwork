@@ -4519,6 +4519,10 @@ are unpublished changes.
 - It's an Undo toast: Undo PUTs the discarded draft back through the ordinary save, so the inverse
   is real and goes through the same validation.
 - Like any draft edit, it makes earlier test runs on the draft stale.
+- **Fixed after review:** Discard and its Undo now wait in the same save queue as every editor, so
+  an edit still saving can't land after the discard and bring the old draft back. Undo is refused
+  ("Couldn't undo: the draft has changed since it was discarded") once anything has been edited
+  after the discard, rather than putting the whole old draft back over that edit.
 - Tested: `server/dispatch/__tests__/tuning-config.test.ts` (caller's business only, empty when
   nothing is live) and `components/settings/__tests__/tuning-discard.test.tsx` (not offered with
   no changes; Undo sends the old draft).
