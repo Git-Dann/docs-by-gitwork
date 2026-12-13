@@ -4493,3 +4493,17 @@ Appearance, API, Audit log), so it jumped up and down as you moved between them.
 - Checked in Chromium with classic scrollbars at 1440px: the rail is at x 312, y 108 on all 18
   sections, before and after scrolling 400px.
 
+## §310 — Tune Dispatch: Preview what the draft tells Dispatch
+
+Vocabulary and answer rules were edited blind: nothing showed what Dispatch would actually be
+told, or which approved answers a question would bring in. The publish bar now has **Preview**.
+
+- It shows the exact block the draft's vocabulary and rules become (`tuningPromptBlock`, the
+  function `runTurn` uses), or "Nothing yet" on an empty draft.
+- **Try a question** lists every approved answer the question would match, best first, with how
+  alike it is and which client it's for (`previewMatches`: the same scoring as `matchApproved`,
+  across all clients). Worth it after §308 made matching stricter.
+- Worked out in the browser from the draft: nothing is sent, no AI is called.
+- Tested: `components/settings/__tests__/tuning-preview.test.tsx`. Checked in a browser at 1440px
+  and 390px: no page errors, no sideways scroll.
+

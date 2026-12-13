@@ -323,7 +323,8 @@ numbered `published` rows; `src/server/dispatch/tuning-config.ts`, pure rules in
 matching approved answer is added beside the question as `<approved_answers>`. Each time one is
 handed over (never on a test run) a `DispatchApprovedUse` row is written; the Approved answers
 tab shows "Used N times in 90 days · last …", or "Not live yet" for one only in the draft
-(§307). The rows are purged at 90 days. Routes (Super
+(§307). The rows are purged at 90 days. The publish bar's Preview shows the block the draft becomes and which
+approved answers a question would match (`previewMatches`, §310). Routes (Super
 Admins): `GET`/`PUT /api/dispatch/tuning/config`, `POST …/publish {note?}`,
 `POST …/restore {version}`, `GET`/`POST …/tests`, `PATCH`/`DELETE …/tests/[id]`,
 `POST …/tests/[id]/run {on: "draft"|"live"}`. A test run asks Dispatch for real and deletes the

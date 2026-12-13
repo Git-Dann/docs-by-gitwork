@@ -177,6 +177,17 @@ export function questionMatch(a: string, b: string, vocab: VocabEntry[] = []): n
 
 export const APPROVED_MATCH_MIN = 0.6;
 
+/**
+ * For Tuning's "Try a question" (§310): every approved answer the question would match, any
+ * client, best first, so a Super Admin can see what a question pulls in before publishing.
+ */
+export function previewMatches(config: TuningConfig, question: string): { answer: ApprovedAnswer; score: number }[] {
+  return config.approved
+    .map((answer) => ({ answer, score: questionMatch(question, answer.question, config.vocabulary) }))
+    .filter((m) => m.score >= APPROVED_MATCH_MIN)
+    .sort((a, b) => b.score - a.score);
+}
+
 /** The approved answers a question most likely means (at most two), for this client's chat. */
 export function matchApproved(config: TuningConfig, question: string, clientId: string | null): { answer: ApprovedAnswer; score: number }[] {
   return config.approved

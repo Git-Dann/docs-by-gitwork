@@ -1065,3 +1065,4 @@ be resolved by reading. Do not renumber either one.
 - **§307** — Tune Dispatch shows which approved answers get used
 - **§308** — Tune Dispatch, reviewed: phrases match, counts agree, publishes queue
 - **§309** — The Settings rail stays put
+- **§310** — Tune Dispatch: Preview what the draft tells Dispatch
