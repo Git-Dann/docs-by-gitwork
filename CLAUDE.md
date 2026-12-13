@@ -1074,3 +1074,7 @@ be resolved by reading. Do not renumber either one.
 - **§316** — Tune Dispatch: find a term or an approved answer
 - **§317** — Tune Dispatch: History says what each version changed
 - **§318** — Tune Dispatch: copy the vocabulary as a list
+- **§319** — Tune Dispatch: find a test question
+- **§320** — Tune Dispatch: run only the tests that failed
+- **§321** — Tune Dispatch: approved answers nobody is using
+- **§322** — Tune Dispatch: a name two terms share is flagged

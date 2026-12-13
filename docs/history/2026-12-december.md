@@ -4627,3 +4627,31 @@ pastes back as the same terms.
   term as "Already a term"; take them out first to replace them.
 - Tested: `lib/dispatch/__tests__/tuning-config.test.ts` (the round trip) and
   `components/settings/__tests__/tuning-vocab-paste.test.tsx` (the clipboard).
+
+## §319 — Tune Dispatch: find a test question
+
+Test questions (up to 50) get the same Find box as Vocabulary and Approved answers (§316) once
+there are more than eight: question, client ("Any client" for one that applies to all) and the
+facts it must or must not say.
+
+## §320 — Tune Dispatch: run only the tests that failed
+
+After fixing what made a test fail, Run all asked Dispatch every question again. **Run N that
+failed** runs only the ones whose last run didn't pass. It isn't offered when every test failed,
+since Run all then does the same.
+
+## §321 — Tune Dispatch: approved answers nobody is using
+
+Approved answers already said "used N times" (§307). When a published answer hasn't been handed
+to Dispatch in the last 90 days, the list gets **All / Not used in 90 days**, to find the ones to
+reword or take out. An answer only in the draft isn't counted, since it can't have been used yet.
+
+## §322 — Tune Dispatch: a name two terms share is flagged
+
+Dispatch searches for every name a term has, so a name given to two terms points it at both.
+A Vocabulary row now warns when one of its other names is another term, or is also another
+term's other name ("“brief” is also a name for Brief"), case ignored (`vocabClashes` in
+`src/lib/dispatch/tuning-config.ts`). It only warns; saving is unchanged.
+
+- §319–§322 tested in `components/settings/__tests__/tuning-lists.test.tsx` and
+  `lib/dispatch/__tests__/tuning-config.test.ts`.
