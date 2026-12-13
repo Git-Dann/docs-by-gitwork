@@ -4601,3 +4601,16 @@ Vocabulary easy to get. Once either list has more than eight entries it gets a *
   still go through the draft queue as before.
 - Tested: `components/settings/__tests__/tuning-find.test.tsx`. Checked in a browser at 1280px
   and 390px with sixteen terms: one row left for "meaning 4", "1 of 16", no sideways scroll.
+
+## §317 — Tune Dispatch: History says what each version changed
+
+History listed published versions by number, date, who and note, so "Put in draft" was a guess
+about what you would get back. Each version now has **N changes**, which opens the same list the
+publish dialog shows (§312): what that version added, took out, edited or turned on or off,
+compared with the version before it.
+
+- `tuningState` reads one version more than it lists (21 for 20), so the oldest listed version
+  is compared with its real predecessor. The very first version is compared with an empty
+  config, so it lists everything it added. A version that changed nothing says so.
+- Tested: `server/dispatch/__tests__/tuning-config.test.ts` and
+  `components/settings/__tests__/tuning-history.test.tsx`.
