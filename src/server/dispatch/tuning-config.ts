@@ -116,14 +116,26 @@ export class NothingToPublishError extends Error {
 
 /** Make the draft live as the next version. */
 export async function publishDraft(user: EffectiveUser, note: string | null): Promise<{ version: number }> {
-  const [draft, live] = await Promise.all([draftRow(user.workspaceId), latestPublished(user.workspaceId)]);
-  const config = readConfig(draft.config);
-  if (configChanges(config, readConfig(live?.config)).total === 0) throw new NothingToPublishError("Nothing has changed since the last publish.");
-  const version = (live?.version ?? 0) + 1;
-  await prisma.dispatchTuningVersion.create({
-    data: { workspaceId: user.workspaceId, status: "published", version, config: json(config), note: note?.trim().slice(0, 300) || null, createdById: user.id, publishedById: user.id },
+  const draft = await draftRow(user.workspaceId);
+  // One publish at a time per business: two Super Admins pressing Publish together would both
+  // read v3 and write v4. A transaction-scoped advisory lock (no unique constraint: a new
+  // @unique is refused by the deploy's db push, CLAUDE.md §2) makes the second wait and read v4.
+  return prisma.$transaction(async (tx) => {
+    await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`dispatch-tuning-publish:${user.workspaceId}`}))`;
+    const live = await tx.dispatchTuningVersion.findFirst({
+      where: { workspaceId: user.workspaceId, status: "published" },
+      orderBy: { version: "desc" },
+      select: { version: true, config: true },
+    });
+    const current = await tx.dispatchTuningVersion.findUnique({ where: { id: draft.id }, select: { config: true } });
+    const config = readConfig(current?.config ?? draft.config);
+    if (configChanges(config, readConfig(live?.config)).total === 0) throw new NothingToPublishError("Nothing has changed since the last publish.");
+    const version = (live?.version ?? 0) + 1;
+    await tx.dispatchTuningVersion.create({
+      data: { workspaceId: user.workspaceId, status: "published", version, config: json(config), note: note?.trim().slice(0, 300) || null, createdById: user.id, publishedById: user.id },
+    });
+    return { version };
   });
-  return { version };
 }
 
 /** Put an earlier version back in the draft (it isn't live until it's published). */
@@ -267,6 +279,9 @@ export async function runTest(user: EffectiveUser, id: string, on: "draft" | "li
   const { runTurn } = await import("./assistant/loop");
   const clientId = test.clientId ?? activeOnly(await ownClients(user))[0]?.id;
   const got = { answer: "", problem: null as string | null, conversationId: null as string | null };
+  // When the config was read, not when the run ended: a draft saved mid-run (it can take two
+  // minutes) is newer than this result, so the result mustn't count for it.
+  const startedAt = new Date();
   const [config, live] = on === "draft" ? [await draftTuning(user.workspaceId), null] : [null, await latestPublished(user.workspaceId)];
   try {
     if (!clientId) throw new Error("There's no client to ask about. Pick one for this test.");
@@ -311,7 +326,7 @@ export async function runTest(user: EffectiveUser, id: string, on: "draft" | "li
   const row = await prisma.dispatchTestQuestion.update({
     where: { id: test.id },
     data: {
-      lastRunAt: new Date(),
+      lastRunAt: startedAt,
       lastRanOn: on === "draft" ? "draft" : `v${live?.version ?? 0}`,
       lastPassed: answer.trim() ? check.passed : false,
       lastAnswer: shown.slice(0, 8000),

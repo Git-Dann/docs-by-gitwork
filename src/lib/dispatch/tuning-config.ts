@@ -126,20 +126,44 @@ export function words(s: string): string[] {
     .filter((w) => w.length > 1 && !STOP.has(w));
 }
 
-/** Folds each alias onto its term, so "SOW" and "statement of work" count as the same word. */
+/**
+ * Folds each term and alias onto one token, so "SOW" and "statement of work" count as the same
+ * word. Phrases are matched as runs of words, longest first; a term with no words left after the
+ * stopwords (an "IT") is skipped rather than folding everything onto nothing.
+ */
 function canonical(vocab: VocabEntry[]): (w: string[]) => string[] {
-  const map = new Map<string, string>();
+  const phrases: { ws: string[]; key: string }[] = [];
   for (const v of vocab) {
-    const key = words(v.term).join(" ");
+    const keyWords = words(v.term);
+    if (!keyWords.length) continue;
+    const key = keyWords.join("_");
     for (const a of [v.term, ...v.aliases]) {
       const ws = words(a);
-      if (ws.length === 1) map.set(ws[0], key);
+      if (ws.length) phrases.push({ ws, key });
     }
   }
-  return (ws) => ws.map((w) => map.get(w) ?? w);
+  phrases.sort((x, y) => y.ws.length - x.ws.length);
+  return (ws) => {
+    const out: string[] = [];
+    for (let i = 0; i < ws.length; ) {
+      const hit = phrases.find((p) => p.ws.every((w, j) => ws[i + j] === w));
+      if (hit) {
+        out.push(hit.key);
+        i += hit.ws.length;
+      } else {
+        out.push(ws[i]);
+        i += 1;
+      }
+    }
+    return out;
+  };
 }
 
-/** How alike two questions are: shared words over the smaller set, 0–1. */
+/**
+ * How alike two questions are: shared words over the smaller set, 0–1. With two or more words on
+ * either side it needs at least two in common, so a one-word question ("Acme?") doesn't match
+ * every approved answer that mentions Acme.
+ */
 export function questionMatch(a: string, b: string, vocab: VocabEntry[] = []): number {
   const fold = canonical(vocab);
   const A = new Set(fold(words(a)));
@@ -147,6 +171,7 @@ export function questionMatch(a: string, b: string, vocab: VocabEntry[] = []): n
   if (!A.size || !B.size) return 0;
   let shared = 0;
   for (const w of A) if (B.has(w)) shared++;
+  if (shared < Math.min(2, Math.max(A.size, B.size))) return 0;
   return shared / Math.min(A.size, B.size);
 }
 

@@ -707,6 +707,8 @@ export interface DispatchReviewInput {
   lowConfidence: number;
   /** The oldest open one, ISO. */
   oldestAt: string | null;
+  /** The newest open one, ISO: part of the fingerprint, so a swap (one resolved, one new) still shows. */
+  newestAt?: string | null;
 }
 
 /**
@@ -730,7 +732,7 @@ export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
       href: "/app/settings/tuning",
       action: "Review",
       since: r.oldestAt,
-      fingerprint: String(r.open),
+      fingerprint: `${r.open}:${r.newestAt ?? ""}`,
     },
   ];
 }

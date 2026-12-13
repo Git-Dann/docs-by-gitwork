@@ -1063,3 +1063,4 @@ be resolved by reading. Do not renumber either one.
 - **§305** — Tune Dispatch: rating from Slack, two queues, Vocabulary, Answer rules, Approved answers and Test questions behind a Publish
 - **§306** — Dispatch reviews reach Super Admins in Needs you, and Slack in numbers
 - **§307** — Tune Dispatch shows which approved answers get used
+- **§308** — Tune Dispatch, reviewed: phrases match, counts agree, publishes queue

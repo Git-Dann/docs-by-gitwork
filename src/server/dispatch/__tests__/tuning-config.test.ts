@@ -9,7 +9,8 @@ const db = vi.hoisted(() => ({
   delActions: vi.fn((a: unknown) => ({ op: "actions", a })),
   delMessages: vi.fn((a: unknown) => ({ op: "messages", a })),
   delConv: vi.fn((a: unknown) => ({ op: "conv", a })),
-  transaction: vi.fn(async (ops: unknown[]) => ops),
+  transaction: vi.fn(async (ops: unknown): Promise<unknown> => ops),
+  lock: vi.fn(async () => 1),
   runTurn: vi.fn(),
   versionFindMany: vi.fn(),
   testFindMany: vi.fn(async () => []),
@@ -36,6 +37,16 @@ vi.mock("@/server/dispatch/assistant/loop", () => ({ runTurn: db.runTurn }));
 
 const { publishDraft, runTest, tuningState, NothingToPublishError } = await import("../tuning-config");
 
+// An interactive transaction runs its callback with a client that has the same tables plus the lock.
+db.transaction.mockImplementation(async (ops: unknown) =>
+  typeof ops === "function"
+    ? (ops as (tx: unknown) => Promise<unknown>)({
+        $executeRaw: db.lock,
+        dispatchTuningVersion: { findFirst: db.versionFindFirst, create: db.versionCreate, findUnique: async () => ({ config: DRAFT.config }) },
+      })
+    : ops,
+);
+
 const user = { id: "u1", workspaceId: "w1" } as Parameters<typeof publishDraft>[0];
 const DRAFT = { id: "d1", config: { rules: { custom: ["Quote prices without VAT"] } }, updatedAt: new Date() };
 const TEST = { id: "t1", question: "Day rate?", clientId: "c1", mustInclude: ["£650"], mustNotInclude: [], lastRunAt: null, lastRanOn: null, lastPassed: null, lastAnswer: null, lastDetail: null };
@@ -53,6 +64,9 @@ describe("publishing (§305)", () => {
     db.versionFindFirst.mockImplementation(async ({ where }: { where: { status: string } }) => (where.status === "draft" ? DRAFT : { id: "p1", version: 3, config: {} }));
     await expect(publishDraft(user, "  VAT rule  ")).resolves.toEqual({ version: 4 });
     expect(db.versionCreate.mock.calls[0][0].data).toMatchObject({ workspaceId: "w1", status: "published", version: 4, note: "VAT rule", publishedById: "u1" });
+    // The business's publish lock is taken first, so two at once can't both write v4.
+    expect(db.lock).toHaveBeenCalledTimes(1);
+    expect(db.lock.mock.invocationCallOrder[0]).toBeLessThan(db.versionCreate.mock.invocationCallOrder[0]);
   });
 });
 

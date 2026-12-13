@@ -141,7 +141,8 @@ const WINDOW_DAYS = 90;
 
 function whereFor(filter: AuditFilter) {
   if (filter === "review") return { rating: "down", status: "open" };
-  if (filter === "no_answer" || filter === "low_confidence") return { rating: "down", signal: filter };
+  // The two queues are what still needs a look, as their badges count (open only).
+  if (filter === "no_answer" || filter === "low_confidence") return { rating: "down", status: "open", signal: filter };
   if (filter === "down") return { rating: "down" };
   if (filter === "up") return { rating: "up" };
   return { rating: "down", status: "resolved" };
@@ -199,7 +200,8 @@ export async function listRatings(
   const [all, rows] = await Promise.all([
     prisma.dispatchAnswerRating.findMany({ where: { workspaceId, createdAt: { gte: since } }, select: { rating: true, status: true, signal: true } }),
     prisma.dispatchAnswerRating.findMany({
-      where: { workspaceId, ...whereFor(filter) },
+      // The same window as the counts, so nothing is listed that isn't counted.
+      where: { workspaceId, createdAt: { gte: since }, ...whereFor(filter) },
       orderBy: { createdAt: "desc" },
       take: 200,
       select: SUMMARY_SELECT,
