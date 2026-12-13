@@ -5,7 +5,7 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, CommandLineIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuItem, menuPanel } from "../../ui/menu-styles";
@@ -28,6 +28,9 @@ import { BrandChecksButton, type SlideCheck } from "./brand-checks-button";
 import { cloneLayers, parseClipboard } from "./selection";
 import type { Layer } from "./model";
 import { useCanvas } from "./use-canvas";
+import { ShortcutsDialog } from "./shortcuts-dialog";
+import { copyStyle, readCopiedStyle } from "./style-clipboard";
+import { flipPatches, pasteStylePatches } from "./tools";
 
 // Copy and paste between designs, tabs and Studio sessions: the copied layers are kept in this
 // browser's storage, not the system clipboard, so nothing else on the computer is overwritten.
@@ -149,6 +152,7 @@ export function CanvasWorkspace() {
   const [scale, setScale] = useState<ExportScale>(2);
   const [busy, setBusy] = useState(false);
   const [galleryOpen, setGalleryOpen] = useState(false);
+  const [keysOpen, setKeysOpen] = useState(false);
   const pasteCount = useRef(0);
   // "Download all sizes": the design re-laid for every size, drawn off-screen while it exports
   const [batch, setBatch] = useState<CanvasDoc[] | null>(null);
@@ -295,6 +299,46 @@ export function CanvasWorkspace() {
       if (typing) return; // let the inline editor / inputs handle their own keys
       const ids = api.selectedIds;
       const key = e.key.toLowerCase();
+      if (e.key === "?") {
+        e.preventDefault();
+        setKeysOpen(true);
+        return;
+      }
+      // copy / paste a style (§330): by key code, since ⌥ changes the character on a Mac
+      if (mod && e.altKey && e.code === "KeyC" && api.selection.length === 1) {
+        e.preventDefault();
+        copyStyle(api.selection[0]);
+        return;
+      }
+      if (mod && e.altKey && e.code === "KeyV" && ids.length) {
+        const style = readCopiedStyle();
+        if (!style) return;
+        e.preventDefault();
+        api.updateMany(pasteStylePatches(api.doc.layers, ids, style));
+        return;
+      }
+      // stepping through the stack (§333)
+      if (mod && (e.code === "BracketRight" || e.code === "BracketLeft") && ids.length) {
+        e.preventDefault();
+        const up = e.code === "BracketRight";
+        api.restackMany(ids, e.shiftKey ? (up ? "front" : "bottom") : up ? "forward" : "back");
+        return;
+      }
+      // hide or show (§327)
+      if (mod && e.shiftKey && key === "h" && ids.length) {
+        e.preventDefault();
+        const hide = api.selection.some((l) => !l.hidden);
+        const patches: Record<string, { hidden: boolean }> = {};
+        for (const id of ids) patches[id] = { hidden: hide };
+        api.updateMany(patches);
+        return;
+      }
+      // flip (§326)
+      if (!mod && e.shiftKey && (key === "h" || key === "v") && ids.length) {
+        e.preventDefault();
+        api.updateMany(flipPatches(api.doc.layers, ids, key === "h" ? "x" : "y"));
+        return;
+      }
       if (mod && key === "a") {
         e.preventDefault();
         api.selectMany(api.doc.layers.filter((l) => !l.locked).map((l) => l.id));
@@ -515,6 +559,8 @@ export function CanvasWorkspace() {
             <LogoRailButton options={logoOptions} onAdd={addLogo} />
             <RailButton onClick={() => addShape("rect")} icon={<Squares2X2Icon className="h-5 w-5" />} label="Rect" title="Add rectangle" />
             <RailButton onClick={() => addShape("ellipse")} icon={<StopIcon className="h-5 w-5 rounded-full" />} label="Ellipse" title="Add ellipse" />
+            <span className="mx-1.5 my-1 h-px bg-[var(--border-2)]" />
+            <RailButton onClick={() => setKeysOpen(true)} icon={<CommandLineIcon className="h-5 w-5" />} label="Keys" title="Keyboard shortcuts (?)" />
           </div>
 
           <div className="flex min-w-0 flex-1 flex-col gap-2.5">
@@ -536,6 +582,7 @@ export function CanvasWorkspace() {
         </div>
       ) : null}
 
+      <ShortcutsDialog open={keysOpen} onClose={() => setKeysOpen(false)} />
       <TemplateGallery open={galleryOpen} onClose={() => setGalleryOpen(false)} api={api} brand={brand} clientKey={clientKeyOf(brand.slug)} />
     </div>
   );

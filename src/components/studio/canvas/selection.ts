@@ -27,9 +27,9 @@ export function rectFromPoints(a: { x: number; y: number }, b: { x: number; y: n
 
 const overlaps = (a: Box, b: Box) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
 
-/** The ids a marquee catches: every unlocked layer it touches, as in Figma. */
+/** The ids a marquee catches: every unlocked, shown layer it touches, as in Figma. */
 export function marqueeHits(layers: Layer[], rect: Box): string[] {
-  return layers.filter((l) => !l.locked && overlaps(layerBounds(l), rect)).map((l) => l.id);
+  return layers.filter((l) => !l.locked && !l.hidden && overlaps(layerBounds(l), rect)).map((l) => l.id);
 }
 
 export type AlignMode = "left" | "center" | "right" | "top" | "middle" | "bottom";

@@ -13,6 +13,8 @@ import {
   ChevronDoubleUpIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  EyeIcon,
+  EyeSlashIcon,
   LockClosedIcon,
   LockOpenIcon,
   Square2StackIcon,
@@ -27,6 +29,8 @@ import type { Fill } from "../screenshots/config";
 import { CANVAS_SIZES, brandLogoOptions, fontStack, imageLook, sizeById, type ImageLayer, type Layer, type ShapeLayer, type TextLayer } from "./model";
 import { alignPatches, distributePatches, type AlignMode } from "./selection";
 import type { CanvasApi } from "./use-canvas";
+import { fillCanvasPatch, fitCanvasPatch, flipPatches, matchSizePatches, pasteStylePatches } from "./tools";
+import { copyStyle, readCopiedStyle } from "./style-clipboard";
 
 function readFileAsDataUrl(file: File, cb: (url: string) => void) {
   const r = new FileReader();
@@ -244,6 +248,16 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
           <AlignBtn onClick={() => alignY("middle")} aria="Align middle vertically" bar={{ x: 4, y: 6.25, w: 8, h: 3.5 }} />
           <AlignBtn onClick={() => alignY("bottom")} aria="Align bottom" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
         </div>
+        {layer.type === "text" ? null : (
+          <div className="grid grid-cols-2 gap-2">
+            <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={layer.locked} onClick={() => u(fillCanvasPatch(size))} title="Stretch edge to edge">
+              Fill canvas
+            </button>
+            <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={layer.locked} onClick={() => u(fitCanvasPatch(layer, size))} title="As large as fits, keeping its shape, centred">
+              Fit canvas
+            </button>
+          </div>
+        )}
       </Block>
 
       {/* the letter inside each box is its label, so the fields carry no second label above */}
@@ -277,7 +291,57 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
             <FieldInput value={layer.opacity} min={0} max={100} suffix="%" onChange={(n) => u({ opacity: n }, "op")} />
           </Field>
         </div>
+        <FlipButtons api={api} ids={[layer.id]} disabled={layer.locked} />
+        <StyleButtons api={api} />
       </Block>
+    </div>
+  );
+}
+
+/** Flip horizontally / vertically (§326): one undo step for the whole selection. */
+function FlipButtons({ api, ids, disabled }: { api: CanvasApi; ids: string[]; disabled?: boolean }) {
+  const flipped = (a: "flipX" | "flipY") => api.selection.some((l) => l[a]);
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      <button type="button" aria-pressed={flipped("flipX")} className={btnSecondary + " disabled:opacity-45"} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "x"))} title="Flip horizontally (⇧H)">
+        <ArrowsRightLeftIcon className="h-4 w-4" /> Flip
+      </button>
+      <button type="button" aria-pressed={flipped("flipY")} className={btnSecondary + " disabled:opacity-45"} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "y"))} title="Flip vertically (⇧V)">
+        <ArrowsUpDownIcon className="h-4 w-4" /> Flip
+      </button>
+    </div>
+  );
+}
+
+/** Copy one layer's look and paste it onto others (§330). */
+function StyleButtons({ api }: { api: CanvasApi }) {
+  const [, setTick] = useState(0);
+  const copied = readCopiedStyle();
+  const one = api.selection.length === 1 ? api.selection[0] : null;
+  return (
+    <div className="grid grid-cols-2 gap-2">
+      {one ? (
+        <button
+          type="button"
+          className={btnSecondary}
+          title="Copy style (⌥⌘C)"
+          onClick={() => {
+            copyStyle(one);
+            setTick((n) => n + 1);
+          }}
+        >
+          Copy style
+        </button>
+      ) : null}
+      <button
+        type="button"
+        className={btnSecondary + " disabled:opacity-45 " + (one ? "" : "col-span-2")}
+        disabled={!copied}
+        title={copied ? `Paste a ${copied.type} style (⌥⌘V)` : "Copy a style first"}
+        onClick={() => copied && api.updateMany(pasteStylePatches(api.doc.layers, api.selectedIds, copied))}
+      >
+        Paste style
+      </button>
     </div>
   );
 }
@@ -337,6 +401,24 @@ function MultiPanel({ api }: { api: CanvasApi }) {
           </button>
         </div>
         {canSpread ? null : <p className="text-[11px] text-[var(--text-4)]">Select three or more unlocked layers to space them evenly.</p>}
+      </Block>
+      <Block title="Same size">
+        <div className="grid grid-cols-3 gap-2">
+          <button type="button" className={btnSecondary} onClick={() => api.updateMany(matchSizePatches(api.doc.layers, ids, "w"))}>
+            Width
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => api.updateMany(matchSizePatches(api.doc.layers, ids, "h"))}>
+            Height
+          </button>
+          <button type="button" className={btnSecondary} onClick={() => api.updateMany(matchSizePatches(api.doc.layers, ids, "both"))}>
+            Both
+          </button>
+        </div>
+        <p className="text-[11px] text-[var(--text-4)]">Matched to the first layer you selected, each staying centred where it is.</p>
+      </Block>
+      <Block title="Flip and style">
+        <FlipButtons api={api} ids={ids} />
+        <StyleButtons api={api} />
       </Block>
       <p className="px-4 pb-4 text-[11px] text-[var(--text-4)]">Drag any of them to move them together. Shift-click a layer to add or remove it.</p>
     </div>
@@ -426,7 +508,13 @@ function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer
       <div className="flex flex-wrap gap-4 pt-0.5">
         <Toggle checked={layer.uppercase} onChange={(v) => u({ uppercase: v })} label="Uppercase" />
         <Toggle checked={layer.shadow} onChange={(v) => u({ shadow: v })} label="Shadow" />
+        <Toggle checked={!!layer.highlight} onChange={(v) => u({ highlight: v ? brand.colors.accent : null })} label="Highlight" />
       </div>
+      {layer.highlight ? (
+        <Field plain label="Highlight colour">
+          <ColorField value={layer.highlight} onChange={(c) => u({ highlight: c }, "hl")} />
+        </Field>
+      ) : null}
     </>
   );
 }
@@ -658,11 +746,14 @@ function LayersList({ api }: { api: CanvasApi }) {
                 onClick={(e) => (e.shiftKey || e.metaKey || e.ctrlKey ? api.toggleSelect(l.id) : api.select(l.id))}
                 onDoubleClick={() => startRename(l)}
                 title="Double-click to rename · Shift-click to add to the selection"
-                className={"min-w-0 flex-1 truncate text-left " + (l.locked ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}
+                className={"min-w-0 flex-1 truncate text-left " + (l.hidden ? "text-[var(--text-4)]" : l.locked ? "text-[var(--text-3)]" : "text-[var(--text-1)]")}
               >
                 <span className="font-mono text-[9px] uppercase tracking-[0.1em] text-[var(--text-4)]">{l.type}</span> {layerLabel(l)}
               </button>
             )}
+            <IconBtn onClick={() => api.update(l.id, { hidden: !l.hidden })} aria={l.hidden ? "Show layer" : "Hide layer"}>
+              {l.hidden ? <EyeSlashIcon className="h-3.5 w-3.5 text-[var(--text-2)]" /> : <EyeIcon className="h-3.5 w-3.5" />}
+            </IconBtn>
             <IconBtn onClick={() => api.update(l.id, { locked: !l.locked })} aria={l.locked ? "Unlock layer" : "Lock layer"}>
               {l.locked ? <LockClosedIcon className="h-3.5 w-3.5 text-[var(--text-2)]" /> : <LockOpenIcon className="h-3.5 w-3.5" />}
             </IconBtn>

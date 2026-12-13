@@ -49,7 +49,7 @@ export function onPalette(color: string, palette: string[]): boolean {
 function behind(doc: CanvasDoc, index: number, box: Box): string[] | null {
   for (let i = index - 1; i >= 0; i--) {
     const l = doc.layers[i];
-    if (l.type === "text" || !intersects(layerBounds(l), box)) continue; // words behind words don't change the backdrop
+    if (l.hidden || l.type === "text" || !intersects(layerBounds(l), box)) continue; // words behind words don't change the backdrop
     if (l.type === "image") return null; // a picture: unknown
     if (l.type === "shape" && l.opacity >= 90 && contains(layerBounds(l), box) && (l.shape === "rect" || l.rotation === 0)) return fillStops(l.fill);
     return null; // partly covered, or see-through: unknown
@@ -75,13 +75,15 @@ export function brandChecks(doc: CanvasDoc, size: CanvasSize, brand: StudioBrand
   if (!fillStops(doc.background).every((c) => onPalette(c, palette))) out.push({ layerId: null, text: "The background uses a colour outside the brand palette." });
 
   doc.layers.forEach((l, i) => {
+    if (l.hidden) return; // §327: not in the design, so not checked
     const box = layerBounds(l);
     if (l.type === "text") {
       if (!l.text.trim()) return;
       const t = l as TextLayer;
       if (!fonts.has(t.font)) out.push({ layerId: l.id, text: `${name(l)} isn't in one of the brand's fonts.` });
       if (!onPalette(t.color, palette)) out.push({ layerId: l.id, text: `${name(l)} is in a colour outside the brand palette.` });
-      const bg = behind(doc, i, box);
+      // a highlight (§334) is what the words sit on
+      const bg = t.highlight ? [t.highlight] : behind(doc, i, box);
       if (bg) {
         const worst = Math.min(...bg.map((c) => contrastRatio(t.color, c)));
         const min = t.sizePx >= LARGE_TEXT_PX ? AA_LARGE : AA_NORMAL;
