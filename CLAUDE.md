@@ -1078,3 +1078,6 @@ be resolved by reading. Do not renumber either one.
 - **§320** — Tune Dispatch: run only the tests that failed
 - **§321** — Tune Dispatch: approved answers nobody is using
 - **§322** — Tune Dispatch: a name two terms share is flagged
+- **§323** — Tune Dispatch: a test that could never pass is refused
+- **§324** — Tune Dispatch: two approved answers to one question are flagged
+- **§325** — Tune Dispatch: your own rules can be edited, and aren't doubled

@@ -410,6 +410,39 @@ export function vocabClashes(entries: VocabEntry[]): Record<string, string[]> {
   return out;
 }
 
+/** A question as two approved answers would be compared (§324): case, punctuation and spacing ignored. */
+export function sameQuestionKey(q: string): string {
+  return q.toLowerCase().replace(/['’]/g, "").replace(/[^\p{L}\p{N}]+/gu, " ").trim();
+}
+
+/**
+ * Approved answers that ask the same question where both could apply (§324): the same client, or
+ * one of them for every client. Keyed by answer id, a line per clash.
+ */
+export function approvedClashes(entries: ApprovedAnswer[], clientName: (id: string) => string | null = () => null): Record<string, string[]> {
+  const out: Record<string, string[]> = {};
+  const scope = (a: ApprovedAnswer) => (a.clientId ? (clientName(a.clientId) ?? "one client") : "every client");
+  for (const a of entries) {
+    for (const b of entries) {
+      if (a.id === b.id || sameQuestionKey(a.question) !== sameQuestionKey(b.question)) continue;
+      if (a.clientId && b.clientId && a.clientId !== b.clientId) continue;
+      (out[a.id] ??= []).push(`Another approved answer asks the same, for ${scope(b)}`);
+    }
+  }
+  return out;
+}
+
+/** What's wrong with a test's two phrase lists (§323): a phrase in both, or more than are kept. */
+export function testPhraseProblems(must: string[], mustNot: string[], max = 10): string[] {
+  const out: string[] = [];
+  const not = new Set(mustNot.map((x) => x.toLowerCase()));
+  const both = [...new Set(must.filter((x) => not.has(x.toLowerCase())))];
+  if (both.length) out.push(`${both.map((x) => `“${x}”`).join(", ")} can't be in both lists: the test could never pass.`);
+  if (must.length > max) out.push(`Only the first ${max} things it must say are kept.`);
+  if (mustNot.length > max) out.push(`Only the first ${max} things it must not say are kept.`);
+  return out;
+}
+
 /** A list longer than this gets a Find box (§316). */
 export const FIND_FROM = 8;
 
