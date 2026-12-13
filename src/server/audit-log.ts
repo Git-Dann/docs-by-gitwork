@@ -35,6 +35,7 @@ export type AuditAction =
   // §305: a new version of Dispatch's vocabulary, rules and approved answers made live, or an old one restored to the draft.
   | "dispatch.tuning_publish"
   | "dispatch.tuning_restore"
+  | "dispatch.tuning_discard"
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"
   | "platform.workspace.created"

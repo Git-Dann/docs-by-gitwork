@@ -209,6 +209,23 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
     }
   }
 
+  async function discard() {
+    const before = state.draft;
+    setBusy(true);
+    try {
+      const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/discard", { method: "POST", headers: JSON_HEADERS });
+      queryClient.setQueryData(CONFIG_KEY, out);
+      toast.undo(live ? `Draft discarded. Back to version ${live.version}.` : "Draft discarded.", async () => {
+        const back = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config: before }) });
+        queryClient.setQueryData(CONFIG_KEY, back);
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't discard.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
   async function restore(version: number) {
     setBusy(true);
     try {
@@ -243,6 +260,11 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
         <Button type="button" variant="tertiary" size="sm" onClick={() => setPreviewing(true)}>
           Preview
         </Button>
+        {pending ? (
+          <Button type="button" variant="tertiary" size="sm" onClick={discard} disabled={busy}>
+            Discard
+          </Button>
+        ) : null}
         {state.history.length ? (
           <Button type="button" variant="tertiary" size="sm" onClick={() => setHistoryOpen(true)}>
             History

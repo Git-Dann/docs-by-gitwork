@@ -145,6 +145,11 @@ export async function restoreVersion(workspaceId: string, version: number): Prom
   return saveDraft(workspaceId, readConfig(row.config));
 }
 
+/** Throw the draft away: it goes back to what's live (empty if nothing is). §311 */
+export async function discardDraft(workspaceId: string): Promise<TuningConfig> {
+  return saveDraft(workspaceId, await liveTuning(workspaceId));
+}
+
 // ─── Test questions ──────────────────────────────────────────────────────────
 
 export interface TestQuestionRow {

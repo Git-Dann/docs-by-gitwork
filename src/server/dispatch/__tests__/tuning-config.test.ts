@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   versionFindFirst: vi.fn(),
   versionCreate: vi.fn(),
+  versionUpdate: vi.fn(async (_a: { where: { id: string }; data: { config: { rules: { custom: string[] } } } }) => ({})),
   testFindFirst: vi.fn(),
   testUpdate: vi.fn(),
   clients: vi.fn(),
@@ -20,7 +21,7 @@ const db = vi.hoisted(() => ({
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    dispatchTuningVersion: { findFirst: db.versionFindFirst, create: db.versionCreate, findMany: db.versionFindMany },
+    dispatchTuningVersion: { findFirst: db.versionFindFirst, create: db.versionCreate, findMany: db.versionFindMany, update: db.versionUpdate },
     dispatchTestQuestion: { findFirst: db.testFindFirst, update: db.testUpdate, findMany: db.testFindMany },
     dispatchApprovedUse: { groupBy: db.useGroupBy },
     user: { findMany: db.users },
@@ -35,7 +36,7 @@ vi.mock("@/server/dispatch/assistant/scope", () => ({ openScope: vi.fn(async () 
 vi.mock("@/server/dispatch/assistant/own-clients", () => ({ ownClients: vi.fn(async () => []), activeOnly: (x: unknown[]) => x }));
 vi.mock("@/server/dispatch/assistant/loop", () => ({ runTurn: db.runTurn }));
 
-const { publishDraft, runTest, tuningState, NothingToPublishError } = await import("../tuning-config");
+const { discardDraft, publishDraft, runTest, tuningState, NothingToPublishError } = await import("../tuning-config");
 
 // An interactive transaction runs its callback with a client that has the same tables plus the lock.
 db.transaction.mockImplementation(async (ops: unknown) =>
@@ -135,5 +136,27 @@ describe("approved-answer use (§307)", () => {
     const state = await tuningState("w1");
     expect(state.liveApprovedIds).toEqual([]);
     expect(state.approvedUse).toEqual({});
+  });
+});
+
+describe("discarding the draft (§311)", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("puts what's live back in the caller's draft", async () => {
+    const live = { rules: { custom: ["Always say hello"] } };
+    db.versionFindFirst.mockImplementation(async ({ where }: { where: { workspaceId: string; status: string } }) => {
+      expect(where.workspaceId).toBe("w1");
+      return where.status === "draft" ? DRAFT : { id: "p1", version: 3, config: live };
+    });
+    const out = await discardDraft("w1");
+    expect(out.rules.custom).toEqual(["Always say hello"]);
+    expect(db.versionUpdate.mock.calls[0][0].where).toEqual({ id: "d1" });
+    expect(db.versionUpdate.mock.calls[0][0].data.config.rules.custom).toEqual(["Always say hello"]);
+  });
+
+  it("empties the draft when nothing has been published", async () => {
+    db.versionFindFirst.mockImplementation(async ({ where }: { where: { status: string } }) => (where.status === "draft" ? DRAFT : null));
+    const out = await discardDraft("w1");
+    expect(out.rules.custom).toEqual([]);
   });
 });
