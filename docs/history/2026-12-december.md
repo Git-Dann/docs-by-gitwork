@@ -4406,3 +4406,17 @@ URLs… also the modal needs to close after I have added a link".
   `server/dispatch/__tests__/tuning-config.test.ts` (publish refuses no change; a test run uses the
   draft and deletes its chat even when Dispatch fails), and the Slack rating blocks in
   `slack-format.test.ts`.
+
+## §306 — Dispatch reviews reach Super Admins in Needs you
+
+After §305 the Answer audit filled up with thumbs-down ratings and answers Dispatch couldn't give,
+but nothing told a Super Admin they were waiting: Tuning is four clicks deep in Settings.
+
+- **A "Dispatch" source in HQ's Needs you inbox** (`dispatchItems`, `src/lib/needs-you.ts`,
+  pure). One item, not one per rating: "3 Dispatch answers to review", with how many Dispatch
+  couldn't answer or wasn't sure of, dated from the oldest, linking to Settings → Dispatch →
+  Tuning. Its fingerprint is the count, so a snoozed or dismissed item comes back when another
+  rating arrives (the §151 rule).
+- **Super Admins only**, like the Tuning page; it reads open thumbs-down ratings of the last 90
+  days in the person's own business, at most 200.
+- Tested in `src/lib/__tests__/needs-you.test.ts`.

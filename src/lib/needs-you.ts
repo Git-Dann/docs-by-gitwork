@@ -16,7 +16,7 @@
 
 import { careHref } from "@/lib/care-links";
 
-export type NeedsYouSource = "monitors" | "foreman" | "commitments" | "care" | "requests" | "docs" | "pulse";
+export type NeedsYouSource = "monitors" | "foreman" | "commitments" | "care" | "requests" | "docs" | "pulse" | "dispatch";
 
 export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "monitors",
@@ -26,6 +26,7 @@ export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "requests",
   "docs",
   "pulse",
+  "dispatch",
 ];
 
 export type NeedsYouSeverity = "critical" | "warn" | "info";
@@ -112,6 +113,7 @@ export const SOURCE_LABEL: Record<NeedsYouSource, string> = {
   requests: "Requests",
   docs: "Docs",
   pulse: "Pulse",
+  dispatch: "Dispatch",
 };
 
 export const SEVERITY_LABEL: Record<NeedsYouSeverity, string> = {
@@ -154,6 +156,8 @@ export function groupHeadline(source: NeedsYouSource, n: number): string {
       return many ? `${n} documents to follow up` : "1 document to follow up";
     case "pulse":
       return many ? `${n} projects need a look` : "1 project needs a look";
+    case "dispatch":
+      return many ? `${n} Dispatch reviews` : "1 Dispatch review";
   }
 }
 
@@ -694,6 +698,41 @@ export function pulseItems(projects: PulseInput[]): NeedsYouItem[] {
       since: null,
       fingerprint: p.reasons.join("|"),
     }));
+}
+
+export interface DispatchReviewInput {
+  /** Open thumbs-down ratings. */
+  open: number;
+  noAnswer: number;
+  lowConfidence: number;
+  /** The oldest open one, ISO. */
+  oldestAt: string | null;
+}
+
+/**
+ * Super Admins (§305): rated answers waiting in Settings → Dispatch → Tuning. One item, not one
+ * per rating: the audit is where they're worked through. Its fingerprint is the count, so a
+ * snoozed item comes back when another arrives.
+ */
+export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
+  if (r.open <= 0) return [];
+  const gaps = [r.noAnswer ? `${r.noAnswer} it couldn't answer` : null, r.lowConfidence ? `${r.lowConfidence} it wasn't sure of` : null].filter(Boolean);
+  return [
+    {
+      ...base(),
+      id: "dispatch:reviews",
+      source: "dispatch" as const,
+      severity: "info" as const,
+      title: r.open === 1 ? "A Dispatch answer to review" : `${r.open} Dispatch answers to review`,
+      detail: gaps.length ? `Includes ${gaps.join(" and ")}` : "Rated not helpful by the person who asked",
+      why: "Someone rated an answer not helpful, or sent in one Dispatch couldn't give",
+      clientName: null,
+      href: "/app/settings/tuning",
+      action: "Review",
+      since: r.oldestAt,
+      fingerprint: String(r.open),
+    },
+  ];
 }
 
 /** What the list says when nothing needs anyone. */
