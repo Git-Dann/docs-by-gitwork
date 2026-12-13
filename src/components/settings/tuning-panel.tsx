@@ -7,9 +7,15 @@
  * picks why it went wrong, fixes it at the source (a source's weight, right here) and resolves it.
  *
  * Reads ratings only. Chats stay private: a rating is a copy its rater chose to share.
+ *
+ * The second slice (§305) adds tabs beside the audit: Vocabulary, Answer rules, Approved answers
+ * and Test questions (tuning-editors.tsx), all edited as a draft under one Publish bar. The audit
+ * gains two queues, "No answer" and "Low confidence": thumbs-down ratings whose answer Dispatch
+ * itself flagged, sent in by the person from under that answer. A rated answer can go straight
+ * into Approved answers or Test questions.
  */
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { ArrowTopRightOnSquareIcon, CheckCircleIcon, HandThumbDownIcon, HandThumbUpIcon, WrenchScrewdriverIcon } from "@heroicons/react/24/outline";
 import { SettingsCard } from "@/components/settings/settings-card";
@@ -21,10 +27,14 @@ import { LoadingState } from "@/components/ui/motion/loading-state";
 import { apiFetch } from "@/lib/api";
 import { cn, formatRelative } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
+import { Segmented } from "@/components/ui/segmented";
+import { useClientList } from "@/hooks/use-proposals";
+import { ApprovedDialog, ApprovedEditor, PublishBar, RulesEditor, TestDialog, TestsEditor, VocabularyEditor, useSaveDraft, useTuningState } from "@/components/settings/tuning-editors";
 import { PRIORITY_LABEL, PRIORITY_MEANS, type LibraryPriority } from "@/lib/dispatch/library";
-import { CAUSE_FIX, CAUSE_LABEL, ROOT_CAUSES, type RootCause, type TuningSummary } from "@/lib/dispatch/tuning";
+import { CAUSE_FIX, CAUSE_LABEL, ROOT_CAUSES, SIGNAL_LABEL, type AnswerSignal, type RootCause, type TuningSummary } from "@/lib/dispatch/tuning";
 
-type Filter = "review" | "down" | "up" | "resolved";
+type Filter = "review" | "no_answer" | "low_confidence" | "down" | "up" | "resolved";
+type Tab = "audit" | "vocabulary" | "rules" | "approved" | "tests";
 
 interface Row {
   id: string;
@@ -33,6 +43,7 @@ interface Row {
   question: string;
   comment: string | null;
   cause: RootCause | null;
+  signal: AnswerSignal | null;
   by: string | null;
   client: { id: string; name: string } | null;
   createdAt: string;
@@ -51,6 +62,7 @@ interface ListReply {
   summary: TuningSummary;
   ratings: Row[];
   windowDays: number;
+  signals: Record<AnswerSignal, number>;
 }
 
 const KEY = ["dispatch-tuning"] as const;
@@ -59,6 +71,8 @@ const MONO = { fontFamily: "var(--font-mono)" } as const;
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "review", label: "Needs review" },
+  { id: "no_answer", label: "No answer" },
+  { id: "low_confidence", label: "Low confidence" },
   { id: "down", label: "Thumbs down" },
   { id: "up", label: "Thumbs up" },
   { id: "resolved", label: "Resolved" },
@@ -66,14 +80,65 @@ const FILTERS: { id: Filter; label: string }[] = [
 
 const EMPTY_FOR: Record<Filter, string> = {
   review: "Nothing waiting. Every thumbs down has been looked at.",
+  no_answer: "No unanswered questions sent in.",
+  low_confidence: "No unsure answers sent in.",
   down: "No thumbs down yet.",
   up: "No thumbs up yet.",
   resolved: "Nothing resolved yet.",
 };
 
+const TABS: { value: Tab; label: string }[] = [
+  { value: "audit", label: "Answer audit" },
+  { value: "vocabulary", label: "Vocabulary" },
+  { value: "rules", label: "Answer rules" },
+  { value: "approved", label: "Approved answers" },
+  { value: "tests", label: "Test questions" },
+];
+
 export function TuningPanel() {
+  const [tab, setTab] = useState<Tab>("audit");
+  const state = useTuningState();
+  const clientsQ = useClientList();
+  const clientName = useMemo(() => {
+    const m = new Map((clientsQ.data?.clients ?? []).map((c) => [c.id, c.name]));
+    return (id: string) => m.get(id) ?? null;
+  }, [clientsQ.data]);
+
+  return (
+    <div className="space-y-5">
+      <div className="-mx-1 overflow-x-auto px-1">
+        <Segmented label="Tuning" options={TABS} value={tab} onChange={setTab} className="[&_button]:whitespace-nowrap" />
+      </div>
+      {tab !== "audit" ? (
+        state.isLoading ? (
+          <LoadingState label="Opening the draft…" variant="block" />
+        ) : !state.data ? (
+          <p className="text-sm text-[var(--text-3)]">{state.error instanceof Error ? state.error.message : "The draft didn't load."}</p>
+        ) : (
+          <>
+            <PublishBar state={state.data} />
+            {tab === "vocabulary" ? <VocabularyEditor config={state.data.draft} /> : null}
+            {tab === "rules" ? <RulesEditor config={state.data.draft} /> : null}
+            {tab === "approved" ? <ApprovedEditor config={state.data.draft} clientName={clientName} /> : null}
+            {tab === "tests" ? <TestsEditor /> : null}
+          </>
+        )
+      ) : (
+        <>
+          {state.data && state.data.changes.total > 0 ? <PublishBar state={state.data} /> : null}
+          <AnswerAudit />
+        </>
+      )}
+    </div>
+  );
+}
+
+function AnswerAudit() {
   const [filter, setFilter] = useState<Filter>("review");
   const [openId, setOpenId] = useState<string | null>(null);
+  const [adding, setAdding] = useState<{ kind: "approved" | "test"; r: Detail } | null>(null);
+  const tuning = useTuningState();
+  const saveDraft = useSaveDraft();
   const q = useQuery({ queryKey: [...KEY, filter], queryFn: () => apiFetch<ListReply>(`/api/dispatch/tuning?filter=${filter}`), staleTime: 15_000 });
 
   if (q.isLoading) return <LoadingState label="Opening the answer audit…" variant="block" />;
@@ -121,6 +186,7 @@ export function TuningPanel() {
               )}
             >
               {f.label}
+              {f.id === "no_answer" || f.id === "low_confidence" ? (q.data.signals[f.id] ? <span className="ml-1.5 tabular-nums">{q.data.signals[f.id]}</span> : null) : null}
             </button>
           ))}
         </div>
@@ -142,6 +208,7 @@ export function TuningPanel() {
                       {r.by ? <span>{r.by}</span> : null}
                       {r.client ? <span>· {r.client.name}</span> : null}
                       <span>· {formatRelative(r.createdAt)}</span>
+                      {r.signal ? <span className="text-[var(--warning-500)]">· {SIGNAL_LABEL[r.signal]}</span> : null}
                     </span>
                   </span>
                   <span className="shrink-0">
@@ -177,7 +244,27 @@ export function TuningPanel() {
         </ol>
       </SettingsCard>
 
-      {openId ? <RatingDialog id={openId} onClose={() => setOpenId(null)} /> : null}
+      {openId ? (
+        <RatingDialog
+          id={openId}
+          onClose={() => setOpenId(null)}
+          onAdd={(kind, r) => {
+            setOpenId(null);
+            setAdding({ kind, r });
+          }}
+        />
+      ) : null}
+      {adding?.kind === "approved" && tuning.data ? (
+        <ApprovedDialog
+          title="Add to approved answers"
+          entry={{ question: adding.r.question.slice(0, 300), answer: adding.r.rating === "up" ? adding.r.answer.slice(0, 4000) : "", clientId: adding.r.client?.id ?? null }}
+          onClose={() => setAdding(null)}
+          onSave={async (a) => {
+            if (await saveDraft((c) => ({ ...c, approved: [...c.approved, a] }), "Added to the draft. Publish it to make it live.")) setAdding(null);
+          }}
+        />
+      ) : null}
+      {adding?.kind === "test" ? <TestDialog test={null} initial={{ question: adding.r.question.slice(0, 500), clientId: adding.r.client?.id ?? null }} onClose={() => setAdding(null)} /> : null}
     </div>
   );
 }
@@ -238,12 +325,13 @@ function Section({ label, children }: { label: string; children: React.ReactNode
   );
 }
 
-function RatingDialog({ id, onClose }: { id: string; onClose: () => void }) {
+function RatingDialog({ id, onClose, onAdd }: { id: string; onClose: () => void; onAdd: (kind: "approved" | "test", r: Detail) => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const q = useQuery({ queryKey: [...KEY, "one", id], queryFn: () => apiFetch<{ rating: Detail }>(`/api/dispatch/tuning/${id}`) });
   const [noteDraft, setNoteDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
+  const tuning = useTuningState();
   const r = q.data?.rating;
   const note = noteDraft ?? r?.note ?? "";
 
@@ -342,6 +430,17 @@ function RatingDialog({ id, onClose }: { id: string; onClose: () => void }) {
               ) : (
                 <p className="text-sm text-[var(--text-3)]">None. If it should have used one, add it to the Library.</p>
               )}
+            </Section>
+
+            <Section label="Keep it right next time">
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="secondary" size="sm" disabled={!tuning.data} onClick={() => onAdd("approved", r)}>
+                  Add to approved answers
+                </Button>
+                <Button type="button" variant="secondary" size="sm" onClick={() => onAdd("test", r)}>
+                  Add to test questions
+                </Button>
+              </div>
             </Section>
 
             {r.rating === "down" ? (

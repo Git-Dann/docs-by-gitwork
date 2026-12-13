@@ -11,13 +11,35 @@ export type SlackBlock = Record<string, unknown>;
 export const DISPATCH_SLACK_ACTIONS = {
   CONFIRM: "dispatch.confirm",
   CANCEL: "dispatch.cancel",
+  /** Rating an answer (§305). The value is "<conversationId>:<turn>". */
+  RATE_UP: "dispatch.rate_up",
+  RATE_DOWN: "dispatch.rate_down",
 } as const;
+
+export function isDispatchRateAction(actionId: string | undefined): boolean {
+  return actionId === DISPATCH_SLACK_ACTIONS.RATE_UP || actionId === DISPATCH_SLACK_ACTIONS.RATE_DOWN;
+}
+
+export const RATE_BLOCK_ID = "dispatch.rate";
+
+/** "<conversationId>:<turn>" back into its parts, or null. */
+export function parseRateValue(v: string | undefined): { conversationId: string; turn: number } | null {
+  const m = /^([A-Za-z0-9_-]{1,40}):(\d{1,4})$/.exec(v ?? "");
+  return m ? { conversationId: m[1], turn: Number(m[2]) } : null;
+}
+
+/** The message with its rating buttons replaced by what happened. Nothing else changes. */
+export function markRated(blocks: readonly SlackBlock[], outcome: string): SlackBlock[] {
+  return blocks.map((b) => (b.block_id === RATE_BLOCK_ID ? { type: "context", block_id: `${RATE_BLOCK_ID}.done`, elements: [{ type: "mrkdwn", text: escapeMrkdwn(outcome).slice(0, 2900) }] } : b));
+}
 
 export function isDispatchSlackAction(actionId: string | undefined): boolean {
   return actionId === DISPATCH_SLACK_ACTIONS.CONFIRM || actionId === DISPATCH_SLACK_ACTIONS.CANCEL;
 }
 
 const SECTION_MAX = 2900;
+/** Kept in step with SHARE_NOTICE in src/lib/dispatch/tuning.ts (a test checks). */
+export const RATE_SHARE_NOTICE = "Your question and this answer go to your Super Admins, so they can fix what Dispatch got wrong. The rest of the chat stays private.";
 const MAX_ACTIONS = 10;
 
 function escapeMrkdwn(s: string): string {
@@ -91,6 +113,8 @@ export function buildAssistantReply(input: {
   clientName: string | null;
   askerSlackId?: string | null;
   notice?: string | null;
+  /** Shows 👍 / 👎 for the asker (§305), when the answer is stored in a chat. */
+  rating?: { conversationId: string; turn: number } | null;
 }): { text: string; blocks: SlackBlock[] } {
   const blocks: SlackBlock[] = [];
   const body = markdownToMrkdwn(input.text);
@@ -127,6 +151,25 @@ export function buildAssistantReply(input: {
           value: card.id,
           text: { type: "plain_text", text: "Cancel" },
         },
+      ],
+    });
+  }
+
+  if (input.rating) {
+    const value = `${input.rating.conversationId}:${input.rating.turn}`;
+    // Rating shares the question and answer, so Slack asks first, in the same words as the panel.
+    const confirm = (title: string, ok: string) => ({
+      title: { type: "plain_text", text: title },
+      text: { type: "plain_text", text: RATE_SHARE_NOTICE },
+      confirm: { type: "plain_text", text: ok },
+      deny: { type: "plain_text", text: "Cancel" },
+    });
+    blocks.push({
+      type: "actions",
+      block_id: RATE_BLOCK_ID,
+      elements: [
+        { type: "button", action_id: DISPATCH_SLACK_ACTIONS.RATE_UP, value, text: { type: "plain_text", text: "👍 Helpful", emoji: true }, confirm: confirm("Rate this helpful?", "Rate it") },
+        { type: "button", action_id: DISPATCH_SLACK_ACTIONS.RATE_DOWN, value, text: { type: "plain_text", text: "👎 Not helpful", emoji: true }, confirm: confirm("Send for review?", "Send") },
       ],
     });
   }

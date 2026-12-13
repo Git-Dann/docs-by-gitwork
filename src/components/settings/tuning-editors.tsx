@@ -1,0 +1,729 @@
+"use client";
+
+/**
+ * Tune Dispatch, the second slice (§305), after Afterdesk's "Depot · Tuning": Vocabulary, Answer
+ * rules and Approved answers are edited as a DRAFT, checked with Test questions, then Published.
+ * Live Dispatch reads only the latest published version, so nothing here changes an answer until
+ * someone presses Publish; an earlier version can be put back in the draft from History.
+ *
+ * Every editor saves the whole draft (PUT /api/dispatch/tuning/config) and gets the new state back,
+ * so the publish bar's count of changes is always the server's.
+ */
+
+import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { ArrowUturnLeftIcon, CheckCircleIcon, PencilSquareIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
+import { SettingsCard } from "@/components/settings/settings-card";
+import { ClientSelect } from "@/components/settings/knowledge-library";
+import { Button } from "@/components/ui/button";
+import { Modal } from "@/components/ui/modal";
+import { Switch } from "@/components/ui/switch";
+import { useToast } from "@/components/ui/toast";
+import { LoadingState } from "@/components/ui/motion/loading-state";
+import { apiFetch } from "@/lib/api";
+import { cn, formatRelative } from "@/lib/format";
+import { Markdown } from "@/lib/markdown";
+import {
+  APPROVED_MAX,
+  CUSTOM_RULES_MAX,
+  RULE_LABEL,
+  RULE_TEXT,
+  TEST_MAX,
+  VOCAB_MAX,
+  newId,
+  type AnswerRules,
+  type ApprovedAnswer,
+  type ConfigChanges,
+  type TuningConfig,
+  type VocabEntry,
+} from "@/lib/dispatch/tuning-config";
+
+export interface TuningStateReply {
+  draft: TuningConfig;
+  live: { version: number; publishedAt: string; by: string | null; note: string | null } | null;
+  changes: ConfigChanges;
+  history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
+  tests: { total: number; passedOnDraft: number; ranOnDraft: number };
+}
+
+export interface TestRow {
+  id: string;
+  question: string;
+  client: { id: string; name: string } | null;
+  mustInclude: string[];
+  mustNotInclude: string[];
+  lastRunAt: string | null;
+  lastRanOn: string | null;
+  lastPassed: boolean | null;
+  lastAnswer: string | null;
+  lastDetail: { missing: string[]; unwanted: string[] } | null;
+}
+
+export const CONFIG_KEY = ["dispatch-tuning-config"] as const;
+export const TESTS_KEY = ["dispatch-tuning-tests"] as const;
+const JSON_HEADERS = { "Content-Type": "application/json" };
+const MONO = { fontFamily: "var(--font-mono)" } as const;
+
+export function useTuningState() {
+  return useQuery({ queryKey: CONFIG_KEY, queryFn: () => apiFetch<TuningStateReply>("/api/dispatch/tuning/config"), staleTime: 15_000 });
+}
+
+/** Saves run one at a time, across every editor on the page. */
+let saving: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves the draft. `update` is applied to the LATEST draft in the cache when the save's turn
+ * comes, not to what the editor last rendered, so two quick edits (two switches, two deletes)
+ * both land instead of the second undoing the first.
+ */
+export function useSaveDraft() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  return (update: (draft: TuningConfig) => TuningConfig, done?: string): Promise<boolean> => {
+    const run = saving.then(async () => {
+      const current = queryClient.getQueryData<TuningStateReply>(CONFIG_KEY)?.draft;
+      if (!current) return false;
+      try {
+        const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config: update(current) }) });
+        queryClient.setQueryData(CONFIG_KEY, out);
+        if (done) toast.success(done);
+        return true;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "That didn't save.");
+        return false;
+      }
+    });
+    saving = run;
+    return run;
+  };
+}
+
+// ─── Publish bar ─────────────────────────────────────────────────────────────
+
+function changeLine(c: ConfigChanges): string {
+  const parts = [
+    c.vocabulary ? `${c.vocabulary} vocabulary` : null,
+    c.rules ? `${c.rules} ${c.rules === 1 ? "rule" : "rules"}` : null,
+    c.approved ? `${c.approved} approved ${c.approved === 1 ? "answer" : "answers"}` : null,
+  ].filter(Boolean);
+  return parts.join(" · ");
+}
+
+/** "3 of 4 tests pass on the draft", or how many haven't been run on it yet. */
+export function testLine(t: { total: number; ranOnDraft: number; passedOnDraft: number }): string {
+  const plural = (n: number) => (n === 1 ? "test" : "tests");
+  if (t.ranOnDraft === 0) return `${t.total} ${plural(t.total)} not run on this draft`;
+  const pass = `${t.passedOnDraft} of ${t.ranOnDraft} ${plural(t.ranOnDraft)} pass on the draft`;
+  return t.ranOnDraft < t.total ? `${pass}, ${t.total - t.ranOnDraft} not run` : pass;
+}
+
+export function PublishBar({ state }: { state: TuningStateReply }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [publishing, setPublishing] = useState(false);
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { changes, live, tests } = state;
+  const pending = changes.total > 0;
+
+  async function publish() {
+    setBusy(true);
+    try {
+      const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/publish", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ note: note.trim() || null }) });
+      queryClient.setQueryData(CONFIG_KEY, out);
+      toast.success(`Published as version ${out.live?.version ?? ""}. Dispatch uses it from the next question.`);
+      setPublishing(false);
+      setNote("");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't publish.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function restore(version: number) {
+    setBusy(true);
+    try {
+      const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/restore", { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ version }) });
+      queryClient.setQueryData(CONFIG_KEY, out);
+      toast.success(`Version ${version} is back in the draft. Publish it to make it live.`);
+      setHistoryOpen(false);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't restore.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div
+      className={cn(
+        "flex flex-wrap items-center justify-between gap-3 rounded-[10px] border px-4 py-3",
+        pending ? "border-[var(--brand-100)] bg-[var(--surface-brand-soft)]" : "border-[var(--border-2)] bg-[var(--surface-0)]",
+      )}
+    >
+      <div className="min-w-0 text-sm">
+        <p className="font-medium text-[var(--text-1)]">
+          {pending ? `Draft: ${changes.total} ${changes.total === 1 ? "change" : "changes"} not live yet` : live ? `Live: version ${live.version}` : "Nothing published yet"}
+        </p>
+        <p className="mt-0.5 text-xs text-[var(--text-3)]">
+          {pending ? changeLine(changes) : live ? `Published ${formatRelative(live.publishedAt)}${live.by ? ` by ${live.by}` : ""}${live.note ? ` · ${live.note}` : ""}` : "Edits here stay in a draft until you publish them."}
+          {tests.total ? ` · ${testLine(tests)}` : ""}
+        </p>
+      </div>
+      <div className="flex items-center gap-2">
+        {state.history.length ? (
+          <Button type="button" variant="tertiary" size="sm" onClick={() => setHistoryOpen(true)}>
+            History
+          </Button>
+        ) : null}
+        <Button type="button" variant="primary" size="sm" disabled={!pending} onClick={() => setPublishing(true)}>
+          Publish
+        </Button>
+      </div>
+
+      <Modal open={publishing} onClose={() => setPublishing(false)} title="Publish the draft" panelClassName="w-full max-w-[480px]">
+        <div className="space-y-4 p-5">
+          <p className="text-sm text-[var(--text-2)]">
+            Dispatch starts using it from the next question: {changeLine(changes)}.
+          </p>
+          {tests.total && tests.passedOnDraft < tests.total ? (
+            <p className="rounded-[10px] bg-[var(--warning-50)] px-3.5 py-2.5 text-xs text-[var(--text-1)]">
+              {tests.ranOnDraft < tests.total
+                ? `${tests.total - tests.ranOnDraft} of ${tests.total} test questions haven't been run on this draft.`
+                : `${tests.total - tests.passedOnDraft} of ${tests.total} test questions fail on this draft.`}{" "}
+              You can still publish.
+            </p>
+          ) : null}
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-[var(--text-2)]">What changed (optional)</span>
+            <input value={note} maxLength={300} onChange={(e) => setNote(e.target.value)} placeholder="Added the SOW terms" className="app-input-compact w-full" />
+          </label>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="secondary" size="sm" onClick={() => setPublishing(false)}>
+              Cancel
+            </Button>
+            <Button type="button" variant="primary" size="sm" loading={busy} onClick={() => void publish()}>
+              Publish
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={historyOpen} onClose={() => setHistoryOpen(false)} title="Published versions" panelClassName="w-full max-w-[520px]">
+        <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
+          <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+            {state.history.map((h, i) => (
+              <li key={h.version} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-[var(--text-1)]">
+                    Version {h.version}
+                    {i === 0 ? <span className="ml-2 text-xs font-normal text-[var(--success-500)]">Live</span> : null}
+                  </span>
+                  <span className="block truncate text-xs text-[var(--text-4)]">
+                    {formatRelative(h.publishedAt)}
+                    {h.by ? ` · ${h.by}` : ""}
+                    {h.note ? ` · ${h.note}` : ""}
+                  </span>
+                </span>
+                <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => void restore(h.version)}>
+                  <ArrowUturnLeftIcon aria-hidden className="h-3.5 w-3.5" />
+                  Put in draft
+                </Button>
+              </li>
+            ))}
+          </ul>
+        </div>
+      </Modal>
+    </div>
+  );
+}
+
+// ─── Shared bits ─────────────────────────────────────────────────────────────
+
+function Empty({ children }: { children: React.ReactNode }) {
+  return <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-6 text-center text-sm text-[var(--text-3)]">{children}</p>;
+}
+
+function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
+  return (
+    <label className="block">
+      <span className="mb-1 block text-xs font-medium text-[var(--text-2)]">{label}</span>
+      {children}
+      {hint ? <span className="mt-1 block text-xs text-[var(--text-4)]">{hint}</span> : null}
+    </label>
+  );
+}
+
+function RowActions({ onEdit, onDelete, name }: { onEdit: () => void; onDelete: () => void; name: string }) {
+  return (
+    <span className="flex shrink-0 items-center gap-1">
+      <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Edit ${name}`} onClick={onEdit}>
+        <PencilSquareIcon aria-hidden className="h-4 w-4" />
+      </Button>
+      <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete ${name}`} onClick={onDelete}>
+        <TrashIcon aria-hidden className="h-4 w-4" />
+      </Button>
+    </span>
+  );
+}
+
+const splitList = (s: string) =>
+  s
+    .split(/[,\n]/)
+    .map((x) => x.trim())
+    .filter(Boolean);
+
+// ─── Vocabulary ──────────────────────────────────────────────────────────────
+
+export function VocabularyEditor({ config }: { config: TuningConfig }) {
+  const save = useSaveDraft();
+  const [editing, setEditing] = useState<VocabEntry | "new" | null>(null);
+  const list = config.vocabulary;
+
+  return (
+    <SettingsCard
+      title="Vocabulary"
+      description="Words your business uses and what they mean here. Dispatch reads questions with these meanings, and searches for the other names too."
+      right={
+        <Button type="button" variant="secondary" size="sm" disabled={list.length >= VOCAB_MAX} onClick={() => setEditing("new")}>
+          <PlusIcon aria-hidden className="h-4 w-4" />
+          Add a term
+        </Button>
+      }
+    >
+      {list.length ? (
+        <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+          {list.map((v) => (
+            <li key={v.id} className="flex items-start gap-3 px-4 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-[var(--text-1)]">{v.term}</span>
+                <span className="mt-0.5 block text-sm text-[var(--text-2)]">{v.meaning}</span>
+                {v.aliases.length ? <span className="mt-1 block text-xs text-[var(--text-4)]">Also: {v.aliases.join(", ")}</span> : null}
+              </span>
+              <RowActions
+                name={v.term}
+                onEdit={() => setEditing(v)}
+                onDelete={() => void save((c) => ({ ...c, vocabulary: c.vocabulary.filter((x) => x.id !== v.id) }), `Took out “${v.term}”`)}
+              />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>No terms yet. Add the words people here use that Dispatch might not know, like “SOW” or a product&rsquo;s nickname.</Empty>
+      )}
+      {editing ? (
+        <VocabDialog
+          entry={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSave={async (e) => {
+            const put = (l: VocabEntry[]) => (l.some((x) => x.id === e.id) ? l.map((x) => (x.id === e.id ? e : x)) : [...l, e]);
+            if (await save((c) => ({ ...c, vocabulary: put(c.vocabulary) }), "Saved to the draft")) setEditing(null);
+          }}
+        />
+      ) : null}
+    </SettingsCard>
+  );
+}
+
+function VocabDialog({ entry, onClose, onSave }: { entry: VocabEntry | null; onClose: () => void; onSave: (e: VocabEntry) => Promise<void> }) {
+  const [term, setTerm] = useState(entry?.term ?? "");
+  const [meaning, setMeaning] = useState(entry?.meaning ?? "");
+  const [aliases, setAliases] = useState(entry?.aliases.join(", ") ?? "");
+  const [busy, setBusy] = useState(false);
+  const ok = term.trim() && meaning.trim();
+  return (
+    <Modal open onClose={onClose} title={entry ? "Edit a term" : "Add a term"} panelClassName="w-full max-w-[520px]">
+      <form
+        className="space-y-4 p-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!ok) return;
+          setBusy(true);
+          await onSave({ id: entry?.id ?? newId(), term: term.trim(), meaning: meaning.trim(), aliases: splitList(aliases).slice(0, 10) });
+          setBusy(false);
+        }}
+      >
+        <Field label="Term">
+          <input autoFocus value={term} maxLength={80} onChange={(e) => setTerm(e.target.value)} placeholder="SOW" className="app-input-compact w-full" />
+        </Field>
+        <Field label="What it means here">
+          <textarea value={meaning} maxLength={400} rows={3} onChange={(e) => setMeaning(e.target.value)} placeholder="Statement of work: the signed scope for a project, made in Docs." className="app-input-compact w-full resize-none py-2" />
+        </Field>
+        <Field label="Other names (optional)" hint="Separate them with commas.">
+          <input value={aliases} onChange={(e) => setAliases(e.target.value)} placeholder="statement of work, scope doc" className="app-input-compact w-full" />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={!ok} loading={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ─── Answer rules ────────────────────────────────────────────────────────────
+
+const RULE_KEYS = ["cite", "noGuess", "flagOld", "concise", "british"] as const;
+
+export function RulesEditor({ config }: { config: TuningConfig }) {
+  const save = useSaveDraft();
+  const [custom, setCustom] = useState("");
+  const rules = config.rules;
+  const set = (patch: (r: AnswerRules) => Partial<AnswerRules>, done?: string) => save((c) => ({ ...c, rules: { ...c.rules, ...patch(c.rules) } }), done);
+
+  return (
+    <SettingsCard title="Answer rules" description="How Dispatch answers for your business. They sit beside its own rules; where they disagree, privacy and access win.">
+      <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+        {RULE_KEYS.map((k) => (
+          <li key={k} className="flex items-start gap-3 px-4 py-3">
+            <Switch checked={rules[k]} label={RULE_LABEL[k]} onChange={(on) => void set(() => ({ [k]: on }))} />
+            <span className="min-w-0 flex-1">
+              <span className="block text-sm font-medium text-[var(--text-1)]">{RULE_LABEL[k]}</span>
+              <span className="mt-0.5 block text-xs text-[var(--text-3)]">{k === "flagOld" ? RULE_TEXT.flagOld(rules.staleDays) : RULE_TEXT[k]}</span>
+              {k === "flagOld" && rules.flagOld ? (
+                <label className="mt-2 inline-flex items-center gap-2 text-xs text-[var(--text-2)]">
+                  Older than
+                  <select aria-label="Older than" value={rules.staleDays} onChange={(e) => {
+                      const staleDays = Number(e.target.value);
+                      void set(() => ({ staleDays }));
+                    }} className="app-select-compact">
+                    {[30, 60, 90, 180, 365].map((d) => (
+                      <option key={d} value={d}>
+                        {d} days
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </span>
+          </li>
+        ))}
+      </ul>
+
+      <h3 className="mt-5 text-sm font-semibold text-[var(--text-1)]">Your own rules</h3>
+      {rules.custom.length ? (
+        <ol className="mt-2 divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+          {rules.custom.map((r, i) => (
+            <li key={`${i}-${r}`} className="flex items-start gap-3 px-4 py-2.5">
+              <span className="mt-0.5 text-xs text-[var(--text-4)]" style={MONO}>
+                {String(i + 1).padStart(2, "0")}
+              </span>
+              <span className="min-w-0 flex-1 text-sm text-[var(--text-1)]">{r}</span>
+              <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete rule ${i + 1}`} onClick={() => void set((cur) => ({ custom: cur.custom.filter((x) => x !== r) }), "Rule taken out")}>
+                <TrashIcon aria-hidden className="h-4 w-4" />
+              </Button>
+            </li>
+          ))}
+        </ol>
+      ) : (
+        <p className="mt-1 text-xs text-[var(--text-3)]">Anything else, in a sentence each. “Quote prices without VAT” or “Call clients by their first name”.</p>
+      )}
+      <form
+        className="mt-3 flex gap-2"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          const text = custom.trim();
+          if (!text) return;
+          if (await set((cur) => ({ custom: [...cur.custom, text] }), "Rule added to the draft")) setCustom("");
+        }}
+      >
+        <input aria-label="A new rule" value={custom} maxLength={300} onChange={(e) => setCustom(e.target.value)} placeholder="Add a rule" className="app-input-compact min-w-0 flex-1" disabled={rules.custom.length >= CUSTOM_RULES_MAX} />
+        <Button type="submit" variant="secondary" size="sm" disabled={!custom.trim() || rules.custom.length >= CUSTOM_RULES_MAX}>
+          Add
+        </Button>
+      </form>
+    </SettingsCard>
+  );
+}
+
+// ─── Approved answers ────────────────────────────────────────────────────────
+
+export function ApprovedEditor({ config, clientName }: { config: TuningConfig; clientName: (id: string) => string | null }) {
+  const save = useSaveDraft();
+  const [editing, setEditing] = useState<ApprovedAnswer | "new" | null>(null);
+  const list = config.approved;
+
+  return (
+    <SettingsCard
+      title="Approved answers"
+      description="Answers a Super Admin has signed off. When a question asks the same thing, Dispatch gives this answer instead of working one out."
+      right={
+        <Button type="button" variant="secondary" size="sm" disabled={list.length >= APPROVED_MAX} onClick={() => setEditing("new")}>
+          <PlusIcon aria-hidden className="h-4 w-4" />
+          Add an answer
+        </Button>
+      }
+    >
+      {list.length ? (
+        <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+          {list.map((a) => (
+            <li key={a.id} className="flex items-start gap-3 px-4 py-3">
+              <span className="min-w-0 flex-1">
+                <span className="block text-sm font-medium text-[var(--text-1)]">{a.question}</span>
+                <span className="mt-0.5 line-clamp-2 block text-sm text-[var(--text-2)]">{a.answer}</span>
+                <span className="mt-1 block text-xs text-[var(--text-4)]">{a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"}</span>
+              </span>
+              <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>No approved answers yet. Add one here, or from a rated answer in the Answer audit.</Empty>
+      )}
+      {editing ? (
+        <ApprovedDialog
+          entry={editing === "new" ? null : editing}
+          onClose={() => setEditing(null)}
+          onSave={async (e) => {
+            const put = (l: ApprovedAnswer[]) => (l.some((x) => x.id === e.id) ? l.map((x) => (x.id === e.id ? e : x)) : [...l, e]);
+            if (await save((c) => ({ ...c, approved: put(c.approved) }), "Saved to the draft")) setEditing(null);
+          }}
+        />
+      ) : null}
+    </SettingsCard>
+  );
+}
+
+export function ApprovedDialog({
+  entry,
+  onClose,
+  onSave,
+  title,
+}: {
+  entry: Partial<ApprovedAnswer> | null;
+  onClose: () => void;
+  onSave: (e: ApprovedAnswer) => Promise<void>;
+  title?: string;
+}) {
+  const [question, setQuestion] = useState(entry?.question ?? "");
+  const [answer, setAnswer] = useState(entry?.answer ?? "");
+  const [clientId, setClientId] = useState<string | null>(entry?.clientId ?? null);
+  const [busy, setBusy] = useState(false);
+  const ok = question.trim() && answer.trim();
+  return (
+    <Modal open onClose={onClose} title={title ?? (entry?.id ? "Edit an approved answer" : "Add an approved answer")} panelClassName="w-full max-w-[600px]">
+      <form
+        className="max-h-[calc(100dvh-140px)] space-y-4 overflow-y-auto p-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!ok) return;
+          setBusy(true);
+          await onSave({ id: entry?.id ?? newId(), question: question.trim().slice(0, 300), answer: answer.trim().slice(0, 4000), clientId });
+          setBusy(false);
+        }}
+      >
+        <Field label="The question" hint="Write it the way people ask it. Questions that mean the same thing find it too.">
+          <input autoFocus value={question} maxLength={300} onChange={(e) => setQuestion(e.target.value)} placeholder="What's our day rate?" className="app-input-compact w-full" />
+        </Field>
+        <Field label="The answer">
+          <textarea value={answer} maxLength={4000} rows={6} onChange={(e) => setAnswer(e.target.value)} className="app-input-compact w-full resize-y py-2" />
+        </Field>
+        <Field label="For">
+          <ClientSelect value={clientId} onChange={setClientId} className="w-full" />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={!ok} loading={busy}>
+            Save to the draft
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+// ─── Test questions ──────────────────────────────────────────────────────────
+
+export function TestsEditor() {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const q = useQuery({ queryKey: TESTS_KEY, queryFn: () => apiFetch<{ tests: TestRow[] }>("/api/dispatch/tuning/tests"), staleTime: 15_000 });
+  const [editing, setEditing] = useState<TestRow | "new" | null>(null);
+  const [running, setRunning] = useState<string[]>([]);
+  const [openId, setOpenId] = useState<string | null>(null);
+  const tests = q.data?.tests ?? [];
+
+  function put(row: TestRow) {
+    queryClient.setQueryData<{ tests: TestRow[] }>(TESTS_KEY, (old) => ({ tests: (old?.tests ?? []).map((t) => (t.id === row.id ? row : t)) }));
+  }
+
+  async function run(ids: string[]) {
+    setRunning(ids);
+    let passed = 0;
+    for (const id of ids) {
+      try {
+        const out = await apiFetch<{ test: TestRow }>(`/api/dispatch/tuning/tests/${id}/run`, { method: "POST", headers: JSON_HEADERS, body: JSON.stringify({ on: "draft" }) });
+        put(out.test);
+        if (out.test.lastPassed) passed++;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "That test didn't run.");
+      }
+      setRunning((r) => r.filter((x) => x !== id));
+    }
+    await queryClient.invalidateQueries({ queryKey: CONFIG_KEY });
+    if (ids.length > 1) toast.success(`${passed} of ${ids.length} pass on the draft`);
+  }
+
+  async function remove(t: TestRow) {
+    try {
+      await apiFetch(`/api/dispatch/tuning/tests/${t.id}`, { method: "DELETE" });
+      queryClient.setQueryData<{ tests: TestRow[] }>(TESTS_KEY, (old) => ({ tests: (old?.tests ?? []).filter((x) => x.id !== t.id) }));
+      await queryClient.invalidateQueries({ queryKey: CONFIG_KEY });
+      toast.success("Test taken out");
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't delete.");
+    }
+  }
+
+  const open = openId ? tests.find((t) => t.id === openId) : null;
+
+  return (
+    <SettingsCard
+      title="Test questions"
+      description="Questions Dispatch should always get right. Run them on the draft before you publish: each one asks Dispatch for real, then leaves no chat behind."
+      right={
+        <span className="flex gap-2">
+          {tests.length ? (
+            <Button type="button" variant="secondary" size="sm" disabled={running.length > 0} loading={running.length > 1} onClick={() => void run(tests.map((t) => t.id))}>
+              <PlayIcon aria-hidden className="h-4 w-4" />
+              Run all
+            </Button>
+          ) : null}
+          <Button type="button" variant="secondary" size="sm" disabled={tests.length >= TEST_MAX} onClick={() => setEditing("new")}>
+            <PlusIcon aria-hidden className="h-4 w-4" />
+            Add a test
+          </Button>
+        </span>
+      }
+    >
+      {q.isLoading ? (
+        <LoadingState label="Loading the tests…" variant="block" />
+      ) : tests.length ? (
+        <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+          {tests.map((t) => (
+            <li key={t.id} className="flex items-start gap-3 px-4 py-3">
+              <TestMark test={t} running={running.includes(t.id)} />
+              <button type="button" onClick={() => setOpenId(t.id)} className="min-w-0 flex-1 text-left" disabled={!t.lastAnswer}>
+                <span className="block text-sm font-medium text-[var(--text-1)]">{t.question}</span>
+                <span className="mt-1 flex flex-wrap gap-x-2 gap-y-0.5 text-xs text-[var(--text-4)]">
+                  <span>{t.client?.name ?? "Any client"}</span>
+                  {t.mustInclude.length ? <span>· Must say: {t.mustInclude.join(", ")}</span> : null}
+                  {t.mustNotInclude.length ? <span>· Must not say: {t.mustNotInclude.join(", ")}</span> : null}
+                  {t.lastRunAt ? (
+                    <span>
+                      · Ran on {t.lastRanOn === "draft" ? "the draft" : t.lastRanOn} {formatRelative(t.lastRunAt)}
+                    </span>
+                  ) : (
+                    <span>· Not run yet</span>
+                  )}
+                </span>
+                {t.lastPassed === false && t.lastDetail && (t.lastDetail.missing.length || t.lastDetail.unwanted.length) ? (
+                  <span className="mt-1 block text-xs text-[var(--warning-500)]">
+                    {t.lastDetail.missing.length ? `Didn't say: ${t.lastDetail.missing.join(", ")}` : ""}
+                    {t.lastDetail.missing.length && t.lastDetail.unwanted.length ? " · " : ""}
+                    {t.lastDetail.unwanted.length ? `Said: ${t.lastDetail.unwanted.join(", ")}` : ""}
+                  </span>
+                ) : null}
+              </button>
+              <span className="flex shrink-0 items-center gap-1">
+                <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Run ${t.question}`} disabled={running.length > 0} onClick={() => void run([t.id])}>
+                  <PlayIcon aria-hidden className="h-4 w-4" />
+                </Button>
+                <RowActions name={t.question} onEdit={() => setEditing(t)} onDelete={() => void remove(t)} />
+              </span>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <Empty>No test questions yet. Add the questions people ask most, and what a right answer must say.</Empty>
+      )}
+      {editing ? <TestDialog test={editing === "new" ? null : editing} onClose={() => setEditing(null)} /> : null}
+      {open?.lastAnswer ? (
+        <Modal open onClose={() => setOpenId(null)} title={open.lastPassed ? "Passed" : "Didn't pass"} panelClassName="w-full max-w-[640px]">
+          <div className="max-h-[calc(100dvh-140px)] space-y-3 overflow-y-auto p-5">
+            <p className="text-sm font-medium text-[var(--text-1)]">{open.question}</p>
+            <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3.5 py-2.5 text-sm leading-6 text-[var(--text-1)]">
+              <Markdown compact className="space-y-2">
+                {open.lastAnswer}
+              </Markdown>
+            </div>
+          </div>
+        </Modal>
+      ) : null}
+    </SettingsCard>
+  );
+}
+
+function TestMark({ test, running }: { test: TestRow; running: boolean }) {
+  if (running) return <span aria-label="Running" className="mt-0.5 inline-block h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[var(--border-1)] border-t-[var(--brand-700)]" />;
+  if (test.lastPassed === true) return <CheckCircleIcon aria-label="Passed" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success-500)]" />;
+  if (test.lastPassed === false) return <XCircleIcon aria-label="Didn't pass" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />;
+  return <span aria-label="Not run" className="mt-0.5 inline-block h-5 w-5 shrink-0 rounded-full border-2 border-dashed border-[var(--border-1)]" />;
+}
+
+export function TestDialog({ test, initial, onClose }: { test: TestRow | null; initial?: { question: string; clientId: string | null }; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [question, setQuestion] = useState(test?.question ?? initial?.question ?? "");
+  const [clientId, setClientId] = useState<string | null>(test?.client?.id ?? initial?.clientId ?? null);
+  const [must, setMust] = useState(test?.mustInclude.join(", ") ?? "");
+  const [mustNot, setMustNot] = useState(test?.mustNotInclude.join(", ") ?? "");
+  const [busy, setBusy] = useState(false);
+  const ok = question.trim().length >= 3;
+
+  async function submit() {
+    setBusy(true);
+    const body = { question: question.trim().slice(0, 500), clientId, mustInclude: splitList(must).slice(0, 10), mustNotInclude: splitList(mustNot).slice(0, 10) };
+    try {
+      await apiFetch(test ? `/api/dispatch/tuning/tests/${test.id}` : "/api/dispatch/tuning/tests", { method: test ? "PATCH" : "POST", headers: JSON_HEADERS, body: JSON.stringify(body) });
+      await Promise.all([queryClient.invalidateQueries({ queryKey: TESTS_KEY }), queryClient.invalidateQueries({ queryKey: CONFIG_KEY })]);
+      toast.success(test ? "Test saved" : "Test added");
+      onClose();
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : "That didn't save.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Modal open onClose={onClose} title={test ? "Edit a test question" : "Add a test question"} panelClassName="w-full max-w-[560px]">
+      <form
+        className="space-y-4 p-5"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (ok) void submit();
+        }}
+      >
+        <Field label="Question">
+          <textarea autoFocus value={question} maxLength={500} rows={2} onChange={(e) => setQuestion(e.target.value)} placeholder="When is the next release for Acme?" className="app-input-compact w-full resize-none py-2" />
+        </Field>
+        <Field label="Asked in" hint="Dispatch answers as it would in this client's chat.">
+          <ClientSelect value={clientId} onChange={setClientId} className="w-full" />
+        </Field>
+        <Field label="A right answer must say" hint="Words or phrases, separated by commas. Leave empty to only check it answers.">
+          <input value={must} onChange={(e) => setMust(e.target.value)} placeholder="v2.4, 12 January" className="app-input-compact w-full" />
+        </Field>
+        <Field label="It must not say (optional)">
+          <input value={mustNot} onChange={(e) => setMustNot(e.target.value)} placeholder="I don't know" className="app-input-compact w-full" />
+        </Field>
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={!ok} loading={busy}>
+            Save
+          </Button>
+        </div>
+      </form>
+    </Modal>
+  );
+}

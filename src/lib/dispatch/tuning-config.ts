@@ -1,0 +1,228 @@
+/**
+ * Tune Dispatch, the second slice (§305), after Afterdesk's "Depot · Tuning": Vocabulary, Answer
+ * rules and Approved answers, edited as a DRAFT, checked with Test questions, then Published.
+ * Live Dispatch reads only the latest published version.
+ *
+ * Pure: the shape, its limits, what it adds to Dispatch's instructions, how a question finds an
+ * approved answer, and how a test answer is checked. Storage: src/server/dispatch/tuning-config.ts.
+ */
+
+import { z } from "zod";
+
+export const VOCAB_MAX = 200;
+export const APPROVED_MAX = 200;
+export const CUSTOM_RULES_MAX = 20;
+export const TEST_MAX = 50;
+
+export const vocabEntrySchema = z.object({
+  id: z.string().min(1).max(40),
+  term: z.string().trim().min(1).max(80),
+  meaning: z.string().trim().min(1).max(400),
+  /** Other ways people say it ("SOW", "statement of work"). */
+  aliases: z.array(z.string().trim().min(1).max(80)).max(10).default([]),
+});
+
+export const rulesSchema = z.object({
+  /** Say where each fact comes from. */
+  cite: z.boolean().default(false),
+  /** Never fill a gap with a guess: say it wasn't found. */
+  noGuess: z.boolean().default(false),
+  /** Say when what it found is older than `staleDays`. */
+  flagOld: z.boolean().default(false),
+  staleDays: z.number().int().min(7).max(730).default(90),
+  /** Lead with the answer, briefly. */
+  concise: z.boolean().default(false),
+  /** British spelling and dates. */
+  british: z.boolean().default(false),
+  custom: z.array(z.string().trim().min(1).max(300)).max(CUSTOM_RULES_MAX).default([]),
+});
+
+export const approvedSchema = z.object({
+  id: z.string().min(1).max(40),
+  question: z.string().trim().min(1).max(300),
+  answer: z.string().trim().min(1).max(4000),
+  /** Only for this client's chats; null for every client. */
+  clientId: z.string().min(1).max(40).nullable().default(null),
+});
+
+export const tuningConfigSchema = z.object({
+  vocabulary: z.array(vocabEntrySchema).max(VOCAB_MAX).default([]),
+  rules: rulesSchema.default({ cite: false, noGuess: false, flagOld: false, staleDays: 90, concise: false, british: false, custom: [] }),
+  approved: z.array(approvedSchema).max(APPROVED_MAX).default([]),
+});
+
+export type VocabEntry = z.infer<typeof vocabEntrySchema>;
+export type AnswerRules = z.infer<typeof rulesSchema>;
+export type ApprovedAnswer = z.infer<typeof approvedSchema>;
+export type TuningConfig = z.infer<typeof tuningConfigSchema>;
+
+export const EMPTY_CONFIG: TuningConfig = tuningConfigSchema.parse({});
+
+/** A stored config, read leniently: anything that doesn't parse is treated as empty. */
+export function readConfig(raw: unknown): TuningConfig {
+  const parsed = tuningConfigSchema.safeParse(raw ?? {});
+  return parsed.success ? parsed.data : EMPTY_CONFIG;
+}
+
+export const RULE_TEXT = {
+  cite: "Say where each fact comes from: the page, file, task or record you read it in.",
+  noGuess: "If you can't find something, say so plainly and say where you looked. Never fill a gap with a guess.",
+  flagOld: (days: number) => `When what you found is more than ${days} days old, say how old it is, so the person can judge it.`,
+  concise: "Lead with the answer in one or two sentences, then only the detail that matters.",
+  british: "Write in British English: British spelling, and dates as 3 March 2026.",
+} as const;
+
+export const RULE_LABEL: Record<"cite" | "noGuess" | "flagOld" | "concise" | "british", string> = {
+  cite: "Name the source",
+  noGuess: "Never guess",
+  flagOld: "Flag old information",
+  concise: "Answer first, briefly",
+  british: "British English",
+};
+
+/** The rules as lines for Dispatch's instructions, in a fixed order. */
+export function ruleLines(rules: AnswerRules): string[] {
+  const out: string[] = [];
+  if (rules.cite) out.push(RULE_TEXT.cite);
+  if (rules.noGuess) out.push(RULE_TEXT.noGuess);
+  if (rules.flagOld) out.push(RULE_TEXT.flagOld(rules.staleDays));
+  if (rules.concise) out.push(RULE_TEXT.concise);
+  if (rules.british) out.push(RULE_TEXT.british);
+  return [...out, ...rules.custom];
+}
+
+const PROMPT_CAP = 12_000;
+
+/**
+ * What the published config adds to Dispatch's instructions: this business's words and its
+ * answer rules. Empty string when there's nothing. Sent as a second, separately cached system
+ * block, so the shared prompt's cache is untouched.
+ */
+export function tuningPromptBlock(config: TuningConfig): string {
+  const parts: string[] = [];
+  if (config.vocabulary.length) {
+    const lines = config.vocabulary.map((v) => `- ${v.term}${v.aliases.length ? ` (also: ${v.aliases.join(", ")})` : ""}: ${v.meaning}`);
+    parts.push(`<vocabulary>\nWords this business uses, and what they mean here. Read questions with these meanings, and search for both the term and its other names.\n${lines.join("\n")}\n</vocabulary>`);
+  }
+  const rules = ruleLines(config.rules);
+  if (rules.length) {
+    parts.push(`<answer_rules>\nThis business's rules for your answers. Follow them as well as everything above; where they conflict, the rules above about privacy and access win.\n${rules.map((r, i) => `${i + 1}. ${r}`).join("\n")}\n</answer_rules>`);
+  }
+  return parts.join("\n\n").slice(0, PROMPT_CAP);
+}
+
+// ─── Approved answers: which one a question means ─────────────────────────────
+
+const STOP = new Set(
+  "a an and are as at be but by can could do does for from had has have how i if in into is it its me my of on or our please should so that the their them then there these they this to us was we were what when where which who why will with would you your".split(" "),
+);
+
+export function words(s: string): string[] {
+  return s
+    .toLowerCase()
+    .replace(/[^a-z0-9£$%.\s-]/g, " ")
+    .split(/\s+/)
+    .map((w) => w.replace(/^[.-]+|[.-]+$/g, ""))
+    .filter((w) => w.length > 1 && !STOP.has(w));
+}
+
+/** Folds each alias onto its term, so "SOW" and "statement of work" count as the same word. */
+function canonical(vocab: VocabEntry[]): (w: string[]) => string[] {
+  const map = new Map<string, string>();
+  for (const v of vocab) {
+    const key = words(v.term).join(" ");
+    for (const a of [v.term, ...v.aliases]) {
+      const ws = words(a);
+      if (ws.length === 1) map.set(ws[0], key);
+    }
+  }
+  return (ws) => ws.map((w) => map.get(w) ?? w);
+}
+
+/** How alike two questions are: shared words over the smaller set, 0–1. */
+export function questionMatch(a: string, b: string, vocab: VocabEntry[] = []): number {
+  const fold = canonical(vocab);
+  const A = new Set(fold(words(a)));
+  const B = new Set(fold(words(b)));
+  if (!A.size || !B.size) return 0;
+  let shared = 0;
+  for (const w of A) if (B.has(w)) shared++;
+  return shared / Math.min(A.size, B.size);
+}
+
+export const APPROVED_MATCH_MIN = 0.6;
+
+/** The approved answers a question most likely means (at most two), for this client's chat. */
+export function matchApproved(config: TuningConfig, question: string, clientId: string | null): { answer: ApprovedAnswer; score: number }[] {
+  return config.approved
+    .filter((a) => !a.clientId || a.clientId === clientId)
+    .map((answer) => ({ answer, score: questionMatch(question, answer.question, config.vocabulary) }))
+    .filter((m) => m.score >= APPROVED_MATCH_MIN)
+    .sort((x, y) => y.score - x.score)
+    .slice(0, 2);
+}
+
+/** The block added to a question when an approved answer matches. */
+export function approvedBlock(matches: { answer: ApprovedAnswer }[]): string | null {
+  if (!matches.length) return null;
+  // An answer can't close the block it sits in, whatever a Super Admin typed.
+  const safe = (t: string) => t.replace(/<\/?(approved_answers|approved)\b[^>]*>/gi, "");
+  const body = matches.map((m) => `<approved question="${safe(m.answer.question).replace(/"/g, "'")}">\n${safe(m.answer.answer)}\n</approved>`).join("\n");
+  return `<approved_answers>\nA Super Admin approved these answers for questions like this one. If one answers what was asked, give it (in your own words is fine, the facts unchanged), and you need not look anything up. If it doesn't fit, ignore it.\n${body}\n</approved_answers>`;
+}
+
+// ─── Draft vs live ───────────────────────────────────────────────────────────
+
+export interface ConfigChanges {
+  vocabulary: number;
+  rules: number;
+  approved: number;
+  total: number;
+}
+
+function diffById<T extends { id: string }>(a: T[], b: T[]): number {
+  const before = new Map(b.map((x) => [x.id, JSON.stringify(x)]));
+  const after = new Map(a.map((x) => [x.id, JSON.stringify(x)]));
+  let n = 0;
+  for (const [id, v] of after) if (before.get(id) !== v) n++;
+  for (const id of before.keys()) if (!after.has(id)) n++;
+  return n;
+}
+
+/** How many things the draft changes from what's live. */
+export function configChanges(draft: TuningConfig, live: TuningConfig): ConfigChanges {
+  const vocabulary = diffById(draft.vocabulary, live.vocabulary);
+  const approved = diffById(draft.approved, live.approved);
+  const ruleKeys = ["cite", "noGuess", "flagOld", "concise", "british"] as const;
+  let rules = ruleKeys.filter((k) => draft.rules[k] !== live.rules[k]).length;
+  if (draft.rules.flagOld && live.rules.flagOld && draft.rules.staleDays !== live.rules.staleDays) rules++;
+  const a = new Set(draft.rules.custom);
+  const b = new Set(live.rules.custom);
+  rules += [...a].filter((x) => !b.has(x)).length + [...b].filter((x) => !a.has(x)).length;
+  return { vocabulary, rules, approved, total: vocabulary + rules + approved };
+}
+
+// ─── Test questions ──────────────────────────────────────────────────────────
+
+/** A test question as the routes accept it. */
+export const testSchema = z
+  .object({
+    question: z.string().trim().min(3).max(500),
+    clientId: z.string().min(1).max(40).nullable().optional(),
+    mustInclude: z.array(z.string().max(120)).max(10).optional(),
+    mustNotInclude: z.array(z.string().max(120)).max(10).optional(),
+  })
+  .strict();
+
+
+const norm = (s: string) => s.toLowerCase().replace(/[*_`]/g, "").replace(/\s+/g, " ");
+
+/** A test passes when the answer says every "must say" and none of the "must not say". */
+export function checkTestAnswer(answer: string, mustInclude: string[], mustNotInclude: string[]): { passed: boolean; missing: string[]; unwanted: string[] } {
+  const text = norm(answer);
+  const missing = mustInclude.filter((p) => p.trim() && !text.includes(norm(p.trim())));
+  const unwanted = mustNotInclude.filter((p) => p.trim() && text.includes(norm(p.trim())));
+  return { passed: text.trim().length > 0 && !missing.length && !unwanted.length, missing, unwanted };
+}
+
+export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);

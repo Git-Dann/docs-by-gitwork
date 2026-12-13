@@ -99,6 +99,8 @@ export type SideIds = {
   dispatchMemory: string;
   libraryFile: string;
   dispatchRating: string;
+  dispatchTest: string;
+  dispatchTuning: string;
 };
 
 export function idsFor(side: Side): SideIds {
@@ -177,6 +179,8 @@ export function idsFor(side: Side): SideIds {
     dispatchMemory: id(side, "dispatch-memory"),
     libraryFile: id(side, "library-file"),
     dispatchRating: id(side, "dispatch-rating"),
+    dispatchTest: id(side, "dispatch-test"),
+    dispatchTuning: id(side, "dispatch-tuning"),
   };
 }
 
@@ -440,6 +444,11 @@ export async function seedSide(db: PrismaClient, side: Side) {
       used: json({ tools: [], library: [i.libraryFile] }),
     },
   });
+  // Tune Dispatch (§305): a business's draft and its test questions are its own.
+  await db.dispatchTuningVersion.create({
+    data: { id: i.dispatchTuning, workspaceId: i.workspace, status: "draft", version: 0, config: json({ rules: { custom: [m(side, "tuning-rule")] } }) },
+  });
+  await db.dispatchTestQuestion.create({ data: { id: i.dispatchTest, workspaceId: i.workspace, question: m(side, "test-question"), clientId: i.client, mustInclude: [] } });
 }
 
 /** Everything a write could change, read back as one string. A difference means a route wrote. */
@@ -517,6 +526,8 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.libraryFile.findMany({ where: ws, orderBy: { id: "asc" }, omit: { file: true } }),
     db.libraryPassage.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchAnswerRating.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.dispatchTuningVersion.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.dispatchTestQuestion.findMany({ where: ws, orderBy: { id: "asc" } }),
   ]);
   return JSON.stringify(parts, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
 }

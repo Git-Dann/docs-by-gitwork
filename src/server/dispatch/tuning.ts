@@ -15,10 +15,13 @@ import { asPriority, type LibraryPriority } from "@/lib/dispatch/library";
 import {
   asCause,
   chatTurns,
+  answerSignal,
+  asSignal,
   clipText,
   matchTurn,
   RATING_COMMENT_MAX,
   summarise,
+  type AnswerSignal,
   type Rating,
   type RootCause,
   type TuningSummary,
@@ -59,6 +62,8 @@ export async function rateAnswer(user: EffectiveUser, input: RatingInput): Promi
     question: clipText(turn.question),
     answer: clipText(turn.answer),
     used: { tools: turn.tools, library: turn.library },
+    // Read from the answer itself, never taken from the caller (§305).
+    signal: answerSignal(turn.answer),
     // A thumbs up needs no review. A thumbs down (re)opens.
     status: input.rating === "up" ? "resolved" : "open",
     cause: null,
@@ -98,7 +103,7 @@ export async function ownRatings(user: EffectiveUser, conversationId: string): P
 
 // ─── The Answer audit (Super Admins) ─────────────────────────────────────────
 
-export type AuditFilter = "review" | "down" | "up" | "resolved";
+export type AuditFilter = "review" | "no_answer" | "low_confidence" | "down" | "up" | "resolved";
 
 export interface RatingSummaryRow {
   id: string;
@@ -107,6 +112,7 @@ export interface RatingSummaryRow {
   question: string;
   comment: string | null;
   cause: RootCause | null;
+  signal: AnswerSignal | null;
   by: string | null;
   client: { id: string; name: string } | null;
   createdAt: string;
@@ -135,6 +141,7 @@ const WINDOW_DAYS = 90;
 
 function whereFor(filter: AuditFilter) {
   if (filter === "review") return { rating: "down", status: "open" };
+  if (filter === "no_answer" || filter === "low_confidence") return { rating: "down", signal: filter };
   if (filter === "down") return { rating: "down" };
   if (filter === "up") return { rating: "up" };
   return { rating: "down", status: "resolved" };
@@ -160,6 +167,7 @@ type RatingRow = {
   question: string;
   comment: string | null;
   cause: string | null;
+  signal: string | null;
   createdAt: Date;
 };
 
@@ -172,19 +180,24 @@ function toSummary(r: RatingRow, n: Awaited<ReturnType<typeof names>>): RatingSu
     question: r.question,
     comment: r.comment,
     cause: asCause(r.cause),
+    signal: asSignal(r.signal),
     by: n.user.get(r.userId) ?? null,
     client: r.clientId && clientName ? { id: r.clientId, name: clientName } : null,
     createdAt: r.createdAt.toISOString(),
   };
 }
 
-const SUMMARY_SELECT = { id: true, userId: true, clientId: true, rating: true, status: true, question: true, comment: true, cause: true, createdAt: true } as const satisfies Prisma.DispatchAnswerRatingSelect;
+const SUMMARY_SELECT = { id: true, userId: true, clientId: true, rating: true, status: true, question: true, comment: true, cause: true, signal: true, createdAt: true } as const satisfies Prisma.DispatchAnswerRatingSelect;
 
 /** Figures for the last 90 days, and the list for one filter (newest first). */
-export async function listRatings(workspaceId: string, filter: AuditFilter, now = new Date()): Promise<{ summary: TuningSummary; ratings: RatingSummaryRow[]; windowDays: number }> {
+export async function listRatings(
+  workspaceId: string,
+  filter: AuditFilter,
+  now = new Date(),
+): Promise<{ summary: TuningSummary; ratings: RatingSummaryRow[]; windowDays: number; signals: Record<AnswerSignal, number> }> {
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
   const [all, rows] = await Promise.all([
-    prisma.dispatchAnswerRating.findMany({ where: { workspaceId, createdAt: { gte: since } }, select: { rating: true, status: true } }),
+    prisma.dispatchAnswerRating.findMany({ where: { workspaceId, createdAt: { gte: since } }, select: { rating: true, status: true, signal: true } }),
     prisma.dispatchAnswerRating.findMany({
       where: { workspaceId, ...whereFor(filter) },
       orderBy: { createdAt: "desc" },
@@ -193,7 +206,13 @@ export async function listRatings(workspaceId: string, filter: AuditFilter, now 
     }),
   ]);
   const n = await names(workspaceId, [...new Set(rows.map((r) => r.userId))], [...new Set(rows.flatMap((r) => (r.clientId ? [r.clientId] : [])))]);
-  return { summary: summarise(all), ratings: rows.map((r) => toSummary(r, n)), windowDays: WINDOW_DAYS };
+  const open = (sig: AnswerSignal) => all.filter((r) => r.rating === "down" && r.status === "open" && r.signal === sig).length;
+  return {
+    summary: summarise(all),
+    ratings: rows.map((r) => toSummary(r, n)),
+    windowDays: WINDOW_DAYS,
+    signals: { no_answer: open("no_answer"), low_confidence: open("low_confidence") },
+  };
 }
 
 function usedOf(used: unknown): { tools: string[]; library: string[] } {

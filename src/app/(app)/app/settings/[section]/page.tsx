@@ -226,7 +226,7 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   tuning: {
     title: "Tuning",
-    subtitle: "Answers people rated. Find out why one went wrong, and fix it where it starts.",
+    subtitle: "Rated answers, your words and rules, approved answers and tests. Nothing goes live until you publish.",
   },
   dispatch: {
     title: "Dispatch",

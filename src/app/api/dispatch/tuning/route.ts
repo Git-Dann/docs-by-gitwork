@@ -5,7 +5,7 @@ import { listRatings } from "@/server/dispatch/tuning";
 
 export const dynamic = "force-dynamic";
 
-const filterSchema = z.enum(["review", "down", "up", "resolved"]).catch("review");
+const filterSchema = z.enum(["review", "no_answer", "low_confidence", "down", "up", "resolved"]).catch("review");
 
 /** GET /api/dispatch/tuning?filter= — the Answer audit's figures and list (§304). Super Admins. */
 export async function GET(req: Request) {

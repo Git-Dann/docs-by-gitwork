@@ -53,7 +53,7 @@ import { shortDay, type BriefSuggestion, type Tone } from "@/lib/dispatch/brief"
 import { DISPATCH_OPEN_EVENT, openDispatch, type OpenDispatchDetail } from "@/lib/dispatch/open";
 import { shrinkPicture } from "@/lib/dispatch/shrink-picture";
 import { MAX_ATTACHMENTS } from "@/lib/dispatch/limits";
-import { RATING_COMMENT_MAX, SHARE_NOTICE, type Rating } from "@/lib/dispatch/tuning";
+import { RATING_COMMENT_MAX, SHARE_NOTICE, SIGNAL_ASK, answerSignal, type AnswerSignal, type Rating } from "@/lib/dispatch/tuning";
 import { HandThumbDownIcon as ThumbDownSolid, HandThumbUpIcon as ThumbUpSolid } from "@heroicons/react/24/solid";
 
 type Item =
@@ -1215,7 +1215,7 @@ function StepTrail({ steps, working }: { steps: string[]; working: boolean }) {
  * Thumbs up / down under an answer (§304). A thumbs down asks what was wrong (optional) and says
  * who sees it before anything is sent.
  */
-function RateAnswer({ rating, onRate }: { rating?: Rating; onRate: (rating: Rating, comment?: string) => Promise<void> }) {
+function RateAnswer({ rating, onRate, signal }: { rating?: Rating; onRate: (rating: Rating, comment?: string) => Promise<void>; signal?: AnswerSignal | null }) {
   const [asking, setAsking] = useState(false);
   const [comment, setComment] = useState("");
   const [sending, setSending] = useState(false);
@@ -1267,6 +1267,16 @@ function RateAnswer({ rating, onRate }: { rating?: Rating; onRate: (rating: Rati
         <Down className="h-3 w-3" />
       </button>
       {thanks && rating === "down" && !asking ? <span className="text-[11px] text-[var(--text-4)]">Thanks. Sent for review.</span> : null}
+      {signal && !rating && !asking ? (
+        // §305: Dispatch said it couldn't answer, or hedged. Offer to send it in; nothing leaves the
+        // chat until the person presses Send in the form below, which shows who sees it.
+        <span className="mt-1 flex basis-full flex-wrap items-center gap-x-2 gap-y-1 text-[11px] text-[var(--text-3)]">
+          {SIGNAL_ASK[signal].line}
+          <button type="button" onClick={() => setAsking(true)} className="font-medium text-[var(--brand-700)] hover:underline">
+            {SIGNAL_ASK[signal].button}
+          </button>
+        </span>
+      ) : null}
       {asking ? (
         <form
           className="mt-1 basis-full space-y-2 rounded-[10px] border border-[var(--border-1)] p-2.5"
@@ -1367,7 +1377,7 @@ function ChatItem({
                 Simpler
               </button>
             ) : null}
-            {onRate ? <RateAnswer rating={item.rating} onRate={onRate} /> : null}
+            {onRate ? <RateAnswer rating={item.rating} onRate={onRate} signal={answerSignal(item.text)} /> : null}
           </div>
         ) : null}
       </div>

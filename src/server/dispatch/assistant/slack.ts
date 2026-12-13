@@ -216,12 +216,15 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
   let outcome = "failed";
   let usedModel: string | null = null;
   let endedOn = "";
+  let lastConversationId: string | null = null;
+  let lastTurn: number | undefined;
   // A chat that carries on already holds the earlier turns: only what was said since Foundry spoke.
   const slackContext = await readContext(Boolean(existing));
   const ask = (conversationId: string | null) => runTurn({
       scope,
       question: q.question,
       conversationId,
+      wantTurn: true,
       slackContext,
       timeZone: q.timeZone,
       slack: { channelId: q.channelId, threadTs: q.threadTs },
@@ -247,12 +250,12 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
     });
   try {
     try {
-      ({ outcome, model: usedModel, clientName: endedOn } = await ask(existing?.id ?? null));
+      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId, turn: lastTurn } = await ask(existing?.id ?? null));
     } catch (err) {
       // A chat that has grown long carries on in a fresh one, rather than telling the person to
       // start again themselves.
       if (!(existing && err instanceof DispatchLimitError && /got long/.test(err.message))) throw err;
-      ({ outcome, model: usedModel, clientName: endedOn } = await ask(null));
+      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId, turn: lastTurn } = await ask(null));
     }
   } catch (err) {
     const message = err instanceof DispatchLimitError || err instanceof DispatchAccessError ? err.message : "Something went wrong answering that. It's logged in Foundry.";
@@ -261,6 +264,10 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
     return "handled";
   }
 
+  // Which answer this is in the stored chat, so the asker can rate it (§305).
+  // The turn this answer belongs to, counted when its question was stored (§305), so a second
+  // message in the thread can't move the buttons onto another answer.
+  const rating = text.trim() && lastConversationId && lastTurn !== undefined && outcome === "answered" ? { conversationId: lastConversationId, turn: lastTurn } : null;
   const reply = text.trim()
     ? buildAssistantReply({
         text,
@@ -269,6 +276,7 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
         clientName: endedOn || scope.client.name,
         askerSlackId: q.askerSlackId,
         notice: notices.join(" ") || null,
+        rating,
       })
     : buildDispatchNotice(notices.join(" ") || "I came up blank on that one. That usually means I ran out of lookups before I found enough to say. Try asking it a narrower way, or point me at the task or client.");
 

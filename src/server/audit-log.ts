@@ -32,6 +32,9 @@ export type AuditAction =
   | "dispatch.library_delete"
   // §304: a Super Admin recorded a cause for a rated answer, or resolved / reopened it.
   | "dispatch.rating_review"
+  // §305: a new version of Dispatch's vocabulary, rules and approved answers made live, or an old one restored to the draft.
+  | "dispatch.tuning_publish"
+  | "dispatch.tuning_restore"
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"
   | "platform.workspace.created"
