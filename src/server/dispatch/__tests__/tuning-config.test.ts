@@ -160,3 +160,35 @@ describe("discarding the draft (§311)", () => {
     expect(out.rules.custom).toEqual([]);
   });
 });
+
+describe("what each published version changed (§317)", () => {
+  const term = (id: string, t: string) => ({ id, term: t, meaning: "m", aliases: [] });
+  const row = (version: number, config: unknown) => ({ version, config, note: null, publishedById: null, createdAt: new Date() });
+
+  it("compares each version with the one before, and the first with nothing", async () => {
+    db.versionFindFirst.mockResolvedValueOnce({ id: "d1", config: {}, updatedAt: new Date() });
+    db.versionFindMany.mockResolvedValueOnce([
+      row(3, { vocabulary: [term("v2", "MSA")] }),
+      row(2, { vocabulary: [term("v1", "SOW"), term("v2", "MSA")] }),
+      row(1, { vocabulary: [term("v1", "SOW")] }),
+    ]);
+    db.useGroupBy.mockResolvedValueOnce([]);
+    const state = await tuningState("w1");
+    expect(state.history.map((h) => h.changes)).toEqual([
+      [{ area: "vocabulary", kind: "removed", label: "SOW" }],
+      [{ area: "vocabulary", kind: "added", label: "MSA" }],
+      [{ area: "vocabulary", kind: "added", label: "SOW" }],
+    ]);
+  });
+
+  it("reads one version past the list, so the oldest listed one is compared with its real predecessor", async () => {
+    db.versionFindFirst.mockResolvedValueOnce({ id: "d1", config: {}, updatedAt: new Date() });
+    const rows = Array.from({ length: 21 }, (_, i) => row(21 - i, { vocabulary: [term("v1", "SOW")] }));
+    db.versionFindMany.mockResolvedValueOnce(rows);
+    db.useGroupBy.mockResolvedValueOnce([]);
+    const state = await tuningState("w1");
+    expect(db.versionFindMany.mock.calls.at(-1)?.[0].take).toBe(21);
+    expect(state.history).toHaveLength(20);
+    expect(state.history.at(-1)?.changes).toEqual([]);
+  });
+});

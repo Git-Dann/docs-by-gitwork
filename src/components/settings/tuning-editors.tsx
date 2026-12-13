@@ -50,7 +50,7 @@ export interface TuningStateReply {
   live: { version: number; publishedAt: string; by: string | null; note: string | null } | null;
   changes: ConfigChanges;
   changeList?: ChangeItem[];
-  history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
+  history: { version: number; publishedAt: string; by: string | null; note: string | null; changes?: ChangeItem[] }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
   approvedUse?: Record<string, { count: number; lastAt: string }>;
   liveApprovedIds?: string[];
@@ -234,6 +234,7 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
   const [previewing, setPreviewing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [shownVersion, setShownVersion] = useState<number | null>(null);
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const { changes, live, tests } = state;
@@ -381,22 +382,46 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
         <div className="max-h-[calc(100dvh-140px)] overflow-y-auto p-5">
           <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
             {state.history.map((h, i) => (
-              <li key={h.version} className="flex items-center justify-between gap-3 px-3.5 py-2.5">
-                <span className="min-w-0">
-                  <span className="block text-sm font-medium text-[var(--text-1)]">
-                    Version {h.version}
-                    {i === 0 ? <span className="ml-2 text-xs font-normal text-[var(--success-500)]">Live</span> : null}
+              <li key={h.version} className="px-3.5 py-2.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className="min-w-0">
+                    <span className="block text-sm font-medium text-[var(--text-1)]">
+                      Version {h.version}
+                      {i === 0 ? <span className="ml-2 text-xs font-normal text-[var(--success-500)]">Live</span> : null}
+                    </span>
+                    <span className="block truncate text-xs text-[var(--text-4)]">
+                      {formatRelative(h.publishedAt)}
+                      {h.by ? ` · ${h.by}` : ""}
+                      {h.note ? ` · ${h.note}` : ""}
+                    </span>
                   </span>
-                  <span className="block truncate text-xs text-[var(--text-4)]">
-                    {formatRelative(h.publishedAt)}
-                    {h.by ? ` · ${h.by}` : ""}
-                    {h.note ? ` · ${h.note}` : ""}
-                  </span>
-                </span>
-                <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => void restore(h.version)}>
-                  <ArrowUturnLeftIcon aria-hidden className="h-3.5 w-3.5" />
-                  Put in draft
-                </Button>
+                  <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => void restore(h.version)}>
+                    <ArrowUturnLeftIcon aria-hidden className="h-3.5 w-3.5" />
+                    Put in draft
+                  </Button>
+                </div>
+                {/* What this version changed from the one before it (§317). */}
+                {h.changes ? (
+                  h.changes.length ? (
+                    <>
+                      <button
+                        type="button"
+                        className="mt-1 text-xs font-medium text-[var(--brand-700)] hover:underline"
+                        aria-expanded={shownVersion === h.version}
+                        onClick={() => setShownVersion(shownVersion === h.version ? null : h.version)}
+                      >
+                        {shownVersion === h.version ? "Hide changes" : `${h.changes.length} ${h.changes.length === 1 ? "change" : "changes"}`}
+                      </button>
+                      {shownVersion === h.version ? (
+                        <div className="mt-2">
+                          <ChangeListView items={h.changes} />
+                        </div>
+                      ) : null}
+                    </>
+                  ) : (
+                    <span className="mt-1 block text-xs text-[var(--text-4)]">No changes from the version before</span>
+                  )
+                ) : null}
               </li>
             ))}
           </ul>

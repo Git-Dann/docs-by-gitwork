@@ -59,13 +59,17 @@ export interface TuningState {
   changes: ConfigChanges;
   /** The same changes, item by item (§312). */
   changeList: ChangeItem[];
-  history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
+  /** Each published version, newest first, with what it changed from the one before (§317). */
+  history: { version: number; publishedAt: string; by: string | null; note: string | null; changes: ChangeItem[] }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
   /** Approved answer id → how often Dispatch was handed it in the last 90 days (§307). */
   approvedUse: Record<string, { count: number; lastAt: string }>;
   /** Approved answer ids in the published version: only those can be used. */
   liveApprovedIds: string[];
 }
+
+/** How many published versions History lists. */
+const HISTORY_SHOWN = 20;
 
 /** How far back "used N times" looks (§307); the rows are purged at the same age. */
 export const APPROVED_USE_DAYS = 90;
@@ -76,7 +80,8 @@ export async function tuningState(workspaceId: string): Promise<TuningState> {
     prisma.dispatchTuningVersion.findMany({
       where: { workspaceId, status: "published" },
       orderBy: { version: "desc" },
-      take: 20,
+      // One more than is listed, so the oldest listed version can say what it changed (§317).
+      take: HISTORY_SHOWN + 1,
       select: { version: true, config: true, note: true, publishedById: true, createdAt: true },
     }),
     prisma.dispatchTestQuestion.findMany({ where: { workspaceId }, select: { lastRanOn: true, lastPassed: true, lastRunAt: true } }),
@@ -90,7 +95,14 @@ export async function tuningState(workspaceId: string): Promise<TuningState> {
   const ids = [...new Set(published.flatMap((p) => (p.publishedById ? [p.publishedById] : [])))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.name || u.email]));
-  const history = published.map((p) => ({ version: p.version, publishedAt: p.createdAt.toISOString(), by: p.publishedById ? (name.get(p.publishedById) ?? null) : null, note: p.note }));
+  // The very first version is compared with an empty config, so it lists everything it added.
+  const history = published.slice(0, HISTORY_SHOWN).map((p, i) => ({
+    version: p.version,
+    publishedAt: p.createdAt.toISOString(),
+    by: p.publishedById ? (name.get(p.publishedById) ?? null) : null,
+    note: p.note,
+    changes: changeList(readConfig(p.config), readConfig(published[i + 1]?.config)),
+  }));
   const draftConfig = readConfig(draft.config);
   const liveConfig = readConfig(published[0]?.config);
   // A run counts for the draft only if it happened after the draft last changed.
