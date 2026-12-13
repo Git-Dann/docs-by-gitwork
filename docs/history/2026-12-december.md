@@ -4447,3 +4447,33 @@ An answer nobody asks for can be taken out; one that is used a lot is worth keep
 - Tested: `server/dispatch/__tests__/tuning-config.test.ts` (counts scoped to the business,
   nothing live before the first publish), `lib/dispatch/__tests__/tuning-config.test.ts` (the
   line's wording).
+
+## §308 — Tune Dispatch, reviewed: phrases match, counts agree, publishes queue
+
+A review of §305–§307 found six bugs and one smaller one. No route was ungated and no query
+crossed businesses; these were wrong answers and wrong numbers.
+
+- **Phrase aliases never matched.** The vocabulary only folded single-word aliases, so
+  "statement of work" never counted as "SOW", which the dialog's own example promises. Terms and
+  aliases are now matched as runs of words, longest first. A term that is all stopwords ("IT") is
+  skipped rather than folding everything onto nothing.
+- **A one-word question matched everything.** "Acme?" scored 1.0 against every approved answer
+  mentioning Acme, and each counted as a use (§307). With two or more words on either side, a
+  match now needs at least two in common.
+- **The audit listed what it didn't count.** Counts covered 90 days and open ratings, but the
+  Needs review list had no window and the No answer / Low confidence queues showed resolved ones.
+  All lists now use the 90-day window, and the queues are open only, like their badges.
+- **A snoozed Needs you item could stay hidden.** Its fingerprint was the count, so one resolved
+  plus one new kept it snoozed. It is now the count plus the newest rating's time.
+- **A test could count for a draft it never saw.** `lastRunAt` was stamped when the run ended (up
+  to two minutes later), so a draft saved mid-run looked tested. It is now when the config was
+  read.
+- **Two publishes at once both became v4.** Publishing now takes a per-business
+  `pg_advisory_xact_lock` in a transaction and reads the latest version and the draft inside it.
+  No unique constraint, which the deploy's `db push` would refuse (CLAUDE.md §2).
+- **Slack health counted undelivered answers.** An `answered` exchange whose post or DM failed
+  (`error: "slack:…"`) now counts as one it couldn't give.
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` (phrase alias, stopword term, one-word
+  question), `server/dispatch/__tests__/tuning-config.test.ts` (the lock is taken before the
+  write), `lib/__tests__/needs-you.test.ts` (same count, new rating), `slack-health.test.ts`.
+

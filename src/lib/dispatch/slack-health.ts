@@ -8,7 +8,7 @@ export interface SlackHealth {
   days: number;
   asked: number;
   answered: number;
-  /** It tried and couldn't: an error, or no AI to answer with. */
+  /** It tried and couldn't: an error, no AI to answer with, or an answer Slack wouldn't deliver. */
   failed: number;
   /** Turned away by the per-channel limit. */
   limited: number;
@@ -16,16 +16,18 @@ export interface SlackHealth {
   medianMs: number | null;
 }
 
-export function slackHealth(rows: { status: string; latencyMs: number | null }[], days: number): SlackHealth {
+export function slackHealth(rows: { status: string; latencyMs: number | null; error?: string | null }[], days: number): SlackHealth {
   const done = rows.filter((r) => r.status !== "pending");
-  const answered = done.filter((r) => r.status === "answered");
+  // An answer whose Slack post or DM failed (`error: "slack:…"`) never reached the person.
+  const undelivered = (r: { status: string; error?: string | null }) => r.status === "answered" && !!r.error?.startsWith("slack:");
+  const answered = done.filter((r) => r.status === "answered" && !undelivered(r));
   const times = answered.flatMap((r) => (typeof r.latencyMs === "number" && r.latencyMs >= 0 ? [r.latencyMs] : [])).sort((a, b) => a - b);
   const mid = times.length ? (times.length % 2 ? times[(times.length - 1) / 2] : Math.round((times[times.length / 2 - 1] + times[times.length / 2]) / 2)) : null;
   return {
     days,
     asked: done.length,
     answered: answered.length,
-    failed: done.filter((r) => r.status === "error" || r.status === "no_ai").length,
+    failed: done.filter((r) => r.status === "error" || r.status === "no_ai" || undelivered(r)).length,
     limited: done.filter((r) => r.status === "rate_limited").length,
     medianMs: mid,
   };

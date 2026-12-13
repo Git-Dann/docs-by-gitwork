@@ -241,7 +241,7 @@ export async function loadNeedsYou(
     readers.dispatch = async () => {
       const open = await prisma.dispatchAnswerRating.findMany({
         where: { workspaceId, rating: "down", status: "open", createdAt: { gte: new Date(now.getTime() - 90 * 86_400_000) } },
-        orderBy: { createdAt: "asc" },
+        orderBy: { createdAt: "desc" },
         take: 200,
         select: { signal: true, createdAt: true },
       });
@@ -249,7 +249,8 @@ export async function loadNeedsYou(
         open: open.length,
         noAnswer: open.filter((r) => r.signal === "no_answer").length,
         lowConfidence: open.filter((r) => r.signal === "low_confidence").length,
-        oldestAt: open[0]?.createdAt.toISOString() ?? null,
+        oldestAt: open.at(-1)?.createdAt.toISOString() ?? null,
+        newestAt: open[0]?.createdAt.toISOString() ?? null,
       });
     };
   }

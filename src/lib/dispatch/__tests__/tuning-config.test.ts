@@ -53,6 +53,18 @@ describe("tuning config (§305)", () => {
     expect(block).toMatch(/3\. Quote prices without VAT/);
   });
 
+  it("folds a phrase alias onto its term, and skips a term that is all stopwords", () => {
+    const c = config({
+      vocabulary: [
+        { id: "v", term: "SOW", meaning: "Statement of work", aliases: ["statement of work"] },
+        { id: "w", term: "it", meaning: "Not a word", aliases: ["acme"] },
+      ],
+      approved: [{ id: "1", question: "What's in the SOW for Acme?", answer: "Phase one.", clientId: null }],
+    });
+    expect(matchApproved(c, "What's in the statement of work for Acme?", null).map((m) => m.answer.id)).toEqual(["1"]);
+    expect(matchApproved(c, "Acme?", null)).toEqual([]);
+  });
+
   it("finds an approved answer for a question that means the same, through vocabulary, and only for its client", () => {
     const c = config({
       vocabulary: [{ id: "v", term: "rate", meaning: "Day rate", aliases: ["price"] }],
@@ -65,6 +77,8 @@ describe("tuning config (§305)", () => {
     expect(matchApproved(c, "who's the account lead?", "other")).toEqual([]);
     expect(matchApproved(c, "who's the account lead?", "acme").map((m) => m.answer.id)).toEqual(["2"]);
     expect(matchApproved(c, "when is the next release?", null)).toEqual([]);
+    // One word in common isn't the same question.
+    expect(matchApproved(c, "rate?", null)).toEqual([]);
     const block = approvedBlock(matchApproved(c, "day rate?", null));
     expect(block).toMatch(/^<approved_answers>/);
     expect(block).toContain("£650 a day.");

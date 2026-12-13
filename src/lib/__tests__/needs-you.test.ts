@@ -130,5 +130,9 @@ describe("dispatchItems (§305)", () => {
     expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/settings/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
     expect(one.detail).toBe("Includes 1 it couldn't answer and 2 it wasn't sure of");
     expect(dispatchItems({ open: 4, noAnswer: 0, lowConfidence: 0, oldestAt: null })[0].fingerprint).not.toBe(one.fingerprint);
+    // One resolved and one new: the same count, but it comes back from a snooze.
+    const before = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: null, newestAt: "2026-12-01T00:00:00.000Z" })[0];
+    const after = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: null, newestAt: "2026-12-02T00:00:00.000Z" })[0];
+    expect(after.fingerprint).not.toBe(before.fingerprint);
   });
 });

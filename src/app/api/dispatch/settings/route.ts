@@ -52,7 +52,7 @@ async function slackWeek(workspaceId: string) {
   const days = 7;
   const rows = await prisma.dispatchExchange.findMany({
     where: { workspaceId, createdAt: { gte: new Date(Date.now() - days * 86_400_000) } },
-    select: { status: true, latencyMs: true },
+    select: { status: true, latencyMs: true, error: true },
     take: 5000,
   });
   return slackHealth(rows, days);
