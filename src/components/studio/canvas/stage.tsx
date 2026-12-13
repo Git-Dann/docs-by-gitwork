@@ -22,8 +22,9 @@ import {
   type HandleId,
   type Point,
 } from "./geometry";
-import { MinusIcon, PlusIcon, ViewfinderCircleIcon } from "@heroicons/react/24/outline";
+import { MinusIcon, PlusIcon, Squares2X2Icon, ViewfinderCircleIcon } from "@heroicons/react/24/outline";
 import { LayerVisual, layerFrameStyle, textStyle } from "./layer-view";
+import { thirdsLines, visibleLayers } from "./tools";
 import { layerBounds, marqueeHits, rectFromPoints, safeAreas, unionBox } from "./selection";
 import { sizeById, type Layer, type TextLayer } from "./model";
 import { resolveFill } from "../screenshots/config";
@@ -66,6 +67,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   // null = fit the artboard to the view; a number = a zoom the user chose
   const [zoom, setZoom] = useState<number | null>(null);
   const [showSafe, setShowSafe] = useState(false);
+  const [showThirds, setShowThirds] = useState(false);
   const [spaceDown, setSpaceDown] = useState(false);
   const scaleRef = useRef(1);
 
@@ -277,6 +279,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   };
 
   const safe = showSafe ? safeAreas(size) : null;
+  const thirds = showThirds ? thirdsLines(size) : null;
   const groupBox = selection.length > 1 ? unionBox(selection.map(layerBounds)) : null;
 
   return (
@@ -298,7 +301,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
             {/* scaled artboard = export node */}
             <div style={{ position: "absolute", top: 0, left: 0, width: size.w, height: size.h, transform: `scale(${scale})`, transformOrigin: "top left" }}>
               <div ref={exportRef} style={{ position: "relative", width: size.w, height: size.h, overflow: "hidden", ...resolveFill(doc.background) }}>
-                {doc.layers.map((layer) =>
+                {visibleLayers(doc.layers).map((layer) =>
                   editingId === layer.id && layer.type === "text" ? (
                     <InlineEditor key={layer.id} layer={layer} api={api} />
                   ) : (
@@ -332,6 +335,14 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
                     style={{ left: b.x * scale, top: b.y * scale, width: b.w * scale, height: b.h * scale }}
                   />
                 ))
+              : null}
+
+            {/* the rule of thirds (§332): a view aid like the safe area, never exported */}
+            {thirds
+              ? [
+                  ...thirds.v.map((x) => <div key={`t-v${x}`} data-thirds className="pointer-events-none absolute top-0 bottom-0 w-px bg-[var(--brand-500)]/50" style={{ left: x * scale }} />),
+                  ...thirds.h.map((y) => <div key={`t-h${y}`} data-thirds className="pointer-events-none absolute left-0 right-0 h-px bg-[var(--brand-500)]/50" style={{ top: y * scale }} />),
+                ]
               : null}
 
             {/* snap guides: red, as in Figma. They run a little past the artboard so an edge guide stays visible. */}
@@ -391,6 +402,9 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
         <span className="mx-0.5 h-4 w-px bg-[var(--border-2)]" />
         <ViewBtn onClick={() => setShowSafe((v) => !v)} aria={showSafe ? "Hide safe area" : `Show safe area: ${safeAreas(size).label.toLowerCase()}`} active={showSafe}>
           <ViewfinderCircleIcon className="h-3.5 w-3.5" />
+        </ViewBtn>
+        <ViewBtn onClick={() => setShowThirds((v) => !v)} aria={showThirds ? "Hide thirds grid" : "Show thirds grid"} active={showThirds}>
+          <Squares2X2Icon className="h-3.5 w-3.5" />
         </ViewBtn>
       </div>
     </div>

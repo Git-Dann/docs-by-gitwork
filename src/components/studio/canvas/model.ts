@@ -26,6 +26,9 @@ interface LayerBase {
   rotation: number; // degrees about the layer centre
   opacity: number; // 0–100
   locked: boolean;
+  hidden?: boolean; // §327: off the artboard and out of every download, still in the layers list
+  flipX?: boolean; // §326: mirrored left to right
+  flipY?: boolean; // §326: mirrored top to bottom
 }
 
 export interface TextLayer extends LayerBase {
@@ -40,6 +43,7 @@ export interface TextLayer extends LayerBase {
   letterSpacing: number; // em
   uppercase: boolean;
   shadow: boolean;
+  highlight?: string | null; // §334: a marker-pen band of colour behind each line of text
 }
 
 export interface ImageLayer extends LayerBase {
@@ -115,6 +119,10 @@ export const CANVAS_SIZES: CanvasSize[] = [
   { id: "li-portrait", label: "LinkedIn portrait", sub: "1200 × 1500", w: 1200, h: 1500 },
   { id: "wide", label: "Wide / X", sub: "1600 × 900", w: 1600, h: 900 },
   { id: "li-banner", label: "LinkedIn banner", sub: "1584 × 396", w: 1584, h: 396 },
+  // §328
+  { id: "yt-thumb", label: "YouTube thumbnail", sub: "1280 × 720", w: 1280, h: 720 },
+  { id: "pin", label: "Pinterest pin", sub: "1000 × 1500", w: 1000, h: 1500 },
+  { id: "fb-cover", label: "Facebook cover", sub: "1640 × 624", w: 1640, h: 624 },
 ];
 
 export function sizeById(id: string): CanvasSize {

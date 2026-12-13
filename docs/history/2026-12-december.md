@@ -4677,3 +4677,68 @@ answer asks the same", naming the other's client. Case, punctuation and apostrop
 - Each rule has an Edit button that turns it into a field: Enter saves, Escape cancels.
 - §323–§325 tested in `components/settings/__tests__/tuning-checks.test.tsx` and
   `lib/dispatch/__tests__/tuning-config.test.ts`.
+
+## §326 — Studio Canvas: flip a layer
+
+A layer can be flipped horizontally or vertically: Flip buttons in the inspector's Layer block
+(and on a multi-selection), or ⇧H / ⇧V. A flip is `flipX` / `flipY` on the layer, drawn as a
+`scale(-1, 1)` after the rotation (`frameTransform` in `canvas/tools.ts`), so the stage and every
+download show the same thing. An image's crop is untouched; only the frame is mirrored.
+
+## §327 — Studio Canvas: hide a layer
+
+Each row of the layers list has an eye. A hidden layer stays in the list, greyed, but is not
+drawn, not caught by a marquee, not brand-checked and not in any download (`hidden`,
+`visibleLayers`). ⇧⌘H hides or shows the selection.
+
+## §328 — Studio Canvas: YouTube, Pinterest and Facebook sizes
+
+Three more sizes: YouTube thumbnail (1280 × 720), Pinterest pin (1000 × 1500) and Facebook cover
+(1640 × 624). Every template passes its brand checks at all three (the §300 test covers every
+size), and "All sizes" now downloads nine.
+
+## §329 — Studio Canvas: make a selection the same size
+
+With several layers selected, Same size → Width, Height or Both matches them to the first one
+selected. Each keeps its centre, so layers already lined up stay lined up; locked layers are left
+alone (`matchSizePatches`).
+
+## §330 — Studio Canvas: copy and paste a style
+
+Copy style (⌥⌘C) keeps one layer's look: type settings and highlight for text; corners, fit and
+adjustments for an image; fill, corners and border for a shape; opacity for all. Paste style
+(⌥⌘V) puts it on every selected layer: the whole look onto the same kind, only the opacity onto
+a different kind, nothing onto a locked layer (`styleOf`, `stylePatch`). The copy is kept in
+localStorage, so it pastes onto another slide or design. Shortcuts go by key code, because ⌥
+changes the character on a Mac.
+
+## §331 — Studio Canvas: fill or fit the canvas
+
+An image or shape has Fill canvas (edge to edge) and Fit canvas (as large as fits at its own
+shape, centred) under Align to canvas. Both straighten it (`fillCanvasPatch`, `fitCanvasPatch`).
+
+## §332 — Studio Canvas: a thirds grid
+
+A grid button beside the safe-area toggle draws the rule-of-thirds lines over the artboard.
+Like the safe area, it sits outside the export node, so no download carries it (`thirdsLines`).
+
+## §333 — Studio Canvas: forward and back from the keyboard
+
+⌘] and ⌘[ move the selection one step forward or back; with ⇧ they go to the front or the
+bottom. A multi-selection moves together and keeps its order, as one undo step (`restack`,
+`restackMany`).
+
+## §334 — Studio Canvas: a highlight behind text
+
+A text layer's Highlight toggle puts a band of colour behind each line, marker-pen style. It
+starts in the brand's accent colour, follows the line breaks (`box-decoration-break: clone`) and
+scales its padding with the type. Brand checks measure the text's contrast against the highlight
+instead of whatever is behind the layer (`highlightStyle`).
+
+## §335 — Studio Canvas: the keyboard shortcuts in one place
+
+"?" or the rail's new Keys button opens a dialog listing every Canvas shortcut, grouped into Edit,
+Arrange and View. The list is `SHORTCUTS` in `canvas/tools.ts`, and a test checks the dialog shows
+every entry.
+
+- §326–§335 tested in `components/studio/canvas/tools.test.ts` and `shortcuts-dialog.test.tsx`.

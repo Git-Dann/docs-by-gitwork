@@ -1081,3 +1081,13 @@ be resolved by reading. Do not renumber either one.
 - **§323** — Tune Dispatch: a test that could never pass is refused
 - **§324** — Tune Dispatch: two approved answers to one question are flagged
 - **§325** — Tune Dispatch: your own rules can be edited, and aren't doubled
+- **§326** — Studio Canvas: flip a layer
+- **§327** — Studio Canvas: hide a layer
+- **§328** — Studio Canvas: YouTube, Pinterest and Facebook sizes
+- **§329** — Studio Canvas: make a selection the same size
+- **§330** — Studio Canvas: copy and paste a style
+- **§331** — Studio Canvas: fill or fit the canvas
+- **§332** — Studio Canvas: a thirds grid
+- **§333** — Studio Canvas: forward and back from the keyboard
+- **§334** — Studio Canvas: a highlight behind text
+- **§335** — Studio Canvas: the keyboard shortcuts in one place

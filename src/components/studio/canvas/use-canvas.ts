@@ -12,6 +12,7 @@ import { buildDoc } from "./build";
 import { CANVAS_SIZES, STORAGE_KEY_CANVAS, newLayerId, reskinDoc, sizeById } from "./model";
 import { adaptDoc } from "./resize";
 import { cloneLayers } from "./selection";
+import { restack } from "./tools";
 import type { StudioBrand } from "../brand";
 import type { Fill } from "../screenshots/config";
 
@@ -113,6 +114,8 @@ export interface CanvasApi {
   reorder: (id: string, dir: -1 | 1) => void;
   toFront: (id: string) => void;
   toBack: (id: string) => void;
+  /** Move the selection one step, or all the way, through the stack, as one step (§333). */
+  restackMany: (ids: string[], dir: "forward" | "back" | "front" | "bottom") => void;
 
   beginGesture: () => void;
   undo: () => void;
@@ -374,6 +377,15 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     [doc, setDoc],
   );
 
+  const restackMany = useCallback(
+    (ids: string[], dir: "forward" | "back" | "front" | "bottom") => {
+      const layers = restack(doc.layers, ids, dir);
+      if (layers.every((l, i) => l === doc.layers[i])) return;
+      setDoc({ ...doc, layers });
+    },
+    [doc, setDoc],
+  );
+
   const beginGesture = useCallback(() => {
     pushHistory(deck);
     coalesce.current = null;
@@ -441,6 +453,7 @@ export function useCanvas(initial: CanvasDoc, brand: Parameters<typeof buildDoc>
     reorder,
     toFront,
     toBack,
+    restackMany,
     beginGesture,
     undo,
     redo,

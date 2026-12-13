@@ -8,6 +8,7 @@
 
 import type { CSSProperties, Ref } from "react";
 import { resolveFill } from "../screenshots/config";
+import { frameTransform, highlightStyle, visibleLayers } from "./tools";
 import { fontStack, imageFilter, imageLook, sizeById, type CanvasDoc, type Layer, type TextLayer } from "./model";
 
 export function layerFrameStyle(layer: Layer): CSSProperties {
@@ -17,7 +18,7 @@ export function layerFrameStyle(layer: Layer): CSSProperties {
     top: layer.y,
     width: layer.w,
     height: layer.h,
-    transform: layer.rotation ? `rotate(${layer.rotation}deg)` : undefined,
+    transform: frameTransform(layer),
     transformOrigin: "center center",
     opacity: layer.opacity / 100,
   };
@@ -42,7 +43,12 @@ export function textStyle(layer: TextLayer): CSSProperties {
 
 export function LayerVisual({ layer }: { layer: Layer }) {
   if (layer.type === "text") {
-    return <div style={{ ...textStyle(layer), width: "100%", height: "100%", overflow: "visible" }}>{layer.text}</div>;
+    const hl = highlightStyle(layer);
+    return (
+      <div style={{ ...textStyle(layer), width: "100%", height: "100%", overflow: "visible" }}>
+        {hl ? <span style={hl}>{layer.text}</span> : layer.text}
+      </div>
+    );
   }
   if (layer.type === "image") {
     const k = imageLook(layer);
@@ -93,7 +99,7 @@ export function ArtboardView({ doc, nodeRef }: { doc: CanvasDoc; nodeRef?: Ref<H
   const size = sizeById(doc.sizeId);
   return (
     <div ref={nodeRef} style={{ position: "relative", width: size.w, height: size.h, overflow: "hidden", ...resolveFill(doc.background) }}>
-      {doc.layers.map((layer) => (
+      {visibleLayers(doc.layers).map((layer) => (
         <div key={layer.id} style={layerFrameStyle(layer)}>
           <LayerVisual layer={layer} />
         </div>
