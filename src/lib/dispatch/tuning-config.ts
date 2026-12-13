@@ -302,6 +302,23 @@ export function checkTestAnswer(answer: string, mustInclude: string[], mustNotIn
 
 export const newId = () => Math.random().toString(36).slice(2, 10) + Date.now().toString(36).slice(-4);
 
+/**
+ * The facts in an approved answer a test should check for (§315): money ("£650", "$1,200"),
+ * percentages, durations ("10 working days"), and other numbers of two or more digits, in the
+ * order they appear, at most three. An answer with none gives none: the Super Admin adds their own.
+ */
+export function suggestMustInclude(answer: string): string[] {
+  const found: string[] = [];
+  const n = String.raw`\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?`;
+  const re = new RegExp(String.raw`[£$€]\s?(?:${n})(?:\s?[km]\b)?|(?:${n})\s?%|\d+(?:\.\d+)?\s(?:working\s)?(?:hours?|days?|weeks?|months?|years?)\b|\b(?:\d{1,3}(?:,\d{3})+|\d{2,})(?:\.\d+)?\b`, "gi");
+  for (const m of answer.matchAll(re)) {
+    const v = m[0].trim();
+    if (!found.some((f) => f.includes(v) || v.includes(f))) found.push(v);
+    if (found.length === 3) break;
+  }
+  return found;
+}
+
 export interface VocabPaste {
   entries: VocabEntry[];
   skipped: { line: number; text: string; reason: string }[];
@@ -353,4 +370,19 @@ export function parseVocabPaste(text: string, existing: VocabEntry[]): VocabPast
     entries.push({ id: newId(), term: head, meaning, aliases: uniq });
   });
   return { entries, skipped };
+}
+
+/** A list longer than this gets a Find box (§316). */
+export const FIND_FROM = 8;
+
+/**
+ * Whether a row matches what was typed in a Find box (§316): every word of the query appears
+ * somewhere in the row's texts, ignoring case and accents. An empty query matches everything.
+ */
+export function matchesFind(query: string, texts: (string | null | undefined)[]): boolean {
+  const fold = (t: string) => t.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  const words = fold(query).split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = fold(texts.filter(Boolean).join(" \n "));
+  return words.every((w) => hay.includes(w));
 }

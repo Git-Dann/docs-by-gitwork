@@ -6,6 +6,7 @@ import {
   changeList,
   configChanges,
   parseVocabPaste,
+  suggestMustInclude,
   matchApproved,
   readConfig,
   ruleLines,
@@ -230,5 +231,17 @@ describe("parseVocabPaste (§313)", () => {
     const out = parseVocabPaste("A — one\nB — two", full);
     expect(out.entries.map((e) => e.term)).toEqual(["A"]);
     expect(out.skipped[0].reason).toBe("Over the 200-term limit");
+  });
+});
+
+describe("suggestMustInclude (§315)", () => {
+  it("picks money, percentages, durations and longer numbers, in order, at most three", () => {
+    expect(suggestMustInclude("Our day rate is £650, or £3,000 a week, with a 10% discount over 12 weeks.")).toEqual(["£650", "£3,000", "10%"]);
+    expect(suggestMustInclude("Fixes ship within 5 working days; support hours are 9 to 5.")).toEqual(["5 working days"]);
+    expect(suggestMustInclude("The SLA promises 99.9% uptime since 2024.")).toEqual(["99.9%", "2024"]);
+  });
+
+  it("gives nothing when there are no facts to pin", () => {
+    expect(suggestMustInclude("Ask Dan, he looks after that account.")).toEqual([]);
   });
 });

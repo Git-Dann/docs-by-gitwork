@@ -12,7 +12,7 @@
 
 import { useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { ArrowUturnLeftIcon, CheckCircleIcon, PencilSquareIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
+import { ArrowUturnLeftIcon, BeakerIcon, CheckCircleIcon, PencilSquareIcon, PlayIcon, PlusIcon, TrashIcon, XCircleIcon } from "@heroicons/react/24/outline";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { ClientSelect } from "@/components/settings/knowledge-library";
 import { Button } from "@/components/ui/button";
@@ -26,13 +26,16 @@ import { Markdown } from "@/lib/markdown";
 import {
   APPROVED_MAX,
   CUSTOM_RULES_MAX,
+  FIND_FROM,
   RULE_LABEL,
   RULE_TEXT,
   TEST_MAX,
   VOCAB_MAX,
+  matchesFind,
   newId,
   parseVocabPaste,
   previewMatches,
+  suggestMustInclude,
   tuningPromptBlock,
   type AnswerRules,
   type ApprovedAnswer,
@@ -409,6 +412,20 @@ function Empty({ children }: { children: React.ReactNode }) {
   return <p className="rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-6 text-center text-sm text-[var(--text-3)]">{children}</p>;
 }
 
+/** The Find box a long list gets (§316), with how many rows it is showing. */
+function FindBox({ value, onChange, label, shown, total }: { value: string; onChange: (v: string) => void; label: string; shown: number; total: number }) {
+  return (
+    <div className="mb-3 flex flex-wrap items-center gap-3">
+      <input type="search" value={value} onChange={(e) => onChange(e.target.value)} placeholder={label} aria-label={label} className="app-input-compact w-full sm:w-64" />
+      {value.trim() ? (
+        <span className="text-xs text-[var(--text-4)]" aria-live="polite">
+          {shown} of {total}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function Field({ label, hint, children }: { label: string; hint?: string; children: React.ReactNode }) {
   return (
     <label className="block">
@@ -444,7 +461,10 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<VocabEntry | "new" | null>(null);
   const [pasting, setPasting] = useState(false);
+  const [find, setFind] = useState("");
   const list = config.vocabulary;
+  const finding = list.length > FIND_FROM;
+  const shown = finding ? list.filter((v) => matchesFind(find, [v.term, v.meaning, ...v.aliases])) : list;
 
   return (
     <SettingsCard
@@ -462,9 +482,12 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
         </div>
       }
     >
-      {list.length ? (
+      {finding ? <FindBox value={find} onChange={setFind} label="Find a term" shown={shown.length} total={list.length} /> : null}
+      {list.length && !shown.length ? (
+        <Empty>No terms match &ldquo;{find.trim()}&rdquo;.</Empty>
+      ) : list.length ? (
         <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-          {list.map((v) => (
+          {shown.map((v) => (
             <li key={v.id} className="flex items-start gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-[var(--text-1)]">{v.term}</span>
@@ -708,7 +731,11 @@ export function ApprovedEditor({
 }) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<ApprovedAnswer | "new" | null>(null);
+  const [testing, setTesting] = useState<ApprovedAnswer | null>(null);
+  const [find, setFind] = useState("");
   const list = config.approved;
+  const finding = list.length > FIND_FROM;
+  const shown = finding ? list.filter((a) => matchesFind(find, [a.question, a.answer, a.clientId ? clientName(a.clientId) : "Every client"])) : list;
 
   return (
     <SettingsCard
@@ -721,9 +748,12 @@ export function ApprovedEditor({
         </Button>
       }
     >
-      {list.length ? (
+      {finding ? <FindBox value={find} onChange={setFind} label="Find an answer" shown={shown.length} total={list.length} /> : null}
+      {list.length && !shown.length ? (
+        <Empty>No approved answers match &ldquo;{find.trim()}&rdquo;.</Empty>
+      ) : list.length ? (
         <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-          {list.map((a) => (
+          {shown.map((a) => (
             <li key={a.id} className="flex items-start gap-3 px-4 py-3">
               <span className="min-w-0 flex-1">
                 <span className="block text-sm font-medium text-[var(--text-1)]">{a.question}</span>
@@ -732,13 +762,24 @@ export function ApprovedEditor({
                   {a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"} · {approvedUseLine(use[a.id], liveIds?.has(a.id) ?? false)}
                 </span>
               </span>
-              <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
+              <span className="flex shrink-0 items-center gap-1">
+                <Button type="button" variant="tertiary" size="sm" aria-label={`Make a test from ${a.question}`} title="Make a test" onClick={() => setTesting(a)}>
+                  <BeakerIcon aria-hidden className="h-4 w-4" />
+                  {/* Icon only on a phone, so the question keeps its width. */}
+                  <span className="hidden sm:inline">Make a test</span>
+                </Button>
+                <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
+              </span>
             </li>
           ))}
         </ul>
       ) : (
         <Empty>No approved answers yet. Add one here, or from a rated answer in the Answer audit.</Empty>
       )}
+      {testing ? (
+        // A test from an approved answer (§315): its question and client, and the facts in its answer to look for.
+        <TestDialog test={null} initial={{ question: testing.question, clientId: testing.clientId, mustInclude: suggestMustInclude(testing.answer) }} onClose={() => setTesting(null)} />
+      ) : null}
       {editing ? (
         <ApprovedDialog
           entry={editing === "new" ? null : editing}
@@ -940,12 +981,12 @@ function TestMark({ test, running }: { test: TestRow; running: boolean }) {
   return <span aria-label="Not run" className="mt-0.5 inline-block h-5 w-5 shrink-0 rounded-full border-2 border-dashed border-[var(--border-1)]" />;
 }
 
-export function TestDialog({ test, initial, onClose }: { test: TestRow | null; initial?: { question: string; clientId: string | null }; onClose: () => void }) {
+export function TestDialog({ test, initial, onClose }: { test: TestRow | null; initial?: { question: string; clientId: string | null; mustInclude?: string[] }; onClose: () => void }) {
   const queryClient = useQueryClient();
   const toast = useToast();
   const [question, setQuestion] = useState(test?.question ?? initial?.question ?? "");
   const [clientId, setClientId] = useState<string | null>(test?.client?.id ?? initial?.clientId ?? null);
-  const [must, setMust] = useState(test?.mustInclude.join(", ") ?? "");
+  const [must, setMust] = useState(test?.mustInclude.join(", ") ?? initial?.mustInclude?.join(", ") ?? "");
   const [mustNot, setMustNot] = useState(test?.mustNotInclude.join(", ") ?? "");
   const [busy, setBusy] = useState(false);
   const ok = question.trim().length >= 3;
