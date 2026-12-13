@@ -4522,3 +4522,17 @@ are unpublished changes.
 - Tested: `server/dispatch/__tests__/tuning-config.test.ts` (caller's business only, empty when
   nothing is live) and `components/settings/__tests__/tuning-discard.test.tsx` (not offered with
   no changes; Undo sends the old draft).
+
+## §312 — Tune Dispatch: the publish dialog lists what changes
+
+Publishing said "3 changes" and nothing more, so a Super Admin publishing someone else's edits
+had to open every tab to see what would go live. The dialog now lists each change, grouped as
+Vocabulary, Answer rules and Approved answers: **Added**, **Removed**, **Edited**, or a rule
+switched **On**/**Off** (and a new age for "Flag old information").
+
+- `changeList(draft, live)` in `src/lib/dispatch/tuning-config.ts`, worked out on the server and
+  returned with the tuning state as `changeList`. It compares exactly as `configChanges` does; a
+  test holds the list to the same length as the count.
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` and
+  `components/settings/__tests__/tuning-discard.test.tsx`. Not checked in a browser: it's a plain
+  list inside the existing dialog.

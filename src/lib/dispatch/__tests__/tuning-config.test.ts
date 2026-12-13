@@ -3,6 +3,7 @@ import {
   EMPTY_CONFIG,
   approvedBlock,
   checkTestAnswer,
+  changeList,
   configChanges,
   matchApproved,
   readConfig,
@@ -157,5 +158,39 @@ describe("an approved answer's use line (§307)", () => {
     const lastAt = new Date(Date.now() - 2 * 86_400_000).toISOString();
     expect(approvedUseLine({ count: 1, lastAt }, true)).toBe("Used once in 90 days · last 2d ago");
     expect(approvedUseLine({ count: 4, lastAt }, true)).toBe("Used 4 times in 90 days · last 2d ago");
+  });
+});
+
+describe("changeList (§312)", () => {
+  const live = tuningConfigSchema.parse({
+    vocabulary: [{ id: "v1", term: "SOW", meaning: "Statement of work" }, { id: "v2", term: "MSA", meaning: "Master agreement" }],
+    rules: { cite: true, flagOld: true, staleDays: 90, custom: ["Quote prices without VAT"] },
+    approved: [{ id: "a1", question: "Day rate?", answer: "£650" }],
+  });
+
+  it("is empty when nothing changed", () => {
+    expect(changeList(live, live)).toEqual([]);
+  });
+
+  it("names each change, and is always as long as configChanges' total", () => {
+    const draft = tuningConfigSchema.parse({
+      vocabulary: [{ id: "v1", term: "SOW", meaning: "Statement of work, signed" }, { id: "v3", term: "CO", meaning: "Change order" }],
+      rules: { cite: false, british: true, flagOld: true, staleDays: 30, custom: ["Never promise dates"] },
+      approved: [],
+    });
+    const list = changeList(draft, live);
+    expect(list).toEqual([
+      { area: "vocabulary", kind: "edited", label: "SOW" },
+      { area: "vocabulary", kind: "added", label: "CO" },
+      { area: "vocabulary", kind: "removed", label: "MSA" },
+      { area: "rules", kind: "off", label: "Name the source" },
+      { area: "rules", kind: "on", label: "British English" },
+      { area: "rules", kind: "edited", label: "Flag old information: 90 → 30 days" },
+      { area: "rules", kind: "added", label: "Never promise dates" },
+      { area: "rules", kind: "removed", label: "Quote prices without VAT" },
+      { area: "approved", kind: "removed", label: "Day rate?" },
+    ]);
+    expect(list.length).toBe(configChanges(draft, live).total);
+    expect(changeList(live, EMPTY_CONFIG).length).toBe(configChanges(live, EMPTY_CONFIG).total);
   });
 });
