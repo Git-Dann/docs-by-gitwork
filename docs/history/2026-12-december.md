@@ -4540,3 +4540,21 @@ switched **On**/**Off** (and a new age for "Flag old information").
 - Tested: `lib/dispatch/__tests__/tuning-config.test.ts` and
   `components/settings/__tests__/tuning-discard.test.tsx`. Not checked in a browser: it's a plain
   list inside the existing dialog.
+
+## §313 — Tune Dispatch: paste a list of terms
+
+Vocabulary took one term at a time through a dialog, which is slow for a business with a glossary
+already written down somewhere. **Paste a list** sits beside Add a term.
+
+- One term a line: `SOW — Statement of work`, `SOW: …`, or rows copied from a spreadsheet (term,
+  meaning, other names in tabbed columns). Other names can also go in brackets after the term:
+  `SOW (statement of work, scope doc) — …`.
+- A live preview shows what will be added and, by line, what's skipped and why: no meaning, a term
+  that's already there (case ignored, including twice in the same paste), too long, or over the
+  200-term limit. Nothing is overwritten.
+- `parseVocabPaste` in `src/lib/dispatch/tuning-config.ts`. It runs again on the latest draft when
+  the save's turn comes, so a term added meanwhile is skipped, not duplicated. It goes into the
+  draft like any edit.
+- Tested: `lib/dispatch/__tests__/tuning-config.test.ts` and
+  `components/settings/__tests__/tuning-vocab-paste.test.tsx`. Checked in a browser at 1280px and
+  390px: no page errors, no sideways scroll, the dialog closes and the terms list on Add.

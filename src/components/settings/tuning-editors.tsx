@@ -31,6 +31,7 @@ import {
   TEST_MAX,
   VOCAB_MAX,
   newId,
+  parseVocabPaste,
   previewMatches,
   tuningPromptBlock,
   type AnswerRules,
@@ -426,6 +427,7 @@ const splitList = (s: string) =>
 export function VocabularyEditor({ config }: { config: TuningConfig }) {
   const save = useSaveDraft();
   const [editing, setEditing] = useState<VocabEntry | "new" | null>(null);
+  const [pasting, setPasting] = useState(false);
   const list = config.vocabulary;
 
   return (
@@ -433,10 +435,15 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
       title="Vocabulary"
       description="Words your business uses and what they mean here. Dispatch reads questions with these meanings, and searches for the other names too."
       right={
-        <Button type="button" variant="secondary" size="sm" disabled={list.length >= VOCAB_MAX} onClick={() => setEditing("new")}>
-          <PlusIcon aria-hidden className="h-4 w-4" />
-          Add a term
-        </Button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <Button type="button" variant="tertiary" size="sm" disabled={list.length >= VOCAB_MAX} onClick={() => setPasting(true)}>
+            Paste a list
+          </Button>
+          <Button type="button" variant="secondary" size="sm" disabled={list.length >= VOCAB_MAX} onClick={() => setEditing("new")}>
+            <PlusIcon aria-hidden className="h-4 w-4" />
+            Add a term
+          </Button>
+        </div>
       }
     >
       {list.length ? (
@@ -459,6 +466,19 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
       ) : (
         <Empty>No terms yet. Add the words people here use that Dispatch might not know, like “SOW” or a product&rsquo;s nickname.</Empty>
       )}
+      {pasting ? (
+        <VocabPasteDialog
+          existing={list}
+          onClose={() => setPasting(false)}
+          onAdd={async (text) => {
+            // Parsed again against the latest draft when the save's turn comes, so a term added
+            // meanwhile is skipped rather than duplicated.
+            const n = parseVocabPaste(text, list).entries.length;
+            const ok = await save((c) => ({ ...c, vocabulary: [...c.vocabulary, ...parseVocabPaste(text, c.vocabulary).entries] }), `Added ${n} ${n === 1 ? "term" : "terms"} to the draft`);
+            if (ok) setPasting(false);
+          }}
+        />
+      ) : null}
       {editing ? (
         <VocabDialog
           entry={editing === "new" ? null : editing}
@@ -470,6 +490,74 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
         />
       ) : null}
     </SettingsCard>
+  );
+}
+
+/** Paste a list of terms (§313): a live preview of what's added and what's skipped, and why. */
+export function VocabPasteDialog({ existing, onClose, onAdd }: { existing: VocabEntry[]; onClose: () => void; onAdd: (text: string) => Promise<void> }) {
+  const [text, setText] = useState("");
+  const [busy, setBusy] = useState(false);
+  const { entries, skipped } = parseVocabPaste(text, existing);
+  return (
+    <Modal open onClose={onClose} title="Paste a list of terms" panelClassName="w-full max-w-[600px]">
+      <form
+        className="max-h-[calc(100dvh-140px)] space-y-4 overflow-y-auto p-5"
+        onSubmit={async (e) => {
+          e.preventDefault();
+          if (!entries.length) return;
+          setBusy(true);
+          await onAdd(text);
+          setBusy(false);
+        }}
+      >
+        <Field label="One term a line" hint="“SOW — Statement of work”, “SOW: …”, or rows copied from a spreadsheet (term, meaning, other names). Other names can go in brackets: “SOW (scope doc) — …”.">
+          <textarea
+            autoFocus
+            value={text}
+            rows={8}
+            onChange={(e) => setText(e.target.value)}
+            placeholder={"SOW (statement of work) — The signed scope for a project\nCO: Change order"}
+            className="app-input-compact w-full resize-y py-2 font-mono text-xs"
+          />
+        </Field>
+        {text.trim() ? (
+          <div className="space-y-2 text-sm" aria-live="polite">
+            <p className="font-medium text-[var(--text-1)]">
+              {entries.length ? `${entries.length} ${entries.length === 1 ? "term" : "terms"} to add` : "Nothing to add yet"}
+              {skipped.length ? ` · ${skipped.length} skipped` : ""}
+            </p>
+            {entries.length ? (
+              <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+                {entries.slice(0, 50).map((v) => (
+                  <li key={v.id} className="min-w-0 px-3.5 py-2">
+                    <span className="font-medium text-[var(--text-1)]">{v.term}</span>
+                    <span className="text-[var(--text-2)]"> · {v.meaning}</span>
+                    {v.aliases.length ? <span className="block text-xs text-[var(--text-4)]">Also: {v.aliases.join(", ")}</span> : null}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+            {skipped.length ? (
+              <ul className="space-y-1 rounded-[10px] bg-[var(--warning-50)] px-3.5 py-2.5 text-xs text-[var(--text-1)]">
+                {skipped.slice(0, 20).map((k) => (
+                  <li key={k.line} className="break-words">
+                    Line {k.line}: {k.reason}. <span className="text-[var(--text-3)]">{k.text}</span>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
+          </div>
+        ) : null}
+        <div className="flex justify-end gap-2">
+          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="primary" size="sm" disabled={!entries.length} loading={busy}>
+            {entries.length ? `Add ${entries.length}` : "Add"}
+          </Button>
+        </div>
+      </form>
+    </Modal>
   );
 }
 
