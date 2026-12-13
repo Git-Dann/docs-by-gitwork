@@ -4407,7 +4407,7 @@ URLs… also the modal needs to close after I have added a link".
   draft and deletes its chat even when Dispatch fails), and the Slack rating blocks in
   `slack-format.test.ts`.
 
-## §306 — Dispatch reviews reach Super Admins in Needs you
+## §306 — Dispatch reviews reach Super Admins in Needs you, and Slack in numbers
 
 After §305 the Answer audit filled up with thumbs-down ratings and answers Dispatch couldn't give,
 but nothing told a Super Admin they were waiting: Tuning is four clicks deep in Settings.
@@ -4419,4 +4419,11 @@ but nothing told a Super Admin they were waiting: Tuning is four clicks deep in 
   rating arrives (the §151 rule).
 - **Super Admins only**, like the Tuning page; it reads open thumbs-down ratings of the last 90
   days in the person's own business, at most 200.
-- Tested in `src/lib/__tests__/needs-you.test.ts`.
+- **In Slack this week** (Settings → Dispatch → Assistant): asked, answered, couldn't answer,
+  the typical reply time, and how many were turned away by the per-channel limit, over the last
+  7 days (`slackHealth`, `src/lib/dispatch/slack-health.ts`, pure). Status and timing only: the
+  `DispatchExchange` rows' question and answer are never read for it, because chats stay private.
+- **docs/dispatch.md's "Deliberate limits" rewritten**: it still said Dispatch doesn't read Slack,
+  doesn't act and has no Settings UI. The older responder's four JSON options keep no UI on
+  purpose: they only apply when the assistant is off.
+- Tested in `src/lib/__tests__/needs-you.test.ts` and `src/lib/dispatch/__tests__/slack-health.test.ts`.
