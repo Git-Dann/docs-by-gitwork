@@ -13,10 +13,12 @@ import {
   ChevronDoubleUpIcon,
   ChevronDownIcon,
   ChevronUpIcon,
+  ClipboardDocumentIcon,
   EyeIcon,
   EyeSlashIcon,
   LockClosedIcon,
   LockOpenIcon,
+  PaintBrushIcon,
   Square2StackIcon,
   TrashIcon,
 } from "@heroicons/react/24/outline";
@@ -247,17 +249,14 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
           <AlignBtn onClick={() => alignY("top")} aria="Align top" bar={{ x: 4, y: 2.5, w: 8, h: 3.5 }} />
           <AlignBtn onClick={() => alignY("middle")} aria="Align middle vertically" bar={{ x: 4, y: 6.25, w: 8, h: 3.5 }} />
           <AlignBtn onClick={() => alignY("bottom")} aria="Align bottom" bar={{ x: 4, y: 10, w: 8, h: 3.5 }} />
+          {layer.type === "text" || layer.locked ? null : (
+            <>
+              <span className="mx-1 h-5 w-px bg-[var(--border-2)]" />
+              <AlignBtn onClick={() => u(fillCanvasPatch(size))} aria="Fill canvas: stretch edge to edge" bar={{ x: 2.5, y: 2.5, w: 11, h: 11 }} />
+              <AlignBtn onClick={() => u(fitCanvasPatch(layer, size))} aria="Fit canvas: as large as fits, keeping its shape" bar={{ x: 2.5, y: 5, w: 11, h: 6 }} />
+            </>
+          )}
         </div>
-        {layer.type === "text" ? null : (
-          <div className="grid grid-cols-2 gap-2">
-            <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={layer.locked} onClick={() => u(fillCanvasPatch(size))} title="Stretch edge to edge">
-              Fill canvas
-            </button>
-            <button type="button" className={btnSecondary + " disabled:opacity-45"} disabled={layer.locked} onClick={() => u(fitCanvasPatch(layer, size))} title="As large as fits, keeping its shape, centred">
-              Fit canvas
-            </button>
-          </div>
-        )}
       </Block>
 
       {/* the letter inside each box is its label, so the fields carry no second label above */}
@@ -274,6 +273,10 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
         title="Layer"
         actions={
           <>
+            <FlipIcons api={api} ids={[layer.id]} disabled={layer.locked} />
+            <span className="mx-0.5 h-4 w-px bg-[var(--border-2)]" />
+            <StyleIcons api={api} />
+            <span className="mx-0.5 h-4 w-px bg-[var(--border-2)]" />
             <IconBtn onClick={() => api.toBack(layer.id)} aria="Send to back">
               <ChevronDoubleDownIcon className="h-4 w-4" />
             </IconBtn>
@@ -291,58 +294,92 @@ function LayerPanel({ api, layer, brand, brandSwatches }: { api: CanvasApi; laye
             <FieldInput value={layer.opacity} min={0} max={100} suffix="%" onChange={(n) => u({ opacity: n }, "op")} />
           </Field>
         </div>
-        <FlipButtons api={api} ids={[layer.id]} disabled={layer.locked} />
-        <StyleButtons api={api} />
       </Block>
     </div>
   );
 }
 
-/** Flip horizontally / vertically (§326): one undo step for the whole selection. */
-function FlipButtons({ api, ids, disabled }: { api: CanvasApi; ids: string[]; disabled?: boolean }) {
-  const flipped = (a: "flipX" | "flipY") => api.selection.some((l) => l[a]);
+/** A small header icon with a real disabled and pressed state (IconBtn has neither). */
+function HeadIcon({ onClick, aria, disabled, pressed, children }: { onClick: () => void; aria: string; disabled?: boolean; pressed?: boolean; children: ReactNode }) {
   return (
-    <div className="grid grid-cols-2 gap-2">
-      <button type="button" aria-pressed={flipped("flipX")} className={btnSecondary + " disabled:opacity-45"} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "x"))} title="Flip horizontally (⇧H)">
-        <ArrowsRightLeftIcon className="h-4 w-4" /> Flip
-      </button>
-      <button type="button" aria-pressed={flipped("flipY")} className={btnSecondary + " disabled:opacity-45"} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "y"))} title="Flip vertically (⇧V)">
-        <ArrowsUpDownIcon className="h-4 w-4" /> Flip
-      </button>
-    </div>
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      aria-label={aria}
+      aria-pressed={pressed}
+      title={aria}
+      className={
+        "flex h-6 w-6 items-center justify-center rounded-[5px] transition enabled:hover:bg-[var(--surface-0)] enabled:hover:text-[var(--text-1)] disabled:opacity-35 " +
+        (pressed ? "bg-[var(--surface-0)] text-[var(--text-1)]" : "text-[var(--text-3)]")
+      }
+    >
+      {children}
+    </button>
   );
 }
 
-/** Copy one layer's look and paste it onto others (§330). */
-function StyleButtons({ api }: { api: CanvasApi }) {
+/** Flip horizontally / vertically (§326): one undo step for the whole selection. */
+function FlipIcons({ api, ids, disabled }: { api: CanvasApi; ids: string[]; disabled?: boolean }) {
+  const flipped = (a: "flipX" | "flipY") => api.selection.some((l) => l[a]);
+  return (
+    <>
+      <HeadIcon aria="Flip horizontally (⇧H)" pressed={flipped("flipX")} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "x"))}>
+        <ArrowsRightLeftIcon className="h-4 w-4" />
+      </HeadIcon>
+      <HeadIcon aria="Flip vertically (⇧V)" pressed={flipped("flipY")} disabled={disabled} onClick={() => api.updateMany(flipPatches(api.doc.layers, ids, "y"))}>
+        <ArrowsUpDownIcon className="h-4 w-4" />
+      </HeadIcon>
+    </>
+  );
+}
+
+/** Copy one layer's look and paste it onto the selection (§330). */
+function StyleIcons({ api }: { api: CanvasApi }) {
   const [, setTick] = useState(0);
   const copied = readCopiedStyle();
   const one = api.selection.length === 1 ? api.selection[0] : null;
   return (
-    <div className="grid grid-cols-2 gap-2">
+    <>
       {one ? (
-        <button
-          type="button"
-          className={btnSecondary}
-          title="Copy style (⌥⌘C)"
+        <HeadIcon
+          aria="Copy style (⌥⌘C)"
           onClick={() => {
             copyStyle(one);
             setTick((n) => n + 1);
           }}
         >
-          Copy style
-        </button>
+          <PaintBrushIcon className="h-4 w-4" />
+        </HeadIcon>
       ) : null}
-      <button
-        type="button"
-        className={btnSecondary + " disabled:opacity-45 " + (one ? "" : "col-span-2")}
+      <HeadIcon
+        aria={copied ? `Paste ${copied.type} style (⌥⌘V)` : "Paste style: copy a style first"}
         disabled={!copied}
-        title={copied ? `Paste a ${copied.type} style (⌥⌘V)` : "Copy a style first"}
         onClick={() => copied && api.updateMany(pasteStylePatches(api.doc.layers, api.selectedIds, copied))}
       >
-        Paste style
-      </button>
-    </div>
+        <ClipboardDocumentIcon className="h-4 w-4" />
+      </HeadIcon>
+    </>
+  );
+}
+
+/** An on/off option as a compact chip, so three fit on one row. */
+function ChipSwitch({ checked, onChange, label, title }: { checked: boolean; onChange: (v: boolean) => void; label: string; title?: string }) {
+  return (
+    <button
+      type="button"
+      role="switch"
+      aria-checked={checked}
+      aria-label={title ?? label}
+      title={title ?? label}
+      onClick={() => onChange(!checked)}
+      className={
+        "h-8 min-w-0 truncate rounded-[8px] border px-2 text-[12px] transition " +
+        (checked ? "border-[var(--brand-500)] bg-[var(--brand-500)]/10 font-medium text-[var(--text-1)]" : "border-[var(--border-2)] text-[var(--text-3)] hover:border-[var(--border-1)] hover:text-[var(--text-1)]")
+      }
+    >
+      {label}
+    </button>
   );
 }
 
@@ -369,6 +406,9 @@ function MultiPanel({ api }: { api: CanvasApi }) {
           <p className="font-mono text-[9.5px] uppercase tracking-[0.12em] text-[var(--text-4)]">Selection</p>
           <p className="truncate text-[13px] font-medium text-[var(--text-1)]">{ids.length} layers</p>
         </div>
+        <FlipIcons api={api} ids={ids} />
+        <StyleIcons api={api} />
+        <span className="mx-0.5 h-4 w-px bg-[var(--border-2)]" />
         <IconBtn onClick={() => api.duplicateMany(ids)} aria="Duplicate all">
           <Square2StackIcon className="h-4 w-4" />
         </IconBtn>
@@ -414,11 +454,7 @@ function MultiPanel({ api }: { api: CanvasApi }) {
             Both
           </button>
         </div>
-        <p className="text-[11px] text-[var(--text-4)]">Matched to the first layer you selected, each staying centred where it is.</p>
-      </Block>
-      <Block title="Flip and style">
-        <FlipButtons api={api} ids={ids} />
-        <StyleButtons api={api} />
+        <p className="text-[11px] text-[var(--text-4)]">Matched to the first layer you selected.</p>
       </Block>
       <p className="px-4 pb-4 text-[11px] text-[var(--text-4)]">Drag any of them to move them together. Shift-click a layer to add or remove it.</p>
     </div>
@@ -505,10 +541,10 @@ function TextProps({ layer, u, brand }: { layer: TextLayer; u: (p: Partial<Layer
       <Field plain label="Colour">
         <ColorField value={layer.color} onChange={(c) => u({ color: c }, "col")} />
       </Field>
-      <div className="flex flex-wrap gap-4 pt-0.5">
-        <Toggle checked={layer.uppercase} onChange={(v) => u({ uppercase: v })} label="Uppercase" />
-        <Toggle checked={layer.shadow} onChange={(v) => u({ shadow: v })} label="Shadow" />
-        <Toggle checked={!!layer.highlight} onChange={(v) => u({ highlight: v ? brand.colors.accent : null })} label="Highlight" />
+      <div className="grid grid-cols-3 gap-1.5">
+        <ChipSwitch checked={layer.uppercase} onChange={(v) => u({ uppercase: v })} label="Caps" title="Uppercase" />
+        <ChipSwitch checked={layer.shadow} onChange={(v) => u({ shadow: v })} label="Shadow" />
+        <ChipSwitch checked={!!layer.highlight} onChange={(v) => u({ highlight: v ? brand.colors.accent : null })} label="Highlight" />
       </div>
       {layer.highlight ? (
         <Field plain label="Highlight colour">

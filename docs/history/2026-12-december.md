@@ -4742,3 +4742,19 @@ Arrange and View. The list is `SHORTCUTS` in `canvas/tools.ts`, and a test check
 every entry.
 
 - §326–§335 tested in `components/studio/canvas/tools.test.ts` and `shortcuts-dialog.test.tsx`.
+
+## §336 — Studio Canvas: the inspector, shorter again
+
+§326–§335 added two rows of buttons and a third switch, so a text layer's panel grew by about a
+screen's worth of scrolling. They now take no rows of their own:
+
+- Flip horizontally / vertically and Copy / Paste style are icons in the Layer block's header,
+  beside Send to back and Bring to front, with a pressed state for a flip and a disabled Paste
+  until a style is copied (`HeadIcon`). On a multi-selection they sit in the Selection header,
+  which retires the "Flip and style" block.
+- Fill canvas and Fit canvas are two more buttons on the Align to canvas row, drawn the same way.
+- Caps, Shadow and Highlight are three chips on one row (`ChipSwitch`, still `role="switch"`)
+  instead of three switches over two rows.
+
+A text layer's panel is 126px shorter (1096 → 970, measured in the browser at 1280px); an image or
+shape layer also loses the Fill / Fit row.
