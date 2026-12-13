@@ -102,7 +102,7 @@ export class NothingToPublishError extends Error {
 export async function publishDraft(user: EffectiveUser, note: string | null): Promise<{ version: number }> {
   const [draft, live] = await Promise.all([draftRow(user.workspaceId), latestPublished(user.workspaceId)]);
   const config = readConfig(draft.config);
-  if (live && configChanges(config, readConfig(live.config)).total === 0) throw new NothingToPublishError("Nothing has changed since the last publish.");
+  if (configChanges(config, readConfig(live?.config)).total === 0) throw new NothingToPublishError("Nothing has changed since the last publish.");
   const version = (live?.version ?? 0) + 1;
   await prisma.dispatchTuningVersion.create({
     data: { workspaceId: user.workspaceId, status: "published", version, config: json(config), note: note?.trim().slice(0, 300) || null, createdById: user.id, publishedById: user.id },

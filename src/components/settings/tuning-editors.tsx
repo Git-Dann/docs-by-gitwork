@@ -96,6 +96,14 @@ function changeLine(c: ConfigChanges): string {
   return parts.join(" · ");
 }
 
+/** "3 of 4 tests pass on the draft", or how many haven't been run on it yet. */
+export function testLine(t: { total: number; ranOnDraft: number; passedOnDraft: number }): string {
+  const plural = (n: number) => (n === 1 ? "test" : "tests");
+  if (t.ranOnDraft === 0) return `${t.total} ${plural(t.total)} not run on this draft`;
+  const pass = `${t.passedOnDraft} of ${t.ranOnDraft} ${plural(t.ranOnDraft)} pass on the draft`;
+  return t.ranOnDraft < t.total ? `${pass}, ${t.total - t.ranOnDraft} not run` : pass;
+}
+
 export function PublishBar({ state }: { state: TuningStateReply }) {
   const queryClient = useQueryClient();
   const toast = useToast();
@@ -148,7 +156,7 @@ export function PublishBar({ state }: { state: TuningStateReply }) {
         </p>
         <p className="mt-0.5 text-xs text-[var(--text-3)]">
           {pending ? changeLine(changes) : live ? `Published ${formatRelative(live.publishedAt)}${live.by ? ` by ${live.by}` : ""}${live.note ? ` · ${live.note}` : ""}` : "Edits here stay in a draft until you publish them."}
-          {tests.total ? ` · Tests on the draft: ${tests.passedOnDraft} of ${tests.total} pass${tests.ranOnDraft < tests.total ? ` (${tests.total - tests.ranOnDraft} not run)` : ""}` : ""}
+          {tests.total ? ` · ${testLine(tests)}` : ""}
         </p>
       </div>
       <div className="flex items-center gap-2">

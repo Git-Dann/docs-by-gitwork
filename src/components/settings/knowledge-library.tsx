@@ -956,7 +956,16 @@ function UploadBox({ onDone, hasFiles }: { onDone: () => unknown; hasFiles: bool
 
 /** The links in what was pasted: one per line (commas and spaces split too), without repeats. */
 export function splitLinks(text: string): string[] {
-  return [...new Set(text.split(/[\s,]+/).map((s) => s.trim()).filter((s) => s.length >= 4))].slice(0, LINKS_AT_ONCE);
+  const looksLikeLink = (t: string) => t.includes("://") || /^[\w-]+(\.[\w-]+)+(\/|$)/.test(t);
+  const out: string[] = [];
+  for (const line of text.split(/\n+/)) {
+    const tokens = line.split(/[\s,]+/).filter(Boolean);
+    const links = tokens.filter(looksLikeLink);
+    // A line with no address in it is kept whole, so it's reported as not a link, not split into words.
+    if (links.length) out.push(...links);
+    else if (line.trim()) out.push(line.trim());
+  }
+  return [...new Set(out)].slice(0, LINKS_AT_ONCE);
 }
 const LINKS_AT_ONCE = 20;
 

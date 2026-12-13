@@ -120,5 +120,15 @@ describe("splitLinks (§305)", () => {
   it("takes one link a line, or split by commas and spaces, without repeats", () => {
     expect(splitLinks("https://a.com/x\nhttps://b.com, https://a.com/x  https://c.com\n\n")).toEqual(["https://a.com/x", "https://b.com", "https://c.com"]);
     expect(splitLinks("   ")).toEqual([]);
+    expect(splitLinks("not a link\nexample.com/docs")).toEqual(["not a link", "example.com/docs"]);
+  });
+});
+
+describe("the publish bar's test line (§305)", () => {
+  it("says what's been run on the draft", async () => {
+    const { testLine } = await import("@/components/settings/tuning-editors");
+    expect(testLine({ total: 2, ranOnDraft: 0, passedOnDraft: 0 })).toBe("2 tests not run on this draft");
+    expect(testLine({ total: 3, ranOnDraft: 2, passedOnDraft: 1 })).toBe("1 of 2 tests pass on the draft, 1 not run");
+    expect(testLine({ total: 1, ranOnDraft: 1, passedOnDraft: 1 })).toBe("1 of 1 test pass on the draft");
   });
 });

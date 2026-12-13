@@ -107,7 +107,7 @@ export function TuningPanel() {
   return (
     <div className="space-y-5">
       <div className="-mx-1 overflow-x-auto px-1">
-        <Segmented label="Tuning" options={TABS} value={tab} onChange={setTab} />
+        <Segmented label="Tuning" options={TABS} value={tab} onChange={setTab} className="[&_button]:whitespace-nowrap" />
       </div>
       {tab !== "audit" ? (
         state.isLoading ? (
