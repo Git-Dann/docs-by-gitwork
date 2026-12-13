@@ -1066,3 +1066,4 @@ be resolved by reading. Do not renumber either one.
 - **§308** — Tune Dispatch, reviewed: phrases match, counts agree, publishes queue
 - **§309** — The Settings rail stays put
 - **§310** — Tune Dispatch: Preview what the draft tells Dispatch
+- **§311** — Tune Dispatch: discard a draft

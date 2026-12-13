@@ -4507,3 +4507,18 @@ told, or which approved answers a question would bring in. The publish bar now h
 - Tested: `components/settings/__tests__/tuning-preview.test.tsx`. Checked in a browser at 1440px
   and 390px: no page errors, no sideways scroll.
 
+
+## §311 — Tune Dispatch: discard a draft
+
+A draft could be restored from an old version, but there was no way to throw it away and go back
+to what's live, short of undoing each edit by hand. The publish bar now has **Discard** while there
+are unpublished changes.
+
+- `discardDraft` saves the live config (or the empty one, before anything is published) over the
+  draft. `POST /api/dispatch/tuning/discard`, Super Admin only, audited as `dispatch.tuning_discard`.
+- It's an Undo toast: Undo PUTs the discarded draft back through the ordinary save, so the inverse
+  is real and goes through the same validation.
+- Like any draft edit, it makes earlier test runs on the draft stale.
+- Tested: `server/dispatch/__tests__/tuning-config.test.ts` (caller's business only, empty when
+  nothing is live) and `components/settings/__tests__/tuning-discard.test.tsx` (not offered with
+  no changes; Undo sends the old draft).
