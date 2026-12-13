@@ -57,10 +57,17 @@ export interface TuningState {
   changes: ConfigChanges;
   history: { version: number; publishedAt: string; by: string | null; note: string | null }[];
   tests: { total: number; passedOnDraft: number; ranOnDraft: number };
+  /** Approved answer id → how often Dispatch was handed it in the last 90 days (§307). */
+  approvedUse: Record<string, { count: number; lastAt: string }>;
+  /** Approved answer ids in the published version: only those can be used. */
+  liveApprovedIds: string[];
 }
 
+/** How far back "used N times" looks (§307); the rows are purged at the same age. */
+export const APPROVED_USE_DAYS = 90;
+
 export async function tuningState(workspaceId: string): Promise<TuningState> {
-  const [draft, published, tests] = await Promise.all([
+  const [draft, published, tests, uses] = await Promise.all([
     draftRow(workspaceId),
     prisma.dispatchTuningVersion.findMany({
       where: { workspaceId, status: "published" },
@@ -69,20 +76,29 @@ export async function tuningState(workspaceId: string): Promise<TuningState> {
       select: { version: true, config: true, note: true, publishedById: true, createdAt: true },
     }),
     prisma.dispatchTestQuestion.findMany({ where: { workspaceId }, select: { lastRanOn: true, lastPassed: true, lastRunAt: true } }),
+    prisma.dispatchApprovedUse.groupBy({
+      by: ["approvedId"],
+      where: { workspaceId, createdAt: { gte: new Date(Date.now() - APPROVED_USE_DAYS * 86_400_000) } },
+      _count: { _all: true },
+      _max: { createdAt: true },
+    }),
   ]);
   const ids = [...new Set(published.flatMap((p) => (p.publishedById ? [p.publishedById] : [])))];
   const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }) : [];
   const name = new Map(users.map((u) => [u.id, u.name || u.email]));
   const history = published.map((p) => ({ version: p.version, publishedAt: p.createdAt.toISOString(), by: p.publishedById ? (name.get(p.publishedById) ?? null) : null, note: p.note }));
   const draftConfig = readConfig(draft.config);
+  const liveConfig = readConfig(published[0]?.config);
   // A run counts for the draft only if it happened after the draft last changed.
   const onDraft = tests.filter((t) => t.lastRanOn === "draft" && t.lastRunAt && t.lastRunAt >= draft.updatedAt);
   return {
     draft: draftConfig,
     live: history[0] ? { version: history[0].version, publishedAt: history[0].publishedAt, by: history[0].by, note: history[0].note } : null,
-    changes: configChanges(draftConfig, readConfig(published[0]?.config)),
+    changes: configChanges(draftConfig, liveConfig),
     history,
     tests: { total: tests.length, ranOnDraft: onDraft.length, passedOnDraft: onDraft.filter((t) => t.lastPassed).length },
+    liveApprovedIds: published[0] ? liveConfig.approved.map((a) => a.id) : [],
+    approvedUse: Object.fromEntries(uses.flatMap((u) => (u._max.createdAt ? [[u.approvedId, { count: u._count._all, lastAt: u._max.createdAt.toISOString() }]] : []))),
   };
 }
 

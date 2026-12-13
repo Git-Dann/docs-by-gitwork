@@ -449,6 +449,8 @@ export async function seedSide(db: PrismaClient, side: Side) {
     data: { id: i.dispatchTuning, workspaceId: i.workspace, status: "draft", version: 0, config: json({ rules: { custom: [m(side, "tuning-rule")] } }) },
   });
   await db.dispatchTestQuestion.create({ data: { id: i.dispatchTest, workspaceId: i.workspace, question: m(side, "test-question"), clientId: i.client, mustInclude: [] } });
+  // §307: keyed by the approved answer's id, so a leak would show this marker in the reply.
+  await db.dispatchApprovedUse.create({ data: { workspaceId: i.workspace, approvedId: m(side, "approved-use") } });
 }
 
 /** Everything a write could change, read back as one string. A difference means a route wrote. */
@@ -528,6 +530,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.dispatchAnswerRating.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchTuningVersion.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchTestQuestion.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.dispatchApprovedUse.findMany({ where: ws, orderBy: { id: "asc" } }),
   ]);
   return JSON.stringify(parts, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
 }

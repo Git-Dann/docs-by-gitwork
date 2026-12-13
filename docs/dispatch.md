@@ -320,7 +320,10 @@ Vocabulary, Answer rules and Approved answers live in `DispatchTuningVersion` (o
 numbered `published` rows; `src/server/dispatch/tuning-config.ts`, pure rules in
 `src/lib/dispatch/tuning-config.ts`). `runTurn` reads the latest published config (or a
 `tuning` override, for tests): vocabulary and rules become a second cached system block, and a
-matching approved answer is added beside the question as `<approved_answers>`. Routes (Super
+matching approved answer is added beside the question as `<approved_answers>`. Each time one is
+handed over (never on a test run) a `DispatchApprovedUse` row is written; the Approved answers
+tab shows "Used N times in 90 days · last …", or "Not live yet" for one only in the draft
+(§307). The rows are purged at 90 days. Routes (Super
 Admins): `GET`/`PUT /api/dispatch/tuning/config`, `POST …/publish {note?}`,
 `POST …/restore {version}`, `GET`/`POST …/tests`, `PATCH`/`DELETE …/tests/[id]`,
 `POST …/tests/[id]/run {on: "draft"|"live"}`. A test run asks Dispatch for real and deletes the

@@ -11,12 +11,18 @@ const db = vi.hoisted(() => ({
   delConv: vi.fn((a: unknown) => ({ op: "conv", a })),
   transaction: vi.fn(async (ops: unknown[]) => ops),
   runTurn: vi.fn(),
+  versionFindMany: vi.fn(),
+  testFindMany: vi.fn(async () => []),
+  useGroupBy: vi.fn(),
+  users: vi.fn(async () => []),
 }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    dispatchTuningVersion: { findFirst: db.versionFindFirst, create: db.versionCreate },
-    dispatchTestQuestion: { findFirst: db.testFindFirst, update: db.testUpdate },
+    dispatchTuningVersion: { findFirst: db.versionFindFirst, create: db.versionCreate, findMany: db.versionFindMany },
+    dispatchTestQuestion: { findFirst: db.testFindFirst, update: db.testUpdate, findMany: db.testFindMany },
+    dispatchApprovedUse: { groupBy: db.useGroupBy },
+    user: { findMany: db.users },
     workspaceClient: { findMany: db.clients },
     dispatchAction: { deleteMany: db.delActions },
     dispatchMessage: { deleteMany: db.delMessages },
@@ -28,7 +34,7 @@ vi.mock("@/server/dispatch/assistant/scope", () => ({ openScope: vi.fn(async () 
 vi.mock("@/server/dispatch/assistant/own-clients", () => ({ ownClients: vi.fn(async () => []), activeOnly: (x: unknown[]) => x }));
 vi.mock("@/server/dispatch/assistant/loop", () => ({ runTurn: db.runTurn }));
 
-const { publishDraft, runTest, NothingToPublishError } = await import("../tuning-config");
+const { publishDraft, runTest, tuningState, NothingToPublishError } = await import("../tuning-config");
 
 const user = { id: "u1", workspaceId: "w1" } as Parameters<typeof publishDraft>[0];
 const DRAFT = { id: "d1", config: { rules: { custom: ["Quote prices without VAT"] } }, updatedAt: new Date() };
@@ -90,5 +96,30 @@ describe("running a test question (§305)", () => {
     expect(await runTest(user, "t1", "draft")).toBeNull();
     expect(db.testFindFirst.mock.calls[0][0].where).toEqual({ id: "t1", workspaceId: "w1" });
     expect(db.runTurn).not.toHaveBeenCalled();
+  });
+});
+
+describe("approved-answer use (§307)", () => {
+  it("counts uses in the caller's business over 90 days, and lists the live answers", async () => {
+    const approved = [{ id: "a1", question: "Day rate?", answer: "£650", clientId: null }];
+    db.versionFindFirst.mockResolvedValueOnce({ id: "d1", config: { approved }, updatedAt: new Date() });
+    db.versionFindMany.mockResolvedValueOnce([{ version: 2, config: { approved }, note: null, publishedById: null, createdAt: new Date() }]);
+    const last = new Date("2026-12-10T09:00:00Z");
+    db.useGroupBy.mockResolvedValueOnce([{ approvedId: "a1", _count: { _all: 3 }, _max: { createdAt: last } }]);
+    const state = await tuningState("w1");
+    expect(state.approvedUse).toEqual({ a1: { count: 3, lastAt: last.toISOString() } });
+    expect(state.liveApprovedIds).toEqual(["a1"]);
+    const where = db.useGroupBy.mock.calls[0][0].where;
+    expect(where.workspaceId).toBe("w1");
+    expect(Date.now() - where.createdAt.gte.getTime()).toBeGreaterThan(89 * 86_400_000);
+  });
+
+  it("has no live answers before the first publish", async () => {
+    db.versionFindFirst.mockResolvedValueOnce({ id: "d1", config: { approved: [{ id: "a1", question: "Q", answer: "A", clientId: null }] }, updatedAt: new Date() });
+    db.versionFindMany.mockResolvedValueOnce([]);
+    db.useGroupBy.mockResolvedValueOnce([]);
+    const state = await tuningState("w1");
+    expect(state.liveApprovedIds).toEqual([]);
+    expect(state.approvedUse).toEqual({});
   });
 });

@@ -212,8 +212,17 @@ export async function runTurn(
   if (input.slackContext) content.push({ type: "text", text: input.slackContext });
   // Tune Dispatch (§305): this business's words and rules, and any approved answer that matches.
   const tuning = input.tuning ?? (await (await import("@/server/dispatch/tuning-config")).liveTuning(scope.user.workspaceId));
-  const approved = approvedBlock(matchApproved(tuning, question, scope.client.id));
+  const matched = matchApproved(tuning, question, scope.client.id);
+  const approved = approvedBlock(matched);
   if (approved) content.push({ type: "text", text: approved });
+  // Count what it was handed (§307), so Tune Dispatch can say which answers earn their place.
+  // Never from a test run: those would count the draft, not what people asked.
+  if (matched.length && !input.dryRun) {
+    const workspaceId = scope.user.workspaceId;
+    void prisma.dispatchApprovedUse
+      .createMany({ data: matched.map((m) => ({ workspaceId, approvedId: m.answer.id })) })
+      .catch((err: unknown) => console.error("[dispatch] approved-answer use not recorded", err));
+  }
   const tuningBlock = tuningPromptBlock(tuning);
   const attached = (input.images ?? []).slice(0, MAX_IMAGES_PER_QUESTION);
   for (const img of attached) {
