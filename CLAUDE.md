@@ -1091,3 +1091,4 @@ be resolved by reading. Do not renumber either one.
 - **§333** — Studio Canvas: forward and back from the keyboard
 - **§334** — Studio Canvas: a highlight behind text
 - **§335** — Studio Canvas: the keyboard shortcuts in one place
+- **§336** — Studio Canvas: the inspector, shorter again
