@@ -372,6 +372,16 @@ export function parseVocabPaste(text: string, existing: VocabEntry[]): VocabPast
   return { entries, skipped };
 }
 
+/**
+ * The vocabulary as text Paste a list reads back (§318): one term a line, as tab-separated
+ * columns (term, meaning, other names), so it also drops straight into a spreadsheet. Line breaks
+ * inside a meaning become spaces, since a paste reads one term a line.
+ */
+export function vocabToText(entries: VocabEntry[]): string {
+  const flat = (t: string) => t.replace(/\s*[\r\n\t]+\s*/g, " ").trim();
+  return entries.map((v) => [flat(v.term), flat(v.meaning), v.aliases.map(flat).join(", ")].join("\t").replace(/\t$/, "")).join("\n");
+}
+
 /** A list longer than this gets a Find box (§316). */
 export const FIND_FROM = 8;
 

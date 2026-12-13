@@ -1073,3 +1073,4 @@ be resolved by reading. Do not renumber either one.
 - **§315** — Tune Dispatch: make a test from an approved answer
 - **§316** — Tune Dispatch: find a term or an approved answer
 - **§317** — Tune Dispatch: History says what each version changed
+- **§318** — Tune Dispatch: copy the vocabulary as a list

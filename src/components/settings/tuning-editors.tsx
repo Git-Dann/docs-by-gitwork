@@ -36,6 +36,7 @@ import {
   parseVocabPaste,
   previewMatches,
   suggestMustInclude,
+  vocabToText,
   tuningPromptBlock,
   type AnswerRules,
   type ApprovedAnswer,
@@ -490,6 +491,17 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
   const list = config.vocabulary;
   const finding = list.length > FIND_FROM;
   const shown = finding ? list.filter((v) => matchesFind(find, [v.term, v.meaning, ...v.aliases])) : list;
+  const toast = useToast();
+
+  // Copy as a list (§318): the same format Paste a list reads, to edit elsewhere and paste back.
+  async function copyList() {
+    try {
+      await navigator.clipboard.writeText(vocabToText(list));
+      toast.success(`Copied ${list.length} ${list.length === 1 ? "term" : "terms"}`);
+    } catch {
+      toast.error("Couldn't copy: your browser didn't allow it");
+    }
+  }
 
   return (
     <SettingsCard
@@ -497,6 +509,11 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
       description="Words your business uses and what they mean here. Dispatch reads questions with these meanings, and searches for the other names too."
       right={
         <div className="flex flex-wrap justify-end gap-2">
+          {list.length ? (
+            <Button type="button" variant="tertiary" size="sm" onClick={() => void copyList()}>
+              Copy as a list
+            </Button>
+          ) : null}
           <Button type="button" variant="tertiary" size="sm" disabled={list.length >= VOCAB_MAX} onClick={() => setPasting(true)}>
             Paste a list
           </Button>
