@@ -22,7 +22,9 @@ describe("the cached prefix", () => {
 
   it("the loop sends the system prompt with a cache breakpoint and no per-chat text", () => {
     const loop = readFileSync(join(process.cwd(), "src/server/dispatch/assistant/loop.ts"), "utf8");
-    expect(loop).toContain('system: [{ type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]');
+    // The shared prompt is first and cached; a business's published tuning (§305) is its own
+    // cached block after it, so it never breaks the shared prompt's cache.
+    expect(loop).toMatch(/system: \[\s*\{ type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: \{ type: "ephemeral" \} \},\s*\.\.\.\(tuningBlock \?/);
   });
 
   it("puts who, which client and the date in the chat context instead", () => {
