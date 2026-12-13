@@ -60,8 +60,10 @@ describe("running a test question (§305)", () => {
   });
 
   it("asks Dispatch with the draft, checks the answer, and leaves no chat behind", async () => {
-    db.runTurn.mockImplementation(async ({ emit, tuning }: { emit: { conversation: (id: string) => void; text: (t: string) => void }; tuning: { rules: { custom: string[] } } }) => {
+    db.runTurn.mockImplementation(async ({ emit, tuning, dryRun }: { emit: { conversation: (id: string) => void; text: (t: string) => void }; tuning: { rules: { custom: string[] } }; dryRun?: boolean }) => {
       expect(tuning.rules.custom).toEqual(["Quote prices without VAT"]);
+      // Nothing it does outlasts it: the asker's memories are neither read nor written.
+      expect(dryRun).toBe(true);
       emit.conversation("conv9");
       emit.text("It's £650 a day.");
       return { conversationId: "conv9" };

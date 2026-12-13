@@ -217,12 +217,14 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
   let usedModel: string | null = null;
   let endedOn = "";
   let lastConversationId: string | null = null;
+  let lastTurn: number | undefined;
   // A chat that carries on already holds the earlier turns: only what was said since Foundry spoke.
   const slackContext = await readContext(Boolean(existing));
   const ask = (conversationId: string | null) => runTurn({
       scope,
       question: q.question,
       conversationId,
+      wantTurn: true,
       slackContext,
       timeZone: q.timeZone,
       slack: { channelId: q.channelId, threadTs: q.threadTs },
@@ -248,12 +250,12 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
     });
   try {
     try {
-      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId } = await ask(existing?.id ?? null));
+      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId, turn: lastTurn } = await ask(existing?.id ?? null));
     } catch (err) {
       // A chat that has grown long carries on in a fresh one, rather than telling the person to
       // start again themselves.
       if (!(existing && err instanceof DispatchLimitError && /got long/.test(err.message))) throw err;
-      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId } = await ask(null));
+      ({ outcome, model: usedModel, clientName: endedOn, conversationId: lastConversationId, turn: lastTurn } = await ask(null));
     }
   } catch (err) {
     const message = err instanceof DispatchLimitError || err instanceof DispatchAccessError ? err.message : "Something went wrong answering that. It's logged in Foundry.";
@@ -263,13 +265,9 @@ export async function answerInSlack(q: SlackQuestion): Promise<"handled" | "lega
   }
 
   // Which answer this is in the stored chat, so the asker can rate it (§305).
-  let rating: { conversationId: string; turn: number } | null = null;
-  if (text.trim() && lastConversationId) {
-    const { chatTurns } = await import("@/lib/dispatch/tuning");
-    const rows = await prisma.dispatchMessage.findMany({ where: { conversationId: lastConversationId }, orderBy: { createdAt: "asc" }, select: { role: true, content: true } });
-    const turns = chatTurns(rows);
-    if (turns.length && turns[turns.length - 1].answer) rating = { conversationId: lastConversationId, turn: turns.length - 1 };
-  }
+  // The turn this answer belongs to, counted when its question was stored (§305), so a second
+  // message in the thread can't move the buttons onto another answer.
+  const rating = text.trim() && lastConversationId && lastTurn !== undefined && outcome === "answered" ? { conversationId: lastConversationId, turn: lastTurn } : null;
   const reply = text.trim()
     ? buildAssistantReply({
         text,

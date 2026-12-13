@@ -1007,7 +1007,7 @@ function LinkDialog({ open, onClose, onDone, groups }: { open: boolean; onClose:
         const reply = await apiFetch<{ file: LibraryRow; again: boolean }>("/api/dispatch/library/link", {
           method: "POST",
           headers: JSON_HEADERS,
-          body: JSON.stringify({ url: out[i].url, title: one ? title.trim() || undefined : undefined, audience, clientId, group: group.trim() || null }),
+          body: JSON.stringify({ url: out[i].url, title: one ? title.trim() || undefined : undefined, audience, clientId, group: group.trim() || undefined }),
         });
         out[i] = { ...out[i], state: "added", file: reply.file };
       } catch (err) {

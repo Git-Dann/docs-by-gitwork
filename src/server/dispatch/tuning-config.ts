@@ -224,8 +224,10 @@ export async function updateTest(workspaceId: string, id: string, input: Partial
       ...(input.clientId !== undefined ? { clientId: await checkClient(workspaceId, input.clientId) } : {}),
       ...(input.mustInclude !== undefined ? { mustInclude: tidy(input.mustInclude) } : {}),
       ...(input.mustNotInclude !== undefined ? { mustNotInclude: tidy(input.mustNotInclude) } : {}),
-      // What it must say may have changed, so the last result no longer counts.
+      // What it must say may have changed, so the last result no longer counts, on any version.
       lastPassed: null,
+      lastRanOn: null,
+      lastRunAt: null,
     },
     select: TEST_SELECT,
   });
@@ -257,6 +259,7 @@ export async function runTest(user: EffectiveUser, id: string, on: "draft" | "li
       scope,
       question: test.question,
       tuning: config ?? readConfig(live?.config),
+      dryRun: true,
       emit: {
         conversation: (cid) => {
           got.conversationId = cid;

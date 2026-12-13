@@ -289,8 +289,15 @@ async function handleDispatchRating(
   try {
     const { rateAnswer } = await import("@/server/dispatch/tuning");
     await rateAnswer(asker, { conversationId: target.conversationId, turn: target.turn, rating });
-  } catch {
-    await tell("Only the person who asked Dispatch can rate this answer.");
+  } catch (err) {
+    const { ConversationNotFoundError } = await import("@/server/dispatch/assistant/store");
+    const { RatingTurnError } = await import("@/server/dispatch/tuning");
+    if (err instanceof ConversationNotFoundError) await tell("Only the person who asked Dispatch can rate this answer.");
+    else if (err instanceof RatingTurnError) await tell("That answer can't be rated any more.");
+    else {
+      console.error("[slack] Dispatch rating failed", err);
+      await tell("That rating didn't go through. Try again in a moment.");
+    }
     return;
   }
   const outcome = rating === "up" ? "👍 Rated helpful. Thanks." : "👎 Sent to your Super Admins for review. Thanks.";

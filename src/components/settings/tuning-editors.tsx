@@ -68,20 +68,33 @@ export function useTuningState() {
   return useQuery({ queryKey: CONFIG_KEY, queryFn: () => apiFetch<TuningStateReply>("/api/dispatch/tuning/config"), staleTime: 15_000 });
 }
 
-/** Saves the whole draft and puts the server's new state in the cache. */
+/** Saves run one at a time, across every editor on the page. */
+let saving: Promise<unknown> = Promise.resolve();
+
+/**
+ * Saves the draft. `update` is applied to the LATEST draft in the cache when the save's turn
+ * comes, not to what the editor last rendered, so two quick edits (two switches, two deletes)
+ * both land instead of the second undoing the first.
+ */
 export function useSaveDraft() {
   const queryClient = useQueryClient();
   const toast = useToast();
-  return async (config: TuningConfig, done?: string): Promise<boolean> => {
-    try {
-      const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config }) });
-      queryClient.setQueryData(CONFIG_KEY, out);
-      if (done) toast.success(done);
-      return true;
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : "That didn't save.");
-      return false;
-    }
+  return (update: (draft: TuningConfig) => TuningConfig, done?: string): Promise<boolean> => {
+    const run = saving.then(async () => {
+      const current = queryClient.getQueryData<TuningStateReply>(CONFIG_KEY)?.draft;
+      if (!current) return false;
+      try {
+        const out = await apiFetch<TuningStateReply>("/api/dispatch/tuning/config", { method: "PUT", headers: JSON_HEADERS, body: JSON.stringify({ config: update(current) }) });
+        queryClient.setQueryData(CONFIG_KEY, out);
+        if (done) toast.success(done);
+        return true;
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : "That didn't save.");
+        return false;
+      }
+    });
+    saving = run;
+    return run;
   };
 }
 
@@ -292,7 +305,7 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
               <RowActions
                 name={v.term}
                 onEdit={() => setEditing(v)}
-                onDelete={() => void save({ ...config, vocabulary: list.filter((x) => x.id !== v.id) }, `Took out “${v.term}”`)}
+                onDelete={() => void save((c) => ({ ...c, vocabulary: c.vocabulary.filter((x) => x.id !== v.id) }), `Took out “${v.term}”`)}
               />
             </li>
           ))}
@@ -305,8 +318,8 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
           entry={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSave={async (e) => {
-            const next = list.some((x) => x.id === e.id) ? list.map((x) => (x.id === e.id ? e : x)) : [...list, e];
-            if (await save({ ...config, vocabulary: next }, "Saved to the draft")) setEditing(null);
+            const put = (l: VocabEntry[]) => (l.some((x) => x.id === e.id) ? l.map((x) => (x.id === e.id ? e : x)) : [...l, e]);
+            if (await save((c) => ({ ...c, vocabulary: put(c.vocabulary) }), "Saved to the draft")) setEditing(null);
           }}
         />
       ) : null}
@@ -362,21 +375,24 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
   const save = useSaveDraft();
   const [custom, setCustom] = useState("");
   const rules = config.rules;
-  const set = (patch: Partial<AnswerRules>, done?: string) => save({ ...config, rules: { ...rules, ...patch } }, done);
+  const set = (patch: (r: AnswerRules) => Partial<AnswerRules>, done?: string) => save((c) => ({ ...c, rules: { ...c.rules, ...patch(c.rules) } }), done);
 
   return (
     <SettingsCard title="Answer rules" description="How Dispatch answers for your business. They sit beside its own rules; where they disagree, privacy and access win.">
       <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
         {RULE_KEYS.map((k) => (
           <li key={k} className="flex items-start gap-3 px-4 py-3">
-            <Switch checked={rules[k]} label={RULE_LABEL[k]} onChange={(on) => void set({ [k]: on })} />
+            <Switch checked={rules[k]} label={RULE_LABEL[k]} onChange={(on) => void set(() => ({ [k]: on }))} />
             <span className="min-w-0 flex-1">
               <span className="block text-sm font-medium text-[var(--text-1)]">{RULE_LABEL[k]}</span>
               <span className="mt-0.5 block text-xs text-[var(--text-3)]">{k === "flagOld" ? RULE_TEXT.flagOld(rules.staleDays) : RULE_TEXT[k]}</span>
               {k === "flagOld" && rules.flagOld ? (
                 <label className="mt-2 inline-flex items-center gap-2 text-xs text-[var(--text-2)]">
                   Older than
-                  <select aria-label="Older than" value={rules.staleDays} onChange={(e) => void set({ staleDays: Number(e.target.value) })} className="app-select-compact">
+                  <select aria-label="Older than" value={rules.staleDays} onChange={(e) => {
+                      const staleDays = Number(e.target.value);
+                      void set(() => ({ staleDays }));
+                    }} className="app-select-compact">
                     {[30, 60, 90, 180, 365].map((d) => (
                       <option key={d} value={d}>
                         {d} days
@@ -399,7 +415,7 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
                 {String(i + 1).padStart(2, "0")}
               </span>
               <span className="min-w-0 flex-1 text-sm text-[var(--text-1)]">{r}</span>
-              <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete rule ${i + 1}`} onClick={() => void set({ custom: rules.custom.filter((_, j) => j !== i) }, "Rule taken out")}>
+              <Button type="button" variant="tertiary" size="icon-sm" aria-label={`Delete rule ${i + 1}`} onClick={() => void set((cur) => ({ custom: cur.custom.filter((x) => x !== r) }), "Rule taken out")}>
                 <TrashIcon aria-hidden className="h-4 w-4" />
               </Button>
             </li>
@@ -414,7 +430,7 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
           e.preventDefault();
           const text = custom.trim();
           if (!text) return;
-          if (await set({ custom: [...rules.custom, text] }, "Rule added to the draft")) setCustom("");
+          if (await set((cur) => ({ custom: [...cur.custom, text] }), "Rule added to the draft")) setCustom("");
         }}
       >
         <input aria-label="A new rule" value={custom} maxLength={300} onChange={(e) => setCustom(e.target.value)} placeholder="Add a rule" className="app-input-compact min-w-0 flex-1" disabled={rules.custom.length >= CUSTOM_RULES_MAX} />
@@ -453,7 +469,7 @@ export function ApprovedEditor({ config, clientName }: { config: TuningConfig; c
                 <span className="mt-0.5 line-clamp-2 block text-sm text-[var(--text-2)]">{a.answer}</span>
                 <span className="mt-1 block text-xs text-[var(--text-4)]">{a.clientId ? (clientName(a.clientId) ?? "One client") : "Every client"}</span>
               </span>
-              <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save({ ...config, approved: list.filter((x) => x.id !== a.id) }, "Answer taken out")} />
+              <RowActions name={a.question} onEdit={() => setEditing(a)} onDelete={() => void save((c) => ({ ...c, approved: c.approved.filter((x) => x.id !== a.id) }), "Answer taken out")} />
             </li>
           ))}
         </ul>
@@ -465,8 +481,8 @@ export function ApprovedEditor({ config, clientName }: { config: TuningConfig; c
           entry={editing === "new" ? null : editing}
           onClose={() => setEditing(null)}
           onSave={async (e) => {
-            const next = list.some((x) => x.id === e.id) ? list.map((x) => (x.id === e.id ? e : x)) : [...list, e];
-            if (await save({ ...config, approved: next }, "Saved to the draft")) setEditing(null);
+            const put = (l: ApprovedAnswer[]) => (l.some((x) => x.id === e.id) ? l.map((x) => (x.id === e.id ? e : x)) : [...l, e]);
+            if (await save((c) => ({ ...c, approved: put(c.approved) }), "Saved to the draft")) setEditing(null);
           }}
         />
       ) : null}

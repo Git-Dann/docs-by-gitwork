@@ -165,7 +165,9 @@ export function matchApproved(config: TuningConfig, question: string, clientId: 
 /** The block added to a question when an approved answer matches. */
 export function approvedBlock(matches: { answer: ApprovedAnswer }[]): string | null {
   if (!matches.length) return null;
-  const body = matches.map((m) => `<approved question="${m.answer.question.replace(/"/g, "'")}">\n${m.answer.answer}\n</approved>`).join("\n");
+  // An answer can't close the block it sits in, whatever a Super Admin typed.
+  const safe = (t: string) => t.replace(/<\/?(approved_answers|approved)\b[^>]*>/gi, "");
+  const body = matches.map((m) => `<approved question="${safe(m.answer.question).replace(/"/g, "'")}">\n${safe(m.answer.answer)}\n</approved>`).join("\n");
   return `<approved_answers>\nA Super Admin approved these answers for questions like this one. If one answers what was asked, give it (in your own words is fine, the facts unchanged), and you need not look anything up. If it doesn't fit, ignore it.\n${body}\n</approved_answers>`;
 }
 

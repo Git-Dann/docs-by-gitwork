@@ -40,7 +40,11 @@ import { describeAiError } from "@/lib/ai-error-words";
 import { taskRef } from "@/lib/format";
 import { ROLES } from "@/types/auth";
 import type { DispatchScope } from "./scope";
-import { runTool, toolDefinitions, toolStatus, type ProposedActionCard, type ToolImage, type ToolSource } from "./tools";
+import { runTool, toolDefinitions, toolStatus, type ProposedActionCard, type ToolOutcome, type ToolImage, type ToolSource } from "./tools";
+
+/** What a test question (§305) may not do: write the asker's memories. */
+const DRY_RUN_BLOCKED = new Set(["remember", "forget"]);
+const DRY_RUN_REFUSAL: ToolOutcome = { text: "Not available in a test question.", isError: true };
 import {
   appendMessage,
   createConversation,
@@ -78,6 +82,13 @@ export interface TurnInput {
    * the business's latest PUBLISHED version is used; test questions pass the draft.
    */
   tuning?: TuningConfig;
+  /**
+   * A test question (§305): nothing it does may outlast it. The asker's memories are neither read
+   * nor written (no remember/forget), so a test answers the same whoever runs it.
+   */
+  dryRun?: boolean;
+  /** Return this question's turn number in the chat (Slack's rating buttons, §305). */
+  wantTurn?: boolean;
   /** Pictures the person attached (already checked: src/lib/dispatch/images.ts). */
   images?: { mediaType: ToolImage["mediaType"]; data: string }[];
   emit: TurnEmitter;
@@ -95,7 +106,7 @@ export type TurnOutcome = "answered" | "failed" | "no_key";
 
 export async function runTurn(
   input: TurnInput,
-): Promise<{ conversationId: string; outcome: TurnOutcome; model: string; clientName: string }> {
+): Promise<{ conversationId: string; outcome: TurnOutcome; model: string; clientName: string; turn?: number }> {
   const { emit } = input;
   // The client the chat is on. It can change mid-question (switch_client, §164), and every tool
   // after that works on the new one.
@@ -169,7 +180,7 @@ export async function runTurn(
       ownClients(scope.user).then(activeOnly),
       clientTeam(scope.user.workspaceId, scope.client.id),
       peopleContext(scope.user),
-      listMemories(scope.user),
+      input.dryRun ? Promise.resolve([] as Awaited<ReturnType<typeof listMemories>>) : listMemories(scope.user),
     ]);
     content.push({
       type: "text",
@@ -210,6 +221,13 @@ export async function runTurn(
   }
   content.push({ type: "text", text: question });
   await appendMessage(conversationId, "user", content, { question: true });
+  // This question's own turn, counted now: a later message in the same thread can't shift it.
+  let turn: number | undefined;
+  if (input.wantTurn) {
+    const { chatTurns } = await import("@/lib/dispatch/tuning");
+    const rows = await prisma.dispatchMessage.findMany({ where: { conversationId }, orderBy: { createdAt: "asc" }, select: { role: true, content: true } });
+    turn = chatTurns(rows).length - 1;
+  }
   const messages: Param[] = [...(history as Param[]), { role: "user", content }];
 
   // ── The key: the workspace's own Anthropic key from Settings ──
@@ -235,7 +253,7 @@ export async function runTurn(
         betas: ["server-side-fallback-2026-07-01"],
         fallbacks: "default" as const,
       };
-  const tools = toolDefinitions() as Anthropic.Beta.BetaToolUnion[];
+  const tools = toolDefinitions().filter((t) => !(input.dryRun && DRY_RUN_BLOCKED.has(t.name))) as Anthropic.Beta.BetaToolUnion[];
 
   // Shared by every tool call in this question: attached pictures already used some slots.
   const { disabledSources } = await import("@/lib/dispatch/sources");
@@ -330,7 +348,7 @@ export async function runTurn(
     // ── Run every tool the model asked for, together, as the asker ──
     const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
     for (const c of calls) emit.status(toolStatus(c.name));
-    const outcomes = await Promise.all(calls.map((c) => runTool(scope, c.name, c.input, toolCtx)));
+    const outcomes = await Promise.all(calls.map((c) => (input.dryRun && DRY_RUN_BLOCKED.has(c.name) ? Promise.resolve(DRY_RUN_REFUSAL) : runTool(scope, c.name, c.input, toolCtx))));
     const results: Block[] = outcomes.map((o, i) => ({
       type: "tool_result",
       tool_use_id: calls[i].id,
@@ -369,7 +387,7 @@ export async function runTurn(
     messages.push({ role: "user", content: results });
   }
 
-  return { conversationId, outcome: "answered", model, clientName: scope.client.name };
+  return { conversationId, outcome: "answered", model, clientName: scope.client.name, turn };
 }
 
 /** Plain text of the latest assistant reply in stored content blocks (for Slack). */

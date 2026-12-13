@@ -4391,6 +4391,13 @@ URLs… also the modal needs to close after I have added a link".
   link per line (up to 20), read one after another with a line each; when every one went in, the
   dialog closes and says so, and any that failed stay, with why. Dispatch's library list shows the
   group.
+- **Fixed before merge, from a second review:** a test run passes `dryRun` to `runTurn`, so it
+  neither reads nor writes the runner's memories (`remember`/`forget` are left out and refused);
+  Slack's buttons carry the turn counted when the question was stored (`wantTurn`), so a second
+  message in the thread can't move them onto another answer, and a failed Slack rating says why;
+  the editors apply each edit to the latest draft and save one at a time, so quick edits don't
+  undo each other; editing a test clears its last run; re-adding a link with no group keeps its
+  group; an approved answer can't close the block it's quoted in.
 - Schema, additive only: `DispatchAnswerRating.signal`, `LibraryFile.group`, and the
   `DispatchTuningVersion` and `DispatchTestQuestion` tables. Every function is scoped by
   workspace; the isolation fixtures seed both new tables per business (0 leaks).

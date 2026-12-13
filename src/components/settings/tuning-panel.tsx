@@ -260,8 +260,7 @@ function AnswerAudit() {
           entry={{ question: adding.r.question.slice(0, 300), answer: adding.r.rating === "up" ? adding.r.answer.slice(0, 4000) : "", clientId: adding.r.client?.id ?? null }}
           onClose={() => setAdding(null)}
           onSave={async (a) => {
-            const draft = tuning.data.draft;
-            if (await saveDraft({ ...draft, approved: [...draft.approved, a] }, "Added to the draft. Publish it to make it live.")) setAdding(null);
+            if (await saveDraft((c) => ({ ...c, approved: [...c.approved, a] }), "Added to the draft. Publish it to make it live.")) setAdding(null);
           }}
         />
       ) : null}
