@@ -382,6 +382,34 @@ export function vocabToText(entries: VocabEntry[]): string {
   return entries.map((v) => [flat(v.term), flat(v.meaning), v.aliases.map(flat).join(", ")].join("\t").replace(/\t$/, "")).join("\n");
 }
 
+/**
+ * Names the vocabulary gives to two terms at once (§322): another name that is also a term, or
+ * that two terms both claim. Dispatch searches for every name, so one name meaning two things
+ * points it at both. Keyed by term id, a line per clash, case ignored.
+ */
+export function vocabClashes(entries: VocabEntry[]): Record<string, string[]> {
+  const owners = new Map<string, { id: string; term: string }[]>();
+  const claim = (name: string, v: VocabEntry) => {
+    const k = name.trim().toLowerCase();
+    if (!k) return;
+    const list = owners.get(k) ?? [];
+    if (!list.some((o) => o.id === v.id)) list.push({ id: v.id, term: v.term });
+    owners.set(k, list);
+  };
+  for (const v of entries) {
+    claim(v.term, v);
+    for (const a of v.aliases) claim(a, v);
+  }
+  const out: Record<string, string[]> = {};
+  for (const v of entries) {
+    for (const a of v.aliases) {
+      const others = (owners.get(a.trim().toLowerCase()) ?? []).filter((o) => o.id !== v.id).map((o) => o.term);
+      if (others.length) (out[v.id] ??= []).push(`“${a}” is also a name for ${others.join(", ")}`);
+    }
+  }
+  return out;
+}
+
 /** A list longer than this gets a Find box (§316). */
 export const FIND_FROM = 8;
 

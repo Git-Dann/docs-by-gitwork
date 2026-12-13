@@ -6,6 +6,7 @@ import {
   changeList,
   configChanges,
   parseVocabPaste,
+  vocabClashes,
   vocabToText,
   suggestMustInclude,
   matchApproved,
@@ -265,5 +266,21 @@ describe("vocabToText (§318)", () => {
   it("keeps each term on one line", () => {
     const text = vocabToText([{ id: "a", term: "CO", meaning: "Change order.\nSigned before work starts.", aliases: [] }]);
     expect(text).toBe("CO\tChange order. Signed before work starts.");
+  });
+});
+
+describe("vocabClashes (§322)", () => {
+  const v = (id: string, term: string, aliases: string[]) => ({ id, term, meaning: "m", aliases });
+
+  it("flags another name that is also a term, or that two terms share, case ignored", () => {
+    const out = vocabClashes([v("a", "SOW", ["scope doc", "MSA"]), v("b", "MSA", []), v("c", "Brief", ["Scope Doc"])]);
+    expect(out).toEqual({
+      a: ["“scope doc” is also a name for Brief", "“MSA” is also a name for MSA"],
+      c: ["“Scope Doc” is also a name for SOW"],
+    });
+  });
+
+  it("finds nothing in a clean vocabulary, or in a term that repeats its own name", () => {
+    expect(vocabClashes([v("a", "SOW", ["sow", "scope doc"]), v("b", "CO", ["change order"])])).toEqual({});
   });
 });

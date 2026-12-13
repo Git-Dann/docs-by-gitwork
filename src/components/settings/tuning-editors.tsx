@@ -17,6 +17,7 @@ import { SettingsCard } from "@/components/settings/settings-card";
 import { ClientSelect } from "@/components/settings/knowledge-library";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
+import { Segmented } from "@/components/ui/segmented";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { LoadingState } from "@/components/ui/motion/loading-state";
@@ -36,6 +37,7 @@ import {
   parseVocabPaste,
   previewMatches,
   suggestMustInclude,
+  vocabClashes,
   vocabToText,
   tuningPromptBlock,
   type AnswerRules,
@@ -491,6 +493,7 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
   const list = config.vocabulary;
   const finding = list.length > FIND_FROM;
   const shown = finding ? list.filter((v) => matchesFind(find, [v.term, v.meaning, ...v.aliases])) : list;
+  const clashes = vocabClashes(list);
   const toast = useToast();
 
   // Copy as a list (§318): the same format Paste a list reads, to edit elsewhere and paste back.
@@ -535,6 +538,12 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
                 <span className="block text-sm font-medium text-[var(--text-1)]">{v.term}</span>
                 <span className="mt-0.5 block text-sm text-[var(--text-2)]">{v.meaning}</span>
                 {v.aliases.length ? <span className="mt-1 block text-xs text-[var(--text-4)]">Also: {v.aliases.join(", ")}</span> : null}
+                {/* A name two terms share points Dispatch at both (§322). */}
+                {clashes[v.id]?.map((c) => (
+                  <span key={c} className="mt-1 block text-xs text-[var(--warning-500)]">
+                    {c}
+                  </span>
+                ))}
               </span>
               <RowActions
                 name={v.term}
@@ -777,7 +786,11 @@ export function ApprovedEditor({
   const [find, setFind] = useState("");
   const list = config.approved;
   const finding = list.length > FIND_FROM;
-  const shown = finding ? list.filter((a) => matchesFind(find, [a.question, a.answer, a.clientId ? clientName(a.clientId) : "Every client"])) : list;
+  // Live answers Dispatch hasn't been handed in 90 days (§321): candidates to reword or take out.
+  const [view, setView] = useState<"all" | "unused">("all");
+  const unused = liveIds ? list.filter((a) => liveIds.has(a.id) && !use[a.id]) : [];
+  const viewing = view === "unused" && unused.length ? unused : list;
+  const shown = finding ? viewing.filter((a) => matchesFind(find, [a.question, a.answer, a.clientId ? clientName(a.clientId) : "Every client"])) : viewing;
 
   return (
     <SettingsCard
@@ -790,7 +803,21 @@ export function ApprovedEditor({
         </Button>
       }
     >
-      {finding ? <FindBox value={find} onChange={setFind} label="Find an answer" shown={shown.length} total={list.length} /> : null}
+      {unused.length ? (
+        <div className="mb-3">
+          <Segmented
+            label="Show"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "all", label: "All", count: list.length },
+              { value: "unused", label: "Not used in 90 days", count: unused.length },
+            ]}
+            className="max-w-full flex-wrap"
+          />
+        </div>
+      ) : null}
+      {finding ? <FindBox value={find} onChange={setFind} label="Find an answer" shown={shown.length} total={viewing.length} /> : null}
       {list.length && !shown.length ? (
         <Empty>No approved answers match &ldquo;{find.trim()}&rdquo;.</Empty>
       ) : list.length ? (
@@ -925,6 +952,11 @@ export function TestsEditor() {
   const { run, running } = useRunTests();
   const [openId, setOpenId] = useState<string | null>(null);
   const tests = q.data?.tests ?? [];
+  const [find, setFind] = useState("");
+  const finding = tests.length > FIND_FROM;
+  const shown = finding ? tests.filter((t) => matchesFind(find, [t.question, t.client?.name ?? "Any client", ...t.mustInclude, ...t.mustNotInclude])) : tests;
+  // The ones that didn't pass last time they ran (§320), to check a fix without running them all.
+  const failing = tests.filter((t) => t.lastPassed === false);
 
   async function remove(t: TestRow) {
     try {
@@ -944,7 +976,12 @@ export function TestsEditor() {
       title="Test questions"
       description="Questions Dispatch should always get right. Run them on the draft before you publish: each one asks Dispatch for real, then leaves no chat behind."
       right={
-        <span className="flex gap-2">
+        <span className="flex flex-wrap justify-end gap-2">
+          {failing.length && failing.length < tests.length ? (
+            <Button type="button" variant="tertiary" size="sm" disabled={running.length > 0} onClick={() => void run(failing.map((t) => t.id))}>
+              Run {failing.length} that failed
+            </Button>
+          ) : null}
           {tests.length ? (
             <Button type="button" variant="secondary" size="sm" disabled={running.length > 0} loading={running.length > 1} onClick={() => void run(tests.map((t) => t.id))}>
               <PlayIcon aria-hidden className="h-4 w-4" />
@@ -961,8 +998,11 @@ export function TestsEditor() {
       {q.isLoading ? (
         <LoadingState label="Loading the tests…" variant="block" />
       ) : tests.length ? (
-        <ul className="divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-          {tests.map((t) => (
+        <>
+          {finding ? <FindBox value={find} onChange={setFind} label="Find a test" shown={shown.length} total={tests.length} /> : null}
+          {!shown.length ? <Empty>No tests match &ldquo;{find.trim()}&rdquo;.</Empty> : null}
+          <ul className={cn("divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]", !shown.length && "hidden")}>
+          {shown.map((t) => (
             <li key={t.id} className="flex items-start gap-3 px-4 py-3">
               <TestMark test={t} running={running.includes(t.id)} />
               <button type="button" onClick={() => setOpenId(t.id)} className="min-w-0 flex-1 text-left" disabled={!t.lastAnswer}>
@@ -995,7 +1035,8 @@ export function TestsEditor() {
               </span>
             </li>
           ))}
-        </ul>
+          </ul>
+        </>
       ) : (
         <Empty>No test questions yet. Add the questions people ask most, and what a right answer must say.</Empty>
       )}
