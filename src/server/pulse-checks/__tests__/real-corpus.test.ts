@@ -65,7 +65,10 @@ function apiRouteSnapshot(): RepoSnapshot {
 
 const snapshot = apiRouteSnapshot();
 
-describe("the source families on this repository's own API routes", () => {
+// Every check here walks every API route in this repository, so the run time
+// grows with the repo: ~3.7s locally on its own, past vitest's 5s default on a
+// busy CI runner. The checks themselves are unchanged; only the deadline is.
+describe("the source families on this repository's own API routes", { timeout: 30_000 }, () => {
   it("has a corpus worth asserting against", () => {
     // Guards the guard: if the glob ever stops matching, every assertion below
     // would pass vacuously and this file would silently stop being coverage.

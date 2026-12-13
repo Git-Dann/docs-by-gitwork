@@ -31,6 +31,8 @@ import {
   TEST_MAX,
   VOCAB_MAX,
   newId,
+  previewMatches,
+  tuningPromptBlock,
   type AnswerRules,
   type ApprovedAnswer,
   type ConfigChanges,
@@ -126,9 +128,65 @@ export function testLine(t: { total: number; ranOnDraft: number; passedOnDraft: 
   return t.ranOnDraft < t.total ? `${pass}, ${t.total - t.ranOnDraft} not run` : pass;
 }
 
-export function PublishBar({ state }: { state: TuningStateReply }) {
+/**
+ * What the draft tells Dispatch (§310): the exact block its vocabulary and rules become, and a
+ * box to try a question against the approved answers. Nothing is sent anywhere: it's worked out
+ * here, from the draft, with the same functions Dispatch uses.
+ */
+export function PreviewDialog({ open, onClose, config, clientName }: { open: boolean; onClose: () => void; config: TuningConfig; clientName?: (id: string) => string | null }) {
+  const [question, setQuestion] = useState("");
+  const block = tuningPromptBlock(config);
+  const matches = question.trim() ? previewMatches(config, question) : [];
+  return (
+    <Modal open={open} onClose={onClose} title="What Dispatch is told" panelClassName="w-full max-w-[640px]">
+      <div className="max-h-[calc(100dvh-140px)] space-y-5 overflow-y-auto p-5">
+        <section>
+          <p className="text-sm text-[var(--text-2)]">
+            From this draft, added to Dispatch&apos;s own instructions. Its rules on privacy and access always come first.
+          </p>
+          {block ? (
+            <pre className="mt-3 max-h-[320px] overflow-auto whitespace-pre-wrap rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3.5 py-3 font-mono text-xs leading-5 text-[var(--text-1)]">
+              {block}
+            </pre>
+          ) : (
+            <p className="mt-3 rounded-[10px] border border-[var(--border-2)] px-3.5 py-3 text-sm text-[var(--text-3)]">
+              Nothing yet. Add vocabulary or switch on an answer rule and it shows here.
+            </p>
+          )}
+        </section>
+        <section>
+          <label className="block">
+            <span className="mb-1 block text-xs font-medium text-[var(--text-2)]">Try a question</span>
+            <input value={question} maxLength={300} onChange={(e) => setQuestion(e.target.value)} placeholder="What's our day rate?" className="app-input-compact w-full" />
+          </label>
+          {question.trim() ? (
+            matches.length ? (
+              <ul className="mt-3 divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+                {matches.map((m) => (
+                  <li key={m.answer.id} className="px-3.5 py-2.5">
+                    <span className="block text-sm font-medium text-[var(--text-1)]">{m.answer.question}</span>
+                    <span className="mt-0.5 block text-xs text-[var(--text-4)]">
+                      {Math.round(m.score * 100)}% alike · {m.answer.clientId ? (clientName?.(m.answer.clientId) ?? "One client") : "Every client"}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-sm text-[var(--text-3)]">No approved answer matches. Dispatch would work this one out itself.</p>
+            )
+          ) : (
+            <p className="mt-2 text-xs text-[var(--text-4)]">Shows which approved answers this question would bring in. At most two are given to Dispatch, for the client the chat is about.</p>
+          )}
+        </section>
+      </div>
+    </Modal>
+  );
+}
+
+export function PublishBar({ state, clientName }: { state: TuningStateReply; clientName?: (id: string) => string | null }) {
   const queryClient = useQueryClient();
   const toast = useToast();
+  const [previewing, setPreviewing] = useState(false);
   const [publishing, setPublishing] = useState(false);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [note, setNote] = useState("");
@@ -182,6 +240,9 @@ export function PublishBar({ state }: { state: TuningStateReply }) {
         </p>
       </div>
       <div className="flex items-center gap-2">
+        <Button type="button" variant="tertiary" size="sm" onClick={() => setPreviewing(true)}>
+          Preview
+        </Button>
         {state.history.length ? (
           <Button type="button" variant="tertiary" size="sm" onClick={() => setHistoryOpen(true)}>
             History
@@ -191,6 +252,8 @@ export function PublishBar({ state }: { state: TuningStateReply }) {
           Publish
         </Button>
       </div>
+
+      <PreviewDialog open={previewing} onClose={() => setPreviewing(false)} config={state.draft} clientName={clientName} />
 
       <Modal open={publishing} onClose={() => setPublishing(false)} title="Publish the draft" panelClassName="w-full max-w-[480px]">
         <div className="space-y-4 p-5">

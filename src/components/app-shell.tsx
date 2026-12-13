@@ -498,7 +498,9 @@ export function AppShell({
             className={
               mainClassName ??
               cn(
-                "min-h-0 flex-1 overflow-auto px-6 pb-8 pt-6 sm:px-8",
+                // The scrollbar's room is kept whether or not the page scrolls (§309), so content
+                // doesn't shift sideways between short and long pages where scrollbars always show.
+                "min-h-0 flex-1 overflow-auto px-6 pb-8 pt-6 [scrollbar-gutter:stable] sm:px-8",
                 hideContentHeader ? "pt-6" : "pt-7",
               )
             }

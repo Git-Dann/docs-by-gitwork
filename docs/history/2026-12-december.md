@@ -4477,3 +4477,33 @@ crossed businesses; these were wrong answers and wrong numbers.
   question), `server/dispatch/__tests__/tuning-config.test.ts` (the lock is taken before the
   write), `lib/__tests__/needs-you.test.ts` (same count, new rating), `slack-health.test.ts`.
 
+## §309 — The Settings rail stays put
+
+Changing section in Settings moved the left rail. Measured across all 18 sections in a browser,
+it sat 24px lower on every page tall enough to scroll than on short ones (Account, Onboarding,
+Appearance, API, Audit log), so it jumped up and down as you moved between them.
+
+- The cause was `sticky top-6` on the rail inside `<main>`, which is the scroll container and
+  already has its own top padding. On a page that can scroll, the sticky offset pushed the rail
+  24px down before any scrolling; on a page that can't, sticky did nothing. It is now `top-0`:
+  the rail sits in one place on every section and still stays in view as the page scrolls.
+- `<main>` keeps the scrollbar's room whether or not the page scrolls (`scrollbar-gutter:
+  stable`). Where scrollbars always show (a Mac with a mouse, Windows), content no longer moves
+  sideways between short and long pages, in Settings or anywhere else using the default shell.
+- Checked in Chromium with classic scrollbars at 1440px: the rail is at x 312, y 108 on all 18
+  sections, before and after scrolling 400px.
+
+## §310 — Tune Dispatch: Preview what the draft tells Dispatch
+
+Vocabulary and answer rules were edited blind: nothing showed what Dispatch would actually be
+told, or which approved answers a question would bring in. The publish bar now has **Preview**.
+
+- It shows the exact block the draft's vocabulary and rules become (`tuningPromptBlock`, the
+  function `runTurn` uses), or "Nothing yet" on an empty draft.
+- **Try a question** lists every approved answer the question would match, best first, with how
+  alike it is and which client it's for (`previewMatches`: the same scoring as `matchApproved`,
+  across all clients). Worth it after §308 made matching stricter.
+- Worked out in the browser from the draft: nothing is sent, no AI is called.
+- Tested: `components/settings/__tests__/tuning-preview.test.tsx`. Checked in a browser at 1440px
+  and 390px: no page errors, no sideways scroll.
+
