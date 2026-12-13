@@ -4,6 +4,8 @@
  * block are left out: they are for the model, not the person.
  */
 
+import { isQuestionRow } from "@/lib/dispatch/tuning";
+
 export type TimelineItem =
   | { type: "question"; text: string; at: string; pictures?: number }
   | { type: "answer"; text: string; at: string }
@@ -46,6 +48,8 @@ export function chatTimeline(messages: MessageRow[], actions: ActionRow[]): Time
   for (const m of messages) {
     const at = m.createdAt.toISOString();
     if (m.role === "user") {
+      // The tool-results row can carry a text block (the "last lookup" nudge): not a question (§304).
+      if (!isQuestionRow(m)) continue;
       const own = texts(m.content).filter((t) => !t.startsWith("<chat_context>"));
       // Pictures the person attached (a tool's pictures sit inside tool_result blocks instead).
       const pictures = Array.isArray(m.content) ? (m.content as { type?: string }[]).filter((b) => b?.type === "image").length : 0;

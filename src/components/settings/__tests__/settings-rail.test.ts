@@ -14,7 +14,7 @@ const RENDERED_SECTIONS = [
   "onboarding", "launchpad",
   "people",
   "integrations", "mcp", "developer", "dependencies",
-  "dispatch", "knowledge", "library",
+  "dispatch", "knowledge", "library", "tuning",
   "agents", "checks", "curator", "foreman",
   "labs",
   "audit", "privacy",

@@ -98,6 +98,7 @@ export type SideIds = {
   dispatchAction: string;
   dispatchMemory: string;
   libraryFile: string;
+  dispatchRating: string;
 };
 
 export function idsFor(side: Side): SideIds {
@@ -175,6 +176,7 @@ export function idsFor(side: Side): SideIds {
     dispatchAction: id(side, "dispatch-action"),
     dispatchMemory: id(side, "dispatch-memory"),
     libraryFile: id(side, "library-file"),
+    dispatchRating: id(side, "dispatch-rating"),
   };
 }
 
@@ -422,6 +424,22 @@ export async function seedSide(db: PrismaClient, side: Side) {
     },
   });
   await db.libraryPassage.create({ data: { fileId: i.libraryFile, workspaceId: i.workspace, position: 0, text: m(side, "library-passage") } });
+  // A rated Dispatch answer (§304): a copy shared with that business's Super Admins only.
+  await db.dispatchAnswerRating.create({
+    data: {
+      id: i.dispatchRating,
+      workspaceId: i.workspace,
+      userId: i.user,
+      conversationId: i.dispatchConversation,
+      turn: 0,
+      clientId: i.client,
+      rating: "down",
+      comment: m(side, "rating-comment"),
+      question: m(side, "rating-question"),
+      answer: m(side, "rating-answer"),
+      used: json({ tools: [], library: [i.libraryFile] }),
+    },
+  });
 }
 
 /** Everything a write could change, read back as one string. A difference means a route wrote. */
@@ -498,6 +516,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.dispatchMemory.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.libraryFile.findMany({ where: ws, orderBy: { id: "asc" }, omit: { file: true } }),
     db.libraryPassage.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.dispatchAnswerRating.findMany({ where: ws, orderBy: { id: "asc" } }),
   ]);
   return JSON.stringify(parts, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
 }

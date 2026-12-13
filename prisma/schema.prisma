@@ -7125,6 +7125,42 @@ model DispatchMemory {
   @@index([workspaceId, userId, createdAt])
 }
 
+/// A person's rating of one Dispatch answer (§304, Tune Dispatch). Chats are private to their owner,
+/// so a rating carries its own COPY of that one question and answer (and the tools and library
+/// sources behind it): rating is how the person shares it with the Super Admins who review answers.
+/// Nothing else of the chat is ever read. One per person per answer, enforced in code.
+model DispatchAnswerRating {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  userId         String
+  /// The chat and which of its questions (0-based), so rating again updates this row. Loose: the
+  /// chat may be deleted, or purged after 90 days, and the rating stays.
+  conversationId String
+  turn           Int
+  clientId       String?
+  /// "web" | "slack".
+  surface        String    @default("web")
+  /// "up" | "down".
+  rating         String
+  comment        String?
+  question       String
+  answer         String
+  /// { tools: string[], library: string[] } — the lookups made, and the library entries read.
+  used           Json
+  /// "open" | "resolved". A thumbs up is resolved from the start.
+  status         String    @default("open")
+  /// Why it went wrong, once reviewed: outdated | wrong_source | missing | misread | other.
+  cause          String?
+  note           String?
+  resolvedById   String?
+  resolvedAt     DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([workspaceId, status, createdAt])
+  @@index([conversationId, turn])
+}
+
 /// When Dispatch used each knowledge source (§244), for Settings → Knowledge base's "last used".
 /// One row at most every few minutes per source per server process; purged after 90 days.
 model DispatchSourceUse {

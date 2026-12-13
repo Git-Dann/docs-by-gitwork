@@ -30,6 +30,8 @@ export type AuditAction =
   // §303: a web page added (or fetched again) as a source of truth; target = the library row.
   | "dispatch.library_link"
   | "dispatch.library_delete"
+  // §304: a Super Admin recorded a cause for a rated answer, or resolved / reopened it.
+  | "dispatch.rating_review"
   // Platform console (src/server/platform) — Gitwork acting on a business
   | "platform.workspace.settings_changed"
   | "platform.workspace.created"
