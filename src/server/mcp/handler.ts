@@ -29,6 +29,8 @@ import { documentHref } from "@/lib/document-href";
 
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
+import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
+import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -4200,6 +4202,9 @@ const TOOLS: ToolDef[] = [
   // module because this file is already ~4,000 lines, and spread here so they are ordinary tools
   // with no special handling anywhere else.
   ...DOCUMENT_TOOLS,
+  // Press beyond writing a body, and Dispatch (§345): own modules, the app's own gates.
+  ...buildPressTools({ resolveClient, textResult }),
+  ...buildDispatchTools({ resolveClient, textResult }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

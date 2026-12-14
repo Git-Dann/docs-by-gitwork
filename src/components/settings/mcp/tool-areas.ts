@@ -15,13 +15,15 @@ export const TOOL_AREAS: ToolArea[] = [
     label: "Clients and team",
     match: /^(list_clients|create_client|update_client|set_client_status|get_client|add_to_client_team|remove_from_client_team|end_placement|list_members|whoami)$/,
   },
-  { id: "tasks", label: "Tasks and Timeline", match: /task|release|project|milestone|timeline|sheets_to_board|forge_import/ },
+  // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
+  { id: "dispatch", label: "Dispatch", match: /dispatch/ },
+  { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*dispatch).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
   {
     id: "requests",
     label: "Requests",
     match: /^((list|get|create|update|delete|comment|promote)_requests?|list_request_categories)$/,
   },
-  { id: "docs", label: "Docs", match: /document|signature_requests|_(press|grid)_content$/ },
+  { id: "docs", label: "Docs", match: /document|signature_requests|press|invoice/ },
   { id: "wiki", label: "Wiki pages", match: /wiki|text_page|resource|chart/ },
   { id: "changelog", label: "Changelog and updates", match: /changelog|_updates?$/ },
   { id: "meetings", label: "Meetings", match: /meeting/ },
@@ -33,7 +35,7 @@ export const TOOL_AREAS: ToolArea[] = [
   { id: "estimates", label: "Estimates and running costs", match: /estimate|cost/ },
   { id: "metrics", label: "Metrics", match: /metrics/ },
   { id: "code", label: "Code Handover", match: /^[a-z]+_code_/ },
-  { id: "care", label: "Care", match: /conversation/ },
+  { id: "care", label: "Care", match: /^(?!.*dispatch).*conversation/ },
   { id: "golf", label: "Course requests and golf data", match: /course_request|golf_data/ },
 ];
 
@@ -67,6 +69,13 @@ const TITLE_OVERRIDES: Record<string, string> = {
   list_wiki: "Read wiki overview",
   set_code_lock: "Lock or unlock code",
   promote_request: "Move request to the Board",
+  ask_dispatch: "Ask Dispatch",
+  remember_for_dispatch: "Tell Dispatch to remember",
+  draft_task_with_dispatch: "Draft a task with Dispatch",
+  decide_dispatch_action: "Confirm or cancel a Dispatch change",
+  set_invoice_paid: "Mark an invoice paid",
+  create_press_from_template: "Create Press from a template",
+  send_press_for_signature: "Send Press for signature",
 };
 
 /** The verb a person would use, for the API verbs that aren't one. */
@@ -83,6 +92,7 @@ const PROPER: Record<string, string> = {
   changelog: "Changelog",
   timeline: "Timeline",
   press: "Press",
+  dispatch: "Dispatch",
   grid: "Grid",
 };
 

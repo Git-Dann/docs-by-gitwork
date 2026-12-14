@@ -80,3 +80,21 @@ export function signatureBlockHtml(choice: PressSignatureChoice): string {
   if (choice === "company") return company;
   return `<table style="width:100%;border-collapse:collapse"><tr><td style="width:50%;vertical-align:top;border:none">${company}</td><td style="width:50%;vertical-align:top;border:none">${client}</td></tr></table><p></p>`;
 }
+
+/**
+ * The same block as markdown, for writing into a saved .docx (the MCP's add_press_signature, §345):
+ * a heading per party, then the signature, name and date fields.
+ */
+export function signatureMarkdown(choice: PressSignatureChoice): string {
+  const party = (label: string, role: string) =>
+    [
+      `**${label.toUpperCase()}**`,
+      signTag(`${role} signature`, role, "signature"),
+      `Name ${signTag(`${role} name`, role, "text")}`,
+      `Date ${signTag(`${role} date`, role, "date")}`,
+    ].join("\n\n");
+  const blocks: string[] = [];
+  if (choice !== "company") blocks.push(party("Signed for the client", PRESS_SIGN_ROLES.client));
+  if (choice !== "client") blocks.push(party("Signed for us", PRESS_SIGN_ROLES.company));
+  return blocks.join("\n\n");
+}

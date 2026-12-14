@@ -33,7 +33,7 @@ import { proposalInclude, serializeProposal } from "@/server/proposals";
  * a developer may not see proposals and contracts at all. `list_documents` applies both; a tool
  * that applied only the first would hand a developer a contract by id.
  */
-async function reachable(user: EffectiveUser, documentId: string) {
+export async function reachable(user: EffectiveUser, documentId: string) {
   const doc = await prisma.document.findUnique({
     where: { id: documentId },
     select: { id: true, workspaceId: true, clientId: true, ownerId: true, visibility: true, documentType: true, title: true },
@@ -44,7 +44,7 @@ async function reachable(user: EffectiveUser, documentId: string) {
 }
 
 /** Writes need the Docs permission on top of reach — reading one does not imply changing it. */
-function assertCanManage(user: EffectiveUser, what: string) {
+export function assertCanManage(user: EffectiveUser, what: string) {
   if (!canManageDocs(user)) {
     throw new Error(`You do not have the 'Manage documents' permission, which is needed to ${what}.`);
   }
@@ -198,8 +198,9 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       "header and footer, the page size and the embedded fonts are kept exactly as they are — " +
       "only the text after the cover is replaced, so send the WHOLE body each time, not an " +
       "addition. Supported: `#`/`##`/`###` headings, paragraphs, `-` bullets, `1.` numbered " +
-      "lines, and `**bold**` / `*italic*` / `code` within a line. NOT supported: tables, images " +
-      "and links — those need Word parts this does not write, so write them in Press itself. " +
+      "lines, `| … |` tables, `>` callouts, `[text](https://…)` links, and `**bold**` / `*italic*` / " +
+      "`code` within a line. Images are not supported: add them in Press itself. To add to the end " +
+      "instead, use append_press_content. " +
       "Only works on a PRESS document made from the Gitwork template. Needs the 'Manage " +
       "documents' permission.",
     inputSchema: {

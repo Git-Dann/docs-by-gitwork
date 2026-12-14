@@ -913,6 +913,306 @@ const TOOLS: Tool[] = [
       "Save a client's whole design system (the DesignTokens JSON), checked against the same schema Portal uses. Replaces what's there. Requires 'Manage clients'.",
     examples: ["Save this design system JSON to Campfire.", "Change Campfire's primary colour to #E4572E."],
   },
+  {
+    name: "list_press_templates",
+    blurb:
+      "The business suite's Press templates: invoices, quotes, contracts, letters and delivery documents, with what each is for. Admins and Super Admins only.",
+    examples: ["What business-suite templates do we have?"],
+  },
+  {
+    name: "create_press_from_template",
+    blurb:
+      "Make a Press document from a business-suite template, filled from the workspace and the client. A quote or an invoice takes priced lines and a VAT rate. Admins and Super Admins only.",
+    examples: ["Make Big Wedge an invoice for 5 days at £600.", "Start an NDA for Campfire."],
+  },
+  {
+    name: "create_press_follow_up",
+    blurb:
+      "Raise the next document from a suite one: invoice a quote, the next invoice, a payment reminder, a receipt or a credit note. Admins and Super Admins only.",
+    examples: ["Invoice the Pollen quote.", "Send a reminder for invoice INV-0042."],
+  },
+  {
+    name: "list_invoices",
+    blurb:
+      "Business-suite invoices with their total, due date and whether they're paid, overdue or due. Admins and Super Admins only.",
+    examples: ["Which invoices are overdue?", "What does Big Wedge owe us?"],
+  },
+  {
+    name: "set_invoice_paid",
+    blurb:
+      "Mark a business-suite invoice paid, or not paid. Admins and Super Admins only.",
+    examples: ["Mark INV-0042 paid."],
+  },
+  {
+    name: "read_press_text",
+    blurb:
+      "Read a Press document's text, its priced lines and totals, and who it asks to sign.",
+    examples: ["What does the Campfire SOW say about hosting?"],
+  },
+  {
+    name: "check_press_style",
+    blurb:
+      "Check a Press document against the house style: em dashes, \"free\", placeholders, taglines and American spellings, each with what to do.",
+    examples: ["Check the Big Wedge proposal for house style."],
+  },
+  {
+    name: "append_press_content",
+    blurb:
+      "Add markdown to the end of a Press document, keeping what's there, a .docx someone opened included. Requires 'Manage documents'.",
+    examples: ["Add a next-steps section to the Pollen review."],
+  },
+  {
+    name: "add_press_signature",
+    blurb:
+      "Add a DocuSeal signature block to the end of a Press document: for the client, for us, or both. Requires 'Manage documents'.",
+    examples: ["Add signature fields for both parties to the MSA."],
+  },
+  {
+    name: "set_press_cover",
+    blurb:
+      "Put a light, dark or simple front cover on a Press document, or swap the one it has. Requires 'Manage documents'.",
+    examples: ["Give the handover document the light cover."],
+  },
+  {
+    name: "replace_press_file",
+    blurb:
+      "Replace a Press document's Word file with a .docx you give, as File → Open does. Requires 'Manage documents'.",
+    examples: ["Put this .docx into the Campfire contract."],
+  },
+  {
+    name: "get_press_signing",
+    blurb:
+      "Who a Press document asks to sign, a suggested signer for each, and the request out now with each signer's status. Requires 'Share documents'.",
+    examples: ["Has Campfire signed the MSA yet?"],
+  },
+  {
+    name: "send_press_for_signature",
+    blurb:
+      "Send a Press document for signature through DocuSeal, one signer per role it asks for. Sending again withdraws the request out now. Requires 'Share documents'.",
+    examples: ["Send the MSA to Jo at Campfire to sign, and me for Gitwork."],
+  },
+  {
+    name: "ask_dispatch",
+    blurb:
+      "Ask Dispatch a question and get its whole answer, its sources and any change it proposes. It answers as you, with your permissions.",
+    examples: ["Ask Dispatch what's late for Big Wedge.", "Ask Dispatch who is working on Pollen this week."],
+  },
+  {
+    name: "decide_dispatch_action",
+    blurb:
+      "Confirm or cancel a change Dispatch proposed, such as a task it would create. Nothing changes until you confirm.",
+    examples: ["Confirm Dispatch's proposed task."],
+  },
+  {
+    name: "list_dispatch_conversations",
+    blurb:
+      "Your own Dispatch chats, newest first, optionally for one client.",
+    examples: ["What have I asked Dispatch about Campfire?"],
+  },
+  {
+    name: "get_dispatch_conversation",
+    blurb:
+      "One of your Dispatch chats in full: questions, answers and proposed changes.",
+    examples: ["Show me my last Dispatch chat."],
+  },
+  {
+    name: "delete_dispatch_conversation",
+    blurb:
+      "Delete one of your own Dispatch chats.",
+    examples: ["Delete that Dispatch chat."],
+  },
+  {
+    name: "rate_dispatch_answer",
+    blurb:
+      "Rate one of Dispatch's answers up or down, with a note. The question and answer go to your Super Admins.",
+    examples: ["Rate that answer down: it used last year's prices."],
+  },
+  {
+    name: "list_dispatch_memories",
+    blurb:
+      "What Dispatch remembers about you. Only you see these.",
+    examples: ["What does Dispatch remember about me?"],
+  },
+  {
+    name: "remember_for_dispatch",
+    blurb:
+      "Tell Dispatch something to remember about you for later chats.",
+    examples: ["Tell Dispatch I look after Pollen and Campfire."],
+  },
+  {
+    name: "forget_dispatch_memory",
+    blurb:
+      "Make Dispatch forget one thing it remembers about you.",
+    examples: ["Make Dispatch forget that I prefer bullet points."],
+  },
+  {
+    name: "get_dispatch_brief",
+    blurb:
+      "The brief Dispatch opens on for a client: in progress, late, shipped this week, and questions to ask.",
+    examples: ["What's Dispatch's brief for Big Wedge?"],
+  },
+  {
+    name: "draft_task_with_dispatch",
+    blurb:
+      "Have Dispatch draft a task's description or acceptance criteria from what Foundry knows. Returned, not saved.",
+    examples: ["Draft acceptance criteria for the login task."],
+  },
+  {
+    name: "get_dispatch_settings",
+    blurb:
+      "Settings → Dispatch: whether it's on, the AI budget and spend, what's connected, and the last week in Slack. Super Admins only.",
+    examples: ["How much of the Dispatch budget have we used?"],
+  },
+  {
+    name: "update_dispatch_settings",
+    blurb:
+      "Switch Dispatch on or off for everyone, set its AI budget, and switch knowledge sources off. Never keys. Super Admins only.",
+    examples: ["Switch Dispatch on for everyone.", "Set the Dispatch budget to $300."],
+  },
+  {
+    name: "get_dispatch_knowledge",
+    blurb:
+      "Dispatch's knowledge base: each source, whether it's connected, on and up to date. Super Admins only.",
+    examples: ["Is Dispatch reading Slack?"],
+  },
+  {
+    name: "list_dispatch_library",
+    blurb:
+      "The files and links in Dispatch's library, with who reads each, its client and its weight. Super Admins only.",
+    examples: ["What's in Dispatch's library?"],
+  },
+  {
+    name: "get_dispatch_library_file",
+    blurb:
+      "One library file or link, with the start of the text Dispatch reads from it. Super Admins only.",
+    examples: ["What does Dispatch read from the pricing sheet?"],
+  },
+  {
+    name: "add_dispatch_library_link",
+    blurb:
+      "Add a link to Dispatch's library as a source of truth, for admins or everyone, tied to a client if it's about one. Super Admins only.",
+    examples: ["Add our pricing page to Dispatch's library for everyone."],
+  },
+  {
+    name: "update_dispatch_library_file",
+    blurb:
+      "Change a library file's title, who reads it, its client, its weight (pin, lower, exclude) or group. Super Admins only.",
+    examples: ["Pin the pricing sheet in Dispatch's library."],
+  },
+  {
+    name: "refresh_dispatch_library_file",
+    blurb:
+      "Have Dispatch read a library file again, or re-fetch a link now. Super Admins only.",
+    examples: ["Re-read the handbook link in Dispatch's library."],
+  },
+  {
+    name: "delete_dispatch_library_files",
+    blurb:
+      "Remove files or links from Dispatch's library. Super Admins only.",
+    examples: ["Remove the old rate card from Dispatch's library."],
+  },
+  {
+    name: "list_dispatch_reviews",
+    blurb:
+      "Rated and flagged Dispatch answers to review: to look at, no answer, low confidence, rated down or up, resolved. Super Admins only.",
+    examples: ["Which Dispatch answers need reviewing?"],
+  },
+  {
+    name: "get_dispatch_review",
+    blurb:
+      "One rated answer in full: question, answer, sources, rating and note. Super Admins only.",
+    examples: ["Show me that rated-down answer."],
+  },
+  {
+    name: "review_dispatch_answer",
+    blurb:
+      "Record why an answer went wrong, add a note, and resolve or reopen it. Super Admins only.",
+    examples: ["Mark that review outdated and resolved."],
+  },
+  {
+    name: "get_dispatch_tuning",
+    blurb:
+      "Tune Dispatch: the draft and live vocabulary, answer rules, approved answers, versions and tests. Super Admins only.",
+    examples: ["What's unpublished in Tune Dispatch?"],
+  },
+  {
+    name: "set_dispatch_vocabulary",
+    blurb:
+      "Add or change the words this business uses and what they mean, in the tuning draft. Super Admins only.",
+    examples: ["Teach Dispatch that SOW means statement of work."],
+  },
+  {
+    name: "remove_dispatch_vocabulary",
+    blurb:
+      "Remove terms from Dispatch's vocabulary, in the tuning draft. Super Admins only.",
+    examples: ["Remove 'retainer' from Dispatch's vocabulary."],
+  },
+  {
+    name: "set_dispatch_answer_rules",
+    blurb:
+      "Dispatch's answer rules: cite sources, never guess, flag old facts, be brief, British spelling, and your own rules. Super Admins only.",
+    examples: ["Make Dispatch always cite its sources."],
+  },
+  {
+    name: "set_dispatch_approved_answer",
+    blurb:
+      "Add or change an approved answer: the question and the answer Dispatch should give. Super Admins only.",
+    examples: ["Approve this answer for 'what are our payment terms?'."],
+  },
+  {
+    name: "remove_dispatch_approved_answer",
+    blurb:
+      "Remove an approved answer from the tuning draft. Super Admins only.",
+    examples: ["Remove the old approved answer about hosting."],
+  },
+  {
+    name: "publish_dispatch_tuning",
+    blurb:
+      "Publish the tuning draft so Dispatch uses it in the app and in Slack. Super Admins only.",
+    examples: ["Publish Dispatch's tuning with the note 'new vocabulary'."],
+  },
+  {
+    name: "discard_dispatch_tuning",
+    blurb:
+      "Throw the tuning draft away, back to what's live. Super Admins only.",
+    examples: ["Discard the Dispatch tuning draft."],
+  },
+  {
+    name: "restore_dispatch_tuning",
+    blurb:
+      "Put an earlier published tuning version back into the draft. Super Admins only.",
+    examples: ["Put Dispatch's tuning back to version 3."],
+  },
+  {
+    name: "list_dispatch_tests",
+    blurb:
+      "Dispatch's test questions, with what each answer must and must not include, and the last results. Super Admins only.",
+    examples: ["Which Dispatch tests are failing?"],
+  },
+  {
+    name: "create_dispatch_test",
+    blurb:
+      "Add a test question with phrases the answer must and must not include. Super Admins only.",
+    examples: ["Add a test: 'who leads Pollen?' must include Sam."],
+  },
+  {
+    name: "update_dispatch_test",
+    blurb:
+      "Change a test question. Super Admins only.",
+    examples: ["Make the Pollen test also require 'Friday'."],
+  },
+  {
+    name: "delete_dispatch_test",
+    blurb:
+      "Delete a test question. Super Admins only.",
+    examples: ["Delete the old pricing test."],
+  },
+  {
+    name: "run_dispatch_test",
+    blurb:
+      "Run a test question against the draft or live tuning and see whether it passes. Super Admins only.",
+    examples: ["Run the Dispatch tests on the draft."],
+  },
 ];
 
 export const MCP_TOOL_COUNT = TOOLS.length;
