@@ -59,6 +59,9 @@ export function Modal({
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
+        // Something inside already used this Escape (clearing a search, closing a menu), so the
+        // dialog stays open. React and this listener share `document`, so stopPropagation can't.
+        if (event.defaultPrevented) return;
         event.preventDefault();
         onCloseRef.current();
         return;

@@ -4984,3 +4984,33 @@ Checked in a browser at 1280 and 390, with no page errors:
 - Credit note opened a new document;
 - the library showed Paid with no sideways scroll;
 - a receipt marked its invoice paid.
+
+## 343. The New Document gallery: a title, a search, and what you used last
+
+Harry liked how the old Blocks wizard let you name a document before it was made, and asked for a
+few small improvements to the gallery that replaced it (§341), with a search and some
+organisation.
+
+- **Title (optional)**, at the top beside the client picker. It names whatever is made: a blank
+  document, a deck, an imported .docx (in place of the file name) or any suite template. Left
+  empty, each one names itself as before ("Invoice INV-2026-004", "Untitled document"). A line
+  under the field says which. Up to 200 characters, trimmed.
+- **Search templates** (Admins and Super Admins, who have the 24 suite templates; the three start
+  cards need none). Every word typed has to match the card's name, what it's for or its group, so
+  "gdpr" finds the data processing agreement and "overdue letter" finds the payment reminder. If
+  nothing matches it says so, and offers all templates when a group tab is narrowing the search.
+  The first Escape clears the search and the next closes the dialog.
+- **Recent**: the last four things you started, shown first. They are kept in your own browser,
+  never sent anywhere.
+- **Counts on the group tabs** (All 27, Finance 5 …), and on a phone the hint sits under the field
+  it explains.
+
+**`Modal` now leaves an Escape alone if something inside it has already handled it**
+(`event.defaultPrevented`). React and the Modal both listen on `document`, so a control inside a
+dialog cannot use `stopPropagation` to keep its own Escape. A menu or search that calls
+`preventDefault` on Escape now keeps the dialog open, as it should.
+
+Tests: the title, search, Recent and Escape cases in `new-document-gallery.test.tsx`. Checked in
+a browser at 1280, 768 and 390: a search for "invoice" gave the five invoice-family templates;
+Escape cleared the search and the dialog stayed open; a titled NDA was created under that title
+and came back under Recent; no sideways scroll and no page errors.
