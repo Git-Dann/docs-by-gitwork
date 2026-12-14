@@ -59,7 +59,11 @@ function latePayment(ctx: SuiteContext): string {
   return `^ ${us(ctx)} may claim statutory interest and fixed compensation on late payment under the Late Payment of Commercial Debts (Interest) Act 1998: interest at 8% a year above the Bank of England base rate, and £40, £70 or £100 depending on the size of the debt.`;
 }
 
-function lineItems(ctx: SuiteContext, rows: number): string {
+function lineItems(ctx: SuiteContext, rows: number, kind: "invoice" | "quote" = "invoice"): string {
+  // A quote prices work still to do, so it neither describes what was
+  // delivered nor calls its total "due" (§344).
+  const first = kind === "quote" ? "What is being quoted for, and when it would be done" : "What was delivered, and the period it covers";
+  const totalLabel = kind === "quote" ? "Total quoted (GBP)" : "Total due (GBP)";
   const rate = vatRate(ctx);
   const money = ctx.money;
   if (money && money.items.length) {
@@ -74,7 +78,7 @@ function lineItems(ctx: SuiteContext, rows: number): string {
       ),
       `| Subtotal | | | ${gbp(t.subtotal)} |`,
       `| VAT at ${rate}% | | | ${gbp(t.vat)} |`,
-      `| **Total due (GBP)** | | | **${gbp(t.total)}** |`,
+      `| **${totalLabel}** | | | **${gbp(t.total)}** |`,
     );
   }
   return md(
@@ -83,11 +87,11 @@ function lineItems(ctx: SuiteContext, rows: number): string {
     ...Array.from(
       { length: rows },
       (_, i) =>
-        `| ${ph(i === 0 ? "What was delivered, and the period it covers" : "Description")} | ${ph("1")} | ${ph("£0.00")} | ${ph("£0.00")} |`,
+        `| ${ph(i === 0 ? first : "Description")} | ${ph("1")} | ${ph("£0.00")} | ${ph("£0.00")} |`,
     ),
     `| Subtotal | | | ${ph("£0.00")} |`,
     `| VAT at ${rate}% | | | ${ph("£0.00")} |`,
-    `| **Total due (GBP)** | | | **${ph("£0.00")}** |`,
+    `| **${totalLabel}** | | | **${ph("£0.00")}** |`,
   );
 }
 
@@ -173,7 +177,7 @@ function quote(ctx: SuiteContext): SuiteDraft {
         ["Valid until", fmtDate(addDays(ctx.date, 30))],
       ]),
       "## What is included",
-      lineItems(ctx, 4),
+      lineItems(ctx, 4, "quote"),
       "",
       "## Assumptions",
       `- ${ph("What this price depends on: content supplied by you, one round of revisions, access to your systems by a date")}`,
@@ -188,8 +192,6 @@ function quote(ctx: SuiteContext): SuiteDraft {
       `Sign below and return a copy, or reply to say you accept. Either way, quote **${ctx.documentNumber}**.`,
       "",
       signatureTable([{ party: `Accepted for ${themLegal(ctx)}` }]),
-      "",
-      latePayment(ctx),
     ),
   };
 }

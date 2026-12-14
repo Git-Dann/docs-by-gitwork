@@ -18,8 +18,16 @@
 import dynamic from "next/dynamic";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 
+import type { DocxEditorRef } from "@casualoffice/docs";
+
 import { useTheme } from "@/components/providers/theme-provider";
+import { houseBlockHtml, PRESS_HOUSE_BLOCKS, type PressHouseBlock } from "@/lib/press-house-blocks";
+import { PRESS_SIGNATURE_CHOICES, signatureBlockHtml, type PressSignatureChoice } from "@/lib/press-signature";
+import { textWithPositions, type TextNodeLike } from "@/lib/press-style-check";
 import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
+
+import { PressSignControls } from "./press-sign-controls";
+import { PressStyleCheck } from "./press-style-check";
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
@@ -54,7 +62,10 @@ export function PressEditor({
   documentId,
   author,
   toolbarExtra,
+  canSign = false,
 }: {
+  /** Send for signature through DocuSeal (§344): `docs.share`, and only with a document behind it. */
+  canSign?: boolean;
   /** Controls at the end of the toolbar: Share and Analytics for a library document (§338). */
   toolbarExtra?: React.ReactNode;
   /**
@@ -104,22 +115,46 @@ export function PressEditor({
     };
   }, [documentId]);
 
-  const handleSave = useCallback(async (next: ArrayBuffer) => {
+  // The last save in flight, so Send for signature can wait for the file it is about to read.
+  const lastSaveRef = useRef<Promise<void>>(Promise.resolve());
+  const handleSave = useCallback((next: ArrayBuffer) => {
     const id = idRef.current;
     // No document behind this editor — let the package do its own blob download.
     if (!id) return;
     setStatus("saving");
-    try {
-      const response = await fetch(`/api/documents/${id}/file`, {
-        method: "PUT",
-        headers: { "Content-Type": "application/octet-stream" },
-        body: next,
-      });
-      setStatus(response.ok ? "saved" : "error");
-    } catch {
-      setStatus("error");
-    }
+    lastSaveRef.current = (async () => {
+      try {
+        const response = await fetch(`/api/documents/${id}/file`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/octet-stream" },
+          body: next,
+        });
+        setStatus(response.ok ? "saved" : "error");
+      } catch {
+        setStatus("error");
+      }
+    })();
   }, []);
+
+  // The editor's own handle (§344). Signatures and house blocks go in at the cursor through the
+  // editor's paste path, so they become ordinary styled runs and nothing unsaved is lost, which
+  // a server-side insert like the cover's could not promise.
+  const editorRef = useRef<DocxEditorRef | null>(null);
+  const insertHtml = useCallback((html: string) => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    if (!view) return;
+    view.focus();
+    view.pasteHTML(html);
+  }, []);
+  const saveNow = useCallback(async () => {
+    await editorRef.current?.save();
+    await lastSaveRef.current;
+  }, []);
+  const readText = useCallback(() => {
+    const view = editorRef.current?.getEditorRef()?.getView();
+    return view ? textWithPositions(view.state.doc as unknown as TextNodeLike) : null;
+  }, []);
+  const goTo = useCallback((pos: number) => editorRef.current?.scrollToPosition(pos), []);
 
   // Insert → Cover (§224). The cover is a page-anchored picture plus `titlePg`, neither of which
   // the editor's document model can express, so the work happens on the server against the PACKED
@@ -150,16 +185,32 @@ export function PressEditor({
   // One entry per cover rather than a submenu: there are three, they are the same three the New
   // dialog offers, and a flat list is one click instead of two. Only when there is a document
   // behind the editor — a scratch file has nothing to write the cover back to.
+  //
+  // Signature and the house blocks (§344) follow, each set after a separator: they insert at the
+  // cursor, so they work in the scratch editor too.
   const insertMenuExtras = useMemo(
-    () =>
-      documentId
+    () => [
+      ...(documentId
         ? PRESS_COVER_CHOICES.map((choice) => ({
             icon: "auto_stories",
             label: `Cover: ${choice.label}`,
             onClick: () => void applyCover(choice.value),
           }))
-        : [],
-    [documentId, applyCover],
+        : []),
+      ...(documentId ? [{ type: "separator" as const }] : []),
+      ...PRESS_SIGNATURE_CHOICES.map((choice) => ({
+        icon: "edit_note",
+        label: choice.label,
+        onClick: () => insertHtml(signatureBlockHtml(choice.value as PressSignatureChoice)),
+      })),
+      { type: "separator" as const },
+      ...PRESS_HOUSE_BLOCKS.map((block) => ({
+        icon: block.icon,
+        label: block.label,
+        onClick: () => insertHtml(houseBlockHtml(block.value as PressHouseBlock)),
+      })),
+    ],
+    [documentId, applyCover, insertHtml],
   );
 
   // File → New replaces the loaded document with a blank one. Without this the menu item is
@@ -177,13 +228,24 @@ export function PressEditor({
         </span>
       ) : null}
       <DocxEditor
+        ref={editorRef}
         key={resolved}
         documentBuffer={buffer}
         author={author}
         onSave={documentId ? handleSave : undefined}
         onNew={handleNew}
         insertMenuExtras={insertMenuExtras}
-        toolbarExtra={toolbarExtra}
+        toolbarExtra={
+          <>
+            <span className="ml-2 inline-flex items-center gap-1.5">
+              <PressStyleCheck readText={readText} goTo={goTo} />
+              {documentId && canSign ? (
+                <PressSignControls documentId={documentId} saveNow={saveNow} insertBoth={() => insertHtml(signatureBlockHtml("both"))} />
+              ) : null}
+            </span>
+            {toolbarExtra}
+          </>
+        }
       />
     </div>
   );

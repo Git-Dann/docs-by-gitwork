@@ -358,3 +358,80 @@ export async function downloadDocuSealSignedPdf(
     return null;
   }
 }
+
+/**
+ * Press (§344): a submission straight from a .docx whose signature fields are DocuSeal text tags
+ * (`{{Name;role=Client;type=signature}}`, written by Insert → Signature). DocuSeal turns the tags
+ * into fields itself, so there is no field list to send and no PDF to render first. Roles are sent
+ * exactly as the document spells them, since DocuSeal matches a submitter to its tags by role.
+ * With no API key this answers with mock submitters, as `createDocuSealSubmission` does.
+ */
+export async function createDocuSealDocxSubmission(input: {
+  title: string;
+  docxBase64: string;
+  submitters: { role: string; name: string; email: string }[];
+}): Promise<DocuSealSubmissionResult> {
+  const { apiKey, baseUrl, webhookUrl } = getDocuSealConfig();
+  const submitters = input.submitters.map((s) => ({
+    role: s.role,
+    name: s.name.trim(),
+    email: s.email.trim().toLowerCase(),
+    send_email: false,
+  }));
+
+  if (!apiKey) {
+    const stamp = Date.now();
+    return {
+      id: `mock_ds_${stamp}`,
+      name: input.title,
+      submitters: submitters.map((s, index) => {
+        const slug = `ds_slug_${index}_${stamp}`;
+        return { id: `sub_${stamp}_${index}`, slug, embed_src: `${baseUrl}/s/${slug}`, role: s.role, email: s.email, name: s.name, status: "pending" };
+      }),
+    };
+  }
+
+  const headers = { "X-Auth-Token": apiKey, "Content-Type": "application/json" };
+  const failure = (json: Record<string, unknown> | null, status: number, step: string) =>
+    new Error(
+      typeof json?.error === "string"
+        ? json.error
+        : Array.isArray(json?.errors)
+          ? (json!.errors as unknown[]).join(", ")
+          : `DocuSeal could not ${step} (status ${status}).`,
+    );
+
+  const tplRes = await fetch(`${baseUrl}/templates/docx`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ name: input.title, documents: [{ name: `${input.title}.docx`, file: input.docxBase64 }] }),
+  });
+  const tpl = (await tplRes.json().catch(() => null)) as Record<string, unknown> | null;
+  if (!tplRes.ok || !tpl?.id) throw failure(tpl, tplRes.status, "read the document's signature fields");
+
+  const subRes = await fetch(`${baseUrl}/submissions`, {
+    method: "POST",
+    headers,
+    body: JSON.stringify({ template_id: tpl.id, send_email: false, submitters, ...(webhookUrl ? { webhook_url: webhookUrl } : {}) }),
+  });
+  const json = (await subRes.json().catch(() => null)) as unknown;
+  if (!subRes.ok) throw failure(json as Record<string, unknown> | null, subRes.status, "create the signing request");
+
+  const raw = (Array.isArray(json) ? json : ((json as { submitters?: unknown[] })?.submitters ?? [json])) as Record<string, unknown>[];
+  return {
+    id: String((json as { id?: unknown })?.id ?? raw[0]?.submission_id ?? `ds_${Date.now()}`),
+    name: input.title,
+    submitters: raw.map((sub) => {
+      const slug = String(sub.slug ?? sub.id ?? "");
+      return {
+        id: String(sub.id ?? ""),
+        slug,
+        embed_src: String(sub.embed_src ?? `${baseUrl}/s/${slug}`),
+        role: String(sub.role ?? ""),
+        email: String(sub.email ?? ""),
+        name: String(sub.name ?? ""),
+        status: String(sub.status ?? "pending"),
+      };
+    }),
+  };
+}

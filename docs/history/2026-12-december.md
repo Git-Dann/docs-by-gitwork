@@ -5014,3 +5014,62 @@ Tests: the title, search, Recent and Escape cases in `new-document-gallery.test.
 a browser at 1280, 768 and 390: a search for "invoice" gave the five invoice-family templates;
 Escape cleared the search and the dialog stayed open; a titled NDA was created under that title
 and came back under Recent; no sideways scroll and no page errors.
+
+## 344. Press: signatures through DocuSeal, house blocks, a style check, and templates that are their own
+
+Harry asked for the Press templates to be unique, for a way to add a DocuSeal signature from the
+editor's menus, and for Press to make the Gitwork design system (the shared design-system
+artifact) easy to follow.
+
+**The templates.** Every pair of the 24 suite templates was compared line by line. Only the quote
+and the invoice were close (two thirds the same): the quote opened its line table with the
+invoice's "What was delivered, and the period it covers", totalled it as "Total due" and ended on
+the Late Payment Act note, none of which fits work not yet done. The quote now asks "What is being
+quoted for, and when it would be done", totals as "Total quoted (GBP)" and has no late-payment
+note. `press-suite-unique.test.ts` fails if any two templates share more than 60% of their
+wording.
+
+**Insert → Signature** (in Insert, where Cover already is, not View): both parties side by side,
+the client, or us. Each writes DocuSeal text tags (`{{Client signature;role=Client;type=signature}}`,
+plus a name and a date field) under a mono, signal-purple eyebrow, in quiet grey so the page reads
+as a signing block. They are ordinary text, so they survive every edit and save, and a user can
+type their own (`role=Witness`) and it is honoured. Pure helpers: `src/lib/press-signature.ts`.
+
+**Sign** (toolbar, `docs.share`): saves the editor, reads which roles the saved .docx asks for
+(`GET /api/documents/[id]/press-sign`), prefills the client's contact and you, and creates a
+signing link per person (`POST`). The .docx goes to DocuSeal as it is (`/templates/docx`, then
+`/submissions`, in `createDocuSealDocxSubmission`), so there is no PDF to render. Sending again
+withdraws the links in flight; a fully signed document is never resent. Signers land on the usual
+`/sign/[token]` page, which embeds DocuSeal, and the existing webhook completes the request. With no
+`DOCUSEAL_API_KEY` it answers with mock submitters, like the Blocks route. ⚠️ The text-tag syntax
+and `/templates/docx` were written from DocuSeal's documented API, not run against a live key from
+here: try one real send before relying on it.
+
+**Insert → House blocks**, from the design system: eyebrow and heading (Fraunces with a bold italic
+signal accent), three figures, steps i. to iv. (Playfair numerals), pull quote, arrow list (→ in
+signal) and a price table that totals "excluding VAT" on a 2px rule. Every figure and quote is a
+`[bracketed]` placeholder; nothing is invented. `src/lib/press-house-blocks.ts`.
+
+**Check** (toolbar): the house copy rules run over the document on screen: `[placeholders]` left
+in, em dashes, "free" (say "at no charge"; "free of/from/to", "royalty-free" and "feel free" are
+left alone), common American spellings, and a second, different house tagline. Each finding jumps
+to where it is. It reports and never edits. `src/lib/press-style-check.ts`.
+
+Both inserts go in at the cursor through the editor's own paste path (`view.pasteHTML`), so nothing
+unsaved is lost, unlike the server-side cover insert.
+
+Two fixes found on the way:
+- **The editor dropped the colour of pasted text.** Its colour rule accepted only `#hex`, but the
+  browser hands it the normalised `rgb(…)`, so colour pasted from any web page came out black. It
+  now reads `rgb()` and `rgba()` too (vendored `TextColorExtension.ts`, pinned by
+  `press-paste-colour.test.ts`).
+- **No dialog over Press closed on Escape.** §343 made `Modal` ignore an Escape that had
+  `defaultPrevented`, and Press's editor prevents every Escape on `document`, so Share, Analytics
+  and the new dialogs stayed open. The check is gone. A field that uses Escape itself calls
+  `nativeEvent.stopImmediatePropagation()`, as `suggest-input` already did; the gallery search now
+  does. Pinned by `modal-escape.test.tsx`.
+
+Checked in a browser at 1280 and 390: the Insert menu lists the signature and house entries; a
+both-parties block and a price table went in at the cursor in colour; Check listed the NDA's
+placeholders and jumped to them; Sign read Company and Client from the saved file, made two links
+in mock mode, and showed them with "Send again"; Escape closed it; no page errors.

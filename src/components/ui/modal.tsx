@@ -59,9 +59,10 @@ export function Modal({
 
     function onKeyDown(event: KeyboardEvent) {
       if (event.key === "Escape") {
-        // Something inside already used this Escape (clearing a search, closing a menu), so the
-        // dialog stays open. React and this listener share `document`, so stopPropagation can't.
-        if (event.defaultPrevented) return;
+        // A field that uses Escape itself (clearing a search, closing a list) stops it with
+        // `nativeEvent.stopImmediatePropagation()`, as suggest-input does, so it never gets here.
+        // `defaultPrevented` is NOT a signal (§344): Press's editor prevents every Escape on
+        // `document`, so honouring it left every dialog over Press unable to close by Escape.
         event.preventDefault();
         onCloseRef.current();
         return;
