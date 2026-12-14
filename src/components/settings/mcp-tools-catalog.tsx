@@ -994,8 +994,8 @@ const TOOLS: Tool[] = [
   {
     name: "ask_dispatch",
     blurb:
-      "Ask Dispatch a question and get its whole answer, its sources and any change it proposes. It answers as you, with your permissions.",
-    examples: ["Ask Dispatch what's late for Big Wedge.", "Ask Dispatch who is working on Pollen this week."],
+      "Ask Dispatch a question and get its whole answer, its sources and any change it proposes. It answers as you, with your permissions. Admins can ask about the whole company instead of one client.",
+    examples: ["Ask Dispatch what's late for Big Wedge.", "Ask Dispatch who is working on Pollen this week.", "Ask Dispatch about the whole company: what's late across every client?"],
   },
   {
     name: "decide_dispatch_action",

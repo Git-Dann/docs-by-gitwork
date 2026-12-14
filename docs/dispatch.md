@@ -365,6 +365,21 @@ Dispatch can be reached over Foundry's MCP as well as the panel and Slack.
 
 The tools are in `src/server/mcp/dispatch-tools.ts`.
 
+## The whole company (§346)
+
+Admins and Super Admins can pick **Whole company** at the top of the panel's client picker, so an
+answer about the business as a whole isn't filed under a client. Over MCP, pass `client: "company"`.
+- The chat is stored with `clientId` set to the empty string (`COMPANY_CLIENT_ID` in
+  `src/lib/dispatch/company.ts`); the picker and the API call it `_company`. No column changed.
+- `openScope` refuses it below Admin, and `assertStillAllowed` checks the role again before every
+  tool.
+- Only the tools that don't work on one client run (`COMPANY_TOOLS`): finding things across Foundry,
+  the all-clients overview, someone's work, the calendar, memory, the library, Drive, Slack and
+  Gmail. The others answer with a refusal that points at those. The tool list sent to the model is
+  unchanged, so the cached prefix still holds.
+- The brief covers every client's tasks, and each task links to its own client's board.
+- Slack is unchanged: a Slack question still starts from its channel's client.
+
 ## What gets recorded
 
 One `DispatchExchange` row per question, written **before** the answer is composed:

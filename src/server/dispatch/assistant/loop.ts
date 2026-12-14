@@ -167,7 +167,9 @@ export async function runTurn(
   const content: Block[] = [];
   if (firstTurn) {
     const focus = input.focusTaskId
-      ? await prisma.task.findFirst({
+      ? scope.company
+        ? null
+        : await prisma.task.findFirst({
           where: { id: input.focusTaskId, clientId: scope.client.id, workspaceId: scope.user.workspaceId },
           select: { id: true, title: true },
         })
@@ -178,7 +180,7 @@ export async function runTurn(
     const { listMemories } = await import("./memory");
     const [own, team, people, memories] = await Promise.all([
       ownClients(scope.user).then(activeOnly),
-      clientTeam(scope.user.workspaceId, scope.client.id),
+      scope.company ? Promise.resolve([] as Awaited<ReturnType<typeof clientTeam>>) : clientTeam(scope.user.workspaceId, scope.client.id),
       peopleContext(scope.user),
       input.dryRun ? Promise.resolve([] as Awaited<ReturnType<typeof listMemories>>) : listMemories(scope.user),
     ]);
@@ -198,10 +200,16 @@ export async function runTurn(
         team: team.map((t) => t.name),
         today: nowLine(new Date(), timeZone),
         focusTask: focus ? { ref: taskRef(focus.id), title: focus.title } : null,
+        company: scope.company,
       }),
     });
   }
-  if (movedTo) {
+  if (movedTo && scope.company) {
+    content.push({
+      type: "text",
+      text: `<chat_context>\nNow on: the whole company (${movedTo}), no client. Lookups that work on one client aren't available.\n</chat_context>`,
+    });
+  } else if (movedTo) {
     const { clientTeam } = await import("@/server/client-team");
     const team = (await clientTeam(scope.user.workspaceId, scope.client.id)).map((t) => t.name).slice(0, 20);
     content.push({
@@ -212,7 +220,8 @@ export async function runTurn(
   if (input.slackContext) content.push({ type: "text", text: input.slackContext });
   // Tune Dispatch (§305): this business's words and rules, and any approved answer that matches.
   const tuning = input.tuning ?? (await (await import("@/server/dispatch/tuning-config")).liveTuning(scope.user.workspaceId));
-  const matched = matchApproved(tuning, question, scope.client.id);
+  // A whole-company chat gets only the approved answers for every client (§346).
+  const matched = matchApproved(tuning, question, scope.company ? null : scope.client.id);
   const approved = approvedBlock(matched);
   if (approved) content.push({ type: "text", text: approved });
   // Count what it was handed (§307), so Tune Dispatch can say which answers earn their place.

@@ -30,6 +30,8 @@ export interface BriefTask {
   subtaskCount: number;
   subtaskDoneCount: number;
   release: string | null;
+  /** The task's client, so a whole-company brief can link each task to its own board (§346). */
+  clientSlug?: string;
 }
 
 export interface BriefRelease {
@@ -67,6 +69,7 @@ export interface BriefStat {
 export interface NeedsYouRow {
   id: string;
   title: string;
+  clientSlug?: string;
   reason: string;
   tone: Tone;
 }
@@ -161,7 +164,7 @@ export function buildBrief(input: BriefInput): Brief {
     .map((t) => ({ t, why: needsYouReason(t, now) }))
     .filter((x): x is { t: BriefTask; why: NonNullable<ReturnType<typeof needsYouReason>> } => x.why !== null)
     .sort((a, b) => a.why.rank - b.why.rank || (a.t.dueDate ?? "9").localeCompare(b.t.dueDate ?? "9"));
-  const needsYou = ranked.slice(0, NEEDS_YOU_MAX).map(({ t, why }) => ({ id: t.id, title: t.title, reason: why.reason, tone: why.tone }));
+  const needsYou = ranked.slice(0, NEEDS_YOU_MAX).map(({ t, why }) => ({ id: t.id, title: t.title, clientSlug: t.clientSlug, reason: why.reason, tone: why.tone }));
 
   const overdue = mine.filter((t) => t.dueDate && daysUntil(t.dueDate, now) < 0);
   const stuck = mine.filter((t) => isStuck(t, undefined, now));

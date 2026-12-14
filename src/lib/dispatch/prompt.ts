@@ -72,6 +72,8 @@ export interface ChatContextInput {
   team?: string[];
   /** The task the chat was opened from, if any. */
   focusTask?: { ref: string; title: string } | null;
+  /** A whole-company chat (§346): no current client; `clientName` is the business. */
+  company?: boolean;
 }
 
 /**
@@ -122,7 +124,9 @@ export function roomFor(scope: { surface: "web" | "slack"; inChannel?: boolean; 
 export function chatContext(input: ChatContextInput): string {
   const lines = [
     asking(input),
-    `Current client: ${input.clientName}${input.clientCount && input.clientCount > 1 ? ` (one of ${input.clientCount} they work on)` : ""}`,
+    input.company
+      ? `Current client: none. This chat is about ${input.clientName} as a whole, not one client, so don't file what you say under a client. Lookups that work on one client aren't available; use foundry_find and foundry, all_clients_overview, person_work, the library, Drive, Slack and Gmail. If they want to work on one client, they choose it in the picker.`
+      : `Current client: ${input.clientName}${input.clientCount && input.clientCount > 1 ? ` (one of ${input.clientCount} they work on)` : ""}`,
     `Now: ${input.today}`,
   ];
   if (input.room) lines.push(`Where: ${input.room}`);

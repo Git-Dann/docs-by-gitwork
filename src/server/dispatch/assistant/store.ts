@@ -90,7 +90,7 @@ export async function questionsInLastHour(user: EffectiveUser): Promise<number> 
 
 export async function listOwnConversations(user: EffectiveUser, clientId?: string) {
   return prisma.dispatchConversation.findMany({
-    where: { userId: user.id, workspaceId: user.workspaceId, surface: "web", ...(clientId ? { clientId } : {}) },
+    where: { userId: user.id, workspaceId: user.workspaceId, surface: "web", ...(clientId !== undefined ? { clientId } : {}) },
     orderBy: { updatedAt: "desc" },
     take: 30,
     select: { id: true, clientId: true, title: true, updatedAt: true },

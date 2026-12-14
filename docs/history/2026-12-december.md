@@ -5139,3 +5139,31 @@ Registered in all four places that must agree:
 Tests: `dispatch-tools.test.ts` checks every tool against the gate it should have, and that secrets
 and tuning edits are handled correctly; `press-tools.test.ts` covers the gates and the reach check;
 `press-body-append.test.ts` works on the bytes.
+
+## §346 — Dispatch: Admins can ask about the whole company, not one client
+
+Every Dispatch chat used to belong to a client, so a question about the business as a whole, its
+staffing or its week, was filed under whichever client the picker happened to be on.
+
+- Admins and Super Admins now get **Whole company** at the top of the client picker, with a building
+  in place of a logo. The chooser asks "Which client are we looking at, or the whole company?".
+  Anyone below Admin sees no change.
+- No schema change: the chat is stored with `clientId` set to `""`, and the picker and the API use
+  the slug `_company` (`src/lib/dispatch/company.ts`). A rating on such a chat already stored
+  `clientId || null`, so it has no client.
+- `openScope` refuses it below Admin, and `assertStillAllowed` checks the role again before every
+  tool, as it checks client access for a client chat.
+- Only the tools that don't work on one client run in it (`COMPANY_TOOLS`); the rest, and
+  `switch_client`, answer with a refusal that says which to use. The tool list sent to the model
+  doesn't change, so its cache still holds. The chat context says there is no current client.
+- The brief covers every client's open tasks and those done this week, worded for the company. Each
+  task now carries its client's slug, so its link opens its own board.
+- Over MCP, `ask_dispatch`, `get_dispatch_brief` and `list_dispatch_conversations` take
+  `client: "company"`, and a followed-up company chat no longer counts as "no client" (`""` was
+  falsy).
+- Earlier chats: the list for a company chat shows only company chats, and opening one puts the
+  picker on Whole company.
+
+Tests: `company-chat.test.ts` covers the role check, the tool refusal, the chat context and the
+brief's task links.
+

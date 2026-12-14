@@ -18,6 +18,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { MAX_QUESTION_CHARS } from "@/lib/dispatch/limits";
+import { COMPANY_CLIENT_ID, COMPANY_LABEL, COMPANY_SLUG, isCompanyChat } from "@/lib/dispatch/company";
 import { DRAFT_FIELDS } from "@/lib/dispatch/draft";
 import { RATING_COMMENT_MAX, ROOT_CAUSES, SHARE_NOTICE, type RootCause } from "@/lib/dispatch/tuning";
 import { testSchema, type TuningConfig } from "@/lib/dispatch/tuning-config";
@@ -94,6 +95,9 @@ const obj = (properties: Record<string, unknown>, required: string[] = []) => ({
 const idProp = (what: string) => ({ type: "string", description: what });
 
 export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDeps): ToolDef[] {
+  /** A client, or the whole company (§346): openScope refuses the company to anyone below Admin. */
+  const clientIdFor = async (user: EffectiveUser, input: string): Promise<string> =>
+    /^(company|whole company|_company)$/i.test(input.trim()) ? COMPANY_CLIENT_ID : (await resolveClient(user, input)).id;
   return [
     // ── Everyone Dispatch is switched on for ───────────────────────────────────────────────
     {
@@ -101,12 +105,13 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
       description:
         "Ask Dispatch a question, as the panel in Foundry does, and get its whole answer back: the text, the " +
         "sources it used, and any change it proposes (a task to create, say), which is only made once you call " +
-        "decide_dispatch_action. A new chat needs a client to start from (it can move to another of your clients); " +
+        "decide_dispatch_action. A new chat needs a client to start from (it can move to another of your clients), " +
+        "or, for Admins and Super Admins, client \"company\" for a chat about the whole company rather than one client; " +
         "pass conversationId to follow up in the same chat. Dispatch answers as you, with your permissions.",
       inputSchema: obj(
         {
           question: { type: "string", description: `Up to ${MAX_QUESTION_CHARS} characters.` },
-          client: idProp("Client slug, id or name. Needed for a new chat."),
+          client: idProp('Client slug, id or name, or "company" (Admins) for the whole company. Needed for a new chat.'),
           conversationId: idProp("A chat to continue, from a previous answer or list_dispatch_conversations."),
           timeZone: { type: "string", description: "IANA timezone, e.g. Europe/London, so times are your own." },
         },
@@ -125,8 +130,8 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
         await assertAssistantAvailable(user);
         let clientId: string | undefined;
         if (p.conversationId) clientId = (await getOwnConversation(user, p.conversationId)).clientId;
-        if (!clientId && !p.client) throw new Error("Name a client to start a new chat (client), or pass a conversationId to follow up.");
-        if (!clientId) clientId = (await resolveClient(user, p.client!)).id;
+        if (clientId === undefined && !p.client) throw new Error("Name a client to start a new chat (client), or pass a conversationId to follow up.");
+        if (clientId === undefined) clientId = await clientIdFor(user, p.client!);
         const scope = await openScope(user, { id: clientId }, "web");
 
         let conversationId: string | undefined = p.conversationId;
@@ -188,7 +193,7 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
       handler: async (user, args) => {
         const p = z.object({ client: z.string().min(1).optional() }).strict().parse(args);
         await assertAssistantAvailable(user);
-        const clientId = p.client ? (await resolveClient(user, p.client)).id : undefined;
+        const clientId = p.client ? await clientIdFor(user, p.client) : undefined;
         const rows = await listOwnConversations(user, clientId);
         return textResult(rows, `${rows.length} chat${rows.length === 1 ? "" : "s"}.`);
       },
@@ -210,7 +215,9 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
             orderBy: { createdAt: "asc" },
             select: { id: true, kind: true, payload: true, status: true, result: true, createdAt: true },
           }),
-          prisma.workspaceClient.findFirst({ where: { id: conv.clientId, workspaceId: user.workspaceId }, select: { slug: true, name: true } }),
+          isCompanyChat(conv.clientId)
+            ? Promise.resolve({ slug: COMPANY_SLUG, name: COMPANY_LABEL })
+            : prisma.workspaceClient.findFirst({ where: { id: conv.clientId, workspaceId: user.workspaceId }, select: { slug: true, name: true } }),
         ]);
         let turn = -1;
         const timeline = chatTimeline(messages, actions).map((item) => {
@@ -294,12 +301,16 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
     },
     {
       name: "get_dispatch_brief",
-      description: "The brief Dispatch opens on for a client: what's in progress, what's late, what shipped this week, and suggested questions.",
-      inputSchema: obj({ client: idProp("Client slug, id or name."), taskId: idProp("A task to focus the brief on.") }, ["client"]),
+      description:
+        "The brief Dispatch opens on for a client (or, for Admins, client \"company\" for the whole company): what's in progress, " +
+        "what's late, what shipped this week, and suggested questions.",
+      inputSchema: obj({ client: idProp('Client slug, id or name, or "company".'), taskId: idProp("A task to focus the brief on.") }, ["client"]),
       handler: async (user, args) => {
         const p = z.object({ client: z.string().min(1), taskId: z.string().min(1).max(40).optional() }).strict().parse(args);
         await assertAssistantAvailable(user);
-        const client = await resolveClient(user, p.client);
+        const client = isCompanyChat(await clientIdFor(user, p.client))
+          ? { slug: COMPANY_SLUG, name: COMPANY_LABEL }
+          : await resolveClient(user, p.client);
         const brief = await getDispatchBrief(user, { clientSlug: client.slug, taskId: p.taskId ?? null });
         return textResult(brief, `Dispatch's brief for ${client.name}.`);
       },
