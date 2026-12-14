@@ -370,6 +370,19 @@ export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOp
     throw new PressBodyRefused("That document's cover and section properties are out of order.");
   }
 
+  const body = renderBody(files, markdown, options, { replaceLinks: true });
+  const replaced = xml.slice(0, start) + body + xml.slice(sectStart);
+
+  files["word/document.xml"] = strToU8(replaced);
+  return zipSync(files);
+}
+
+/**
+ * The body's XML for `markdown`, with its links written into the rels part. `replaceLinks` drops
+ * the links an earlier body wrote (the body is being replaced whole); without it the new links are
+ * numbered after the ones already there, so appending never breaks an existing link (§345).
+ */
+function renderBody(files: Record<string, Uint8Array>, markdown: string, options: BodyOptions, { replaceLinks }: { replaceLinks: boolean }): string {
   const links: string[] = [];
   linkSink = links;
   let body: string;
@@ -379,33 +392,53 @@ export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOp
     linkSink = null;
   }
 
-  // Links (§338): the body is replaced whole, so the previous body's link relationships go and
-  // this body's are added, each an external hyperlink.
   const relsName = "word/_rels/document.xml.rels";
   if (files[relsName]) {
-    let rels = new TextDecoder()
-      .decode(files[relsName])
-      .replace(new RegExp(`<Relationship Id="${LINK_ID_PREFIX}\\d+"[^>]*/>`, "g"), "");
+    let rels = new TextDecoder().decode(files[relsName]);
+    if (replaceLinks) rels = rels.replace(new RegExp(`<Relationship Id="${LINK_ID_PREFIX}\\d+"[^>]*/>`, "g"), "");
+    const used = [...rels.matchAll(new RegExp(`Id="${LINK_ID_PREFIX}(\\d+)"`, "g"))].map((m) => Number(m[1]));
+    const first = (used.length ? Math.max(...used) : 0) + 1;
     rels = rels.replace(
       "</Relationships>",
       links
         .map(
           (href, i) =>
-            `<Relationship Id="${LINK_ID_PREFIX}${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escAttr(href)}" TargetMode="External"/>`,
+            `<Relationship Id="${LINK_ID_PREFIX}${first + i}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escAttr(href)}" TargetMode="External"/>`,
         )
         .join("") + "</Relationships>",
     );
     files[relsName] = strToU8(rels);
     links.forEach((_, i) => {
-      body = body.split(linkToken(i)).join(`${LINK_ID_PREFIX}${i + 1}`);
+      body = body.split(linkToken(i)).join(`${LINK_ID_PREFIX}${first + i}`);
     });
   } else if (links.length) {
     // No rels part to hold them: keep the text, drop the links.
     body = body.replace(/<w:hyperlink r:id="__PRESS_LINK_\d+__" w:history="1">|<\/w:hyperlink>/g, "");
   }
+  return body;
+}
 
-  const replaced = xml.slice(0, start) + body + xml.slice(sectStart);
+/**
+ * Add `markdown` to the END of a Press document, keeping everything already in it (§345).
+ *
+ * Unlike setPressBody this works on any Word document, a client's own .docx opened in Press
+ * included: the new paragraphs go just before the body's closing section properties, or before
+ * `</w:body>` when there are none.
+ */
+export function appendPressBody(docx: Uint8Array, markdown: string, options: BodyOptions = {}): Uint8Array {
+  const files = unzipSync(docx);
+  const documentPart = files["word/document.xml"];
+  if (!documentPart) throw new PressBodyRefused("That file is not a Word document.");
+  const xml = new TextDecoder().decode(documentPart);
 
-  files["word/document.xml"] = strToU8(replaced);
+  const bodyEnd = xml.lastIndexOf("</w:body>");
+  if (bodyEnd === -1) throw new PressBodyRefused("That document has no body to add to.");
+  // The body-level sectPr is the body's last child: nothing closes a paragraph after it. One
+  // inside a paragraph's properties (a section break) is followed by that paragraph's `</w:p>`.
+  const sect = xml.lastIndexOf("<w:sectPr", bodyEnd);
+  const at = sect !== -1 && xml.indexOf("</w:p>", sect) === -1 ? sect : bodyEnd;
+
+  const body = renderBody(files, markdown, options, { replaceLinks: false });
+  files["word/document.xml"] = strToU8(xml.slice(0, at) + body + xml.slice(at));
   return zipSync(files);
 }

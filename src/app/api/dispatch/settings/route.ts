@@ -18,45 +18,15 @@ import type { Prisma } from "@prisma/client";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { assertSuperAdmin, requireAuthedUser } from "@/server/auth/effective-user";
-import { resolveDispatchConfig } from "@/server/dispatch/config";
-import { budgetStatus } from "@/server/dispatch/assistant/budget";
-import { readSecret, storeSecret } from "@/server/stored-secret";
+import { dispatchSettingsView } from "@/server/dispatch/settings-view";
+import { storeSecret } from "@/server/stored-secret";
 import { recordAuditEntry } from "@/server/audit-log";
-import { anthropicAdminKey, anthropicAdminKeyFromServer, anthropicBilledSince } from "@/server/ai-cost";
+import { anthropicBilledSince } from "@/server/ai-cost";
 import { designChoices } from "@/lib/dispatch/figma";
 
 export const dynamic = "force-dynamic";
 
-async function view(workspaceId: string) {
-  const ws = await prisma.workspace.findUnique({
-    where: { id: workspaceId },
-    select: { dispatchConfig: true, figmaToken: true, anthropicAdminApiKey: true },
-  });
-  const config = resolveDispatchConfig(ws?.dispatchConfig);
-  return {
-    assistantEnabled: config.assistantEnabled,
-    budgetUsd: config.budgetUsd,
-    budgetSince: config.budgetSince,
-    figmaConnected: Boolean(readSecret(ws?.figmaToken)),
-    anthropicConnected: Boolean(ws && (await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }))),
-    /** Set on the server (ANTHROPIC_ADMIN_KEY, Gitwork only, §270), so it can't be changed here. */
-    anthropicKeyFromServer: await anthropicAdminKeyFromServer(workspaceId),
-    spend: await budgetStatus(workspaceId),
-    slack: await slackWeek(workspaceId),
-  };
-}
-
-/** The last week in Slack (§306): status and timing only, never the text. */
-async function slackWeek(workspaceId: string) {
-  const { slackHealth } = await import("@/lib/dispatch/slack-health");
-  const days = 7;
-  const rows = await prisma.dispatchExchange.findMany({
-    where: { workspaceId, createdAt: { gte: new Date(Date.now() - days * 86_400_000) } },
-    select: { status: true, latencyMs: true, error: true },
-    take: 5000,
-  });
-  return slackHealth(rows, days);
-}
+const view = dispatchSettingsView;
 
 /**
  * Saved only if Figma accepts it, so a typo can't sit there looking connected. Checked the way

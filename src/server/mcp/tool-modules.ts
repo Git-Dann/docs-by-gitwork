@@ -7,7 +7,8 @@
  *
  * Almost every tool works on clients, their wikis and tasks, so a tool not listed below belongs to
  * Portal (`clients`). That is the safe default: a new tool is refused to a business without
- * Portal until someone decides otherwise here.
+ * Portal until someone decides otherwise here. The Dispatch tools (§345) are left there on purpose:
+ * Dispatch reads Portal, and its own permission needs Portal too.
  */
 
 import { prisma } from "@/lib/prisma";
@@ -24,6 +25,19 @@ const TOOLS_BY_MODULE: Record<string, readonly string[]> = {
     "list_documents",
     "list_signature_requests",
     "set_press_content",
+    "list_press_templates",
+    "create_press_from_template",
+    "create_press_follow_up",
+    "list_invoices",
+    "set_invoice_paid",
+    "read_press_text",
+    "check_press_style",
+    "append_press_content",
+    "add_press_signature",
+    "set_press_cover",
+    "replace_press_file",
+    "get_press_signing",
+    "send_press_for_signature",
     "share_document",
     "update_document",
   ],

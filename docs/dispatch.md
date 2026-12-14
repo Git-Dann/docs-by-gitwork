@@ -352,6 +352,19 @@ gathers through `openScope`; `src/lib/dispatch/brief.ts` decides, pure and teste
 you" is only the asker's tasks; with nothing of their own, an admin sees open work per person
 and anyone else only how much has nobody assigned.
 
+## Over MCP (§345)
+
+Dispatch can be reached over Foundry's MCP as well as the panel and Slack.
+- Anyone Dispatch is on for, Admins included, can:
+  - ask it (`ask_dispatch`) and confirm or cancel what it proposes;
+  - read, delete and rate their own chats;
+  - read and change its memories of them.
+- Settings, the knowledge base, the library, reviews and Tune Dispatch are Super Admins only, as in
+  the app.
+- No key is ever passed through MCP.
+
+The tools are in `src/server/mcp/dispatch-tools.ts`.
+
 ## What gets recorded
 
 One `DispatchExchange` row per question, written **before** the answer is composed:

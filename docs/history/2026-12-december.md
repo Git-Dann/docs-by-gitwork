@@ -5073,3 +5073,69 @@ Checked in a browser at 1280 and 390: the Insert menu lists the signature and ho
 both-parties block and a price table went in at the cursor in colour; Check listed the NDA's
 placeholders and jumped to them; Sign read Company and Client from the saved file, made two links
 in mock mode, and showed them with "Send again"; Escape closed it; no page errors.
+
+## 345. MCP tools for Dispatch and Press
+
+Before this the MCP had no Dispatch tools at all, and for Press it could only create a document and
+write its body. It now has 50 more: 37 for Dispatch and 13 for Press, which brings the registry to 194.
+Each tool calls the server function the app already uses, behind the app's own gate.
+
+**Dispatch** (`src/server/mcp/dispatch-tools.ts`). Gated like the web: assistant tools need
+`assertAssistantAvailable` ('Use Dispatch' plus Portal, and the workspace switch, which Super Admins
+pass), and everything in Settings → Dispatch needs `assertSuperAdmin`.
+- Anyone Dispatch is on for (Admins included):
+  - `ask_dispatch`: the whole answer, its sources, and any change it proposes. A change is only made
+    through `decide_dispatch_action`.
+  - Your own chats: list, read and delete. Reading numbers the questions as the `turn` that
+    `rate_dispatch_answer` takes.
+  - Memories: list, add and forget.
+  - `get_dispatch_brief` and `draft_task_with_dispatch`.
+- Super Admins only:
+  - `get_dispatch_settings` and `update_dispatch_settings`: the switch, the budget, and the
+    knowledge sources switched off.
+  - `get_dispatch_knowledge`.
+  - The library: list, read, add a link, change, refresh, remove.
+  - Reviews: list, read, record a cause, resolve.
+  - Tune Dispatch: read; vocabulary, answer rules and approved answers, edited in the draft; publish,
+    discard and restore; test questions, including running one on the draft or live.
+- Every write a route audits is audited here under the same action name.
+- No tool reads or writes the Figma token or the Anthropic Admin key. They are only ever reported as
+  connected, and the settings schema refuses them.
+- The settings view moved out of its route into `src/server/dispatch/settings-view.ts`, so both use
+  it.
+
+**Press** (`src/server/mcp/press-tools.ts`). Every document goes through the same `reachable()` as the
+other document tools.
+- The business suite, Admins and Super Admins only:
+  - `list_press_templates`.
+  - `create_press_from_template`, with priced lines and VAT for a quote or an invoice.
+  - `create_press_follow_up`: invoice a quote, next invoice, reminder, receipt, credit note.
+  - `list_invoices`, with payment state.
+  - `set_invoice_paid`.
+- Reading: `read_press_text` gives the text, the money and the signing roles. `check_press_style`
+  is the Check button.
+- Writing, which needs 'Manage documents':
+  - `append_press_content` adds to the end, a .docx someone opened included.
+  - `add_press_signature` adds the DocuSeal fields.
+  - `set_press_cover`.
+  - `replace_press_file`, the MCP's File → Open.
+- Signing, which needs 'Share documents': `get_press_signing` and `send_press_for_signature`.
+- Two pieces of shared code are new:
+  - `appendPressBody` in `press-body.ts` inserts before the body's closing section properties, or
+    before `</w:body>` when there are none. It numbers new link relationships after the ones already
+    there, so earlier links keep working.
+  - The sending code from §344 moved into `src/server/documents/press-sign.ts`, which the route and
+    the MCP both use.
+- A /sign link made over MCP uses `NEXT_PUBLIC_APP_URL`, because there is no request to read a host
+  from.
+
+Registered in all four places that must agree:
+- `handler.ts`.
+- The Settings → MCP catalogue, which gets a new Dispatch area. Tasks and Care skip names containing
+  "dispatch".
+- `scripts/mcp-smoke.ts`.
+- `tool-modules.ts`: Press goes under `proposals`, and Dispatch stays with Portal.
+
+Tests: `dispatch-tools.test.ts` checks every tool against the gate it should have, and that secrets
+and tuning edits are handled correctly; `press-tools.test.ts` covers the gates and the reach check;
+`press-body-append.test.ts` works on the bytes.
