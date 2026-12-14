@@ -62,7 +62,9 @@ describe("setPressBody", () => {
 
     expect(body).toContain('w:ascii="Fraunces"'); // headings in the display face
     expect(body).toContain("•"); // a literal bullet, since there is no numbering part
-    expect(body).toContain("<w:t xml:space=\"preserve\">1.\t</w:t>");
+    // A real tab element, not a tab character inside the text, which readers treat as a space (§337).
+    expect(body).toContain('<w:t xml:space="preserve">1.</w:t><w:tab/>');
+    expect(body).not.toMatch(/<w:t[^>]*>[^<]*\t/);
     expect(body).toContain("<w:b/>");
     expect(body).toContain("<w:i/>");
     expect(body).toContain('w:ascii="JetBrains Mono"'); // `code`

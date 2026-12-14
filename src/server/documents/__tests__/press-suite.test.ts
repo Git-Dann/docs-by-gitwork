@@ -1,0 +1,169 @@
+/**
+ * The business suite (§337), asserted on what each template actually writes: every template builds
+ * a .docx the editor's own parser opens, carries both parties' details, never invents what Foundry
+ * does not hold, and another business's documents never say "Gitwork".
+ */
+import { strFromU8, unzipSync } from "fflate";
+import { describe, expect, it, vi } from "vitest";
+
+// Numbering's database half is not under test here; only its pure series arithmetic is.
+vi.mock("@/lib/prisma", () => ({ prisma: {} }));
+vi.mock("@/server/documents", () => ({ allocateDocumentNumber: vi.fn() }));
+import { parseDocx } from "@casualoffice/docs/headless";
+
+import { SUITE_TEMPLATES, SUITE_TEMPLATE_IDS, suiteTemplate } from "@/lib/press-suite";
+import { GITWORK_IDENTITY, workspaceIdentity } from "@/lib/workspace-identity";
+import { buildSuiteDocument, draftSuiteDocument } from "@/server/documents/press-suite/build";
+import type { SuiteContext } from "@/server/documents/press-suite/context";
+import { blueprintToMarkdown } from "@/server/documents/press-suite/from-blueprint";
+import { formatSeriesNumber, highestInSeries } from "@/server/documents/press-suite/numbering";
+import { SUITE_BUILDERS } from "@/server/documents/press-suite/templates";
+import { bodyXml } from "@/server/documents/press-body";
+import { ndaSectionBlueprints } from "@/lib/templates/nda";
+import { msaSectionBlueprints } from "@/lib/templates/msa";
+import { dsaSectionBlueprints } from "@/lib/templates/dsa";
+
+const DATE = new Date("2026-12-13T10:00:00Z");
+
+const CLIENT = {
+  name: "Big Wedge",
+  legalCompanyName: "Big Wedge Golf Ltd",
+  companyNumber: "12345678",
+  vatNumber: "GB 111 2222 33",
+  billingAddressLine1: "1 Fairway Road",
+  billingCity: "Leeds",
+  billingPostcode: "LS1 1AA",
+  primaryContactName: "Sam Patel",
+  invoiceEmail: "accounts@bigwedge.example",
+};
+
+const ctx = (over: Partial<SuiteContext> = {}): SuiteContext => ({
+  identity: GITWORK_IDENTITY,
+  client: CLIENT,
+  documentNumber: "INV-2026-007",
+  date: DATE,
+  author: { name: "Harry Brown", email: "harry@example.com" },
+  ...over,
+});
+
+const OTHER = workspaceIdentity({
+  slug: "acme",
+  name: "Acme Studio",
+  branding: { companyName: "Acme Studio", legal: { legalName: "Acme Studio Ltd", companyNumber: "87654321", address: "2 High Street, York" } },
+});
+
+const docXml = (bytes: Uint8Array) => strFromU8(unzipSync(bytes)["word/document.xml"]!);
+const textOf = (xml: string) => [...xml.matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]).join(" ");
+
+describe("the catalogue", () => {
+  it("has a builder for every template, and a template for every builder", () => {
+    expect(Object.keys(SUITE_BUILDERS).sort()).toEqual([...SUITE_TEMPLATE_IDS].sort());
+  });
+
+  it("has unique ids", () => {
+    expect(new Set(SUITE_TEMPLATE_IDS).size).toBe(SUITE_TEMPLATES.length);
+  });
+});
+
+describe.each(SUITE_TEMPLATES.map((t) => [t.id]))("%s", (id) => {
+  it("builds a .docx the editor opens, with the client and the number in it", async () => {
+    const bytes = await buildSuiteDocument(id, ctx());
+    const parsed = await parseDocx(bytes, { parseHeadersFooters: true });
+    expect(parsed.package.document.content.length).toBeGreaterThan(3);
+    const text = textOf(docXml(bytes));
+    if (suiteTemplate(id)!.forClient) expect(text).toMatch(/Big Wedge/i);
+    expect(docXml(bytes)).not.toContain("**");
+  });
+
+  it("does not say Gitwork when another business makes it", async () => {
+    const text = textOf(docXml(await buildSuiteDocument(id, ctx({ identity: OTHER }))));
+    expect(text.match(/.{0,60}gitwork.{0,60}/i)?.[0]).toBeUndefined();
+  });
+
+  it("leaves no merge variable unresolved", () => {
+    expect(draftSuiteDocument(id, ctx()).body).not.toMatch(/\{\{/);
+  });
+});
+
+describe("letterhead documents", () => {
+  it("an invoice has no cover page and carries both parties and the VAT lines", async () => {
+    const xml = docXml(await buildSuiteDocument("invoice", ctx()));
+    expect(xml).not.toContain("<w:titlePg/>");
+    const text = textOf(xml);
+    for (const s of ["Big Wedge Golf Ltd", "GB 111 2222 33", "accounts@bigwedge.example", "INV-2026-007", "VAT at 20%", "Gitwork Group Ltd", "468314867"]) {
+      expect(text).toContain(s);
+    }
+  });
+
+  it("never invents bank details", () => {
+    const body = draftSuiteDocument("invoice", ctx()).body;
+    expect(body).toContain("[Sort code]");
+    expect(body).toContain("[Account number]");
+  });
+
+  it("a covered document keeps its cover page", async () => {
+    expect(docXml(await buildSuiteDocument("proposal", ctx()))).toContain("<w:titlePg/>");
+  });
+
+  it("with no client, the client's details are placeholders", () => {
+    const body = draftSuiteDocument("invoice", ctx({ client: null })).body;
+    expect(body).toContain("[Client legal name]");
+    expect(body).toContain("[Address]");
+  });
+});
+
+describe("the body writer's new syntax", () => {
+  it("draws a ruled table with a header row and a total row", () => {
+    const xml = bodyXml("| A | B |\n|------|--:|\n| x | 1 |\n| **Total** | **2** |");
+    expect(xml).toContain("<w:tblHeader/>");
+    expect(xml).toMatch(/w:jc w:val="right"/);
+    expect(xml).toMatch(/<w:top w:val="single" w:sz="8"/);
+  });
+
+  it("a table with no separator is borderless", () => {
+    const xml = bodyXml("| a | b |");
+    expect(xml).toContain("<w:tbl>");
+    expect(xml).not.toContain("<w:tblHeader/>");
+  });
+
+  it("clauses hang their numbers, and sub-clauses sit under them", () => {
+    const xml = bodyXml("1.1 First clause\n(a) a sub-clause");
+    expect(xml).toMatch(/w:left="720" w:hanging="720"/);
+    expect(xml).toMatch(/w:left="1440" w:hanging="720"/);
+  });
+
+  it("a cell's #### line is an eyebrow, not literal hashes", () => {
+    const xml = bodyXml("| #### From<br>Acme | b |");
+    expect(textOf(xml)).toContain("FROM");
+    expect(textOf(xml)).not.toContain("####");
+  });
+});
+
+describe("the converted contracts", () => {
+  it.each([
+    ["nda", ndaSectionBlueprints],
+    ["msa", msaSectionBlueprints],
+    ["dpa", dsaSectionBlueprints],
+  ] as const)("%s maps every block it contains", (_id, blueprints) => {
+    const { skipped } = blueprintToMarkdown(blueprints, {}, { ours: "Gitwork Group Ltd", theirs: "Big Wedge Golf Ltd" });
+    expect(skipped).toEqual([]);
+  });
+
+  it("numbers the NDA's fifteen sections in order, so its cross-references hold", () => {
+    const body = draftSuiteDocument("nda", ctx()).body;
+    const headings = [...body.matchAll(/^## (\d+)\. /gm)].map((m) => Number(m[1]));
+    expect(headings).toEqual(Array.from({ length: 15 }, (_, i) => i + 1));
+  });
+
+  it("names the client on the signature page", () => {
+    expect(draftSuiteDocument("msa", ctx()).body).toMatch(/\*\*Big Wedge Golf Ltd\*\*/);
+  });
+});
+
+describe("numbering", () => {
+  it("takes the highest number in the series, ignoring other prefixes and years", () => {
+    expect(highestInSeries(["INV-2026-004", "INV-2026-011", "INV-2025-090", "QUO-2026-050", null], "INV", 2026)).toBe(11);
+    expect(highestInSeries([], "INV", 2026)).toBe(0);
+    expect(formatSeriesNumber("INV", 2026, 12)).toBe("INV-2026-012");
+  });
+});

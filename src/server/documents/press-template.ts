@@ -122,7 +122,14 @@ function runProps(style: RunStyle): string {
 }
 
 export function run(text: string, style: RunStyle): string {
-  return `<w:r>${runProps(style)}<w:t xml:space="preserve">${esc(text)}</w:t></w:r>`;
+  // A "\t" becomes a real `<w:tab/>`: a literal tab inside `<w:t>` is whitespace to Word and to
+  // the editor, so a clause number's gap came out as one space on one line and a wide gap on the
+  // next (§337).
+  const inner = text
+    .split("\t")
+    .map((piece) => (piece ? `<w:t xml:space="preserve">${esc(piece)}</w:t>` : ""))
+    .join("<w:tab/>");
+  return `<w:r>${runProps(style)}${inner}</w:r>`;
 }
 
 export interface ParaStyle {
@@ -130,7 +137,7 @@ export interface ParaStyle {
   after?: number;
   /** Percent of single line spacing; 240 twips is single, so 105 becomes 252. */
   line?: number;
-  align?: "left" | "right";
+  align?: "left" | "right" | "center";
   tabRight?: number;
   /**
    * Formatting for the PARAGRAPH MARK. A field result is re-rendered by the reader, and some
@@ -138,15 +145,30 @@ export interface ParaStyle {
    * number came out in a different face from the line it sits on (§236).
    */
   mark?: RunStyle;
+  /** Points of space before the paragraph (§337). */
+  before?: number;
+  /** Left indent and hanging indent, in twips — a numbered clause hangs its number (§337). */
+  indent?: { left: number; hanging?: number };
+  /** A hairline under the paragraph, as a rule (§337). */
+  borderBottom?: string;
+  /** Keep this paragraph on the same page as the next — a heading never ends a page (§337). */
+  keepNext?: boolean;
 }
 
 export function para(runs: string, style: ParaStyle = {}): string {
-  const { after = 0, line = 100, align, tabRight, mark } = style;
+  const { after = 0, line = 100, align, tabRight, mark, before = 0, indent, borderBottom, keepNext } = style;
   return (
     `<w:p><w:pPr>` +
-    (align === "right" ? `<w:jc w:val="right"/>` : "") +
-    (tabRight ? `<w:tabs><w:tab w:val="right" w:pos="${tabRight}"/></w:tabs>` : "") +
-    `<w:spacing w:before="0" w:after="${after * 20}" w:line="${Math.round((line / 100) * 240)}" w:lineRule="auto"/>` +
+    (keepNext ? `<w:keepNext/>` : "") +
+    (borderBottom ? `<w:pBdr><w:bottom w:val="single" w:sz="4" w:space="6" w:color="${borderBottom}"/></w:pBdr>` : "") +
+    // A hanging indent gets a tab stop where the text starts, so the number's tab lands there in
+    // every reader: Word treats the hanging indent as an implicit stop, the editor does not (§337).
+    (tabRight || indent?.hanging
+      ? `<w:tabs>${indent?.hanging ? `<w:tab w:val="left" w:pos="${indent.left}"/>` : ""}${tabRight ? `<w:tab w:val="right" w:pos="${tabRight}"/>` : ""}</w:tabs>`
+      : "") +
+    `<w:spacing w:before="${before * 20}" w:after="${after * 20}" w:line="${Math.round((line / 100) * 240)}" w:lineRule="auto"/>` +
+    (indent ? `<w:ind w:left="${indent.left}"${indent.hanging ? ` w:hanging="${indent.hanging}"` : ""}/>` : "") +
+    (align === "right" ? `<w:jc w:val="right"/>` : align === "center" ? `<w:jc w:val="center"/>` : "") +
     (mark ? runProps(mark) : "") +
     `</w:pPr>${runs}</w:p>`
   );
@@ -226,6 +248,13 @@ export interface PressTemplateOptions {
    * in the footer, and no Gitwork mark.
    */
   identity?: WorkspaceIdentity;
+  /**
+   * No front cover (§337): page one carries the running header and footer like every other page,
+   * and the body opens straight onto its own letterhead. For an invoice, a quote or a letter, where
+   * a full-page cover would be absurd. The cover fence is still written, empty, so a cover can be
+   * put on later and the body writer still knows where the body starts.
+   */
+  noCover?: boolean;
 }
 
 /** The agency name as the template prints it, and the footer's register line. */
@@ -419,14 +448,14 @@ export const REL = {
  * made the Foundry editor stamp the body's strapline across the cover (§222). The bleed is a
  * page-anchored picture now, which needs no section of its own.
  */
-function sectPr(): string {
+function sectPr(titlePage = true): string {
   return (
     `<w:sectPr>` +
     `<w:headerReference w:type="default" r:id="${REL.headerDefault}"/>` +
     `<w:footerReference w:type="default" r:id="${REL.footerDefault}"/>` +
     `<w:headerReference w:type="first" r:id="${REL.headerFirst}"/>` +
     `<w:footerReference w:type="first" r:id="${REL.footerFirst}"/>` +
-    `<w:titlePg/>` +
+    (titlePage ? `<w:titlePg/>` : "") +
     `<w:pgSz w:w="${PAGE.width}" w:h="${PAGE.height}"/>` +
     // `w:header` / `w:footer` are the distances from the paper's edge: what PINS the two bands.
     `<w:pgMar w:top="${BODY_MARGIN}" w:right="${BODY_MARGIN}" w:bottom="${BODY_MARGIN}"` +
@@ -533,12 +562,14 @@ export async function buildGitworkPressTemplate(
     `<w:document xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}" xmlns:wp="${NS_WP}"` +
     ` xmlns:a="${NS_A}" xmlns:pic="${NS_PIC}"><w:body>` +
     COVER_OPEN +
-    coverBody({ ...options, title, cover }, palette, REL.mark, printed, bleedAnchor(REL.cover)) +
-    `<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>` +
-    `<w:r><w:br w:type="page"/></w:r></w:p>` +
+    (options.noCover
+      ? ""
+      : coverBody({ ...options, title, cover }, palette, REL.mark, printed, bleedAnchor(REL.cover)) +
+        `<w:p><w:pPr><w:spacing w:after="0"/></w:pPr>` +
+        `<w:r><w:br w:type="page"/></w:r></w:p>`) +
     COVER_CLOSE +
     `<w:p/>` +
-    sectPr() +
+    sectPr(!options.noCover) +
     `</w:body></w:document>`;
 
   const mark = markBytes(cover);

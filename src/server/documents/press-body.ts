@@ -76,17 +76,166 @@ export function inlineRuns(text: string, base: RunStyle): string {
     .join("");
 }
 
-/** Markdown → the paragraphs that go between the cover and the section properties. */
-export function bodyXml(markdown: string): string {
-  const text: RunStyle = { font: BODY, size: 10.5, color: INK };
-  const out: string[] = [];
+/** The text width of an A4 page between the house margins, in twips (11906 − 2 × 1080). */
+export const TEXT_WIDTH = 9746;
+/** Hairlines and fills for tables and callouts: warm greys that sit on white paper. */
+const HAIRLINE = "D9D5CC";
+const HEAD_FILL = "F4F2EE";
+const CALLOUT_FILL = "F4F2EE";
+/** The house accent, for eyebrows. A business's own is passed in through `BodyOptions`. */
+const ACCENT = "6B52FF";
 
-  for (const raw of markdown.replace(/\r\n/g, "\n").split("\n")) {
-    const line = raw.trimEnd();
+export interface BodyOptions {
+  /** Hex without `#`: the eyebrow colour. */
+  accent?: string;
+}
+
+type Align = "left" | "right" | "center";
+
+/** `| a | b |` → ["a", "b"]. Escaped pipes (`\|`) stay in the cell. */
+function cells(line: string): string[] {
+  const inner = line.trim().replace(/^\|/, "").replace(/\|$/, "");
+  return inner.split(/(?<!\\)\|/).map((c) => c.replace(/\\\|/g, "|").trim());
+}
+
+const SEPARATOR = /^\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$/;
+
+/**
+ * A table (§337). With a separator row it is a ruled table with a header — line items, a schedule,
+ * a rate card. Without one it is a borderless layout grid — a letterhead, the "billed to / invoice
+ * details" pair, a signature block. Column widths follow the separator's dash counts, so
+ * `|----------|---:|` gives a wide first column and a narrow right-aligned second one; with no
+ * separator they share the width evenly. `<br>` inside a cell is a line break. A row whose first
+ * cell is bold is a total row and is ruled above in ink.
+ */
+function tableXml(rows: string[][], header: string[] | null, aligns: Align[], weights: number[], text: RunStyle, accent = ACCENT): string {
+  const cols = Math.max(header?.length ?? 0, ...rows.map((r) => r.length));
+  const w = Array.from({ length: cols }, (_, i) => weights[i] ?? 1);
+  const sum = w.reduce((a, b) => a + b, 0);
+  const widths = w.map((x) => Math.floor((x / sum) * TEXT_WIDTH));
+  const ruled = header !== null;
+  const none = `w:val="nil"`;
+  const line = (c: string, sz = 4) => `w:val="single" w:sz="${sz}" w:space="0" w:color="${c}"`;
+  const tblPr =
+    `<w:tblPr><w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/>` +
+    `<w:tblBorders><w:top ${none}/><w:left ${none}/><w:bottom ${ruled ? line(HAIRLINE) : none}/><w:right ${none}/>` +
+    `<w:insideH ${ruled ? line(HAIRLINE) : none}/><w:insideV ${none}/></w:tblBorders>` +
+    `<w:tblLayout w:type="fixed"/>` +
+    `<w:tblCellMar><w:top w:w="${ruled ? 90 : 0}" w:type="dxa"/><w:left w:w="${ruled ? 100 : 0}" w:type="dxa"/>` +
+    `<w:bottom w:w="${ruled ? 90 : 0}" w:type="dxa"/><w:right w:w="${ruled ? 100 : 160}" w:type="dxa"/></w:tblCellMar>` +
+    `</w:tblPr>`;
+  const grid = `<w:tblGrid>${widths.map((x) => `<w:gridCol w:w="${x}"/>`).join("")}</w:tblGrid>`;
+  const cell = (content: string, i: number, opts: { head?: boolean; total?: boolean }) => {
+    const align = aligns[i] ?? "left";
+    const style: RunStyle = opts.head ? { font: MONO, size: 7.5, color: QUIET } : text;
+    const lines = content.split(/<br\s*\/?>/i);
+    const paras = lines
+      .map((l) => {
+        const pPr = { after: 0, line: 125, align: align === "left" ? undefined : align } as const;
+        // `#### Label` inside a cell is the same eyebrow as outside one: a letterhead's "FROM / TO".
+        const eyebrow = /^####\s+(.*)$/.exec(l);
+        if (eyebrow) return para(run(eyebrow[1].toUpperCase(), { font: MONO, size: 7.5, color: accent }), { ...pPr, after: 3 });
+        return para(inlineRuns(opts.head ? l.toUpperCase() : l, style), pPr);
+      })
+      .join("");
+    const tcPr =
+      `<w:tcPr><w:tcW w:w="${widths[i]}" w:type="dxa"/>` +
+      (opts.total ? `<w:tcBorders><w:top ${line(INK, 8)}/></w:tcBorders>` : "") +
+      (opts.head ? `<w:shd w:val="clear" w:color="auto" w:fill="${HEAD_FILL}"/>` : "") +
+      `</w:tcPr>`;
+    return `<w:tc>${tcPr}${paras || "<w:p/>"}</w:tc>`;
+  };
+  const row = (r: string[], opts: { head?: boolean }) => {
+    const total = !opts.head && ruled && /^\*\*.+\*\*$/.test(r[0] ?? "");
+    const trPr = opts.head ? `<w:trPr><w:tblHeader/><w:cantSplit/></w:trPr>` : `<w:trPr><w:cantSplit/></w:trPr>`;
+    return `<w:tr>${trPr}${Array.from({ length: cols }, (_, i) => cell(r[i] ?? "", i, { ...opts, total })).join("")}</w:tr>`;
+  };
+  return `<w:tbl>${tblPr}${grid}${header ? row(header, { head: true }) : ""}${rows.map((r) => row(r, {})).join("")}</w:tbl>`;
+}
+
+/** A shaded panel holding one or more paragraphs: a note the reader should not miss (§337). */
+function calloutXml(lines: string[], text: RunStyle): string {
+  const paras = lines.map((l) => para(inlineRuns(l, text), { after: 4, line: 135 })).join("");
+  return (
+    `<w:tbl><w:tblPr><w:tblW w:w="${TEXT_WIDTH}" w:type="dxa"/>` +
+    `<w:tblBorders><w:top w:val="nil"/><w:left w:val="nil"/><w:bottom w:val="nil"/><w:right w:val="nil"/><w:insideH w:val="nil"/><w:insideV w:val="nil"/></w:tblBorders>` +
+    `<w:tblLayout w:type="fixed"/><w:tblCellMar><w:top w:w="200" w:type="dxa"/><w:left w:w="240" w:type="dxa"/><w:bottom w:w="140" w:type="dxa"/><w:right w:w="240" w:type="dxa"/></w:tblCellMar></w:tblPr>` +
+    `<w:tblGrid><w:gridCol w:w="${TEXT_WIDTH}"/></w:tblGrid>` +
+    `<w:tr><w:trPr><w:cantSplit/></w:trPr><w:tc><w:tcPr><w:tcW w:w="${TEXT_WIDTH}" w:type="dxa"/><w:shd w:val="clear" w:color="auto" w:fill="${CALLOUT_FILL}"/></w:tcPr>${paras}</w:tc></w:tr></w:tbl>` +
+    // A gap after the panel: spacing-after on a table does not exist, so an empty small paragraph does it.
+    para("", { after: 6, line: 100 })
+  );
+}
+
+/**
+ * Markdown → the paragraphs that go between the cover and the section properties.
+ *
+ * The house subset, and what each line means:
+ *  · `#`, `##`, `###` headings; `####` an eyebrow (small mono capitals in the accent).
+ *  · `-` / `*` bullets; `1.` numbered lines; `1.1` / `2.3.1` a contract clause, its number hanging;
+ *    `(a)` a sub-clause, indented under it.
+ *  · `| … |` tables (see `tableXml`); `>` a shaded callout; `^` small print; `---` a rule;
+ *    `\pagebreak` a new page.
+ */
+export function bodyXml(markdown: string, options: BodyOptions = {}): string {
+  const text: RunStyle = { font: BODY, size: 10.5, color: INK };
+  const accent = options.accent ?? ACCENT;
+  const out: string[] = [];
+  const lines = markdown.replace(/\r\n/g, "\n").split("\n");
+
+  for (let i = 0; i < lines.length; i++) {
+    const line = lines[i].trimEnd();
 
     // A blank line is a gap, not a paragraph: spacing after each paragraph already does that work,
     // and an empty `<w:p/>` per blank line would double every gap in the document.
     if (line.trim() === "") continue;
+
+    if (line.trim() === "\\pagebreak") {
+      out.push(`<w:p><w:pPr><w:spacing w:before="0" w:after="0"/></w:pPr><w:r><w:br w:type="page"/></w:r></w:p>`);
+      continue;
+    }
+
+    if (/^-{3,}$/.test(line.trim())) {
+      out.push(para("", { after: 10, line: 100, borderBottom: HAIRLINE }));
+      continue;
+    }
+
+    if (line.trimStart().startsWith("|")) {
+      const block: string[] = [];
+      while (i < lines.length && lines[i].trimStart().startsWith("|")) block.push(lines[i++].trim());
+      i--;
+      const sepAt = block.findIndex((l) => SEPARATOR.test(l));
+      let header: string[] | null = null;
+      let aligns: Align[] = [];
+      let weights: number[] = [];
+      let body = block;
+      if (sepAt === 1) {
+        header = cells(block[0]);
+        const seps = cells(block[1]);
+        aligns = seps.map((c) => (c.startsWith(":") && c.endsWith(":") ? "center" : c.endsWith(":") ? "right" : "left"));
+        weights = seps.map((c) => c.replace(/:/g, "").length);
+        body = block.slice(2);
+      }
+      out.push(tableXml(body.map(cells), header, aligns, weights, text, accent));
+      out.push(para("", { after: 8, line: 100 }));
+      continue;
+    }
+
+    if (line.startsWith(">")) {
+      const block: string[] = [];
+      while (i < lines.length && lines[i].startsWith(">")) block.push(lines[i++].replace(/^>\s?/, ""));
+      i--;
+      out.push(calloutXml(block.filter((l) => l.trim() !== ""), text));
+      continue;
+    }
+
+    const eyebrow = /^####\s+(.*)$/.exec(line);
+    if (eyebrow) {
+      out.push(
+        para(run(eyebrow[1].toUpperCase(), { font: MONO, size: 7.5, color: accent }), { before: 6, after: 4, line: 100, keepNext: true }),
+      );
+      continue;
+    }
 
     const heading = /^(#{1,3})\s+(.*)$/.exec(line);
     if (heading) {
@@ -94,8 +243,40 @@ export function bodyXml(markdown: string): string {
       const { size, after, line: lineHeight } = HEADING[level];
       out.push(
         para(inlineRuns(heading[2], { font: DISPLAY, size, color: INK, bold: true }), {
+          before: out.length === 0 ? 0 : [16, 14, 8][level],
           after,
           line: lineHeight,
+          keepNext: true,
+        }),
+      );
+      continue;
+    }
+
+    const small = /^\^\s?(.*)$/.exec(line);
+    if (small) {
+      out.push(para(inlineRuns(small[1], { font: BODY, size: 8.5, color: QUIET }), { after: 4, line: 135 }));
+      continue;
+    }
+
+    const clause = /^\s*(\d+(?:\.\d+)+)\s+(.*)$/.exec(line);
+    if (clause) {
+      out.push(
+        para(run(`${clause[1]}\t`, { ...text, color: QUIET }) + inlineRuns(clause[2], text), {
+          after: 6,
+          line: 135,
+          indent: { left: 720, hanging: 720 },
+        }),
+      );
+      continue;
+    }
+
+    const subClause = /^\s*(\([a-z]{1,4}\))\s+(.*)$/.exec(line);
+    if (subClause) {
+      out.push(
+        para(run(`${subClause[1]}\t`, { ...text, color: QUIET }) + inlineRuns(subClause[2], text), {
+          after: 4,
+          line: 135,
+          indent: { left: 1440, hanging: 720 },
         }),
       );
       continue;
@@ -110,6 +291,7 @@ export function bodyXml(markdown: string): string {
         para(run("•\t", { ...text, color: QUIET }) + inlineRuns(bullet[1], text), {
           after: 4,
           line: 135,
+          indent: { left: 360, hanging: 360 },
         }),
       );
       continue;
@@ -120,7 +302,7 @@ export function bodyXml(markdown: string): string {
       out.push(
         para(
           run(`${numbered[1]}.\t`, { ...text, color: QUIET }) + inlineRuns(numbered[2], text),
-          { after: 4, line: 135 },
+          { after: 4, line: 135, indent: { left: 360, hanging: 360 } },
         ),
       );
       continue;
@@ -142,7 +324,7 @@ export function bodyXml(markdown: string): string {
  * we wrote and no cover fence, and cutting a body out of it on those assumptions would destroy
  * their document.
  */
-export function setPressBody(docx: Uint8Array, markdown: string): Uint8Array {
+export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOptions = {}): Uint8Array {
   const files = unzipSync(docx);
   const documentPart = files["word/document.xml"];
   if (!documentPart) throw new PressBodyRefused("That file is not a Word document.");
@@ -165,7 +347,7 @@ export function setPressBody(docx: Uint8Array, markdown: string): Uint8Array {
     throw new PressBodyRefused("That document's cover and section properties are out of order.");
   }
 
-  const replaced = xml.slice(0, start) + bodyXml(markdown) + xml.slice(sectStart);
+  const replaced = xml.slice(0, start) + bodyXml(markdown, options) + xml.slice(sectStart);
 
   files["word/document.xml"] = strToU8(replaced);
   return zipSync(files);

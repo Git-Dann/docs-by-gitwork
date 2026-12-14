@@ -19,7 +19,9 @@ import { useState } from "react";
 import {
   Squares2X2Icon,
   DocumentTextIcon,
+  BriefcaseIcon,
 } from "@heroicons/react/24/outline";
+import { BusinessSuiteGallery } from "@/components/docs-suite/business-suite-gallery";
 import { createProposal } from "@/lib/api";
 import { cn } from "@/lib/format";
 import type { DocumentType } from "@/types/proposal";
@@ -37,6 +39,8 @@ interface Product {
    *  what builds the typed sections. It used to link to `?product=blocks`, a query nothing read,
    *  so clicking the card navigated to the same page and looked broken (§206). */
   opensWizard?: boolean;
+  /** The business suite's gallery (§337). Shown only to Admins and Super Admins. */
+  opensSuite?: boolean;
   create?: { documentType: DocumentType; title: string; route: string };
   /** The product a new document starts in unless the author picks another (§201). */
   isDefault?: boolean;
@@ -72,11 +76,31 @@ const PRODUCTS: Product[] = [
   },
 ];
 
+/** The business suite (§337): Press templates for invoices, contracts, letters and the rest. */
+const SUITE_PRODUCT: Product = {
+  name: "Business suite",
+  blurb:
+    "Invoices, quotes, contracts, letters and delivery documents as Press templates, in your branding, with the client's details filled in.",
+  cta: "Browse templates",
+  opensSuite: true,
+  icon: BriefcaseIcon,
+  tag: "TEMPLATES",
+};
+
 const CARD =
   "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-4 text-left transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-xs)] disabled:opacity-60";
 
-export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void }) {
+export function DocsProductsStrip({
+  onOpenWizard,
+  canUseSuite = false,
+}: {
+  onOpenWizard?: () => void;
+  /** Admin or Super Admin: shows the business suite's card (§337). The server checks again. */
+  canUseSuite?: boolean;
+}) {
   const router = useRouter();
+  const [suiteOpen, setSuiteOpen] = useState(false);
+  const products = canUseSuite ? [...PRODUCTS, SUITE_PRODUCT] : PRODUCTS;
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
@@ -105,7 +129,7 @@ export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void 
   return (
     <div className="border-b border-[var(--border-2)] px-4 py-4 sm:px-6">
       <ul className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
-        {PRODUCTS.map((product) => {
+        {products.map((product) => {
           const inner = (
             <>
               <span className="flex items-center justify-between gap-2">
@@ -149,7 +173,11 @@ export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void 
 
           return (
             <li key={product.name}>
-              {product.opensWizard ? (
+              {product.opensSuite ? (
+                <button type="button" onClick={() => setSuiteOpen(true)} className={CARD}>
+                  {inner}
+                </button>
+              ) : product.opensWizard ? (
                 <button type="button" onClick={onOpenWizard} className={CARD}>
                   {inner}
                 </button>
@@ -174,6 +202,7 @@ export function DocsProductsStrip({ onOpenWizard }: { onOpenWizard?: () => void 
       {error ? (
         <p className="mt-2 text-[12.5px] leading-relaxed text-[var(--danger-500)]">{error}</p>
       ) : null}
+      {canUseSuite ? <BusinessSuiteGallery open={suiteOpen} onClose={() => setSuiteOpen(false)} /> : null}
     </div>
   );
 }

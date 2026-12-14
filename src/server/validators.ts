@@ -1,4 +1,5 @@
 import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
+import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { z } from "zod";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
 import { PROJECT_LIMITS, PROJECT_STATUSES } from "@/lib/project-budget";
@@ -601,6 +602,8 @@ export const proposalCreateSchema = z.object({
   // PRESS only — which front cover the starting .docx is built with (§213). Defaults to the
   // house `light` cover.
   pressCover: z.enum(PRESS_COVERS).optional(),
+  /** A business-suite template (§337): a Press document written from the template, Admin+ only. */
+  pressSuite: z.enum(SUITE_TEMPLATE_IDS).optional(),
 });
 
 export const supportClientCreateSchema = z.object({

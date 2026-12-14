@@ -15,7 +15,9 @@ import {
   allowedDocTypesForUser,
   assertCan,
   canManageDocs,
+  canUseBusinessSuite,
   getEffectiveUserOrNull, canViewDocs } from "@/server/auth/effective-user";
+import { createSuiteDocument } from "@/server/documents/press-suite/create";
 import {
   getDefaultAssetPayload,
   getDefaultCostsPayload,
@@ -138,6 +140,25 @@ export async function POST(request: NextRequest) {
     // no mobile JWT → `actor` is null, which assertCan deliberately lets through). Every
     // real caller is attributed to `actor`.
     const workspace = { id: await requestWorkspaceId(actor) };
+
+    // The business suite (§337): a Press document written from a suite template. Admins and Super
+    // Admins only, and only a signed-in person: the document is written in their name.
+    if (body.pressSuite) {
+      if (!actor || !canUseBusinessSuite(actor)) {
+        return apiError("Only Admins and Super Admins can use the business suite.", 403);
+      }
+      const document = await createSuiteDocument({
+        workspaceId: workspace.id,
+        templateId: body.pressSuite,
+        ownerId: actor.id,
+        author: { name: actor.name ?? actor.email, email: actor.email },
+        clientId: body.clientId ?? null,
+        // The schema defaults a missing title to "Untitled Proposal"; the suite names its own.
+        title: body.title === "Untitled Proposal" ? undefined : body.title,
+      });
+      return apiOk({ proposal: serializeProposal(document) }, { status: 201 });
+    }
+
     const { user: workspaceOwner, template } = await ensureBaseRecords();
 
     // Resolve the document type for this new record. Defaults to PROPOSAL so existing callers
