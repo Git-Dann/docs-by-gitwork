@@ -239,7 +239,8 @@ export async function listProposals(params: {
 }
 
 export async function createProposal(input: {
-  title: string;
+  /** Optional only for `pressSuite`, which names the document itself. */
+  title?: string;
   clientName?: string;
   clientId?: string;
   productName?: string;
@@ -250,6 +251,8 @@ export async function createProposal(input: {
   deckTemplate?: string;
   /** PRESS only — which front cover the starting .docx is built with (§213). */
   pressCover?: "light" | "dark" | "simple";
+  /** A business-suite template id (§337). Admins and Super Admins only; the server checks. */
+  pressSuite?: string;
 }): Promise<{ proposal: ProposalDocument }> {
   return apiFetch<{ proposal: ProposalDocument }>("/api/proposals", {
     method: "POST",

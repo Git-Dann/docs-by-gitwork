@@ -540,6 +540,14 @@ export function canViewDocs(user: EffectiveUser): boolean {
 export function canManageDocs(user: EffectiveUser): boolean {
   return can(user, "docs.manage");
 }
+/**
+ * The Press business suite (§337): the invoice, contract and letter templates, and the per-page
+ * analytics of a Press share link. Admins and Super Admins only for now, by role rather than by a
+ * grantable permission, until Foundry's wider roles land and say who else should have it.
+ */
+export function canUseBusinessSuite(user: EffectiveUser): boolean {
+  return isAtLeast(user.role, "ADMIN");
+}
 /** Generate public share links for documents. High-risk. */
 export function canShareDocs(user: EffectiveUser): boolean {
   return can(user, "docs.share");

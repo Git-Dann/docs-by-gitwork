@@ -4758,3 +4758,62 @@ screen's worth of scrolling. They now take no rows of their own:
 
 A text layer's panel is 126px shorter (1096 → 970, measured in the browser at 1280px); an image or
 shape layer also loses the Fill / Fit row.
+
+## §337 — Docs: the business suite, Press templates for the documents a business runs on
+
+Dan wanted a small business suite in Docs: invoices, contracts and the rest, on brand and editable,
+built on Press rather than Blocks (which is to be retired over time), linked to whichever business
+holds the Foundry licence, and for Admins and Super Admins only for now.
+
+**Business suite** is a third card above the library, shown only to Admins and Super Admins. It opens
+a gallery of 24 templates in five groups. The list came from the documents Gitwork actually keeps in
+Drive (proposal and handover templates, mutual NDAs, the service and contractor agreements, the
+deposit-invoice and sign-request emails, PRD and tech-spec templates, a feedback form), plus what a
+small UK business needs alongside them:
+
+| Group | Templates |
+|---|---|
+| Sales | Proposal · Quote · Statement of work · Change order |
+| Finance | Invoice · Deposit invoice · Credit note · Payment receipt · Payment reminder |
+| Legal | Mutual NDA · Master services agreement · Service level agreement · Data processing agreement · Terms of business |
+| People | Contractor agreement (with the off-payroll rules) · Offer letter · Letter |
+| Delivery | Kickoff brief · Status report · Meeting minutes · Product requirements · Technical specification · Handover · Project feedback |
+
+Pick a client (or none) and a template, and Foundry writes a real .docx and opens it in Press:
+
+- **On brand, for any business.** The house Press template, with the business's own name,
+  registration, address and accent from its workspace identity (§271). Another business's documents
+  never say Gitwork; a test checks all 24.
+- **Both parties filled in.** The client's legal name, billing address, VAT number, contact and invoice
+  email come from its Portal record. What Foundry does not hold is a visible `[placeholder]`. No
+  bank details are stored anywhere, so an invoice says `[Sort code]` rather than inventing one.
+- **Letterhead or cover.** Invoices, quotes, receipts, letters and minutes have no cover page
+  (`noCover`, which also drops `titlePg` so page one gets the running header); proposals, SOWs,
+  briefs and specs keep one.
+- **The contracts are not re-drafted.** The NDA, MSA and DPA reuse the reviewed Blocks wording,
+  converted by `press-suite/from-blueprint.ts`, so a clause fixed once is fixed in both. Everything
+  else was written for Press. Every contract ends with a "not legal advice" line.
+- **Numbering.** A template sharing a Blocks type (proposal, SOW, NDA…) takes that type's counter.
+  Invoices (`INV`), quotes, credit notes and the rest run their own series after the highest number
+  already used that year, retrying on a clash.
+
+The body writer (`press-body.ts`) learnt what these documents need: ruled tables with a header row,
+widths from the separator's dashes, right-aligned money and a ruled total row; borderless layout
+tables for letterheads and signature blocks; shaded callouts; eyebrows (also inside table cells);
+hanging contract clauses `1.1` with `(a)` sub-clauses; small print; rules; page breaks. Paragraph
+properties are now written in schema order: the running header wrote its alignment before its
+tab stops, which Word tolerates but the schema forbids, so the header part of the Gitwork template's
+golden hashes (`press-template.gitwork.sha256.json`) was updated, three lines, header1.xml only.
+A `\t` in body text is now a real `<w:tab/>`: it was a tab character inside `<w:t>`, which readers
+treat as a space, so a bullet's or a clause number's gap varied line to line. A hanging indent also
+gets an explicit tab stop, because the editor (unlike Word) does not treat the indent as one.
+
+The gate is `canUseBusinessSuite` (Admin or above, by role, not a grantable permission), checked in
+`POST /api/proposals` before anything is written; the library hides the card from everyone else.
+
+- Code: `src/lib/press-suite.ts` (the catalogue, shared with the browser),
+  `src/server/documents/press-suite/` (context, templates, from-blueprint, build, numbering, create),
+  `src/components/docs-suite/business-suite-gallery.tsx`.
+- Tests: `documents/__tests__/press-suite.test.ts` (every template builds and opens in the editor's
+  parser, carries the client, resolves its merge variables, never says Gitwork for another business),
+  `__tests__/business-suite-access.test.ts`.
