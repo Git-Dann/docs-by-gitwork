@@ -55,12 +55,64 @@ export function Slider({
   );
 }
 
+/** "#rgb", "#rrggbb" or "#rrggbbaa" → the opaque colour and its opacity (0–100), else null. */
+export function splitHexAlpha(value: string): { hex: string; alpha: number } | null {
+  const m = /^#([0-9a-f]{3}|[0-9a-f]{6}|[0-9a-f]{8})$/i.exec(value.trim());
+  if (!m) return null;
+  const h = m[1];
+  if (h.length === 3) return { hex: `#${h[0]}${h[0]}${h[1]}${h[1]}${h[2]}${h[2]}`.toLowerCase(), alpha: 100 };
+  if (h.length === 6) return { hex: `#${h}`.toLowerCase(), alpha: 100 };
+  return { hex: `#${h.slice(0, 6)}`.toLowerCase(), alpha: Math.round((parseInt(h.slice(6), 16) / 255) * 100) };
+}
+
+/** The colour back as hex: six digits when opaque, eight with the opacity otherwise. */
+export function joinHexAlpha(hex: string, alpha: number): string {
+  const a = Math.min(100, Math.max(0, Math.round(alpha)));
+  if (a >= 100) return hex;
+  return `${hex}${Math.round((a / 100) * 255).toString(16).padStart(2, "0")}`;
+}
+
+const CHECKER = "repeating-conic-gradient(#d4d4d8 0% 25%, #ffffff 0% 50%) 50% / 8px 8px";
+
+/** A colour with its opacity: the swatch opens the picker, the text takes any hex, and the
+ *  slider under it sets how see-through the colour is (stored as #rrggbbaa). */
 export function ColorField({ value, onChange }: { value: string; onChange: (c: string) => void }) {
-  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.test(value) ? value : "#000000";
+  const parsed = splitHexAlpha(value);
+  const hex = parsed?.hex ?? "#000000";
+  const alpha = parsed?.alpha ?? 100;
   return (
-    <div className="flex items-center gap-2">
-      <input type="color" value={hex} onChange={(e) => onChange(e.target.value)} className="h-8 w-9 shrink-0 cursor-pointer rounded-[6px] border border-[var(--border-1)] bg-transparent p-0.5" />
-      <input className="app-input w-full font-mono text-[12px]" value={value} onChange={(e) => onChange(e.target.value)} />
+    <div className="space-y-1.5">
+      <div className="flex items-center gap-2">
+        <span className="relative h-8 w-9 shrink-0 overflow-hidden rounded-[6px] border border-[var(--border-1)]" style={{ background: CHECKER }}>
+          <span aria-hidden className="pointer-events-none absolute inset-0.5 rounded-[4px]" style={{ backgroundColor: parsed ? value : hex }} />
+          <input
+            type="color"
+            value={hex}
+            aria-label="Colour"
+            onChange={(e) => onChange(joinHexAlpha(e.target.value, alpha))}
+            className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
+          />
+        </span>
+        <input className="app-input w-full min-w-0 font-mono text-[12px]" value={value} onChange={(e) => onChange(e.target.value)} />
+      </div>
+      <div className="flex items-center gap-2" title="Opacity">
+        <span className="relative flex h-4 flex-1 items-center">
+          <span aria-hidden className="absolute inset-x-0 h-2.5 overflow-hidden rounded-full border border-[var(--border-1)]" style={{ background: CHECKER }}>
+            <span className="absolute inset-0" style={{ backgroundImage: `linear-gradient(90deg, ${hex}00, ${hex})` }} />
+          </span>
+          <input
+            type="range"
+            min={0}
+            max={100}
+            step={1}
+            value={alpha}
+            aria-label="Opacity"
+            onChange={(e) => onChange(joinHexAlpha(hex, Number(e.target.value)))}
+            className="studio-alpha absolute inset-0 h-full w-full cursor-pointer appearance-none bg-transparent"
+          />
+        </span>
+        <span className="w-9 shrink-0 text-right text-[11px] tabular-nums text-[var(--text-3)]">{alpha}%</span>
+      </div>
     </div>
   );
 }

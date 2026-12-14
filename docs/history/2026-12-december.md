@@ -5188,3 +5188,16 @@ house blocks, each on a row of its own.
 Tests: `insert-menu.test.tsx` renders a heading and a plain-entry submenu, and checks the menu's
 groups.
 
+## §348 — Studio: colours can be see-through, and the shape buttons look like their shapes
+
+- Every Studio colour (`ColorField`: a gradient's From and To, a solid fill, text, a highlight)
+  now has an opacity slider under it, drawn over a checkerboard, with the percentage beside it.
+  The colour is stored as `#rrggbbaa` when it isn't fully opaque, and as six digits when it is, so
+  existing designs are unchanged. The swatch shows the checkerboard through a see-through colour.
+- Brand contrast checks read only six-digit colours, so a see-through colour is not scored: how
+  readable it is depends on what's behind it.
+- Canvas's rail: Rect was a grid of four squares and Ellipse a rounded square, so people picked
+  the wrong one. They are now drawn as a rectangle and a circle, and Ellipse is labelled Circle.
+
+Tests: `color-alpha.test.ts` reads and writes the hex forms.
+
