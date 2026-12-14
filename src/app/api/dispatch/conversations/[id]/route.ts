@@ -4,6 +4,7 @@ import { requireAuthedUser } from "@/server/auth/effective-user";
 import { assertAssistantAvailable } from "@/server/dispatch/assistant/access-gate";
 import { deleteOwnConversation, getOwnConversation } from "@/server/dispatch/assistant/store";
 import { chatTimeline } from "@/server/dispatch/assistant/timeline";
+import { COMPANY_LABEL, COMPANY_SLUG, isCompanyChat } from "@/lib/dispatch/company";
 
 export const dynamic = "force-dynamic";
 
@@ -21,7 +22,9 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         orderBy: { createdAt: "asc" },
         select: { id: true, kind: true, payload: true, status: true, result: true, createdAt: true },
       }),
-      prisma.workspaceClient.findFirst({ where: { id: conv.clientId, workspaceId: user.workspaceId }, select: { slug: true, name: true } }),
+      isCompanyChat(conv.clientId)
+        ? Promise.resolve({ slug: COMPANY_SLUG, name: COMPANY_LABEL })
+        : prisma.workspaceClient.findFirst({ where: { id: conv.clientId, workspaceId: user.workspaceId }, select: { slug: true, name: true } }),
     ]);
     return apiOk({
       id: conv.id,

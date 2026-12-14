@@ -17,6 +17,7 @@ import { ForbiddenError } from "@/server/auth/effective-user";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { documentTypesFor } from "@/server/dispatch/access";
 import { allowedDocTypes } from "@/lib/templates";
+import { COMPANY_CLIENT_ID, COMPANY_SLUG } from "@/lib/dispatch/company";
 
 export interface DispatchScope {
   user: EffectiveUser;
@@ -31,6 +32,11 @@ export interface DispatchScope {
   timeZone?: string;
   /** Answering in a Slack channel (forChannel): the chat stays on the channel's client. */
   inChannel?: boolean;
+  /**
+   * A whole-company chat (§346): no client. `client` is then the workspace, with an empty id and
+   * slug, and only the tools in COMPANY_TOOLS run.
+   */
+  company?: boolean;
 }
 
 export class DispatchAccessError extends ForbiddenError {}
@@ -43,10 +49,24 @@ export function canUseDispatch(user: EffectiveUser): boolean {
 
 export async function openScope(
   user: EffectiveUser,
-  client: { id?: string; slug?: string },
+  client: { id?: string; slug?: string; company?: boolean },
   surface: DispatchScope["surface"],
 ): Promise<DispatchScope> {
   if (!canUseDispatch(user)) throw new DispatchAccessError("Dispatch isn't switched on for your account.");
+  // The whole company (§346): an explicit choice, or a stored chat with no client.
+  if (client.company || client.id === COMPANY_CLIENT_ID || client.slug === COMPANY_SLUG) {
+    if (!isAtLeast(user.role, "ADMIN")) throw new DispatchAccessError("Only Admins and Super Admins can ask about the whole company.");
+    const ws = await prisma.workspace.findUnique({ where: { id: user.workspaceId }, select: { name: true } });
+    return {
+      user,
+      client: { id: COMPANY_CLIENT_ID, name: ws?.name ?? "the company", slug: "" },
+      company: true,
+      surface,
+      canSeeMoney: canViewCosts(user) || canViewRates(user) || canViewClientFinancials(user),
+      isAdmin: true,
+      documentTypes: documentTypesFor(user),
+    };
+  }
   const row = await prisma.workspaceClient.findFirst({
     where: { workspaceId: user.workspaceId, ...(client.id ? { id: client.id } : { slug: client.slug ?? "" }) },
     select: { id: true, name: true, slug: true },
@@ -74,6 +94,11 @@ export function forChannel(scope: DispatchScope): DispatchScope {
 
 /** Throws unless this person can still open this client. Called before every tool runs. */
 export async function assertStillAllowed(user: EffectiveUser, clientId: string): Promise<void> {
+  // A whole-company chat (§346) has no client to check: the role is checked again instead.
+  if (clientId === COMPANY_CLIENT_ID) {
+    if (!isAtLeast(user.role, "ADMIN")) throw new DispatchAccessError("Only Admins and Super Admins can ask about the whole company.");
+    return;
+  }
   const { assertClientInScope } = await import("@/server/tasks");
   try {
     await assertClientInScope(user, clientId);

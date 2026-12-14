@@ -45,8 +45,9 @@ export async function POST(req: Request) {
     images = checked;
     let clientId: string | undefined;
     if (body.conversationId) clientId = (await getOwnConversation(user, body.conversationId)).clientId;
-    if (!clientId && !body.clientSlug) return apiError("Pick a client first.", 400);
-    scope = await openScope(user, clientId ? { id: clientId } : { slug: body.clientSlug }, "web");
+    // A whole-company chat is stored with clientId "" (§346), so test for "no conversation", not falsy.
+    if (clientId === undefined && !body.clientSlug) return apiError("Pick a client first.", 400);
+    scope = await openScope(user, clientId !== undefined ? { id: clientId } : { slug: body.clientSlug }, "web");
   } catch (err) {
     return fromError(err);
   }

@@ -493,7 +493,8 @@ const myCalendar = tool({
     const { DEFAULT_TIME_ZONE, formatMeeting } = await import("@/lib/dispatch/time");
     const tz = scope.timeZone ?? DEFAULT_TIME_ZONE;
     const when = (iso: string | null | undefined, allDay: boolean) => (iso ? formatMeeting(iso, tz, allDay) : "");
-    const clientWord = scope.client.name.toLowerCase();
+    // A whole-company chat has no client to spot in a meeting's title (§346).
+    const clientWord = scope.company ? null : scope.client.name.toLowerCase();
     const rows = items
       .filter((e) => (e.eventType ?? "default") === "default" && e.status !== "cancelled")
       .filter((e) => !(e.attendees ?? []).some((a) => a.self && a.responseStatus === "declined"))
@@ -502,7 +503,7 @@ const myCalendar = tool({
         const allDay = !e.start?.dateTime;
         const attendees = (e.attendees ?? []).map((a) => (a.email ?? "").toLowerCase());
         const withClient =
-          (e.summary ?? "").toLowerCase().includes(clientWord) || attendees.some((a) => domains.some((d) => a.endsWith(`@${d}`) || a.endsWith(`.${d}`)));
+          (clientWord !== null && (e.summary ?? "").toLowerCase().includes(clientWord)) || attendees.some((a) => domains.some((d) => a.endsWith(`@${d}`) || a.endsWith(`.${d}`)));
         const video = Boolean(e.hangoutLink || e.conferenceData?.entryPoints?.some((p) => p.entryPointType === "video"));
         return `- ${when(e.start?.dateTime ?? e.start?.date, allDay)}${allDay ? " (all day)" : ""}: ${e.summary ?? "(no title)"} · ${attendees.length} invited${video ? " · video call" : ""}${withClient ? ` · with ${scope.client.name}` : ""}`;
       });
@@ -1444,6 +1445,11 @@ export async function runTool(
   if (!t) return { text: `There is no tool called ${name}.`, isError: true };
   try {
     await assertStillAllowed(scope.user, scope.client.id);
+    // A whole-company chat (§346): only the tools that don't work on one client.
+    if (scope.company) {
+      const { COMPANY_TOOLS, COMPANY_TOOL_REFUSAL } = await import("@/lib/dispatch/company");
+      if (!COMPANY_TOOLS.has(name)) return { text: COMPANY_TOOL_REFUSAL, isError: true };
+    }
     const parsed = t.schema.safeParse(input ?? {});
     if (!parsed.success) {
       return { text: `That input wasn't right: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`, isError: true };

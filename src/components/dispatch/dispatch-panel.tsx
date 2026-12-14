@@ -24,6 +24,7 @@ import {
   ArrowTopRightOnSquareIcon,
   ArrowUpIcon,
   BookmarkIcon,
+  BuildingOffice2Icon,
   ChatBubbleBottomCenterTextIcon,
   CheckCircleIcon,
   CheckIcon,
@@ -41,6 +42,7 @@ import { Listbox, ListboxButton, ListboxOption, ListboxOptions, Popover, Popover
 import { Markdown } from "@/lib/markdown";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { cn } from "@/lib/format";
+import { COMPANY_LABEL, COMPANY_SLUG } from "@/lib/dispatch/company";
 import { viewAsHeaders, apiFetch, listClients } from "@/lib/api";
 import { useClientList } from "@/hooks/use-proposals";
 import { briefQuery, useDispatchAvailable, useDispatchBrief, type DispatchBrief } from "@/hooks/use-dispatch";
@@ -71,6 +73,8 @@ interface Source {
 
 interface Availability {
   available: boolean;
+  /** Admins and Super Admins can also chat about the whole company (§346). */
+  company?: boolean;
   conversations: { id: string; clientId: string; title: string; updatedAt: string }[];
 }
 
@@ -133,6 +137,7 @@ function greeting(now: Date): string {
 export function DispatchPanel() {
   const [open, setOpen] = useState(false);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [canCompany, setCanCompany] = useState<boolean | null>(null);
   const [clientSlug, setClientSlug] = useState<string>("");
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
   const [conversationId, setConversationId] = useState<string | null>(null);
@@ -151,14 +156,24 @@ export function DispatchPanel() {
   const firstName = session?.user?.name?.split(/\s+/)[0] ?? null;
 
   const clients = useClientList(undefined, { enabled: open });
-  const clientOptions = useMemo(
+  const clientList = useMemo(
     () => [...(clients.data?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
     [clients.data],
+  );
+  // Admins and Super Admins can also ask about the whole company, so an answer isn't filed under a
+  // client (§346). It sits first in the picker.
+  const clientOptions = useMemo(
+    () => (canCompany ? [{ id: COMPANY_SLUG, slug: COMPANY_SLUG, name: COMPANY_LABEL, logoUrl: null }, ...clientList] : clientList),
+    [canCompany, clientList],
   );
   const clientName = clientOptions.find((c) => c.slug === clientSlug)?.name;
   // Loads alongside the availability check, not after it (the route checks access itself), and
   // usually it's already there: the header button fetches it ahead (§175).
-  const brief = useDispatchBrief(clientSlug, focusTaskId, open && available !== false && items.length === 0);
+  const brief = useDispatchBrief(
+    clientSlug,
+    focusTaskId,
+    open && available !== false && items.length === 0 && (clientSlug !== COMPANY_SLUG || canCompany === true),
+  );
 
   const reset = useCallback(() => {
     setConversationId(null);
@@ -198,11 +213,16 @@ export function DispatchPanel() {
   }, [clientSlug, reset]);
 
   // Someone on one client gets that client; a remembered client they've lost access to is dropped.
+  // The whole company waits on the availability check, which says whether they may have it.
   useEffect(() => {
     if (!open || !clients.data) return;
-    if (clientOptions.length === 1 && clientSlug !== clientOptions[0].slug) setClientSlug(clientOptions[0].slug);
-    else if (clientSlug && !clientOptions.some((c) => c.slug === clientSlug)) setClientSlug("");
-  }, [open, clients.data, clientOptions, clientSlug]);
+    if (clientSlug === COMPANY_SLUG) {
+      if (canCompany === false) setClientSlug("");
+      return;
+    }
+    if (clientList.length === 1 && !canCompany && clientSlug !== clientList[0].slug) setClientSlug(clientList[0].slug);
+    else if (clientSlug && !clientList.some((c) => c.slug === clientSlug)) setClientSlug("");
+  }, [open, clients.data, clientList, clientSlug, canCompany]);
 
   // Whether this person can use Dispatch, and their recent chats for this client.
   useEffect(() => {
@@ -213,6 +233,7 @@ export function DispatchPanel() {
       .then((r) => {
         if (cancelled) return;
         setAvailable(r.available);
+        setCanCompany(Boolean(r.company));
         setHistory(r.conversations);
       })
       .catch(() => !cancelled && setAvailable(false));
@@ -487,7 +508,7 @@ export function DispatchPanel() {
                 aria-label={`Client: ${clientName ?? "none picked"}`}
                 className="mt-3 flex w-full items-center gap-2.5 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-0)] py-1.5 pl-1.5 pr-2.5 text-left transition hover:bg-[var(--surface-1)] disabled:opacity-60"
               >
-                <ClientMark name={clientName} logoUrl={current?.logoUrl} />
+                <ClientMark name={clientName} logoUrl={current?.logoUrl} company={clientSlug === COMPANY_SLUG} />
                 <span className={cn("min-w-0 flex-1 truncate text-[16px] font-medium sm:text-sm", clientName ? "text-[var(--text-1)]" : "text-[var(--text-4)]")}>
                   {clientName ?? "Pick a client"}
                 </span>
@@ -501,7 +522,7 @@ export function DispatchPanel() {
                   <ListboxOption key={c.id} value={c.slug} className={cn(menuItem, "gap-2.5 data-[selected]:font-medium data-[selected]:text-[var(--text-1)]")}>
                     {({ selected }) => (
                       <>
-                        <ClientMark name={c.name} logoUrl={c.logoUrl} size="sm" />
+                        <ClientMark name={c.name} logoUrl={c.logoUrl} size="sm" company={c.slug === COMPANY_SLUG} />
                         <span className="min-w-0 flex-1 truncate">{c.name}</span>
                         {selected ? <CheckIcon className="h-4 w-4 shrink-0 text-[var(--brand-700)]" aria-hidden /> : null}
                       </>
@@ -513,7 +534,7 @@ export function DispatchPanel() {
           ) : null}
 
           {/* One client: nothing to switch, so the client is the top of the panel. */}
-          {!manyClients && current ? (
+          {!manyClients && current && current.slug !== COMPANY_SLUG ? (
             <div className="relative mt-3 flex items-center gap-3 overflow-hidden rounded-[10px] border border-[var(--border-2)] p-3">
               <span aria-hidden className="pointer-events-none absolute inset-0 bg-[linear-gradient(120deg,var(--surface-brand-soft)_0%,transparent_60%)]" />
               <ClientMark name={current.name} logoUrl={current.logoUrl} size="lg" />
@@ -539,12 +560,12 @@ export function DispatchPanel() {
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
           {available === false ? (
             <p className="px-5 py-6 text-sm text-[var(--text-3)]">Dispatch isn&apos;t switched on for your account yet.</p>
-          ) : clients.data && clientOptions.length === 0 ? (
+          ) : clients.data && clientOptions.length === 0 && canCompany !== null ? (
             <p className="px-5 py-6 text-sm text-[var(--text-3)]">You&apos;re not on any clients yet. Once you are, Dispatch can brief you on them.</p>
           ) : !clientSlug && !clients.data ? (
             <BriefLoading firstName={firstName} clientName={null} />
           ) : !clientSlug ? (
-            <ClientChooser clients={clientOptions} onPick={chooseClient} firstName={firstName} />
+            <ClientChooser clients={clientOptions} onPick={chooseClient} firstName={firstName} company={canCompany === true} />
           ) : !inChat ? (
             <BriefView
               brief={brief.data}
@@ -740,8 +761,26 @@ const MARK_SIZE = {
 } as const;
 
 /** The client's logo (as on its Portal card), or its initial when there's none or it won't load. */
-function ClientMark({ name, logoUrl, size = "md" }: { name?: string; logoUrl?: string | null; size?: keyof typeof MARK_SIZE }) {
+function ClientMark({
+  name,
+  logoUrl,
+  size = "md",
+  company = false,
+}: {
+  name?: string;
+  logoUrl?: string | null;
+  size?: keyof typeof MARK_SIZE;
+  /** The whole company (§346): a building, not a client's initial. */
+  company?: boolean;
+}) {
   const [broken, setBroken] = useState(false);
+  if (company) {
+    return (
+      <span aria-hidden className={cn("relative flex shrink-0 items-center justify-center bg-[var(--brand-50)] text-[var(--brand-700)]", MARK_SIZE[size])}>
+        <BuildingOffice2Icon className="h-[60%] w-[60%]" />
+      </span>
+    );
+  }
   if (logoUrl && !broken) {
     return (
       // eslint-disable-next-line @next/next/no-img-element -- a client's own uploaded logo
@@ -778,10 +817,12 @@ function ClientChooser({
   clients,
   onPick,
   firstName,
+  company,
 }: {
   clients: { id: string; slug: string; name: string; logoUrl?: string | null }[];
   onPick: (slug: string) => void;
   firstName: string | null;
+  company: boolean;
 }) {
   return (
     <div className="px-5 py-5">
@@ -789,12 +830,12 @@ function ClientChooser({
         {greeting(new Date())}
         {firstName ? `, ${firstName}` : ""}.
       </p>
-      <p className="mt-1 text-sm text-[var(--text-3)]">Which client are we looking at?</p>
+      <p className="mt-1 text-sm text-[var(--text-3)]">{company ? "Which client are we looking at, or the whole company?" : "Which client are we looking at?"}</p>
       <ul className="mt-4 divide-y divide-[var(--border-2)] overflow-hidden rounded-[10px] border border-[var(--border-2)]">
         {clients.map((c) => (
           <li key={c.id}>
             <button type="button" onClick={() => onPick(c.slug)} className="flex w-full items-center gap-3 px-3 py-2.5 text-left text-sm transition hover:bg-[var(--surface-1)]">
-              <ClientMark name={c.name} logoUrl={c.logoUrl} />
+              <ClientMark name={c.name} logoUrl={c.logoUrl} company={c.slug === COMPANY_SLUG} />
               <span className="min-w-0 flex-1 truncate font-medium text-[var(--text-1)]">{c.name}</span>
               <ArrowRightIcon className="h-4 w-4 text-[var(--text-4)]" aria-hidden />
             </button>
@@ -923,7 +964,7 @@ function BriefView({
                   <span className={cn("shrink-0 rounded-[4px] px-1.5 py-0.5 text-[11px] font-medium", TONE_PILL[t.tone])}>{t.reason}</span>
                 </button>
                 <Link
-                  href={`/app/portal/${clientSlug}/tasks?task=${t.id}`}
+                  href={`/app/portal/${t.clientSlug ?? clientSlug}/tasks?task=${t.id}`}
                   aria-label={`Open “${t.title}” on the board`}
                   title="Open on the board"
                   className="flex h-10 w-9 shrink-0 items-center justify-center text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"

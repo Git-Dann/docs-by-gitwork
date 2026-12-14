@@ -1101,3 +1101,4 @@ be resolved by reading. Do not renumber either one.
 - **§343** — The New Document gallery: a title, a search, and what you used last
 - **§344** — Press: signatures through DocuSeal, house blocks, a style check, and templates that are their own
 - **§345** — MCP tools for Dispatch and Press
+- **§346** — Dispatch: Admins can ask about the whole company, not one client
