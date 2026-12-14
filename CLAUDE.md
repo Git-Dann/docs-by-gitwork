@@ -1104,3 +1104,4 @@ be resolved by reading. Do not renumber either one.
 - **§346** — Dispatch: Admins can ask about the whole company, not one client
 - **§347** — Press: a shorter Insert menu, in groups
 - **§348** — Studio: colours can be see-through, and the shape buttons look like their shapes
+- **§349** — A see-through gradient stop really is see-through

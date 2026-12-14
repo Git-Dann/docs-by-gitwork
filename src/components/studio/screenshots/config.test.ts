@@ -20,6 +20,12 @@ describe("spotlight", () => {
     expect(spotlightCss({ x: 0, y: 0, strength: 500 })).toContain("rgba(255,255,255,0.55)");
   });
 
+  it("paints nothing under a gradient, so see-through stops show what's behind (§349)", () => {
+    const r = resolveFill({ kind: "linear", angle: 200, stops: [{ color: "#000000", at: 0 }, { color: "#00000000", at: 100 }] });
+    expect(r.backgroundColor).toBe("transparent");
+    expect(r.backgroundImage).toContain("#00000000 100%");
+  });
+
   it("is left out of the contrast check", () => {
     expect(fillCss({ kind: "solid", color: "#112233", spotlight: { x: 50, y: 50, strength: 90 } })).not.toContain("rgba");
   });
