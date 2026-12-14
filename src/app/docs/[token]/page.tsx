@@ -20,6 +20,7 @@ import { DocsTracker } from "./view-beacon";
 import { DocsAcceptBar } from "./accept-bar";
 import { PublicComments } from "./public-comments";
 import { DownloadPdfButton } from "./download-pdf-button";
+import { PressShareViewer } from "./press-viewer";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
 import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
@@ -99,6 +100,34 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
   // answers for the viewer, and an anonymous viewer is Gitwork's: so every business's document
   // came out on Gitwork's letterhead. Resolved here from the record instead (§271).
   const { identity, documentBranding } = await loadWorkspaceBrand(record.workspaceId);
+
+  // A Press document is a file, not sections (§338): it is drawn by the Press editor, read-only,
+  // with each page tracked, and downloaded as the .docx it is. Print mode has nothing to print
+  // for it, because the PDF route renders sections.
+  if (record.documentType === "PRESS") {
+    if (printMode) notFound();
+    return (
+      <main className="min-h-screen bg-[var(--surface-canvas)]">
+        <BrandAccentStyle css={accentCssFor(identity)} />
+        <DocsTracker token={token} />
+        <header className="flex h-16 items-center justify-between gap-3 border-b border-[var(--border-2)] bg-[var(--surface-0)] px-4 sm:px-6">
+          <div className="min-w-0">
+            <p className="truncate font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+              {[identity.companyName, record.documentNumber].filter(Boolean).join("  ·  ")}
+            </p>
+            <h1 className="truncate text-[15px] font-semibold text-[var(--text-1)]">{record.title}</h1>
+          </div>
+          <a
+            href={`/api/docs/${token}/file?download=1`}
+            className="app-button app-button-secondary app-button-sm inline-flex shrink-0"
+          >
+            Download .docx
+          </a>
+        </header>
+        <PressShareViewer token={token} />
+      </main>
+    );
+  }
 
   if (printMode) {
     // Full-bleed for the server PDF: no white wrapper, no outer padding — the document's own

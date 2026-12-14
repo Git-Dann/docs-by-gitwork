@@ -2,7 +2,8 @@ import { headers } from "next/headers";
 import { notFound } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { PressEditor } from "@/components/docs-suite/press-editor";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { PressShareControls } from "@/components/docs-suite/press-share-controls";
+import { canShareDocs, canUseBusinessSuite, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
 
 export const dynamic = "force-dynamic";
@@ -28,7 +29,19 @@ export default async function PressDocumentPage({
 
   return (
     <AppShell title={document.title} hideContentHeader mainClassName="min-h-0 flex-1 overflow-hidden p-0">
-      <PressEditor documentId={id} author={user?.name ?? undefined} />
+      <PressEditor
+        documentId={id}
+        author={user?.name ?? undefined}
+        toolbarExtra={
+          <PressShareControls
+            documentId={id}
+            canShare={user ? canShareDocs(user) : false}
+            canSeeAnalytics={user ? canUseBusinessSuite(user) : false}
+            initialToken={document.shareToken ?? null}
+            initiallyShared={Boolean(document.isShared)}
+          />
+        }
+      />
     </AppShell>
   );
 }

@@ -7,13 +7,15 @@
  *
  * dwellMs values are DELTAS since the last flush (server increments); maxScrollPct is the
  * cumulative deepest scroll (server overwrites). durationMs is the cumulative total visible time.
+ * `clicks` are the links the reader followed since the last flush, each with the page or section
+ * it sat in (§338).
  */
 
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { recordSectionDwell } from "@/server/document-analytics";
+import { recordLinkClicks, recordSectionDwell } from "@/server/document-analytics";
 
 const eventsSchema = z.object({
   sessionId: z.string().min(8).max(64),
@@ -28,6 +30,17 @@ const eventsSchema = z.object({
       }),
     )
     .max(100)
+    .default([]),
+  /** Links the reader clicked since the last flush (§338). */
+  clicks: z
+    .array(
+      z.object({
+        href: z.string().min(1).max(2000),
+        label: z.string().max(500).nullish(),
+        sectionKey: z.string().max(80).nullish(),
+      }),
+    )
+    .max(50)
     .default([]),
 });
 
@@ -59,6 +72,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
         maxScrollPct: s.maxScrollPct ?? null,
       })),
     });
+
+    if (payload.clicks.length > 0) {
+      await recordLinkClicks({ documentId: doc.id, sessionId: payload.sessionId, clicks: payload.clicks });
+    }
 
     return apiOk({ ok: true });
   } catch (error) {

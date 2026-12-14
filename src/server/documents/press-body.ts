@@ -57,11 +57,32 @@ const HEADING = [
  * boundary, not a tag around text. Unmatched markers stay as literal characters, which is what a
  * reader of the source would expect — `2 * 3 * 4` is arithmetic, not an italic 3.
  */
+/**
+ * Links found while a body is being written (§338). `bodyXml` is synchronous, so a module-level
+ * collector is safe: it is set for the length of one call. A link becomes `<w:hyperlink>` with a
+ * placeholder relationship id that `setPressBody` swaps for a real one in the package's rels.
+ */
+let linkSink: string[] | null = null;
+const LINK = /^\[([^\]\n]+)\]\(((?:https?:\/\/|mailto:)[^\s)]+)\)$/;
+export const LINK_ID_PREFIX = "rIdPressLink";
+const linkToken = (i: number) => `__PRESS_LINK_${i}__`;
+/** Link colour on white paper: the house blue, dark enough for body text. */
+const LINK_INK = "1D4ED8";
+
 export function inlineRuns(text: string, base: RunStyle): string {
-  const pattern = /(\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g;
+  const pattern = /(\[[^\]\n]+\]\((?:https?:\/\/|mailto:)[^\s)]+\)|\*\*[^*]+\*\*|\*[^*\n]+\*|`[^`\n]+`)/g;
   const pieces = text.split(pattern).filter((piece) => piece !== "");
   return pieces
     .map((piece) => {
+      const link = LINK.exec(piece);
+      if (link) {
+        // `[text](url)`: a real hyperlink when the body is being written into a package, plain
+        // text otherwise. Square brackets alone stay literal, so `[Sort code]` is a placeholder.
+        const label = inlineRuns(link[1], { ...base, color: LINK_INK, underline: true });
+        if (!linkSink) return label;
+        const id = linkToken(linkSink.push(link[2]) - 1);
+        return `<w:hyperlink r:id="${id}" w:history="1">${label}</w:hyperlink>`;
+      }
       if (piece.startsWith("**") && piece.endsWith("**") && piece.length > 4) {
         return run(piece.slice(2, -2), { ...base, bold: true });
       }
@@ -324,6 +345,8 @@ export function bodyXml(markdown: string, options: BodyOptions = {}): string {
  * we wrote and no cover fence, and cutting a body out of it on those assumptions would destroy
  * their document.
  */
+const escAttr = (v: string) => v.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+
 export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOptions = {}): Uint8Array {
   const files = unzipSync(docx);
   const documentPart = files["word/document.xml"];
@@ -347,7 +370,41 @@ export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOp
     throw new PressBodyRefused("That document's cover and section properties are out of order.");
   }
 
-  const replaced = xml.slice(0, start) + bodyXml(markdown, options) + xml.slice(sectStart);
+  const links: string[] = [];
+  linkSink = links;
+  let body: string;
+  try {
+    body = bodyXml(markdown, options);
+  } finally {
+    linkSink = null;
+  }
+
+  // Links (§338): the body is replaced whole, so the previous body's link relationships go and
+  // this body's are added, each an external hyperlink.
+  const relsName = "word/_rels/document.xml.rels";
+  if (files[relsName]) {
+    let rels = new TextDecoder()
+      .decode(files[relsName])
+      .replace(new RegExp(`<Relationship Id="${LINK_ID_PREFIX}\\d+"[^>]*/>`, "g"), "");
+    rels = rels.replace(
+      "</Relationships>",
+      links
+        .map(
+          (href, i) =>
+            `<Relationship Id="${LINK_ID_PREFIX}${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="${escAttr(href)}" TargetMode="External"/>`,
+        )
+        .join("") + "</Relationships>",
+    );
+    files[relsName] = strToU8(rels);
+    links.forEach((_, i) => {
+      body = body.split(linkToken(i)).join(`${LINK_ID_PREFIX}${i + 1}`);
+    });
+  } else if (links.length) {
+    // No rels part to hold them: keep the text, drop the links.
+    body = body.replace(/<w:hyperlink r:id="__PRESS_LINK_\d+__" w:history="1">|<\/w:hyperlink>/g, "");
+  }
+
+  const replaced = xml.slice(0, start) + body + xml.slice(sectStart);
 
   files["word/document.xml"] = strToU8(replaced);
   return zipSync(files);

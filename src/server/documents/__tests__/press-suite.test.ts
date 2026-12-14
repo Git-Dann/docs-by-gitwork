@@ -167,3 +167,33 @@ describe("numbering", () => {
     expect(formatSeriesNumber("INV", 2026, 12)).toBe("INV-2026-012");
   });
 });
+
+describe("links (§338)", () => {
+  it("a letterhead's email and website are real hyperlinks with external relationships", async () => {
+    const zip = unzipSync(await buildSuiteDocument("invoice", ctx()));
+    const xml = strFromU8(zip["word/document.xml"]!);
+    const rels = strFromU8(zip["word/_rels/document.xml.rels"]!);
+    const ids = [...xml.matchAll(/<w:hyperlink r:id="([^"]+)"/g)].map((m) => m[1]);
+    expect(ids.length).toBeGreaterThanOrEqual(2);
+    for (const id of ids) expect(rels).toMatch(new RegExp(`Id="${id}"[^>]*TargetMode="External"`));
+    expect(rels).toContain('Target="mailto:hello@gitwork.co.uk"');
+    expect(xml).not.toContain("__PRESS_LINK_");
+    await expect(parseDocx(await buildSuiteDocument("invoice", ctx()), { parseHeadersFooters: true })).resolves.toBeTruthy();
+  });
+
+  it("square brackets alone stay a placeholder, not a link", () => {
+    const xml = bodyXml("Pay to [Sort code] or see [the site](https://example.com)");
+    expect(textOf(xml)).toContain("[Sort code]");
+    expect(textOf(xml)).toContain("the site");
+    expect(textOf(xml)).not.toContain("](");
+  });
+
+  it("writing the body again replaces the old links rather than piling them up", async () => {
+    const { setPressBody } = await import("@/server/documents/press-body");
+    const once = await buildSuiteDocument("invoice", ctx());
+    const twice = setPressBody(once, "See [one link](https://one.test)");
+    const rels = strFromU8(unzipSync(twice)["word/_rels/document.xml.rels"]!);
+    expect(rels.match(/rIdPressLink/g)).toHaveLength(1);
+    expect(rels).toContain("https://one.test");
+  });
+});

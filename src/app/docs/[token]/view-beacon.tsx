@@ -9,6 +9,11 @@
  *      total visible time on the page.
  *   3. Flushes dwell DELTAS to `/api/docs/[token]/events` every 15s, on tab-hide, on pagehide,
  *      and on unmount — via sendBeacon so a closing tab still reports.
+ *   4. Records every link clicked inside a `[data-doc-section]`, with the section (or Press page)
+ *      it sat in, and flushes at once, since a click often leaves the page (§338).
+ *
+ * Sections that render AFTER mount — a Press document's pages, drawn by the editor once the file
+ * has loaded — are picked up when the page dispatches `SECTIONS_CHANGED_EVENT` (§338).
  *
  * All times use performance.now(); the page-visible timer pauses when the tab is hidden so a
  * backgrounded tab doesn't inflate dwell.
@@ -19,6 +24,15 @@
 import { useEffect } from "react";
 
 const VISITOR_KEY = "gw_doc_visitor";
+
+/** Dispatched on `window` by a viewer that adds `[data-doc-section]` elements after mount (§338). */
+export const SECTIONS_CHANGED_EVENT = "gw-doc-sections-changed";
+
+interface PendingClick {
+  href: string;
+  label: string | null;
+  sectionKey: string | null;
+}
 
 function uuid(): string {
   try {
@@ -74,22 +88,30 @@ export function DocsTracker({ token }: { token: string }) {
     let totalSince: number | null = document.visibilityState === "visible" ? now() : null;
     let totalDwell = 0;
 
-    const els = Array.from(document.querySelectorAll<HTMLElement>("[data-doc-section]"));
-    for (const el of els) {
-      const key = el.getAttribute("data-doc-section") || "";
-      if (!key) continue;
-      if (!sections.has(key)) {
-        sections.set(key, {
-          title: el.getAttribute("data-doc-section-title"),
-          visible: false,
-          since: null,
-          dwell: 0,
-          flushed: 0,
-          maxRatio: 0,
-        });
+    const observed = new WeakSet<Element>();
+    // Registered before the observer exists, observed once it does: `scan` runs again whenever a
+    // viewer reports new sections.
+    let io: IntersectionObserver | null = null;
+    const scan = () => {
+      for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-doc-section]"))) {
+        if (observed.has(el)) continue;
+        const key = el.getAttribute("data-doc-section") || "";
+        if (!key) continue;
+        if (!sections.has(key)) {
+          sections.set(key, {
+            title: el.getAttribute("data-doc-section-title"),
+            visible: false,
+            since: null,
+            dwell: 0,
+            flushed: 0,
+            maxRatio: 0,
+          });
+        }
+        nodeKey.set(el, key);
+        observed.add(el);
+        io?.observe(el);
       }
-      nodeKey.set(el, key);
-    }
+    };
 
     // Bank elapsed time into accumulators, re-anchoring anything still running to now.
     const accrue = () => {
@@ -106,7 +128,7 @@ export function DocsTracker({ token }: { token: string }) {
       }
     };
 
-    const io = new IntersectionObserver(
+    io = new IntersectionObserver(
       (entries) => {
         for (const entry of entries) {
           const key = nodeKey.get(entry.target);
@@ -127,7 +149,8 @@ export function DocsTracker({ token }: { token: string }) {
       },
       { threshold: [0, 0.05, 0.25, 0.5, 0.75, 1] },
     );
-    els.forEach((el) => io.observe(el));
+    scan();
+    const pendingClicks: PendingClick[] = [];
 
     const flush = () => {
       accrue();
@@ -148,8 +171,9 @@ export function DocsTracker({ token }: { token: string }) {
           maxScrollPct: Math.round(s.maxRatio * 100),
         });
       });
-      const body = { sessionId, durationMs: Math.round(totalDwell), sections: payloadSections };
-      if (payloadSections.length === 0 && body.durationMs === 0) return;
+      const clicks = pendingClicks.splice(0, 50);
+      const body = { sessionId, durationMs: Math.round(totalDwell), sections: payloadSections, clicks };
+      if (payloadSections.length === 0 && clicks.length === 0 && body.durationMs === 0) return;
       const url = `/api/docs/${token}/events`;
       try {
         const blob = new Blob([JSON.stringify(body)], { type: "application/json" });
@@ -185,13 +209,32 @@ export function DocsTracker({ token }: { token: string }) {
       }
     };
 
+    // Capture phase, so a viewer that stops propagation (the Press editor handles its own link
+    // clicks) still reports them.
+    const onClick = (event: MouseEvent) => {
+      const target = event.target instanceof Element ? event.target : null;
+      const link = target?.closest<HTMLAnchorElement>("a[href]");
+      const section = link?.closest("[data-doc-section]");
+      if (!link || !section) return;
+      pendingClicks.push({
+        href: link.href,
+        label: (link.textContent ?? "").replace(/\s+/g, " ").trim().slice(0, 200) || null,
+        sectionKey: section.getAttribute("data-doc-section"),
+      });
+      flush();
+    };
+
+    document.addEventListener("click", onClick, true);
+    window.addEventListener(SECTIONS_CHANGED_EVENT, scan);
     document.addEventListener("visibilitychange", onVisibility);
     window.addEventListener("pagehide", flush);
     const interval = window.setInterval(flush, 15_000);
 
     return () => {
       flush();
-      io.disconnect();
+      io?.disconnect();
+      document.removeEventListener("click", onClick, true);
+      window.removeEventListener(SECTIONS_CHANGED_EVENT, scan);
       document.removeEventListener("visibilitychange", onVisibility);
       window.removeEventListener("pagehide", flush);
       window.clearInterval(interval);

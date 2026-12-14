@@ -4817,3 +4817,39 @@ The gate is `canUseBusinessSuite` (Admin or above, by role, not a grantable perm
 - Tests: `documents/__tests__/press-suite.test.ts` (every template builds and opens in the editor's
   parser, carries the client, resolves its merge variables, never says Gitwork for another business),
   `__tests__/business-suite-access.test.ts`.
+
+## §338 — Press documents can be shared, and every page and link click is tracked
+
+The second half of Dan's request: page and click tracking you can see, per document, for Admins and
+Super Admins.
+
+- **Share from Press.** The Press editor's toolbar has **Share** (anyone with `docs.share`) and
+  **Analytics** (Admin and Super Admin). Share mints or reuses the document's `/docs/[token]` link,
+  the same link every document shares through, with Copy, Open and Stop sharing.
+- **A shared Press document is readable.** `/docs/[token]` used to render only Blocks sections, so a
+  shared Press document showed an empty page. It now draws the .docx with the Press editor, read only
+  and with no chrome (`press-viewer.tsx`), under a bar with the business, the number and a
+  **Download .docx** button. The bytes come from `GET /api/docs/[token]/file`, which answers only
+  for a shared, live Press document (`private, no-store`).
+- **Per-page tracking.** The viewer tags each drawn page `data-doc-section="page-N"` (again on every
+  redraw), and tells the tracker to look again (`SECTIONS_CHANGED_EVENT`), so the existing dwell
+  tracking times each page.
+- **Click tracking, for every shared document.** The tracker records any link clicked inside the
+  document, with the page or section it sat on, and sends it at once. Clicks are stored in a new
+  table, `DocumentLinkClick` (additive). Only `http(s)` and `mailto` links are kept.
+- **Analytics.** The per-document analytics gain `pages` (every page in order: time, average,
+  share of opens that reached it) and `links` (clicks, distinct visitors, which pages). The panel
+  shows them as Time per page and Links clicked. Below Admin, the API and the MCP tool strip both,
+  and drop page keys from `sections`, so the per-page view is Admin and Super Admin only.
+- **Links in Press bodies.** `[text](https://…)` and `[text](mailto:…)` in the body writer are now
+  real Word hyperlinks with external relationships, replaced whole when the body is rewritten;
+  `[placeholder]` on its own stays text. The suite's letterheads link the business's email and
+  website, so there is something to click from day one.
+
+Checked end to end in the browser: an invoice shared, opened at 1280 and 390 (no overflow, no
+errors), its website link clicked from each, and Analytics showed page 1's time and 2 clicks from 2
+visitors on p.1.
+
+- Tests: `app/docs/[token]/__tests__/press-tracking.test.tsx` (late pages observed once, clicks
+  reported with their page, page tagging, the routes' gates), `__tests__/document-link-clicks.test.ts`,
+  and links in `documents/__tests__/press-suite.test.ts`.

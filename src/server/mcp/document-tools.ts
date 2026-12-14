@@ -17,8 +17,8 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { isFileBacked } from "@/lib/document-href";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
-import { allowedDocTypesForUser, canManageDocs, type EffectiveUser } from "@/server/auth/effective-user";
-import { getDocumentAnalytics } from "@/server/document-analytics";
+import { allowedDocTypesForUser, canManageDocs, canUseBusinessSuite, type EffectiveUser } from "@/server/auth/effective-user";
+import { getDocumentAnalytics, withoutPageDetail } from "@/server/document-analytics";
 import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
 import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
 import { canReachDocument } from "@/server/mcp/document-scope";
@@ -314,7 +314,8 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
     name: "get_document_analytics",
     description:
       "How a shared document has actually been read: views, unique visitors, total time, and " +
-      "which sections held attention. Only meaningful once the document has been shared and " +
+      "which sections (or, for a Press document, which pages) held attention, and which links were " +
+      "clicked; pages and clicks for Admins and Super Admins only. Only meaningful once the document has been shared and " +
       "opened — an unshared one has nothing to report.",
     inputSchema: {
       type: "object",
@@ -327,7 +328,8 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       const doc = await reachable(user, documentId);
       const analytics = await getDocumentAnalytics(documentId);
       if (!analytics) return textResult({}, `No views recorded for ${doc.title} yet.`);
-      return textResult(analytics, `Read activity for ${doc.title}.`);
+      // Time per page and link clicks: Admins and Super Admins only, as in the app (§338).
+      return textResult(canUseBusinessSuite(user) ? analytics : withoutPageDetail(analytics), `Read activity for ${doc.title}.`);
     },
   },
   {
