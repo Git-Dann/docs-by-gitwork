@@ -240,6 +240,9 @@ npm run audit:clipping -- --self-test
   permission — but only Blocks stores its content as `DocumentSection` rows; Press keeps a file on
   the `Document` itself and saves through `/api/documents/[id]/file`. If you are writing something
   that walks a document's sections, decide what it should do with the one that has none.
+  **New documents are Press only** (§341): "+ New Document" opens the Press template gallery
+  (`NewDocumentGallery`). No UI creates a Blocks document any more; the ones that exist still open,
+  edit, share and sign. Don't add a new way in to Blocks.
   **Never build a document URL by hand** — call `documentHref()` from `src/lib/document-href.ts`,
   or a Press document lands in Blocks, which shows an empty block list over a .docx it cannot see
   (§238). There was a third editor, **Grid**, until §247. `GRID` and `Document.gridDoc` still

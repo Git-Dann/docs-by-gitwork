@@ -10,7 +10,7 @@ import { RAIL_ENTRY_COUNT, RAIL_SECTION_IDS } from "@/components/settings/settin
  */
 const RENDERED_SECTIONS = [
   "account", "notifications",
-  "general", "templates",
+  "general", "templates", "bank",
   "onboarding", "launchpad",
   "people",
   "integrations", "mcp", "developer", "dependencies",

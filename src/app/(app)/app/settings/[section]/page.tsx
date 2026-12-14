@@ -28,6 +28,7 @@ const AppearancePanel = dynamic(() => import("@/components/settings/appearance-p
 const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman-panel").then((m) => ({ default: m.ForemanPanel })));
 const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
 const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
+const BankDetailsPanel = dynamic(() => import("@/components/settings/bank-details-panel").then((m) => ({ default: m.BankDetailsPanel })));
 const TuningPanel = dynamic(() => import("@/components/settings/tuning-panel").then((m) => ({ default: m.TuningPanel })));
 const KnowledgeLibrary = dynamic(() => import("@/components/settings/knowledge-library").then((m) => ({ default: m.KnowledgeLibrary })));
 const DeveloperTab = dynamic(() =>
@@ -55,6 +56,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "general",
   "branding",
   "templates",
+  "bank", // bank details and payment terms for invoices (§340), Super Admin
   "onboarding",
   "launchpad",
   "content",
@@ -87,7 +89,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // Sections only Super Admins may open (the role matrix editor). MCP is no longer
 // here — the page itself is permission-gated (mcp.connect) and self-gates its
 // workspace-toggle section to Super Admins internally.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["roles", "curator", "labs", "dispatch", "knowledge", "library", "tuning"]);
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs", "dispatch", "knowledge", "library", "tuning"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -223,6 +225,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   library: {
     title: "Library",
     subtitle: "Files Dispatch can read and quote, and who it reads them for.",
+  },
+  bank: {
+    title: "Bank details",
+    subtitle: "How clients pay you: printed on every invoice, quote and reminder the business suite writes.",
   },
   tuning: {
     title: "Tuning",
@@ -377,6 +383,7 @@ export default async function SettingsSectionPage({
         {sectionId === "general" ? <GeneralTab /> : null}
         {/* branding + content slugs redirect to /general before render (PEOPLE_REDIRECTS) */}
         {sectionId === "templates" ? <TemplatesTab /> : null}
+        {sectionId === "bank" ? <BankDetailsPanel /> : null}
         {sectionId === "onboarding" ? <OnboardingFormsTab /> : null}
         {sectionId === "launchpad" ? <LaunchpadTemplatesTab /> : null}
         {sectionId === "rate-card" ? <RateCardTab /> : null}

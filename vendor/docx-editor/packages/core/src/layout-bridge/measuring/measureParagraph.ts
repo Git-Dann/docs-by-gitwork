@@ -116,11 +116,23 @@ function followingTextWidthFor(runs: Run[], tabIndex: number): number {
     if (isTabRun(run)) break;
     if (isTextRun(run)) {
       width += measureTextWidth(run.text, runToFontStyle(run));
+      continue;
     }
-    // Non-tab, non-text runs (images, fields, line breaks) end the
-    // "following text" span — the alignment computation should only
-    // account for the literal text between the tab and the next break.
-    if (!isTextRun(run) && !isTabRun(run)) break;
+    // A field (PAGE, NUMPAGES…) is text too, for alignment: `Footer[right tab]PAGE` must put
+    // the number against the stop, not wrap it onto a line of its own (Foundry, §340). Its
+    // value isn't known until paint, so measure the fallback, at least two digits wide.
+    if (isFieldRun(run)) {
+      const sample = run.fallback && run.fallback.length >= 2 ? run.fallback : '99';
+      width += measureTextWidth(sample, {
+        fontFamily: run.fontFamily ?? DEFAULT_FONT_FAMILY,
+        fontSize: run.fontSize ?? DEFAULT_FONT_SIZE,
+        bold: run.bold,
+        italic: run.italic,
+      });
+      continue;
+    }
+    // Images and line breaks end the "following text" span.
+    break;
   }
   return width;
 }

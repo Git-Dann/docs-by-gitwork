@@ -4868,3 +4868,68 @@ about a second to appear and is easy to miss. Every one of them now has:
 
 `IconBtn` uses it, so every Studio mode gets the same behaviour. Test:
 `studio/__tests__/hover-tip.test.tsx`.
+
+## 340. Press: bank details in Settings, priced lines, invoice a quote, next invoice
+
+The business suite's invoices said `[Sort code]` because Foundry had nowhere to keep bank details.
+Now it has, and the money documents are filled in properly.
+
+- **Settings → Documents → Bank details** (Super Admin): account name, bank, sort code, account
+  number, IBAN, BIC, days to pay and the VAT rate. Saved with an explicit button (a half-typed
+  account number should never be live), validated (`BillingSettingsSchema` in
+  `src/lib/press-billing.ts`), stored in one spelling (`12-34-56`, a grouped IBAN) and **encrypted**
+  on the new nullable `Workspace.billingDetails` with `src/lib/encryption.ts`. A value that can't be
+  decrypted reads as the defaults, never an error page. `/api/settings/billing`: a Super Admin reads
+  and writes everything; an Admin reads only the terms and whether details exist, which is all the
+  gallery needs, and never sees the numbers.
+- **The templates use them**: the "How to pay" box prints the saved details (an IBAN-only business
+  isn't asked for a sort code), and every "payable within N days" and "VAT at N%" across the 24
+  templates follows the settings. Until something is saved, the placeholders stay.
+- **Priced lines** (feature 1): choosing a quote or an invoice in the gallery asks for its lines
+  (description, quantity, unit price) and a VAT rate, shows the totals as you type, and writes them
+  into the table with real sums. Sums are done in pence (`suiteTotals`), so they never drift by a
+  penny. "Skip, fill in later" still gives the placeholder table. The lines are kept on
+  `metadata.pressSuiteMoney`.
+- **Invoice this quote** (feature 2): a toolbar button on a suite quote. It writes an invoice for the
+  same client with the quote's lines, a fresh number, today's date, and the quote's number in its
+  details.
+- **Next invoice** (feature 3): the same on a suite invoice, for monthly retainers: same client and
+  lines, next number, today's date.
+
+Both follow-ups go through `POST /api/documents/[id]/suite-follow-up` (Admin+, from a document the
+caller can open, inside its workspace) and `createSuiteFollowUp`. They use the lines the source
+was created with, not edits made in Press afterwards; the button's hint says so.
+
+Tests: `lib/__tests__/press-billing.test.ts`, `api/settings/billing/__tests__/route.test.ts`,
+`api/documents/[id]/suite-follow-up/__tests__/route.test.ts`,
+`documents/__tests__/press-suite-follow-up.test.ts`, and the money cases in `press-suite.test.ts`.
+Checked in a browser: bank details saved through Settings, an invoice with two lines (£7,200.00,
+the saved sort code, no placeholders), then Next invoice gave the same total under the next number.
+
+## 341. Docs: New Document is the Press gallery, and Blocks can no longer be started
+
+Dan: the three cards above the library go; "+ New Document" is the way in, and it opens the Press
+template gallery. Blocks is to be retired: nothing new can be made in it, but every document that
+already uses it still opens, edits, shares and signs.
+
+- **`NewDocumentGallery`** (`docs-suite/business-suite-gallery.tsx`) replaces both the products
+  strip and the Blocks "Create document" wizard. Everyone who may create documents gets **Blank
+  document** (Press) and **Slide deck**; Admins and Super Admins also get the 24 suite templates,
+  with the client picker. The wizard's ~400 lines, the strip and the unused `TemplateGallery` are
+  deleted. `?new=1` still opens it. No UI path creates a Blocks document now; the API still accepts
+  one (the MCP and integrations use it).
+- **The gallery, refined**: the summary had no room under the title bar (it was `pt-1`); each card
+  has an icon tile tinted for its group and a soft shadow; on a phone the dialog fits the window
+  (`100dvh`), the client picker is full width, the lines step stacks with each number field
+  labelled, and nothing scrolls sideways (measured at 390px).
+- **Library cards get a little colour**: a dot by the eyebrow and a faint wash from the top in the
+  document kind's hue (`src/lib/doc-tone.ts`; alpha tints, so they sit right in dark mode too), and
+  a resting shadow, to lift them off the page.
+- **The footer's page number sits at the far right, in the footer's face.** The .docx was always
+  right (a right tab stop, and the number in the mono run style); the vendored editor drew it wrong
+  in every Press document. Two fixes in `vendor/docx-editor`: measuring a right or centre tab now
+  counts a following field (PAGE, NUMPAGES) as text, where it used to stop at it, so the tab took
+  the whole line and pushed the number onto a line of its own; and a field run now carries its own
+  formatting into layout (`toFlowBlocks`), where it used to lose it and fall back to the default
+  face. The vendored tests run on bun outside CI, so this was checked in a real browser: one line,
+  number flush right, JetBrains Mono.

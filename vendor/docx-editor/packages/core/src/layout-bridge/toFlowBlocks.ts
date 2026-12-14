@@ -759,7 +759,10 @@ function paragraphToRuns(node: PMNode, startPos: number, _options: ToFlowBlocksO
               : ft === 'TIME'
                 ? 'TIME'
                 : 'OTHER';
+      // Carry the field's own formatting (Foundry, §340): without it a page number in a
+      // footer was drawn in the browser's default face beside a mono line.
       const run: FieldRun = {
+        ...extractRunFormatting(child.marks, theme),
         kind: 'field',
         fieldType: mappedType,
         fallback: (child.attrs.displayText as string) || '',

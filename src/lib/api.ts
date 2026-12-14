@@ -253,6 +253,8 @@ export async function createProposal(input: {
   pressCover?: "light" | "dark" | "simple";
   /** A business-suite template id (§337). Admins and Super Admins only; the server checks. */
   pressSuite?: string;
+  /** Priced lines for a suite quote or invoice (§340). */
+  pressSuiteMoney?: { items: { description: string; quantity: number; unitPrice: number }[]; vatRate: number };
 }): Promise<{ proposal: ProposalDocument }> {
   return apiFetch<{ proposal: ProposalDocument }>("/api/proposals", {
     method: "POST",

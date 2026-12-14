@@ -1,5 +1,6 @@
 import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
+import { SuiteItemsSchema } from "@/lib/press-billing";
 import { z } from "zod";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
 import { PROJECT_LIMITS, PROJECT_STATUSES } from "@/lib/project-budget";
@@ -604,6 +605,8 @@ export const proposalCreateSchema = z.object({
   pressCover: z.enum(PRESS_COVERS).optional(),
   /** A business-suite template (§337): a Press document written from the template, Admin+ only. */
   pressSuite: z.enum(SUITE_TEMPLATE_IDS).optional(),
+  /** Priced lines for a suite quote or invoice (§340). */
+  pressSuiteMoney: z.object({ items: SuiteItemsSchema, vatRate: z.number().min(0).max(100) }).optional(),
 });
 
 export const supportClientCreateSchema = z.object({

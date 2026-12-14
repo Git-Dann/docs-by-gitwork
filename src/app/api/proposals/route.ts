@@ -155,6 +155,7 @@ export async function POST(request: NextRequest) {
         clientId: body.clientId ?? null,
         // The schema defaults a missing title to "Untitled Proposal"; the suite names its own.
         title: body.title === "Untitled Proposal" ? undefined : body.title,
+        money: body.pressSuiteMoney ?? null,
       });
       return apiOk({ proposal: serializeProposal(document) }, { status: 201 });
     }

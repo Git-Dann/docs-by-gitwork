@@ -567,6 +567,9 @@ model Workspace {
   /// Settings → Appearance. Off by default; `seasonalTheme` keeps the choice while it's off.
   seasonalThemeEnabled        Boolean                    @default(false)
   seasonalTheme               String                     @default("halloween")
+  /// Bank details and payment terms for invoices (§340): AES-256-GCM JSON (src/lib/encryption.ts)
+  /// of `BillingSettings` (src/lib/press-billing.ts). Super Admins edit it; null until they do.
+  billingDetails              String?                    @db.Text
   /// Figma personal access token Dispatch reads the clients' designs with (§156). Written with
   /// storeSecret, read with readSecret; never sent to the browser.
   figmaToken String? @db.Text
