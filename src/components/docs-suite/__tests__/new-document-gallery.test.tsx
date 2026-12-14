@@ -15,11 +15,13 @@ const { NewDocumentGallery } = await import("@/components/docs-suite/business-su
 let root: Root | null = null;
 let host: HTMLDivElement;
 
+const onClose = vi.fn();
 async function render(canUseSuite: boolean) {
+  onClose.mockReset();
   host = document.createElement("div");
   document.body.appendChild(host);
   root = createRoot(host);
-  await act(async () => root!.render(<NewDocumentGallery open onClose={() => {}} canUseSuite={canUseSuite} />));
+  await act(async () => root!.render(<NewDocumentGallery open onClose={onClose} canUseSuite={canUseSuite} />));
 }
 const buttons = () => [...document.querySelectorAll("button")];
 const byText = (re: RegExp) => buttons().find((b) => re.test(b.textContent ?? ""));
@@ -133,6 +135,78 @@ describe("New document gallery", () => {
     expect(h.del).toHaveBeenCalledWith("new1");
     expect(h.push).not.toHaveBeenCalled();
     expect(document.body.textContent).toContain("That isn't a Word (.docx) document.");
+  });
+
+  const type = async (el: HTMLInputElement | null, value: string) => {
+    expect(el).toBeTruthy();
+    const set = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!;
+    await act(async () => {
+      set.call(el, value);
+      el!.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+  };
+  const titleInput = () => document.querySelector<HTMLInputElement>('input[placeholder^="e.g."]');
+  const searchInput = () => document.querySelector<HTMLInputElement>('input[type="search"]');
+
+  it("a title given up front names the document, whatever it starts from (§343)", async () => {
+    await render(true);
+    await type(titleInput(), "  Website rebuild, phase two ");
+    await click(byText(/^Blank document/));
+    expect(h.create).toHaveBeenCalledWith({ title: "Website rebuild, phase two", documentType: "PRESS" });
+  });
+
+  it("a suite template takes the title too, and without one the template names itself", async () => {
+    await render(true);
+    await click(byText(/^Mutual NDA/));
+    expect(h.create.mock.calls[0]![0]).not.toHaveProperty("title");
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await render(true);
+    await type(titleInput(), "NDA for Big Wedge");
+    await click(byText(/^Mutual NDA/));
+    expect(h.create.mock.calls[1]![0]).toMatchObject({ title: "NDA for Big Wedge", pressSuite: "nda" });
+  });
+
+  it("search finds templates by any word in their name or what they're for", async () => {
+    await render(true);
+    await type(searchInput(), "gdpr");
+    expect(byText(/^Data processing agreement/)).toBeTruthy();
+    expect(byText(/^Invoice/)).toBeUndefined();
+    expect(byText(/^Blank document/)).toBeUndefined();
+    await type(searchInput(), "overdue letter");
+    expect(byText(/^Payment reminder/)).toBeTruthy();
+    await type(searchInput(), "zzz");
+    expect(document.body.textContent).toContain("Nothing matches");
+  });
+
+  it("there is no search for people without the suite; three cards need none", async () => {
+    await render(false);
+    expect(searchInput()).toBeNull();
+    expect(titleInput()).toBeTruthy();
+  });
+
+  it("what you started last comes back first, next time", async () => {
+    window.localStorage.removeItem("foundry.docs.recent-templates");
+    await render(true);
+    expect(document.body.textContent).not.toMatch(/What you started last/);
+    await click(byText(/^Mutual NDA/));
+    act(() => root?.unmount());
+    document.body.innerHTML = "";
+    await render(true);
+    expect(document.body.textContent).toMatch(/What you started last/);
+    const recent = document.querySelector("section");
+    expect(recent?.textContent).toMatch(/Mutual NDA/);
+  });
+
+  it("Escape in the search clears it first, and only then closes the dialog", async () => {
+    await render(true);
+    await type(searchInput(), "nda");
+    const esc = () => act(async () => searchInput()!.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })));
+    await esc();
+    expect(searchInput()!.value).toBe("");
+    expect(onClose).not.toHaveBeenCalled();
+    await esc();
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -16,12 +16,15 @@ import {
   BanknotesIcon,
   BriefcaseIcon,
   ClipboardDocumentListIcon,
+  ClockIcon,
   DocumentTextIcon,
+  MagnifyingGlassIcon,
   PlusIcon,
   PresentationChartBarIcon,
   ScaleIcon,
   TrashIcon,
   UserGroupIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
 import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
@@ -147,6 +150,40 @@ const emptyItem = (): SuiteItem => ({
   unitPrice: 0,
 });
 
+/** The last few things this person started, kept in their browser only (§343). */
+const RECENT_KEY = "foundry.docs.recent-templates";
+const RECENT_MAX = 4;
+const START_IDS = new Set(START.map((c) => c.id));
+const SUITE_IDS = new Set(SUITE_TEMPLATES.map((t) => t.id));
+
+function readRecent(): string[] {
+  try {
+    const raw = JSON.parse(window.localStorage.getItem(RECENT_KEY) ?? "[]");
+    return Array.isArray(raw) ? raw.filter((v): v is string => typeof v === "string").slice(0, RECENT_MAX) : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberRecent(id: string) {
+  try {
+    const next = [id, ...readRecent().filter((v) => v !== id)].slice(0, RECENT_MAX);
+    window.localStorage.setItem(RECENT_KEY, JSON.stringify(next));
+  } catch {
+    // Private mode or storage full: the gallery works without it.
+  }
+}
+
+/** Every word typed has to appear somewhere in the card: its name, what it's for, or its group. */
+export function matchesQuery(query: string, ...fields: string[]): boolean {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) return true;
+  const hay = fields.join(" ").toLowerCase();
+  return words.every((w) => hay.includes(w));
+}
+
+const TITLE_MAX = 200;
+
 export function NewDocumentGallery({
   open,
   onClose,
@@ -171,6 +208,10 @@ export function NewDocumentGallery({
   );
   const [clientId, setClientId] = useState("");
   const [filter, setFilter] = useState<Filter>("All");
+  // The old Blocks wizard let you name a document before it was made; this does the same (§343).
+  const [title, setTitle] = useState("");
+  const [query, setQuery] = useState("");
+  const [recent, setRecent] = useState<string[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   // The priced-lines step for a quote or an invoice (§340).
@@ -200,19 +241,98 @@ export function NewDocumentGallery({
     };
   }, [open, canUseSuite, terms]);
 
+  useEffect(() => {
+    if (open) setRecent(readRecent());
+  }, [open]);
+
   const filters: Filter[] = canUseSuite
     ? ["All", "Start", ...SUITE_GROUPS.map((g) => g.id)]
     : [];
-  const showStart = filter === "All" || filter === "Start";
+  const count = (f: Filter) =>
+    f === "All" ? START.length + SUITE_TEMPLATES.length : f === "Start" ? START.length : SUITE_TEMPLATES.filter((t) => t.group === f).length;
+  const q = query.trim();
+  const startCards = filter === "All" || filter === "Start" ? START.filter((c) => matchesQuery(q, c.name, c.description, c.tag, "start blank")) : [];
   const groups = canUseSuite
     ? SUITE_GROUPS.filter((g) => filter === "All" || g.id === filter)
+        .map((g) => ({
+          ...g,
+          templates: SUITE_TEMPLATES.filter((t) => t.group === g.id && matchesQuery(q, t.name, t.description, g.id, g.blurb)),
+        }))
+        .filter((g) => g.templates.length)
     : [];
+  const recentCards =
+    filter === "All" && !q
+      ? recent
+          .filter((id) => START_IDS.has(id as StartCard["id"]) || (canUseSuite && SUITE_IDS.has(id)))
+          .map((id) => START.find((c) => c.id === id) ?? SUITE_TEMPLATES.find((t) => t.id === id)!)
+      : [];
+  const nothing = !startCards.length && !groups.length;
+  const named = title.trim().slice(0, TITLE_MAX);
 
   function close() {
     setPriced(null);
     setError(null);
+    setQuery("");
+    setTitle("");
     onClose();
   }
+
+  function startCard(card: StartCard) {
+    if (card.id !== "import") {
+      rememberRecent(card.id);
+    }
+    void startBlank(card);
+  }
+
+  function renderStart(card: StartCard) {
+    return (
+      <li key={card.id}>
+        <button type="button" onClick={() => startCard(card)} disabled={busy !== null} className={CARD}>
+          <CardFace
+            name={card.name}
+            description={card.description}
+            tag={card.tag}
+            icon={card.icon}
+            toneName={card.id === "deck" ? "violet" : card.id === "import" ? "slate" : "blue"}
+            cta={busy === card.id ? (card.id === "import" ? "Opening…" : "Creating…") : card.id === "import" ? "Choose a file" : "Create"}
+          />
+        </button>
+      </li>
+    );
+  }
+
+  function renderSuite(t: SuiteTemplate) {
+    return (
+      <li key={t.id}>
+        <button type="button" onClick={() => pick(t)} disabled={busy !== null} className={CARD}>
+          <CardFace
+            name={t.name}
+            description={t.description}
+            tag={t.cover === "none" ? "Letterhead" : "Cover"}
+            icon={GROUP_LOOK[t.group].icon}
+            toneName={GROUP_LOOK[t.group].tone}
+            cta={
+              busy === t.id
+                ? "Writing…"
+                : PRICED_TEMPLATES.has(t.id)
+                  ? "Add the lines"
+                  : t.forClient && !clientId
+                    ? "Create, client to fill in"
+                    : "Create"
+            }
+          />
+        </button>
+      </li>
+    );
+  }
+
+  const heading = (label: string, blurb: string, Glyph?: Icon) => (
+    <h3 className="flex items-center gap-1.5 font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+      {Glyph ? <Glyph className="h-3.5 w-3.5" aria-hidden /> : null}
+      {label}{" "}
+      <span className="font-normal normal-case tracking-normal">· {blurb}</span>
+    </h3>
+  );
 
   const fileInput = useRef<HTMLInputElement>(null);
 
@@ -225,8 +345,8 @@ export function NewDocumentGallery({
     setBusy("import");
     let createdId: string | null = null;
     try {
-      const title = file.name.replace(/\.docx$/i, "").trim() || "Imported document";
-      const { proposal } = await createProposal({ title, documentType: "PRESS" });
+      const fromFile = file.name.replace(/\.docx$/i, "").trim() || "Imported document";
+      const { proposal } = await createProposal({ title: named || fromFile, documentType: "PRESS" });
       createdId = proposal.id;
       const r = await fetch(`/api/documents/${proposal.id}/file`, { method: "PUT", body: file });
       if (!r.ok) {
@@ -253,8 +373,8 @@ export function NewDocumentGallery({
     try {
       const { proposal } = await createProposal(
         card.id === "deck"
-          ? { title: "Untitled Deck", documentType: "DECK" }
-          : { title: "Untitled document", documentType: "PRESS" },
+          ? { title: named || "Untitled Deck", documentType: "DECK" }
+          : { title: named || "Untitled document", documentType: "PRESS" },
       );
       const href = documentHref(proposal);
       // Deck lives outside the app shell, so it is a full page load.
@@ -275,8 +395,10 @@ export function NewDocumentGallery({
     setBusy(template.id);
     setError(null);
     const lines = items.filter((i) => i.description.trim());
+    rememberRecent(template.id);
     try {
       const { proposal } = await createProposal({
+        ...(named ? { title: named } : {}),
         documentType: "PRESS",
         pressSuite: template.id,
         clientId: template.forClient && clientId ? clientId : undefined,
@@ -491,8 +613,8 @@ export function NewDocumentGallery({
           </>
         ) : (
           <>
-            <div className="flex shrink-0 flex-col gap-3 border-b border-[var(--border-2)] px-5 pb-4 pt-5 sm:flex-row sm:items-end sm:justify-between">
-              <p className="max-w-xl text-[13px] leading-relaxed text-[var(--text-3)]">
+            <div className="shrink-0 border-b border-[var(--border-2)] px-5 pb-4 pt-5">
+              <p className="max-w-2xl text-[13px] leading-relaxed text-[var(--text-3)]">
                 {canUseSuite ? (
                   <>
                     Word documents in your own branding, written for you. Choose
@@ -507,136 +629,139 @@ export function NewDocumentGallery({
                   <>A Word document in the house style, a .docx of your own, or a slide deck.</>
                 )}
               </p>
-              {canUseSuite ? (
-                <label className="flex w-full shrink-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)] sm:w-auto">
-                  For client
-                  <select
-                    className="app-input h-9 w-full text-[16px] sm:min-w-[14rem] sm:text-[13px]"
-                    value={clientId}
-                    onChange={(e) => setClientId(e.target.value)}
-                  >
-                    <option value="">No client yet</option>
-                    {clients.map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {c.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-              ) : null}
+              <div className={cn("mt-4 grid gap-3", canUseSuite && "sm:grid-cols-2")}>
+                <div className="flex min-w-0 flex-col gap-1.5">
+                  <label className="flex min-w-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)]">
+                    <span>
+                      Title <span className="font-normal text-[var(--text-4)]">(optional)</span>
+                    </span>
+                    <input
+                      className="app-input h-9 w-full text-[16px] sm:text-[13px]"
+                      value={title}
+                      maxLength={TITLE_MAX}
+                      placeholder="e.g. Website rebuild, phase two"
+                      onChange={(e) => setTitle(e.target.value)}
+                    />
+                  </label>
+                  <p className="text-[11.5px] text-[var(--text-4)]">
+                    {named ? <>It will be called &ldquo;{named}&rdquo;.</> : canUseSuite ? <>Leave it empty and the template names it, e.g. &ldquo;Invoice INV-2026-004&rdquo;.</> : <>Leave it empty for &ldquo;Untitled document&rdquo;; you can rename it later.</>}
+                  </p>
+                </div>
+                {canUseSuite ? (
+                  <label className="flex min-w-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)]">
+                    For client
+                    <select
+                      className="app-input h-9 w-full text-[16px] sm:text-[13px]"
+                      value={clientId}
+                      onChange={(e) => setClientId(e.target.value)}
+                    >
+                      <option value="">No client yet</option>
+                      {clients.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.name}
+                        </option>
+                      ))}
+                    </select>
+                  </label>
+                ) : null}
+              </div>
             </div>
 
             {filters.length ? (
-              <div
-                role="tablist"
-                aria-label="Filter templates"
-                className="flex shrink-0 gap-1 overflow-x-auto px-5 pb-1 pt-3"
-              >
-                {filters.map((f) => (
-                  <button
-                    key={f}
-                    type="button"
-                    role="tab"
-                    aria-selected={filter === f}
-                    onClick={() => setFilter(f)}
-                    className={cn(
-                      "shrink-0 rounded-[6px] px-2.5 py-1.5 text-[12.5px] font-semibold transition",
-                      filter === f
-                        ? "bg-[var(--surface-brand-soft)] text-[var(--brand-700)]"
-                        : "text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
-                    )}
-                  >
-                    {f}
-                  </button>
-                ))}
+              <div className="flex shrink-0 flex-col gap-2 px-5 pb-1 pt-3 md:flex-row md:items-center md:justify-between">
+                <div role="tablist" aria-label="Filter templates" className="-mx-1 flex gap-1 overflow-x-auto px-1">
+                  {filters.map((f) => (
+                    <button
+                      key={f}
+                      type="button"
+                      role="tab"
+                      aria-selected={filter === f}
+                      onClick={() => setFilter(f)}
+                      className={cn(
+                        "inline-flex shrink-0 items-center gap-1.5 rounded-[6px] px-2.5 py-1.5 text-[12.5px] font-semibold transition",
+                        filter === f
+                          ? "bg-[var(--surface-brand-soft)] text-[var(--brand-700)]"
+                          : "text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
+                      )}
+                    >
+                      {f}
+                      <span className="font-mono text-[10.5px] font-normal tabular-nums opacity-70">{count(f)}</span>
+                    </button>
+                  ))}
+                </div>
+                <label className="relative block w-full shrink-0 md:w-64">
+                  <span className="sr-only">Search templates</span>
+                  <MagnifyingGlassIcon className="pointer-events-none absolute left-2.5 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-4)]" aria-hidden />
+                  <input
+                    type="search"
+                    className="app-input h-9 w-full pl-8 pr-8 text-[16px] sm:text-[13px]"
+                    placeholder="Search templates"
+                    value={query}
+                    onChange={(e) => setQuery(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === "Escape" && query) {
+                        // First Escape clears the search; the next one closes the dialog.
+                        e.preventDefault();
+                        setQuery("");
+                      }
+                    }}
+                  />
+                  {query ? (
+                    <button
+                      type="button"
+                      aria-label="Clear search"
+                      onClick={() => setQuery("")}
+                      className="absolute right-1.5 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-[5px] text-[var(--text-4)] hover:bg-[var(--surface-2)] hover:text-[var(--text-1)]"
+                    >
+                      <XMarkIcon className="h-4 w-4" />
+                    </button>
+                  ) : null}
+                </label>
               </div>
             ) : null}
 
             <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-2">
-              {showStart ? (
+              {recentCards.length ? (
                 <section className="mt-3">
-                  <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                    Start{" "}
-                    <span className="font-normal normal-case tracking-normal">
-                      · From a clean page
-                    </span>
-                  </h3>
-                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {START.map((card) => (
-                      <li key={card.id}>
-                        <button
-                          type="button"
-                          onClick={() => void startBlank(card)}
-                          disabled={busy !== null}
-                          className={CARD}
-                        >
-                          <CardFace
-                            name={card.name}
-                            description={card.description}
-                            tag={card.tag}
-                            icon={card.icon}
-                            toneName={card.id === "deck" ? "violet" : card.id === "import" ? "slate" : "blue"}
-                            cta={busy === card.id ? (card.id === "import" ? "Opening…" : "Creating…") : card.id === "import" ? "Choose a file" : "Create"}
-                          />
-                        </button>
-                      </li>
-                    ))}
+                  {heading("Recent", "What you started last", ClockIcon)}
+                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
+                    {recentCards.map((c) => ("group" in c ? renderSuite(c) : renderStart(c)))}
                   </ul>
-                  <input
-                    ref={fileInput}
-                    type="file"
-                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-                    className="hidden"
-                    aria-label="Choose a .docx to open"
-                    onChange={(e) => {
-                      const file = e.target.files?.[0];
-                      e.target.value = "";
-                      if (file) void importDocx(file);
-                    }}
-                  />
+                </section>
+              ) : null}
+              {startCards.length ? (
+                <section className={recentCards.length ? "mt-5" : "mt-3"}>
+                  {heading("Start", "From a clean page")}
+                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">{startCards.map(renderStart)}</ul>
                 </section>
               ) : null}
               {groups.map((group) => (
                 <section key={group.id} className="mt-5">
-                  <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                    {group.id}{" "}
-                    <span className="font-normal normal-case tracking-normal">
-                      · {group.blurb}
-                    </span>
-                  </h3>
-                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
-                    {SUITE_TEMPLATES.filter((t) => t.group === group.id).map(
-                      (t) => (
-                        <li key={t.id}>
-                          <button
-                            type="button"
-                            onClick={() => pick(t)}
-                            disabled={busy !== null}
-                            className={CARD}
-                          >
-                            <CardFace
-                              name={t.name}
-                              description={t.description}
-                              tag={t.cover === "none" ? "Letterhead" : "Cover"}
-                              icon={GROUP_LOOK[group.id].icon}
-                              toneName={GROUP_LOOK[group.id].tone}
-                              cta={
-                                busy === t.id
-                                  ? "Writing…"
-                                  : PRICED_TEMPLATES.has(t.id)
-                                    ? "Add the lines"
-                                    : t.forClient && !clientId
-                                      ? "Create, client to fill in"
-                                      : "Create"
-                              }
-                            />
-                          </button>
-                        </li>
-                      ),
-                    )}
-                  </ul>
+                  {heading(group.id, group.blurb)}
+                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">{group.templates.map(renderSuite)}</ul>
                 </section>
               ))}
+              {nothing ? (
+                <div className="mt-6 rounded-[10px] border border-dashed border-[var(--border-2)] px-4 py-8 text-center">
+                  <p className="text-[13px] font-semibold text-[var(--text-1)]">Nothing matches &ldquo;{q}&rdquo;</p>
+                  <p className="mt-1 text-[12.5px] text-[var(--text-3)]">
+                    Try a word like invoice, contract or letter
+                    {filter !== "All" ? <>, or look in <button type="button" className="font-semibold text-[var(--brand-700)]" onClick={() => setFilter("All")}>all templates</button></> : null}.
+                  </p>
+                </div>
+              ) : null}
+              <input
+                ref={fileInput}
+                type="file"
+                accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                className="hidden"
+                aria-label="Choose a .docx to open"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  e.target.value = "";
+                  if (file) void importDocx(file);
+                }}
+              />
               {error ? (
                 <p className="mt-3 text-[12.5px] text-[var(--danger-500)]">
                   {error}

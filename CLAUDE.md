@@ -1098,3 +1098,4 @@ be resolved by reading. Do not renumber either one.
 - **§340** — Press: bank details in Settings, priced lines, invoice a quote, next invoice
 - **§341** — Docs: New Document is the Press gallery, Blocks can no longer be started, the footer's page number sits right
 - **§342** — Press: open a .docx, mark invoices paid, and an invoice's next steps (reminder, receipt, credit note, email it)
+- **§343** — The New Document gallery: a title, a search, and what you used last
