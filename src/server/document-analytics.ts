@@ -138,6 +138,91 @@ export async function recordSectionDwell(input: {
   return { ok: true };
 }
 
+export interface LinkClickInput {
+  href: string;
+  label?: string | null;
+  sectionKey?: string | null;
+}
+
+/**
+ * Record links clicked on a shared document during a visit (§338). Like dwell, it no-ops when the
+ * visit can't be resolved, so a blocked beacon never surfaces to the reader. Only http(s) and
+ * mailto links are kept: anything else is not a link a reader followed out of the document.
+ */
+export async function recordLinkClicks(input: {
+  documentId: string;
+  sessionId: string;
+  clicks: LinkClickInput[];
+}): Promise<{ ok: boolean; recorded: number }> {
+  const clicks = input.clicks.filter((c) => /^(https?:|mailto:)/i.test(c.href));
+  if (clicks.length === 0) return { ok: true, recorded: 0 };
+  const view = await prisma.documentView.findFirst({
+    where: { documentId: input.documentId, sessionId: input.sessionId },
+    select: { id: true },
+  });
+  if (!view) return { ok: false, recorded: 0 };
+  await prisma.documentLinkClick.createMany({
+    data: clicks.map((c) => ({
+      viewId: view.id,
+      documentId: input.documentId,
+      href: c.href.slice(0, 2000),
+      label: c.label?.trim().slice(0, 200) || null,
+      sectionKey: c.sectionKey?.slice(0, 80) || null,
+    })),
+  });
+  return { ok: true, recorded: clicks.length };
+}
+
+export interface LinkEngagement {
+  href: string;
+  /** The link's text as the reader saw it (the most recent click's). */
+  label: string | null;
+  clicks: number;
+  /** Distinct visitors who clicked it. */
+  visitors: number;
+  /** Where it sits: the pages or sections it was clicked from. */
+  sections: string[];
+  lastClickedAt: string;
+}
+
+/** Group a document's clicks by link, most-clicked first. Pure, so it can be tested. */
+export function summariseLinkClicks(
+  rows: Array<{ href: string; label: string | null; sectionKey: string | null; createdAt: Date; visitorKey: string }>,
+): LinkEngagement[] {
+  const byHref = new Map<string, { label: string | null; clicks: number; visitors: Set<string>; sections: Set<string>; last: Date }>();
+  for (const r of rows) {
+    const cur = byHref.get(r.href) ?? { label: null, clicks: 0, visitors: new Set(), sections: new Set(), last: r.createdAt };
+    cur.clicks += 1;
+    cur.visitors.add(r.visitorKey);
+    if (r.sectionKey) cur.sections.add(r.sectionKey);
+    if (r.createdAt >= cur.last) {
+      cur.last = r.createdAt;
+      if (r.label) cur.label = r.label;
+    } else if (!cur.label && r.label) cur.label = r.label;
+    byHref.set(r.href, cur);
+  }
+  return [...byHref.entries()]
+    .map(([href, v]) => ({
+      href,
+      label: v.label,
+      clicks: v.clicks,
+      visitors: v.visitors.size,
+      sections: [...v.sections].sort(comparePageKeys),
+      lastClickedAt: v.last.toISOString(),
+    }))
+    .sort((a, b) => b.clicks - a.clicks || a.href.localeCompare(b.href));
+}
+
+/** `page-2` before `page-10`; anything that is not a page keeps alphabetical order after them. */
+export function comparePageKeys(a: string, b: string): number {
+  const pa = /^page-(\d+)$/.exec(a);
+  const pb = /^page-(\d+)$/.exec(b);
+  if (pa && pb) return Number(pa[1]) - Number(pb[1]);
+  if (pa) return -1;
+  if (pb) return 1;
+  return a.localeCompare(b);
+}
+
 function clampPct(v: number | null | undefined): number | null {
   if (v == null || !Number.isFinite(v)) return null;
   return Math.max(0, Math.min(100, Math.round(v)));
@@ -189,6 +274,13 @@ export interface DocumentAnalytics {
   browsers: Array<{ key: string; count: number }>;
   locations: Array<{ key: string; count: number }>;
   recentVisits: DocumentVisitRow[];
+  /**
+   * Engagement per PAGE of a shared Press document (§338), in page order: the same figures as
+   * `sections`, for the keys `page-1`, `page-2`… Empty for a Blocks document.
+   */
+  pages: SectionEngagement[];
+  /** Links clicked on the shared document, most-clicked first (§338). */
+  links: LinkEngagement[];
 }
 
 export async function getDocumentAnalytics(documentId: string): Promise<DocumentAnalytics | null> {
@@ -272,6 +364,18 @@ export async function getDocumentAnalytics(documentId: string): Promise<Document
     }))
     .sort((a, b) => b.totalDwellMs - a.totalDwellMs);
 
+  const pages = sections.filter((x) => /^page-\d+$/.test(x.sectionKey)).sort((a, b) => comparePageKeys(a.sectionKey, b.sectionKey));
+  const visitorByView = new Map(views.map((v) => [v.id, v.visitorId ?? v.ip ?? `v:${v.id}`]));
+  const clickRows = await prisma.documentLinkClick.findMany({
+    where: { documentId },
+    orderBy: { createdAt: "desc" },
+    take: 5_000,
+    select: { viewId: true, href: true, label: true, sectionKey: true, createdAt: true },
+  });
+  const links = summariseLinkClicks(
+    clickRows.map((c) => ({ ...c, visitorKey: visitorByView.get(c.viewId) ?? `v:${c.viewId}` })),
+  );
+
   const lastViewedAt = views[0]?.createdAt.toISOString() ?? null;
   const timeToFirstOpenMs =
     doc.sharedAt && doc.firstViewedAt
@@ -313,6 +417,21 @@ export async function getDocumentAnalytics(documentId: string): Promise<Document
       city: v.city,
       sectionsViewed: v.events.length,
     })),
+    pages,
+    links,
+  };
+}
+
+/**
+ * The analytics without the per-page and click detail (§338): what a caller below Admin sees. A
+ * Press document's pages are its sections, so they go from `sections` too.
+ */
+export function withoutPageDetail(analytics: DocumentAnalytics): DocumentAnalytics {
+  return {
+    ...analytics,
+    sections: analytics.sections.filter((s) => !/^page-\d+$/.test(s.sectionKey)),
+    pages: [],
+    links: [],
   };
 }
 

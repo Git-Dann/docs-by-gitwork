@@ -953,6 +953,7 @@ model DocumentView {
   document  Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
   signer    SignatureSigner?    @relation(fields: [signerId], references: [id], onDelete: SetNull)
   events    DocumentViewEvent[]
+  linkClicks DocumentLinkClick[]
 
   @@index([documentId, createdAt])
   @@index([documentId, visitorId])
@@ -979,6 +980,26 @@ model DocumentViewEvent {
   view         DocumentView @relation(fields: [viewId], references: [id], onDelete: Cascade)
 
   @@unique([viewId, sectionKey])
+  @@index([viewId])
+}
+
+/**
+ * A link clicked on a shared document (§338): which link, on which page or section, on which
+ * visit. One row per click. Recorded by the public page's tracker and read by the per-document
+ * analytics, which only Admins and Super Admins see.
+ */
+model DocumentLinkClick {
+  id         String       @id @default(cuid())
+  viewId     String
+  documentId String
+  href       String       @db.Text
+  label      String?
+  /** The page (`page-3`) or section key the link sat in. */
+  sectionKey String?
+  createdAt  DateTime     @default(now())
+  view       DocumentView @relation(fields: [viewId], references: [id], onDelete: Cascade)
+
+  @@index([documentId, createdAt])
   @@index([viewId])
 }
 

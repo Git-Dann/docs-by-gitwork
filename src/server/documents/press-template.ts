@@ -101,6 +101,8 @@ export interface RunStyle {
   color: string;
   bold?: boolean;
   italic?: boolean;
+  /** A link's underline (§338). */
+  underline?: boolean;
 }
 
 /**
@@ -117,6 +119,7 @@ function runProps(style: RunStyle): string {
     (style.italic ? `<w:i/>` : "") +
     `<w:color w:val="${style.color}"/>` +
     `<w:sz w:val="${style.size * 2}"/><w:szCs w:val="${style.size * 2}"/>` +
+    (style.underline ? `<w:u w:val="single"/>` : "") +
     `</w:rPr>`
   );
 }

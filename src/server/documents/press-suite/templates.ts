@@ -128,7 +128,7 @@ function proposal(ctx: SuiteContext): SuiteDraft {
       `${ph("Two or three reasons that are true, specific and checkable: similar work, the team, how we de-risk delivery.")}`,
       "",
       "## Next steps",
-      "1. Reply with any questions, or book a call to go through this together.",
+      `1. Reply with any questions${ctx.identity.legal.email ? ` to [${ctx.identity.legal.email}](mailto:${ctx.identity.legal.email})` : ""}, or book a call to go through this together.`,
       "2. We send the statement of work and our master services agreement to sign.",
       "3. You pay the deposit, and we agree a kickoff date.",
       "",

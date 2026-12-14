@@ -53,7 +53,10 @@ const DocxEditor = dynamic(
 export function PressEditor({
   documentId,
   author,
+  toolbarExtra,
 }: {
+  /** Controls at the end of the toolbar: Share and Analytics for a library document (§338). */
+  toolbarExtra?: React.ReactNode;
   /**
    * The Foundry document this edits. Omitted for the scratch editor at `/app/docs/press`, which
    * opens blank and saves through the editor's own download — useful for a quick look at a
@@ -180,6 +183,7 @@ export function PressEditor({
         onSave={documentId ? handleSave : undefined}
         onNew={handleNew}
         insertMenuExtras={insertMenuExtras}
+        toolbarExtra={toolbarExtra}
       />
     </div>
   );

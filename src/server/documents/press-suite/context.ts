@@ -88,7 +88,8 @@ export function supplierLines(ctx: SuiteContext): string[] {
     l.address || ph("Registered address"),
     l.companyNumber ? `Company no. ${l.companyNumber}` : "",
     l.vatNumber ? `VAT no. ${l.vatNumber}` : "",
-    l.email,
+    l.email ? `[${l.email}](mailto:${l.email})` : "",
+    l.url ? `[${l.website || l.url}](${l.url})` : "",
   ].filter(Boolean);
 }
 
