@@ -13,6 +13,7 @@ import { useState } from "react";
 import { ChartBarIcon, LinkIcon } from "@heroicons/react/24/outline";
 import { Modal } from "@/components/ui/modal";
 import { DocumentAnalyticsPanel } from "@/components/proposals/document-analytics-panel";
+import { shareEmailHref, type ShareEmail } from "@/lib/share-email";
 
 const BTN =
   "inline-flex h-8 items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2.5 text-[12.5px] font-semibold text-[var(--text-2)] transition hover:border-[var(--brand-600)] hover:text-[var(--text-1)] disabled:opacity-60";
@@ -23,12 +24,15 @@ export function PressShareControls({
   canSeeAnalytics,
   initialToken,
   initiallyShared,
+  email,
 }: {
   documentId: string;
   canShare: boolean;
   canSeeAnalytics: boolean;
   initialToken: string | null;
   initiallyShared: boolean;
+  /** For "Email it to the client" (§342). The link is added once it exists. */
+  email?: Omit<ShareEmail, "url">;
 }) {
   const [token, setToken] = useState(initiallyShared ? initialToken : null);
   const [shareOpen, setShareOpen] = useState(false);
@@ -123,9 +127,20 @@ export function PressShareControls({
           {error ? <p className="text-[12.5px] text-[var(--danger-500)]">{error}</p> : null}
           {url ? (
             <div className="flex items-center justify-between gap-3 pt-1">
-              <a href={url} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-semibold text-[var(--brand-700)]">
-                Open as the client sees it &rarr;
-              </a>
+              <span className="flex flex-wrap items-center gap-x-4 gap-y-1">
+                <a href={url} target="_blank" rel="noopener noreferrer" className="text-[12.5px] font-semibold text-[var(--brand-700)]">
+                  Open as the client sees it &rarr;
+                </a>
+                {email ? (
+                  <a
+                    href={shareEmailHref({ ...email, url })}
+                    title={email.to ? `A draft to ${email.to} in your mail app` : "A draft in your mail app"}
+                    className="text-[12.5px] font-semibold text-[var(--brand-700)]"
+                  >
+                    {email.to && email.toName ? `Email it to ${email.toName.trim().split(/\s+/)[0]}` : "Email it"} &rarr;
+                  </a>
+                ) : null}
+              </span>
               <button
                 type="button"
                 className="app-button app-button-tertiary app-button-sm"

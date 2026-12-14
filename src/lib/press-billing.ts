@@ -169,23 +169,91 @@ export const PRICED_TEMPLATES = new Set(["quote", "invoice"]);
 
 // ── Follow-ups ─────────────────────────────────────────────────────────────────────────────
 
-export const SUITE_FOLLOW_UPS = ["invoice-from-quote", "next-invoice"] as const;
+export const SUITE_FOLLOW_UPS = [
+  "invoice-from-quote",
+  "next-invoice",
+  "reminder-from-invoice",
+  "receipt-from-invoice",
+  "credit-from-invoice",
+] as const;
 export type SuiteFollowUp = (typeof SUITE_FOLLOW_UPS)[number];
 
 export const FOLLOW_UP_LABEL: Record<SuiteFollowUp, string> = {
   "invoice-from-quote": "Invoice this quote",
   "next-invoice": "Next invoice",
+  "reminder-from-invoice": "Payment reminder",
+  "receipt-from-invoice": "Receipt",
+  "credit-from-invoice": "Credit note",
 };
 
-/** Which suite document a follow-up starts from. */
-export const FOLLOW_UP_SOURCE: Record<SuiteFollowUp, string> = {
-  "invoice-from-quote": "quote",
-  "next-invoice": "invoice",
+/** What each follow-up starts from and what it writes (§340, §342). */
+export const FOLLOW_UP: Record<SuiteFollowUp, { from: string; to: string; hint: string }> = {
+  "invoice-from-quote": {
+    from: "quote",
+    to: "invoice",
+    hint: "A new invoice for this client, with this quote's lines and its number as the reference",
+  },
+  "next-invoice": {
+    from: "invoice",
+    to: "invoice",
+    hint: "A new invoice for this client with the same lines, a new number and today's date",
+  },
+  "reminder-from-invoice": {
+    from: "invoice",
+    to: "payment-reminder",
+    hint: "A reminder letter naming this invoice, its total and when it was due",
+  },
+  "receipt-from-invoice": {
+    from: "invoice",
+    to: "receipt",
+    hint: "A receipt for this invoice paid in full. Marks the invoice paid",
+  },
+  "credit-from-invoice": {
+    from: "invoice",
+    to: "credit-note",
+    hint: "A credit note against this invoice, starting from its lines",
+  },
 };
 
 /** The follow-ups a suite document offers. Pure, so the editor shows the same list the server allows. */
 export function followUpsFor(pressSuite: unknown): SuiteFollowUp[] {
-  return (Object.keys(FOLLOW_UP_SOURCE) as SuiteFollowUp[]).filter(
-    (k) => FOLLOW_UP_SOURCE[k] === pressSuite,
-  );
+  return SUITE_FOLLOW_UPS.filter((k) => FOLLOW_UP[k].from === pressSuite);
+}
+
+// ── Payment state (§342) ───────────────────────────────────────────────────────────────────
+
+/** Suite templates that are invoices: the ones that can be paid, and are due. */
+export const INVOICE_TEMPLATES = new Set(["invoice", "deposit-invoice"]);
+
+export interface InvoicePayment {
+  /** Total due, when the invoice was made with priced lines. */
+  total: number | null;
+  /** ISO date it falls due, when known (invoices made since §342). */
+  dueAt: string | null;
+  /** ISO date it was marked paid, or null. */
+  paidAt: string | null;
+}
+
+const isoOrNull = (v: unknown) => (typeof v === "string" && !Number.isNaN(Date.parse(v)) ? v : null);
+
+/** Payment facts from a document's metadata, or null when it isn't a suite invoice. */
+export function invoicePayment(metadata: unknown): InvoicePayment | null {
+  const m = (metadata ?? {}) as { pressSuite?: unknown; pressSuiteDueAt?: unknown; pressSuitePaidAt?: unknown };
+  if (typeof m.pressSuite !== "string" || !INVOICE_TEMPLATES.has(m.pressSuite)) return null;
+  const money = readSuiteMoney(metadata);
+  return {
+    total: money && money.items.length ? suiteTotals(money.items, money.vatRate).total : null,
+    dueAt: isoOrNull(m.pressSuiteDueAt),
+    paidAt: isoOrNull(m.pressSuitePaidAt),
+  };
+}
+
+export type PaymentState = "paid" | "overdue" | "due" | "unknown";
+
+/** Overdue from the day after the due date (London), not the moment it passes midnight UTC. */
+export function paymentState(p: InvoicePayment, now: Date = new Date()): PaymentState {
+  if (p.paidAt) return "paid";
+  if (!p.dueAt) return "unknown";
+  const day = (d: Date) => d.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+  return day(now) > day(new Date(p.dueAt)) ? "overdue" : "due";
 }

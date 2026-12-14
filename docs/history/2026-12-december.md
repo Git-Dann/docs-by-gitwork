@@ -4933,3 +4933,54 @@ already uses it still opens, edits, shares and signs.
   formatting into layout (`toFlowBlocks`), where it used to lose it and fall back to the default
   face. The vendored tests run on bun outside CI, so this was checked in a real browser: one line,
   number flush right, JetBrains Mono.
+
+## 342. Press: open a .docx, mark invoices paid, and an invoice's next steps
+
+Dan asked for five more Docs/Press features once §340/§341 were in. All five build on the suite
+invoice, apart from the first.
+
+1. **Open a .docx.** The New Document gallery gets a third start card. It makes a Press document
+   named after the file, uploads the bytes through `PUT /api/documents/[id]/file`, and opens it. A
+   file that isn't `.docx`, or is over 25MB, is refused before anything is made. If the upload
+   fails, the empty document is deleted, so nothing half-made is left behind. The file route now
+   returns 415 for bytes that aren't a zip, where it used to store them.
+2. **Mark paid, and a badge in the library.** Each suite invoice gets a **Mark paid / Paid** switch
+   in the Press toolbar (`PATCH /api/documents/[id]/suite-payment`, Admin+, only on a document the
+   caller can open). It is stamped on `metadata.pressSuitePaidAt`, so it needs no new column.
+   Invoices made from now on record `pressSuiteDueAt` (the date plus the saved payment terms).
+   Library cards show **Paid**, **Overdue** or **Due 13 Jan** beside the status. Overdue starts on
+   the London day after the due date (`paymentState`). Older invoices have no due date and show
+   only Paid.
+3. **Payment reminder from an invoice.** It writes the reminder letter with that invoice's number,
+   date, due date and total. It greets the client's contact by first name, and gives the invoice
+   number as the payment reference.
+4. **Receipt and credit note from an invoice.** The receipt is for the invoice total, and creating
+   one marks the invoice paid. If the invoice was already marked paid, its paid date is kept. The
+   credit note starts from every line of the invoice, with a note to delete any line that isn't
+   being credited.
+5. **Email it to the client.** The Share dialog gets an **Email it** link next to "Open as the
+   client sees it". It is a `mailto:` addressed to the client's accounts address for an invoice,
+   or to their main contact for anything else. It carries a subject, a short note with the link,
+   and the sender's name (`src/lib/share-email.ts`). The person's own mail app sends it, so Foundry
+   sends nothing. An address that could add recipients or headers is dropped.
+
+An invoice has four next steps (next invoice, reminder, receipt, credit note), so on an invoice
+they move into a **Next step** menu, each with a one-line hint. A quote keeps its single button.
+`FOLLOW_UP` in `press-billing.ts` is the one table of what each step starts from and writes. The
+editor menu (`followUpsFor`) and the server (`createSuiteFollowUp`) both read it.
+
+Tests:
+- `lib/__tests__/press-payment.test.ts`
+- `api/documents/[id]/suite-payment/__tests__/route.test.ts`
+- the receipt, reminder and credit cases in `press-suite-follow-up.test.ts` and
+  `press-suite.test.ts`
+- the import cases in `new-document-gallery.test.tsx`
+
+Checked in a browser at 1280 and 390, with no page errors:
+- a non-.docx upload got 415;
+- Mark paid → Paid;
+- the four-item menu appeared;
+- the email link was addressed to the invoice address;
+- Credit note opened a new document;
+- the library showed Paid with no sideways scroll;
+- a receipt marked its invoice paid.

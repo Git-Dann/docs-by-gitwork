@@ -351,7 +351,14 @@ function invoice(ctx: SuiteContext, opts: { deposit?: boolean } = {}): SuiteDraf
   };
 }
 
+/** Money cell: the figure when the invoice it is raised from had lines, else a placeholder. */
+const sumOr = (n: number | null) => (n === null ? ph("£0.00") : gbp(n));
+
 function creditNote(ctx: SuiteContext): SuiteDraft {
+  const inv = ctx.against;
+  const t = inv && inv.items.length ? suiteTotals(inv.items, inv.vatRate) : null;
+  const rate = inv?.vatRate ?? vatRate(ctx);
+  const invNo = inv?.number ?? ph("INV-0000-000");
   return {
     title: `Credit note ${ctx.documentNumber}`,
     body: md(
@@ -361,23 +368,28 @@ function creditNote(ctx: SuiteContext): SuiteDraft {
         [
           ["Credit note no.", ctx.documentNumber],
           ["Date", fmtDate(ctx.date)],
-          ["Against invoice", ph("INV-0000-000")],
+          ["Against invoice", invNo],
         ],
         { forInvoice: true, toLabel: "Credit to" },
       ),
       "| Description | Amount |",
       "|----------------------------------------|-------:|",
-      `| ${ph("What is credited, and why: e.g. two days not delivered in March")} | ${ph("£0.00")} |`,
-      `| Subtotal | ${ph("£0.00")} |`,
-      `| VAT at ${vatRate(ctx)}% | ${ph("£0.00")} |`,
-      `| **Total credited (GBP)** | **${ph("£0.00")}** |`,
+      ...(t
+        ? t.lines.map((l) => `| ${l.item.description.replace(/\|/g, "/")} | ${gbp(l.amount)} |`)
+        : [`| ${ph("What is credited, and why: e.g. two days not delivered in March")} | ${ph("£0.00")} |`]),
+      `| Subtotal | ${sumOr(t?.subtotal ?? null)} |`,
+      `| VAT at ${rate}% | ${sumOr(t?.vat ?? null)} |`,
+      `| **Total credited (GBP)** | **${sumOr(t?.total ?? null)}** |`,
       "",
-      `This credit is ${ph("deducted from your next invoice / refunded to the account you paid from within 14 days")}. The VAT shown reduces the VAT charged on invoice ${ph("INV-0000-000")}; keep this note with that invoice for your VAT records.`,
+      ...(t ? [`^ Starts from every line of invoice ${invNo}. Remove the lines that are not being credited, and the totals with them.`, ""] : []),
+      `This credit is ${ph("deducted from your next invoice / refunded to the account you paid from within 14 days")}. The VAT shown reduces the VAT charged on invoice ${invNo}; keep this note with that invoice for your VAT records.`,
     ),
   };
 }
 
 function receipt(ctx: SuiteContext): SuiteDraft {
+  const inv = ctx.against;
+  const total = inv && inv.items.length ? suiteTotals(inv.items, inv.vatRate).total : null;
   return {
     title: `Receipt ${ctx.documentNumber}`,
     body: md(
@@ -386,15 +398,15 @@ function receipt(ctx: SuiteContext): SuiteDraft {
         "Receipt",
         [
           ["Receipt no.", ctx.documentNumber],
-          ["Date received", ph(fmtDate(ctx.date))],
+          ["Date received", inv ? fmtDate(ctx.date) : ph(fmtDate(ctx.date))],
           ["Method", ph("Bank transfer")],
         ],
         { forInvoice: true, toLabel: "Received from" },
       ),
       "| Invoice | Invoice date | Amount paid |",
       "|----------------------|----------------|-----------:|",
-      `| ${ph("INV-0000-000")} | ${ph("date")} | ${ph("£0.00")} |`,
-      `| **Total received (GBP)** | | **${ph("£0.00")}** |`,
+      `| ${inv?.number ?? ph("INV-0000-000")} | ${inv ? fmtDate(inv.date) : ph("date")} | ${sumOr(total)} |`,
+      `| **Total received (GBP)** | | **${sumOr(total)}** |`,
       "",
       `> **Paid in full.** Thank you. Nothing further is owed on the invoices listed above.`,
     ),
@@ -402,6 +414,9 @@ function receipt(ctx: SuiteContext): SuiteDraft {
 }
 
 function paymentReminder(ctx: SuiteContext): SuiteDraft {
+  const inv = ctx.against;
+  const total = inv && inv.items.length ? suiteTotals(inv.items, inv.vatRate).total : null;
+  const name = ctx.client?.primaryContactName?.trim().split(/\s+/)[0];
   return {
     title: `Payment reminder for ${them(ctx)}`,
     body: md(
@@ -409,16 +424,16 @@ function paymentReminder(ctx: SuiteContext): SuiteDraft {
         ["Our ref.", ctx.documentNumber],
         ["Date", fmtDate(ctx.date)],
       ], { forInvoice: true }),
-      `Dear ${ph("name")},`,
+      `Dear ${name || ph("name")},`,
       "",
       `Our records show the invoice below is now overdue. If you have already paid it, thank you, and please ignore this letter; if not, please arrange payment within 7 days, by **${fmtDate(addDays(ctx.date, 7))}**.`,
       "",
       "| Invoice | Invoice date | Due date | Amount outstanding |",
       "|------------------|-----------|-----------|-----------:|",
-      `| ${ph("INV-0000-000")} | ${ph("date")} | ${ph("date")} | ${ph("£0.00")} |`,
-      `| **Total outstanding** | | | **${ph("£0.00")}** |`,
+      `| ${inv?.number ?? ph("INV-0000-000")} | ${inv ? fmtDate(inv.date) : ph("date")} | ${inv?.dueAt ? fmtDate(inv.dueAt) : ph("date")} | ${sumOr(total)} |`,
+      `| **Total outstanding** | | | **${sumOr(total)}** |`,
       "",
-      bankDetails({ ...ctx, documentNumber: ph("invoice number") }),
+      bankDetails({ ...ctx, documentNumber: inv?.number ?? ph("invoice number") }),
       "If something about the invoice is wrong, or you would like to agree a payment plan, reply to this letter and we will sort it out with you.",
       "",
       `If the invoice is not paid or discussed by that date, ${us(ctx)} may claim statutory interest and compensation under the Late Payment of Commercial Debts (Interest) Act 1998, at 8% a year above the Bank of England base rate, from the date the payment was due.`,

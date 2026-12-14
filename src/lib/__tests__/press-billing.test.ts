@@ -68,7 +68,7 @@ describe("press billing", () => {
 
   it("offers a follow-up only on a suite quote or invoice", () => {
     expect(followUpsFor("quote")).toEqual(["invoice-from-quote"]);
-    expect(followUpsFor("invoice")).toEqual(["next-invoice"]);
+    expect(followUpsFor("invoice")).toEqual(["next-invoice", "reminder-from-invoice", "receipt-from-invoice", "credit-from-invoice"]);
     expect(followUpsFor("deposit-invoice")).toEqual([]);
     expect(followUpsFor(undefined)).toEqual([]);
   });

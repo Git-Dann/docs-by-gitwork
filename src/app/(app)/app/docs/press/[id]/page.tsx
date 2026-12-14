@@ -4,8 +4,11 @@ import { AppShell } from "@/components/app-shell";
 import { PressEditor } from "@/components/docs-suite/press-editor";
 import { PressShareControls } from "@/components/docs-suite/press-share-controls";
 import { PressSuiteActions } from "@/components/docs-suite/press-suite-actions";
+import { invoicePayment } from "@/lib/press-billing";
 import { canShareDocs, canUseBusinessSuite, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { prisma } from "@/lib/prisma";
 
 export const dynamic = "force-dynamic";
 
@@ -28,6 +31,21 @@ export default async function PressDocumentPage({
   const document = await loadDocumentForViewer(user, id).catch(() => null);
   if (!document || document.documentType !== "PRESS") notFound();
 
+  // Who "Email it" addresses (§342): an invoice goes to the client's accounts address when they
+  // have one, anything else to their main contact. Read inside the document's own workspace.
+  const pressSuite = (document.metadata as { pressSuite?: unknown } | null)?.pressSuite;
+  const [client, identity] = await Promise.all([
+    document.clientId
+      ? prisma.workspaceClient.findFirst({
+          where: { id: document.clientId, workspaceId: document.workspaceId },
+          select: { invoiceEmail: true, primaryContactEmail: true, primaryContactName: true },
+        })
+      : null,
+    loadWorkspaceIdentity(document.workspaceId),
+  ]);
+  const isInvoice = pressSuite === "invoice" || pressSuite === "deposit-invoice";
+  const emailTo = (isInvoice ? client?.invoiceEmail || client?.primaryContactEmail : client?.primaryContactEmail) || null;
+
   return (
     <AppShell title={document.title} hideContentHeader mainClassName="min-h-0 flex-1 overflow-hidden p-0">
       <PressEditor
@@ -38,7 +56,8 @@ export default async function PressDocumentPage({
             {user && canUseBusinessSuite(user) ? (
               <PressSuiteActions
                 documentId={id}
-                pressSuite={(document.metadata as { pressSuite?: unknown } | null)?.pressSuite}
+                pressSuite={pressSuite}
+                payment={invoicePayment(document.metadata)}
               />
             ) : null}
             <PressShareControls
@@ -47,6 +66,13 @@ export default async function PressDocumentPage({
               canSeeAnalytics={user ? canUseBusinessSuite(user) : false}
               initialToken={document.shareToken ?? null}
               initiallyShared={Boolean(document.isShared)}
+              email={{
+                to: emailTo,
+                toName: emailTo && emailTo === client?.primaryContactEmail ? (client?.primaryContactName ?? null) : null,
+                documentLabel: document.documentNumber ? `${document.productName ?? "Document"} ${document.documentNumber}` : document.title,
+                fromName: user?.name ?? null,
+                businessName: identity.companyName,
+              }}
             />
           </>
         }

@@ -8,7 +8,7 @@
  * invoice says `[Sort code]`, not a made-up number.
  */
 
-import { DEFAULT_BILLING, type BillingSettings, type SuiteMoney } from "@/lib/press-billing";
+import { DEFAULT_BILLING, type BillingSettings, type SuiteItem, type SuiteMoney } from "@/lib/press-billing";
 import type { WorkspaceIdentity } from "@/lib/workspace-identity";
 import { registeredPartyDetailLinesFor } from "@/lib/workspace-identity";
 
@@ -45,6 +45,17 @@ export interface SuiteContext {
   billing?: BillingSettings;
   /** Priced lines entered when the quote or invoice was made (§340). */
   money?: SuiteMoney;
+  /** The invoice a reminder, receipt or credit note is written against (§342). */
+  against?: SuiteInvoiceRef;
+}
+
+/** An invoice, as a document raised from it needs it. */
+export interface SuiteInvoiceRef {
+  number: string;
+  date: Date;
+  dueAt: Date | null;
+  items: SuiteItem[];
+  vatRate: number;
 }
 
 /** Days from the invoice date to the due date. */

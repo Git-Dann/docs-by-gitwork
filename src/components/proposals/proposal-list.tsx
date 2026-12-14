@@ -96,6 +96,7 @@ function DocLink({
 import { StatusBadge } from "@/components/status-badge";
 import { NewDocumentGallery } from "@/components/docs-suite/business-suite-gallery";
 import { toneFor } from "@/lib/doc-tone";
+import { paymentState, type InvoicePayment } from "@/lib/press-billing";
 import type { DocumentType } from "@/types/proposal";
 
 const statusOptions = [
@@ -1574,10 +1575,37 @@ function DocCard({
         </div>
       </div>
       <div className="mt-auto flex items-center justify-between gap-2 border-t border-[var(--border-3)] px-3.5 py-2">
-        <StatusBadge status={proposal.status} />
+        <span className="flex min-w-0 items-center gap-1.5">
+          <StatusBadge status={proposal.status} />
+          {proposal.payment ? <PaymentBadge payment={proposal.payment} /> : null}
+        </span>
         <VisibilityTag doc={proposal} className="justify-end" />
       </div>
     </article>
+  );
+}
+
+/** A suite invoice's state on its card (§342): paid, overdue, or when it falls due. */
+function PaymentBadge({ payment }: { payment: InvoicePayment }) {
+  const state = paymentState(payment);
+  if (state === "unknown") return null;
+  const label =
+    state === "paid"
+      ? "Paid"
+      : state === "overdue"
+        ? "Overdue"
+        : `Due ${new Date(payment.dueAt!).toLocaleDateString("en-GB", { day: "numeric", month: "short", timeZone: "Europe/London" })}`;
+  return (
+    <span
+      className={cn(
+        "inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11.5px] font-medium",
+        state === "paid" && "bg-emerald-500/10 text-emerald-700 dark:text-emerald-400",
+        state === "overdue" && "bg-rose-500/10 text-rose-700 dark:text-rose-400",
+        state === "due" && "bg-[var(--surface-1)] text-[var(--text-3)]",
+      )}
+    >
+      {label}
+    </span>
   );
 }
 
