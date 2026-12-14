@@ -32,6 +32,18 @@ export const TextColorExtension = createMarkExtension({
           if (hexMatch) {
             return { rgb: hexMatch[1].toUpperCase() };
           }
+          // FOUNDRY (§344): the browser hands parseDOM its normalised value, so an inline
+          // `color:#6B52FF` arrives as `rgb(107, 82, 255)`. Without this, colour pasted from any
+          // web page (and Press's own Insert → Signature / House blocks) was silently dropped.
+          const rgbMatch = colorValue.match(/rgba?\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})\s*(?:,\s*([\d.]+)\s*)?\)/);
+          if (rgbMatch) {
+            if (rgbMatch[4] !== undefined && Number(rgbMatch[4]) === 0) return false;
+            const hex = rgbMatch
+              .slice(1, 4)
+              .map((n) => Math.min(255, Number(n)).toString(16).padStart(2, '0'))
+              .join('');
+            return { rgb: hex.toUpperCase() };
+          }
           return false;
         },
       },

@@ -51,6 +51,7 @@ export default async function PressDocumentPage({
       <PressEditor
         documentId={id}
         author={user?.name ?? undefined}
+        canSign={user ? canShareDocs(user) : false}
         toolbarExtra={
           <>
             {user && canUseBusinessSuite(user) ? (

@@ -700,8 +700,10 @@ export function NewDocumentGallery({
                     onChange={(e) => setQuery(e.target.value)}
                     onKeyDown={(e) => {
                       if (e.key === "Escape" && query) {
-                        // First Escape clears the search; the next one closes the dialog.
+                        // First Escape clears the search; the next one closes the dialog. The
+                        // dialog listens on `document` too, so stop the event outright (§344).
                         e.preventDefault();
+                        e.nativeEvent.stopImmediatePropagation();
                         setQuery("");
                       }
                     }}
