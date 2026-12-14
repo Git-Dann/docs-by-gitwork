@@ -2,14 +2,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { GITWORK_IDENTITY } from "@/lib/workspace-identity";
 
 const h = vi.hoisted(() => ({
-  source: null as null | { id: string; clientId: string | null; documentNumber: string | null; metadata: unknown },
+  source: null as null | { id: string; clientId: string | null; documentNumber: string | null; metadata: unknown; createdAt?: Date },
   create: vi.fn(),
+  update: vi.fn(),
   findSource: vi.fn(),
 }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    document: { findFirst: h.findSource, create: h.create },
+    document: { findFirst: h.findSource, create: h.create, update: h.update },
     workspaceClient: { findFirst: vi.fn(async () => ({ id: "c1", name: "Big Wedge" })) },
   },
 }));
@@ -24,13 +25,14 @@ const { createSuiteFollowUp } = await import("@/server/documents/press-suite/cre
 
 const items = [{ description: "Build", quantity: 1, unitPrice: 1000 }];
 type Written = { clientId: string | null; documentNumber: string; documentType: string; metadata: Record<string, unknown> & { pressSuiteMoney?: unknown } };
-const run = async (kind: "invoice-from-quote" | "next-invoice") =>
+const run = async (kind: "invoice-from-quote" | "next-invoice" | "reminder-from-invoice" | "receipt-from-invoice" | "credit-from-invoice") =>
   (await createSuiteFollowUp({ workspaceId: "w1", sourceId: "s1", kind, ownerId: "u1", author: { name: "Dan", email: "dan@x.test" } })) as unknown as Written | null;
 
 describe("suite follow-ups", () => {
   beforeEach(() => {
     h.findSource.mockReset().mockImplementation(async () => h.source);
     h.create.mockReset().mockImplementation(async ({ data }) => data);
+    h.update.mockReset().mockImplementation(async ({ data }) => data);
   });
 
   it("an invoice from a quote keeps the client and lines, and names the quote", async () => {
@@ -61,5 +63,39 @@ describe("suite follow-ups", () => {
     h.source = null;
     expect(await run("next-invoice")).toBeNull();
     expect(h.create).not.toHaveBeenCalled();
+  });
+
+  const invoice = (meta: Record<string, unknown> = {}) => ({
+    id: "s1",
+    clientId: "c1",
+    documentNumber: "INV-2026-006",
+    createdAt: new Date("2026-11-01T10:00:00Z"),
+    metadata: { pressSuite: "invoice", pressSuiteMoney: { items, vatRate: 20 }, pressSuiteDueAt: "2026-12-01T00:00:00.000Z", ...meta },
+  });
+
+  it("a receipt is written against the invoice, and marks it paid (§342)", async () => {
+    h.source = invoice();
+    const data = await run("receipt-from-invoice");
+    expect(data!.metadata).toMatchObject({ pressSuite: "receipt", pressSuiteFrom: "s1" });
+    expect(h.update).toHaveBeenCalledTimes(1);
+    const written = h.update.mock.calls[0]![0] as { where: { id: string }; data: { metadata: Record<string, unknown> } };
+    expect(written.where.id).toBe("s1");
+    expect(typeof written.data.metadata.pressSuitePaidAt).toBe("string");
+    expect(written.data.metadata.pressSuiteMoney).toEqual({ items, vatRate: 20 });
+  });
+
+  it("an invoice already paid keeps its paid date when a second receipt is made", async () => {
+    h.source = invoice({ pressSuitePaidAt: "2026-11-20T00:00:00.000Z" });
+    await run("receipt-from-invoice");
+    expect(h.update).not.toHaveBeenCalled();
+  });
+
+  it("a reminder and a credit note don't touch the invoice, and refuse a quote", async () => {
+    h.source = invoice();
+    expect((await run("reminder-from-invoice"))!.metadata.pressSuite).toBe("payment-reminder");
+    expect((await run("credit-from-invoice"))!.metadata.pressSuite).toBe("credit-note");
+    expect(h.update).not.toHaveBeenCalled();
+    h.source = { ...invoice(), metadata: { pressSuite: "quote" } };
+    expect(await run("reminder-from-invoice")).toBeNull();
   });
 });

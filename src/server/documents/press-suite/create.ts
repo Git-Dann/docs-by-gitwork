@@ -11,11 +11,19 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { suiteTemplate } from "@/lib/press-suite";
-import { FOLLOW_UP_SOURCE, PRICED_TEMPLATES, readSuiteMoney, type SuiteFollowUp, type SuiteMoney } from "@/lib/press-billing";
+import {
+  FOLLOW_UP,
+  INVOICE_TEMPLATES,
+  PRICED_TEMPLATES,
+  invoicePayment,
+  readSuiteMoney,
+  type SuiteFollowUp,
+  type SuiteMoney,
+} from "@/lib/press-billing";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { loadBilling } from "@/server/workspace-billing";
 import { buildSuiteDocument, draftSuiteDocument } from "@/server/documents/press-suite/build";
-import type { SuiteClient, SuiteContext } from "@/server/documents/press-suite/context";
+import { addDays, type SuiteClient, type SuiteContext, type SuiteInvoiceRef } from "@/server/documents/press-suite/context";
 import { allocateSuiteNumber } from "@/server/documents/press-suite/numbering";
 import { proposalInclude } from "@/server/proposals";
 
@@ -51,6 +59,10 @@ export interface CreateSuiteInput {
   title?: string;
   /** Priced lines for a quote or an invoice (§340). Ignored by every other template. */
   money?: SuiteMoney | null;
+  /** The invoice a reminder, receipt or credit note is raised against (§342). */
+  against?: SuiteInvoiceRef | null;
+  /** The document this one was raised from, kept on metadata for the trail. */
+  fromDocumentId?: string;
 }
 
 export async function createSuiteDocument(input: CreateSuiteInput) {
@@ -71,7 +83,17 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
   // second, or the same number in another workspace) moves on to the next number and tries again.
   for (let attempt = 0; ; attempt++) {
     const documentNumber = await allocateSuiteNumber(input.workspaceId, template, attempt);
-    const ctx: SuiteContext = { identity, client: suiteClient, documentNumber, date: new Date(), author: input.author, billing, money };
+    const date = new Date();
+    const ctx: SuiteContext = {
+      identity,
+      client: suiteClient,
+      documentNumber,
+      date,
+      author: input.author,
+      billing,
+      money,
+      against: input.against ?? undefined,
+    };
     const draft = draftSuiteDocument(template.id, ctx);
     const pressDoc = Buffer.from(await buildSuiteDocument(template.id, ctx, draft));
     try {
@@ -95,6 +117,9 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
             owner: input.author.name,
             pressSuite: template.id,
             ...(money ? { pressSuiteMoney: { ...money } } : {}),
+            // When an invoice falls due, fixed at the terms in force when it was written (§342).
+            ...(INVOICE_TEMPLATES.has(template.id) ? { pressSuiteDueAt: addDays(date, billing.paymentDays).toISOString() } : {}),
+            ...(input.fromDocumentId ? { pressSuiteFrom: input.fromDocumentId } : {}),
           },
         },
         include: proposalInclude,
@@ -107,9 +132,16 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
 }
 
 /**
- * Raise an invoice from a quote, or the next invoice after one: the same client and the priced
- * lines the source was made with, a fresh number and today's date. An invoice from a quote names
- * the quote's number. The source is read inside the caller's workspace only.
+ * A follow-up (§340, §342): a new suite document raised from a quote or an invoice, for the same
+ * client, with a fresh number and today's date.
+ *
+ *  · invoice from a quote, or the next invoice: the source's priced lines; from a quote, the quote's
+ *    number is named in the invoice.
+ *  · payment reminder, receipt, credit note: written against the invoice, with its number, date,
+ *    due date and lines. A receipt also marks the invoice paid, since it says it was.
+ *
+ * The source is read inside the caller's workspace only. Lines are the ones the source was created
+ * with, not later edits in Press.
  */
 export async function createSuiteFollowUp(input: {
   workspaceId: string;
@@ -119,34 +151,67 @@ export async function createSuiteFollowUp(input: {
   author: { name: string; email: string };
 }) {
   const source = await prisma.document.findFirst({
-    where: {
-      id: input.sourceId,
-      workspaceId: input.workspaceId,
-      documentType: "PRESS",
-      archivedAt: null,
-    },
-    select: { id: true, clientId: true, documentNumber: true, metadata: true },
+    where: { id: input.sourceId, workspaceId: input.workspaceId, documentType: "PRESS", archivedAt: null },
+    select: { id: true, clientId: true, documentNumber: true, metadata: true, createdAt: true },
   });
-  const suite = (source?.metadata as { pressSuite?: unknown } | null)
-    ?.pressSuite;
-  if (!source || suite !== FOLLOW_UP_SOURCE[input.kind]) return null;
+  const plan = FOLLOW_UP[input.kind];
+  const suite = (source?.metadata as { pressSuite?: unknown } | null)?.pressSuite;
+  if (!source || suite !== plan.from) return null;
   const money = readSuiteMoney(source.metadata);
-  return createSuiteDocument({
+  const common = {
     workspaceId: input.workspaceId,
-    templateId: "invoice",
     ownerId: input.ownerId,
     author: input.author,
     clientId: source.clientId,
-    money:
-      input.kind === "invoice-from-quote"
-        ? {
-            items: money?.items ?? [],
-            vatRate:
-              money?.vatRate ?? (await loadBilling(input.workspaceId)).vatRate,
-            fromQuote: source.documentNumber ?? undefined,
-          }
-        : money
-          ? { items: money.items, vatRate: money.vatRate }
-          : null,
+    fromDocumentId: source.id,
+  };
+
+  if (input.kind === "invoice-from-quote" || input.kind === "next-invoice") {
+    return createSuiteDocument({
+      ...common,
+      templateId: plan.to,
+      money:
+        input.kind === "invoice-from-quote"
+          ? {
+              items: money?.items ?? [],
+              vatRate: money?.vatRate ?? (await loadBilling(input.workspaceId)).vatRate,
+              fromQuote: source.documentNumber ?? undefined,
+            }
+          : money
+            ? { items: money.items, vatRate: money.vatRate }
+            : null,
+    });
+  }
+
+  const payment = invoicePayment(source.metadata);
+  const against: SuiteInvoiceRef = {
+    number: source.documentNumber ?? "",
+    date: source.createdAt,
+    dueAt: payment?.dueAt ? new Date(payment.dueAt) : null,
+    items: money?.items ?? [],
+    vatRate: money?.vatRate ?? (await loadBilling(input.workspaceId)).vatRate,
+  };
+  const created = await createSuiteDocument({ ...common, templateId: plan.to, against });
+  if (input.kind === "receipt-from-invoice" && !payment?.paidAt) {
+    await setInvoicePaid(input.workspaceId, source.id, true);
+  }
+  return created;
+}
+
+/**
+ * Mark a suite invoice paid, or not paid (§342). Stamped on its metadata, so it needs no column and
+ * travels with the document. Returns the new payment facts, or null if it isn't a suite invoice in
+ * this workspace.
+ */
+export async function setInvoicePaid(workspaceId: string, documentId: string, paid: boolean) {
+  const doc = await prisma.document.findFirst({
+    where: { id: documentId, workspaceId, documentType: "PRESS" },
+    select: { id: true, metadata: true },
   });
+  if (!doc || !invoicePayment(doc.metadata)) return null;
+  const metadata = { ...(doc.metadata as Record<string, unknown>) };
+  if (paid) metadata.pressSuitePaidAt = new Date().toISOString();
+  else delete metadata.pressSuitePaidAt;
+  await prisma.document.update({ where: { id: doc.id }, data: { metadata: metadata as Prisma.InputJsonValue } });
+  return invoicePayment(metadata);
 }

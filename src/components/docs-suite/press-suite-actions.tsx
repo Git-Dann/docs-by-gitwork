@@ -1,40 +1,50 @@
 "use client";
 
 /**
- * The business suite's follow-ups in the Press toolbar (§340): "Invoice this quote" on a suite
- * quote, "Next invoice" on a suite invoice. Each writes a new invoice for the same client with the
- * lines the source was created with, a fresh number and today's date, and opens it. Admins and
- * Super Admins only; the route checks again.
+ * The business suite's next steps in the Press toolbar (§340, §342). Admins and Super Admins only;
+ * the routes check again.
+ *
+ *  · On a suite quote: "Invoice this quote".
+ *  · On a suite invoice: a paid / not paid switch, and a "Next step" menu with the next invoice, a
+ *    payment reminder, a receipt and a credit note, each written against this invoice.
+ *
+ * Every follow-up writes a new document for the same client and opens it.
  */
 
-import { DocumentDuplicateIcon } from "@heroicons/react/24/outline";
+import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import { CheckCircleIcon, ChevronDownIcon, DocumentDuplicateIcon } from "@heroicons/react/24/outline";
+import { CheckCircleIcon as CheckCircleSolid } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
+import { menuItem, menuPanel } from "@/components/ui/menu-styles";
+import { cn } from "@/lib/format";
 import {
+  FOLLOW_UP,
   FOLLOW_UP_LABEL,
   followUpsFor,
+  paymentState,
+  type InvoicePayment,
   type SuiteFollowUp,
 } from "@/lib/press-billing";
 
-const HINT: Record<SuiteFollowUp, string> = {
-  "invoice-from-quote":
-    "A new invoice for this client, with this quote's lines and its number as the reference",
-  "next-invoice":
-    "A new invoice for this client with the same lines, a new number and today's date",
-};
+const BTN = "app-button app-button-secondary app-button-sm";
 
 export function PressSuiteActions({
   documentId,
   pressSuite,
+  payment: initialPayment,
 }: {
   documentId: string;
   pressSuite: unknown;
+  /** Set for a suite invoice. */
+  payment?: InvoicePayment | null;
 }) {
   const router = useRouter();
-  const [busy, setBusy] = useState<SuiteFollowUp | null>(null);
+  const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [payment, setPayment] = useState(initialPayment ?? null);
   const actions = followUpsFor(pressSuite);
-  if (!actions.length) return null;
+  if (!actions.length && !payment) return null;
 
   async function run(kind: SuiteFollowUp) {
     if (busy) return;
@@ -47,30 +57,83 @@ export function PressSuiteActions({
         body: JSON.stringify({ kind }),
       });
       const j = await r.json().catch(() => null);
-      if (!r.ok || !j?.proposal?.id)
-        throw new Error(j?.error ?? "Could not write the invoice.");
+      if (!r.ok || !j?.proposal?.id) throw new Error(j?.error ?? "Could not write it.");
       router.push(`/app/docs/press/${j.proposal.id}`);
     } catch (e) {
-      setError(e instanceof Error ? e.message : "Could not write the invoice.");
+      setError(e instanceof Error ? e.message : "Could not write it.");
       setBusy(null);
     }
   }
 
+  async function togglePaid() {
+    if (busy || !payment) return;
+    setBusy("paid");
+    setError(null);
+    try {
+      const r = await fetch(`/api/documents/${documentId}/suite-payment`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ paid: !payment.paidAt }),
+      });
+      const j = await r.json().catch(() => null);
+      if (!r.ok || !j?.payment) throw new Error(j?.error ?? "Could not change it.");
+      setPayment(j.payment);
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "Could not change it.");
+    } finally {
+      setBusy(null);
+    }
+  }
+
+  const state = payment ? paymentState(payment) : null;
+  // A quote has one next step, so it is a button; an invoice has four, so they share a menu.
+  const single = actions.length === 1 ? actions[0] : null;
+
   return (
     <>
-      {actions.map((kind) => (
+      {payment ? (
         <button
-          key={kind}
           type="button"
-          title={HINT[kind]}
-          className="app-button app-button-secondary app-button-sm"
+          className={cn(BTN, state === "overdue" && "text-[var(--danger-700)]")}
+          aria-pressed={Boolean(payment.paidAt)}
+          title={payment.paidAt ? "Paid. Click to mark it not paid." : "Mark this invoice paid"}
           disabled={busy !== null}
-          onClick={() => void run(kind)}
+          onClick={() => void togglePaid()}
         >
-          <DocumentDuplicateIcon className="h-4 w-4" aria-hidden />
-          {busy === kind ? "Writing…" : FOLLOW_UP_LABEL[kind]}
+          {payment.paidAt ? (
+            <CheckCircleSolid className="h-4 w-4 text-[var(--success-500)]" aria-hidden />
+          ) : (
+            <CheckCircleIcon className="h-4 w-4" aria-hidden />
+          )}
+          {payment.paidAt ? "Paid" : state === "overdue" ? "Overdue: mark paid" : "Mark paid"}
         </button>
-      ))}
+      ) : null}
+
+      {single ? (
+        <button type="button" title={FOLLOW_UP[single].hint} className={BTN} disabled={busy !== null} onClick={() => void run(single)}>
+          <DocumentDuplicateIcon className="h-4 w-4" aria-hidden />
+          {busy === single ? "Writing…" : FOLLOW_UP_LABEL[single]}
+        </button>
+      ) : actions.length ? (
+        <Menu>
+          <MenuButton className={BTN} disabled={busy !== null}>
+            <DocumentDuplicateIcon className="h-4 w-4" aria-hidden />
+            {busy && busy !== "paid" ? "Writing…" : "Next step"}
+            <ChevronDownIcon className="h-3.5 w-3.5" aria-hidden />
+          </MenuButton>
+          <MenuItems anchor="bottom end" className={cn(menuPanel, "w-72")}>
+            {actions.map((kind) => (
+              <MenuItem key={kind}>
+                <button type="button" className={cn(menuItem, "flex-col items-start gap-0.5")} onClick={() => void run(kind)}>
+                  <span className="font-medium text-[var(--text-1)]">{FOLLOW_UP_LABEL[kind]}</span>
+                  <span className="text-[12px] leading-snug text-[var(--text-3)]">{FOLLOW_UP[kind].hint}</span>
+                </button>
+              </MenuItem>
+            ))}
+          </MenuItems>
+        </Menu>
+      ) : null}
+
       {error ? (
         <span role="alert" className="text-[12px] text-[var(--danger-500)]">
           {error}

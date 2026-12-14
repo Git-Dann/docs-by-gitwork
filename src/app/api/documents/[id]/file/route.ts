@@ -75,6 +75,9 @@ export async function PUT(request: NextRequest, context: RouteContext) {
     if (existing.documentType === "PRESS") {
       const bytes = Buffer.from(await request.arrayBuffer());
       if (bytes.byteLength === 0) return apiError("A document is required", 400);
+      // A .docx is a zip: anything else (a .doc, a PDF, a renamed file) would save, then fail to
+      // open for everyone (§342).
+      if (bytes[0] !== 0x50 || bytes[1] !== 0x4b) return apiError("That isn't a Word (.docx) document.", 415);
       if (bytes.byteLength > MAX_PRESS_BYTES) {
         return apiError(
           `That document is ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB — too large to save.`,

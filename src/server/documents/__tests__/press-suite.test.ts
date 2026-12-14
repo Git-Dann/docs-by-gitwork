@@ -261,3 +261,40 @@ describe("money on suite documents (§340)", () => {
     }
   });
 });
+
+describe("documents raised against an invoice (§342)", () => {
+  const items = [{ description: "Build | launch", quantity: 2, unitPrice: 1000 }];
+  const against = {
+    number: "INV-2026-004",
+    date: new Date("2026-11-01T10:00:00Z"),
+    dueAt: new Date("2026-12-01T00:00:00Z"),
+    items,
+    vatRate: 20,
+  };
+
+  it("the reminder names the invoice, its dates and what is owed, and greets the contact", () => {
+    const body = draftSuiteDocument("payment-reminder", ctx({ against })).body;
+    expect(body).toContain("Dear Sam,");
+    expect(body).toMatch(/\| INV-2026-004 \| 1 November 2026 \| 1 December 2026 \| £2,400\.00 \|/);
+    expect(body).not.toContain("[INV-0000-000]");
+  });
+
+  it("the receipt is for the invoice total, paid in full", () => {
+    const body = draftSuiteDocument("receipt", ctx({ against })).body;
+    expect(body).toContain("INV-2026-004");
+    expect(body).toContain("**£2,400.00**");
+  });
+
+  it("the credit note starts from the invoice's lines, with a pipe made safe", () => {
+    const body = draftSuiteDocument("credit-note", ctx({ against })).body;
+    expect(body).toContain("| Build / launch | £2,000.00 |");
+    expect(body).toContain("**Total credited (GBP)** | **£2,400.00**");
+    expect(body).toContain("Against invoice");
+  });
+
+  it("without an invoice they keep their placeholders", () => {
+    expect(draftSuiteDocument("payment-reminder", ctx()).body).toContain("INV-0000-000");
+    expect(draftSuiteDocument("credit-note", ctx()).body).toContain("[£0.00]");
+  });
+});
+

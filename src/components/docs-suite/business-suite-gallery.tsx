@@ -12,6 +12,7 @@
 
 import {
   ArrowLeftIcon,
+  ArrowUpTrayIcon,
   BanknotesIcon,
   BriefcaseIcon,
   ClipboardDocumentListIcon,
@@ -23,10 +24,10 @@ import {
   UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
-import { useEffect, useMemo, useState, type ComponentType } from "react";
+import { useEffect, useMemo, useRef, useState, type ComponentType } from "react";
 import { Modal } from "@/components/ui/modal";
 import { useClientList } from "@/hooks/use-proposals";
-import { createProposal } from "@/lib/api";
+import { createProposal, deleteProposal } from "@/lib/api";
 import { tone, type ToneName } from "@/lib/doc-tone";
 import { documentHref } from "@/lib/document-href";
 import { cn } from "@/lib/format";
@@ -56,7 +57,7 @@ const GROUP_LOOK: Record<"Start" | SuiteGroup, { icon: Icon; tone: ToneName }> =
   };
 
 interface StartCard {
-  id: "blank" | "deck";
+  id: "blank" | "deck" | "import";
   name: string;
   description: string;
   tag: string;
@@ -71,6 +72,13 @@ const START: StartCard[] = [
       "A Word document with the house cover, header and footer. Or open a .docx from File → Open once it's made.",
     tag: "DOCX",
     icon: DocumentTextIcon,
+  },
+  {
+    id: "import",
+    name: "Open a .docx",
+    description: "Bring in a Word document, a client's own or an old template, and carry on editing it in Press.",
+    tag: "IMPORT",
+    icon: ArrowUpTrayIcon,
   },
   {
     id: "deck",
@@ -129,6 +137,9 @@ function CardFace({
     </>
   );
 }
+
+/** Matches the server's MAX_PRESS_BYTES (press-body.ts), which can't be imported into the browser. */
+const MAX_IMPORT_BYTES = 25 * 1024 * 1024;
 
 const emptyItem = (): SuiteItem => ({
   description: "",
@@ -203,7 +214,39 @@ export function NewDocumentGallery({
     onClose();
   }
 
+  const fileInput = useRef<HTMLInputElement>(null);
+
+  /** Open a .docx (§342): a new Press document whose file is the one chosen, named after it. */
+  async function importDocx(file: File) {
+    if (busy) return;
+    setError(null);
+    if (!/\.docx$/i.test(file.name)) return setError("Choose a Word document (.docx). Older .doc files need saving as .docx first.");
+    if (file.size > MAX_IMPORT_BYTES) return setError(`That file is ${(file.size / 1024 / 1024).toFixed(1)}MB; the most Press can hold is 25MB.`);
+    setBusy("import");
+    let createdId: string | null = null;
+    try {
+      const title = file.name.replace(/\.docx$/i, "").trim() || "Imported document";
+      const { proposal } = await createProposal({ title, documentType: "PRESS" });
+      createdId = proposal.id;
+      const r = await fetch(`/api/documents/${proposal.id}/file`, { method: "PUT", body: file });
+      if (!r.ok) {
+        const j = await r.json().catch(() => null);
+        throw new Error(j?.error ?? "Could not read that document.");
+      }
+      router.push(documentHref(proposal));
+    } catch (cause) {
+      // Don't leave an empty document behind for a file that never arrived.
+      if (createdId) await deleteProposal(createdId).catch(() => undefined);
+      setError(cause instanceof Error ? cause.message : "Could not open that document.");
+      setBusy(null);
+    }
+  }
+
   async function startBlank(card: StartCard) {
+    if (card.id === "import") {
+      fileInput.current?.click();
+      return;
+    }
     if (busy) return;
     setBusy(card.id);
     setError(null);
@@ -461,7 +504,7 @@ export function NewDocumentGallery({
                     to replace.
                   </>
                 ) : (
-                  <>A Word document in the house style, or a slide deck.</>
+                  <>A Word document in the house style, a .docx of your own, or a slide deck.</>
                 )}
               </p>
               {canUseSuite ? (
@@ -532,13 +575,25 @@ export function NewDocumentGallery({
                             description={card.description}
                             tag={card.tag}
                             icon={card.icon}
-                            toneName={card.id === "deck" ? "violet" : "blue"}
-                            cta={busy === card.id ? "Creating…" : "Create"}
+                            toneName={card.id === "deck" ? "violet" : card.id === "import" ? "slate" : "blue"}
+                            cta={busy === card.id ? (card.id === "import" ? "Opening…" : "Creating…") : card.id === "import" ? "Choose a file" : "Create"}
                           />
                         </button>
                       </li>
                     ))}
                   </ul>
+                  <input
+                    ref={fileInput}
+                    type="file"
+                    accept=".docx,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+                    className="hidden"
+                    aria-label="Choose a .docx to open"
+                    onChange={(e) => {
+                      const file = e.target.files?.[0];
+                      e.target.value = "";
+                      if (file) void importDocx(file);
+                    }}
+                  />
                 </section>
               ) : null}
               {groups.map((group) => (

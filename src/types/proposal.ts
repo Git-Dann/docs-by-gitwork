@@ -979,6 +979,8 @@ export interface ProposalListItem {
   sharedWithCount?: number;
   /** How the viewer comes to see it: theirs, set to everyone, shared with them, or admin-only. */
   access?: DocumentAccess;
+  /** A business-suite invoice's total, due date and whether it is paid (§342). Null otherwise. */
+  payment?: { total: number | null; dueAt: string | null; paidAt: string | null } | null;
   /** Sharing state — set on the Portal client-detail list (powers the doc-actions popup's
    *  "View share page" + "Add to wiki"). Undefined on the generic Docs list. */
   isShared?: boolean;

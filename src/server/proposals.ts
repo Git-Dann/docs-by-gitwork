@@ -1,4 +1,5 @@
 import { documentAccessFor } from "@/lib/document-access";
+import { invoicePayment } from "@/lib/press-billing";
 import {
   DocumentStatus,
   LinkType,
@@ -255,6 +256,8 @@ export const proposalListSelect = {
   // Visible-block count for the card meta readout, and how many people it's shared with (§279).
   // Cheap aggregates, no heavy JSON on the wire.
   _count: { select: { sections: true, members: true } },
+  // Read on the server only, for a suite invoice's paid / due state (§342). Not sent as is.
+  metadata: true,
 } satisfies Prisma.DocumentSelect;
 
 /**
@@ -295,6 +298,7 @@ export function serializeProposalListItem(proposal: ProposalListRow, viewerId: s
     sectionCount: proposal._count?.sections ?? 0,
     visibility: proposal.visibility,
     sharedWithCount: proposal._count?.members ?? 0,
+    payment: invoicePayment(proposal.metadata),
     access: documentAccessFor(viewerId, {
       ownerId: proposal.ownerId,
       visibility: proposal.visibility,

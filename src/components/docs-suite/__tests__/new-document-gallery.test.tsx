@@ -5,10 +5,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
-const h = vi.hoisted(() => ({ push: vi.fn(), create: vi.fn() }));
+const h = vi.hoisted(() => ({ push: vi.fn(), create: vi.fn(), del: vi.fn() }));
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: h.push }) }));
 vi.mock("@/hooks/use-proposals", () => ({ useClientList: () => ({ data: { clients: [{ id: "c1", name: "Big Wedge" }] } }) }));
-vi.mock("@/lib/api", () => ({ createProposal: h.create }));
+vi.mock("@/lib/api", () => ({ createProposal: h.create, deleteProposal: h.del }));
 
 const { NewDocumentGallery } = await import("@/components/docs-suite/business-suite-gallery");
 
@@ -30,6 +30,7 @@ const click = async (el: Element | undefined) => {
 
 beforeEach(() => {
   h.push.mockReset();
+  h.del.mockReset().mockResolvedValue(undefined);
   h.create.mockReset().mockResolvedValue({ proposal: { id: "new1", documentType: "PRESS" } });
   vi.stubGlobal("fetch", vi.fn(async () => ({ ok: true, json: async () => ({ terms: { paymentDays: 30, vatRate: 20 }, hasBankDetails: false }) })));
 });
@@ -100,4 +101,38 @@ describe("New document gallery", () => {
     await click(byText(/^Skip, fill in later/));
     expect(h.create).toHaveBeenCalledWith(expect.objectContaining({ pressSuite: "invoice", pressSuiteMoney: undefined }));
   });
+
+  const choose = async (file: File) => {
+    const input = document.querySelector<HTMLInputElement>('input[type="file"]');
+    expect(input).toBeTruthy();
+    Object.defineProperty(input!, "files", { value: [file], configurable: true });
+    await act(async () => input!.dispatchEvent(new Event("change", { bubbles: true })));
+    await act(async () => {});
+  };
+
+  it("opening a .docx makes a Press document named after it, uploads the file, and opens it (§342)", async () => {
+    await render(false);
+    expect(byText(/^Open a \.docx/)).toBeTruthy();
+    await choose(new File(["PK..."], "Statement of work.docx"));
+    expect(h.create).toHaveBeenCalledWith({ title: "Statement of work", documentType: "PRESS" });
+    expect(fetch).toHaveBeenCalledWith("/api/documents/new1/file", expect.objectContaining({ method: "PUT" }));
+    expect(h.push).toHaveBeenCalledWith("/app/docs/press/new1");
+  });
+
+  it("a file that isn't a .docx is refused before anything is made", async () => {
+    await render(false);
+    await choose(new File(["x"], "notes.pdf"));
+    expect(h.create).not.toHaveBeenCalled();
+    expect(document.body.textContent).toMatch(/Choose a Word document/);
+  });
+
+  it("an upload the server refuses leaves no empty document behind", async () => {
+    vi.stubGlobal("fetch", vi.fn(async () => ({ ok: false, json: async () => ({ error: "That isn't a Word (.docx) document." }) })));
+    await render(false);
+    await choose(new File(["x"], "broken.docx"));
+    expect(h.del).toHaveBeenCalledWith("new1");
+    expect(h.push).not.toHaveBeenCalled();
+    expect(document.body.textContent).toContain("That isn't a Word (.docx) document.");
+  });
 });
+
