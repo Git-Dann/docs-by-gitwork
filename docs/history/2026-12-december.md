@@ -5201,3 +5201,18 @@ groups.
 
 Tests: `color-alpha.test.ts` reads and writes the hex forms.
 
+## §349 — A see-through gradient stop really is see-through
+
+§348 let a gradient stop be see-through, but a shape filled from black to clear still drew solid
+black. `resolveFill` painted the gradient's first colour underneath it as a background colour, so
+every clear part of the gradient showed that colour.
+
+- A gradient now paints nothing underneath it (`backgroundColor: transparent`). A solid fill keeps
+  its colour.
+- Opaque gradients look exactly as they did.
+- An export still uses the design background's first colour as its backdrop (`fillBase`), as
+  before.
+
+Tests: `config.test.ts` checks that a gradient's under-colour is transparent and that a clear stop
+is passed through.
+

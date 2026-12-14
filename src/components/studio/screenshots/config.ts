@@ -201,7 +201,10 @@ export function resolveFill(fill: Fill): { backgroundColor: string; backgroundIm
   const spot = fill.spotlight ? spotlightCss(fill.spotlight) : null;
   const base = baseImage(fill);
   const image = [spot, base].filter(Boolean).join(", ");
-  return image ? { backgroundColor: fillBase(fill), backgroundImage: image } : { backgroundColor: fillBase(fill) };
+  // A gradient paints nothing under itself: its stops can be see-through (§349), and a solid first
+  // colour underneath showed through them as if they weren't. A solid fill keeps its colour.
+  const under = fill.kind === "solid" ? fill.color : "transparent";
+  return image ? { backgroundColor: under, backgroundImage: image } : { backgroundColor: under };
 }
 
 function baseImage(fill: Fill): string | null {
