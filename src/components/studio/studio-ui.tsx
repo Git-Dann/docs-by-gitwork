@@ -4,7 +4,14 @@
 // studio-workspace.tsx so both the Social and App-Screenshots modes reuse them without
 // duplication. Purely presentational — no Studio domain logic lives here.
 
-import { useRef, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
+import {
+  useLayoutEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
+import { createPortal } from "react-dom";
 
 // The design system's buttons (DESIGN.md: every button is `app-button` + a variant + a size).
 // Studio used to hand-roll these; these aliases keep the call sites unchanged while adopting the
@@ -15,19 +22,41 @@ export const btnSecondary = "app-button app-button-secondary app-button-sm";
 export function PanelHeader({ label }: { label: string }) {
   return (
     <div className="border-b border-[var(--border-2)] px-5 py-3.5">
-      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">{label}</span>
+      <span className="font-mono text-[10px] font-medium uppercase tracking-[0.14em] text-[var(--text-3)]">
+        {label}
+      </span>
     </div>
   );
 }
 
-export function Field({ label, hint, plain, children }: { label: string; hint?: string; plain?: boolean; children: ReactNode }) {
+export function Field({
+  label,
+  hint,
+  plain,
+  children,
+}: {
+  label: string;
+  hint?: string;
+  plain?: boolean;
+  children: ReactNode;
+}) {
   // `plain` = the quieter, sentence-case label (Figma-style compact panels); default is the
   // mono/uppercase rail label used elsewhere in Studio.
   return (
     <div>
       <div className="mb-1 flex items-baseline justify-between gap-2">
-        <span className={plain ? "text-[11px] font-medium text-[var(--text-3)]" : "text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-3)]"}>{label}</span>
-        {hint ? <span className="text-[10px] text-[var(--text-4)]">{hint}</span> : null}
+        <span
+          className={
+            plain
+              ? "text-[11px] font-medium text-[var(--text-3)]"
+              : "text-[10px] font-semibold uppercase tracking-[0.14em] text-[var(--text-3)]"
+          }
+        >
+          {label}
+        </span>
+        {hint ? (
+          <span className="text-[10px] text-[var(--text-4)]">{hint}</span>
+        ) : null}
       </div>
       {children}
     </div>
@@ -89,7 +118,8 @@ export function FieldInput({
     const d = drag.current;
     drag.current = null;
     if (d?.active) document.body.style.userSelect = "";
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
+    if (e.currentTarget.hasPointerCapture(e.pointerId))
+      e.currentTarget.releasePointerCapture(e.pointerId);
   };
 
   return (
@@ -101,7 +131,11 @@ export function FieldInput({
       title="Drag to adjust · click to type · Shift for ×10"
       className="flex min-h-9 touch-none cursor-ew-resize items-center gap-1.5 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-3 shadow-[var(--shadow-xs)] transition focus-within:border-[var(--brand-400)]"
     >
-      {icon ? <span className="pointer-events-none flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-4)]">{icon}</span> : null}
+      {icon ? (
+        <span className="pointer-events-none flex h-4 w-4 shrink-0 items-center justify-center text-[var(--text-4)]">
+          {icon}
+        </span>
+      ) : null}
       <input
         ref={inputRef}
         type="number"
@@ -116,7 +150,11 @@ export function FieldInput({
         onFocus={(e) => e.currentTarget.select()}
         className="min-w-0 flex-1 cursor-ew-resize bg-transparent text-[14px] tabular-nums text-[var(--text-1)] outline-none focus:cursor-text [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
       />
-      {suffix ? <span className="pointer-events-none shrink-0 text-[12px] text-[var(--text-4)]">{suffix}</span> : null}
+      {suffix ? (
+        <span className="pointer-events-none shrink-0 text-[12px] text-[var(--text-4)]">
+          {suffix}
+        </span>
+      ) : null}
     </div>
   );
 }
@@ -124,7 +162,9 @@ export function FieldInput({
 export function SectionRule({ label }: { label: string }) {
   return (
     <div className="flex items-center gap-3 pt-1">
-      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-4)]">{label}</span>
+      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.16em] text-[var(--text-4)]">
+        {label}
+      </span>
       <span className="h-px flex-1 bg-[var(--border-2)]" />
     </div>
   );
@@ -150,13 +190,22 @@ export function NumberInput({
       max={max}
       onChange={(e) => {
         const n = Number(e.target.value);
-        if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, Math.round(n))));
+        if (Number.isFinite(n))
+          onChange(Math.min(max, Math.max(min, Math.round(n))));
       }}
     />
   );
 }
 
-export function Toggle({ checked, onChange, label }: { checked: boolean; onChange: (v: boolean) => void; label: string }) {
+export function Toggle({
+  checked,
+  onChange,
+  label,
+}: {
+  checked: boolean;
+  onChange: (v: boolean) => void;
+  label: string;
+}) {
   return (
     <label className="flex cursor-pointer items-center gap-2.5 text-[13px] text-[var(--text-2)]">
       <button
@@ -164,25 +213,101 @@ export function Toggle({ checked, onChange, label }: { checked: boolean; onChang
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={"relative h-[22px] w-[38px] shrink-0 rounded-full transition " + (checked ? "bg-[var(--brand-700)]" : "bg-[var(--border-1)]")}
+        className={
+          "relative h-[22px] w-[38px] shrink-0 rounded-full transition " +
+          (checked ? "bg-[var(--brand-700)]" : "bg-[var(--border-1)]")
+        }
       >
-        <span className={"absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all " + (checked ? "left-[19px]" : "left-[3px]")} />
+        <span
+          className={
+            "absolute top-[3px] h-4 w-4 rounded-full bg-white shadow transition-all " +
+            (checked ? "left-[19px]" : "left-[3px]")
+          }
+        />
       </button>
       {label}
     </label>
   );
 }
 
-export function IconBtn({ onClick, aria, children }: { onClick: () => void; aria: string; children: ReactNode }) {
+/**
+ * A label that shows straight away when an icon button is hovered or focused. It is drawn
+ * through a portal, in fixed position below the button and kept inside the window, so the
+ * inspector's scrolling panel cannot clip it (a native `title` takes a second and is easy to miss).
+ */
+export function HoverTip({
+  label,
+  children,
+}: {
+  label: string;
+  children: ReactNode;
+}) {
+  const [at, setAt] = useState<{ x: number; y: number } | null>(null);
+  const show = (el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    setAt({ x: r.left + r.width / 2, y: r.bottom + 6 });
+  };
+  const hide = () => setAt(null);
+  const tip = useRef<HTMLSpanElement>(null);
+  // Centre under the button, then keep the whole label inside the window.
+  useLayoutEffect(() => {
+    const el = tip.current;
+    if (!el || !at) return;
+    const w = el.offsetWidth;
+    el.style.left = `${Math.max(8, Math.min(at.x - w / 2, window.innerWidth - 8 - w))}px`;
+  }, [at]);
   return (
-    <button
-      type="button"
-      onClick={onClick}
-      aria-label={aria}
-      className="flex h-6 w-6 items-center justify-center rounded-[5px] text-[var(--text-3)] transition hover:bg-[var(--surface-0)] hover:text-[var(--text-1)]"
+    <span
+      className="inline-flex"
+      onPointerEnter={(e) => show(e.currentTarget)}
+      onPointerLeave={hide}
+      onFocus={(e) => show(e.currentTarget)}
+      onBlur={hide}
+      onPointerDown={hide}
     >
       {children}
-    </button>
+      {at && typeof document !== "undefined"
+        ? createPortal(
+            <span
+              ref={tip}
+              role="tooltip"
+              data-studio-tip=""
+              style={{ position: "fixed", top: at.y, left: at.x }}
+              className="pointer-events-none z-[1000] whitespace-nowrap rounded-md bg-[#101828] px-2 py-1 text-[11px] font-medium text-white shadow-[0_6px_18px_rgba(16,24,40,0.2)]"
+            >
+              {label}
+            </span>,
+            document.body,
+          )
+        : null}
+    </span>
+  );
+}
+
+/** The house hover for a small icon button: a visible fill, darker ink. */
+export const iconBtnClass =
+  "flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-3)] transition hover:bg-[var(--surface-2)] hover:text-[var(--text-1)] focus-visible:bg-[var(--surface-2)] focus-visible:text-[var(--text-1)]";
+
+export function IconBtn({
+  onClick,
+  aria,
+  children,
+}: {
+  onClick: () => void;
+  aria: string;
+  children: ReactNode;
+}) {
+  return (
+    <HoverTip label={aria}>
+      <button
+        type="button"
+        onClick={onClick}
+        aria-label={aria}
+        className={iconBtnClass}
+      >
+        {children}
+      </button>
+    </HoverTip>
   );
 }
 
@@ -199,8 +324,15 @@ export function Segmented<T extends string | number>({
 }) {
   return (
     <div
-      className={(full ? "grid w-full " : "inline-flex ") + "rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5"}
-      style={full ? { gridTemplateColumns: `repeat(${options.length}, 1fr)` } : undefined}
+      className={
+        (full ? "grid w-full " : "inline-flex ") +
+        "rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-1)] p-0.5"
+      }
+      style={
+        full
+          ? { gridTemplateColumns: `repeat(${options.length}, 1fr)` }
+          : undefined
+      }
     >
       {options.map((o) => {
         const active = o.value === value;
@@ -211,7 +343,9 @@ export function Segmented<T extends string | number>({
             onClick={() => onChange(o.value)}
             className={
               "rounded-[6px] px-2.5 py-1 text-[12px] font-medium transition " +
-              (active ? "bg-[var(--surface-0)] text-[var(--text-1)] shadow-sm" : "text-[var(--text-3)] hover:text-[var(--text-1)]")
+              (active
+                ? "bg-[var(--surface-0)] text-[var(--text-1)] shadow-sm"
+                : "text-[var(--text-3)] hover:text-[var(--text-1)]")
             }
           >
             {o.label}
@@ -238,7 +372,11 @@ export function RailTabs<T extends string>({
   label: string;
 }) {
   return (
-    <div className="flex border-b border-[var(--border-2)]" role="tablist" aria-label={label}>
+    <div
+      className="flex border-b border-[var(--border-2)]"
+      role="tablist"
+      aria-label={label}
+    >
       {tabs.map((t) => {
         const active = value === t.id;
         return (
@@ -250,14 +388,31 @@ export function RailTabs<T extends string>({
             onClick={() => onChange(t.id)}
             className={
               "relative inline-flex flex-1 items-center justify-center gap-1.5 px-3 py-3 text-[13px] transition " +
-              (active ? "font-semibold text-[var(--text-1)]" : "bg-[var(--surface-1)] font-medium text-[var(--text-4)] hover:text-[var(--text-2)]")
+              (active
+                ? "font-semibold text-[var(--text-1)]"
+                : "bg-[var(--surface-1)] font-medium text-[var(--text-4)] hover:text-[var(--text-2)]")
             }
           >
             {t.label}
             {t.count !== undefined ? (
-              <span className={"rounded-full px-1.5 font-mono text-[10.5px] " + (active ? "bg-[var(--brand-600)] text-white" : "bg-[var(--surface-0)] text-[var(--text-4)]")}>{t.count}</span>
+              <span
+                className={
+                  "rounded-full px-1.5 font-mono text-[10.5px] " +
+                  (active
+                    ? "bg-[var(--brand-600)] text-white"
+                    : "bg-[var(--surface-0)] text-[var(--text-4)]")
+                }
+              >
+                {t.count}
+              </span>
             ) : null}
-            <span aria-hidden className={"absolute inset-x-3 bottom-[-1px] h-[2px] rounded-full transition " + (active ? "bg-[var(--brand-600)]" : "bg-transparent")} />
+            <span
+              aria-hidden
+              className={
+                "absolute inset-x-3 bottom-[-1px] h-[2px] rounded-full transition " +
+                (active ? "bg-[var(--brand-600)]" : "bg-transparent")
+              }
+            />
           </button>
         );
       })}
