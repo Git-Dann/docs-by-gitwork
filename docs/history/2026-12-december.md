@@ -4853,3 +4853,18 @@ visitors on p.1.
 - Tests: `app/docs/[token]/__tests__/press-tracking.test.tsx` (late pages observed once, clicks
   reported with their page, page tagging, the routes' gates), `__tests__/document-link-clicks.test.ts`,
   and links in `documents/__tests__/press-suite.test.ts`.
+
+## 339. Studio: icon buttons show a label when you point at them
+
+The inspector's small icon buttons (flip, copy and paste style, send to back, bring to front,
+duplicate, delete, the align row) were hard to read and had only a native `title`, which takes
+about a second to appear and is easy to miss. Every one of them now has:
+
+- **a visible hover fill**: `--surface-2` instead of `--surface-0`, which was the same white as the
+  panel, and a 28px target instead of 24px;
+- **a label straight away**: `HoverTip` in `studio-ui.tsx`. It also shows on keyboard focus. It is
+  drawn through a portal in fixed position and kept inside the window, so the inspector's scrolling
+  panel can't clip it, not even for the icons at its right edge.
+
+`IconBtn` uses it, so every Studio mode gets the same behaviour. Test:
+`studio/__tests__/hover-tip.test.tsx`.

@@ -1094,3 +1094,4 @@ be resolved by reading. Do not renumber either one.
 - **§336** — Studio Canvas: the inspector, shorter again
 - **§337** — Docs: the business suite, Press templates for the documents a business runs on
 - **§338** — Press documents can be shared, and every page and link click is tracked
+- **§339** — Studio: icon buttons show a label when you point at them
