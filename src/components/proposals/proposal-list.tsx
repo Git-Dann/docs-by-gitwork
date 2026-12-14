@@ -2,7 +2,6 @@
 
 import {
   ArchiveBoxIcon,
-  ArrowUpTrayIcon,
   ArrowUturnLeftIcon,
   ChartBarIcon,
   ChevronDownIcon,
@@ -36,12 +35,9 @@ import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Button } from "@/components/ui/button";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
 import { buttonStyles } from "@/components/ui/button-styles";
-import { Modal } from "@/components/ui/modal";
 import { cn, formatDate, statusLabel } from "@/lib/format";
 import {
   useArchiveProposal,
-  useClientList,
-  useCreateProposal,
   useDeleteProposal,
   useDuplicateProposal,
   useProposalList,
@@ -50,8 +46,6 @@ import {
 import type { FileBackedDocumentType, ProposalListItem } from "@/types/proposal";
 import { usePermissions } from "@/hooks/use-permissions";
 import { allowedDocTypes } from "@/lib/templates";
-import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
-import { deckTemplateBySlug } from "@/lib/deck-templates";
 import { documentHref } from "@/lib/document-href";
 import { DocumentAccessDialog, VisibilityTag } from "@/components/proposals/document-access";
 
@@ -100,8 +94,8 @@ function DocLink({
   );
 }
 import { StatusBadge } from "@/components/status-badge";
-import { DocsProductsStrip } from "@/components/docs-suite/products-strip";
-import { TemplateGallery } from "@/components/proposals/template-gallery";
+import { NewDocumentGallery } from "@/components/docs-suite/business-suite-gallery";
+import { toneFor } from "@/lib/doc-tone";
 import type { DocumentType } from "@/types/proposal";
 
 const statusOptions = [
@@ -124,23 +118,6 @@ const sortOptions = [
 // Multiples of 12, so a page fills the 2-, 3- and 4-column card grids without a ragged last row.
 const rowsPerPageOptions = [12, 24, 48] as const;
 
-// Per-type labels used in the create modal — keeps the type picker and form copy in sync.
-const LABEL_BY_TYPE: Record<DocumentType, string> = {
-  PROPOSAL: "Proposal",
-  SLA: "Service Level Agreement",
-  SOW: "Statement of Work",
-  MSA: "Master Service Agreement",
-  NDA: "Non-Disclosure Agreement",
-  CO: "Change Order",
-  DSA: "Data Sharing Agreement",
-  HANDOVER: "Handover",
-  REPORT: "Status Report",
-  BRIEF: "Brief",
-  DECK: "Deck",
-  PRESS: "Press",
-  GRID: "Grid",
-  OTHER: "Document",
-};
 /**
  * Which shelf of the library is showing (§279).
  * - all: every live document the viewer reaches on their own account: theirs, shared with them,
@@ -254,39 +231,6 @@ function DocCardMenu({
   );
 }
 
-/** The three Press front covers, in the order the modal offers them (§215). */
-const DEFAULT_TITLE_BY_TYPE: Record<DocumentType, string> = {
-  PROPOSAL: "Untitled Proposal",
-  SLA: "Untitled SLA",
-  SOW: "Untitled SOW",
-  MSA: "Untitled MSA",
-  NDA: "Untitled NDA",
-  CO: "Untitled Change Order",
-  DSA: "Untitled Data Sharing Agreement",
-  HANDOVER: "Project Handover",
-  REPORT: "Status Report",
-  BRIEF: "Untitled Brief",
-  DECK: "Untitled Deck",
-  PRESS: "Untitled document",
-  GRID: "Untitled spreadsheet",
-  OTHER: "Untitled Document",
-};
-const PLACEHOLDER_BY_TYPE: Record<DocumentType, string> = {
-  PROPOSAL: "Q2 Renewal Proposal",
-  SLA: "Acme — Production Hosting SLA",
-  SOW: "Acme — Phase 2 Discovery SOW",
-  MSA: "Acme — Master Service Agreement",
-  NDA: "Acme — Mutual NDA",
-  CO: "Acme — Change Order #1",
-  DSA: "Acme — Data Sharing Agreement",
-  HANDOVER: "Acme — Project Handover",
-  REPORT: "Acme — June Status Report",
-  BRIEF: "Acme — Kickoff Brief",
-  DECK: "Acme — Pitch Deck",
-  PRESS: "Acme — Scope notes",
-  GRID: "Acme — Budget",
-  OTHER: "Acme — Briefing Note",
-};
 
 export function ProposalList() {
   const router = useRouter();
@@ -308,31 +252,9 @@ export function ProposalList() {
   const [page, setPage] = useState(1);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [showCreate, setShowCreate] = useState(false);
-  const [form, setForm] = useState({
-    title: "",
-    clientName: "",
-    clientId: undefined as string | undefined,
-    documentType: "PROPOSAL" as DocumentType,
-    templateId: null as string | null,
-    // DECK only — the starting deck to materialise, by slug. Stored on the new
-    // document's metadata; Deck builds the slides on first open.
-    deckTemplate: null as string | null,
-    // PRESS only — which front cover the starting .docx is built with (§213).
-    pressCover: "dark" as PressCover,
-  });
-
   useEffect(() => {
     setSearch(clientFilter);
-    setForm((previous) => ({
-      ...previous,
-      clientName: clientFilter,
-      clientId: undefined,
-    }));
   }, [clientFilter]);
-
-  const [intakeFile, setIntakeFile] = useState<File | null>(null);
-  const [intakeBrief, setIntakeBrief] = useState("");
-  const [isGeneratingAi, setIsGeneratingAi] = useState(false);
 
   useEffect(() => {
     if (openCreate) {
@@ -350,8 +272,6 @@ export function ProposalList() {
     // surfaces the lightweight docs (handover/report/…), which the old PROPOSAL-only default hid.
     documentType: "ALL",
   });
-  const clientsQuery = useClientList();
-  const createMutation = useCreateProposal();
   const duplicateMutation = useDuplicateProposal();
   const archiveMutation = useArchiveProposal();
   const deleteMutation = useDeleteProposal();
@@ -499,101 +419,10 @@ export function ProposalList() {
     }
   }, [page, totalPages]);
 
-  async function handleCreate() {
-    if (intakeFile || intakeBrief.trim().length > 0) {
-      setIsGeneratingAi(true);
-      try {
-        const formData = new FormData();
-        formData.append("documentType", form.documentType);
-        if (form.title.trim()) formData.append("title", form.title.trim());
-        if (form.clientName.trim()) formData.append("clientName", form.clientName.trim());
-        if (intakeBrief.trim()) formData.append("brief", intakeBrief.trim());
-        if (intakeFile) formData.append("file", intakeFile);
-
-        const res = await fetch("/api/documents/generate", {
-          method: "POST",
-          body: formData,
-        });
-
-        let json: { error?: string; documentId?: string } = {};
-        const isJson = res.headers.get("content-type")?.includes("application/json");
-        if (isJson) {
-          json = (await res.json()) as { error?: string; documentId?: string };
-        }
-
-        if (!res.ok) {
-          throw new Error(json.error || `AI document creation failed (${res.status} ${res.statusText})`);
-        }
-
-        closeCreate();
-        await queryClient.invalidateQueries({ queryKey: ["proposals"] });
-        if (json.documentId) {
-          router.push(`/app/docs/${json.documentId}`);
-        }
-      } catch (err) {
-        alert((err as Error).message);
-      } finally {
-        setIsGeneratingAi(false);
-      }
-      return;
-    }
-
-    const isDeck = form.documentType === "DECK";
-    const created = await createMutation.mutateAsync({
-      title: form.title || DEFAULT_TITLE_BY_TYPE[form.documentType],
-      clientName: form.clientName || undefined,
-      clientId: form.clientId,
-      documentType: form.documentType,
-      templateId: form.templateId ?? undefined,
-      // The chosen deck rides along as metadata; the Deck app materialises it.
-      deckTemplate: isDeck ? form.deckTemplate ?? undefined : undefined,
-      // Same discipline as the deck slug: only travels while PRESS is the chosen type.
-      pressCover: form.documentType === "PRESS" ? form.pressCover : undefined,
-    });
-
-    closeCreate();
-
-    // Where it opens is the type's own business — the same map the library cards use. This used
-    // to special-case DECK and send everything else to the Blocks editor, so a brand-new Press
-    // document or Grid spreadsheet opened in Blocks and showed an empty block list over content
-    // Blocks cannot see (§238). Deck is a full page load because it lives outside the app shell.
-    const href = documentHref(created.proposal);
-    if (isDeck) {
-      window.location.assign(href);
-      return;
-    }
-    router.push(href);
-  }
-
-  function closeCreate() {
-    setShowCreate(false);
-    setIntakeFile(null);
-    setIntakeBrief("");
-    setForm({
-      title: "",
-      clientName: "",
-      clientId: undefined,
-      documentType: "PROPOSAL",
-      templateId: null,
-      deckTemplate: null,
-      pressCover: "dark",
-    });
-  }
-
   function handleOpenNewModal() {
-    setForm({
-      title: "",
-      clientName: "",
-      clientId: undefined,
-      documentType: "PROPOSAL",
-      templateId: null,
-      deckTemplate: null,
-      pressCover: "dark",
-    });
-    setIntakeFile(null);
-    setIntakeBrief("");
     setShowCreate(true);
   }
+
 
   const totalCount = proposals.length;
   const liveCount = yourDocs.length;
@@ -700,10 +529,6 @@ export function ProposalList() {
             {liveCount} DOCS · {favoriteCount} FAV · {archivedCount} ARCHIVED
           </span>
         </div>
-
-        {/* The suite's three products, above the library: Blocks (structured), Press (.docx),
-            Grid (.xlsx). They are different jobs, not different skins of one editor. */}
-        <DocsProductsStrip onOpenWizard={handleOpenNewModal} canUseSuite={isAdminOrAbove} />
 
         {/* Toolbar — search · filters · view toggle · actions. The collections rail below owns
             scope + type; this row stays for search, sort/status refine, view mode, and create. */}
@@ -1213,242 +1038,9 @@ export function ProposalList() {
         />
       ) : null}
 
-      <Modal
-        open={showCreate}
-        onClose={closeCreate}
-        panelClassName="flex h-[640px] max-h-[calc(100vh-32px)] w-full max-w-4xl flex-col p-6"
-      >
-              {/* Compact header — eyebrow + title only, subtitle dropped so the form has room. */}
-              <div className="flex items-baseline justify-between gap-3">
-                <div>
-                  <p className="widget-header-label widget-data-label-bright">07 // NEW DOCUMENT</p>
-                  <h2 className="mt-2 font-[family-name:var(--font-display)] text-[26px] font-normal leading-[1.15] tracking-[-0.5px] text-[var(--text-1)]">
-                    Create document
-                  </h2>
-                </div>
-              </div>
-
-              {/* 2-column body. Left = form fields (always visible), right = template gallery
-                  with its own internal scroll so the picker stays focused on the chosen tab. */}
-              <div className="mt-5 grid flex-1 gap-5 overflow-hidden md:grid-cols-[300px_minmax(0,1fr)]">
-                {/* Left — form */}
-                {/* px-1 (not just pr-1): overflow-y-auto forces overflow-x to `auto`, which would
-                    clip an input's focus ring at the left/right edge. The side padding gives it room. */}
-                <div className="flex min-h-0 flex-col">
-                  {/* Scrolls; the chosen-template summary below does not. */}
-                  <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-1 py-0.5">
-                  <label className="block">
-                    <span className="mb-1.5 block text-sm font-medium text-[var(--text-2)]">
-                      {LABEL_BY_TYPE[form.documentType]} title
-                    </span>
-                    <input
-                      value={form.title}
-                      onChange={(event) =>
-                        setForm((previous) => ({ ...previous, title: event.target.value }))
-                      }
-                      className="app-input"
-                      placeholder={PLACEHOLDER_BY_TYPE[form.documentType]}
-                    />
-                  </label>
-
-                  <div className="block">
-                    <span className="mb-1.5 block text-sm font-medium text-[var(--text-2)]">
-                      Client
-                    </span>
-                    {clientsQuery.data?.clients && clientsQuery.data.clients.length > 0 ? (
-                      <div className="space-y-2">
-                        <select
-                          value={form.clientId ?? ""}
-                          onChange={(event) => {
-                            const selected = clientsQuery.data?.clients.find(
-                              (c) => c.id === event.target.value,
-                            );
-                            setForm((previous) => ({
-                              ...previous,
-                              clientId: event.target.value || undefined,
-                              clientName: selected?.name ?? previous.clientName,
-                            }));
-                          }}
-                          className="app-select"
-                        >
-                          <option value="">— Select a client —</option>
-                          {clientsQuery.data.clients.map((client) => (
-                            <option key={client.id} value={client.id}>
-                              {client.name}
-                            </option>
-                          ))}
-                        </select>
-                        {!form.clientId && (
-                          <input
-                            value={form.clientName}
-                            onChange={(event) =>
-                              setForm((previous) => ({
-                                ...previous,
-                                clientName: event.target.value,
-                              }))
-                            }
-                            className="app-input"
-                            placeholder="Or type a name for a prospect"
-                          />
-                        )}
-                      </div>
-                    ) : (
-                      <input
-                        value={form.clientName}
-                        onChange={(event) =>
-                          setForm((previous) => ({
-                            ...previous,
-                            clientName: event.target.value,
-                          }))
-                        }
-                        className="app-input"
-                        placeholder="Acme Health"
-                      />
-                    )}
-                  </div>
-
-                  {/* Reference Document / AI Intake (Optional) */}
-                  <div className="rounded-[10px] border border-[var(--border-2)] bg-white p-3 space-y-2">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-semibold text-[var(--text-1)] flex items-center gap-1.5">
-                        <SparklesIcon className="h-3.5 w-3.5 text-[var(--brand-600)]" />
-                        Reference Doc / AI Context
-                      </span>
-                      <span className="text-[10px] font-mono text-[var(--text-4)] uppercase">Optional</span>
-                    </div>
-                    <label className="flex cursor-pointer flex-col items-center justify-center rounded-md border border-dashed border-[var(--border-2)] bg-[var(--surface-1)] p-2 text-center transition hover:border-[var(--brand-500)] hover:bg-white">
-                      <input
-                        type="file"
-                        accept=".pdf,.docx,.txt,.md"
-                        onChange={(e) => setIntakeFile(e.target.files?.[0] ?? null)}
-                        className="hidden"
-                      />
-                      <ArrowUpTrayIcon className="h-4 w-4 text-[var(--brand-600)]" />
-                      <span className="mt-1 text-[11px] font-semibold text-[var(--text-1)] truncate max-w-[220px]">
-                        {intakeFile ? intakeFile.name : "Upload info document"}
-                      </span>
-                      <span className="text-[10px] text-[var(--text-4)]">PDF, DOCX, TXT, or MD</span>
-                    </label>
-                    <textarea
-                      value={intakeBrief}
-                      onChange={(e) => setIntakeBrief(e.target.value)}
-                      rows={2}
-                      placeholder="Or paste details (client info, scope, dates)..."
-                      className="app-textarea resize-none text-[11px] min-h-[48px]"
-                    />
-                  </div>
-
-                  </div>
-
-                  {/* Selected template confirmation.
-                      It sits OUTSIDE the scroll area on purpose. It used to be the last block
-                      inside it, which meant the one thing that tells you what you picked was the
-                      first thing scrolled out of sight — and on a short viewport it was cut off by
-                      the modal's bottom edge entirely, which is how Dan found it (§210). Pinned
-                      here it does the job its own comment always claimed. */}
-                  {form.documentType === "PRESS" ? (
-                    <div className="mt-4 shrink-0 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
-                      <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
-                        Front cover
-                      </p>
-                      <div className="mt-2 flex gap-1.5">
-                        {PRESS_COVER_CHOICES.map((choice) => (
-                          <button
-                            key={choice.value}
-                            type="button"
-                            onClick={() =>
-                              setForm((previous) => ({ ...previous, pressCover: choice.value }))
-                            }
-                            aria-pressed={form.pressCover === choice.value}
-                            className={cn(
-                              "app-button app-button-xs flex-1",
-                              form.pressCover === choice.value
-                                ? "app-button-primary"
-                                : "app-button-secondary",
-                            )}
-                          >
-                            {choice.label}
-                          </button>
-                        ))}
-                      </div>
-                      <p className="mt-1.5 text-[11px] text-[var(--text-3)]">
-                        {PRESS_COVER_CHOICES.find((c) => c.value === form.pressCover)?.hint}
-                      </p>
-                    </div>
-                  ) : null}
-
-                  <div className="mt-4 shrink-0 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] p-3">
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
-                      Template
-                    </p>
-                    <p className="mt-1 text-sm font-medium text-[var(--text-1)]">
-                      {form.documentType === "DECK"
-                        ? deckTemplateBySlug(form.deckTemplate)?.name ?? "Pick a deck →"
-                        : form.templateId
-                          ? LABEL_BY_TYPE[form.documentType]
-                          : "Pick a template →"}
-                    </p>
-                    <p className="mt-0.5 text-[11px] text-[var(--text-3)]">
-                      {form.documentType === "DECK"
-                        ? form.deckTemplate
-                          ? "Opens in Deck — slides are created on first open."
-                          : "Choose one of the ten decks on the right."
-                        : form.templateId
-                          ? "Selected — Gitwork defaults pre-filled."
-                          : "Browse the gallery on the right."}
-                    </p>
-                  </div>
-                </div>
-
-                {/* Right — gallery. No padding on the scroll container; the gallery handles its
-                    own padding so the sticky chip row can flush against the scroll viewport's
-                    top edge instead of leaving a 12px gap. */}
-                <div className="flex min-h-0 flex-col overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-canvas)]">
-                  <div className="border-b border-[var(--border-2)] bg-white px-3 py-2">
-                    <p className="font-mono text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]">
-                      Template library
-                    </p>
-                  </div>
-                  <div className="min-h-0 flex-1 overflow-y-auto">
-                    <TemplateGallery
-                      selectedTemplateId={form.templateId}
-                      selectedDeckTemplate={form.deckTemplate}
-                      onPick={({ id, documentType, deckTemplate }) =>
-                        setForm((previous) => ({
-                          ...previous,
-                          templateId: id,
-                          documentType,
-                          // Keep the slug only while DECK is the chosen type, so
-                          // switching to a normal doc can't smuggle one through.
-                          deckTemplate:
-                            documentType === "DECK"
-                              ? deckTemplate ?? previous.deckTemplate
-                              : null,
-                        }))
-                      }
-                    />
-                  </div>
-                </div>
-              </div>
-
-              {/* Footer — actions pinned at the bottom of the panel, independent of either
-                  column's scroll. */}
-              <div className="mt-5 flex justify-end gap-2 border-t border-[var(--border-2)] pt-4">
-                <Button type="button" onClick={closeCreate} variant="secondary" size="md">
-                  Cancel
-                </Button>
-                <Button
-                  type="button"
-                  onClick={() => void handleCreate()}
-                  loading={createMutation.isPending || isGeneratingAi}
-                  variant="primary"
-                  size="md"
-                  leadingIcon={intakeFile || intakeBrief.trim() ? <SparklesIcon className="h-4 w-4" /> : undefined}
-                >
-                  {isGeneratingAi ? "Generating with AI..." : intakeFile || intakeBrief.trim() ? "Create with AI" : "Create"}
-                </Button>
-              </div>
-        </Modal>
+      {/* New Document is the Press template gallery (§341). Blocks documents can no longer be
+          started here; the ones that exist still open in the Blocks editor. */}
+      <NewDocumentGallery open={showCreate} onClose={() => setShowCreate(false)} canUseSuite={isAdminOrAbove} />
 
       {selectedIds.length > 0 ? (
         <div className="fixed inset-x-0 bottom-0 z-30 flex justify-center px-4 pb-6">
@@ -1927,6 +1519,7 @@ function DocCard({
 }) {
   const fav = proposal.isFavorite ?? false;
   const typeLabel = proposal.documentType === "CO" ? "CO" : proposal.documentType;
+  const tone = toneFor(proposal.documentType);
   // A file-backed document says what it is (Docx / Xlsx / Slides) when it has no number (§215).
   const eyebrow = [typeLabel, proposal.documentNumber || FILE_BACKED_META[proposal.documentType as FileBackedDocumentType]]
     .filter(Boolean)
@@ -1937,9 +1530,12 @@ function DocCard({
       ? proposal.ownerName.trim().split(/\s+/)[0]
       : null;
   return (
-    <article className="relative flex flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] transition hover:border-[var(--border-1)] hover:shadow-[var(--shadow-sm)]">
-      <div className="flex min-w-0 flex-col gap-1 px-3.5 pb-3 pt-2.5">
+    <article className="relative flex flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] shadow-[var(--shadow-xs)] transition hover:border-[var(--border-1)] hover:shadow-[var(--shadow-sm)]">
+      {/* A faint wash in the kind's colour, and a dot by the eyebrow (§341): enough to lift the
+          card off the page and tell a row of them apart, not enough to compete with the title. */}
+      <div className={cn("flex min-w-0 flex-col gap-1 rounded-t-[10px] px-3.5 pb-3 pt-2.5", tone.wash)}>
         <div className="flex items-center gap-2">
+          <span aria-hidden className={cn("h-1.5 w-1.5 shrink-0 rounded-full", tone.dot)} />
           <span className="min-w-0 flex-1 truncate font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
             {eyebrow}
           </span>

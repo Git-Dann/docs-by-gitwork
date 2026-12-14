@@ -197,3 +197,67 @@ describe("links (§338)", () => {
     expect(rels).toContain("https://one.test");
   });
 });
+
+describe("money on suite documents (§340)", () => {
+  const billing = {
+    accountName: "Gitwork Ltd",
+    bankName: "Starling Bank",
+    sortCode: "60-83-71",
+    accountNumber: "12345678",
+    iban: "",
+    bic: "",
+    paymentDays: 14,
+    vatRate: 20,
+  };
+  const items = [
+    { description: "Discovery workshop", quantity: 2, unitPrice: 750 },
+    { description: "Design | build", quantity: 1, unitPrice: 4500.5 },
+  ];
+
+  it("an invoice prints the saved bank details and terms, with nothing left to fill in", () => {
+    const body = draftSuiteDocument("invoice", ctx({ billing })).body;
+    expect(body).toContain("Bank Starling Bank  ·  Account 12345678  ·  Sort code 60-83-71");
+    expect(body).toContain("**Gitwork Ltd**");
+    expect(body).toContain("(14 days from the invoice date)");
+    expect(body).not.toContain("[Sort code]");
+    expect(body).not.toMatch(/\[IBAN/);
+  });
+
+  it("an IBAN-only business isn't asked for a sort code", () => {
+    const body = draftSuiteDocument("invoice", ctx({ billing: { ...billing, sortCode: "", accountNumber: "", iban: "GB29 NWBK 6016 1331 9268 19", bic: "NWBKGB2L" } })).body;
+    expect(body).toContain("IBAN GB29 NWBK 6016 1331 9268 19  ·  BIC NWBKGB2L");
+    expect(body).not.toContain("Sort code");
+  });
+
+  it("priced lines are written with real totals, and a pipe can't break the table", () => {
+    const body = draftSuiteDocument("invoice", ctx({ billing, money: { items, vatRate: 20 } })).body;
+    expect(body).toContain("| Discovery workshop | 2 | £750.00 | £1,500.00 |");
+    expect(body).toContain("| Design / build | 1 | £4,500.50 | £4,500.50 |");
+    expect(body).toContain("| Subtotal | | | £6,000.50 |");
+    expect(body).toContain("| VAT at 20% | | | £1,200.10 |");
+    expect(body).toContain("**£7,200.60**");
+    expect(body).not.toContain("[£0.00]");
+  });
+
+  it("a quote takes its lines too, and a document's own VAT rate wins over the default", () => {
+    const body = draftSuiteDocument("quote", ctx({ billing, money: { items, vatRate: 0 } })).body;
+    expect(body).toContain("| VAT at 0% | | | £0.00 |");
+    expect(body).toContain("**£6,000.50**");
+  });
+
+  it("an invoice raised from a quote names the quote", () => {
+    const body = draftSuiteDocument("invoice", ctx({ money: { items, vatRate: 20, fromQuote: "QUO-2026-004" } })).body;
+    expect(body).toContain("QUO-2026-004");
+  });
+
+  it("the saved payment terms reach the contracts too", () => {
+    expect(draftSuiteDocument("terms-of-business", ctx({ billing })).body).toContain("payable within 14 days");
+  });
+
+  it("every template still writes a valid .docx with money and bank details in context", async () => {
+    for (const id of SUITE_TEMPLATE_IDS) {
+      const bytes = await buildSuiteDocument(id, ctx({ billing, money: { items, vatRate: 20 } }));
+      expect(docXml(bytes), id).toContain("<w:body>");
+    }
+  });
+});

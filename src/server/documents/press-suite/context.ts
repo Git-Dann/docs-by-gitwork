@@ -4,10 +4,11 @@
  *
  * Everything here is pure: the route loads the identity and the client, and hands them in. A field
  * nobody has filled in becomes a `[square-bracket placeholder]` the reader can see and replace in
- * Press. Nothing is ever invented: no bank details are stored anywhere in Foundry, so an invoice
- * says `[Sort code]`, not a made-up number.
+ * Press. Nothing is ever invented: until a Super Admin enters bank details in Settings (§340), an
+ * invoice says `[Sort code]`, not a made-up number.
  */
 
+import { DEFAULT_BILLING, type BillingSettings, type SuiteMoney } from "@/lib/press-billing";
 import type { WorkspaceIdentity } from "@/lib/workspace-identity";
 import { registeredPartyDetailLinesFor } from "@/lib/workspace-identity";
 
@@ -40,7 +41,16 @@ export interface SuiteContext {
   date: Date;
   /** The person creating it: the sign-off on a letter, the owner on a brief. */
   author: { name: string; email: string };
+  /** Bank details and payment terms from Settings (§340). Absent: placeholders and 30 days / 20%. */
+  billing?: BillingSettings;
+  /** Priced lines entered when the quote or invoice was made (§340). */
+  money?: SuiteMoney;
 }
+
+/** Days from the invoice date to the due date. */
+export const payDays = (ctx: SuiteContext) => (ctx.billing ?? DEFAULT_BILLING).paymentDays;
+/** VAT rate as a percentage: the document's own when it has one, else the business's standard rate. */
+export const vatRate = (ctx: SuiteContext) => ctx.money?.vatRate ?? (ctx.billing ?? DEFAULT_BILLING).vatRate;
 
 /** `[Label]`: a gap the writer fills in. */
 export const ph = (label: string) => `[${label}]`;
@@ -184,10 +194,23 @@ export function signTwo(ctx: SuiteContext): string {
 
 /** The bank-details panel on an invoice. Always placeholders: Foundry stores no bank details. */
 export function bankDetails(ctx: SuiteContext): string {
+  const b = ctx.billing;
+  const or = (v: string | undefined, label: string) => (v ? v : ph(label));
+  const uk = `Bank ${or(b?.bankName, "Bank name")}  ·  Account ${or(b?.accountNumber, "Account number")}  ·  Sort code ${or(b?.sortCode, "Sort code")}`;
+  // With details saved, show only what was given: an IBAN-only business has no sort code to ask for.
+  const hasUk = Boolean(b?.sortCode && b?.accountNumber);
+  const intl = b?.iban
+    ? `IBAN ${b.iban}${b.bic ? `  ·  BIC ${b.bic}` : ""}`
+    : hasUk
+      ? ""
+      : `IBAN ${ph("IBAN, for payments from outside the UK")}`;
+  const lines = [hasUk || !b?.iban ? uk : "", intl]
+    .filter(Boolean)
+    .join("  ·  ");
   return [
     `> **How to pay**`,
-    `> By bank transfer to **${ctx.identity.legal.legalName || us(ctx)}**, quoting **${ctx.documentNumber}** as the reference.`,
-    `> Bank ${ph("Bank name")}  ·  Account ${ph("Account number")}  ·  Sort code ${ph("Sort code")}  ·  IBAN ${ph("IBAN, for payments from outside the UK")}`,
+    `> By bank transfer to **${b?.accountName || ctx.identity.legal.legalName || us(ctx)}**, quoting **${ctx.documentNumber}** as the reference.`,
+    `> ${lines}`,
     "",
   ].join("\n");
 }

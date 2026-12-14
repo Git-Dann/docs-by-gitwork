@@ -37,6 +37,7 @@ export type SettingsSectionId =
   | "general"
   | "branding"
   | "templates"
+  | "bank"
   | "onboarding"
   | "launchpad"
   | "content"
@@ -136,6 +137,7 @@ const GROUPS: SectionGroup[] = [
           // URLs redirect to /general.
           { id: "general", label: "Defaults", permission: "settings.general" },
           { id: "templates", label: "Templates", permission: "settings.templates" },
+          { id: "bank", label: "Bank details", superAdminOnly: true },
         ],
       },
       {

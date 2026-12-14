@@ -21,10 +21,14 @@ import { dsaSectionBlueprints } from "@/lib/templates/dsa";
 import { msaSectionBlueprints } from "@/lib/templates/msa";
 import { ndaSectionBlueprints } from "@/lib/templates/nda";
 import type { SectionBlueprint } from "@/lib/default-template";
+import { suiteTotals } from "@/lib/press-billing";
 import {
   addDays,
   bankDetails,
   fmtDate,
+  gbp,
+  payDays,
+  vatRate,
   letterhead,
   partiesClause,
   ph,
@@ -50,23 +54,42 @@ const PB = "\\pagebreak";
 const md = (...parts: string[]) => parts.join("\n");
 
 /** The payment terms every finance document states the same way. */
-const PAYMENT_DAYS = 30;
 
 function latePayment(ctx: SuiteContext): string {
   return `^ ${us(ctx)} may claim statutory interest and fixed compensation on late payment under the Late Payment of Commercial Debts (Interest) Act 1998: interest at 8% a year above the Bank of England base rate, and £40, £70 or £100 depending on the size of the debt.`;
 }
 
-const lineItems = (rows: number) =>
-  md(
+function lineItems(ctx: SuiteContext, rows: number): string {
+  const rate = vatRate(ctx);
+  const money = ctx.money;
+  if (money && money.items.length) {
+    const t = suiteTotals(money.items, rate);
+    const cellText = (s: string) => s.replace(/\|/g, "/");
+    return md(
+      "| Description | Qty | Unit price | Amount |",
+      "|------------------------------|----:|-------:|-------:|",
+      ...t.lines.map(
+        (l) =>
+          `| ${cellText(l.item.description)} | ${l.item.quantity.toLocaleString("en-GB")} | ${gbp(l.item.unitPrice)} | ${gbp(l.amount)} |`,
+      ),
+      `| Subtotal | | | ${gbp(t.subtotal)} |`,
+      `| VAT at ${rate}% | | | ${gbp(t.vat)} |`,
+      `| **Total due (GBP)** | | | **${gbp(t.total)}** |`,
+    );
+  }
+  return md(
     "| Description | Qty | Unit price | Amount |",
     "|------------------------------|----:|-------:|-------:|",
-    ...Array.from({ length: rows }, (_, i) =>
-      `| ${ph(i === 0 ? "What was delivered, and the period it covers" : "Description")} | ${ph("1")} | ${ph("£0.00")} | ${ph("£0.00")} |`,
+    ...Array.from(
+      { length: rows },
+      (_, i) =>
+        `| ${ph(i === 0 ? "What was delivered, and the period it covers" : "Description")} | ${ph("1")} | ${ph("£0.00")} | ${ph("£0.00")} |`,
     ),
     `| Subtotal | | | ${ph("£0.00")} |`,
-    `| VAT at 20% | | | ${ph("£0.00")} |`,
+    `| VAT at ${rate}% | | | ${ph("£0.00")} |`,
     `| **Total due (GBP)** | | | **${ph("£0.00")}** |`,
   );
+}
 
 // ─────────────────────────────────────────────────────────────── Sales
 
@@ -122,7 +145,7 @@ function proposal(ctx: SuiteContext): SuiteDraft {
       `| Launch and handover | ${ph("5")} | ${ph("£0,000")} |`,
       `| **Total, excluding VAT** | | **${ph("£0,000")}** |`,
       "",
-      `Invoiced as a 30% deposit on signing, then monthly in arrears against the work done. Payment is due within ${PAYMENT_DAYS} days of each invoice.`,
+      `Invoiced as a 30% deposit on signing, then monthly in arrears against the work done. Payment is due within ${payDays(ctx)} days of each invoice.`,
       "",
       "## Why us",
       `${ph("Two or three reasons that are true, specific and checkable: similar work, the team, how we de-risk delivery.")}`,
@@ -150,14 +173,14 @@ function quote(ctx: SuiteContext): SuiteDraft {
         ["Valid until", fmtDate(addDays(ctx.date, 30))],
       ]),
       "## What is included",
-      lineItems(4),
+      lineItems(ctx, 4),
       "",
       "## Assumptions",
       `- ${ph("What this price depends on: content supplied by you, one round of revisions, access to your systems by a date")}`,
       `- Anything not listed above is out of scope and would be quoted separately.`,
       "",
       "## Terms",
-      `- ${us(ctx)} invoices a 50% deposit on acceptance and the balance on delivery, each payable within ${PAYMENT_DAYS} days.`,
+      `- ${us(ctx)} invoices a 50% deposit on acceptance and the balance on delivery, each payable within ${payDays(ctx)} days.`,
       `- Work starts once the deposit is paid. The start date is agreed when you accept.`,
       `- Our terms of business apply unless a signed agreement between us says otherwise.`,
       "",
@@ -219,7 +242,7 @@ function sow(ctx: SuiteContext): SuiteDraft {
       `| Final payment | On acceptance of all deliverables | ${ph("£0,000")} |`,
       `| **Total** | | **${ph("£0,000")}** |`,
       "",
-      `6.1 Invoices are payable within ${PAYMENT_DAYS} days. VAT is added at the rate in force.`,
+      `6.1 Invoices are payable within ${payDays(ctx)} days. VAT is added at the rate in force.`,
       "6.2 Reasonable expenses agreed in writing in advance are charged at cost.",
       "",
       "## 7. Client dependencies",
@@ -271,7 +294,7 @@ function changeOrder(ctx: SuiteContext): SuiteDraft {
       `| This change | ${ph("+ £0,000")} |`,
       `| **Revised SOW value** | **${ph("£0,000")}** |`,
       "",
-      `The cost of this change is invoiced ${ph("with the next milestone / on signing")}, payable within ${PAYMENT_DAYS} days.`,
+      `The cost of this change is invoiced ${ph("with the next milestone / on signing")}, payable within ${payDays(ctx)} days.`,
       "",
       "## 5. Effect on timeline",
       "| Milestone | Was | Now |",
@@ -290,7 +313,7 @@ function changeOrder(ctx: SuiteContext): SuiteDraft {
 // ─────────────────────────────────────────────────────────────── Finance
 
 function invoice(ctx: SuiteContext, opts: { deposit?: boolean } = {}): SuiteDraft {
-  const due = fmtDate(addDays(ctx.date, PAYMENT_DAYS));
+  const due = fmtDate(addDays(ctx.date, payDays(ctx)));
   return {
     title: `${opts.deposit ? "Deposit invoice" : "Invoice"} ${ctx.documentNumber}`,
     body: md(
@@ -303,6 +326,7 @@ function invoice(ctx: SuiteContext, opts: { deposit?: boolean } = {}): SuiteDraf
           ["Tax point", fmtDate(ctx.date)],
           ["Due", due],
           ["Your ref.", ph("PO number")],
+          ...(ctx.money?.fromQuote ? ([["Quote", ctx.money.fromQuote]] as [string, string][]) : []),
         ],
         { forInvoice: true, toLabel: "Bill to" },
       ),
@@ -312,15 +336,15 @@ function invoice(ctx: SuiteContext, opts: { deposit?: boolean } = {}): SuiteDraf
             "|----------------------------------------|-------:|",
             `| Deposit of ${ph("30")}% against ${ph("proposal or SOW number")}, ${ph("project name")}, total value ${ph("£0,000")} excluding VAT | ${ph("£0.00")} |`,
             `| Subtotal | ${ph("£0.00")} |`,
-            `| VAT at 20% | ${ph("£0.00")} |`,
+            `| VAT at ${vatRate(ctx)}% | ${ph("£0.00")} |`,
             `| **Total due (GBP)** | **${ph("£0.00")}** |`,
             "",
             "Work is scheduled once this deposit is received. It is deducted from the final invoice for the work.",
           )
-        : lineItems(3),
+        : lineItems(ctx, 3),
       "",
       bankDetails(ctx),
-      `Payment is due by **${due}** (${PAYMENT_DAYS} days from the invoice date). Questions about this invoice: ${ctx.identity.legal.email || ph("accounts email")}.`,
+      `Payment is due by **${due}** (${payDays(ctx)} days from the invoice date). Questions about this invoice: ${ctx.identity.legal.email || ph("accounts email")}.`,
       "",
       latePayment(ctx),
     ),
@@ -345,7 +369,7 @@ function creditNote(ctx: SuiteContext): SuiteDraft {
       "|----------------------------------------|-------:|",
       `| ${ph("What is credited, and why: e.g. two days not delivered in March")} | ${ph("£0.00")} |`,
       `| Subtotal | ${ph("£0.00")} |`,
-      `| VAT at 20% | ${ph("£0.00")} |`,
+      `| VAT at ${vatRate(ctx)}% | ${ph("£0.00")} |`,
       `| **Total credited (GBP)** | **${ph("£0.00")}** |`,
       "",
       `This credit is ${ph("deducted from your next invoice / refunded to the account you paid from within 14 days")}. The VAT shown reduces the VAT charged on invoice ${ph("INV-0000-000")}; keep this note with that invoice for your VAT records.`,
@@ -483,7 +507,7 @@ function sla(ctx: SuiteContext): SuiteDraft {
       "(d) the Client's failure to give access or information the Supplier reasonably needs.",
       "",
       "## 8. Fees",
-      `8.1 The support fee is **${ph("£0,000")}** a month plus VAT, invoiced monthly in advance and payable within ${PAYMENT_DAYS} days. It includes ${ph("16")} hours of work a month; further work is charged at the day rate in the master services agreement.`,
+      `8.1 The support fee is **${ph("£0,000")}** a month plus VAT, invoiced monthly in advance and payable within ${payDays(ctx)} days. It includes ${ph("16")} hours of work a month; further work is charged at the day rate in the master services agreement.`,
       "",
       PB,
       "## Signed by the parties",
@@ -515,7 +539,7 @@ function termsOfBusiness(ctx: SuiteContext): SuiteDraft {
       "3.2 You make sure anything you give us is yours to use and does not infringe anyone else's rights.",
       "",
       "## 4. Fees and payment",
-      `4.1 Our fees are set out in each quote. Unless the quote says otherwise, we invoice a 50% deposit on acceptance and the balance on delivery, and invoices are payable within ${PAYMENT_DAYS} days.`,
+      `4.1 Our fees are set out in each quote. Unless the quote says otherwise, we invoice a 50% deposit on acceptance and the balance on delivery, and invoices are payable within ${payDays(ctx)} days.`,
       "4.2 Prices exclude VAT, which we add at the rate in force.",
       "4.3 If you pay late we may pause the work, and we may claim interest and compensation under the Late Payment of Commercial Debts (Interest) Act 1998.",
       "",
@@ -579,7 +603,7 @@ function contractorAgreement(ctx: SuiteContext): SuiteDraft {
       "",
       "## 4. Fees",
       `4.1 The Company pays **${ph("£000")}** per ${ph("day")} plus VAT if the Contractor is VAT registered. A day is ${ph("7.5")} hours of work.`,
-      `4.2 The Contractor invoices monthly in arrears, with a timesheet or a summary of the work done. The Company pays within ${PAYMENT_DAYS} days of a valid invoice.`,
+      `4.2 The Contractor invoices monthly in arrears, with a timesheet or a summary of the work done. The Company pays within ${payDays(ctx)} days of a valid invoice.`,
       "4.3 Expenses are paid only if agreed in writing in advance.",
       "",
       "## 5. Intellectual property",

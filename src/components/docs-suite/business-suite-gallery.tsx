@@ -1,135 +1,595 @@
 "use client";
 
 /**
- * The business suite's gallery (§337): every Press template a small business runs on, grouped by
- * what it is for. Pick a client (or none), pick a template, and Foundry writes the .docx in the
- * business's own branding with both parties' details filled in, then opens it in Press.
+ * New Document (§341): the Press template gallery, and the only way a document is created from
+ * the Docs library. Blocks documents can no longer be started here; the ones that exist still open.
  *
- * Admins and Super Admins only: the library shows the door only to them, and the server refuses
- * anyone else.
+ * Everyone who may create documents gets the blank Press document and a slide deck. Admins and
+ * Super Admins also get the business suite (§337): invoices, quotes, contracts, letters and
+ * delivery documents, written in the business's branding with the client's details filled in. The
+ * server checks the role again. A quote or an invoice can be given its priced lines here first (§340).
  */
 
+import {
+  ArrowLeftIcon,
+  BanknotesIcon,
+  BriefcaseIcon,
+  ClipboardDocumentListIcon,
+  DocumentTextIcon,
+  PlusIcon,
+  PresentationChartBarIcon,
+  ScaleIcon,
+  TrashIcon,
+  UserGroupIcon,
+} from "@heroicons/react/24/outline";
 import { useRouter } from "next/navigation";
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type ComponentType } from "react";
 import { Modal } from "@/components/ui/modal";
 import { useClientList } from "@/hooks/use-proposals";
 import { createProposal } from "@/lib/api";
+import { tone, type ToneName } from "@/lib/doc-tone";
+import { documentHref } from "@/lib/document-href";
 import { cn } from "@/lib/format";
-import { SUITE_GROUPS, SUITE_TEMPLATES, type SuiteGroup, type SuiteTemplate } from "@/lib/press-suite";
+import {
+  PRICED_TEMPLATES,
+  suiteTotals,
+  type SuiteItem,
+} from "@/lib/press-billing";
+import {
+  SUITE_GROUPS,
+  SUITE_TEMPLATES,
+  type SuiteGroup,
+  type SuiteTemplate,
+} from "@/lib/press-suite";
 
-type Filter = "All" | SuiteGroup;
+type Filter = "All" | "Start" | SuiteGroup;
+type Icon = ComponentType<{ className?: string }>;
 
-export function BusinessSuiteGallery({ open, onClose }: { open: boolean; onClose: () => void }) {
+const GROUP_LOOK: Record<"Start" | SuiteGroup, { icon: Icon; tone: ToneName }> =
+  {
+    Start: { icon: DocumentTextIcon, tone: "blue" },
+    Sales: { icon: BriefcaseIcon, tone: "violet" },
+    Finance: { icon: BanknotesIcon, tone: "emerald" },
+    Legal: { icon: ScaleIcon, tone: "rose" },
+    People: { icon: UserGroupIcon, tone: "amber" },
+    Delivery: { icon: ClipboardDocumentListIcon, tone: "sky" },
+  };
+
+interface StartCard {
+  id: "blank" | "deck";
+  name: string;
+  description: string;
+  tag: string;
+  icon: Icon;
+}
+
+const START: StartCard[] = [
+  {
+    id: "blank",
+    name: "Blank document",
+    description:
+      "A Word document with the house cover, header and footer. Or open a .docx from File → Open once it's made.",
+    tag: "DOCX",
+    icon: DocumentTextIcon,
+  },
+  {
+    id: "deck",
+    name: "Slide deck",
+    description:
+      "A 16:9 deck in the house style, for pitches, updates and workshops.",
+    tag: "SLIDES",
+    icon: PresentationChartBarIcon,
+  },
+];
+
+const CARD =
+  "group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3.5 text-left shadow-[var(--shadow-xs)] transition hover:border-[var(--brand-600)] hover:shadow-[var(--shadow-sm)] disabled:opacity-60";
+
+function CardFace({
+  name,
+  description,
+  tag,
+  icon: Glyph,
+  toneName,
+  cta,
+}: {
+  name: string;
+  description: string;
+  tag: string;
+  icon: Icon;
+  toneName: ToneName;
+  cta: string;
+}) {
+  const t = tone(toneName);
+  return (
+    <>
+      <span className="flex items-center gap-2.5">
+        <span
+          className={cn(
+            "flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px]",
+            t.wash,
+          )}
+        >
+          <Glyph className="h-4 w-4 text-[var(--text-2)]" />
+        </span>
+        <span className="min-w-0 flex-1 text-[13.5px] font-semibold leading-tight text-[var(--text-1)]">
+          {name}
+        </span>
+        <span className="shrink-0 font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+          {tag}
+        </span>
+      </span>
+      <span className="mt-2 text-[12.5px] leading-relaxed text-[var(--text-3)]">
+        {description}
+      </span>
+      <span className="mt-auto pt-2.5 text-[12px] font-semibold text-[var(--brand-700)]">
+        {cta}
+        <span aria-hidden> &rarr;</span>
+      </span>
+    </>
+  );
+}
+
+const emptyItem = (): SuiteItem => ({
+  description: "",
+  quantity: 1,
+  unitPrice: 0,
+});
+
+export function NewDocumentGallery({
+  open,
+  onClose,
+  canUseSuite,
+}: {
+  open: boolean;
+  onClose: () => void;
+  /** Admin or Super Admin: shows the business suite (§337). The server checks again. */
+  canUseSuite: boolean;
+}) {
   const router = useRouter();
-  const clientsQuery = useClientList({ status: "ALL", search: "" }, { enabled: open });
+  const clientsQuery = useClientList(
+    { status: "ALL", search: "" },
+    { enabled: open && canUseSuite },
+  );
   const clients = useMemo(
-    () => [...(clientsQuery.data?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
+    () =>
+      [...(clientsQuery.data?.clients ?? [])].sort((a, b) =>
+        a.name.localeCompare(b.name),
+      ),
     [clientsQuery.data?.clients],
   );
   const [clientId, setClientId] = useState("");
   const [filter, setFilter] = useState<Filter>("All");
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  // The priced-lines step for a quote or an invoice (§340).
+  const [priced, setPriced] = useState<SuiteTemplate | null>(null);
+  const [items, setItems] = useState<SuiteItem[]>([emptyItem()]);
+  const [vatRate, setVatRate] = useState(20);
+  const [terms, setTerms] = useState<{
+    vatRate: number;
+    hasBankDetails: boolean;
+  } | null>(null);
 
-  const groups = SUITE_GROUPS.filter((g) => filter === "All" || g.id === filter);
+  useEffect(() => {
+    if (!open || !canUseSuite || terms) return;
+    let live = true;
+    fetch("/api/settings/billing")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((j) => {
+        const d = j?.data ?? j;
+        if (!live || !d) return;
+        const rate = d.billing?.vatRate ?? d.terms?.vatRate ?? 20;
+        setTerms({ vatRate: rate, hasBankDetails: Boolean(d.hasBankDetails) });
+        setVatRate(rate);
+      })
+      .catch(() => undefined);
+    return () => {
+      live = false;
+    };
+  }, [open, canUseSuite, terms]);
 
-  async function create(template: SuiteTemplate) {
+  const filters: Filter[] = canUseSuite
+    ? ["All", "Start", ...SUITE_GROUPS.map((g) => g.id)]
+    : [];
+  const showStart = filter === "All" || filter === "Start";
+  const groups = canUseSuite
+    ? SUITE_GROUPS.filter((g) => filter === "All" || g.id === filter)
+    : [];
+
+  function close() {
+    setPriced(null);
+    setError(null);
+    onClose();
+  }
+
+  async function startBlank(card: StartCard) {
+    if (busy) return;
+    setBusy(card.id);
+    setError(null);
+    try {
+      const { proposal } = await createProposal(
+        card.id === "deck"
+          ? { title: "Untitled Deck", documentType: "DECK" }
+          : { title: "Untitled document", documentType: "PRESS" },
+      );
+      const href = documentHref(proposal);
+      // Deck lives outside the app shell, so it is a full page load.
+      if (card.id === "deck") window.location.assign(href);
+      else router.push(href);
+    } catch (cause) {
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : `Could not create the ${card.name.toLowerCase()}.`,
+      );
+      setBusy(null);
+    }
+  }
+
+  async function createSuite(template: SuiteTemplate, withLines: boolean) {
     if (busy) return;
     setBusy(template.id);
     setError(null);
+    const lines = items.filter((i) => i.description.trim());
     try {
       const { proposal } = await createProposal({
         documentType: "PRESS",
         pressSuite: template.id,
         clientId: template.forClient && clientId ? clientId : undefined,
+        pressSuiteMoney:
+          withLines && lines.length ? { items: lines, vatRate } : undefined,
       });
       router.push(`/app/docs/press/${proposal.id}`);
     } catch (cause) {
-      setError(cause instanceof Error ? cause.message : `Could not create the ${template.name.toLowerCase()}.`);
+      setError(
+        cause instanceof Error
+          ? cause.message
+          : `Could not create the ${template.name.toLowerCase()}.`,
+      );
       setBusy(null);
     }
   }
 
+  function pick(template: SuiteTemplate) {
+    if (PRICED_TEMPLATES.has(template.id)) {
+      setItems([emptyItem()]);
+      setPriced(template);
+      setError(null);
+      return;
+    }
+    void createSuite(template, false);
+  }
+
+  const totals = suiteTotals(
+    items.filter((i) => i.description.trim()),
+    vatRate,
+  );
+  const gbp = (n: number) =>
+    `£${n.toLocaleString("en-GB", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  const setItem = (i: number, patch: Partial<SuiteItem>) =>
+    setItems((all) => all.map((it, j) => (j === i ? { ...it, ...patch } : it)));
+
   return (
-    <Modal open={open} onClose={onClose} title="Business suite" panelClassName="max-w-5xl">
-      <div className="flex max-h-[78vh] flex-col">
-        <div className="flex shrink-0 flex-col gap-3 border-b border-[var(--border-2)] px-5 pb-4 pt-1 sm:flex-row sm:items-end sm:justify-between">
-          <p className="max-w-xl text-[13px] leading-relaxed text-[var(--text-3)]">
-            Word documents in your own branding, written for you. Choose a client and their name, address and VAT
-            number are filled in; anything Foundry does not know is left as a{" "}
-            <span className="font-mono text-[12px] text-[var(--text-2)]">[placeholder]</span> to replace.
-          </p>
-          <label className="flex shrink-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)]">
-            For client
-            <select
-              className="app-input h-9 min-w-[14rem] text-[16px] sm:text-[13px]"
-              value={clientId}
-              onChange={(e) => setClientId(e.target.value)}
-            >
-              <option value="">No client yet</option>
-              {clients.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-        </div>
-
-        <div role="tablist" aria-label="Filter templates" className="flex shrink-0 gap-1 overflow-x-auto px-5 pb-1 pt-3">
-          {(["All", ...SUITE_GROUPS.map((g) => g.id)] as Filter[]).map((f) => (
-            <button
-              key={f}
-              type="button"
-              role="tab"
-              aria-selected={filter === f}
-              onClick={() => setFilter(f)}
-              className={cn(
-                "shrink-0 rounded-[6px] px-2.5 py-1.5 text-[12.5px] font-semibold transition",
-                filter === f
-                  ? "bg-[var(--surface-brand-soft)] text-[var(--brand-700)]"
-                  : "text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
-              )}
-            >
-              {f}
-            </button>
-          ))}
-        </div>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-2">
-          {groups.map((group) => (
-            <section key={group.id} className="mt-3">
-              <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                {group.id} <span className="font-normal normal-case tracking-normal">· {group.blurb}</span>
-              </h3>
-              <ul className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
-                {SUITE_TEMPLATES.filter((t) => t.group === group.id).map((t) => (
-                  <li key={t.id}>
+    <Modal
+      open={open}
+      onClose={close}
+      title="New document"
+      panelClassName="w-full max-w-5xl"
+    >
+      <div className="flex max-h-[calc(100dvh-7rem)] flex-col sm:max-h-[80vh]">
+        {priced ? (
+          <>
+            <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-2)] px-5 pb-4 pt-5">
+              <button
+                type="button"
+                onClick={() => setPriced(null)}
+                className="app-button app-button-secondary app-button-sm"
+                aria-label="Back to templates"
+              >
+                <ArrowLeftIcon className="h-4 w-4" />
+              </button>
+              <div className="min-w-0">
+                <p className="text-[14px] font-semibold text-[var(--text-1)]">
+                  What the {priced.name.toLowerCase()} is for
+                </p>
+                <p className="text-[12.5px] text-[var(--text-3)]">
+                  Lines, quantities and prices before VAT. You can still edit
+                  everything in Press.
+                </p>
+              </div>
+            </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+              <div className="hidden grid-cols-[minmax(0,1fr)_5rem_7.5rem_2rem] gap-2 pb-1.5 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)] sm:grid">
+                <span>Description</span>
+                <span className="text-right">Qty</span>
+                <span className="text-right">Unit price (£)</span>
+                <span />
+              </div>
+              <ul className="flex flex-col gap-2.5 sm:gap-2">
+                {items.map((it, i) => (
+                  <li
+                    key={i}
+                    className="grid grid-cols-[5rem_minmax(0,1fr)_2rem] gap-2 sm:grid-cols-[minmax(0,1fr)_5rem_7.5rem_2rem]"
+                  >
+                    <input
+                      aria-label={`Line ${i + 1} description`}
+                      className="app-input col-span-3 h-9 text-[16px] sm:col-span-1 sm:text-[13px]"
+                      placeholder={
+                        i === 0 ? "Design and build, phase one" : "Description"
+                      }
+                      value={it.description}
+                      maxLength={300}
+                      onChange={(e) =>
+                        setItem(i, { description: e.target.value })
+                      }
+                    />
+                    <label className="flex flex-col gap-1 sm:contents">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)] sm:hidden">
+                        Qty
+                      </span>
+                      <input
+                        aria-label={`Line ${i + 1} quantity`}
+                        className="app-input h-9 text-right text-[16px] sm:text-[13px]"
+                        type="number"
+                        inputMode="decimal"
+                        min={0}
+                        step="any"
+                        value={it.quantity}
+                        onChange={(e) =>
+                          setItem(i, {
+                            quantity: Math.max(0, Number(e.target.value) || 0),
+                          })
+                        }
+                      />
+                    </label>
+                    <label className="flex flex-col gap-1 sm:contents">
+                      <span className="font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)] sm:hidden">
+                        Unit price (£)
+                      </span>
+                      <input
+                        aria-label={`Line ${i + 1} unit price`}
+                        className="app-input h-9 text-right text-[16px] sm:text-[13px]"
+                        type="number"
+                        inputMode="decimal"
+                        step="0.01"
+                        value={it.unitPrice}
+                        onChange={(e) =>
+                          setItem(i, { unitPrice: Number(e.target.value) || 0 })
+                        }
+                      />
+                    </label>
                     <button
                       type="button"
-                      onClick={() => void create(t)}
-                      disabled={busy !== null}
-                      className="group flex h-full w-full flex-col rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3 text-left transition hover:border-[var(--brand-600)] disabled:opacity-60"
+                      aria-label={`Remove line ${i + 1}`}
+                      disabled={items.length === 1}
+                      onClick={() =>
+                        setItems((all) => all.filter((_, j) => j !== i))
+                      }
+                      className="flex h-9 w-8 items-center justify-center self-end rounded-[6px] text-[var(--text-4)] transition enabled:hover:bg-[var(--surface-2)] enabled:hover:text-[var(--danger-500)] disabled:opacity-30"
                     >
-                      <span className="flex items-center justify-between gap-2">
-                        <span className="text-[13.5px] font-semibold text-[var(--text-1)]">{t.name}</span>
-                        <span className="font-mono text-[9.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
-                          {t.cover === "none" ? "Letterhead" : "Cover"}
-                        </span>
-                      </span>
-                      <span className="mt-1 text-[12.5px] leading-relaxed text-[var(--text-3)]">{t.description}</span>
-                      <span className="mt-auto pt-2 text-[12px] font-semibold text-[var(--brand-700)]">
-                        {busy === t.id ? "Writing…" : t.forClient && !clientId ? "Create, client to fill in" : "Create"}
-                        <span aria-hidden> &rarr;</span>
-                      </span>
+                      <TrashIcon className="h-4 w-4" />
                     </button>
                   </li>
                 ))}
               </ul>
-            </section>
-          ))}
-          {error ? <p className="mt-3 text-[12.5px] text-[var(--danger-500)]">{error}</p> : null}
-        </div>
+              <button
+                type="button"
+                disabled={items.length >= 40}
+                onClick={() => setItems((all) => [...all, emptyItem()])}
+                className="mt-3 inline-flex items-center gap-1.5 text-[12.5px] font-semibold text-[var(--brand-700)] disabled:opacity-50"
+              >
+                <PlusIcon className="h-4 w-4" /> Add a line
+              </button>
+
+              <div className="mt-5 flex flex-col gap-4 border-t border-[var(--border-3)] pt-4 sm:flex-row sm:items-start sm:justify-between">
+                <label className="flex flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)]">
+                  VAT rate (%)
+                  <input
+                    className="app-input h-9 w-28 text-[16px] sm:text-[13px]"
+                    type="number"
+                    min={0}
+                    max={100}
+                    step="0.5"
+                    value={vatRate}
+                    onChange={(e) =>
+                      setVatRate(
+                        Math.min(100, Math.max(0, Number(e.target.value) || 0)),
+                      )
+                    }
+                  />
+                </label>
+                <dl className="grid min-w-[14rem] grid-cols-[1fr_auto] gap-x-6 gap-y-1 text-[13px]">
+                  <dt className="text-[var(--text-3)]">Subtotal</dt>
+                  <dd className="text-right tabular-nums text-[var(--text-1)]">
+                    {gbp(totals.subtotal)}
+                  </dd>
+                  <dt className="text-[var(--text-3)]">VAT at {vatRate}%</dt>
+                  <dd className="text-right tabular-nums text-[var(--text-1)]">
+                    {gbp(totals.vat)}
+                  </dd>
+                  <dt className="font-semibold text-[var(--text-1)]">Total</dt>
+                  <dd className="text-right font-semibold tabular-nums text-[var(--text-1)]">
+                    {gbp(totals.total)}
+                  </dd>
+                </dl>
+              </div>
+              {priced.id === "invoice" && terms && !terms.hasBankDetails ? (
+                <p className="mt-4 rounded-[8px] bg-[var(--warning-50)] px-3 py-2 text-[12.5px] text-[var(--text-2)]">
+                  No bank details are saved yet, so the invoice will ask for
+                  them. A Super Admin can add them in Settings → Documents →
+                  Bank details.
+                </p>
+              ) : null}
+              {error ? (
+                <p className="mt-3 text-[12.5px] text-[var(--danger-500)]">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+            <div className="flex shrink-0 flex-col-reverse gap-2 border-t border-[var(--border-2)] px-5 py-3 sm:flex-row sm:justify-end">
+              <button
+                type="button"
+                className="app-button app-button-secondary app-button-md"
+                disabled={busy !== null}
+                onClick={() => void createSuite(priced, false)}
+              >
+                Skip, fill in later
+              </button>
+              <button
+                type="button"
+                className="app-button app-button-primary app-button-md"
+                disabled={busy !== null || totals.lines.length === 0}
+                onClick={() => void createSuite(priced, true)}
+              >
+                {busy ? "Writing…" : `Create ${priced.name.toLowerCase()}`}
+              </button>
+            </div>
+          </>
+        ) : (
+          <>
+            <div className="flex shrink-0 flex-col gap-3 border-b border-[var(--border-2)] px-5 pb-4 pt-5 sm:flex-row sm:items-end sm:justify-between">
+              <p className="max-w-xl text-[13px] leading-relaxed text-[var(--text-3)]">
+                {canUseSuite ? (
+                  <>
+                    Word documents in your own branding, written for you. Choose
+                    a client and their name, address and VAT number are filled
+                    in; anything Foundry doesn&rsquo;t know is left as a{" "}
+                    <span className="font-mono text-[12px] text-[var(--text-2)]">
+                      [placeholder]
+                    </span>{" "}
+                    to replace.
+                  </>
+                ) : (
+                  <>A Word document in the house style, or a slide deck.</>
+                )}
+              </p>
+              {canUseSuite ? (
+                <label className="flex w-full shrink-0 flex-col gap-1 text-[12px] font-semibold text-[var(--text-2)] sm:w-auto">
+                  For client
+                  <select
+                    className="app-input h-9 w-full text-[16px] sm:min-w-[14rem] sm:text-[13px]"
+                    value={clientId}
+                    onChange={(e) => setClientId(e.target.value)}
+                  >
+                    <option value="">No client yet</option>
+                    {clients.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </select>
+                </label>
+              ) : null}
+            </div>
+
+            {filters.length ? (
+              <div
+                role="tablist"
+                aria-label="Filter templates"
+                className="flex shrink-0 gap-1 overflow-x-auto px-5 pb-1 pt-3"
+              >
+                {filters.map((f) => (
+                  <button
+                    key={f}
+                    type="button"
+                    role="tab"
+                    aria-selected={filter === f}
+                    onClick={() => setFilter(f)}
+                    className={cn(
+                      "shrink-0 rounded-[6px] px-2.5 py-1.5 text-[12.5px] font-semibold transition",
+                      filter === f
+                        ? "bg-[var(--surface-brand-soft)] text-[var(--brand-700)]"
+                        : "text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
+                    )}
+                  >
+                    {f}
+                  </button>
+                ))}
+              </div>
+            ) : null}
+
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 pt-2">
+              {showStart ? (
+                <section className="mt-3">
+                  <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+                    Start{" "}
+                    <span className="font-normal normal-case tracking-normal">
+                      · From a clean page
+                    </span>
+                  </h3>
+                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {START.map((card) => (
+                      <li key={card.id}>
+                        <button
+                          type="button"
+                          onClick={() => void startBlank(card)}
+                          disabled={busy !== null}
+                          className={CARD}
+                        >
+                          <CardFace
+                            name={card.name}
+                            description={card.description}
+                            tag={card.tag}
+                            icon={card.icon}
+                            toneName={card.id === "deck" ? "violet" : "blue"}
+                            cta={busy === card.id ? "Creating…" : "Create"}
+                          />
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              ) : null}
+              {groups.map((group) => (
+                <section key={group.id} className="mt-5">
+                  <h3 className="font-mono text-[10.5px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]">
+                    {group.id}{" "}
+                    <span className="font-normal normal-case tracking-normal">
+                      · {group.blurb}
+                    </span>
+                  </h3>
+                  <ul className="mt-2 grid gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+                    {SUITE_TEMPLATES.filter((t) => t.group === group.id).map(
+                      (t) => (
+                        <li key={t.id}>
+                          <button
+                            type="button"
+                            onClick={() => pick(t)}
+                            disabled={busy !== null}
+                            className={CARD}
+                          >
+                            <CardFace
+                              name={t.name}
+                              description={t.description}
+                              tag={t.cover === "none" ? "Letterhead" : "Cover"}
+                              icon={GROUP_LOOK[group.id].icon}
+                              toneName={GROUP_LOOK[group.id].tone}
+                              cta={
+                                busy === t.id
+                                  ? "Writing…"
+                                  : PRICED_TEMPLATES.has(t.id)
+                                    ? "Add the lines"
+                                    : t.forClient && !clientId
+                                      ? "Create, client to fill in"
+                                      : "Create"
+                              }
+                            />
+                          </button>
+                        </li>
+                      ),
+                    )}
+                  </ul>
+                </section>
+              ))}
+              {error ? (
+                <p className="mt-3 text-[12.5px] text-[var(--danger-500)]">
+                  {error}
+                </p>
+              ) : null}
+            </div>
+          </>
+        )}
       </div>
     </Modal>
   );
