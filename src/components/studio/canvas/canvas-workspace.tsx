@@ -5,7 +5,7 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, CommandLineIcon, PhotoIcon, PlusIcon, RectangleStackIcon, Squares2X2Icon, StopIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, CommandLineIcon, PhotoIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuItem, menuPanel } from "../../ui/menu-styles";
@@ -557,8 +557,28 @@ export function CanvasWorkspace() {
               />
             </label>
             <LogoRailButton options={logoOptions} onAdd={addLogo} />
-            <RailButton onClick={() => addShape("rect")} icon={<Squares2X2Icon className="h-5 w-5" />} label="Rect" title="Add rectangle" />
-            <RailButton onClick={() => addShape("ellipse")} icon={<StopIcon className="h-5 w-5 rounded-full" />} label="Ellipse" title="Add ellipse" />
+            {/* Drawn as the shapes themselves: a grid of squares read as "rectangle" to nobody, and a
+                rounded StopIcon looked like a rectangle, so people picked the wrong one. */}
+            <RailButton
+              onClick={() => addShape("rect")}
+              icon={
+                <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden>
+                  <rect x="2.75" y="5.25" width="14.5" height="9.5" rx="1" />
+                </svg>
+              }
+              label="Rect"
+              title="Add rectangle"
+            />
+            <RailButton
+              onClick={() => addShape("ellipse")}
+              icon={
+                <svg viewBox="0 0 20 20" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth={1.5} aria-hidden>
+                  <circle cx="10" cy="10" r="7.25" />
+                </svg>
+              }
+              label="Circle"
+              title="Add circle or ellipse"
+            />
             <span className="mx-1.5 my-1 h-px bg-[var(--border-2)]" />
             <RailButton onClick={() => setKeysOpen(true)} icon={<CommandLineIcon className="h-5 w-5" />} label="Keys" title="Keyboard shortcuts (?)" />
           </div>

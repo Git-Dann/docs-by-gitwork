@@ -1191,6 +1191,33 @@ h2, h3, h4, h5 {
     box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   }
 
+  /* The opacity slider under a Studio colour (§348): the track is the checkerboard drawn behind
+     it, so the input itself is see-through and only its thumb shows. */
+  input[type="range"].studio-alpha::-webkit-slider-runnable-track {
+    background: transparent;
+  }
+  input[type="range"].studio-alpha::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    appearance: none;
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: var(--surface-0);
+    border: 2px solid var(--text-2);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+  input[type="range"].studio-alpha::-moz-range-thumb {
+    width: 14px;
+    height: 14px;
+    border-radius: 9999px;
+    background: var(--surface-0);
+    border: 2px solid var(--text-2);
+    box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  }
+  input[type="range"].studio-alpha::-moz-range-track {
+    background: transparent;
+  }
+
   textarea.proposal-field-compact,
   .proposal-form-theme textarea.proposal-field-compact {
     min-height: 96px;
