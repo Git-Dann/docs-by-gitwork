@@ -28,6 +28,11 @@ import { PRESS_COVER_CHOICES, type PressCover } from "@/types/proposal";
 
 import { PressSignControls } from "./press-sign-controls";
 import { PressStyleCheck } from "./press-style-check";
+
+/** "both parties" → "Both parties", for a submenu row. */
+function sentence(text: string): string {
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
 // The package's chrome CSS is a separate entry that neither JS entry imports — until this line
 // existed the editor rendered with no chrome styling at all. It is imported HERE, beside the
 // dynamic import, so webpack keeps it in this route's chunk rather than the shared Docs CSS.
@@ -182,33 +187,38 @@ export function PressEditor({
     }
   }, []);
 
-  // One entry per cover rather than a submenu: there are three, they are the same three the New
-  // dialog offers, and a flat list is one click instead of two. Only when there is a document
-  // behind the editor — a scratch file has nothing to write the cover back to.
-  //
-  // Signature and the house blocks (§344) follow, each set after a separator: they insert at the
-  // cursor, so they work in the scratch editor too.
+  // Foundry's own Insert entries, under one heading and each set behind an arrow, so the menu
+  // stays short (it was twelve flat rows). Cover needs a document behind the editor (a scratch
+  // file has nothing to write the cover back to); Signature and the house blocks (§344) insert at
+  // the cursor, so they work in the scratch editor too.
   const insertMenuExtras = useMemo(
     () => [
+      { label: "Ready-made", heading: true },
       ...(documentId
-        ? PRESS_COVER_CHOICES.map((choice) => ({
-            icon: "auto_stories",
-            label: `Cover: ${choice.label}`,
-            onClick: () => void applyCover(choice.value),
-          }))
+        ? [
+            {
+              icon: "auto_stories",
+              label: "Cover",
+              children: PRESS_COVER_CHOICES.map((choice) => ({ label: choice.label, onClick: () => void applyCover(choice.value) })),
+            },
+          ]
         : []),
-      ...(documentId ? [{ type: "separator" as const }] : []),
-      ...PRESS_SIGNATURE_CHOICES.map((choice) => ({
+      {
         icon: "edit_note",
-        label: choice.label,
-        onClick: () => insertHtml(signatureBlockHtml(choice.value as PressSignatureChoice)),
-      })),
-      { type: "separator" as const },
-      ...PRESS_HOUSE_BLOCKS.map((block) => ({
-        icon: block.icon,
-        label: block.label,
-        onClick: () => insertHtml(houseBlockHtml(block.value as PressHouseBlock)),
-      })),
+        label: "Signature",
+        children: PRESS_SIGNATURE_CHOICES.map((choice) => ({
+          label: sentence(choice.label.replace(/^Signature:\s*/, "")),
+          onClick: () => insertHtml(signatureBlockHtml(choice.value as PressSignatureChoice)),
+        })),
+      },
+      {
+        icon: "auto_awesome",
+        label: "House block",
+        children: PRESS_HOUSE_BLOCKS.map((block) => ({
+          label: sentence(block.label.replace(/^House:\s*/, "")),
+          onClick: () => insertHtml(houseBlockHtml(block.value as PressHouseBlock)),
+        })),
+      },
     ],
     [documentId, applyCover, insertHtml],
   );

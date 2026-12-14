@@ -14,7 +14,7 @@
 
 import React, { useCallback, useEffect, useState, Children, isValidElement } from 'react';
 import type { ReactNode } from 'react';
-import { MenuDropdown, MenuEntries, SubMenuItem } from './ui/MenuDropdown';
+import { MenuDropdown, MenuEntries, SubMenuItem, menuHeading } from './ui/MenuDropdown';
 import type { MenuEntry } from './ui/MenuDropdown';
 import { MenuBarProvider } from './ui/MenuBarContext';
 import { MaterialSymbol } from './ui/Icons';
@@ -789,7 +789,24 @@ export function MenuBar() {
       : []),
   ];
 
+  // FOUNDRY: the Insert menu in three headed groups, with anything that has
+  // variants behind an arrow (a submenu), so the menu stays short.
+  const sectionBreaks = [
+    { label: t('toolbar.sectionBreakNextPage'), type: 'nextPage' },
+    { label: t('toolbar.sectionBreakContinuous'), type: 'continuous' },
+    { label: t('toolbar.sectionBreakEvenPage'), type: 'evenPage' },
+    { label: t('toolbar.sectionBreakOddPage'), type: 'oddPage' },
+  ] as const;
+  const tableConverts = [
+    ...(onConvertSelectionToTable
+      ? [{ label: t('toolbar.convertToTable'), onClick: onConvertSelectionToTable }]
+      : []),
+    ...(onConvertTableToText
+      ? [{ label: t('toolbar.convertToText'), onClick: onConvertTableToText }]
+      : []),
+  ];
   const insertItems: MenuEntry[] = [
+    menuHeading(t('toolbar.insertGroupContent')),
     ...(onInsertImage
       ? [{ icon: 'image', label: t('toolbar.image'), onClick: onInsertImage } as MenuEntry]
       : []),
@@ -799,56 +816,43 @@ export function MenuBar() {
             icon: 'grid_on',
             label: t('toolbar.table'),
             submenuContent: (closeMenu: () => void) => (
-              <TableGridInline
-                onInsert={(rows: number, cols: number) => {
-                  handleTableInsert(rows, cols);
-                  closeMenu();
-                }}
-              />
+              <>
+                <TableGridInline
+                  onInsert={(rows: number, cols: number) => {
+                    handleTableInsert(rows, cols);
+                    closeMenu();
+                  }}
+                />
+                {tableConverts.length > 0 ? (
+                  <div
+                    role="separator"
+                    style={{ height: 1, background: 'var(--doc-border, #e5e7eb)', margin: '4px 0' }}
+                  />
+                ) : null}
+                {tableConverts.map((item) => (
+                  <SubMenuItem key={item.label} label={item.label} onClick={item.onClick} closeMenu={closeMenu} />
+                ))}
+              </>
+            ),
+          } as MenuEntry,
+        ]
+      : tableConverts.map(
+          (item) => ({ icon: 'table_convert', label: item.label, onClick: item.onClick }) as MenuEntry
+        )),
+    ...(onInsertTextBox
+      ? [
+          {
+            icon: 'edit_note',
+            label: t('toolbar.textBox'),
+            submenuContent: (closeMenu: () => void) => (
+              <>
+                <SubMenuItem label={t('toolbar.textBox')} onClick={() => onInsertTextBox('plain')} closeMenu={closeMenu} />
+                <SubMenuItem label={t('toolbar.callout')} onClick={() => onInsertTextBox('callout')} closeMenu={closeMenu} />
+              </>
             ),
           } as MenuEntry,
         ]
       : []),
-    ...(onInsertImage || (showTableInsert && onInsertTable)
-      ? [{ type: 'separator' as const } as MenuEntry]
-      : []),
-    {
-      icon: 'page_break',
-      label: t('toolbar.pageBreak'),
-      shortcut: 'Ctrl+Enter',
-      onClick: onInsertPageBreak,
-      disabled: !onInsertPageBreak,
-    },
-    {
-      icon: 'horizontal_rule',
-      label: t('toolbar.horizontalLine'),
-      onClick: onInsertHorizontalRule,
-      disabled: !onInsertHorizontalRule,
-    },
-    {
-      icon: 'horizontal_rule',
-      label: t('toolbar.sectionBreak'),
-      disabled: !onInsertSectionBreak,
-      submenuContent: (closeMenu: () => void) => (
-        <>
-          {(
-            [
-              { label: t('toolbar.sectionBreakNextPage'), type: 'nextPage' },
-              { label: t('toolbar.sectionBreakContinuous'), type: 'continuous' },
-              { label: t('toolbar.sectionBreakEvenPage'), type: 'evenPage' },
-              { label: t('toolbar.sectionBreakOddPage'), type: 'oddPage' },
-            ] as const
-          ).map((item) => (
-            <SubMenuItem
-              key={item.type}
-              label={item.label}
-              onClick={() => onInsertSectionBreak?.(item.type)}
-              closeMenu={closeMenu}
-            />
-          ))}
-        </>
-      ),
-    },
     ...(onInsertShape
       ? [
           {
@@ -876,20 +880,68 @@ export function MenuBar() {
           } as MenuEntry,
         ]
       : []),
-    ...(onInsertTextBox
+    {
+      icon: 'emoji_symbols',
+      label: t('toolbar.specialCharacters'),
+      onClick: onOpenInsertSymbol,
+      disabled: !onOpenInsertSymbol,
+    },
+    ...(onOpenBuildingBlocks
       ? [
           {
-            icon: 'edit_note',
-            label: t('toolbar.textBox'),
-            onClick: () => onInsertTextBox('plain'),
-          } as MenuEntry,
-          {
-            icon: 'chat_bubble_outline',
-            label: t('toolbar.callout'),
-            onClick: () => onInsertTextBox('callout'),
+            icon: 'widgets',
+            label: t('toolbar.buildingBlocks'),
+            onClick: onOpenBuildingBlocks,
           } as MenuEntry,
         ]
       : []),
+    { type: 'separator' as const } as MenuEntry,
+    menuHeading(t('toolbar.insertGroupLayout')),
+    {
+      icon: 'page_break',
+      label: t('toolbar.insertBreak'),
+      disabled: !onInsertPageBreak && !onInsertSectionBreak,
+      submenuContent: (closeMenu: () => void) => (
+        <>
+          {onInsertPageBreak ? (
+            <SubMenuItem label={t('toolbar.pageBreak')} onClick={onInsertPageBreak} closeMenu={closeMenu} />
+          ) : null}
+          {onInsertSectionBreak
+            ? sectionBreaks.map((item) => (
+                <SubMenuItem
+                  key={item.type}
+                  label={`${t('toolbar.sectionBreak')}: ${item.label.toLowerCase()}`}
+                  onClick={() => onInsertSectionBreak(item.type)}
+                  closeMenu={closeMenu}
+                />
+              ))
+            : null}
+        </>
+      ),
+    },
+    {
+      icon: 'horizontal_rule',
+      label: t('toolbar.horizontalLine'),
+      onClick: onInsertHorizontalRule,
+      disabled: !onInsertHorizontalRule,
+    },
+    ...(onOpenWatermark
+      ? [
+          {
+            icon: 'branding_watermark',
+            label: t('toolbar.watermark'),
+            onClick: onOpenWatermark,
+          } as MenuEntry,
+        ]
+      : []),
+    { type: 'separator' as const } as MenuEntry,
+    menuHeading(t('toolbar.insertGroupReferences')),
+    {
+      icon: 'format_list_numbered',
+      label: t('toolbar.tableOfContents'),
+      onClick: onInsertTOC,
+      disabled: !onInsertTOC,
+    },
     {
       icon: 'tag',
       label: t('toolbar.insertField'),
@@ -919,10 +971,10 @@ export function MenuBar() {
       ),
     },
     {
-      icon: 'format_list_numbered',
-      label: t('toolbar.tableOfContents'),
-      onClick: onInsertTOC,
-      disabled: !onInsertTOC,
+      icon: 'note_add',
+      label: t('toolbar.footnote'),
+      onClick: onInsertFootnote,
+      disabled: !onInsertFootnote,
     },
     {
       icon: 'bookmark',
@@ -930,56 +982,6 @@ export function MenuBar() {
       onClick: onOpenBookmarks,
       disabled: !onOpenBookmarks,
     },
-    {
-      icon: 'note_add',
-      label: t('toolbar.footnote'),
-      onClick: onInsertFootnote,
-      disabled: !onInsertFootnote,
-    },
-    { type: 'separator' as const } as MenuEntry,
-    {
-      icon: 'emoji_symbols',
-      label: t('toolbar.specialCharacters'),
-      onClick: onOpenInsertSymbol,
-      disabled: !onOpenInsertSymbol,
-    },
-    ...(onOpenBuildingBlocks
-      ? [
-          {
-            icon: 'widgets',
-            label: t('toolbar.buildingBlocks'),
-            onClick: onOpenBuildingBlocks,
-          } as MenuEntry,
-        ]
-      : []),
-    ...(onConvertSelectionToTable
-      ? [
-          {
-            icon: 'table_convert',
-            label: t('toolbar.convertToTable'),
-            onClick: onConvertSelectionToTable,
-          } as MenuEntry,
-        ]
-      : []),
-    ...(onConvertTableToText
-      ? [
-          {
-            icon: 'table_convert',
-            label: t('toolbar.convertToText'),
-            onClick: onConvertTableToText,
-          } as MenuEntry,
-        ]
-      : []),
-    ...(onOpenWatermark
-      ? [
-          { type: 'separator' as const } as MenuEntry,
-          {
-            icon: 'branding_watermark',
-            label: t('toolbar.watermark'),
-            onClick: onOpenWatermark,
-          } as MenuEntry,
-        ]
-      : []),
     // FOUNDRY (§225): host-supplied Insert entries, last and behind their own
     // separator so they read as the host's, not as part of the editor's set.
     ...(insertMenuExtras && insertMenuExtras.length > 0

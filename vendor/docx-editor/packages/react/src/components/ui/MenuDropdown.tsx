@@ -26,6 +26,10 @@ export interface MenuItem {
   customContent?: ReactNode;
   /** Submenu content that appears to the right on hover */
   submenuContent?: (closeMenu: () => void) => ReactNode;
+  /** FOUNDRY: a submenu given as plain entries, so a host can add one without JSX. */
+  children?: MenuEntry[];
+  /** FOUNDRY: render as a small section heading, not a clickable row. */
+  heading?: boolean;
 }
 
 export interface MenuSeparator {
@@ -179,6 +183,36 @@ export function SubMenuItem({
 }
 
 /**
+ * FOUNDRY: a small section heading inside a menu panel, so a long menu reads as
+ * groups. Pass it as a MenuItem's `customContent`; it is not a menuitem, so
+ * keyboard navigation skips it.
+ */
+export function MenuHeading({ children }: { children: ReactNode }) {
+  return (
+    <div
+      role="presentation"
+      style={{
+        padding: '8px 12px 2px',
+        fontSize: 10.5,
+        fontWeight: 600,
+        letterSpacing: '0.08em',
+        textTransform: 'uppercase',
+        color: 'var(--doc-text-muted, #9ca3af)',
+        cursor: 'default',
+        userSelect: 'none',
+      }}
+    >
+      {children}
+    </div>
+  );
+}
+
+/** FOUNDRY: a heading entry for a MenuEntry[] list. */
+export function menuHeading(label: string): MenuItem {
+  return { label, heading: true };
+}
+
+/**
  * MenuEntries — renders a MenuEntry[] as the body rows of a menu panel.
  *
  * Extracted from MenuDropdown so it can be reused standalone (e.g. as the
@@ -190,7 +224,7 @@ export function SubMenuItem({
 export function MenuEntries({ items, onClose }: { items: MenuEntry[]; onClose: () => void }) {
   // Reserve the icon gutter for every row only when this menu actually has
   // at least one icon — fully-textual menus (e.g. Format) stay tight.
-  const hasAnyIcon = items.some((entry) => !isSeparator(entry) && !!entry.icon);
+  const hasAnyIcon = items.some((entry) => !isSeparator(entry) && !entry.heading && !!entry.icon);
   const [hoveredSubmenu, setHoveredSubmenu] = useState<string | null>(null);
 
   const handleItemClick = (item: MenuItem) => {
@@ -206,7 +240,15 @@ export function MenuEntries({ items, onClose }: { items: MenuEntry[]; onClose: (
         if (isSeparator(entry)) {
           return <div key={`sep-${i}`} role="separator" style={separatorStyle} />;
         }
-        const item = entry;
+        const item: MenuItem = entry.children
+          ? {
+              ...entry,
+              submenuContent: (close: () => void) => <MenuEntries items={entry.children!} onClose={close} />,
+            }
+          : entry;
+        if (item.heading) {
+          return <MenuHeading key={`heading-${item.label}`}>{item.label}</MenuHeading>;
+        }
         if (item.customContent) {
           return (
             <div key={item.label} onMouseDown={(e) => e.preventDefault()}>

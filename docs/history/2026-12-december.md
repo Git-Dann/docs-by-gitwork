@@ -5167,3 +5167,24 @@ staffing or its week, was filed under whichever client the picker happened to be
 Tests: `company-chat.test.ts` covers the role check, the tool refusal, the chat context and the
 brief's task links.
 
+## §347 — Press: a shorter Insert menu, in groups
+
+The Insert menu had grown to 28 rows: the editor's own, then three covers, three signatures and six
+house blocks, each on a row of its own.
+
+- It now has three headed groups. **Content**: Image, Table, Text box, Shape, Special characters,
+  Building blocks. **Layout**: Break, Horizontal line, Watermark. **References**: Table of
+  contents, Field, Footnote, Bookmarks.
+- Anything with variants sits behind an arrow, as Field and Shape already did. **Break** holds the
+  page break and the four section breaks; **Table** holds the grid and Convert to table / text;
+  **Text box** holds the plain box and the callout.
+- Foundry's own entries come last under **Ready-made**: **Cover**, **Signature** and **House
+  block**, each behind one arrow.
+- The vendored menu gained two options, so a host can add these without JSX: a `heading` row, which
+  is not a menu item and is skipped by the keyboard, and `children`, a submenu given as plain
+  entries.
+- The page-break shortcut (⌘↵) still works; it is no longer printed in the menu.
+
+Tests: `insert-menu.test.tsx` renders a heading and a plain-entry submenu, and checks the menu's
+groups.
+
