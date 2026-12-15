@@ -1159,3 +1159,4 @@ be resolved by reading. Do not renumber either one.
 - **§374** — Facts and decisions: a client's fact sheet, pulled from meetings and requests
 - **§375** — One assistant brain: the phone shares Dispatch's memory and search, and search_project is retired
 - **§376** — The AI budget's hard stop covers every AI call, and every provider's spend counts
+- **§377** — The pre-deploy snapshot reaches the database by its container name
