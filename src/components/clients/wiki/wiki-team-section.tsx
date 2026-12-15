@@ -23,6 +23,7 @@ import { Pattern } from "@/components/profile/profile-card";
 import { cardColour } from "@/lib/profile-card";
 import { buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, teamParents, type TeamTreeNode } from "@/lib/wiki-team-chart";
 import { EMPTY_TEAM_PROFILE } from "@/lib/wiki-team-profile";
+import { Modal } from "@/components/ui/modal";
 import { WikiPageActions } from "./wiki-page-header";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
@@ -87,6 +88,8 @@ export function WikiTeamSection({
   const liveChart = editing ? draft : chart;
   const roots = useMemo(() => buildTeamTree(people, liveChart), [people, liveChart]);
   const ordered = useMemo(() => byDepth(roots), [roots]);
+  const [openKey, setOpenKey] = useState<string | null>(null);
+  const open = ordered.find((p) => p.key === openKey) ?? null;
 
   if (people.length === 0) {
     return (
@@ -127,11 +130,11 @@ export function WikiTeamSection({
         </div>
         {/* The diagram needs room; a phone gets the same tree as an indented list. */}
         <div className="hidden sm:block">
-          <OrgChart roots={roots} />
+          <OrgChart roots={roots} onOpen={setOpenKey} />
         </div>
         <ul className="space-y-1.5 p-3 sm:hidden" aria-label="Who leads whom on this project">
           {roots.map((n) => (
-            <TreeRow key={n.member.key} node={n} top />
+            <TreeRow key={n.member.key} node={n} top onOpen={setOpenKey} />
           ))}
         </ul>
         {editing && slug ? (
@@ -146,25 +149,27 @@ export function WikiTeamSection({
         ) : null}
       </section>
 
-      <ul className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+      {/* Small, near-square tiles in chart order; the whole profile opens over the page. */}
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
         {ordered.map((p, i) => (
-          <li
-            key={p.key}
-            id={`team-${p.key}`}
-            // A lone last card spans the row, so the grid never ends on a hole.
-            className={`flex scroll-mt-6 ${ordered.length % 2 === 1 && i === ordered.length - 1 ? "lg:col-span-2" : ""}`}
-          >
-            <ProfileCard p={p} index={i} />
+          <li key={p.key} id={`team-${p.key}`} className="flex scroll-mt-6">
+            <PersonTile p={p} index={i} onOpen={() => setOpenKey(p.key)} />
           </li>
         ))}
       </ul>
+
+      {open ? (
+        <Modal open onClose={() => setOpenKey(null)} title="Profile" panelClassName="flex w-full max-w-lg flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]">
+          <ProfileCard p={open} index={ordered.indexOf(open)} />
+        </Modal>
+      ) : null}
     </div>
   );
 }
 
 // ── The chart ───────────────────────────────────────────────────────────────────────────────
 
-function OrgChart({ roots }: { roots: TeamTreeNode<Person>[] }) {
+function OrgChart({ roots, onOpen }: { roots: TeamTreeNode<Person>[]; onOpen: (key: string) => void }) {
   const { nodes, width, height } = layoutTeamTree(roots, NODE);
   const at = new Map(nodes.map((n) => [n.member.key, n]));
   const W = width + PAD * 2;
@@ -207,15 +212,12 @@ function OrgChart({ roots }: { roots: TeamTreeNode<Person>[] }) {
         {nodes.map((n, i) => {
           const top = n.depth === 0;
           return (
-            <a
+            <button
+              type="button"
               key={n.member.key}
-              href={`#team-${n.member.key}`}
-              onClick={(e) => {
-                // The wiki keeps its own page in the hash, so scroll instead of navigating.
-                e.preventDefault();
-                document.getElementById(`team-${n.member.key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-              }}
-              className={`motion-rise absolute flex items-center gap-2.5 rounded-[12px] border px-2.5 transition ${
+              onClick={() => onOpen(n.member.key)}
+              title={`Open ${n.member.name}'s profile`}
+              className={`motion-rise absolute flex items-center gap-2.5 rounded-[12px] border px-2.5 text-left transition ${
                 top
                   ? "border-transparent bg-[var(--brand-700)] text-white hover:bg-[var(--brand-600)]"
                   : "border-[var(--border-2)] bg-[var(--surface-0)] hover:border-[var(--brand-400)]"
@@ -233,7 +235,7 @@ function OrgChart({ roots }: { roots: TeamTreeNode<Person>[] }) {
                   {roleOf(n.member)}
                 </span>
               </span>
-            </a>
+            </button>
           );
         })}
       </div>
@@ -241,17 +243,14 @@ function OrgChart({ roots }: { roots: TeamTreeNode<Person>[] }) {
   );
 }
 
-function TreeRow({ node, top = false }: { node: TeamTreeNode<Person>; top?: boolean }) {
+function TreeRow({ node, top = false, onOpen }: { node: TeamTreeNode<Person>; top?: boolean; onOpen: (key: string) => void }) {
   const m = node.member;
   return (
     <li>
-      <a
-        href={`#team-${m.key}`}
-        onClick={(e) => {
-          e.preventDefault();
-          document.getElementById(`team-${m.key}`)?.scrollIntoView({ behavior: "smooth", block: "start" });
-        }}
-        className={`flex min-h-[52px] items-center gap-2.5 rounded-[10px] border px-2.5 py-2 ${
+      <button
+        type="button"
+        onClick={() => onOpen(m.key)}
+        className={`flex min-h-[52px] w-full items-center gap-2.5 rounded-[10px] border px-2.5 py-2 text-left ${
           top ? "border-transparent bg-[var(--brand-700)] text-white" : "border-[var(--border-2)] bg-[var(--surface-0)]"
         }`}
       >
@@ -260,12 +259,12 @@ function TreeRow({ node, top = false }: { node: TeamTreeNode<Person>; top?: bool
           <span className={`block truncate text-[14px] font-semibold ${top ? "" : "text-[var(--text-1)]"}`}>{m.name}</span>
           <span className={`block truncate text-[12px] ${top ? "opacity-75" : "text-[var(--text-3)]"}`}>{roleOf(m)}</span>
         </span>
-      </a>
+      </button>
       {node.children.length ? (
         // The guide line runs down a plain list, never round a rounded corner.
         <ul className="ml-4 mt-1.5 space-y-1.5 border-l border-[var(--border-2)] pl-3">
           {node.children.map((c) => (
-            <TreeRow key={c.member.key} node={c} />
+            <TreeRow key={c.member.key} node={c} onOpen={onOpen} />
           ))}
         </ul>
       ) : null}
@@ -352,14 +351,46 @@ function ChartEditor({
 
 // ── A person ────────────────────────────────────────────────────────────────────────────────
 
+/** A small, near-square tile: banner, photo, name, role, where they are. Opens the profile. */
+function PersonTile({ p, index, onOpen }: { p: Person; index: number; onOpen: () => void }) {
+  const profile = p.profile ?? EMPTY_TEAM_PROFILE;
+  const banner = profile.banner ? cardColour(profile.banner.colour) : null;
+  return (
+    <button
+      type="button"
+      onClick={onOpen}
+      className="motion-rise group flex w-full flex-col overflow-hidden rounded-[14px] border border-[var(--border-1)] bg-[var(--surface-0)] text-left transition hover:border-[var(--brand-400)] sm:aspect-square"
+      style={rise(index + 2)}
+    >
+      <span aria-hidden className="relative block h-12 shrink-0 overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
+        {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
+        <span className="absolute right-3 top-2 text-[10px] tracking-[0.12em] opacity-70" style={{ fontFamily: MONO }}>
+          {`${String(index + 1).padStart(2, "0")}//`}
+        </span>
+      </span>
+      <span className="flex min-h-0 flex-1 flex-col px-3.5 pb-3.5">
+        <Photo m={p} size={60} className="relative -mt-7 rounded-[14px] ring-[3px] ring-[var(--surface-0)]" />
+        <span className="mt-2.5 line-clamp-2 text-[17px] leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
+          {p.name}
+        </span>
+        <span className="mt-1 line-clamp-2 text-[12.5px] leading-[1.35] text-[var(--text-2)]">{roleOf(p)}</span>
+        {profile.location ? (
+          <span className="mt-auto inline-flex items-center gap-1 pt-2 text-[12px] text-[var(--text-3)]">
+            <MapPinIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+            <span className="truncate">{profile.location}</span>
+          </span>
+        ) : null}
+      </span>
+    </button>
+  );
+}
+
 function ProfileCard({ p, index }: { p: Person; index: number }) {
   const profile = p.profile ?? EMPTY_TEAM_PROFILE;
   const banner = profile.banner ? cardColour(profile.banner.colour) : null;
   const tagline = profile.tagline ?? p.bio;
-  const [open, setOpen] = useState(false);
-  const long = (profile.about?.length ?? 0) > 320;
   return (
-    <article className="motion-rise flex w-full flex-col overflow-hidden rounded-[16px] border border-[var(--border-1)] bg-[var(--surface-0)]" style={rise(index + 2)}>
+    <article className="flex min-h-0 w-full flex-col overflow-y-auto bg-[var(--surface-0)]">
       {/* The banner wears their card's colour and pattern, as on their profile page. */}
       <div aria-hidden className="relative h-[92px] overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
         {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
@@ -386,18 +417,13 @@ function ProfileCard({ p, index }: { p: Person; index: number }) {
             <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
               About
             </p>
-            <div className={`mt-2 space-y-3 text-[14px] leading-6 text-[var(--text-2)] ${long && !open ? "line-clamp-5" : ""}`}>
+            <div className="mt-2 space-y-3 text-[14px] leading-6 text-[var(--text-2)]">
               {profile.about.split(/\n{2,}/).map((para, i) => (
                 <p key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
                   {para}
                 </p>
               ))}
             </div>
-            {long ? (
-              <button type="button" onClick={() => setOpen(!open)} className="mt-2 text-[13px] font-medium text-[var(--brand-700)] hover:underline">
-                {open ? "Show less" : "Read more"}
-              </button>
-            ) : null}
           </div>
         ) : null}
       </div>
