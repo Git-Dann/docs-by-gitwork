@@ -6,6 +6,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, sep } from "node:path";
 import { NextRequest } from "next/server";
 import { ctx } from "./context";
+import { bodyFor, type Body } from "./bodies";
 import { IDS, MARK, OTHER, identity, type Side, type SideIds } from "./fixtures";
 
 export const API_ROOT = join(process.cwd(), "src", "app", "api");
@@ -123,7 +124,9 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
     case "docId":
       return victim.staffDocument;
     case "commentId":
-      return victim.documentComment;
+      return before.includes("intake-items") ? victim.intakeComment : victim.documentComment;
+    case "pageId":
+      return victim.textPage;
     case "versionId":
       return before.includes("code") ? victim.codeVersion : victim.documentVersion;
     case "moduleId":
@@ -261,30 +264,59 @@ async function readBody(res: Response): Promise<string> {
   return text;
 }
 
-/** Call one handler as `attacker`. Returns the status and body, or the error it threw. */
-export async function call(p: Planned): Promise<{ status: number | null; body: string; error?: string }> {
-  const who = identity(p.attacker);
+export type CallResult = { status: number | null; body: string; error?: string };
+
+/**
+ * Call one handler as a Super Admin of `side`. A write carries `body`: JSON, a multipart form or
+ * raw bytes, the same shape the app sends (tests/isolation/bodies.ts, §369). A write with no body
+ * of its own gets `{}`, which most routes refuse on shape: that proves nothing, so it is counted.
+ */
+export async function callAs(
+  side: Side,
+  method: Method,
+  file: string,
+  path: string,
+  params: Record<string, string>,
+  body?: Body,
+): Promise<CallResult> {
+  const who = identity(side);
   const headers = new Headers({
     "x-foundry-user-id": who.id,
     "x-foundry-user-email": who.email,
     "x-foundry-user-role": who.role,
     "x-foundry-user-workspace": who.workspaceId,
-    "content-type": "application/json",
   });
+  let payload: BodyInit | undefined;
+  if (body && "form" in body) {
+    // Serialised here so the request carries a content-length, as a browser's does: some upload
+    // routes refuse a body without one (411) before any check that matters.
+    const encoded = new Request("http://localhost/", { method: "POST", body: body.form() });
+    headers.set("content-type", encoded.headers.get("content-type") ?? "multipart/form-data");
+    const bytes = new Uint8Array(await encoded.arrayBuffer());
+    headers.set("content-length", String(bytes.byteLength));
+    payload = bytes;
+  } else if (body && "bytes" in body) {
+    headers.set("content-type", body.type);
+    headers.set("content-length", String(body.bytes.byteLength));
+    payload = new Uint8Array(body.bytes);
+  } else if (body && "json" in body) {
+    headers.set("content-type", "application/json");
+    payload = JSON.stringify(body.json);
+  } else if (method !== "GET" && method !== "DELETE") {
+    headers.set("content-type", "application/json");
+    payload = "{}";
+  } else {
+    headers.set("content-type", "application/json");
+  }
   ctx.session = { user: { id: who.id, email: who.email, workspaceId: who.workspaceId, role: who.role } };
   ctx.headers = headers;
-  const url = `http://localhost${p.path}`;
-  const req = new NextRequest(url, {
-    method: p.method,
-    headers,
-    body: p.method === "GET" || p.method === "DELETE" ? undefined : "{}",
-  });
+  const req = new NextRequest(`http://localhost${path}`, { method, headers, body: payload });
   try {
-    const mod = (await import(p.route.file)) as Record<string, unknown>;
-    const handler = mod[p.method] as ((r: NextRequest, c: { params: Promise<Record<string, string>> }) => Promise<Response>) | undefined;
+    const mod = (await import(file)) as Record<string, unknown>;
+    const handler = mod[method] as ((r: NextRequest, c: { params: Promise<Record<string, string>> }) => Promise<Response>) | undefined;
     if (typeof handler !== "function") return { status: null, body: "", error: "no handler export" };
     const res = await Promise.race([
-      handler(req, { params: Promise.resolve(p.params) }),
+      handler(req, { params: Promise.resolve(params) }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), CALL_TIMEOUT_MS)),
     ]);
     return { status: res.status, body: await readBody(res) };
@@ -292,6 +324,12 @@ export async function call(p: Planned): Promise<{ status: number | null; body: s
     const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : null;
     return { status, body: "", error: err instanceof Error ? err.message : String(err) };
   }
+}
+
+/** Call one planned route as its attacker, with the realistic body for that route if there is one. */
+export async function call(p: Planned): Promise<CallResult> {
+  const body = p.method === "GET" ? undefined : bodyFor(p.method, p.route.pattern, IDS[p.attacker], IDS[p.victim]);
+  return callAs(p.attacker, p.method, p.route.file, p.path, p.params, body);
 }
 
 export function judge(p: Planned, r: { status: number | null; body: string; error?: string }, wrote: boolean): Verdict {

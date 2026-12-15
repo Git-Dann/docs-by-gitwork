@@ -14,6 +14,7 @@ import { getSlackBotToken } from "@/server/slack/client";
 import {
   canSeeAllClients,
   assertAtLeastAdmin,
+  NotFoundError,
   type EffectiveUser,
 } from "@/server/auth/effective-user";
 import { assignedClientIds } from "@/server/tasks";
@@ -386,7 +387,8 @@ export async function updateDeskReminder(
       ...(input.body !== undefined ? { body: input.body.trim() } : {}),
     },
   });
-  if (res.count === 0) throw new Error("Reminder not found");
+  // A 404, not a 500: another person's or another business's reminder is simply not there (§369).
+  if (res.count === 0) throw new NotFoundError("Reminder not found");
   const row = await prisma.deskReminder.findUniqueOrThrow({ where: { id } });
   return reminderToDTO(row);
 }
