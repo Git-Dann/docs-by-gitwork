@@ -5704,3 +5704,103 @@ with a shorter banner and a smaller photo, and no longer forced square.
 A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
+
+## §367 — Demo data names nobody real, old demo records can be cleared, and the Docs demo shows Press
+
+Three pieces of the demo work that §354 and §366 left open.
+
+**The demo seeds were scrubbed of real-looking names.** The Pulse seed scanned "Estato" at
+`estato-hq/estato-platform`, the DevSignal candidates had plain GitHub handles a real account
+could hold (every candidate card links to `github.com/<handle>`), the block gallery was signed by
+Dan with his own address, and the provenance scenarios used repo owners that could exist. Now:
+
+- Pulse scans **Keyhaven** at `keyhaven-demo/keyhaven-platform`, on `keyhaven.example`.
+- Every DevSignal handle starts `demo-`, and every candidate address is on `example.com`
+  (`devSignalDemoEmail`).
+- Every provenance repo owner ends `-demo`. The block gallery is from Alex Rivera at
+  `alex@demo-co.example`. The demo Staff card's `githubHandle` is `octocat`.
+- `prisma/seed-demo.ts` is gone. It was a stale CLI copy of the Pulse seed that still wrote
+  Estato into the `gitwork` workspace.
+- `demo-no-real-clients.test.ts` now reads the seed files and the `seed-*` routes too: no banned
+  name, no "estato", no Dan; every email on `.example` or `example.com`; every site on `.example`
+  (gitwork.co.uk and youtube.com are the two allowed exceptions); DevSignal handles start `demo-`;
+  Pulse and provenance repo owners end `-demo`.
+
+The seeds now export the values that identify their rows (`PULSE_DEMO_SCAN`, `STUDY_DEMO`,
+`DEVSIGNAL_DEMO_CANDIDATES`, `PROVENANCE_DEMO_SCAN_VERSION`, `PROVENANCE_DEMO_ISSUER`,
+`BLOCK_GALLERY_CLIENT`), so the cleanup below reads them rather than copying them. A Demo Co made
+before this still holds the old names until someone presses **Reset**.
+
+**Old demo data can be cleared out of real businesses.** §366 stopped the seeds writing into
+Gitwork's workspace but left behind what they had already written. **Settings → Labs → Platform →
+Demo workspace → Look for old demo data** lists it: per kind, a count and the names, and which
+business it's in. **Remove these** asks again in the house `Modal`, then deletes exactly that list.
+
+- `src/server/platform/demo-cleanup.ts`, behind `GET`/`POST /api/platform/demo-workspace/leftovers`
+  (`requirePlatformAdmin` on both).
+- A row matches only by exact equality on every field of a seed's fingerprint: the Pulse scan's
+  project, repo, scan version and score; the provenance scans' project name and scan version; the
+  countermarks' issuer and scan version; the Study's title and problem statement; each candidate's
+  handle, name, email and `EXTERNAL` origin; the gallery's title, client and `PROPOSAL` type. There
+  is no `contains`, no prefix and no case folding, so a real Estato scan, a real person called
+  Amara Okafor or a real proposal for Northwind doesn't match.
+- The pre-§367 values (Estato and the old handles) are frozen in `demo-cleanup-legacy.ts`, checked
+  against every commit that touched the seeds. That one file is exempt from the ban-list test,
+  because finding those rows is its only job.
+- Demo Co is never touched: the query and every delete exclude `isDemo` workspaces.
+- The preview returns a key (a hash of the matched ids). The delete recomputes the list and
+  refuses with 409 if it changed since the preview, so what was shown is what goes. Child rows
+  (scan checks, Study sessions, DevSignal assessments, document sections) go by their cascades;
+  countermarks are deleted first because their `scanId` is loose.
+- One audit entry per business, `platform.demo.leftovers_removed`, with what was removed by kind
+  and name. The Platform console's activity list reads it.
+
+Checked on a scratch Postgres with the old seeds run into "Gitwork", a stray Estato scan in a
+second business, and Demo Co made and given the old Pulse and provenance seeds too. The preview
+found 31 rows: the Pulse scan in each business, 6 provenance scans, 7 countermarks, the Study, 14
+candidates and the gallery. A stale key was refused and nothing removed. The delete then removed
+those 31; in Gitwork, 353 scan checks, 14 assessments and 38 gallery sections went with them. These stayed: an Estato
+scan with another scan version, a "Northwind Ledger" scan, a countermark issued as "Gitwork", a
+Study with the same title and a different problem, an Amara Okafor with another handle, an
+`INTERNAL` candidate with a demo handle, and a proposal for Northwind with the gallery's title.
+Demo Co's rows were all still there. Two audit entries were written, and a second look found
+nothing. Tests: `src/server/platform/__tests__/demo-cleanup.test.ts` (fingerprints come from the
+seeds, exact matching and its near misses, the key, and source guards: no fuzzy operator, every
+delete scoped by id, `isDemo` and fingerprint, no workspace delete, the key checked first).
+
+**The Docs demo shows Press.** `/demo/docs` listed six Blocks documents and nothing made in Press,
+though Press is where documents are made now (§341).
+
+- The library has six Press examples: a proposal for Cadenza, a quote, three invoices (due,
+  overdue, paid) and a master services agreement. Each is a real .docx in `public/demo/press/`,
+  written by the real business-suite builder from the fixtures in `src/lib/demo/demo-press.ts`
+  (`npx tsx scripts/build-demo-press.ts`; run it when a fixture or a suite template changes).
+  The placeholders a writer would fill in are filled in, apart from bank details, which stay
+  `[Sort code]` as they would for a business that hasn't set them. The embedded fonts are taken
+  out of the demo copies (200KB of each file); the viewer draws the same families from the web.
+- The issuer is Demo Co on `demo-co.example`, not Gitwork: Gitwork's letterhead carries its real
+  company and VAT numbers, and these are invented invoices.
+- A Press card opens `/demo/docs/press/[id]`: the document drawn by the same read-only viewer the
+  client gets on a share link (`PressShareViewer`, §338), with the real engagement panel beside
+  it reading fixture tracking (views, reading per page, links clicked), and a Download .docx
+  button. Before, a Press card's link was read as a document called "press".
+- **New document** above the library opens the real gallery as an Admin sees it, business suite
+  included, since the demo's viewer is a developer. Creating is refused with a message that says
+  the demo doesn't make documents, because the real gallery opens the new one in the app.
+- The fixtures' dates are fixed, because the pages inside the files are. INV-2026-014 shows as due
+  until 7 January 2027 and as overdue after that.
+
+Checked: `demo-press.test.ts` holds each fixture's title to what the builder calls it, each file to
+its number and client, every address and link in the files to `.example`, no bank details
+invented and no fonts embedded, invoice totals to the figure in the file, and the panel's pages
+and links to each other. The pages were counted in the viewer itself, since that is what the share
+tracker keys on (proposal 4, quote 2, each invoice 1, MSA 6; LibreOffice lays the proposal out in
+3), and the fixtures follow it. In a browser against `next dev` (headless Chrome): the library
+shows the six cards with Due, Overdue and Paid badges; a Press card opens its page; every example
+draws; the gallery opens with the suite and creating says the demo doesn't make documents; and at
+390px the page scrolls in `<main>` with nothing wider than the screen.
+
+Left out: the mock demo's own pages still use domains such as `fairwaynine.co.uk` and
+`northwind.co` for its invented clients (about 70 uses). They name nobody real but aren't reserved
+domains; moving them to `.example` is a separate sweep. The white-label `?client=` brand doesn't
+reach inside the Press files, which always say Demo Co.

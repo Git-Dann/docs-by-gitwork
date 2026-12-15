@@ -7,6 +7,7 @@
 
 import { resolveDemoApi } from "@/lib/demo/dev-demo-data";
 import { demoDispatchStream, resolveDemoDispatch } from "@/lib/demo/demo-dispatch";
+import { demoPressFileUrl, getDemoPressDoc } from "@/lib/demo/demo-press";
 
 declare global {
   var __foundryDemoFetchPatched: boolean | undefined;
@@ -40,6 +41,11 @@ if (typeof window !== "undefined" && !globalThis.__foundryDemoFetchPatched) {
     if (pathname.startsWith("/api/dispatch/")) {
       return new Response(JSON.stringify(resolveDemoDispatch(pathname, search, init) ?? {}), { headers: { "Content-Type": "application/json" } });
     }
+
+    // A Press example's .docx (§367): the share viewer asks the share route for the file, and the
+    // demo answers with the real file the suite wrote, from `public/demo/press/`.
+    const pressFile = pathname.match(/^\/api\/docs\/([^/?#]+)\/file$/);
+    if (pressFile && getDemoPressDoc(pressFile[1])) return originalFetch(demoPressFileUrl(pressFile[1]));
 
     if (pathname.startsWith("/api/")) {
       // `init` is passed through so demo MUTATIONS can be applied rather than

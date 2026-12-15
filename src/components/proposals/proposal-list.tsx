@@ -1586,7 +1586,7 @@ function DocCard({
 }
 
 /** A suite invoice's state on its card (§342): paid, overdue, or when it falls due. */
-function PaymentBadge({ payment }: { payment: InvoicePayment }) {
+export function PaymentBadge({ payment }: { payment: InvoicePayment }) {
   const state = paymentState(payment);
   if (state === "unknown") return null;
   const label =

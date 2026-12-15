@@ -37,6 +37,10 @@ export function demoHrefFor(href: string): string | null {
   for (const [re, target] of simple) if (re.test(href)) return target;
   const staffPerson = href.match(/^\/app\/staff\/([^/?#]+)$/);
   if (staffPerson && !["developers", "hiring"].includes(staffPerson[1])) return `/demo/staff/${staffPerson[1]}`;
+  // A Press document opens on the demo's read-only view of it (§367); before, "press" was read as
+  // a document id and the card opened an empty builder.
+  const pressMatch = href.match(/^\/app\/docs\/press\/([^/?#]+)/);
+  if (pressMatch) return `/demo/docs/press/${pressMatch[1]}`;
   const docMatch = href.match(/^\/app\/docs\/([^/?#]+)/);
   const devSignalMatch = href.match(/^\/app\/(?:staff\/hiring|codeclear)\/devsignal\/([^/?#]+)$/);
   const pulseScanMatch = href.match(/^\/app\/pulse\/([^/?#]+)/);
