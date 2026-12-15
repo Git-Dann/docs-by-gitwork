@@ -264,7 +264,10 @@ Every text field carries a marker (`ISO-A-…`, `ISO-B-…`).
 It then calls **every API route handler** as a Super Admin of one business, with the other
 business's ids in the path, in both directions:
 - **Reads:** every route.
-- **Writes:** PATCH/PUT/POST/DELETE, on every route whose path names the other business's row.
+- **Writes:** PATCH/PUT/POST/DELETE, on every route whose path names the other business's row,
+  with a realistic body from `tests/isolation/bodies.ts` (JSON, an image upload or the Press
+  `.docx`) whose own ids also point at the other business (§369). Fixture ids are cuid-shaped so
+  those bodies pass validation. **A new write route needs an entry there.**
 
 Each call gets a verdict:
 
@@ -273,9 +276,9 @@ Each call gets a verdict:
 | `LEAK` | The response contains the other business's marker. |
 | `WROTE` | The other business's rows changed. The rows are read back after every write. |
 | `refused` | 401, 403 or 404. |
-| `rejected` | Another 4xx, usually the empty `{}` body the suite sends. **This proves nothing.** |
+| `rejected` | Another 4xx. **This proves nothing**: the route refused the body before deciding whose row it was. On a write it fails the suite (`UNPROVEN_WRITE_CEILING = 0`); give the route a body in `bodies.ts`. A GET can still end here. |
 | `isolated` | 2xx with nothing of the other business in it. |
-| `error` | 5xx or a throw. **This proves nothing either.** An `error` on a write often means the route got past its checks and failed on the empty body. |
+| `error` | 5xx or a throw. **This proves nothing either**, and on a write it fails the suite too. |
 | `uncovered` | The suite couldn't fill a path segment. Map it in `harness.ts` (`fill` / `ID_BY_PARENT`). The count can only go down (`UNCOVERED_CEILING`). |
 
 What is real and what is stubbed:
@@ -314,6 +317,15 @@ job against a Postgres service on production's image (`pgvector/pgvector:pg17`, 
 
 Scheduled jobs have their own file, `tests/isolation/crons.test.ts`. It checks that the docs backup
 never borrows another business's Google account.
+
+`tests/isolation/writes.test.ts` is the stronger check for the main writes (tasks, clients,
+documents and the Press file, comments, wiki pages and Pages, meetings, My work, Needs you,
+monitors, releases, requests, the Dispatch library). Each case attacks in both directions, reads
+the target rows straight from the database to prove they didn't change, then sends the same body
+as the owner, which must work: so a refusal can't come from a broken body (§369).
+
+`tests/isolation/business-data.test.ts` exports one business and deletes it, and counts every
+table before and after to prove the other business is untouched (§369).
 
 **Not covered:** the middleware's module gate (the suite calls handlers directly), webhooks, and
 anything an `after()` would have done.

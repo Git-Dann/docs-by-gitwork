@@ -46,6 +46,11 @@ export type AuditAction =
   | "platform.plan.archived"
   // Demo Co (§366): Gitwork's own demo business, made from Platform
   | "platform.demo.created"
+  // Export and delete a business (§369). A deletion is recorded in Gitwork's own log, before it
+  // runs, so the record outlives the business.
+  | "platform.workspace.exported"
+  | "platform.workspace.deleted"
+  | "platform.workspace.delete_failed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

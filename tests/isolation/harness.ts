@@ -264,7 +264,7 @@ async function readBody(res: Response): Promise<string> {
   return text;
 }
 
-export type CallResult = { status: number | null; body: string; error?: string };
+export type CallResult = { status: number | null; body: string; error?: string; response?: Response };
 
 /**
  * Call one handler as a Super Admin of `side`. A write carries `body`: JSON, a multipart form or
@@ -278,6 +278,8 @@ export async function callAs(
   path: string,
   params: Record<string, string>,
   body?: Body,
+  /** Hand back the Response unread (a streamed download), instead of its first 2MB as text. */
+  raw = false,
 ): Promise<CallResult> {
   const who = identity(side);
   const headers = new Headers({
@@ -319,6 +321,7 @@ export async function callAs(
       handler(req, { params: Promise.resolve(params) }),
       new Promise<never>((_, reject) => setTimeout(() => reject(new Error("timed out")), CALL_TIMEOUT_MS)),
     ]);
+    if (raw) return { status: res.status, body: "", response: res };
     return { status: res.status, body: await readBody(res) };
   } catch (err) {
     const status = typeof (err as { status?: unknown })?.status === "number" ? (err as { status: number }).status : null;

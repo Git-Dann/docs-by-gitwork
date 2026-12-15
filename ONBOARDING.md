@@ -107,7 +107,8 @@ Report what `verify` actually printed. Never call something verified that you di
 broken or lost content. See `docs/build-checklist.md` §4a.
 
 **Touching an API route?** CI's `isolation` job calls every route as one business with another
-business's ids, and fails if anything new crosses. Run it locally with `./scripts/isolation-db.sh`
+business's ids, and fails if anything new crosses. A new write route needs a realistic body in
+`tests/isolation/bodies.ts`, or the job fails (§369). Run it locally with `./scripts/isolation-db.sh`
 then `npm run test:isolation` (§4b). Both local test databases need pgvector installed first
 (`postgresql-16-pgvector`, §364).
 
