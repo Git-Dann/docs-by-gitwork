@@ -15,6 +15,28 @@ describe("demoHrefFor", () => {
     expect(demoHrefFor("/app/pulse/scan-1")).toBe("/demo/pulse/scan-1");
   });
 
+  // §354: these used to be swallowed (a dead click) or, for bare /app, leave for the login page.
+  it("maps HQ's places and the sidebar products the demo has pages for", () => {
+    expect(demoHrefFor("/app")).toBe("/demo/hq");
+    expect(demoHrefFor("/app/")).toBe("/demo/hq");
+    expect(demoHrefFor("/app?tab=desk")).toBe("/demo/hq");
+    expect(demoHrefFor("/app/money")).toBe("/demo/money");
+    expect(demoHrefFor("/app/monitors")).toBe("/demo/monitors");
+    expect(demoHrefFor("/app/inbox")).toBe("/demo/inbox");
+    expect(demoHrefFor("/app/studio")).toBe("/demo/studio");
+    expect(demoHrefFor("/app/backstage")).toBe("/demo/backstage");
+    expect(demoHrefFor("/app/backstage/commitments")).toBe("/demo/backstage/commitments");
+    expect(demoHrefFor("/app/staff")).toBe("/demo/staff");
+    expect(demoHrefFor("/app/staff/suppliers")).toBe("/demo/staff/suppliers");
+    expect(demoHrefFor("/app/staff/person-1")).toBe("/demo/staff/person-1");
+  });
+
+  it("every HQ card the demo shows has a demo page", async () => {
+    const { DEMO_HQ_PLACES } = await import("@/components/demo/demo-hq-places");
+    const { HQ_PLACE_HREFS } = await import("@/components/dashboard/hq-header");
+    for (const place of DEMO_HQ_PLACES) expect(demoHrefFor(HQ_PLACE_HREFS[place]), place).not.toBeNull();
+  });
+
   it("returns null for anything the demo doesn't have, so it is swallowed", () => {
     expect(demoHrefFor("/app/settings")).toBeNull();
     expect(demoHrefFor("/app/docs/analytics")).toBeNull();

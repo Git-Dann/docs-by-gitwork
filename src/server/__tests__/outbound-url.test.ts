@@ -10,8 +10,8 @@ vi.mock("@/server/workspaces/home", () => ({
 
 import { assertOutboundHost, assertOutboundUrl, safeLocalLlmUrl, UnsafeOutboundAddressError } from "@/server/outbound-url";
 
-const publicLookup = async () => [{ address: "93.184.216.34" }];
-const privateLookup = async () => [{ address: "10.0.0.5" }];
+const publicLookup = async () => [{ address: "93.184.216.34", family: 4 }];
+const privateLookup = async () => [{ address: "10.0.0.5", family: 4 }];
 
 describe("outbound addresses a business saves", () => {
   it("refuses loopback, private and metadata addresses for a business", async () => {

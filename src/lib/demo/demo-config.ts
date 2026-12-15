@@ -23,7 +23,9 @@ import {
   BuildingOffice2Icon,
   BookOpenIcon,
   ChartBarIcon,
+  SignalIcon,
 } from "@heroicons/react/24/outline";
+import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import type { ComponentType, SVGProps } from "react";
 
 export type DemoModule = {
@@ -43,7 +45,11 @@ export const DEMO_MODULES: DemoModule[] = [
   { id: "docs", label: "Docs", href: "/demo/docs", icon: DocumentTextIcon, description: "Handovers, reports and briefs — the documents a developer works with day to day." },
   { id: "portal", label: "Portal", href: "/demo/portal", icon: UsersIcon, description: "A client's page — tasks, wiki, and the shared timeline they see." },
   { id: "wiki", label: "Wiki", href: "/demo/wiki", icon: BookOpenIcon, description: "The client's knowledge base — architecture, brand & design system, changelog and monitors." },
-  { id: "care", label: "Care", href: "/demo/care", icon: LifebuoyIcon, description: "Client support — triage conversations from every channel in one place." },
+  { id: "monitors", label: "Monitors", href: "/demo/monitors", icon: SignalIcon, description: "Every client's uptime monitors and open incidents on one page, with Slack alerts when something breaks." },
+  // Care's screens are hidden in the real app (§277), so the demo doesn't sell them (§354).
+  ...(CARE_UI_VISIBLE
+    ? [{ id: "care", label: "Care", href: "/demo/care", icon: LifebuoyIcon, description: "Client support — triage conversations from every channel in one place." }]
+    : []),
   { id: "studio", label: "Studio", href: "/demo/studio", icon: SwatchIcon, description: "Create on-brand social assets — carousels, banners, posts and avatars." },
   { id: "backstage", label: "Backstage", href: "/demo/backstage", icon: BuildingOffice2Icon, description: "Internal ops — leave booking, expenses, and staffing alerts." },
 ];

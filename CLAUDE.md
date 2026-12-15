@@ -86,7 +86,6 @@ It serves two audiences simultaneously:
 | Vercel project ID | `prj_u7FhnIWLk1xj5pHtAaApEnshLZfS` |
 | Vercel project name | `foundry-by-gitwork` |
 | Also aliases | `foundry-by-gitwork.vercel.app`, `docs-by-gitwork.vercel.app` |
-| AI context page | `foundry.gitwork.co.uk/context` (noindex, not in nav) |
 
 ### Branch, merge & deploy workflow
 
@@ -288,9 +287,8 @@ The sidebar uses different labels from the URL routes — mapping below.
 | `/pulse-overview` | Internal Pulse pitch page, shareable URL. **`noindex, follow` and out of the sitemap since §251**, with a banner to `/production-ready`. Self-embeds `/embed/pulse`, which is why `'self'` is in that route's `frame-ancestors` |
 | `/embed/pulse` | Embeddable scanner widget. **External contract** — allow-listed for gitwork.co.uk in `next.config.ts` and the only route exempt from the baseline security headers. Do not touch without checking the live embed |
 | `/api-docs` | REST API reference. Linked in-app from Settings → API |
-| `/context` | AI context page — noindex, no inbound links, and self-reports "May 2026". Stale; either refresh or drop it |
 | `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` · `/connect/[token]` (a client connecting their Jira, §193) | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
-| `/demo/**` | 16 white-labelled sales demos. Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
+| `/demo/**` | The white-labelled sales demo (36 pages; the hub lists the main ones). Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
 | `/edge` | Corsair Xeneon kiosk board. Session-gated, chrome-free, dark-forced. Entry point now lives in **Settings → Labs** (§4a) rather than a top-level route, per the rule below |
 | `/guidelines` | The Gitwork brand guidelines as a 16:9 deck (§91). Session-gated like `/deck`, forced light, reached from Settings → Labs |
 | `/deck` | Deck slide editor shell (static, `public/deck/index.html`, rewritten in `next.config.ts`). Session-gated. **Do not move it** — four vendored files test `location.pathname.startsWith('/deck')` and a Next rewrite does not change `location.pathname`; `foundry-doc.ts` uses that test to select DOCUMENT MODE, so `/app/deck?doc=` would boot an empty file-mode deck and stop saving |
@@ -369,7 +367,6 @@ src/
     pulse-overview/               ← PUBLIC: standalone Pulse product page
     report/[token]/               ← PUBLIC: shareable scan report
     api-docs/                     ← PUBLIC: REST API reference
-    context/                      ← AI context page (this project, not in nav)
 
   server/                         ← Server-side business logic (imported by API routes)
     bootstrap.ts                  ← ensureBaseRecords() — creates default User/Workspace

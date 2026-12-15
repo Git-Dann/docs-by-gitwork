@@ -5319,3 +5319,32 @@ empty, so §159's billing read can't work.
 Tests: `outbound-url.test.ts`, `github-scope.test.ts`, `jobs-stale-recovery.test.ts`,
 `api-response-500.test.ts`, `password-signin-throttle.test.ts`, `fail-closed-guards.test.ts`, a
 production case in `db-backup.test.ts` and a snapshot-order case in `deploy-scripts.test.ts`.
+
+## §354 — The demo stays in the demo, names no real client, and matches the live app
+
+From the same review as §353. The `/demo` suite renders the real components on sample data, but
+its edges let prospects down:
+
+- **Links leaked or did nothing.** `demoHrefFor` only handled links starting `/app/`, so HQ's
+  Dashboard card (`/app`) left the demo for the login page. Money, Monitors, Inbox, Studio,
+  Backstage (and Commitments) and Staff (a person, Suppliers) were swallowed, a dead click, though
+  each has a demo page. All now map. A test checks every HQ card the demo shows has a demo page.
+- **Real clients and people in a white-labelled demo.** "Big Wedge app API is down", end-user
+  complaints "From Big Wedge Golf", "Care analytics — Fellas Loaded", a client called Freeway, a
+  Dispatch check on `bigwedge/backend`, two Wedge-only cron names in the Platform popup, and Dan's
+  own address as a meeting attendee. Replaced with the demo's own clients (Fairway Nine, Orrery
+  Health, Tidewater Cover). `demo-no-real-clients.test.ts` fails on any of them in a line that
+  renders. Gitwork OS (`src/lib/demo/os/`) is left out on purpose: it is Gitwork's own sales site
+  and its case studies name clients deliberately. The demo team keeps the agency's email domain,
+  because meeting attribution reads that domain as "us".
+- **Care was sold, Monitors wasn't.** The hub and demo sidebar listed Care, whose screens are hidden
+  in the real app (§277). `DEMO_MODULES` now includes Care only while `CARE_UI_VISIBLE` is true,
+  and adds Monitors. Old links with `?modules=care` simply show nothing for it.
+- **The demo HQ had no HQ header.** `/demo/hq` rendered `AppOverview` alone, without §286's
+  greeting and place cards; `/demo/money` had a different title bar. Both now draw the header
+  (`DemoHqHeader`), showing only the places with a demo page (`DEMO_HQ_PLACES`: Dashboard, Money),
+  so no card is a dead click.
+- **`/context` is deleted.** Noindex, no inbound links, it listed Proof and Care as live and was
+  dated September. Removed from the baseline seeds and snapshot (`/demo`'s snapshot now has
+  Monitors in place of Care) and from the advertised-count test. `npm run test:baseline` was not
+  re-run here: it needs a database and a running server.

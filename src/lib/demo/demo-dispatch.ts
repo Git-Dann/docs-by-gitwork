@@ -160,9 +160,9 @@ function demoLinks() {
       { clientId: "demo-c2", clientName: "Harbour & Co", clientSlug: "harbour", links: [ok("repo", "harbour/ios")], gaps: ["No designs linked in Portal."] },
       {
         clientId: "demo-c3",
-        clientName: "Big Wedge",
-        clientSlug: "big-wedge",
-        links: [{ kind: "repo", name: "bigwedge/backend", url: null, ok: false, problem: "GitHub says the repository doesn't exist or isn't shared.", fix: "Give Gitwork's GitHub account read access to it." }],
+        clientName: "Fairway Nine",
+        clientSlug: "fairway-nine",
+        links: [{ kind: "repo", name: "fairway-nine/backend", url: null, ok: false, problem: "GitHub says the repository doesn't exist or isn't shared.", fix: "Give Gitwork's GitHub account read access to it." }],
         gaps: [],
       },
     ],

@@ -19,7 +19,24 @@ import type { MouseEvent } from "react";
  * instead of navigating.
  */
 export function demoHrefFor(href: string): string | null {
+  // The bare dashboard link ("/app", HQ's Dashboard card) used to fall through to the real,
+  // gated app and land a prospect on the login page.
+  if (/^\/app\/?(?:[?#].*)?$/.test(href)) return "/demo/hq";
   if (!href.startsWith("/app/")) return null;
+  // Places the demo has a page for (§354). Anything not listed is swallowed by the caller.
+  const simple: [RegExp, string][] = [
+    [/^\/app\/money\/?(?:[?#].*)?$/, "/demo/money"],
+    [/^\/app\/monitors\/?(?:[?#].*)?$/, "/demo/monitors"],
+    [/^\/app\/inbox\/?(?:[?#].*)?$/, "/demo/inbox"],
+    [/^\/app\/studio\/?(?:[?#].*)?$/, "/demo/studio"],
+    [/^\/app\/backstage\/commitments\/?(?:[?#].*)?$/, "/demo/backstage/commitments"],
+    [/^\/app\/backstage\/?(?:[?#].*)?$/, "/demo/backstage"],
+    [/^\/app\/staff\/suppliers\/?(?:[?#].*)?$/, "/demo/staff/suppliers"],
+    [/^\/app\/staff\/?(?:[?#].*)?$/, "/demo/staff"],
+  ];
+  for (const [re, target] of simple) if (re.test(href)) return target;
+  const staffPerson = href.match(/^\/app\/staff\/([^/?#]+)$/);
+  if (staffPerson && !["developers", "hiring"].includes(staffPerson[1])) return `/demo/staff/${staffPerson[1]}`;
   const docMatch = href.match(/^\/app\/docs\/([^/?#]+)/);
   const devSignalMatch = href.match(/^\/app\/(?:staff\/hiring|codeclear)\/devsignal\/([^/?#]+)$/);
   const pulseScanMatch = href.match(/^\/app\/pulse\/([^/?#]+)/);
@@ -46,7 +63,7 @@ export function useDemoLinkReroute() {
   return function handleDemoNav(e: MouseEvent<HTMLElement>) {
     const anchor = (e.target as HTMLElement).closest("a");
     const href = anchor?.getAttribute("href") ?? "";
-    if (!href.startsWith("/app/")) return;
+    if (href !== "/app" && !href.startsWith("/app/") && !href.startsWith("/app?") && !href.startsWith("/app#")) return;
     e.preventDefault();
     const target = demoHrefFor(href);
     if (target) router.push(target);

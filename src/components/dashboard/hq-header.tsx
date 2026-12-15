@@ -50,6 +50,9 @@ const PLACES: PlaceDef[] = [
   { id: "starters", label: "Starters", href: "/app/starters", icon: RocketLaunchIcon, tint: "bg-[var(--warning-50)] text-[var(--warning-500)]" },
 ];
 
+/** Where each place's card links, for the demo's link check (§354). */
+export const HQ_PLACE_HREFS: Readonly<Record<HqPlace, string>> = Object.fromEntries(PLACES.map((p) => [p.id, p.href])) as Record<HqPlace, string>;
+
 /** Which places a viewer gets. Pure, so the gates are tested without rendering. */
 export function hqPlaces(viewer: { role: string; permissions: string[]; workspaceModules?: string[] | null }): HqPlace[] {
   const superAdmin = isSuperAdmin(viewer.role);

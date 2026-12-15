@@ -1217,7 +1217,7 @@ const demoWiki: WikiDTO = {
       courseName: "Caernarfon Golf Club",
       country: "United Kingdom",
       status: "ADDED",
-      notes: "From Big Wedge Golf (16 Jun 2026):\nCourse map jumps after hole 9.",
+      notes: "From Fairway Nine (16 Jun 2026):\nCourse map jumps after hole 9.",
       sourceConversationId: "conv-1",
       sentAt: null,
       createdAt: "2026-08-05T14:13:04.682Z",
@@ -1228,7 +1228,7 @@ const demoWiki: WikiDTO = {
       courseName: "Brechin Golf Course",
       country: "United Kingdom",
       status: "SENT",
-      notes: "From Big Wedge Golf (15 Jun 2026):\nCourse map is incorrect.",
+      notes: "From Fairway Nine (15 Jun 2026):\nCourse map is incorrect.",
       sourceConversationId: "conv-2",
       sentAt: "2026-08-18T13:39:06.015Z",
       createdAt: "2026-08-05T14:13:04.697Z",
@@ -1239,7 +1239,7 @@ const demoWiki: WikiDTO = {
       courseName: "Wyboston Lakes Golf",
       country: "United Kingdom",
       status: "NEW",
-      notes: "From Big Wedge Golf (12 Jun 2026):\nMissing course in my area.",
+      notes: "From Fairway Nine (12 Jun 2026):\nMissing course in my area.",
       sourceConversationId: "conv-3",
       sentAt: null,
       createdAt: "2026-08-05T14:13:04.711Z",
@@ -1252,7 +1252,7 @@ const demoWiki: WikiDTO = {
       courseName: "",
       country: null,
       status: "NEW",
-      notes: "From Big Wedge Golf (28 Jun 2026):\nIs there a plan to add an Apple Watch app",
+      notes: "From Fairway Nine (28 Jun 2026):\nIs there a plan to add an Apple Watch app",
       sourceConversationId: "conv-4",
       sentAt: null,
       createdAt: "2026-09-16T13:00:14.944Z",
@@ -1263,7 +1263,7 @@ const demoWiki: WikiDTO = {
       courseName: "",
       country: null,
       status: "NEW",
-      notes: "From Big Wedge Golf (19 Jun 2026):\nI lost all my game records.",
+      notes: "From Fairway Nine (19 Jun 2026):\nI lost all my game records.",
       sourceConversationId: "conv-5",
       sentAt: null,
       createdAt: "2026-09-16T13:00:14.988Z",
@@ -1584,7 +1584,7 @@ const demoWiki: WikiDTO = {
   metrics: {
     enabled: true,
     source: "care",
-    sourceLabel: "Care analytics — Fellas Loaded",
+    sourceLabel: "Care analytics — Orrery Health",
     mode: "monthly",
     period: demoPeriod(-1),
     previousPeriod: demoPeriod(-2),
@@ -2354,7 +2354,7 @@ const demoClientMeetings: ClientMeetingsResponse = {
       title: "Northwind delivery huddle",
       startedAt: atDays(-3),
       endedAt: atDays(-3),
-      attendees: ["alex@gitwork.co.uk", "marco@gitwork.co.uk", "dan@gitwork.co.uk"],
+      attendees: ["alex@gitwork.co.uk", "marco@gitwork.co.uk", "jamie@gitwork.co.uk"],
       status: "SUMMARISED",
       summary: "Internal check on the search beta. Load test before Thursday; no client-facing risk.",
       decisions: ["Run the load test on staging before the beta opens."],
@@ -4592,9 +4592,9 @@ const demoSummaryClients: SummaryClientInput[] = [
     noteAt: atDays(-5),
   },
   {
-    id: "cl-freeway",
-    slug: "freeway",
-    name: "Freeway",
+    id: "cl-tidewater",
+    slug: "tidewater",
+    name: "Tidewater Cover",
     hidden: true,
     devCount: 1,
     deliveredThisWeek: 1,
@@ -5268,11 +5268,11 @@ function demoMonitorBoardBase() {
     readAt: new Date(now).toISOString(),
     incidents: [
       {
-        id: "binc1", monitorId: "bm-wedge-api", monitorName: "Big Wedge app API", kind: "down" as const,
-        title: "Big Wedge app API is down", startedAt: ago(14), resolvedAt: null, acknowledgedAt: null,
-        acknowledgedByName: null, status: "investigating" as const, clientSlug: "wedge", clientName: "Big Wedge Golf",
+        id: "binc1", monitorId: "bm-fairway-api", monitorName: "Fairway Nine app API", kind: "down" as const,
+        title: "Fairway Nine app API is down", startedAt: ago(14), resolvedAt: null, acknowledgedAt: null,
+        acknowledgedByName: null, status: "investigating" as const, clientSlug: "fairway-nine", clientName: "Fairway Nine",
         updates: [
-          { id: "bu1", status: "investigating" as const, message: "Detected automatically: Big Wedge app API stopped responding (Unexpected status 503) · also failed from a second location (Vercel iad1).", isPublic: true, automatic: true, authorName: null, createdAt: ago(14) },
+          { id: "bu1", status: "investigating" as const, message: "Detected automatically: Fairway Nine app API stopped responding (Unexpected status 503) · also failed from a second location (Vercel iad1).", isPublic: true, automatic: true, authorName: null, createdAt: ago(14) },
         ],
       },
     ],
@@ -6193,8 +6193,8 @@ function demoPlatformHealth(): import("@/lib/platform-health").PlatformHealth {
   const now = Date.now();
   const ago = (min: number) => new Date(now - min * 60_000).toISOString();
   const jobs: Array<[string, number, number]> = [
-    ["jobs", 1, 10], ["wiki-monitors", 1, 10], ["wedge-keepwarm", 3, 30], ["pulse-reconcile", 9, 60],
-    ["pulse-run-monitors", 40, 180], ["wedge-course-feed", 45, 180], ["crm-sync", 70, 4320],
+    ["jobs", 1, 10], ["wiki-monitors", 1, 10], ["pulse-reconcile", 9, 60],
+    ["pulse-run-monitors", 40, 180], ["crm-sync", 70, 4320],
     ["docs-gdrive-backup", 1260, 1560], ["support-sync", 600, 1560], ["foreman", 840, 1560], ["curator", 6000, 11520],
   ];
   return {

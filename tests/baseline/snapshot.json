@@ -7,11 +7,11 @@
           "clipping": 0,
           "content": [
             "Backstage",
-            "Care",
             "Docs",
             "Foundry HQ",
             "Foundry — live product demo · Foundry",
             "Hiring",
+            "Monitors",
             "Portal",
             "Pulse",
             "See what Foundry can do —by using the real thing, right now.",
@@ -24,11 +24,11 @@
           "clipping": 0,
           "content": [
             "Backstage",
-            "Care",
             "Docs",
             "Foundry HQ",
             "Foundry — live product demo · Foundry",
             "Hiring",
+            "Monitors",
             "Portal",
             "Pulse",
             "See what Foundry can do —by using the real thing, right now.",
@@ -41,11 +41,11 @@
           "clipping": 0,
           "content": [
             "Backstage",
-            "Care",
             "Docs",
             "Foundry HQ",
             "Foundry — live product demo · Foundry",
             "Hiring",
+            "Monitors",
             "Portal",
             "Pulse",
             "See what Foundry can do —by using the real thing, right now.",
@@ -880,52 +880,6 @@
           "content": [
             "Free Site Health Check — Gitwork Pulse · Foundry",
             "Free site health check"
-          ]
-        }
-      }
-    },
-    "/context": {
-      "viewports": {
-        "390": {
-          "clipping": 0,
-          "content": [
-            "Active Work & Known Issues",
-            "Conventions",
-            "Foundry by Gitwork — AI Context",
-            "Key File Locations",
-            "Module Map",
-            "Project Context — Foundry by Gitwork · Foundry",
-            "Tech Stack",
-            "Upcoming (Next Sessions)",
-            "What It Is"
-          ]
-        },
-        "768": {
-          "clipping": 0,
-          "content": [
-            "Active Work & Known Issues",
-            "Conventions",
-            "Foundry by Gitwork — AI Context",
-            "Key File Locations",
-            "Module Map",
-            "Project Context — Foundry by Gitwork · Foundry",
-            "Tech Stack",
-            "Upcoming (Next Sessions)",
-            "What It Is"
-          ]
-        },
-        "1440": {
-          "clipping": 0,
-          "content": [
-            "Active Work & Known Issues",
-            "Conventions",
-            "Foundry by Gitwork — AI Context",
-            "Key File Locations",
-            "Module Map",
-            "Project Context — Foundry by Gitwork · Foundry",
-            "Tech Stack",
-            "Upcoming (Next Sessions)",
-            "What It Is"
           ]
         }
       }

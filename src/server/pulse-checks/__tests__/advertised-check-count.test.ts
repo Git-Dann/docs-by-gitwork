@@ -45,7 +45,6 @@ describe("no surface hardcodes a stale count", () => {
   const FILES = [
     "src/app/pulse-overview/page.tsx",
     "src/app/pulse-overview/opengraph-image.tsx",
-    "src/app/context/page.tsx",
     // leads.ts left this list in October 2026: the report email no longer quotes a check count.
   ];
 

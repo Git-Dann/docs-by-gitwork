@@ -69,7 +69,7 @@ const SEEDS = [
   '/demo/pulse/monitors', '/demo/pulse/portfolio', '/demo/pulse/compare', '/demo/pulse/growth',
   '/demo/pulse-embed', '/demo/Northwind',
   '/portal/login', '/login', '/pulse-overview', '/production-ready', '/pulse/features', '/api-docs',
-  '/embed/pulse', '/context',
+  '/embed/pulse',
 ]
 
 // Demo pages link to the REAL /app routes (so the demo reads like the product),
