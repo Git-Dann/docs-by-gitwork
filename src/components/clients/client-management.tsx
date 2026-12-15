@@ -1581,7 +1581,7 @@ export function ClientManagement() {
                 />
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span>Create internal channel</span>
-                  <SlackChannelName name={`client-${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}-internal`} />
+                  <SlackChannelName name={`${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}-internal`} />
                 </span>
               </label>
               <label className="flex items-start gap-2.5 text-sm text-[var(--text-1)]">
@@ -1593,7 +1593,7 @@ export function ClientManagement() {
                 />
                 <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
                   <span>Create Slack Connect channel</span>
-                  <SlackChannelName name={`client-${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}`} />
+                  <SlackChannelName name={`${clientName.trim() ? slugifyForPreview(clientName) : "{slug}"}`} />
                 </span>
               </label>
               {createExternalChannel ? (
@@ -1641,7 +1641,7 @@ export function ClientManagement() {
 
 /**
  * A Slack channel name as one unbreakable pill. It wrapped mid-name in the old dialog
- * ("#client-leisuretech-" / "internal"); now the whole pill moves to the next line instead.
+ * ("#leisuretech-" / "internal"); now the whole pill moves to the next line instead.
  */
 function SlackChannelName({ name }: { name: string }) {
   return (

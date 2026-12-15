@@ -27,9 +27,9 @@ import {
 import { clientTeam } from "@/server/client-team";
 
 export interface ProvisionRequest {
-  /** Create the internal #client-{slug}-internal channel (private). */
+  /** Create the internal #{slug}-internal channel (private). */
   createInternal?: boolean;
-  /** Create the external (Slack Connect) #client-{slug} channel. */
+  /** Create the external (Slack Connect) #{slug} channel. */
   createExternal?: boolean;
   /** Email of the external invitee for Slack Connect (their Slack workspace). */
   externalInviteeEmail?: string;
@@ -85,7 +85,7 @@ export async function provisionClientChannels(
 
   // ─── Internal channel (private) ──────────────────────────────────────────
   if (opts.createInternal) {
-    const name = slackChannelName(opts.customInternalName ?? `client-${client.slug}-internal`);
+    const name = slackChannelName(opts.customInternalName ?? `${client.slug}-internal`);
     const created = await createConversation(token, { name, is_private: true });
     if (created.ok && created.data.channel?.id) {
       const channelId = created.data.channel.id;
@@ -123,7 +123,7 @@ export async function provisionClientChannels(
       result.ok = false;
       result.errors.push(err);
     } else {
-      const name = slackChannelName(opts.customExternalName ?? `client-${client.slug}`);
+      const name = slackChannelName(opts.customExternalName ?? `${client.slug}`);
       const created = await createConversation(token, { name, is_private: false });
       if (created.ok && created.data.channel?.id) {
         const channelId = created.data.channel.id;

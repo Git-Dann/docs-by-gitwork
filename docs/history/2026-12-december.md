@@ -5216,3 +5216,12 @@ every clear part of the gradient showed that colour.
 Tests: `config.test.ts` checks that a gradient's under-colour is transparent and that a clear stop
 is passed through.
 
+
+## §350 — A client's Slack channels are named for the client, without "client-"
+
+Adding a client with Slack channels made `#client-<slug>-internal` and `#client-<slug>`. The
+prefix is gone: they're now `#<slug>-internal` (private, the team) and `#<slug>` (Slack Connect,
+with the client), and the Add client dialog previews the same names. Nothing matched channels by
+the prefix, so existing `#client-…` channels keep working as they are; only new ones change. A
+custom name typed in still wins, and if the plain name is already taken in Slack the error says so
+and the client is still created, as before.
