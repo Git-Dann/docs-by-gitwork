@@ -50,6 +50,21 @@ describe("workspace module switch — rules", () => {
     expect(workspaceModuleForPath("/decks")).toBeNull();
   });
 
+  it("the APIs behind Dispatch, Foreman, Curator, Studio and costing belong to a module (§355)", () => {
+    expect(workspaceModuleForPath("/api/dispatch/chat")).toBe("clients");
+    expect(workspaceModuleForPath("/api/foreman/findings")).toBe("clients");
+    expect(workspaceModuleForPath("/api/curator/runs")).toBe("starters");
+    expect(workspaceModuleForPath("/api/studio/templates")).toBe("labs");
+    expect(workspaceModuleForPath("/api/costing/preview")).toBe("labs");
+    // A default business (no Labs, no Starters) is refused them; Portal keeps Dispatch.
+    const bundle = ["clients", "proposals", "codeclear", "backstage", "handbook", "mcp"];
+    expect(workspaceAllowsPath("/api/studio/webfont", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/costing/config", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/curator/status", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/dispatch/brief", bundle)).toBe(true);
+    expect(workspaceAllowsPath("/api/dispatch/brief", ["proposals"])).toBe(false);
+  });
+
   it("the longest prefix wins: Hiring inside Staff's tree belongs to Hiring", () => {
     expect(workspaceModuleForPath("/app/codeclear/devsignal/ds-1")).toBe("devsignal");
     expect(workspaceModuleForPath("/app/codeclear/candidates")).toBe("codeclear");

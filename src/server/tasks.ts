@@ -782,6 +782,29 @@ export async function assertReleaseInClient(
   if (!release) throw new ForbiddenError("That release isn't on this client");
 }
 
+/** An assignee who isn't a member of this workspace. 400. */
+export class AssigneeNotMemberError extends Error {
+  status = 400;
+}
+
+/**
+ * Every assignee must be a member of the task's workspace (§355). Create, update and batch took
+ * any user id, so a business could put a Gitwork person on its task, and the assignment
+ * notification would reach them. Archived members still count: re-saving a task whose old
+ * assignee has since left must not fail. The CSV import already filters on active members.
+ */
+export async function assertAssigneesInWorkspace(workspaceId: string, ids: readonly string[] | undefined | null): Promise<void> {
+  const wanted = [...new Set((ids ?? []).filter(Boolean))];
+  if (!wanted.length) return;
+  const found = await prisma.workspaceMember.findMany({
+    where: { workspaceId, userId: { in: wanted } },
+    select: { userId: true },
+  });
+  if (found.length !== wanted.length) {
+    throw new AssigneeNotMemberError("Only people in this workspace can be assigned.");
+  }
+}
+
 /** A dev task linked to a card it can't deliver. 409 with the reason as a sentence. */
 export class ProductCardLinkError extends Error {
   status = 409;
@@ -926,6 +949,7 @@ export async function createTask(
   }
   const effectiveAssigneeIds =
     input.assigneeIds && input.assigneeIds.length > 0 ? input.assigneeIds : parentAssigneeIds;
+  await assertAssigneesInWorkspace(user.workspaceId, effectiveAssigneeIds);
   const status = input.status ?? "BACKLOG";
   const ts = statusTimestamps(null, status, { startedAt: null });
 
@@ -1193,6 +1217,7 @@ export async function updateTask(
     data.metadata = input.metadata as Prisma.InputJsonValue;
   }
   if (input.assigneeIds !== undefined) {
+    await assertAssigneesInWorkspace(user.workspaceId, input.assigneeIds);
     // `set` replaces the full assignee list. Also clear the legacy single column
     // so it can't shadow an intentional "no assignees".
     data.assignees = { set: input.assigneeIds.map((id) => ({ id })) };
@@ -1533,6 +1558,8 @@ export async function batchUpdateTasks(
   if (patch.itemType === null || patch.itemType === "") {
     for (const r of rows) if (r.itemType) await assertNotLinkedTo(user.workspaceId, r.id);
   }
+
+  if (patch.assigneeIds !== undefined) await assertAssigneesInWorkspace(user.workspaceId, patch.assigneeIds);
 
   let updated = 0;
   for (const r of rows) {

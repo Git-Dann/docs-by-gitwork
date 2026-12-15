@@ -5348,3 +5348,38 @@ its edges let prospects down:
   dated September. Removed from the baseline seeds and snapshot (`/demo`'s snapshot now has
   Monitors in place of Care) and from the advertised-count test. `npm run test:baseline` was not
   re-run here: it needs a database and a running server.
+
+## §355 — One business can't assign, notify or reach past its own boundary
+
+The three multi-tenant quick wins from the §353 review. None of them leaked another business's
+data (the isolation suite covers reads), but each let one business act across the line.
+
+- **Task assignees are members of the task's workspace.** Create, update and batch took
+  `assigneeIds` straight from the request body, so a user id from another business could be put on
+  a task, and that person was then notified about it. `assertAssigneesInWorkspace` in
+  `src/server/tasks.ts` now checks every id against `WorkspaceMember` for the task's workspace and
+  refuses the request with a 400 ("Only people in this workspace can be assigned"). Archived members
+  still pass, so an old task that names a leaver can still be edited. The CSV import already did
+  this.
+- **Notifications to named people go to members only.** `dispatchNotification` with
+  `target: { kind: "users" }` skipped every check on the grounds that being named was the
+  authorisation. It now keeps only the named ids that are active members of `input.workspaceId`.
+  Broadcast audiences were already built from the workspace's own roster.
+- **Five API trees now belong to a module.** `workspaceAllowsPath` lets through any path no module
+  owns, so a business without the module could still call the API behind it:
+  - `/api/dispatch` and `/api/foreman` → **Portal** (`clients`). Dispatch's own permission already
+    needs Portal, and Foreman watches client delivery.
+  - `/api/curator` → **Starters**, beside `/app/settings/curator`.
+  - `/api/studio` and `/api/costing` → **Labs**. `/api/costing` serves Studio's Costing tool, not
+    Docs costing (that reads `/api/rate-card`, which stays shared).
+
+  Gitwork is unrestricted, so nothing changes for it. A business on the default bundle keeps
+  Dispatch and Foreman (it has Portal) and loses Studio, costing and Curator, which it was never
+  meant to have.
+
+**Not done here:** `/api/agents/pulse-scan` still runs a Pulse scan without resolving the caller's
+workspace or checking billing, and Care's `supportConversation.assigneeId` is not checked against
+the roster (Care's screens are hidden, §277).
+
+Tests: `task-assignees-workspace.test.ts`, `notifications-named-members.test.ts` and a §355 case
+in `workspace-modules.test.ts`.

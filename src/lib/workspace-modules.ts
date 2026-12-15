@@ -81,7 +81,9 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     // /app/monitors reads the uptime monitors that live in client wikis, so a business
     // without Portal has none to show.
     pagePrefixes: ["/app/portal", "/app/clients", "/app/projects", "/app/monitors", "/app/money"],
-    apiPrefixes: ["/api/monitors", "/api/money"],
+    // Dispatch and Foreman read the client book: Dispatch's own permission already needs
+    // Portal (src/server/mcp/tool-modules.ts), and Foreman watches client delivery (§355).
+    apiPrefixes: ["/api/monitors", "/api/money", "/api/dispatch", "/api/foreman"],
   },
   {
     id: "support",
@@ -109,7 +111,7 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     label: "Starters",
     description: "Prompt and skill library",
     pagePrefixes: ["/app/starters", "/app/settings/curator"],
-    apiPrefixes: ["/api/starters", "/api/starter-recipes"],
+    apiPrefixes: ["/api/starters", "/api/starter-recipes", "/api/curator"],
   },
   {
     id: "analytics",
@@ -123,7 +125,8 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     label: "Labs",
     description: "Experiments: Studio, Deck, Canvas, the Edge board and the brand guidelines",
     pagePrefixes: ["/app/studio", "/app/settings/labs", "/deck", "/canvas", "/edge", "/guidelines"],
-    apiPrefixes: ["/api/guidelines"],
+    // /api/costing serves Studio's Costing tool (/app/studio/costing), not Docs costing (§355).
+    apiPrefixes: ["/api/guidelines", "/api/studio", "/api/costing"],
   },
   {
     id: "mcp",
