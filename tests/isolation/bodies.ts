@@ -50,6 +50,8 @@ export const BODIES: Record<string, Make> = {
   "DELETE /api/clients/[slug]/permanent": (_a, v) => json({ confirmName: v.clientSlug }),
   "POST /api/clients/[slug]/status": () => json({ status: "ARCHIVED" }),
   "POST /api/clients/[slug]/touchpoints": () => json({ type: "NOTE", note: TITLE }),
+  // §374: hide a line on the fact sheet; the path names the victim's client, the body its fact.
+  "PATCH /api/clients/[slug]/facts": (_a, v) => json({ id: v.clientFact, hidden: true }),
   "POST /api/clients/[slug]/crm/actions": () => json({ title: TITLE }),
   "POST /api/clients/[slug]/crm/convert": () => json({ fields: ["website"] }),
   "PUT /api/clients/[slug]/product-team": (a) => json({ userIds: [a.user] }),

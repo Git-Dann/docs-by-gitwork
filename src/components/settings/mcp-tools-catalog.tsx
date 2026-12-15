@@ -432,6 +432,12 @@ const TOOLS: Tool[] = [
     ],
   },
   {
+    name: "get_client_facts",
+    blurb:
+      "A client's fact sheet and decisions log: short dated lines pulled from its meetings and request threads, each with its source.",
+    examples: ["What have we agreed with Speakify?", "List the decisions on Big Wedge's fact sheet."],
+  },
+  {
     name: "move_meeting",
     blurb: "File a Scribe meeting under a different client (or none) when it landed in the wrong place.",
     examples: ["Kernel's July check-in is filed under Gitwork: move it to Kernel."],

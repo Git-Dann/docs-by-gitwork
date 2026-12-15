@@ -56,8 +56,9 @@ beforeEach(() => {
 
 describe("client_timeline", () => {
   it("is offered to the model, after every older tool so the cached tool list doesn't move", () => {
-    // Newer tools go after it (search_knowledge, §364); nothing older moves behind it.
-    expect(DISPATCH_TOOLS.slice(-2).map((t) => t.name)).toEqual(["client_timeline", "search_knowledge"]);
+    // Newer tools go after it (search_knowledge §364, client_facts §374); nothing older moves behind it.
+    const names = DISPATCH_TOOLS.map((t) => t.name);
+    expect(names.slice(names.indexOf("client_timeline"), names.indexOf("client_timeline") + 3)).toEqual(["client_timeline", "search_knowledge", "client_facts"]);
   });
 
   it("reads the Portal timeline for this client and says what couldn't be read", async () => {

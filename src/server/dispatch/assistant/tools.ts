@@ -1560,6 +1560,49 @@ const searchKnowledgeTool = tool({
   },
 });
 
+/**
+ * The client's fact sheet and decisions log (§374): short, dated lines pulled from its meetings
+ * and request threads by the client-facts cron, each with its source. Like every tool here it
+ * works on the chat's client only (the permission wall above): another client's facts are one
+ * switch_client away, which checks access. Facts that carry money are left out for anyone who
+ * can't see it, before finaliseToolText's own redaction.
+ */
+const clientFactsTool = tool({
+  name: "client_facts",
+  description:
+    "This client's fact sheet and decisions log: short dated lines pulled from its meetings and request threads, newest first, each with its source (type, title, date and id). Call it FIRST for \"what did we agree\", \"what was decided\" or \"what do we know about\" questions, then open a source with get_meeting for the detail. Lines a later one replaced are listed separately. For another client, switch_client first. kind narrows it to facts or decisions.",
+  input_schema: obj({ kind: { type: "string", enum: ["fact", "decision"] } }),
+  schema: z.object({ kind: z.enum(["fact", "decision"]).optional() }).strict(),
+  status: "Reading the fact sheet",
+  async run(scope, { kind }) {
+    const { listClientFacts } = await import("@/server/client-facts/read");
+    const { FACT_SOURCE_LABEL, factSourceHref, splitFacts } = await import("@/lib/client-facts");
+    const target = scope.client;
+
+    const { facts, pricedHidden } = await listClientFacts(scope.user.workspaceId, target.id, { canSeePrices: scope.canSeeMoney });
+    const shown = kind ? facts.filter((f) => f.kind === kind) : facts;
+    const { live, earlier } = splitFacts(shown);
+    if (!live.length && !earlier.length) {
+      return {
+        text: `No ${kind === "decision" ? "decisions" : kind === "fact" ? "facts" : "facts or decisions"} on ${target.name}'s fact sheet yet. It fills from meeting notes and request threads; try search_knowledge or get_meeting.${pricedHidden ? " Some lines carry prices this person can't see." : ""}`,
+      };
+    }
+    const line = (f: (typeof live)[number]) =>
+      `- ${f.kind === "decision" ? "Decision" : "Fact"} · ${day(f.sourceDate)}: ${f.text} (${FACT_SOURCE_LABEL[f.sourceType as keyof typeof FACT_SOURCE_LABEL] ?? f.sourceType} "${f.sourceTitle}" [${f.sourceId}])`;
+    const parts = [
+      `Fact sheet for ${target.name}, newest first:`,
+      live.slice(0, 60).map(line).join("\n"),
+      earlier.length ? `Earlier, replaced by a later line:\n${earlier.slice(0, 20).map(line).join("\n")}` : "",
+      pricedHidden ? `${pricedHidden} line${pricedHidden === 1 ? "" : "s"} carrying prices left out (not visible to this person).` : "",
+    ].filter(Boolean);
+    const meetings = new Map(live.filter((f) => f.sourceType === "meeting").map((f) => [f.sourceId, f] as const));
+    const sources: ToolSource[] = [...meetings.values()]
+      .slice(0, 5)
+      .map((f) => ({ kind: "meeting", id: f.sourceId, label: `${f.sourceTitle} (${day(f.sourceDate)})`, href: factSourceHref(target.slug, "meeting", f.sourceId) }));
+    return { text: asSource("facts", target.id, parts.join("\n\n")), sources };
+  },
+});
+
 export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   projectOverview,
   myWork,
@@ -1607,6 +1650,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   clientTimeline,
   // §364: the knowledge layer, one search over meetings, wiki, Pages, tasks and documents.
   searchKnowledgeTool,
+  // §374: the client's fact sheet and decisions log, distilled from meetings and requests.
+  clientFactsTool,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

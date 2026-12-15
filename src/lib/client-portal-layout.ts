@@ -17,6 +17,8 @@ export const PORTAL_SECTIONS = [
   "platforms",
   "developers",
   "timeline",
+  // §374: the client's fact sheet and decisions log, under the timeline.
+  "facts",
   "projects",
   "integrations",
   "meetings",

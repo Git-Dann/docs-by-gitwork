@@ -32,7 +32,7 @@ import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
-import { isAtLeast } from "@/types/auth";
+import { isAtLeast, isExternalRole } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { seedAccountUserWhere } from "@/server/seed-accounts";
 import { canReachDocument, documentScopeWhere } from "@/server/mcp/document-scope";
@@ -823,6 +823,13 @@ const findMeetingsSchema = z.object({
   q: z.string().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
+const clientFactsSchema = z
+  .object({
+    client: z.string().min(1),
+    kind: z.enum(["fact", "decision"]).optional(),
+    includeEarlier: z.boolean().optional(),
+  })
+  .strict();
 const moveMeetingSchema = z.object({ meeting: z.string().min(1), client: z.string().min(1) }).strict();
 const teamMemberSchema = z
   .object({ client: z.string().min(1), member: z.string().min(1), productTeam: z.boolean().optional() })
@@ -3102,6 +3109,50 @@ const TOOLS: ToolDef[] = [
         `${projected.length} meeting${projected.length === 1 ? "" : "s"} on ${c.name}${
           parsed.q ? ` matching "${parsed.q}"` : ""
         }${rows.length > cap ? ` (of ${rows.length} total — pass a larger limit to see more)` : ""}.`,
+      );
+    },
+  },
+  {
+    name: "get_client_facts",
+    description:
+      "A client's fact sheet and decisions log: short dated lines pulled automatically " +
+      "from its meetings and request threads, newest first, each with its source (type, id, title, " +
+      "date). Use it first for 'what have we agreed with X?' or 'what did we decide about Y?', then " +
+      "find_meetings for the detail. Lines a later one replaced are left out unless includeEarlier. " +
+      "Lines that carry prices are left out unless you can see costs, rates or financials. " +
+      "Honors your client scoping; team only, never shown to the client.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (required)." },
+        kind: { type: "string", enum: ["fact", "decision"], description: "Only facts, or only decisions." },
+        includeEarlier: { type: "boolean", description: "Also list lines a later one replaced (default false)." },
+      },
+      required: ["client"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = clientFactsSchema.parse(args);
+      if (isExternalRole(user.role)) throw new Error("Facts and decisions are for the team only.");
+      const c = await resolveClient(user, parsed.client);
+      const { canSeeFactPrices, listClientFacts } = await import("@/server/client-facts/read");
+      const { facts, pricedHidden } = await listClientFacts(user.workspaceId, c.id, {
+        canSeePrices: canSeeFactPrices(user),
+        includeEarlier: parsed.includeEarlier ?? false,
+      });
+      const shown = parsed.kind ? facts.filter((f) => f.kind === parsed.kind) : facts;
+      const projected = shown.map((f) => ({
+        id: f.id,
+        kind: f.kind,
+        text: f.text,
+        date: f.sourceDate.slice(0, 10),
+        source: { type: f.sourceType, id: f.sourceId, title: f.sourceTitle },
+        ...(f.supersededById ? { replacedBy: f.supersededById } : {}),
+      }));
+      return textResult(
+        { facts: projected, pricedHidden },
+        `${projected.length} line${projected.length === 1 ? "" : "s"} on ${c.name}'s fact sheet` +
+          `${pricedHidden ? ` (${pricedHidden} carrying prices left out)` : ""}.`,
       );
     },
   },
