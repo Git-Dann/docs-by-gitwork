@@ -15,6 +15,7 @@ import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -274,6 +275,7 @@ Be concise. British English. No filler.`;
       .join("\n");
 
     // ── Generate summary ──────────────────────────────────────────────────────
+    await assertAiBudget(workspace.id); // §376: after the cache, so a cached summary still shows
     let summary = "";
 
     if (provider === "ANTHROPIC") {

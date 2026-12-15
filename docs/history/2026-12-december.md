@@ -6297,3 +6297,104 @@ Tests: `tests/isolation/assistant-memory.test.ts` (runs with `test:isolation`),
 `src/server/dispatch/assistant/__tests__/old-chat-replay.test.ts`,
 `src/server/dispatch/assistant/__tests__/search-knowledge.test.ts`,
 `src/server/mcp/__tests__/tool-catalog-parity.test.ts`.
+
+## §376 — The AI budget's hard stop covers every AI call, and every provider's spend counts
+
+§357 added "Stop Dispatch at the budget" (`budgetHardStop` in `Workspace.dispatchConfig`, off by
+default). The budget it measures is the whole business's AI spend, but only Dispatch stopped, so
+Pulse, Study, Scribe, the Docs AI, Care, the Foundry OS assistant and the client-facing features
+carried on spending past it. And the spend itself counted Anthropic alone: a business that chose
+OpenAI, Gemini or Groq in Settings → Integrations never reached its budget, so neither the alerts
+nor the stop ever fired for it.
+
+**One gate.** `src/server/ai-budget-gate.ts`, asked before every AI call made for a business:
+
+- `assertAiBudget(workspaceId)` throws `AiBudgetStoppedError`, status **402** (the same status
+  the read-only billing refusal uses, §368), which `fromError` turns into the plain message:
+  "Foundry's AI is paused for this business: the AI budget for December 2026 is used up ($100.00
+  of $100.00). A Super Admin can raise it in Dispatch → Settings, or it starts again when the next
+  period begins." Not 429: Pulse's retry loop treats 429 as "try again in five seconds".
+- `aiBudgetStop` (the message or null) for best-effort extras, `skipForAiBudget(workspaceId, job)`
+  for scheduled work (logs once per job, business and period), `isAiBudgetStopped(err)` for
+  catch blocks that should stay quiet.
+- **Fails open**, as §357 did: if the setting or the spend can't be read, AI runs.
+- **Cached a minute** per business in memory, so a Pulse scan's several calls read billing once.
+  Saving the Dispatch settings (the page or the MCP) clears it, so switching the stop off or
+  raising the budget applies at once. `budgetStatus` still caches Anthropic's billed figure an hour.
+- Dispatch's `budgetStopReason` now asks the gate and keeps its own first-person wording.
+
+**`completeText`** checks it whenever its `usageContext` names a workspace, which covers most
+callers in one place. Two callers passed none, so their spend was neither checked nor logged: the
+document generator (Docs → generate from an upload) and the Care triage and draft agents
+(`callAI`). Both now pass one, so both are counted too.
+
+**What happens when the stop is in force:**
+
+- **Refused with the message (402):** the Docs AI (chat, draft, expand a section, generate from
+  an upload), Care's AI reply draft and semantic search, Proof's brief analysis, the Pulse fix
+  agent and discovery kit, a manual AI search run, Study's plan and run (refused before the
+  background work starts), the weekly update draft, reading a deal into Money, the meeting
+  summary. Cached answers are still served: they cost nothing.
+- **Pulse scans still complete**, without their AI write-up, through §116's path: the stop's
+  message is the scan's `aiError`. Monitors' scans and "Regenerate AI analysis" the same. The
+  discovery kit, competitor comparison and visual scoring are skipped.
+- **Dispatch** says so in its own words (as §357). **The Foundry OS assistant** replies with the
+  message.
+- **Scheduled work skips quietly:** Foreman and the Curator still run their deterministic passes
+  and skip only the write-up; CRM suggestions, Commitments, Care enrichment and embeddings, the
+  knowledge layer's embeddings, and the weekly AI search run are skipped. Scribe marks a summary
+  failed with the message (it can be retried), as does Foundry OS recording analysis. DevSignal
+  scoring falls back to its heuristic. A library scan or picture is left for review, saying why.
+  **Course requests from a client's feedback wait**: the classifier fails closed (§53), so
+  nothing is imported until the stop lifts, and the next sync picks the items up.
+
+**Spend counts every provider.** `budgetStatus` is now Anthropic's billed figure (with an Admin
+key) plus Foundry's estimate of what Anthropic hasn't billed yet, **plus Foundry's estimate for
+every other provider over the whole period** (`otherProvidersUsd`, shown in Dispatch → Settings
+→ AI spend when there is any). The "of which Dispatch" figure counts every provider too. The
+hourly alert check looks at any business with paid usage this month, not only Anthropic usage.
+The settings copy says "whichever provider it uses" where it said "the Anthropic key".
+
+Where the estimate is weak, so the stop may fire early or late:
+
+- **A self-hosted LOCAL model is left out**: it costs nothing, and its model names would otherwise
+  be priced at the Sonnet fallback in `ai-pricing.ts`.
+- **Models with no price in `ai-pricing.ts`** are priced at that fallback ($3 / $15 per million
+  tokens), which overstates them: Groq's default `openai/gpt-oss-120b`, `gpt-5`,
+  `gemini-2.5-*` and Perplexity's `sonar` (AI search). Groq's Llama models match the free
+  `llama` row and are counted as nothing, which understates them. The price table needs those
+  rows; it was left alone here because the figures would have to be checked against each
+  provider's current list prices.
+- **A business that switches AI usage logging off** (`aiUsageLoggingEnabled`) logs nothing, so its
+  estimate is zero and the stop can fire only on Anthropic's billed figure.
+- Anthropic's billed figure is organisation-wide (one prepaid credit pays for every key), as §159.
+
+**The setting** keeps its name, `budgetHardStop`, with no schema change. In Dispatch → Settings it
+is now "Stop all AI at the budget", says what stops, and a line under the meter says when the stop
+is in force. The sidebar's AI spend card says "AI paused" instead of the percentage. The MCP's
+`update_dispatch_settings` describes it the same way.
+
+**Deliberately not covered:**
+
+- **The public free Pulse scan** (`/production-ready`, `/embed/pulse`) spends no AI at all:
+  `pulse-lite` imports no AI module, and neither does the enquiry route that opens the full
+  report. So there is nothing to stop. Were it to spend AI, it would spend Gitwork's own budget,
+  and it should then stop with the rest of Gitwork's AI rather than be an exception.
+- Listing a key's models (Settings → Integrations) and reading the providers' billing
+  (`ai-cost.ts`) spend no tokens.
+- DevSignal's video transcription goes to Deepgram, which isn't an AI model call in
+  `AiUsageLog`; it is neither counted nor stopped. Foundry OS transcription is self-hosted.
+- A call already running when spend crosses the budget finishes; the next one is refused. A
+  multi-step job (a Study run, an AI search run) stops at its next step.
+
+**The guard.** `src/server/__tests__/ai-budget-gate-coverage.test.ts` finds every file that
+imports a provider SDK as a value, constructs a client or fetches a model endpoint, and fails if
+one doesn't reference the gate (or Dispatch's `budgetStopReason`, which asks it) and isn't on a
+short, commented allow-list. It also fails if a `completeText` caller passes no `usageContext`,
+or if `completeText` stops checking it.
+
+Tests: `ai-budget-gate.test.ts` (stop off, under and at the budget, another provider's spend
+stopping a business, failing open on a billing or database error, the minute's cache and its
+expiry, clearing it on save, logging once, `fromError` giving 402 with the message, and the
+spend sum with and without Anthropic's billing, LOCAL left out), `ai-budget-gate-coverage.test.ts`
+and the updated `budget-hard-stop.test.ts`.

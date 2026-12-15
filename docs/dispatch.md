@@ -145,8 +145,9 @@ All of this is set in **Dispatch → Settings** (Super Admins), stored in `dispa
 | Key | Default | Meaning |
 |---|---|---|
 | `assistantEnabled` | `false` | Only a literal `true` switches it on. |
-| `budgetUsd` | `200` | The AI budget alerts are measured against (every AI feature on the Anthropic key). |
+| `budgetUsd` | `200` | The AI budget alerts are measured against (every AI feature, whichever provider, §376). |
 | `budgetSince` | none | `YYYY-MM-DD` to count a one-off pot from; empty means each calendar month. |
+| `budgetHardStop` | `false` | Stop all of the business's AI once spend reaches the budget (§357, §376). |
 
 The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`).
 
@@ -178,12 +179,16 @@ are saved as theirs, so delete test chats afterwards.
 **Where the spend comes from (§159).** With an Anthropic Admin key (Dispatch → Settings → AI spend,
 "Use Anthropic's own billing"), Anthropic's own billed spend for the whole organisation, plus Foundry's
 estimate for today, since Anthropic reports a day behind. Without one, Foundry's estimate from
-list prices. The sidebar's AI spend card and the alerts use the same figure. The budget amount is
-always the one set here: Anthropic has no API for the credit balance.
+list prices. Every other provider a business uses (OpenAI, Gemini, Groq) is added from Foundry's
+estimate for the whole period; a self-hosted LOCAL model costs nothing and is left out (§376).
+The sidebar's AI spend card and the alerts use the same figure. The budget amount is always the
+one set here: Anthropic has no API for the credit balance.
 
 **Budget alerts.** Hourly from the `jobs` worker. Super Admins are told once at 50%, 80% and 95%
 of the budget per period, in Foundry and on the ops Slack webhook. Nothing is switched off at
-100%. Spend is estimated from list prices (Analytics → AI usage shows it beside the provider's
+100% unless "Stop all AI at the budget" is on: then every AI call for the business is refused
+until the budget is raised or the next period starts (the gate is `src/server/ai-budget-gate.ts`,
+§376). Spend is estimated from list prices (Analytics → AI usage shows it beside the provider's
 billed figure when an admin key is set).
 
 **Chats are deleted after 90 days unused**, nightly, with any proposal never carried out.
@@ -371,7 +376,8 @@ meaning (pgvector), and merges the two rankings.
   out for anyone who can't see money.
 - **Cost**: embeddings use the workspace's OWN OpenAI key (`text-embedding-3-small`, about $0.02
   per million tokens), logged to `AiUsageLog` as `EMBEDDING`. No key: words only. Embedding pauses
-  while the Dispatch budget's hard stop is in force (§357).
+  while the AI budget's hard stop is in force (§357), which since §376 pauses all of the
+  business's AI, not only Dispatch.
 - **One search everywhere (§375)**: the MCP's `search_knowledge` and the Foundry OS phone's
   `search_knowledge` call the same function as Dispatch's (`findInKnowledge` in
   `src/server/knowledge/ask.ts`), with the caller's client access and price rule.

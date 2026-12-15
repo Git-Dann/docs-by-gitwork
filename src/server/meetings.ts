@@ -23,6 +23,7 @@ import { findGeminiNotesForEvent, extractMeetingCode } from "@/server/google-dri
 import { resolveAiConfig, completeText, parseJsonObject, type WorkspaceAiFields } from "@/server/ai-provider";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import type { DeskActionItemDTO } from "@/types/desk";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 
@@ -302,7 +303,8 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
       usageContext: { module: "SCRIBE", workspaceId: meeting.workspaceId, operation: "summariseMeeting" },
     });
   } catch (err) {
-    console.error("[scribe] AI completion failed", meetingId, err);
+    // §376: a budget stop is expected, not an error: the meeting says why and can be retried.
+    if (!isAiBudgetStopped(err)) console.error("[scribe] AI completion failed", meetingId, err);
     await markSummaryFailed(meetingId, "ai_failed", err instanceof Error ? err.message : String(err));
     return;
   }

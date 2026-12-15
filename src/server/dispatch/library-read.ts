@@ -22,6 +22,7 @@ import { htmlToText, WEB_THIN_CHARS } from "@/lib/dispatch/web-page";
 import { DISPATCH_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+import { aiBudgetStop } from "@/server/ai-budget-gate";
 
 export interface ReadResult {
   text: string;
@@ -150,7 +151,13 @@ const TRANSCRIBE =
   "(cells separated by ' | '). Where there's a chart, diagram or photo, add one short line in square brackets saying " +
   "what it shows. Don't add commentary or a summary.";
 
-async function transcribe(workspaceId: string, block: Anthropic.ContentBlockParam): Promise<{ text: string; partial: boolean } | null> {
+async function transcribe(
+  workspaceId: string,
+  block: Anthropic.ContentBlockParam,
+): Promise<{ text: string; partial: boolean; stopped?: string } | null> {
+  // §376: with the AI budget used up and its hard stop on, the file is left for review, saying why.
+  const stopped = await aiBudgetStop(workspaceId);
+  if (stopped) return { text: "", partial: false, stopped };
   const client = await claudeFor(workspaceId);
   if (!client) return null;
   const t0 = Date.now();
@@ -205,6 +212,7 @@ export async function readLibraryFile(workspaceId: string, kind: LibraryKind, mi
       if (pages > MAX_SCAN_PAGES) return { text, status: "review", detail: `It looks scanned and has ${pages} pages; scans over ${MAX_SCAN_PAGES} pages can't be read yet.` };
       const read = await transcribe(workspaceId, { type: "document", source: { type: "base64", media_type: "application/pdf", data: buf.toString("base64") } });
       if (!read) return { text, status: "review", detail: NEEDS_KEY };
+      if (read.stopped) return { text, status: "review", detail: read.stopped };
       return done(read.text, read.partial ? "It's long, so only the first part was read." : null);
     }
     case "image": {
@@ -213,6 +221,7 @@ export async function readLibraryFile(workspaceId: string, kind: LibraryKind, mi
       const jpeg = await sharp(buf).rotate().resize({ width: 1600, height: 1600, fit: "inside", withoutEnlargement: true }).jpeg({ quality: 85 }).toBuffer();
       const read = await transcribe(workspaceId, { type: "image", source: { type: "base64", media_type: "image/jpeg", data: jpeg.toString("base64") } });
       if (!read) return { text: "", status: "review", detail: NEEDS_KEY };
+      if (read.stopped) return { text: "", status: "review", detail: read.stopped };
       return done(read.text, read.partial ? "Only part of it was read." : null);
     }
     case "web": {

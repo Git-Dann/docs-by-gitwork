@@ -67,6 +67,7 @@ import type {
   CommitmentSourceStatus,
   CommitmentSyncResult,
 } from "@/types/commitments";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 const DAY_MS = 86_400_000;
 const CLAIM_TTL_MS = 5 * 60_000;
@@ -929,6 +930,8 @@ async function extractPromises(
     });
     return { suggestions: normaliseExtraction(result?.response.raw ?? null, forModel, new Date()), skipped: null };
   } catch (err) {
+    // §376: the AI budget's hard stop is expected; say it as the skip reason, without an error log.
+    if (isAiBudgetStopped(err)) return { suggestions: [], skipped: err.message };
     console.error("[commitments] extraction failed", err);
     return { suggestions: [], skipped: `The AI read failed: ${(err as Error).message}` };
   }

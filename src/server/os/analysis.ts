@@ -6,6 +6,7 @@
 import { prisma } from "@/lib/prisma";
 import { pushToOsUser } from "@/server/os/push";
 import { completeText, parseJsonObject, resolveAiConfig, type WorkspaceAiFields } from "@/server/ai-provider";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 /** Well inside a 1M-token context. Longer than this fails plainly rather than being cut. */
 const MAX_TRANSCRIPT_CHARS = 1_500_000;
@@ -118,9 +119,9 @@ export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutco
       maxTokens: 8000,
       usageContext: { module: "SCRIBE", workspaceId: meeting.workspaceId, operation: "analyseOsMeeting" },
     });
-  } catch {
-    // No content in the message: the error can echo the transcript.
-    return fail(meetingId, "The AI call failed. It will be retried.");
+  } catch (err) {
+    // No content in the message: the error can echo the transcript. The budget stop's can't (§376).
+    return fail(meetingId, isAiBudgetStopped(err) ? err.message : "The AI call failed. It will be retried.");
   }
 
   const analysis = normaliseAnalysis(parseJsonObject<unknown>(raw));

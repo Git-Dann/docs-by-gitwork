@@ -22,6 +22,7 @@ import { KNOWLEDGE_TYPES, chunkText, sourceHash, vectorLiteral, type KnowledgeTy
 import { LOADERS, PAGE_SIZE, existingIds, type KnowledgeSource } from "@/server/knowledge/sources";
 import { markSystem, readSystemMarkers } from "@/server/system-markers";
 import { recordAiUsage, usageFromOpenAI } from "@/server/ai-usage";
+import { aiBudgetStop } from "@/server/ai-budget-gate";
 
 export const EMBEDDING_MODEL = "text-embedding-3-small";
 /** Pages of sources read per kind per run: enough to keep up, bounded so one run stays short. */
@@ -168,7 +169,9 @@ async function embedPending(workspaceId: string, apiKey: string): Promise<number
 
 /** The embedding of a question, with the workspace's own key, or null when it can't be made. */
 export async function embedQuestion(workspaceId: string, apiKey: string | null, question: string): Promise<number[] | null> {
-  if (!apiKey) return null;
+  // §376: with the AI budget's hard stop in force, search by words only. (embedPending is
+  // reached only from the knowledge-index cron, which passes no key while the stop is on.)
+  if (!apiKey || (await aiBudgetStop(workspaceId))) return null;
   try {
     const t0 = Date.now();
     const res = await new OpenAI({ apiKey }).embeddings.create({ model: EMBEDDING_MODEL, input: question.slice(0, 2000), encoding_format: "float" });

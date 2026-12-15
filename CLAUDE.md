@@ -549,6 +549,10 @@ Core domains:
 - Follow the pattern in existing Pulse/Study route handlers: resolve `aiConfig` from
   `workspace.aiProvider` + `workspace.*ApiKey` + `workspace.*Model`
 - `getModelForTask()` in `src/server/pulse-ai.ts` is the canonical resolver
+- **Every AI call checks the AI budget's hard stop** (§376): `assertAiBudget(workspaceId)` from
+  `src/server/ai-budget-gate.ts` before anything a person asked for (402 via `fromError`),
+  `skipForAiBudget` in scheduled work, and always pass `usageContext` to `completeText` (that is
+  how it knows whose budget to check). `ai-budget-gate-coverage.test.ts` fails on an unchecked call
 
 **Pulse checks & categories — SINGLE SOURCE OF TRUTH (mandatory)**
 - **Categories live in ONE place: `src/server/pulse-checks/categories.ts`** (`CATEGORIES` +
@@ -1151,3 +1155,4 @@ be resolved by reading. Do not renumber either one.
 - **§371** — Dispatch gets its own page, and the old /app addresses are config redirects
 - **§372** — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
 - **§375** — One assistant brain: the phone shares Dispatch's memory and search, and search_project is retired
+- **§376** — The AI budget's hard stop covers every AI call, and every provider's spend counts

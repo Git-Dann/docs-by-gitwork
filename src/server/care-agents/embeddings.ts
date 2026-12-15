@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import type { WorkspaceAiFields } from "@/server/ai-provider";
 import { recordAiUsage, usageFromOpenAI } from "@/server/ai-usage";
 import { aiKeyFor } from "@/server/ai-keys";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 const EMBEDDING_MODEL = "text-embedding-3-small";
 const EMBEDDING_DIM = 1536;
@@ -12,6 +13,8 @@ function resolveOpenAiKey(ws: WorkspaceAiFields): string | null {
 }
 
 export async function generateEmbedding(text: string, apiKey: string, workspaceId?: string): Promise<number[]> {
+  // §376: the AI budget's hard stop. Throws AiBudgetStoppedError (402) for the search route.
+  if (workspaceId) await assertAiBudget(workspaceId);
   const client = new OpenAI({ apiKey });
   const t0 = Date.now();
   const response = await client.embeddings.create({
@@ -72,7 +75,7 @@ export interface SimilarConversation {
 export async function findSimilarReplied(
   convId: string,
   clientId: string,
-  workspace: WorkspaceAiFields,
+  workspace: WorkspaceAiFields & { id?: string },
   topN = 3,
 ): Promise<SimilarConversation[]> {
   const apiKey = resolveOpenAiKey(workspace);
@@ -98,7 +101,7 @@ export async function findSimilarReplied(
     if (!conv) return [];
     const text = conversationText(conv);
     if (!text.trim()) return [];
-    const embedding = await generateEmbedding(text, apiKey);
+    const embedding = await generateEmbedding(text, apiKey, workspace.id);
     vectorStr = `[${embedding.join(",")}]`;
     // Persist so the async cron doesn't need to re-generate it
     await prisma.$executeRaw`

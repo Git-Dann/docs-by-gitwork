@@ -356,14 +356,18 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
       description:
         "Change Dispatch → Settings: switch the assistant on or off for everyone (app panel and Slack), the AI " +
         "budget in US dollars, the date a one-off budget counts from (null for each calendar month), whether " +
-        "Dispatch stops once spend reaches the budget (budgetHardStop), and the " +
+        "all of Foundry's AI stops for this business once spend reaches the budget (budgetHardStop), and the " +
         "knowledge sources switched off (get_dispatch_knowledge lists them). Keys are connected in Settings, never " +
         "here. Super Admins only; audited.",
       inputSchema: obj({
         assistantEnabled: { type: "boolean" },
         budgetUsd: { type: "number", minimum: 1, maximum: 100000 },
         budgetSince: { type: ["string", "null"], description: "YYYY-MM-DD, or null for each calendar month." },
-        budgetHardStop: { type: "boolean", description: "Stop Dispatch (only) once spend reaches the budget." },
+        budgetHardStop: {
+          type: "boolean",
+          description:
+            "Stop all of Foundry's AI for this business (Dispatch, Pulse, Study, Scribe, Docs, Press and the rest) once spend reaches the budget, until it is raised or the next period starts.",
+        },
         disabledSources: { type: "array", items: { type: "string" }, description: "Knowledge source ids to switch off; the full list." },
       }),
       handler: async (user, args) => {
@@ -393,6 +397,7 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
         if (!Object.keys(after).length) throw new Error("Nothing to change: pass assistantEnabled, budgetUsd, budgetSince, budgetHardStop or disabledSources.");
         await prisma.workspace.update({ where: { id: user.workspaceId }, data: { dispatchConfig: next as Prisma.InputJsonValue } });
         await audit(user, "settings.dispatch.updated", "dispatch", { after });
+        (await import("@/server/ai-budget-gate")).clearAiBudgetCache(user.workspaceId); // §376
         return textResult(await dispatchSettingsView(user.workspaceId), "Saved Dispatch's settings.");
       },
     },

@@ -12,8 +12,8 @@ export const maxDuration = 300;
 /**
  * The knowledge layer's indexer (§364), every ten minutes: each workspace's changed meetings,
  * wiki pages, Pages, tasks and documents are split into passages and indexed, and embedded with
- * that workspace's OWN OpenAI key (never another business's). Embedding is Dispatch spend, so it
- * pauses while the workspace's Dispatch budget hard stop (§357) is in force; words still index.
+ * that workspace's OWN OpenAI key (never another business's). Embedding is AI spend, so it
+ * pauses while the workspace's AI budget hard stop (§357, §376) is in force; words still index.
  */
 export async function GET(request: NextRequest) {
   try {
@@ -24,7 +24,7 @@ export async function GET(request: NextRequest) {
         const stopped = await budgetStopReason(ws.id);
         const key = stopped ? null : aiKeyFor("OPENAI", ws, "workspace");
         const report = await indexWorkspace(ws.id, key);
-        return stopped ? { ...report, embedSkipped: "The Dispatch budget is used up and its hard stop is on." } : report;
+        return stopped ? { ...report, embedSkipped: "The AI budget is used up and its hard stop is on." } : report;
       },
     );
     const totals = { read: 0, indexed: 0, removed: 0, embedded: 0, swept: 0 };
