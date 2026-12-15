@@ -6482,3 +6482,70 @@ switching the Drive section off removes Drive's.
 
 Tests: `src/server/knowledge/__tests__/slack-drive-rules.test.ts`, `embedder.test.ts`,
 `search-knowledge.test.ts`, `tests/isolation/knowledge-slack-drive.test.ts`.
+
+## §374 — Facts and decisions: a client's fact sheet, pulled from meetings and requests
+
+Deep bet 1 from the §353 review, second phase. "What have we agreed with X?" had no answer short of
+reading every call and every request thread. §364 made those searchable; this keeps the short,
+dated list itself, each line with where it came from.
+
+- **`ClientFact`** (new table): one line per fact or decision for a client, with its kind, the
+  source it came from (type, id, title, date), whether it names a price, and three states:
+  superseded (by which later line, and when), hidden as wrong (by whom, and when), or live.
+  **`ClientFactSource`** keeps one row per source read, with its hash and how many lines it gave.
+  Both use loose ids like `KnowledgeChunk`. Purely additive: two indexes each, no `@unique`, and
+  `FACTS` added to the `AiModule` enum so the calls show in AI usage.
+- **The extractor** (`src/server/client-facts/`), the `client-facts` cron every 30 minutes through
+  `forEachWorkspace`. Each source type reads what changed since its cursor, with the knowledge
+  indexer's handling of rows that share one `updatedAt`, at most 10 model calls per type per run.
+  A source is read once per hash (title, text, client, date and extractor version) and read again
+  when it changes, which replaces its own lines. Sources today are meetings with a client (never a
+  client-less Foundry OS recording, §230) and wiki request threads that have replies, the thread's
+  latest 40 replies, dated by the latest one. A new source is one loader in `FACT_LOADERS`
+  (`sources.ts`): Slack threads are the next, once §373 indexes them.
+- **One light-tier call per source** (`completeText`, usage recorded as `FACTS`), with the
+  workspace's own AI key. The prompt (`EXTRACTION_SYSTEM`, `src/lib/client-facts.ts`) asks for
+  strict JSON, a decision only where something was explicitly agreed, and nothing invented: an
+  empty list is the right answer for a call with nothing to keep. The reply goes through
+  `parseJsonObject` and Zod per item; at most 12 lines a source, 300 characters a line. The model
+  is shown the client's current lines (newest 60) and may say a new line replaces one of them;
+  that is honoured only for a line it was shown, still live, and not newer than the source.
+  Re-reading a source puts back whatever its old lines had replaced. A line someone hid as wrong
+  is not written again from the same source. Skipped entirely when `budgetStopReason` gives a
+  reason or the workspace has no AI key; the daily sweep (clients gone, sources deleted) still
+  runs. A provider error stops that workspace's run and the source is tried again next time.
+- **Portal**: a "Facts and decisions" card on the client page, after the Timeline, internal only.
+  Newest first, a kind badge, the source as a link (a meeting opens its notes through
+  `?meeting=<id>`, a request opens the wiki) and the date. Replaced lines fold under "Earlier".
+  Anyone who can edit the client can mark a line wrong, with an undo, and put it back.
+- **Prices**: a line that names a price is shown only to someone who can see costs, rates or
+  client financials, everywhere: the card, the API, Dispatch and the MCP. Hiding one needs the
+  same.
+- **API**: `GET` and `PATCH /api/clients/[slug]/facts`, with the §135 client checks
+  (`assertClientReader`, `assertClientWriter`), and refused to guests.
+- **Dispatch's `client_facts` tool**, last in `DISPATCH_TOOLS`, in the Foundry source, and the
+  system prompt says to try it first for "what did we agree". It reads the client in scope.
+- **MCP**: `get_client_facts` (a client, optionally a kind and the earlier lines).
+
+**Different from the brief, on purpose:** the Dispatch tool takes no client. The permission wall
+(`prompt-and-tools.test.ts`) allows only `switch_client` to take one, so another client is reached
+by switching, which checks access. For the same reason it isn't in the whole-company chat (§346);
+`search_knowledge` covers that. A request's link opens the client's wiki, not the request itself,
+because the wiki has no deep link to one. Hiding a line is stored on the line (who and when), not
+in the audit log.
+
+**Not yet:** Slack threads as a source (one loader, after §373); the Foundry OS assistant's tool
+list is left alone (§375 merges the assistants).
+
+Checked on a real Postgres with pgvector: the extractor reads only its own business's sources,
+skips the private recording, sends nothing again for an unchanged source, re-reads a thread on a
+new reply, supersedes and restores, refuses an older source overturning a newer line and an id it
+was never shown, doesn't bring back a hidden line, and drops a meeting's lines when it loses its
+client; a provider error loses nothing. Business B can't read or hide A's lines, by A's client or
+its own; a guest gets 403; a developer sees no prices and can't hide a priced line; the Dispatch
+tool reads only the client the asker may see. Base schema pushed, then this schema pushed without
+`--accept-data-loss`: applied.
+
+Tests: `src/lib/__tests__/client-facts.test.ts`,
+`src/server/dispatch/assistant/__tests__/client-facts-tool.test.ts`,
+`tests/isolation/client-facts.test.ts`, and the facts route added to the isolation write tests.

@@ -63,8 +63,11 @@ describe("search_knowledge", () => {
     expect(types).toEqual([...KNOWLEDGE_TYPES]);
   });
 
-  it("is the newest tool, last in the list", () => {
-    expect(DISPATCH_TOOLS.at(-1)?.name).toBe("search_knowledge");
+  it("comes after every older tool, so the cached tool list doesn't move", () => {
+    // Newer tools go after it (client_facts, §374); nothing older moves behind it.
+    const names = DISPATCH_TOOLS.map((t) => t.name);
+    expect(names.indexOf("search_knowledge")).toBe(names.indexOf("client_timeline") + 1);
+    expect(names.indexOf("client_facts")).toBeGreaterThan(names.indexOf("search_knowledge"));
   });
 
   it("searches this client only, without prices for someone who can't see money, and drops documents they can't open", async () => {

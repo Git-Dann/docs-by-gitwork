@@ -415,6 +415,26 @@ meaning (pgvector), and merges the two rankings.
 The test questions in Tune Dispatch also run nightly on what's live (`dispatch-tests` cron, 02:40),
 and a failure shows in Super Admins' Needs you.
 
+## Facts and decisions (§374)
+
+`client_facts` reads a client's fact sheet: short, dated lines of what was agreed (decisions) and
+what we know (facts), each with the meeting or request thread it came from. The system prompt
+tells Dispatch to try it first for "what did we agree" and "what do we know about", then open the
+meeting with `get_meeting` when the detail matters, and fall back to `search_knowledge`.
+
+- **Where the lines come from**: the `client-facts` cron (every 30 minutes,
+  `src/server/client-facts/extract.ts`) reads each changed meeting with a client and each wiki
+  request thread with replies, and makes one light-tier call per source with the workspace's own
+  AI key, logged as `FACTS`. A source is read again only when it changes. Nothing runs while the
+  budget's hard stop is in force (§357) or the workspace has no AI key.
+- **Access**: the tool takes no client. It reads the client in scope, after the same
+  `assertStillAllowed` re-check as the other client tools; another client is reached through
+  `switch_client`. It isn't offered in the whole-company chat. Lines that name a price are left
+  out for anyone who can't see money, and the answer says how many were.
+- **Replaced and wrong lines**: a line a later source replaced is listed under "Earlier"; a line
+  someone marked wrong on the Portal card is never shown to Dispatch.
+- **Over MCP**: `get_client_facts`, with the same price rule.
+
 ## Over MCP (§345)
 
 Dispatch can be reached over Foundry's MCP as well as the panel and Slack.

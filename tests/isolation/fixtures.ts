@@ -69,6 +69,8 @@ export type SideIds = {
   courseRequest: string;
   meeting: string;
   actionItem: string;
+  /** A line on the client's fact sheet (§374). */
+  clientFact: string;
   /** A Foundry OS phone upload (docs/foundry-os.md): its id is also the job id. */
   osUpload: string;
   candidate: string;
@@ -159,6 +161,7 @@ export function idsFor(side: Side): SideIds {
     courseRequest: id(side, "course-request"),
     meeting: id(side, "meeting"),
     actionItem: id(side, "action-item"),
+    clientFact: id(side, "client-fact"),
     osUpload: id(side, "os-upload"),
     candidate: id(side, "candidate"),
     profileSlug: `iso-${side}-profile`,
@@ -352,6 +355,13 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.meeting.create({
     data: { id: i.meeting, workspaceId: i.workspace, clientId: i.client, title: m(side, "meeting"), summary: m(side, "meeting-summary"), actionItems: { create: [{ id: i.actionItem, text: m(side, "action-item") }] } },
   });
+  // §374: a line on the client's fact sheet, from that meeting.
+  await db.clientFact.create({
+    data: {
+      id: i.clientFact, workspaceId: i.workspace, clientId: i.client, kind: "decision", text: m(side, "client-fact"),
+      sourceType: "meeting", sourceId: i.meeting, sourceTitle: m(side, "meeting"), sourceDate: new Date("2026-12-01T10:00:00Z"),
+    },
+  });
   await db.osUpload.create({
     data: {
       id: i.osUpload,
@@ -525,6 +535,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.clientDocumentLink.findMany({ where: { clientId: i.client }, orderBy: { id: "asc" } }),
     db.clientCourseRequest.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.meeting.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.clientFact.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.osUpload.findMany({ where: ws, orderBy: { id: "asc" }, include: { segments: { orderBy: { id: "asc" } } } }),
     db.candidate.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.staffDocument.findMany({ where: ws, orderBy: { id: "asc" } }),

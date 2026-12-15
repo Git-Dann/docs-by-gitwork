@@ -40,6 +40,8 @@ export const READ_TOOLS = [
   "get_design_system",
   // §375: the same search over everything Foundry knows that Dispatch uses.
   "search_knowledge",
+  // A client's facts and decisions (§374), so the phone answers "what did we agree" from them too.
+  "get_client_facts",
 ] as const;
 /** Foundry MCP tools that change something: each needs the person's approval on the phone. */
 export const WRITE_TOOLS = [

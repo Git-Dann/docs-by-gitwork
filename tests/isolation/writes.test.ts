@@ -237,6 +237,25 @@ const CASES: Case[] = [
     probe: (t) => prisma.meetingActionItem.findMany({ where: { taskId: t.task }, select: { id: true }, orderBy: { id: "asc" } }),
   },
 
+  // ── The fact sheet (§374) ─────────────────────────────────────────────────
+  {
+    name: "mark the other business's fact wrong, through its client",
+    method: "PATCH",
+    route: "/api/clients/[slug]/facts",
+    params: (_c, t) => ({ slug: t.clientSlug }),
+    body: (_c, t) => json({ id: t.clientFact, hidden: true }),
+    probe: (t) => prisma.clientFact.findUnique({ where: { id: t.clientFact } }),
+  },
+  {
+    name: "mark the other business's fact wrong, through my own client",
+    method: "PATCH",
+    route: "/api/clients/[slug]/facts",
+    params: (c) => ({ slug: c.clientSlug }),
+    body: (_c, t) => json({ id: t.clientFact, hidden: true }),
+    probe: (t) => prisma.clientFact.findUnique({ where: { id: t.clientFact } }),
+    reseed: true,
+  },
+
   // ── My work, and what Needs you acts on ──────────────────────────────────
   {
     name: "edit the other business's My work item",

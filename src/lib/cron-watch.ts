@@ -23,6 +23,8 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "integrations-sync": 30 * MIN,
   // §364: the knowledge layer's indexer, every ten minutes.
   "knowledge-index": 40 * MIN,
+  // §374: the client fact sheet's extractor, every half hour.
+  "client-facts": 90 * MIN,
   "pulse-reconcile": 60 * MIN,
   "pulse-run-monitors": 3 * HOUR,
   "wedge-course-feed": 3 * HOUR,
