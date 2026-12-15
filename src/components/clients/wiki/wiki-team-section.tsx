@@ -130,7 +130,7 @@ export function WikiTeamSection({
         </div>
         {/* The diagram needs room; a phone gets the same tree as an indented list. */}
         <div className="hidden sm:block">
-          <OrgChart roots={roots} onOpen={setOpenKey} />
+          <OrgChart roots={roots} onOpen={setOpenKey} editable={editable && Boolean(slug) && !editing} />
         </div>
         <ul className="space-y-1.5 p-3 sm:hidden" aria-label="Who leads whom on this project">
           {roots.map((n) => (
@@ -149,8 +149,10 @@ export function WikiTeamSection({
         ) : null}
       </section>
 
-      {/* Small, near-square tiles in chart order; the whole profile opens over the page. */}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-4 2xl:grid-cols-5">
+      {/* Small tiles in chart order, a fixed size whatever the screen: auto-fill keeps adding
+          columns rather than stretching four across a wide window (they were ~450px tall and
+          mostly empty). The whole profile opens over the page. */}
+      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(176px,1fr))]">
         {ordered.map((p, i) => (
           <li key={p.key} id={`team-${p.key}`} className="flex scroll-mt-6">
             <PersonTile p={p} index={i} onOpen={() => setOpenKey(p.key)} />
@@ -169,7 +171,23 @@ export function WikiTeamSection({
 
 // ── The chart ───────────────────────────────────────────────────────────────────────────────
 
-function OrgChart({ roots, onOpen }: { roots: TeamTreeNode<Person>[]; onOpen: (key: string) => void }) {
+function OrgChart({ roots, onOpen, editable }: { roots: TeamTreeNode<Person>[]; onOpen: (key: string) => void; editable?: boolean }) {
+  // Nobody reports to anyone yet: a tree of one level is just a row, and a long row ran off the
+  // card (Nomos, five people, before its lines were set). Wrap them instead.
+  if (roots.every((r) => r.children.length === 0)) {
+    return (
+      <div className="p-4" style={{ backgroundImage: "radial-gradient(var(--border-2) 1px, transparent 1px)", backgroundSize: "16px 16px" }}>
+        <div className="flex flex-wrap justify-center gap-3">
+          {roots.map((r, i) => (
+            <ChartNode key={r.member.key} m={r.member} top i={i} onOpen={onOpen} />
+          ))}
+        </div>
+        {editable ? (
+          <p className="mt-3 text-center text-[12px] text-[var(--text-4)]">Nobody reports to anyone yet. Use Edit chart to draw the lines.</p>
+        ) : null}
+      </div>
+    );
+  }
   const { nodes, width, height } = layoutTeamTree(roots, NODE);
   const at = new Map(nodes.map((n) => [n.member.key, n]));
   const W = width + PAD * 2;
@@ -240,6 +258,33 @@ function OrgChart({ roots, onOpen }: { roots: TeamTreeNode<Person>[]; onOpen: (k
         })}
       </div>
     </div>
+  );
+}
+
+/** One box, as in the diagram, for the flat (wrapping) chart. */
+function ChartNode({ m, top, i, onOpen }: { m: Person; top: boolean; i: number; onOpen: (key: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(m.key)}
+      title={`Open ${m.name}'s profile`}
+      className={`motion-rise flex items-center gap-2.5 rounded-[12px] border px-2.5 text-left transition ${
+        top
+          ? "border-transparent bg-[var(--brand-700)] text-white hover:bg-[var(--brand-600)]"
+          : "border-[var(--border-2)] bg-[var(--surface-0)] hover:border-[var(--brand-400)]"
+      }`}
+      style={{ width: NODE.nodeW, height: NODE.nodeH, ...rise(i) }}
+    >
+      <Photo m={m} size={38} className={`rounded-[10px] ${top ? "ring-2 ring-white/25" : ""}`} />
+      <span className="min-w-0 flex-1">
+        <span className={`block truncate text-[13px] font-semibold ${top ? "" : "text-[var(--text-1)]"}`} title={m.name}>
+          {m.name}
+        </span>
+        <span className={`block truncate text-[11.5px] ${top ? "opacity-75" : "text-[var(--text-3)]"}`} title={roleOf(m)}>
+          {roleOf(m)}
+        </span>
+      </span>
+    </button>
   );
 }
 
@@ -359,23 +404,23 @@ function PersonTile({ p, index, onOpen }: { p: Person; index: number; onOpen: ()
     <button
       type="button"
       onClick={onOpen}
-      className="motion-rise group flex w-full flex-col overflow-hidden rounded-[14px] border border-[var(--border-1)] bg-[var(--surface-0)] text-left transition hover:border-[var(--brand-400)] sm:aspect-square"
+      className="motion-rise group flex w-full flex-col overflow-hidden rounded-[14px] border border-[var(--border-1)] bg-[var(--surface-0)] text-left transition hover:border-[var(--brand-400)]"
       style={rise(index + 2)}
     >
-      <span aria-hidden className="relative block h-12 shrink-0 overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
+      <span aria-hidden className="relative block h-10 shrink-0 overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
         {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
         <span className="absolute right-3 top-2 text-[10px] tracking-[0.12em] opacity-70" style={{ fontFamily: MONO }}>
           {`${String(index + 1).padStart(2, "0")}//`}
         </span>
       </span>
-      <span className="flex min-h-0 flex-1 flex-col px-3.5 pb-3.5">
-        <Photo m={p} size={60} className="relative -mt-7 rounded-[14px] ring-[3px] ring-[var(--surface-0)]" />
-        <span className="mt-2.5 line-clamp-2 text-[17px] leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
+      <span className="flex min-h-0 flex-1 flex-col px-3 pb-3">
+        <Photo m={p} size={52} className="relative -mt-6 rounded-[12px] ring-[3px] ring-[var(--surface-0)]" />
+        <span className="mt-2 line-clamp-2 text-[16px] leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
           {p.name}
         </span>
         <span className="mt-1 line-clamp-2 text-[12.5px] leading-[1.35] text-[var(--text-2)]">{roleOf(p)}</span>
         {profile.location ? (
-          <span className="mt-auto inline-flex items-center gap-1 pt-2 text-[12px] text-[var(--text-3)]">
+          <span className="mt-auto inline-flex items-center gap-1 pt-1.5 text-[12px] text-[var(--text-3)]">
             <MapPinIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
             <span className="truncate">{profile.location}</span>
           </span>

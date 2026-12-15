@@ -1111,3 +1111,4 @@ be resolved by reading. Do not renumber either one.
 - **§356** — Team: a client's leads and developers as an org chart and profile cards
 - **§358** — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
 - **§359** — Staff → People: group by client, filter by client and login, place people from their card
+- **§360** — Team tiles stay small, and a chart with no lines wraps
