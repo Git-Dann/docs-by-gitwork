@@ -364,7 +364,7 @@ function ProfileCard({ p, index }: { p: Person; index: number }) {
       <div aria-hidden className="relative h-[92px] overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
         {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
         <span className="absolute right-4 top-3 text-[10px] tracking-[0.12em] opacity-70" style={{ fontFamily: MONO }}>
-          {String(index + 1).padStart(2, "0")}//
+          {`${String(index + 1).padStart(2, "0")}//`}
         </span>
       </div>
       <div className="flex flex-1 flex-col px-5 pb-5 sm:px-6">
