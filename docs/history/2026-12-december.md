@@ -5704,3 +5704,36 @@ with a shorter banner and a smaller photo, and no longer forced square.
 A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
+
+## §372 — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
+
+Three follow-ups from the §353 review, decided by Dan on 15 Dec 2026.
+
+- **A platform sender for other businesses.** A business that hasn't set up its own Resend or
+  SMTP sender (Settings → Integrations → Email) used to send through Gitwork's own Gmail, as
+  "Acme via Foundry" (§273). `platformSender()` in `src/server/email.ts` reads Foundry's own
+  sending account from the environment: `PLATFORM_EMAIL_FROM` plus either
+  `PLATFORM_EMAIL_RESEND_API_KEY` or `PLATFORM_SMTP_HOST`/`_PORT`/`_USER`/`_PASSWORD`. When it is
+  set, every other business's mail, and a sign-up's mail before the business exists, goes through
+  it as "Acme via Foundry" <the platform address>. Gitwork's own mail stays on `SMTP_*`. Until it
+  is set, nothing changes, and the Platform console's Email fact says "Gitwork's mailbox (set the
+  platform sender)" so it is visible. `deploy.yml` syncs the Resend key and the from address from
+  GitHub Actions secrets of the same names. Tests in `email-smtp.test.ts`.
+- **My work's Inbox is called Unsorted.** Needs you is the only inbox (§365). Only the label
+  changed: the view is still `kind: "inbox"` in code and URLs, so links and saved views keep
+  working. The empty state reads "Nothing unsorted."
+- **ChannelToken and CustomerIdentity can be dropped.** CustomerIdentity had no code at all.
+  ChannelToken was only read (Care's connection list and sync included it, to show a connected
+  address from an OAuth token), and nothing has written one since the OAuth connector went. The
+  reads are gone; a connection's address now comes only from its own config.
+  `scripts/drop-dormant-tables.sh` shows the row counts, snapshots both tables with `pg_dump` and
+  drops them in one transaction, on the VPS, by hand: `db push` refuses drops (CLAUDE.md §2). The
+  models stay in the schema until that has run; then a follow-up PR removes them.
+- **Not dropped, and why.** `WikiSheet`, `WikiSheetRow` and `WikiSheetFile` are not unused, which
+  the review got wrong: Board cards moved from Sheets (§127) show their images through
+  `/api/wiki/files/<key>`, which reads `WikiSheetFile`, and the MCP's sheets-to-board tools still
+  read the sheets. `DeskReminder` stays while older iOS builds still write it; check the newest
+  row's `createdAt` on production before removing its routes.
+- **Agent worktrees are out of the type check and git.** `.claude/worktrees/` (one checkout per
+  Claude Code agent) is now in `.gitignore` and `tsconfig.json`'s `exclude`, so `tsc` in the main
+  checkout no longer type-checks every agent's copy.

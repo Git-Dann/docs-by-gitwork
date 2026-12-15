@@ -2,7 +2,7 @@
  * Which rows each My work view shows (§282). Pure, so the rules are tested on their own and the
  * page, HQ's card and the drawer all agree.
  *
- *   Inbox     your items with no day and no list
+ *   Unsorted  your items with no day and no list
  *   Today     your items for today or earlier (an unfinished day rolls forward, never piles up
  *             as "overdue" somewhere else), plus your client tasks that are due by today or that
  *             you're doing now

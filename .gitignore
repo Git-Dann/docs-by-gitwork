@@ -80,3 +80,6 @@ vendor/docx-editor/packages/*/dist
 
 # Settings → Dependencies (§252): written by deploy/dependency-snapshot.ts inside the image build.
 /dependency-snapshot.json
+
+# Claude Code session worktrees (one per agent); never part of the repo
+.claude/worktrees/

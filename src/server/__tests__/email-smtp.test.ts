@@ -10,7 +10,7 @@ vi.mock("nodemailer", () => ({ default: { createTransport: (o: Record<string, un
 
 process.env.ENCRYPTION_KEY = Buffer.alloc(32, 7).toString("base64");
 
-import { envSmtp, sendWorkspaceEmail } from "@/server/email";
+import { envSmtp, platformSender, sendWorkspaceEmail } from "@/server/email";
 import { readSmtpPassword, storeSmtpPassword } from "@/server/smtp-password";
 
 const google = {
@@ -152,4 +152,55 @@ describe("the stored SMTP password", () => {
     expect(stored).not.toContain("secret-app-pass");
     expect(readSmtpPassword(stored)).toBe("secret-app-pass");
   });
+});
+
+describe("Foundry's platform sender for other businesses (§372)", () => {
+  const gmail = {
+    SMTP_HOST: "smtp.gmail.com", SMTP_PORT: "587", SMTP_USER: "foundry@gitwork.co.uk",
+    SMTP_PASSWORD: "app-pass", SMTP_FROM: '"Gitwork" <foundry@gitwork.co.uk>',
+  };
+  const platform = {
+    PLATFORM_SMTP_HOST: "smtp.mail.example", PLATFORM_SMTP_PORT: "587", PLATFORM_SMTP_USER: "mailer",
+    PLATFORM_SMTP_PASSWORD: "platform-pass", PLATFORM_EMAIL_FROM: '"Foundry" <mail@foundry.example>',
+  };
+  const empty = { ...google, emailProvider: null, emailApiKey: null, emailFromAddress: null };
+  const withEnv = async (vars: Record<string, string>, fn: () => Promise<void>) => {
+    Object.assign(process.env, vars);
+    try { await fn(); } finally { for (const k of Object.keys(vars)) delete process.env[k]; }
+  };
+
+  it("is null until a sender and a from address are both set", () => {
+    expect(platformSender({})).toBeNull();
+    expect(platformSender({ PLATFORM_EMAIL_RESEND_API_KEY: "re_x" })).toBeNull();
+    expect(platformSender({ PLATFORM_EMAIL_FROM: "mail@foundry.example" })).toBeNull();
+    expect(platformSender({ PLATFORM_EMAIL_FROM: "a@b.example", PLATFORM_EMAIL_RESEND_API_KEY: "re_x" }))
+      .toEqual({ kind: "resend", apiKey: "re_x", from: "a@b.example" });
+    expect(platformSender(platform)).toMatchObject({ kind: "smtp", host: "smtp.mail.example", user: "mailer" });
+  });
+
+  it("sends another business's mail, never Gitwork's mailbox, once it is set", () => withEnv({ ...gmail, ...platform }, async () => {
+    findUnique.mockResolvedValue({ ...empty, slug: "acme", name: "Acme Ltd" });
+    const res = await sendWorkspaceEmail({ workspaceId: "w2", to: "a@b.test", subject: "s", html: "h" });
+    expect(res.ok).toBe(true);
+    expect(createTransport.mock.calls[0][0]).toMatchObject({ host: "smtp.mail.example", auth: { user: "mailer", pass: "platform-pass" } });
+    expect(sendMail.mock.calls[0][0].from).toBe('"Acme Ltd via Foundry" <mail@foundry.example>');
+  }));
+
+  it("sends a sign-up's mail (no business yet) from the platform address", () => withEnv({ ...gmail, ...platform }, async () => {
+    await sendWorkspaceEmail({ workspaceId: null, to: "a@b.test", subject: "s", html: "h" });
+    expect(createTransport.mock.calls[0][0]).toMatchObject({ auth: { user: "mailer" } });
+    expect(sendMail.mock.calls[0][0].from).toBe('"Foundry" <mail@foundry.example>');
+  }));
+
+  it("leaves Gitwork's own mail on Gitwork's mailbox", () => withEnv({ ...gmail, ...platform }, async () => {
+    findUnique.mockResolvedValue({ ...empty, slug: "gitwork", name: "Gitwork" });
+    await sendWorkspaceEmail({ workspaceId: "w1", to: "a@b.test", subject: "s", html: "h" });
+    expect(createTransport.mock.calls[0][0]).toMatchObject({ auth: { user: "foundry@gitwork.co.uk" } });
+  }));
+
+  it("isn't used for a business that set up its own sender", () => withEnv({ ...gmail, ...platform }, async () => {
+    findUnique.mockResolvedValue({ ...google, slug: "acme", name: "Acme Ltd" });
+    await sendWorkspaceEmail({ workspaceId: "w2", to: "a@b.test", subject: "s", html: "h" });
+    expect(createTransport.mock.calls[0][0]).toMatchObject({ auth: { user: "hello@gitwork.co.uk" } });
+  }));
 });

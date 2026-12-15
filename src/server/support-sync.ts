@@ -51,7 +51,6 @@ export async function buildSyncContext(connId: string): Promise<SyncContext> {
   const conn = await prisma.accountConnection.findUniqueOrThrow({
     where: { id: connId },
     include: {
-      channelTokens: true,
       client: { select: { id: true, name: true, slug: true, workspaceId: true } },
     },
   });
@@ -157,7 +156,6 @@ export async function syncClientConnections(
   const connections = await prisma.accountConnection.findMany({
     where: { ...SENDABLE_CONNECTION, clientId },
     include: {
-      channelTokens: true,
       client: { select: { id: true, name: true, slug: true } },
     },
   });

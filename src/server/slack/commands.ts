@@ -154,7 +154,7 @@ export async function handleDeskCommand(args: {
   // Own reminders are just the note; a reminder for someone else carries who asked.
   const note = isSelf ? body : `${body} — via Slack (@${args.callerName})`;
   // Into the person's My work (§282), read like its quick add: "fri 3pm" gives a day and time,
-  // nothing gives the Inbox. "Today" is the recipient's own day, in their own timezone.
+  // nothing puts it in Unsorted. "Today" is the recipient's own day, in their own timezone.
   const tz = await askerTimeZone({ id: target.id, workspaceId: args.workspaceId, email: target.email ?? "" });
   const today = new Intl.DateTimeFormat("en-CA", { timeZone: tz, year: "numeric", month: "2-digit", day: "2-digit" }).format(new Date());
   await createMyWorkItemFromSlack({ workspaceId: args.workspaceId, userId: target.id, text: note, today });

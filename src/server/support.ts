@@ -253,17 +253,13 @@ export function serializeConnection(row: {
   lastSyncedAt?: Date | null;
   ingestFrom?: Date | null;
   lastSyncStats?: unknown;
-  channelTokens?: Array<{ tokenData: unknown }>;
 }): Connection {
   const decryptedConfig = decryptScraperConfig(row.scraperConfig as Record<string, unknown> | null);
 
-  const connectedEmail = (() => {
-    if (typeof decryptedConfig?.impersonateEmail === "string") return decryptedConfig.impersonateEmail;
-    const token = row.channelTokens?.[0];
-    if (!token) return undefined;
-    const td = token.tokenData as Record<string, unknown>;
-    return typeof td?.email === "string" ? td.email : undefined;
-  })();
+  // ChannelToken is no longer read (§372): nothing has written one since the OAuth connector
+  // went, and the table is to be dropped.
+  const connectedEmail =
+    typeof decryptedConfig?.impersonateEmail === "string" ? decryptedConfig.impersonateEmail : undefined;
 
   return {
     id: row.id,
@@ -2222,7 +2218,6 @@ export async function listConnections(clientId: string): Promise<Connection[]> {
   const rows = await prisma.accountConnection.findMany({
     where: { clientId },
     orderBy: { createdAt: "asc" },
-    include: { channelTokens: { select: { tokenData: true } } },
   });
   return rows.map(serializeConnection);
 }

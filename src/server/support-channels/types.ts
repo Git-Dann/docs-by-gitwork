@@ -45,7 +45,6 @@ export interface SyncContext {
     lastSyncStats: unknown;
     /** What the operator called this channel — the name an alert about it has to use. */
     label: string;
-    channelTokens: unknown[];
   };
   client: { id: string; name: string; slug: string };
   workspace: {

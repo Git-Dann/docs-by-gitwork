@@ -10,7 +10,7 @@ import { slackOAuthConfigured } from "@/server/slack/oauth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { connectionRow } from "@/server/connections/workspace-connections";
 import { businessGoogleClientConfigured, googleTier, restrictedScopesApproved } from "@/server/google-business-oauth";
-import { envSmtp } from "@/server/email";
+import { envSmtp, platformSender } from "@/server/email";
 import { aiKeyFor, type KeyedAiProvider } from "@/server/ai-keys";
 
 export interface ConnectedServices {
@@ -133,7 +133,13 @@ export async function integrationHealthFor(workspaceId: string): Promise<Integra
     slack: getSlackBotToken(ws) ? "connected" : "not connected",
     google: `${googleConnected} of ${members} connected`,
     github: isGitwork ? (process.env.GITHUB_TOKEN?.trim() ? "server token" : "not connected") : githubConn?.status === "CONNECTED" ? "connected" : "not connected",
-    email: ws?.emailProvider || ws?.emailApiKey ? "own settings" : envSmtp() ? "Foundry's server" : "not set up",
+    // A business without its own sender uses Foundry's platform sender (§372); until that is
+    // set, its mail still leaves through Gitwork's mailbox, which the console says plainly.
+    email: ws?.emailProvider || ws?.emailApiKey
+      ? "own settings"
+      : isGitwork
+        ? envSmtp() ? "Foundry's server" : "not set up"
+        : platformSender() ? "Foundry's sender" : envSmtp() ? "Gitwork's mailbox (set the platform sender)" : "not set up",
     ai: ownAi ? "own key" : platformAi ? "Gitwork's keys" : "not set up",
   };
 }

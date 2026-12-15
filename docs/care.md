@@ -147,7 +147,9 @@ answered — and could not even mark it read, so their rows stayed bold for ever
 
 ## 7. Things that are deliberately still there
 
-**Dormant tables.** `SupportTicket`, `DraftSupportAction`, `CustomerIdentity`, `ChannelToken` and
+**Dormant tables.** `CustomerIdentity` and `ChannelToken` are on their way out (§372): no code reads
+or writes them, and `scripts/drop-dormant-tables.sh` drops them by hand before the schema loses them.
+`SupportTicket`, `DraftSupportAction` and
 `SupportClientMembership` are unreferenced by the UI. They stay because **dropping a table or an
 enum value is a potentially data-losing change, and the guarded `prisma db push` then skips the
 WHOLE sync** — one deletion here would silently stop every later migration reaching production
