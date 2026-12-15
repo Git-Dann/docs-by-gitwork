@@ -11,8 +11,8 @@
  * Idempotency: duplicate webhook deliveries for an already-SIGNED signer are detected and skipped.
  *
  * Auth: if DOCUSEAL_WEBHOOK_SECRET is set the X-Docuseal-Signature header is verified via
- * HMAC-SHA256. If the env var is absent a warning is logged and processing continues so existing
- * deployments without the secret don't break.
+ * HMAC-SHA256. If it is absent, production refuses every event (401), since anyone could otherwise
+ * mark a document signed; local dev and tests log a warning and carry on.
  */
 
 import { createHmac, timingSafeEqual } from "crypto";
@@ -27,7 +27,13 @@ import { sendCompletionEmailsToAllSigners } from "@/server/send-completion-email
 async function verifySignature(request: NextRequest, rawBody: string): Promise<boolean> {
   const secret = process.env.DOCUSEAL_WEBHOOK_SECRET?.trim();
   if (!secret) {
-    console.warn("[DocuSeal Webhook] DOCUSEAL_WEBHOOK_SECRET is not set — skipping signature verification.");
+    // Without a secret anyone could post a "signed" event, so production refuses every event
+    // until one is set. Local dev and tests still accept them, with a warning.
+    if (process.env.NODE_ENV === "production") {
+      console.error("[DocuSeal Webhook] DOCUSEAL_WEBHOOK_SECRET is not set — refusing unsigned events in production.");
+      return false;
+    }
+    console.warn("[DocuSeal Webhook] DOCUSEAL_WEBHOOK_SECRET is not set — skipping signature verification (not production).");
     return true;
   }
   const signatureHeader = request.headers.get("x-docuseal-signature") ?? "";

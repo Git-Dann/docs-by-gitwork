@@ -1,4 +1,4 @@
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { afterEach, describe, expect, it, vi, beforeEach } from "vitest";
 import { NextRequest } from "next/server";
 import { POST } from "@/app/api/webhooks/docuseal/route";
 import { prisma } from "@/lib/prisma";
@@ -62,6 +62,42 @@ function makeRequest(payload: unknown) {
 describe("DocuSeal Webhook Endpoint (POST)", () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  // ── no secret in production: every event refused ──────────────────────────────────────
+
+  describe("with no DOCUSEAL_WEBHOOK_SECRET", () => {
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    const forged = {
+      event_type: "form.completed",
+      data: { id: "sub_123", slug: "slug_gitwork", status: "completed" },
+    };
+
+    it("refuses an unsigned event in production, and touches nothing", async () => {
+      vi.stubEnv("DOCUSEAL_WEBHOOK_SECRET", "");
+      vi.stubEnv("NODE_ENV", "production");
+
+      const response = await POST(makeRequest(forged));
+
+      expect(response.status).toBe(401);
+      expect(findFirstSigner).not.toHaveBeenCalled();
+      expect(updateSigner).not.toHaveBeenCalled();
+      expect(updateRequest).not.toHaveBeenCalled();
+    });
+
+    it("still accepts it outside production, so local work needs no secret", async () => {
+      vi.stubEnv("DOCUSEAL_WEBHOOK_SECRET", "");
+      vi.stubEnv("NODE_ENV", "development");
+      findFirstSigner.mockResolvedValueOnce(null);
+
+      const response = await POST(makeRequest(forged));
+
+      expect(response.status).toBe(200);
+      expect(findFirstSigner).toHaveBeenCalled();
+    });
   });
 
   // ── form.completed: last signer → COMPLETED ─────────────────────────────────────────────

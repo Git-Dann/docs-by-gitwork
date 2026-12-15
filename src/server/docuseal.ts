@@ -42,6 +42,23 @@ export interface DocuSealSubmissionResult {
   submitters: DocuSealSubmitterResult[];
 }
 
+/**
+ * Mock submitters are for local work only. In production a blank `DOCUSEAL_API_KEY` must not hand
+ * out signing links that look real but that DocuSeal will never complete, so signing is refused.
+ */
+export function docuSealMockAllowed(): boolean {
+  return process.env.NODE_ENV !== "production";
+}
+
+/** Signing refused because DocuSeal has no API key on this server. `status` is what the route answers. */
+export class DocuSealNotConfigured extends Error {
+  readonly status = 503;
+  constructor() {
+    super("Signing isn't set up on this server yet: DocuSeal has no API key (DOCUSEAL_API_KEY). Ask an admin to add it.");
+    this.name = "DocuSealNotConfigured";
+  }
+}
+
 export function getDocuSealConfig() {
   const apiKey = process.env.DOCUSEAL_API_KEY?.trim() || "";
   const rawUrl = process.env.DOCUSEAL_URL?.trim() || "https://api.docuseal.com";
@@ -66,8 +83,8 @@ export function getDocuSealConfig() {
 
 /**
  * Creates a submission on DocuSeal API using PDF base64 or HTML.
- * If DOCUSEAL_API_KEY is omitted or blank (e.g. offline dev/testing mode),
- * generates local fallback mock submitter tokens so the embedded staging UI remains fully functional.
+ * If DOCUSEAL_API_KEY is omitted or blank, local dev and tests get mock submitter tokens so the
+ * embedded UI still works; production throws `DocuSealNotConfigured` (503) instead.
  */
 export async function createDocuSealSubmission(
   input: CreateDocuSealSubmissionInput,
@@ -107,8 +124,9 @@ export async function createDocuSealSubmission(
     return 0;
   });
 
-  // Offline / fallback mode if no external API key is set
+  // Offline / fallback mode if no external API key is set (never in production)
   if (!apiKey) {
+    if (!docuSealMockAllowed()) throw new DocuSealNotConfigured();
     const mockSubmissionId = `mock_ds_${Date.now()}`;
     return {
       id: mockSubmissionId,
@@ -364,7 +382,8 @@ export async function downloadDocuSealSignedPdf(
  * (`{{Name;role=Client;type=signature}}`, written by Insert → Signature). DocuSeal turns the tags
  * into fields itself, so there is no field list to send and no PDF to render first. Roles are sent
  * exactly as the document spells them, since DocuSeal matches a submitter to its tags by role.
- * With no API key this answers with mock submitters, as `createDocuSealSubmission` does.
+ * With no API key this answers with mock submitters outside production, and throws
+ * `DocuSealNotConfigured` in production, as `createDocuSealSubmission` does.
  */
 export async function createDocuSealDocxSubmission(input: {
   title: string;
@@ -380,6 +399,7 @@ export async function createDocuSealDocxSubmission(input: {
   }));
 
   if (!apiKey) {
+    if (!docuSealMockAllowed()) throw new DocuSealNotConfigured();
     const stamp = Date.now();
     return {
       id: `mock_ds_${stamp}`,
