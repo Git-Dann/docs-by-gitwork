@@ -26,11 +26,7 @@ const ChecksPanel = dynamic(() => import("@/components/settings/checks-panel").t
 const CuratorPanel = dynamic(() => import("@/components/settings/curator/curator-panel").then((m) => ({ default: m.CuratorPanel })));
 const AppearancePanel = dynamic(() => import("@/components/settings/appearance-panel").then((m) => ({ default: m.AppearancePanel })));
 const ForemanPanel = dynamic(() => import("@/components/settings/foreman/foreman-panel").then((m) => ({ default: m.ForemanPanel })));
-const DispatchSettingsPanel = dynamic(() => import("@/components/settings/dispatch-settings-panel").then((m) => ({ default: m.DispatchSettingsPanel })));
-const KnowledgeBasePanel = dynamic(() => import("@/components/settings/knowledge-base-panel").then((m) => ({ default: m.KnowledgeBasePanel })));
 const BankDetailsPanel = dynamic(() => import("@/components/settings/bank-details-panel").then((m) => ({ default: m.BankDetailsPanel })));
-const TuningPanel = dynamic(() => import("@/components/settings/tuning-panel").then((m) => ({ default: m.TuningPanel })));
-const KnowledgeLibrary = dynamic(() => import("@/components/settings/knowledge-library").then((m) => ({ default: m.KnowledgeLibrary })));
 const DeveloperTab = dynamic(() =>
   import("@/components/settings-panel").then((m) => ({ default: m.DeveloperTab })),
 );
@@ -69,10 +65,6 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "checks",
   "curator",
   "foreman",
-  "dispatch",
-  "knowledge", // Dispatch's data pool: sources, state, switches (§244)
-  "library", // files uploaded for Dispatch to read (§245)
-  "tuning", // rated answers, reviewed and fixed at the source (§304)
   "appearance",
   "mcp",
   "agents-checks", // legacy — redirects to "agents"
@@ -89,7 +81,9 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // Sections only Super Admins may open (the role matrix editor). MCP is no longer
 // here — the page itself is permission-gated (mcp.connect) and self-gates its
 // workspace-toggle section to Super Admins internally.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs", "dispatch", "knowledge", "library", "tuning"]);
+// Dispatch's four sections (settings, knowledge base, library, tuning) left for their own page at
+// /app/dispatch (§371); next.config.ts redirects their old URLs there, query string included.
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -218,25 +212,9 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     title: "Curator",
     subtitle: "Weekly tidy of the starters library and noisy checks.",
   },
-  knowledge: {
-    title: "Knowledge base",
-    subtitle: "What Dispatch can read, whether it's working, and what to connect.",
-  },
-  library: {
-    title: "Library",
-    subtitle: "Files Dispatch can read and quote, and who it reads them for.",
-  },
   bank: {
     title: "Bank details",
     subtitle: "How clients pay you: printed on every invoice, quote and reminder the business suite writes.",
-  },
-  tuning: {
-    title: "Tuning",
-    subtitle: "Rated answers, your words and rules, approved answers and tests. Nothing goes live until you publish.",
-  },
-  dispatch: {
-    title: "Dispatch",
-    subtitle: "Switch the assistant on for the team, and keep an eye on AI spend.",
   },
   foreman: {
     title: "Foreman",
@@ -393,10 +371,6 @@ export default async function SettingsSectionPage({
         {sectionId === "checks" ? <ChecksPanel /> : null}
         {sectionId === "curator" ? <CuratorPanel /> : null}
         {sectionId === "foreman" ? <ForemanPanel /> : null}
-        {sectionId === "dispatch" ? <DispatchSettingsPanel /> : null}
-        {sectionId === "knowledge" ? <KnowledgeBasePanel /> : null}
-        {sectionId === "library" ? <KnowledgeLibrary /> : null}
-        {sectionId === "tuning" ? <TuningPanel /> : null}
         {sectionId === "appearance" ? <AppearancePanel /> : null}
         {sectionId === "labs" ? <LabsPanel /> : null}
         {sectionId === "audit" ? <AuditLogSection /> : null}

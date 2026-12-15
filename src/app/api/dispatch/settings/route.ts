@@ -1,5 +1,5 @@
 /**
- * GET / PATCH /api/dispatch/settings — Settings → Dispatch (§156). Super Admins only.
+ * GET / PATCH /api/dispatch/settings — Dispatch → Settings (§156). Super Admins only.
  *
  *   assistantEnabled  the release switch for the assistant (app panel + Slack)
  *   budgetUsd         the AI budget the hourly check alerts against (50/80/95%)
@@ -85,7 +85,7 @@ const patchSchema = z
     figmaToken: z.string().trim().min(10).max(200).nullable().optional(),
     /** A new Anthropic Admin key; null removes it. */
     anthropicAdminKey: z.string().trim().min(20).max(300).nullable().optional(),
-    /** Knowledge sources switched off (Settings → Knowledge base, §244); unknown ids are dropped. */
+    /** Knowledge sources switched off (Dispatch → Knowledge base, §244); unknown ids are dropped. */
     disabledSources: z.array(z.string().max(40)).max(20).optional(),
   })
   .strict();

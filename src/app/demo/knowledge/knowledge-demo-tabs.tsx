@@ -8,8 +8,8 @@ import { KnowledgeLibrary } from "@/components/settings/knowledge-library";
 type Tab = "knowledge" | "library";
 
 /**
- * In the app these are two Settings tabs under Dispatch (/app/settings/knowledge and /library). The
- * demo has no settings rail, so it switches here; ?tab=library opens on the Library.
+ * In the app these are two tabs on Dispatch's page (/app/dispatch/knowledge and /library, §371).
+ * The demo has no such page, so it switches here; ?tab=library opens on the Library.
  */
 export function KnowledgeDemoTabs() {
   const [tab, setTab] = useState<Tab>("knowledge");

@@ -1,5 +1,5 @@
 /**
- * Dispatch's library (§245): files a Super Admin uploads in Settings → Knowledge base so Dispatch
+ * Dispatch's library (§245): files a Super Admin uploads in Dispatch → Knowledge base so Dispatch
  * can read them. Dan, 9 Dec 2026, from a Figma reference: "a UI similar to this, where we can
  * upload information to be used".
  *

@@ -284,7 +284,7 @@ export async function runTurn(
   const toolCtx = {
     conversationId,
     imagesLeft: MAX_IMAGES_PER_QUESTION - attached.length,
-    // Sources a Super Admin switched off in Settings → Knowledge base (§244).
+    // Sources a Super Admin switched off in Dispatch → Knowledge base (§244).
     disabledSources: disabledSources(stored.disabledSources),
   };
 

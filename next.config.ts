@@ -9,6 +9,57 @@ const pkg = JSON.parse(readFileSync(new URL("./package.json", import.meta.url), 
   version: string;
 };
 
+/**
+ * Old /app addresses, and where each one lives now (§371). Each was a page file that only called
+ * `redirect()`; as config there is nothing to render, and the query string is carried across (most
+ * of those stubs dropped it). Temporary (307), as `redirect()` was, so nothing is cached for good
+ * and a path can be taken back.
+ *
+ * Config redirects run BEFORE the middleware, so an old path is never gated itself: it only ever
+ * sends you to the new one, and the new one is gated exactly as before (module, role, workspace).
+ * Signed out, the sign-in page now returns you to the new address rather than the old.
+ *
+ * ⚠️ Not every legacy path is here, on purpose. Kept as page stubs, because a config redirect
+ * would not do the same thing: `/app/support/**` (it translates `?client=&tab=&panel=` into Care's
+ * own sections, §42.16), `/app/codeclear/archived` (its target carries `?view=archived`, which a
+ * config merge would let nothing override but the stub appends to), `/app/messages/[id]` (a live
+ * notification link that turns the id into `?open=`), and `/app/settings/team|roles|…` (the
+ * Settings page's own section aliases). `MODULE_PATHS` still lists the legacy prefixes; they gate
+ * the stubs that remain and cost nothing for the rest.
+ *
+ * Every entry lands on a page that exists, in one hop: src/__tests__/legacy-app-redirects.test.ts.
+ * Most specific first: Next takes the first match.
+ */
+const LEGACY_APP_REDIRECTS = [
+  // Settings' index opens on your profile; the old standalone account and team pages went there too.
+  { source: "/app/settings", destination: "/app/settings/account", permanent: false },
+  { source: "/app/account-settings", destination: "/app/settings/account", permanent: false },
+  { source: "/app/team", destination: "/app/settings/people", permanent: false },
+  // Dispatch's four Settings tabs became its own page (§371). Slack, Needs you and bookmarks hold these.
+  { source: "/app/settings/dispatch", destination: "/app/dispatch", permanent: false },
+  { source: "/app/settings/knowledge", destination: "/app/dispatch/knowledge", permanent: false },
+  { source: "/app/settings/library", destination: "/app/dispatch/library", permanent: false },
+  { source: "/app/settings/tuning", destination: "/app/dispatch/tuning", permanent: false },
+  // Portal was /app/clients (§4).
+  { source: "/app/clients", destination: "/app/portal", permanent: false },
+  { source: "/app/clients/:slug", destination: "/app/portal/:slug", permanent: false },
+  // Docs was /app/proposals (§16). Old Slack and email deep links hold these.
+  { source: "/app/proposals", destination: "/app/docs", permanent: false },
+  { source: "/app/proposals/:id", destination: "/app/docs/:id", permanent: false },
+  { source: "/app/proposals/:id/preview", destination: "/app/docs/:id/preview", permanent: false },
+  { source: "/app/proposals/:id/print", destination: "/app/docs/:id/print", permanent: false },
+  // Code became Staff (§87). Hiring opens on its Pipeline.
+  { source: "/app/code", destination: "/app/staff", permanent: false },
+  { source: "/app/staff/hiring", destination: "/app/staff/hiring/pipeline", permanent: false },
+  { source: "/app/codeclear", destination: "/app/staff/hiring/pipeline", permanent: false },
+  { source: "/app/codeclear/pipeline", destination: "/app/staff/hiring/pipeline", permanent: false },
+  { source: "/app/codeclear/candidates", destination: "/app/staff/developers", permanent: false },
+  { source: "/app/codeclear/candidates/:id", destination: "/app/staff/hiring/candidates/:id", permanent: false },
+  { source: "/app/codeclear/devsignal", destination: "/app/staff/hiring/devsignal", permanent: false },
+  // An assessment, and the challenges, model and notice pages, which kept their names.
+  { source: "/app/codeclear/devsignal/:assessmentId", destination: "/app/staff/hiring/devsignal/:assessmentId", permanent: false },
+];
+
 const nextConfig: NextConfig = {
   output: "standalone",
   // Set by CI (checks.yml) and the Docker build: `tsc --noEmit` and ESLint already run as their own
@@ -159,6 +210,7 @@ const nextConfig: NextConfig = {
       // and `/clients` stays free if it's ever wanted for something real.
       { source: "/clients", destination: "/app/portal", permanent: false },
       { source: "/clients/:path*", destination: "/app/portal/:path*", permanent: false },
+      ...LEGACY_APP_REDIRECTS,
     ];
   },
   async headers() {

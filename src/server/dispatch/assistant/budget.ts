@@ -7,7 +7,7 @@
  * estimated from list prices). With no Admin key it is Foundry's estimate alone, and says so.
  *
  * There is no API for the credit balance or a spend limit on a Console organisation, so the
- * budget figure itself is the one set in Settings → Dispatch.
+ * budget figure itself is the one set in Dispatch → Settings.
  *
  * Checked hourly from the `jobs` worker (the disk check's pattern, CLAUDE.md §144): each level is
  * sent once per period, latched with a system marker.
@@ -129,7 +129,7 @@ export function hardStopMessage(status: Pick<BudgetStatus, "spentUsd" | "budgetU
   const usd = (n: number) => `$${n.toFixed(2)}`;
   return (
     `The AI budget for ${status.period.label} is used up (${usd(status.spentUsd)} of ${usd(status.budgetUsd)}), ` +
-    "so I've stopped answering until it's raised or the next period starts. A Super Admin can change it in Settings → Dispatch."
+    "so I've stopped answering until it's raised or the next period starts. A Super Admin can change it in Dispatch → Settings."
   );
 }
 

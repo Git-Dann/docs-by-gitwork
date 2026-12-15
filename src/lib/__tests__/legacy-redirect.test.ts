@@ -6,7 +6,7 @@
 import { describe, expect, it } from "vitest";
 import { existsSync, readFileSync, readdirSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
-import { CODECLEAR_MOVES, movedCodeclearPath, withSearch } from "../legacy-redirect";
+import { withSearch } from "../legacy-redirect";
 
 const ROOT = join(__dirname, "..", "..", "..");
 const APP = join(ROOT, "src", "app", "(app)", "app");
@@ -30,28 +30,6 @@ describe("withSearch", () => {
   });
 });
 
-describe("where each old path went", () => {
-  it.each([
-    ["/app/codeclear", "/app/staff/hiring"],
-    ["/app/codeclear/pipeline", "/app/staff/hiring/pipeline"],
-    ["/app/codeclear/candidates", "/app/staff/developers"],
-    ["/app/codeclear/candidates/c1", "/app/staff/hiring/candidates/c1"],
-    ["/app/codeclear/devsignal", "/app/staff/hiring/devsignal"],
-    ["/app/codeclear/devsignal/challenges", "/app/staff/hiring/devsignal/challenges"],
-    ["/app/codeclear/devsignal/model", "/app/staff/hiring/devsignal/model"],
-    ["/app/codeclear/devsignal/notice", "/app/staff/hiring/devsignal/notice"],
-    ["/app/codeclear/devsignal/ds-9", "/app/staff/hiring/devsignal/ds-9"],
-    ["/app/codeclear/archived", "/app/staff?view=archived"],
-  ])("%s → %s", (from, to) => {
-    expect(movedCodeclearPath(from)).toBe(to);
-  });
-
-  it("leaves paths it didn't move alone", () => {
-    expect(movedCodeclearPath("/app/codeclearance")).toBeNull();
-    expect(movedCodeclearPath("/app/staff")).toBeNull();
-  });
-});
-
 /** Every page.tsx under a directory, as /app/... route paths. */
 function routesUnder(dir: string): string[] {
   const out: string[] = [];
@@ -66,30 +44,13 @@ function routesUnder(dir: string): string[] {
   return out;
 }
 
-describe("the old pages are redirect stubs, and only that", () => {
+// Where each old /app/codeclear path lands, and that it does, is in
+// src/__tests__/legacy-app-redirects.test.ts: they are next.config.ts redirects since §371.
+describe("the one /app/codeclear page left is a redirect stub, and only that", () => {
   const stubs = routesUnder(join(APP, "codeclear"));
 
-  it("every moved path still has a stub", () => {
-    for (const path of [
-      "codeclear",
-      "codeclear/pipeline",
-      "codeclear/candidates",
-      "codeclear/candidates/[id]",
-      "codeclear/devsignal",
-      "codeclear/devsignal/challenges",
-      "codeclear/devsignal/model",
-      "codeclear/devsignal/notice",
-      "codeclear/devsignal/[assessmentId]",
-      "codeclear/archived",
-    ]) {
-      expect(existsSync(join(APP, path, "page.tsx")), path).toBe(true);
-    }
-    expect(stubs).toHaveLength(10);
-    // …and the redirect map covers every one of them.
-    for (const stub of stubs) {
-      const route = "/app/" + relative(APP, stub).replace(/\/page\.tsx$/, "").replace(/\[[^\]]+\]/g, "x");
-      expect(CODECLEAR_MOVES.some((m) => m.from.test(route)), route).toBe(true);
-    }
+  it("is Archived alone: its target carries its own query, which a config redirect can't append to", () => {
+    expect(stubs.map((s) => relative(APP, s))).toEqual(["codeclear/archived/page.tsx"]);
   });
 
   it.each(stubs.map((s) => [relative(APP, s)]))("%s redirects and keeps the query string", (rel) => {
@@ -102,7 +63,6 @@ describe("the old pages are redirect stubs, and only that", () => {
 
   it("the new pages exist", () => {
     for (const path of [
-      "staff/hiring",
       "staff/hiring/pipeline",
       "staff/hiring/candidates/[id]",
       "staff/hiring/devsignal",

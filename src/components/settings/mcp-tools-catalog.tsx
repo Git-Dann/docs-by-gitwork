@@ -1060,7 +1060,7 @@ const TOOLS: Tool[] = [
   {
     name: "get_dispatch_settings",
     blurb:
-      "Settings → Dispatch: whether it's on, the AI budget and spend, what's connected, and the last week in Slack. Super Admins only.",
+      "Dispatch → Settings: whether it's on, the AI budget and spend, what's connected, and the last week in Slack. Super Admins only.",
     examples: ["How much of the Dispatch budget have we used?"],
   },
   {

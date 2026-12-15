@@ -1,5 +1,5 @@
 /**
- * What Settings → Dispatch shows (§156), shared by its route and the MCP (§345). Super Admins
+ * What Dispatch → Settings shows (§156), shared by its route and the MCP (§345). Super Admins
  * only, checked by the caller. Never a secret: only whether one is set.
  */
 

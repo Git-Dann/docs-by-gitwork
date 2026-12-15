@@ -130,7 +130,7 @@ describe("dispatchItems (§305)", () => {
     const { dispatchItems } = await import("../needs-you");
     expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null })).toEqual([]);
     const [one] = dispatchItems({ open: 3, noAnswer: 1, lowConfidence: 2, oldestAt: "2026-12-01T00:00:00.000Z" });
-    expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/settings/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
+    expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/dispatch/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
     expect(one.detail).toBe("Includes 1 it couldn't answer and 2 it wasn't sure of");
     expect(dispatchItems({ open: 4, noAnswer: 0, lowConfidence: 0, oldestAt: null })[0].fingerprint).not.toBe(one.fingerprint);
     // One resolved and one new: the same count, but it comes back from a snooze.
@@ -148,7 +148,7 @@ describe("dispatchItems: failing test questions (§364)", () => {
     expect(items.map((i) => i.id)).toEqual(["dispatch:reviews", "dispatch:tests"]);
     const tests = items[1];
     expect(tests.title).toBe("3 Dispatch test questions are failing");
-    expect(tests.href).toBe("/app/settings/tuning");
+    expect(tests.href).toBe("/app/dispatch/tuning?view=tests");
     expect(tests.fingerprint).toBe("tests:3:2026-12-15T02:40:00Z");
   });
 });

@@ -29,6 +29,9 @@ describe("demoHrefFor", () => {
     expect(demoHrefFor("/app/staff")).toBe("/demo/staff");
     expect(demoHrefFor("/app/staff/suppliers")).toBe("/demo/staff/suppliers");
     expect(demoHrefFor("/app/staff/person-1")).toBe("/demo/staff/person-1");
+    // Dispatch's page (§371): the knowledge base's own links to it stay inside the demo.
+    expect(demoHrefFor("/app/dispatch/knowledge")).toBe("/demo/knowledge");
+    expect(demoHrefFor("/app/dispatch/library")).toBe("/demo/knowledge?tab=library");
   });
 
   it("every HQ card the demo shows has a demo page", async () => {

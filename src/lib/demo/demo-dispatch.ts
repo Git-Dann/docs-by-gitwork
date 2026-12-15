@@ -112,7 +112,7 @@ const demoDisabled = new Set<string>(["web"]);
 /** No Figma token to begin with, so the demo shows the Figma row's connect form; saving one "connects" it. */
 let demoFigmaConnected = false;
 
-/** Settings → Knowledge base on sample figures (§244): the real sources list, invented state. */
+/** Dispatch → Knowledge base on sample figures (§244): the real sources list, invented state. */
 function demoKnowledge() {
   const ago = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
   const facts: Record<string, { state: "ready" | "partly" | "setup"; detail: string; stats: { label: string; value: string }[]; lastUsedAt: string | null; uses: number; lastSyncedAt: string | null }> = {

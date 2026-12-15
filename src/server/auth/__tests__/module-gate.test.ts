@@ -17,6 +17,7 @@ const APP_ROUTE_SEGMENTS = [
   "clients",
   "code",
   "codeclear",
+  "dispatch",
   "docs",
   "handbook",
   "monitors",
@@ -83,6 +84,16 @@ describe("moduleForPath", () => {
       expect(hasModuleAccess(p, staff, "STAFF"), p).toBe(false);
     }
     expect(hasModuleAccess("/app/staff/hiring/devsignal", ["codeclear", "devsignal"], "STAFF")).toBe(true);
+  });
+
+  it("gates Dispatch's page on Portal, as /api/dispatch is (§371)", () => {
+    // The page itself then admits Super Admins only. The module entry is what keeps a guest, or
+    // a developer without Portal, from reaching it at all.
+    expect(moduleForPath("/app/dispatch")).toBe("clients");
+    expect(moduleForPath("/app/dispatch/tuning")).toBe("clients");
+    expect(hasModuleAccess("/app/dispatch", [], "DEVELOPER")).toBe(false);
+    expect(hasModuleAccess("/app/dispatch/knowledge", ["pulse"], "GUEST")).toBe(false);
+    expect(hasModuleAccess("/app/dispatch", ["clients"], "STAFF")).toBe(true);
   });
 
   it("gates the three pages that were previously ungated", () => {

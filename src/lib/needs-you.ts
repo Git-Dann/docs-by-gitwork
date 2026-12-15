@@ -15,6 +15,7 @@
  */
 
 import { careHref } from "@/lib/care-links";
+import { dispatchHref } from "@/lib/dispatch/page";
 
 export type NeedsYouSource =
   | "monitors"
@@ -735,7 +736,7 @@ export interface DispatchReviewInput {
 }
 
 /**
- * Super Admins (§305): rated answers waiting in Settings → Dispatch → Tuning. One item, not one
+ * Super Admins (§305): rated answers waiting in Dispatch → Tuning. One item, not one
  * per rating: the audit is where they're worked through. Its fingerprint is the count, so a
  * snoozed item comes back when another arrives.
  */
@@ -757,7 +758,8 @@ function testItems(r: DispatchReviewInput): NeedsYouItem[] {
       detail: "On the live version, in the nightly run",
       why: "A question you wrote down with the answer it must give no longer gets that answer",
       clientName: null,
-      href: "/app/settings/tuning",
+      // Opens Tune Dispatch on its Test questions (§371), not the audit.
+      href: `${dispatchHref("tuning")}?view=tests`,
       action: "Review",
       since: r.testsRanAt ?? null,
       fingerprint: `tests:${n}:${r.testsRanAt ?? ""}`,
@@ -778,7 +780,7 @@ function reviewItems(r: DispatchReviewInput): NeedsYouItem[] {
       detail: gaps.length ? `Includes ${gaps.join(" and ")}` : "Rated not helpful by the person who asked",
       why: "Someone rated an answer not helpful, or sent in one Dispatch couldn't give",
       clientName: null,
-      href: "/app/settings/tuning",
+      href: dispatchHref("tuning"),
       action: "Review",
       since: r.oldestAt,
       fingerprint: `${r.open}:${r.newestAt ?? ""}`,

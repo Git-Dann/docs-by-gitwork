@@ -11,6 +11,7 @@ import {
   workspaceModuleForPath,
 } from "@/lib/workspace-modules";
 import { MODULE_PATHS } from "@/server/auth/module-gate";
+import nextConfig from "../../../next.config";
 
 const root = join(__dirname, "../../..");
 
@@ -100,7 +101,10 @@ describe("workspace module switch — catalogue", () => {
     }
   });
 
-  it("every prefix names a route that exists (a typo would silently gate nothing)", () => {
+  it("every prefix names a route that exists (a typo would silently gate nothing)", async () => {
+    // A legacy prefix whose pages became next.config.ts redirects (§371) has no folder any more,
+    // and is kept on purpose (as MODULE_PATHS keeps it): it names a real address, just not a page.
+    const redirected = new Set(((await nextConfig.redirects?.()) ?? []).map((r) => r.source));
     // A route group, a folder named "(name)", isn't part of the URL: /app/money lives in
     // src/app/(app)/app/(hq)/money (§286). So at each step the next segment may sit inside one.
     const routeExists = (dir: string, segments: string[]): boolean => {
@@ -120,7 +124,7 @@ describe("workspace module switch — catalogue", () => {
         const dir = routeDir(p);
         // /app/settings/<section> is a dynamic [section] route, and /deck, /canvas,
         // /edge are static shells or top-level routes — checked separately below.
-        if (!dir || p.startsWith("/app/settings/")) continue;
+        if (!dir || p.startsWith("/app/settings/") || redirected.has(p)) continue;
         expect(routeExists(dir.base, dir.p.split("/").filter(Boolean)), `${p} (${m.id}) does not exist`).toBe(true);
       }
     }

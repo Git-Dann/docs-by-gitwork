@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Dispatch → Tuning (§304): the Answer audit, from Afterdesk's "Depot · Tuning" design
+ * Dispatch → Tuning (§304; on Dispatch's own page since §371): the Answer audit, from Afterdesk's "Depot · Tuning" design
  * (Review → Fix the cause). People rate Dispatch's answers; a thumbs down lands here with the
  * question, the answer, what Dispatch looked at and the library sources it read. A Super Admin
  * picks why it went wrong, fixes it at the source (a source's weight, right here) and resolves it.
@@ -31,10 +31,11 @@ import { Segmented } from "@/components/ui/segmented";
 import { useClientList } from "@/hooks/use-proposals";
 import { ApprovedDialog, ApprovedEditor, PublishBar, RulesEditor, TestDialog, TestsEditor, VocabularyEditor, useSaveDraft, useTuningState } from "@/components/settings/tuning-editors";
 import { PRIORITY_LABEL, PRIORITY_MEANS, type LibraryPriority } from "@/lib/dispatch/library";
+import type { TuningView } from "@/lib/dispatch/page";
 import { CAUSE_FIX, CAUSE_LABEL, ROOT_CAUSES, SIGNAL_LABEL, type AnswerSignal, type RootCause, type TuningSummary } from "@/lib/dispatch/tuning";
 
 type Filter = "review" | "no_answer" | "low_confidence" | "down" | "up" | "resolved";
-type Tab = "audit" | "vocabulary" | "rules" | "approved" | "tests";
+type Tab = TuningView;
 
 interface Row {
   id: string;
@@ -95,8 +96,9 @@ const TABS: { value: Tab; label: string }[] = [
   { value: "tests", label: "Test questions" },
 ];
 
-export function TuningPanel() {
-  const [tab, setTab] = useState<Tab>("audit");
+/** `initialView` opens on one tab, from the page's `?view=` (Needs you's failing tests open on Test questions). */
+export function TuningPanel({ initialView }: { initialView?: TuningView } = {}) {
+  const [tab, setTab] = useState<Tab>(initialView ?? "audit");
   const state = useTuningState();
   const clientsQ = useClientList();
   const clientName = useMemo(() => {

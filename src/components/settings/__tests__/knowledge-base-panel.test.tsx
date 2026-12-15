@@ -17,7 +17,7 @@ vi.mock("next/link", () => ({
 import { KnowledgeBasePanel } from "@/components/settings/knowledge-base-panel";
 
 /**
- * Settings → Knowledge base. Redesigned 10 Dec 2026 (§288):
+ * Dispatch → Knowledge base. Redesigned 10 Dec 2026 (§288):
  *   - the diagram comes first and is always open (no fold), with one refresh control;
  *   - the sources are cards beneath it, one per source, each with its switch;
  *   - a card that isn't ready carries its own fix link;
@@ -82,7 +82,7 @@ const button = (text: string) => [...host.querySelectorAll("button")].find((b) =
 const details = (label: string) => host.querySelector(`button[aria-label="${label}: details"]`) as HTMLButtonElement;
 const calls = (pred: (url: string, init?: RequestInit) => boolean) => fetchMock.mock.calls.filter(([u, i]) => pred(u as string, i as RequestInit | undefined));
 
-describe("Settings → Knowledge base", () => {
+describe("Dispatch → Knowledge base", () => {
   it("the diagram first and always open, the sources as cards beneath, one refresh control", async () => {
     await render("ready");
     const headings = [...host.querySelectorAll("h2")].map((h) => h.textContent);
@@ -99,7 +99,7 @@ describe("Settings → Knowledge base", () => {
   it("a card that isn't ready links to where it's fixed, without the external-link icon", async () => {
     await render("ready");
     const fix = [...host.querySelectorAll("a")].find((a) => a.textContent === "Account settings → Google");
-    expect(fix?.getAttribute("href")).toBe("/app/account-settings");
+    expect(fix?.getAttribute("href")).toBe("/app/settings/account");
     expect(fix?.querySelector("svg")).toBeNull();
   });
 
