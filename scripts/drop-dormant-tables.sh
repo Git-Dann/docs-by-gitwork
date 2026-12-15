@@ -19,7 +19,13 @@
 # link to their images through /api/wiki/files, §127).
 set -euo pipefail
 
-PSQL=(docker exec -i foundry-db psql -U foundry -d foundry -v ON_ERROR_STOP=1)
+# A one-off container from the database image, not `docker exec`: exec into a container fails
+# on the VPS (§378). Run from /opt/apps/foundry so compose finds the project and its .env.
+pgtool() {
+  docker compose run --rm --no-deps -T --entrypoint sh db \
+    -c 'PGHOST=db PGPASSWORD="$POSTGRES_PASSWORD" exec "$@"' sh "$@"
+}
+PSQL=(pgtool psql -U foundry -d foundry -v ON_ERROR_STOP=1)
 
 echo "Row counts:"
 "${PSQL[@]}" -c 'SELECT (SELECT count(*) FROM "ChannelToken") AS channel_tokens, (SELECT count(*) FROM "CustomerIdentity") AS customer_identities;'
@@ -30,7 +36,7 @@ if [ "${1:-}" != "--drop" ]; then
 fi
 
 snap="dormant-tables-$(date -u +%Y%m%dT%H%M%SZ).sql"
-docker exec foundry-db pg_dump -U foundry -d foundry -t '"ChannelToken"' -t '"CustomerIdentity"' > "$snap"
+pgtool pg_dump -U foundry -d foundry -t '"ChannelToken"' -t '"CustomerIdentity"' > "$snap"
 echo "Snapshot of both tables written to $snap (keep it until you're sure)."
 
 "${PSQL[@]}" <<'SQL'

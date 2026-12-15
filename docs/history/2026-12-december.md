@@ -6574,3 +6574,37 @@ about, `docker compose exec db` can land on it rather than on `foundry-db`.
 
 Test: `src/__tests__/deploy-scripts.test.ts` fails if a deploy step reaches the database through
 `docker compose exec db` again.
+
+**The diagnosis above was wrong; see §378.** The stray container was not the cause.
+
+---
+
+## §378 — The deploy stops using `docker exec`, which doesn't work on the VPS
+
+§377's deploy stopped at the same place, but this time it printed why. `pg_isready` never ran:
+
+> OCI runtime exec failed: exec failed: unable to start container process: error adding SSB flag
+> to seccomp filter: SetSSB requires libseccomp >= 2.5.0 and API level >= 4 (current version:
+> 2.5.5, API level: 1)
+
+So on the VPS, `docker exec` into **any** container fails: the container runtime and the
+kernel's seccomp support disagree. Starting a container still works, which is why the schema push
+(`docker compose run … app`) has passed on every deploy. Nothing before §353 needed exec, so
+nobody noticed. The stray `foundry-db-run-…` container from §377 is most likely someone working
+round the same problem by hand.
+
+- `pg_isready`, `pg_dump` and `psql` now run through `pgtool`: a one-off container from the
+  database image (`docker compose run --rm --no-deps -T --entrypoint sh db`) that reaches `db`
+  over the compose network with the database password from the box's `.env`, like the app does.
+- `scripts/drop-dormant-tables.sh` does the same.
+- The restart steps were already safe: they use `up -d --no-deps`, so they don't wait on the
+  database's health check.
+
+**Still to fix on the box.** Docker's health checks are exec too, so `foundry-db` very likely
+reports unhealthy, and the app's `depends_on: condition: service_healthy` would refuse a plain
+`docker compose up -d` (one without `--no-deps`). Interactive `docker exec` for debugging is also
+broken. The fix is to bring the container runtime (runc / containerd) and the kernel back into
+step on the VPS: an update of Docker's packages, or of the kernel.
+
+Test: `src/__tests__/deploy-scripts.test.ts` fails if deploy.yml or the dormant-tables script
+execs into a container again.
