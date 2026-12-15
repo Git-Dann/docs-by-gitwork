@@ -1106,3 +1106,4 @@ be resolved by reading. Do not renumber either one.
 - **§351** — Edit client in sections, and Slack channels you can search
 - **§352** — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
 - **§353** — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle
+- **§354** — The demo stays in the demo, names no real client, and matches the live app

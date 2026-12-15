@@ -28,6 +28,7 @@ describe("the middleware no longer hands browsers the env API_KEY", () => {
   });
   it("never accepts that cookie as API authorisation", () => {
     expect(src).not.toMatch(/req\.cookies\.get\(API_AUTH_COOKIE\)\?\.value/);
-    expect(src).toMatch(/let authorized = bearerToken === apiKey;/);
+    // §353: the shared key only counts when it is actually set.
+    expect(src).toMatch(/let authorized = !!apiKey && bearerToken === apiKey;/);
   });
 });
