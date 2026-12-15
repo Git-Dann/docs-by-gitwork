@@ -952,6 +952,7 @@ export async function listCodeClearCandidates(
   if (typeof params.scoreMax === "number") query.set("scoreMax", String(params.scoreMax));
   if (params.archived) query.set("archived", "1");
   if (params.missing) query.set("missing", "1");
+  if (params.signedIn) query.set("signedIn", "1");
   const qs = query.toString();
   return apiFetch<CandidateListResponse>(`/api/codeclear/candidates${qs ? `?${qs}` : ""}`);
 }

@@ -79,7 +79,11 @@ export function teamParents<T extends ChartMember>(members: readonly T[], chart:
   return parents;
 }
 
-/** The tree, in team order at every level. */
+/**
+ * The tree. Under each person their reports stay in team order; at the top, whoever leads the
+ * most people comes first (Dan, for Nomos: "Harry always number 1"), so the head of the tree is
+ * card 01 and the left of the chart. Ties keep team order.
+ */
 export function buildTeamTree<T extends ChartMember>(members: readonly T[], chart: Record<string, string>): TeamTreeNode<T>[] {
   const parents = teamParents(members, chart);
   const nodes = new Map(members.map((m) => [m.key, { member: m, children: [] as TeamTreeNode<T>[] }]));
@@ -90,7 +94,11 @@ export function buildTeamTree<T extends ChartMember>(members: readonly T[], char
     if (p) nodes.get(p)!.children.push(node);
     else roots.push(node);
   }
-  return roots;
+  const reach = (n: TeamTreeNode<T>): number => n.children.reduce((s, c) => s + 1 + reach(c), 0);
+  return roots
+    .map((n, i) => ({ n, i, r: reach(n) }))
+    .sort((a, b) => b.r - a.r || a.i - b.i)
+    .map((x) => x.n);
 }
 
 /** Everyone under `key` (not including them), so the picker can't offer a loop. */

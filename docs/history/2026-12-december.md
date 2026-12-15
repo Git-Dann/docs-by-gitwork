@@ -5296,3 +5296,35 @@ family tree like … look at the Dispatch graph in Settings".
 
 Schema: two additive columns on `ClientWiki` (`teamEnabled Boolean @default(false)`,
 `teamChart Json?`). Tests: `src/lib/__tests__/wiki-team.test.ts`.
+
+## §358 — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
+
+**Team tiles.** The §356 profile cards were large and wide. Each person is now a small,
+near-square tile (banner, photo, name, role, where they are) in a 2 → 5 column grid, and the
+whole profile opens in the house `Modal`. The chart's nodes open the same dialog instead of
+scrolling. At the top of the tree, whoever leads the most people comes first, so the head of the
+chart is tile 01 even before every line is set (Harry, for Nomos). Ties keep team order.
+
+**Deleted developer records came back.** `ensureSampleCodeClearCandidates` ran on every start-up
+and created a record for each roster handle in `rate-card.ts` it couldn't find. Deleting one in
+Staff only lasted until the next deploy, which brought it back as a "no login" copy of someone who
+already had a real record (Shahab, Waqar, Hassaan). It now seeds a new workspace only: once a
+workspace has any developer record, the team is managed in Staff. Records already recreated still
+need deleting once more; after that they stay deleted.
+
+**Pipeline shows developers with a login.** A new `signedIn=1` filter on
+`/api/codeclear/candidates` keeps records linked to a non-archived membership. Pipeline asks for
+it, so leftovers and duplicates aren't offered for placement. List items also carry `photoUrl`
+(the person's Foundry photo, else the card's) and `signedIn`, both additive for the iOS app.
+Cards show the photo; the board and its menus use surface tokens instead of `bg-white`; and the
+Schedule dialog is the house `Modal`.
+
+**Assign developers.** One dialog, `src/components/codeclear/assign-developers-dialog.tsx`,
+lists developers with a login, searchable by name or stack, with who's on the client first. Ticking
+adds or ends just that client's placement and keeps the developer's other clients, through the same
+`current-clients` route Pipeline's drag uses (`code.manage`). It opens from a person icon on each
+client column in Pipeline and from **Assign developers** on Portal's Developers card, which until
+now could only link to Staff.
+
+Tests: `src/server/__tests__/developer-records.test.ts` (the filter, Pipeline asking for it, and
+the seed guard), `src/lib/__tests__/wiki-team.test.ts` (root order).

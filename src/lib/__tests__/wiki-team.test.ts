@@ -36,6 +36,12 @@ describe("Team chart (§356)", () => {
     expect(names(roots[0].children[1].children[0].children)).toEqual(["u:waqar", "u:fahad"]);
   });
 
+  it("puts whoever leads the most people first at the top, ties in team order", () => {
+    const people = [m("u:dan"), m("u:syed"), m("u:harry"), m("u:other")];
+    expect(names(buildTeamTree(people, { "u:dan": "u:harry", "u:syed": "u:harry" }))).toEqual(["u:harry", "u:other"]);
+    expect(names(buildTeamTree(people, { "u:other": "u:syed" }))).toEqual(["u:syed", "u:dan", "u:harry"]);
+  });
+
   it("falls back to the Staff manager, and the client's chart wins over it", () => {
     const people = [m("u:a"), m("u:b", "u:a"), m("u:c", "u:a")];
     expect(teamParents(people, {}).get("u:b")).toBe("u:a");
