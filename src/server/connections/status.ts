@@ -90,7 +90,7 @@ export interface IntegrationHealth {
   slack: "connected" | "not connected";
   google: string;
   github: "connected" | "server token" | "not connected";
-  email: "own settings" | "Foundry's server" | "not set up";
+  email: "own settings" | "Foundry's server" | "Foundry's sender" | "Gitwork's mailbox (set the platform sender)" | "not set up";
   ai: "own key" | "Gitwork's keys" | "not set up";
 }
 
