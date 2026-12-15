@@ -5677,6 +5677,11 @@ model MyWorkItem {
   completedAt DateTime?
   /// MANUAL (typed in My work) | DESK (the drawer) | SLACK (/desk).
   source      String    @default("MANUAL")
+  /// The to-do fields Foundry for Mac keeps that My work has no column for (§370): tags,
+  /// priority, when, evening, someday, reminder, its own repeat rule, checklist, who it was promised
+  /// to, the exact due time, and where an accepted suggestion came from. Read and written only by
+  /// src/server/my-work.ts through src/lib/my-work/mac-todo.ts. Null for a to-do made on the web.
+  extras      Json?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -5695,6 +5700,8 @@ model MyWorkList {
   userId      String
   name        String
   orderKey    Float    @default(0)
+  /// Foundry for Mac's look for the list (§370): { color, symbol, area }. Null for a web list.
+  extras      Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

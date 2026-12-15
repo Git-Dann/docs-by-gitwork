@@ -5704,3 +5704,89 @@ with a shorter banner and a smaller photo, and no longer forced square.
 A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
+
+## §370 — Credit notes come off Billing, Care's embedding column is in the schema, /pulse-overview goes, and the Mac's to-dos are My work
+
+Four day-to-day fixes from the platform review.
+
+**Credit notes count in Money.** §363 left them out because they were written without lines. A
+credit note now carries its money on `metadata.pressSuiteMoney`, like an invoice, and names the
+invoice it credits (`pressSuiteFrom`).
+
+- "Credit note" on an invoice (Press toolbar, `/api/documents/[id]/suite-follow-up`, the MCP's
+  `create_press_follow_up`) opens a dialog of the invoice's lines: tick the ones being credited
+  and change a quantity or price. Without a choice it credits every line.
+- Billing (`summariseBilling` in `src/lib/money-press.ts`) takes credits off "invoiced" (never
+  below nothing) and off the credited invoice's outstanding, oldest first, never more than the
+  invoice. An invoice credited in full drops out of outstanding and overdue. A credit against a
+  paid invoice comes off invoiced, not off paid. Open rows show "£x credited".
+- An old credit note with no lines still isn't counted, and "How this is worked out" says how
+  many there are. A credit note whose invoice is gone or unpriced takes nothing.
+
+Checked on a scratch Postgres: Money's JSON-path read returns credit notes alongside invoices
+and quotes, and not an archived one, a letter or another business's.
+
+**Care's embedding column is declared.** `SupportConversation.embedding` was added by hand in
+`bootstrap.ts` and missing from `schema.prisma`, so `prisma db push` saw a column to drop: with
+rows in it the push refused, which blocks every later schema change. It's now
+`Unsupported("vector(1536)")?`, as `KnowledgeChunk` already does.
+
+- **The HNSW index is gone, on purpose.** Prisma can't declare one, and a push drops an index it
+  doesn't know. Declaring it as a plain `@@index` passes a diff but makes a btree on a fresh
+  database, and a btree refuses vectors this size, so every insert would fail. The only query
+  (`findSimilarReplied`) filters to one client before it compares, so scanning that client's
+  rows is enough, and `KnowledgeChunk` has no vector index either. Add one by hand later only with a
+  migration that Prisma is told about.
+- Two other bootstrap indexes were outside the schema, so each deploy dropped them and each boot
+  made them again: `DocumentCounter_workspaceId_idx` (the schema's `[workspaceId, documentType]`
+  index already covers it) is no longer made, and `PulseScan_triggeredByUserId_idx` is declared.
+- Checked on a scratch Postgres loaded like production: the old schema's push refused ("5
+  non-null values"); the new one dropped only the HNSW and DocumentCounter indexes, kept all five
+  embeddings, needed no `--accept-data-loss`, and a second diff was empty, also after bootstrap
+  ran again. A fresh database diffs empty too.
+
+**`/pulse-overview` is a 308 to `/production-ready`** (`next.config.ts`, anything under it too).
+The page, its layout, its OG image and its link test are deleted; no component was only its own
+(`src/components/pulse/pulse-overview.tsx` is the in-app Pulse overview and stays). `'self'`
+stays in `/embed/pulse`'s `frame-ancestors`, because `/app/pulse/embed` and `/demo/pulse-embed`
+preview it on the same origin. The advertised-count test reads `/production-ready`, the embed and
+the login page instead, and `robots-sitemap.test.ts` checks the redirect.
+
+**Foundry for Mac's to-do list is My work.** The Mac uses `/api/backstage/commitments*`, which
+kept to-dos in `Commitment`, so a to-do had two homes. The routes are unchanged (same paths, same
+fields, same response shapes, docs/commitments.md) and now read and write My work through
+`src/server/my-work.ts`, translated by `src/lib/my-work/mac-todo.ts` (pure, tested).
+
+- A to-do is a `MyWorkItem`; a list is a `MyWorkList`. What My work has no column for (tags,
+  priority, when, evening, someday, reminder, checklist, who it's for, the Mac's own repeat rule,
+  the exact due time, where a suggestion came from) is kept on a new `extras Json?` on each.
+  `dueAt` becomes the UTC day, as Commitments always counted days; the time is kept until the day
+  is changed on the web. A rule My work has (daily, weekdays, weekly, monthly) is also its repeat.
+- Suggestions stay in `Commitment`. Accepting one, on the Mac or on the web, makes a My work item
+  with the **same id** and marks the suggestion "Moved to My work.", so the next read still
+  recognises it. `GET` merges My work's to-dos with the suggestions; moved rows are hidden.
+- **The move is one-off and idempotent, on first read**: `carryOverCommitmentTodos` runs at the
+  start of `loadMyWork` and of every Commitments route. It copies the caller's open, done and
+  hand-typed dismissed to-dos and their lists with the same ids (`createMany`, `skipDuplicates`),
+  then marks the to-dos moved and archives the lists, in one transaction, 500 at a time. No
+  script to run.
+- A web edit keeps the Mac's copy honest: a new day drops the exact time, a new repeat replaces
+  the rule, and ticking off a to-do with a Mac-only rule ("every:3:day") adds the next the Mac's
+  way. Deleting a list from the Mac now deletes it in My work (its to-dos stay, with no list);
+  the response is still `{ archived: true }`.
+- A guest or a "view as" preview has no My work, so for them the routes keep Commitments' own
+  tables (`usesMyWork`). Every Mac function refuses both anyway.
+- The web's Commitments page shows a count and **Open My work** instead of a second list, and
+  "Add to my list" reads **Add to My work**.
+- **Privacy (§291) holds.** Only `src/server/my-work.ts` touches the tables. The Commitments
+  routes are added to the importers allowed by `my-work-private.test.ts`, deliberately: they are
+  the owner's own way in, behind `commitmentsUser`. `commitments.ts` does not import My work.
+
+Checked on a scratch Postgres: two moves in a row copy once; another person's rows are untouched;
+`GET` returns moved to-dos with their tags, checklist, list and exact time; completing a weekly
+to-do adds next week's with its checklist unticked; accepting a suggestion keeps its quote and
+id; a web day change drops the stored time; deleting a list leaves its to-dos.
+
+Tests: `src/lib/__tests__/money-press.test.ts`, `src/server/documents/__tests__/press-suite-follow-up.test.ts`,
+`src/app/__tests__/robots-sitemap.test.ts`, `src/lib/my-work/__tests__/mac-todo.test.ts`,
+`src/server/__tests__/my-work-private.test.ts`.
