@@ -12,14 +12,16 @@ import { setWikiTeamChart, setWikiTeamEnabled } from "@/server/wiki-support";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 const KEY = z.string().regex(/^[uc]:[A-Za-z0-9_-]{1,64}$/);
+/** A person, or "+person" for their second lead (§361). */
+const CHART_KEY = z.string().regex(/^\+?[uc]:[A-Za-z0-9_-]{1,64}$/);
 const bodySchema = z
   .object({
     enabled: z.boolean().optional(),
-    /** child key → parent key, "" = top. Replaces the whole chart. */
-    chart: z.record(KEY, z.union([KEY, z.literal("")])).optional(),
+    /** child key → parent key, "" = top; "+child" → their second lead. Replaces the whole chart. */
+    chart: z.record(CHART_KEY, z.union([KEY, z.literal("")])).optional(),
   })
   .refine((b) => b.enabled !== undefined || b.chart !== undefined, { message: "Nothing to change" })
-  .refine((b) => !b.chart || Object.keys(b.chart).length <= 200, { message: "Too many people" });
+  .refine((b) => !b.chart || Object.keys(b.chart).length <= 400, { message: "Too many people" });
 
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {

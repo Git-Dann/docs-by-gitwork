@@ -21,7 +21,7 @@ import { useSetWikiTeamChart } from "@/hooks/use-wiki";
 import { Button } from "@/components/ui/button";
 import { Pattern } from "@/components/profile/profile-card";
 import { cardColour } from "@/lib/profile-card";
-import { buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, teamParents, type TeamTreeNode } from "@/lib/wiki-team-chart";
+import { alsoKey, buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, teamAlsoParents, teamParents, type TeamTreeNode } from "@/lib/wiki-team-chart";
 import { EMPTY_TEAM_PROFILE } from "@/lib/wiki-team-profile";
 import { Modal } from "@/components/ui/modal";
 import { WikiPageActions } from "./wiki-page-header";
@@ -87,6 +87,9 @@ export function WikiTeamSection({
   const [draft, setDraft] = useState<Record<string, string>>({});
   const liveChart = editing ? draft : chart;
   const roots = useMemo(() => buildTeamTree(people, liveChart), [people, liveChart]);
+  // Who also answers to a second lead (§361): a dashed line on the chart, a line in the list.
+  const also = useMemo(() => teamAlsoParents(people, liveChart), [people, liveChart]);
+  const nameOf = useMemo(() => new Map(people.map((p) => [p.key, p.name])), [people]);
   const ordered = useMemo(() => byDepth(roots), [roots]);
   const [openKey, setOpenKey] = useState<string | null>(null);
   const open = ordered.find((p) => p.key === openKey) ?? null;
@@ -107,7 +110,11 @@ export function WikiTeamSection({
   function startEditing() {
     // Start from what the chart shows now, written out, so saving keeps every current line.
     const parents = teamParents(people, chart);
-    setDraft(Object.fromEntries(people.map((p) => [p.key, parents.get(p.key) ?? ""])));
+    const seconds = teamAlsoParents(people, chart);
+    setDraft({
+      ...Object.fromEntries(people.map((p) => [p.key, parents.get(p.key) ?? ""])),
+      ...Object.fromEntries([...seconds].map(([k, v]) => [alsoKey(k), v])),
+    });
     setEditing(true);
   }
 
@@ -130,11 +137,11 @@ export function WikiTeamSection({
         </div>
         {/* The diagram needs room; a phone gets the same tree as an indented list. */}
         <div className="hidden sm:block">
-          <OrgChart roots={roots} onOpen={setOpenKey} editable={editable && Boolean(slug) && !editing} />
+          <OrgChart roots={roots} also={also} onOpen={setOpenKey} editable={editable && Boolean(slug) && !editing} />
         </div>
         <ul className="space-y-1.5 p-3 sm:hidden" aria-label="Who leads whom on this project">
           {roots.map((n) => (
-            <TreeRow key={n.member.key} node={n} top onOpen={setOpenKey} />
+            <TreeRow key={n.member.key} node={n} top also={also} nameOf={nameOf} onOpen={setOpenKey} />
           ))}
         </ul>
         {editing && slug ? (
@@ -171,7 +178,17 @@ export function WikiTeamSection({
 
 // ── The chart ───────────────────────────────────────────────────────────────────────────────
 
-function OrgChart({ roots, onOpen, editable }: { roots: TeamTreeNode<Person>[]; onOpen: (key: string) => void; editable?: boolean }) {
+function OrgChart({
+  roots,
+  also,
+  onOpen,
+  editable,
+}: {
+  roots: TeamTreeNode<Person>[];
+  also: Map<string, string>;
+  onOpen: (key: string) => void;
+  editable?: boolean;
+}) {
   // Nobody reports to anyone yet: a tree of one level is just a row, and a long row ran off the
   // card (Nomos, five people, before its lines were set). Wrap them instead.
   if (roots.every((r) => r.children.length === 0)) {
@@ -224,6 +241,28 @@ function OrgChart({ roots, onOpen, editable }: { roots: TeamTreeNode<Person>[]; 
                   style={{ animationDelay: `${-(lane++ * 0.37) % 2.8}s` }}
                 />
               </g>
+            );
+          })}
+          {/* A second lead (§361): a dashed line, no packet, so the main line still reads first. */}
+          {nodes.map((n) => {
+            const lead = also.get(n.member.key);
+            const from = lead ? at.get(lead) : null;
+            if (!from) return null;
+            const px = PAD + from.x + NODE.nodeW / 2;
+            const py = PAD + from.y + NODE.nodeH;
+            const cx = PAD + n.x + NODE.nodeW / 2;
+            const cy = PAD + n.y;
+            const my = (py + cy) / 2;
+            return (
+              <path
+                key={`also-${n.member.key}`}
+                d={`M ${px} ${py} C ${px} ${my}, ${cx} ${my}, ${cx} ${cy}`}
+                fill="none"
+                stroke="var(--brand-600)"
+                strokeWidth={1.25}
+                strokeDasharray="5 5"
+                opacity={0.55}
+              />
             );
           })}
         </svg>
@@ -288,8 +327,21 @@ function ChartNode({ m, top, i, onOpen }: { m: Person; top: boolean; i: number; 
   );
 }
 
-function TreeRow({ node, top = false, onOpen }: { node: TeamTreeNode<Person>; top?: boolean; onOpen: (key: string) => void }) {
+function TreeRow({
+  node,
+  top = false,
+  also,
+  nameOf,
+  onOpen,
+}: {
+  node: TeamTreeNode<Person>;
+  top?: boolean;
+  also: Map<string, string>;
+  nameOf: Map<string, string>;
+  onOpen: (key: string) => void;
+}) {
   const m = node.member;
+  const second = also.get(m.key);
   return (
     <li>
       <button
@@ -303,13 +355,16 @@ function TreeRow({ node, top = false, onOpen }: { node: TeamTreeNode<Person>; to
         <span className="min-w-0 flex-1">
           <span className={`block truncate text-[14px] font-semibold ${top ? "" : "text-[var(--text-1)]"}`}>{m.name}</span>
           <span className={`block truncate text-[12px] ${top ? "opacity-75" : "text-[var(--text-3)]"}`}>{roleOf(m)}</span>
+          {second && nameOf.get(second) ? (
+            <span className="block truncate text-[11.5px] text-[var(--text-4)]">Also reports to {nameOf.get(second)}</span>
+          ) : null}
         </span>
       </button>
       {node.children.length ? (
         // The guide line runs down a plain list, never round a rounded corner.
         <ul className="ml-4 mt-1.5 space-y-1.5 border-l border-[var(--border-2)] pl-3">
           {node.children.map((c) => (
-            <TreeRow key={c.member.key} node={c} onOpen={onOpen} />
+            <TreeRow key={c.member.key} node={c} also={also} nameOf={nameOf} onOpen={onOpen} />
           ))}
         </ul>
       ) : null}
@@ -345,25 +400,61 @@ function ChartEditor({
   }
   return (
     <div className="border-t border-[var(--border-2)] px-4 py-4 sm:px-5">
-      <p className="text-[13px] text-[var(--text-2)]">Who does each person report to on this project? The chart above follows as you choose.</p>
-      <ul className="mt-3 grid grid-cols-1 gap-x-6 gap-y-2.5 md:grid-cols-2">
+      <p className="text-[13px] text-[var(--text-2)]">
+        Who does each person report to on this project? Someone who answers to two people gets a second lead too, drawn dashed. The chart above follows as you choose.
+      </p>
+      <div className="mt-3 hidden grid-cols-[minmax(0,1fr)_11rem_11rem] gap-x-3 px-0.5 text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--text-4)] sm:grid">
+        <span>Person</span>
+        <span>Reports to</span>
+        <span>Also reports to</span>
+      </div>
+      <ul className="mt-2 space-y-2.5 sm:space-y-1.5">
         {people.map((p) => {
           const below = descendantsOf(roots, p.key);
+          const first = draft[p.key] ?? "";
+          const choices = people.filter((o) => o.key !== p.key && !below.has(o.key));
+          const setFirst = (v: string) => {
+            const next = { ...draft, [p.key]: v };
+            // A second lead needs a first, and can't be the same person.
+            if (!v || next[alsoKey(p.key)] === v) delete next[alsoKey(p.key)];
+            setDraft(next);
+          };
+          const setSecond = (v: string) => {
+            const next = { ...draft };
+            if (v) next[alsoKey(p.key)] = v;
+            else delete next[alsoKey(p.key)];
+            setDraft(next);
+          };
           return (
-            <li key={p.key} className="flex items-center gap-3">
-              <Photo m={p} size={28} className="rounded-[8px]" />
-              <label htmlFor={`reports-${p.key}`} className="min-w-0 flex-1 truncate text-[13px] font-medium text-[var(--text-1)]">
-                {p.name}
-              </label>
+            <li key={p.key} className="grid grid-cols-2 items-center gap-x-3 gap-y-1.5 sm:grid-cols-[minmax(0,1fr)_11rem_11rem]">
+              <span className="col-span-2 flex min-w-0 items-center gap-3 sm:col-span-1">
+                <Photo m={p} size={28} className="rounded-[8px]" />
+                <span className="min-w-0 truncate text-[13px] font-medium text-[var(--text-1)]">{p.name}</span>
+              </span>
               <select
-                id={`reports-${p.key}`}
-                className="app-select-compact w-44 max-w-[55%] shrink-0"
-                value={draft[p.key] ?? ""}
-                onChange={(e) => setDraft({ ...draft, [p.key]: e.target.value })}
+                aria-label={`${p.name} reports to`}
+                className="app-select-compact w-full min-w-0"
+                value={first}
+                onChange={(e) => setFirst(e.target.value)}
               >
                 <option value="">Top of the chart</option>
-                {people
-                  .filter((o) => o.key !== p.key && !below.has(o.key))
+                {choices.map((o) => (
+                  <option key={o.key} value={o.key}>
+                    {o.name}
+                  </option>
+                ))}
+              </select>
+              <select
+                aria-label={`${p.name} also reports to`}
+                className="app-select-compact w-full min-w-0"
+                value={first ? (draft[alsoKey(p.key)] ?? "") : ""}
+                disabled={!first}
+                title={first ? undefined : "Choose who they report to first"}
+                onChange={(e) => setSecond(e.target.value)}
+              >
+                <option value="">{first ? "Nobody else" : "—"}</option>
+                {choices
+                  .filter((o) => o.key !== first)
                   .map((o) => (
                     <option key={o.key} value={o.key}>
                       {o.name}
