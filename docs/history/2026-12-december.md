@@ -4194,7 +4194,7 @@ A background that runs across slides (a panorama) is not done; each slide has it
   out of a cycle). `build.test.ts` builds every template at every size for two brands and
   requires no findings, no overlapping text and nothing off the canvas.
 
-## 301. Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
+## §301 — Studio: clearer rail tabs, tighter icon previews, a sectioned icon rail, and a spotlight
 
 - **Rail tabs** (`RailTabs` in `studio-ui.tsx`): equal-width tabs, the active one in full ink with a brand bar under it and a filled count; the inactive one sits on a very soft grey (`--surface-1`). Canvas's Design/Layers tabs use it; the old pill was hard to tell apart.
 - **App Icons previews** lose the checkerboard tile round each shape, and sit closer together (104px, 16px gaps). The checkerboard stays only on the upload thumbnail, where transparency matters.
@@ -4854,7 +4854,7 @@ visitors on p.1.
   reported with their page, page tagging, the routes' gates), `__tests__/document-link-clicks.test.ts`,
   and links in `documents/__tests__/press-suite.test.ts`.
 
-## 339. Studio: icon buttons show a label when you point at them
+## §339 — Studio: icon buttons show a label when you point at them
 
 The inspector's small icon buttons (flip, copy and paste style, send to back, bring to front,
 duplicate, delete, the align row) were hard to read and had only a native `title`, which takes
@@ -4869,7 +4869,7 @@ about a second to appear and is easy to miss. Every one of them now has:
 `IconBtn` uses it, so every Studio mode gets the same behaviour. Test:
 `studio/__tests__/hover-tip.test.tsx`.
 
-## 340. Press: bank details in Settings, priced lines, invoice a quote, next invoice
+## §340 — Press: bank details in Settings, priced lines, invoice a quote, next invoice
 
 The business suite's invoices said `[Sort code]` because Foundry had nowhere to keep bank details.
 Now it has, and the money documents are filled in properly.
@@ -4906,7 +4906,7 @@ Tests: `lib/__tests__/press-billing.test.ts`, `api/settings/billing/__tests__/ro
 Checked in a browser: bank details saved through Settings, an invoice with two lines (£7,200.00,
 the saved sort code, no placeholders), then Next invoice gave the same total under the next number.
 
-## 341. Docs: New Document is the Press gallery, and Blocks can no longer be started
+## §341 — Docs: New Document is the Press gallery, and Blocks can no longer be started
 
 Dan: the three cards above the library go; "+ New Document" is the way in, and it opens the Press
 template gallery. Blocks is to be retired: nothing new can be made in it, but every document that
@@ -4934,7 +4934,7 @@ already uses it still opens, edits, shares and signs.
   face. The vendored tests run on bun outside CI, so this was checked in a real browser: one line,
   number flush right, JetBrains Mono.
 
-## 342. Press: open a .docx, mark invoices paid, and an invoice's next steps
+## §342 — Press: open a .docx, mark invoices paid, and an invoice's next steps
 
 Dan asked for five more Docs/Press features once §340/§341 were in. All five build on the suite
 invoice, apart from the first.
@@ -4985,7 +4985,7 @@ Checked in a browser at 1280 and 390, with no page errors:
 - the library showed Paid with no sideways scroll;
 - a receipt marked its invoice paid.
 
-## 343. The New Document gallery: a title, a search, and what you used last
+## §343 — The New Document gallery: a title, a search, and what you used last
 
 Harry liked how the old Blocks wizard let you name a document before it was made, and asked for a
 few small improvements to the gallery that replaced it (§341), with a search and some
@@ -5015,7 +5015,7 @@ a browser at 1280, 768 and 390: a search for "invoice" gave the five invoice-fam
 Escape cleared the search and the dialog stayed open; a titled NDA was created under that title
 and came back under Recent; no sideways scroll and no page errors.
 
-## 344. Press: signatures through DocuSeal, house blocks, a style check, and templates that are their own
+## §344 — Press: signatures through DocuSeal, house blocks, a style check, and templates that are their own
 
 Harry asked for the Press templates to be unique, for a way to add a DocuSeal signature from the
 editor's menus, and for Press to make the Gitwork design system (the shared design-system
@@ -5074,7 +5074,7 @@ both-parties block and a price table went in at the cursor in colour; Check list
 placeholders and jumped to them; Sign read Company and Client from the saved file, made two links
 in mock mode, and showed them with "Send again"; Escape closed it; no page errors.
 
-## 345. MCP tools for Dispatch and Press
+## §345 — MCP tools for Dispatch and Press
 
 Before this the MCP had no Dispatch tools at all, and for Press it could only create a document and
 write its body. It now has 50 more: 37 for Dispatch and 13 for Press, which brings the registry to 194.
