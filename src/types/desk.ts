@@ -91,15 +91,15 @@ export type NextHoliday = { name: string; date: string; inDays: number } | null;
 /** Next UK + Pakistan holidays for the "Around the team" strip. */
 export type DeskHolidays = { gb: NextHoliday; pk: NextHoliday };
 
-export const DESK_TABS = ["TODAY", "TASKS", "MEETINGS", "INBOX", "ALERTS"] as const;
+/**
+ * Today and Meetings (§360). Tasks, Mail and Alerts went: your work is in My work, what needs you
+ * is in Needs you (Slack @mentions and lead follow-ups included), notifications are in the bell,
+ * and mail is in your mail. A remembered tab that's gone opens Today.
+ */
+export const DESK_TABS = ["TODAY", "MEETINGS"] as const;
 export type DeskTab = (typeof DESK_TABS)[number];
 
 export const DESK_TAB_LABELS: Record<DeskTab, string> = {
   TODAY: "Today",
-  TASKS: "Tasks",
   MEETINGS: "Meetings",
-  // Gmail and Slack, so "Mail": "Inbox" means Needs you everywhere else (§356). The id stays
-  // INBOX because a person's last-open tab is remembered by id.
-  INBOX: "Mail",
-  ALERTS: "Alerts",
 };

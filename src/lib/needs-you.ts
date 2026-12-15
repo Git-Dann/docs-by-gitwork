@@ -16,7 +16,17 @@
 
 import { careHref } from "@/lib/care-links";
 
-export type NeedsYouSource = "monitors" | "foreman" | "commitments" | "care" | "requests" | "docs" | "pulse" | "dispatch";
+export type NeedsYouSource =
+  | "monitors"
+  | "foreman"
+  | "commitments"
+  | "care"
+  | "requests"
+  | "docs"
+  | "pulse"
+  | "dispatch"
+  | "slack"
+  | "leads";
 
 export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "monitors",
@@ -27,6 +37,9 @@ export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "docs",
   "pulse",
   "dispatch",
+  // The Desk's own lists, folded in (§360): one inbox, not three.
+  "slack",
+  "leads",
 ];
 
 export type NeedsYouSeverity = "critical" | "warn" | "info";
@@ -52,7 +65,7 @@ export const ACTION_LABEL: Record<NeedsYouActionKind, string> = {
   "post-update": "Post update",
   "foreman-dismiss": "Dismiss",
   "foreman-mute": "Mute",
-  "accept-commitment": "Add to my list",
+  "accept-commitment": "Add to My work",
   "dismiss-commitment": "Dismiss",
   "create-task": "Create task",
   "mark-dealt-with": "Mark dealt with",
@@ -114,6 +127,8 @@ export const SOURCE_LABEL: Record<NeedsYouSource, string> = {
   docs: "Docs",
   pulse: "Pulse",
   dispatch: "Dispatch",
+  slack: "Slack",
+  leads: "Leads",
 };
 
 export const SEVERITY_LABEL: Record<NeedsYouSeverity, string> = {
@@ -158,6 +173,10 @@ export function groupHeadline(source: NeedsYouSource, n: number): string {
       return many ? `${n} projects need a look` : "1 project needs a look";
     case "dispatch":
       return many ? `${n} Dispatch reviews` : "1 Dispatch review";
+    case "slack":
+      return many ? `${n} Slack mentions to answer` : "1 Slack mention to answer";
+    case "leads":
+      return many ? `${n} lead follow-ups due` : "1 lead follow-up due";
   }
 }
 
@@ -773,4 +792,80 @@ export function allClearLine(checked: NeedsYouSource[]): string {
   const names = checked.map((s) => SOURCE_LABEL[s]);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `Nothing needs you. Checked ${list}.`;
+}
+
+export type SlackMentionInput = {
+  /** `${clientSlug}:${ts}`, as the Desk had it. */
+  id: string;
+  author: string;
+  text: string;
+  /** ISO. */
+  ts: string;
+  clientName: string;
+  link: string | null;
+};
+
+/**
+ * Slack messages from the last day that @mention the person and that they haven't answered (§360).
+ * The Desk had its own "Needs you today" list for these, with dismissals kept in the browser;
+ * here they snooze and dismiss like everything else, on every device.
+ */
+export function slackItems(rows: SlackMentionInput[], now: Date): NeedsYouItem[] {
+  return rows.map((m) => ({
+    ...base(),
+    id: `slack:${m.id}`,
+    source: "slack" as const,
+    severity: "info" as const,
+    title: `${m.author} mentioned you`,
+    detail: m.text.length > 160 ? `${m.text.slice(0, 157)}...` : m.text,
+    why: `An @mention in ${m.clientName}'s channel ${sinceWords(m.ts, now) ?? "just now"} ago, with no reply from you since`,
+    clientName: m.clientName,
+    href: m.link ?? "/app",
+    action: m.link ? "Reply in Slack" : "Open",
+    since: m.ts,
+    fingerprint: "1",
+  }));
+}
+
+export type LeadActionInput = {
+  id: string;
+  title: string;
+  /** ISO. Null means no date, which never makes an item. */
+  dueAt: string | null;
+  leadName: string;
+  leadSlug: string;
+  stageLabel: string | null;
+};
+
+/**
+ * Sales follow-ups the person owns on a lead, once they're due (§360). They were only on the
+ * Desk's Tasks tab, so a follow-up waited for someone to open it.
+ */
+export function leadItems(rows: LeadActionInput[], now: Date): NeedsYouItem[] {
+  const endOfToday = new Date(now);
+  endOfToday.setHours(23, 59, 59, 999);
+  const out: NeedsYouItem[] = [];
+  for (const a of rows) {
+    if (!a.dueAt) continue;
+    const due = Date.parse(a.dueAt);
+    if (!Number.isFinite(due) || due > endOfToday.getTime()) continue;
+    const overdueDays = Math.floor((now.getTime() - due) / 86_400_000);
+    const overdue = overdueDays >= 1;
+    out.push({
+      ...base(),
+      id: `leads:${a.id}`,
+      source: "leads",
+      severity: overdue ? "warn" : "info",
+      title: a.title,
+      detail: [a.leadName, a.stageLabel].filter(Boolean).join(" · "),
+      why: overdue ? `A follow-up you own, ${plural(overdueDays, "day")} overdue` : "A follow-up you own, due today",
+      clientName: a.leadName,
+      href: `/app/portal/${a.leadSlug}`,
+      action: "Open lead",
+      since: a.dueAt,
+      // Another day overdue brings a snoozed one back.
+      fingerprint: String(Math.max(overdueDays, 0)),
+    });
+  }
+  return out;
 }

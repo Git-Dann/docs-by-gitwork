@@ -5529,3 +5529,42 @@ removing passages, unchanged sources left alone, the meaning search and a second
 finding nothing to change.
 
 Tests: `knowledge.test.ts`, `search-knowledge.test.ts`, a case in `needs-you.test.ts`.
+
+## §360 — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
+
+The third deep bet from the platform review. There were five places that said "this needs you":
+Needs you, the bell, the Desk's own "Needs you today", its Tasks tab and its Alerts tab, plus a
+second to-do list in Commitments and two separate ways a client learned what we were waiting on.
+
+- **Needs you is the inbox.** Two sources join it: **Slack** (unanswered @mentions in the client
+  channels you can see, from the last day, which the Desk listed with dismissals kept in the
+  browser) and **Leads** (sales follow-ups you own, once due; warn once a day overdue, and a
+  snoozed one comes back each extra day). Both are the person's own, so neither is read while
+  viewing as someone. Slack is read with a six-second limit: a slow Slack shows as "couldn't
+  check Slack", it doesn't hold up the inbox. `src/lib/needs-you.ts` (`slackItems`, `leadItems`)
+  and the readers in `src/server/needs-you.ts`.
+- **The Desk is Today and Meetings.** Tasks, Mail and Alerts are gone. Your work is in My work
+  (your client tasks already sit there, under your own, §282), so Today's four figures open My
+  work; notifications are in the bell, which already had the same "For you" list; mail is in your
+  mail. Today's "Needs you today" became a peek at Needs you itself (the top four, then a link),
+  and the broadcast moved from Alerts to the top of Today. A remembered tab that's gone opens on
+  Today. The `/api/desk/slack`, `/mentions` and `/lead-actions` routes stay: older iOS builds and
+  the demo still call them.
+- **Commitments land in My work.** "Add to My work" on a suggested commitment in Needs you makes a
+  My work to-do with the quote, who it was to and the link to where it was said, and marks the
+  commitment done with "Moved to My work.", so it's never on two lists. Undo on a dismissal does
+  the same. It's `createMyWorkItemFromCommitment` in `src/server/my-work.ts`, behind
+  `POST /api/my-work/items/from-commitment`, scoped to the caller's own commitment like every
+  other My work write. The Commitments page in Backstage still has its own list: Foundry for Mac
+  uses it as a to-do list, so it wasn't folded in here.
+- **One place for what we're waiting on from the client.** The decision: a blocked task
+  (`Task.blockedReason`) is how we ask for something during delivery, and Launchpad is the setup
+  checklist. Neither replaces the other: a blocked task is tied to the work it holds up, and
+  Launchpad takes files and account details a task can't. What changed is where the client sees
+  them: the Requests page's "Action needed" card now lists Launchpad's outstanding items under the
+  blocked tasks, counted in its "waiting on you" total, with a button to Launchpad when that page
+  is shared. Both wiki views; nothing new is loaded, the wiki already carried both.
+
+Tests: Slack and lead items, their headlines, and the commitment move (own commitment only, never
+in a preview, note contents, the commitment closed) in `needs-you.test.ts` and
+`my-work-private.test.ts`.

@@ -23,6 +23,9 @@ import { getPulseProjects } from "@/server/pulse";
 import { SOURCE_LABEL as COMMITMENT_SOURCE_LABEL, SUGGESTION_TTL_DAYS, type CommitmentSource } from "@/lib/commitments";
 import { pruneHolds, readHolds } from "@/server/needs-you-state";
 import { documentVisibleWhere } from "@/lib/document-access";
+import { getMyMentions } from "@/server/desk";
+import { listMyLeadActions } from "@/server/crm/service";
+import { STAGE_LABEL } from "@/lib/crm/lead-stage-engine";
 import {
   MAX_REQUEST_ITEMS,
   applyHolds,
@@ -33,8 +36,10 @@ import {
   monitorItems,
   pulseItems,
   dispatchItems,
+  leadItems,
   rankItems,
   requestItems,
+  slackItems,
   type NeedsYouCaps,
   type NeedsYouDTO,
   type NeedsYouItem,
@@ -43,6 +48,25 @@ import {
 
 function hasPermission(user: EffectiveUser, id: string): boolean {
   return isSuperAdmin(user.role) || user.permissions.includes(id);
+}
+
+/** How long the Slack read may take before that source counts as unread. */
+const SLACK_TIMEOUT_MS = 6_000;
+
+function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const t = setTimeout(() => reject(new Error(`timed out after ${ms}ms`)), ms);
+    p.then(
+      (v) => {
+        clearTimeout(t);
+        resolve(v);
+      },
+      (e) => {
+        clearTimeout(t);
+        reject(e);
+      },
+    );
+  });
 }
 
 export async function loadNeedsYou(
@@ -232,6 +256,35 @@ export async function loadNeedsYou(
           urgent: p.urgentFindings ?? 0,
           href: `/app/pulse/projects/${p.slug}`,
         })),
+      );
+    };
+  }
+
+  // Unanswered Slack @mentions and due lead follow-ups (§360): the Desk's own lists, folded in.
+  // Both are the person's own, so neither is read while viewing as someone.
+  if (!external && !opts.viewingAs) {
+    readers.slack = async () => {
+      // Slack is a network call per channel; a slow Slack fails this source, not the inbox.
+      const result = await withTimeout(getMyMentions(user), SLACK_TIMEOUT_MS);
+      return slackItems(
+        result.items.map((m) => ({ id: m.id, author: m.author, text: m.text, ts: m.ts, clientName: m.clientName, link: m.link })),
+        now,
+      );
+    };
+  }
+  if (!external && !opts.viewingAs && has("clients")) {
+    readers.leads = async () => {
+      const actions = await listMyLeadActions(user);
+      return leadItems(
+        actions.map((a) => ({
+          id: a.id,
+          title: a.title,
+          dueAt: a.dueAt,
+          leadName: a.lead.name,
+          leadSlug: a.lead.slug,
+          stageLabel: a.lead.stage ? STAGE_LABEL[a.lead.stage] : null,
+        })),
+        now,
       );
     };
   }

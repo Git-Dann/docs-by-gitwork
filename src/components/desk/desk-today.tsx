@@ -11,7 +11,7 @@ import { useStaffingAlerts } from "@/hooks/use-backstage";
 import { useDeskCalendar, useDeskHolidays } from "@/hooks/use-desk";
 import { cn } from "@/lib/format";
 import type { StaffingAlert } from "@/types/backstage";
-import type { NextHoliday, DeskTab } from "@/types/desk";
+import type { NextHoliday } from "@/types/desk";
 import type { CalendarEvent } from "@/lib/api";
 import {
   EditorialRow,
@@ -24,7 +24,8 @@ import {
 } from "./desk-shared";
 import { WorldClocks, HQ_TZ, TEAM_TZ } from "./desk-time";
 import { DeskGlobe } from "./desk-globe";
-import { DeskNeedsReply } from "./desk-needs-reply";
+import { DeskNeedsYou } from "./desk-needs-you";
+import { DeskBroadcast } from "./desk-broadcast";
 import { PurgeReviewBanner } from "./desk-purge-review";
 import { DeskForeman } from "./desk-foreman";
 import { BriefPeek } from "@/components/brief/brief-peek";
@@ -39,7 +40,7 @@ function greeting(hour: number): string {
 
 /** Editorial "Today" tab — Dia-style masthead (mono rails + serif greeting) then
  *  two-column rows. On brand: blue, not yellow. */
-export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void }) {
+export function DeskToday() {
   const account = useAccount();
   const { isAdminOrAbove, canViewClientFinancials } = usePermissions();
   const showStandup = !isAdminOrAbove; // devs/staff push standups; admins & super-admins don't
@@ -78,6 +79,10 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
 
   return (
     <div>
+      {/* Workspace-wide broadcast: everyone sees an active one; admins post or replace it. It was
+          on the Alerts tab, which went in §360. */}
+      <DeskBroadcast />
+
       {/* The Monday Brief — peeks from the top of the desk; opens the full page. */}
       <BriefPeek />
 
@@ -109,7 +114,7 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
       <PurgeReviewBanner enabled={isAdminOrAbove} />
 
       {/* Delivery watch — Foreman's daily overdue/at-risk audit. Admins & super-admins only;
-          developers already see their own overdue work in the TASKS tab. */}
+          developers see their own overdue work in My work. */}
       {isAdminOrAbove ? <DeskForeman enabled={isAdminOrAbove} /> : null}
 
       {/* Your day — the first-glance hero: focus, standup, numbers and agenda in one place
@@ -117,7 +122,7 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
       <EditorialRow
         title="Your day"
         caption="Your focus, your numbers, today's agenda."
-        stamp={<Stamp label="My tasks" href="/app" />}
+        stamp={<Stamp label="My work" href="/app/my-work" />}
       >
         {showStandup ? (
           <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -132,14 +137,15 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
         ) : focus ? (
           <DeskTaskRow task={focus} />
         ) : (
-          <DeskEmpty>Nothing in progress — pick something up from Tasks.</DeskEmpty>
+          <DeskEmpty>Nothing in progress. Pick something up from My work.</DeskEmpty>
         )}
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          <Stat n={overdueCount} label="Overdue" danger onClick={() => onNavigate?.("TASKS")} />
-          <Stat n={doingCount} label="Doing" onClick={() => onNavigate?.("TASKS")} />
-          <Stat n={dueSoonCount} label="Due soon" onClick={() => onNavigate?.("TASKS")} />
-          <Stat n={doneToday} label="Done today" good onClick={() => onNavigate?.("TASKS")} />
+          {/* Your client tasks sit in My work, under your own (§282); the Tasks tab went in §360. */}
+          <Stat n={overdueCount} label="Overdue" danger href="/app/my-work" />
+          <Stat n={doingCount} label="Doing" href="/app/my-work" />
+          <Stat n={dueSoonCount} label="Due soon" href="/app/my-work" />
+          <Stat n={doneToday} label="Done today" good href="/app/my-work" />
         </div>
 
         <div className="mt-4">
@@ -156,8 +162,8 @@ export function DeskToday({ onNavigate }: { onNavigate?: (tab: DeskTab) => void 
       {/* My work (§282): quick add + today's own to-dos; the full list is its own page. */}
       <DeskMyWork />
 
-      {/* Needs you today — summarised: the top few things tagged / awaiting your reply. */}
-      <DeskNeedsReply />
+      {/* Needs you (§360): a peek at the one inbox, Slack @mentions and lead follow-ups included. */}
+      <DeskNeedsYou />
 
       {/* Around the team — who's off + next UK/PK holiday + working-hours overlap. */}
       <AroundTheTeam counterpart={counterpart} />
@@ -359,13 +365,13 @@ function Stat({
   label,
   danger,
   good,
-  onClick,
+  href,
 }: {
   n: number;
   label: string;
   danger?: boolean;
   good?: boolean;
-  onClick?: () => void;
+  href: string;
 }) {
   const color =
     danger && n > 0
@@ -374,9 +380,8 @@ function Stat({
         ? "text-[var(--success-500)]"
         : "text-[var(--text-1)]";
   return (
-    <button
-      type="button"
-      onClick={onClick}
+    <Link
+      href={href}
       className="rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-3 text-center transition hover:border-[var(--brand-300)] hover:shadow-[var(--shadow-xs)]"
     >
       <p className={cn("text-[34px] leading-none", color)} style={{ fontFamily: "var(--font-display)" }}>
@@ -388,7 +393,7 @@ function Stat({
       >
         {label}
       </p>
-    </button>
+    </Link>
   );
 }
 

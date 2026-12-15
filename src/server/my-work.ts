@@ -63,7 +63,7 @@ export function itemToDTO(r: ItemRow): MyWorkItemDTO {
     status: asStatus(r.status),
     orderKey: r.orderKey,
     completedAt: r.completedAt ? r.completedAt.toISOString() : null,
-    source: r.source === "SLACK" ? "SLACK" : r.source === "DESK" ? "DESK" : "MANUAL",
+    source: r.source === "SLACK" || r.source === "DESK" || r.source === "COMMITMENT" ? r.source : "MANUAL",
     createdAt: r.createdAt.toISOString(),
   };
 }
@@ -148,6 +148,62 @@ export async function createMyWorkItem(
     },
   });
   return itemToDTO(row);
+}
+
+/**
+ * A commitment Foundry found in the person's own messages, accepted into My work (§360). My work
+ * is the one to-do list; Commitments finds things and suggests them. The commitment is marked
+ * done with a note saying where it went, so it isn't on two lists at once, and the to-do keeps
+ * the quote and the link to where it was said.
+ *
+ * Only the caller's own commitment, in their own business, not already done: anything else reads
+ * as not found. A dismissed one can still be taken (that's Undo on a dismissal).
+ */
+export async function createMyWorkItemFromCommitment(user: EffectiveUser, commitmentId: string): Promise<MyWorkItemDTO> {
+  assertCanUseMyWork(user);
+  const c = await prisma.commitment.findFirst({
+    where: { id: commitmentId, userId: user.id, workspaceId: user.workspaceId, state: { not: "done" } },
+    select: { id: true, title: true, notes: true, quote: true, counterpart: true, dueAt: true, evidenceLabel: true, evidenceUrl: true },
+  });
+  if (!c) throw new NotFoundError("That suggestion has already been dealt with.");
+  const note = commitmentNote(c);
+  const [row] = await prisma.$transaction([
+    prisma.myWorkItem.create({
+      data: {
+        ...own(user),
+        title: c.title,
+        note,
+        // Commitments keep their dates as UTC days (see groupCommitments), so this matches.
+        dueDate: c.dueAt ? c.dueAt.toISOString().slice(0, 10) : null,
+        orderKey: Date.now(),
+        source: "COMMITMENT",
+      },
+    }),
+    prisma.commitment.update({
+      where: { id: c.id },
+      data: { state: "done", doneAt: new Date(), snoozedUntil: null, reason: MOVED_TO_MY_WORK },
+    }),
+  ]);
+  return itemToDTO(row);
+}
+
+/** Written on a commitment that was accepted into My work. */
+export const MOVED_TO_MY_WORK = "Moved to My work.";
+
+/** The to-do's note: what was said, to whom, and where. Exported for tests. */
+export function commitmentNote(c: {
+  notes: string | null;
+  quote: string | null;
+  counterpart: string | null;
+  evidenceLabel: string | null;
+  evidenceUrl: string | null;
+}): string | null {
+  const lines = [
+    c.notes?.trim() || null,
+    c.quote ? `“${c.quote}”${c.counterpart ? ` (to ${c.counterpart})` : ""}` : c.counterpart ? `To ${c.counterpart}` : null,
+    c.evidenceUrl ? `${c.evidenceLabel?.trim() || "Where it was said"}: ${c.evidenceUrl}` : null,
+  ].filter((l): l is string => Boolean(l));
+  return lines.length ? lines.join("\n\n") : null;
 }
 
 export async function updateMyWorkItem(

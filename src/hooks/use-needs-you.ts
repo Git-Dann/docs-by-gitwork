@@ -17,6 +17,7 @@ import {
   promoteWikiIntakeItemApi,
   setNeedsYouHold,
   updateCommitment,
+  acceptCommitmentToMyWork,
   updateWikiIntakeItemApi,
 } from "@/lib/api";
 import type { IncidentStatus } from "@/lib/monitor-incidents";
@@ -143,17 +144,20 @@ export function useNeedsYouActions() {
             break;
           }
           case "accept-commitment":
-            await updateCommitment(action.commitmentId, { state: "open" });
-            toast.success("Added to your list");
+            // My work is the one to-do list (§360); Commitments only suggests.
+            await acceptCommitmentToMyWork(action.commitmentId);
+            void qc.invalidateQueries({ queryKey: ["my-work"] });
+            toast.success("Added to My work");
             break;
           case "dismiss-commitment":
             await updateCommitment(action.commitmentId, { state: "dismissed" });
             // A suggestion can't become a suggestion again, so Undo adds it to the list, as on
             // the Commitments page.
             toast.undo("Dismissed", async () => {
-              await updateCommitment(action.commitmentId, { state: "open" });
+              await acceptCommitmentToMyWork(action.commitmentId);
+              void qc.invalidateQueries({ queryKey: ["my-work"] });
               await refresh();
-            }, { description: "Undo adds it to your list instead." });
+            }, { description: "Undo adds it to My work instead." });
             break;
           case "create-task":
             await promoteWikiIntakeItemApi(action.clientSlug, action.requestId);

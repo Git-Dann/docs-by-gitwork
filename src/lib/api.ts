@@ -5821,6 +5821,15 @@ export async function updateCommitment(
   });
 }
 
+/** Accept a commitment suggestion into My work (§360): the to-do is made, the suggestion closed. */
+export async function acceptCommitmentToMyWork(commitmentId: string): Promise<{ item: import("@/types/my-work").MyWorkItemDTO }> {
+  return apiFetch("/api/my-work/items/from-commitment", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ commitmentId }),
+  });
+}
+
 export async function deleteCommitment(id: string): Promise<{ deleted: true }> {
   return apiFetch(`/api/backstage/commitments/${id}`, { method: "DELETE" });
 }

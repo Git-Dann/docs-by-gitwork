@@ -13,7 +13,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Call = { op: string; args: Record<string, unknown> };
 const calls: Call[] = [];
-const state: { found: Record<string, unknown> | null; reminders: Record<string, unknown>[] } = { found: null, reminders: [] };
+const state: { found: Record<string, unknown> | null; reminders: Record<string, unknown>[]; commitment: Record<string, unknown> | null } = {
+  found: null,
+  reminders: [],
+  commitment: null,
+};
 const rec = (op: string, result: () => unknown) =>
   vi.fn(async (args: Record<string, unknown>) => {
     calls.push({ op, args });
@@ -24,6 +28,10 @@ const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, due
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    commitment: {
+      findFirst: rec("commitment.findFirst", () => state.commitment),
+      update: rec("commitment.update", () => state.commitment),
+    },
     deskReminder: {
       findMany: rec("reminder.findMany", () => state.reminders),
       deleteMany: rec("reminder.deleteMany", () => ({ count: state.reminders.length })),
@@ -72,6 +80,7 @@ describe("My work stays with its owner", () => {
     calls.length = 0;
     state.found = null;
     state.reminders = [];
+    state.commitment = null;
   });
 
   it("scopes every read and write to the caller and their business", async () => {
@@ -85,6 +94,50 @@ describe("My work stays with its owner", () => {
     await expect(mw.deleteMyWorkList(ME, "their-list")).rejects.toThrow(/doesn't exist/);
     expect(calls.length).toBeGreaterThan(5);
     for (const c of calls) expect(scopeOf(c), c.op).toMatchObject({ userId: "u1", workspaceId: "w1" });
+  });
+
+  it("moves the caller's own commitment into My work, and nobody else's (§360)", async () => {
+    await expect(mw.createMyWorkItemFromCommitment(ME, "theirs")).rejects.toThrow(/already been dealt with/);
+    expect(calls[0].args.where).toMatchObject({ id: "theirs", userId: "u1", workspaceId: "w1", state: { not: "done" } });
+    expect(calls.some((c) => c.op === "item.create" || c.op === "commitment.update")).toBe(false);
+
+    calls.length = 0;
+    state.commitment = {
+      id: "c1",
+      title: "Send Fairway the revised timeline",
+      notes: null,
+      quote: "I'll get it over by Thursday",
+      counterpart: "Priya",
+      dueAt: new Date("2026-12-18T17:00:00Z"),
+      evidenceLabel: "Your sent email",
+      evidenceUrl: "https://mail.google.com/x",
+    };
+    await mw.createMyWorkItemFromCommitment(ME, "c1");
+    const create = calls.find((c) => c.op === "item.create")!;
+    expect(create.args.data).toMatchObject({
+      userId: "u1",
+      workspaceId: "w1",
+      title: "Send Fairway the revised timeline",
+      dueDate: "2026-12-18",
+      source: "COMMITMENT",
+    });
+    expect(String((create.args.data as { note: string }).note)).toContain("“I'll get it over by Thursday” (to Priya)");
+    expect(String((create.args.data as { note: string }).note)).toContain("Your sent email: https://mail.google.com/x");
+    const update = calls.find((c) => c.op === "commitment.update")!;
+    expect(update.args).toMatchObject({ where: { id: "c1" }, data: { state: "done", reason: mw.MOVED_TO_MY_WORK } });
+  });
+
+  it("a commitment's note keeps only what it has", () => {
+    expect(mw.commitmentNote({ notes: null, quote: null, counterpart: null, evidenceLabel: null, evidenceUrl: null })).toBeNull();
+    expect(mw.commitmentNote({ notes: " ", quote: null, counterpart: "Sam", evidenceLabel: null, evidenceUrl: "https://x" })).toBe(
+      "To Sam\n\nWhere it was said: https://x",
+    );
+  });
+
+  it("a preview can't move someone's commitment", async () => {
+    state.commitment = { id: "c1", title: "t", notes: null, quote: null, counterpart: null, dueAt: null, evidenceLabel: null, evidenceUrl: null };
+    await expect(mw.createMyWorkItemFromCommitment({ ...ME, previewedBy: "admin" }, "c1")).rejects.toThrow(/private/);
+    expect(calls).toHaveLength(0);
   });
 
   it("refuses a guest, and a Super Admin viewing as someone", async () => {
