@@ -92,6 +92,7 @@ import { setWikiInsightsEnabled } from "@/server/wiki-insights";
 import { setWikiEstimatesEnabled } from "@/server/wiki-estimates";
 import {
   setWikiDeliveryEnabled,
+  setWikiTeamEnabled,
   setWikiRoundupEnabled,
   setWikiSupportEnabled,
 } from "@/server/wiki-support";
@@ -1165,6 +1166,7 @@ const WIKI_SECTION_TOGGLES = {
   costs: setWikiCostsEnabled,
   estimates: setWikiEstimatesEnabled,
   delivery: setWikiDeliveryEnabled,
+  team: setWikiTeamEnabled,
   support: setWikiSupportEnabled,
   roundup: setWikiRoundupEnabled,
   meetings: setWikiMeetingsEnabled,

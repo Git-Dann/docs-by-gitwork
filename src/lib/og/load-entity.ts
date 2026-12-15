@@ -162,6 +162,7 @@ const WIKI_SECTION_LABEL: Record<string, string> = {
   "design-system": "Design System",
   metrics: "Metrics",
   meetings: "Meetings",
+  team: "Team",
   platforms: "Platforms",
   comparisons: "Comparisons",
   pages: "Pages",

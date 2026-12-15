@@ -71,6 +71,8 @@ import {
   createWikiInsightBoardApi,
   deleteWikiInsightBoardApi,
   setWikiDeliveryEnabledApi,
+  setWikiTeamEnabledApi,
+  setWikiTeamChartApi,
   setWikiUpdatesEnabledApi,
   setWikiRoundupEnabledApi,
   setWikiInsightsEnabledApi,
@@ -505,6 +507,22 @@ export function useSetWikiDeliveryEnabled(slug: string) {
   const queryClient = useQueryClient();
   return useMutation({
     mutationFn: (enabled: boolean) => setWikiDeliveryEnabledApi(slug, enabled),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
+  });
+}
+
+export function useSetWikiTeamEnabled(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (enabled: boolean) => setWikiTeamEnabledApi(slug, enabled),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
+  });
+}
+
+export function useSetWikiTeamChart(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (chart: Record<string, string>) => setWikiTeamChartApi(slug, chart),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
   });
 }
