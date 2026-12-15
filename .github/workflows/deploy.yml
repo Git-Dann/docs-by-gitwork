@@ -359,19 +359,29 @@ jobs:
             # from just before a deploy, and the off-site backup is daily at best. Kept on the box
             # in backups/pre-deploy, newest three only. No snapshot, no schema push: a deploy that
             # can't take one stops here, with the running app untouched.
+            #
+            # `docker exec foundry-db`, by container name, never through compose's exec on the db
+            # service: a stray one-off left by `docker compose run db` (no Postgres in it) can be
+            # picked instead, and pg_isready then fails every time. That stopped the first deploy with this step (§377).
             DB_READY=""
+            DB_CHECK=""
             for _ in $(seq 1 30); do
-              if docker compose exec -T db pg_isready -U foundry -d foundry >/dev/null 2>&1; then DB_READY=1; break; fi
+              if DB_CHECK="$(docker exec foundry-db pg_isready -U foundry -d foundry 2>&1)"; then DB_READY=1; break; fi
               sleep 1
             done
             mkdir -p backups/pre-deploy
             chmod 700 backups/pre-deploy
             SNAP="backups/pre-deploy/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%s' "$DEPLOY_SHA" | cut -c1-7).dump"
-            if [ -z "$DB_READY" ] || ! docker compose exec -T db pg_dump -U foundry -d foundry --format=custom > "$SNAP.partial"; then
-              rm -f "$SNAP.partial"
-              echo "::error::Could not snapshot the database before the schema push. Leaving the running app on the previous image."
+            if [ -z "$DB_READY" ]; then
+              echo "::error::The database did not answer pg_isready in 30 tries: ${DB_CHECK:-no output}. Leaving the running app on the previous image."
               exit 1
             fi
+            if ! docker exec foundry-db pg_dump -U foundry -d foundry --format=custom > "$SNAP.partial" 2> "$SNAP.err"; then
+              echo "::error::Could not snapshot the database before the schema push: $(head -c 2000 "$SNAP.err"). Leaving the running app on the previous image."
+              rm -f "$SNAP.partial" "$SNAP.err"
+              exit 1
+            fi
+            rm -f "$SNAP.err"
             mv "$SNAP.partial" "$SNAP"
             chmod 600 "$SNAP"
             echo "Pre-deploy snapshot: $SNAP ($(du -h "$SNAP" | cut -f1))"
@@ -380,7 +390,7 @@ jobs:
             # pgvector must exist before the schema push: KnowledgeChunk.embedding is a vector
             # column (§364), and `db push` can't create an extension. bootstrap.ts also creates it,
             # but only after the push, on boot. Idempotent.
-            if ! docker compose exec -T db psql -U foundry -d foundry -qc "CREATE EXTENSION IF NOT EXISTS vector"; then
+            if ! docker exec foundry-db psql -U foundry -d foundry -qc "CREATE EXTENSION IF NOT EXISTS vector"; then
               echo "::error::Could not create the pgvector extension. Leaving the running app on the previous image."
               exit 1
             fi

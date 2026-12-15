@@ -19,7 +19,7 @@
 # link to their images through /api/wiki/files, §127).
 set -euo pipefail
 
-PSQL=(docker compose exec -T db psql -U foundry -d foundry -v ON_ERROR_STOP=1)
+PSQL=(docker exec -i foundry-db psql -U foundry -d foundry -v ON_ERROR_STOP=1)
 
 echo "Row counts:"
 "${PSQL[@]}" -c 'SELECT (SELECT count(*) FROM "ChannelToken") AS channel_tokens, (SELECT count(*) FROM "CustomerIdentity") AS customer_identities;'
@@ -30,7 +30,7 @@ if [ "${1:-}" != "--drop" ]; then
 fi
 
 snap="dormant-tables-$(date -u +%Y%m%dT%H%M%SZ).sql"
-docker compose exec -T db pg_dump -U foundry -d foundry -t '"ChannelToken"' -t '"CustomerIdentity"' > "$snap"
+docker exec foundry-db pg_dump -U foundry -d foundry -t '"ChannelToken"' -t '"CustomerIdentity"' > "$snap"
 echo "Snapshot of both tables written to $snap (keep it until you're sure)."
 
 "${PSQL[@]}" <<'SQL'

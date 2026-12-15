@@ -6549,3 +6549,28 @@ tool reads only the client the asker may see. Base schema pushed, then this sche
 Tests: `src/lib/__tests__/client-facts.test.ts`,
 `src/server/dispatch/assistant/__tests__/client-facts-tool.test.ts`,
 `tests/isolation/client-facts.test.ts`, and the facts route added to the isolation write tests.
+
+---
+
+## §377 — The pre-deploy snapshot reaches the database by its container name
+
+The first deploy with the §353 snapshot step (the merge of §353–§376) stopped at it: "Could not
+snapshot the database before the schema push". Nothing broke, which is what the step is for: the
+running app stayed on the previous image and the schema was not pushed.
+
+The log showed 65 seconds between the database coming up and the error, so `pg_isready` failed all
+30 tries and `pg_dump` never ran. The database itself was fine (the app was serving from it). The
+VPS had a stray one-off container, `foundry-db-run-…`, from a `docker compose run db` that nothing
+in this repo issues: same image, about 3 MB of memory, no Postgres running in it. With one of those
+about, `docker compose exec db` can land on it rather than on `foundry-db`.
+
+- The snapshot, the readiness check and the pgvector step now use `docker exec foundry-db`, the
+  container name `docker-compose.yml` fixes, so a one-off can't be picked.
+- A failure now prints what went wrong: `pg_isready`'s last answer, or `pg_dump`'s own error.
+  Before, both were swallowed, so the log said only that it had failed.
+- `scripts/drop-dormant-tables.sh` does the same.
+- The stray container is left alone. It's someone's `docker compose run`, and the deploy no longer
+  cares about it. Remove it on the box when convenient: `docker rm -f` on its name from `docker ps`.
+
+Test: `src/__tests__/deploy-scripts.test.ts` fails if a deploy step reaches the database through
+`docker compose exec db` again.

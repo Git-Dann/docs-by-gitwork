@@ -252,6 +252,18 @@ describe("the repo's own files", () => {
     expect(wf).toContain("tail -n +4 | xargs -r rm -f");
   });
 
+  // §377: a stray `docker compose run db` one-off was picked by `compose exec db`, so pg_isready
+  // failed 30 times and the first deploy with the snapshot stopped. Reach it by container name.
+  it("deploy.yml reaches the database by container name, and says why a snapshot failed", () => {
+    const wf = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
+    expect(wf).not.toMatch(/docker compose exec[^\n]*\bdb\b/);
+    expect(wf).toContain("docker exec foundry-db pg_isready -U foundry -d foundry");
+    expect(wf).toContain("docker exec foundry-db pg_dump -U foundry -d foundry --format=custom");
+    expect(wf).toContain('head -c 2000 "$SNAP.err"');
+    const compose = readFileSync(join(ROOT, "docker-compose.yml"), "utf8");
+    expect(compose).toContain("container_name: foundry-db");
+  });
+
   // 20–23 Nov 2026: deploy/run-cron.sh was encoded but not checked out, so an EMPTY runner was
   // shipped, passed its exit-code-only smoke test, and every scheduled job ran a 0-byte script.
   it("deploy.yml checks out every file it encodes, and refuses an empty one", () => {
