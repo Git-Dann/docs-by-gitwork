@@ -15,8 +15,8 @@ export const TOOL_AREAS: ToolArea[] = [
     label: "Clients and team",
     match: /^(list_clients|create_client|update_client|set_client_status|get_client|add_to_client_team|remove_from_client_team|end_placement|list_members|whoami)$/,
   },
-  // §375: one search over what Foundry knows, the one Dispatch uses.
-  { id: "search", label: "Search", match: /^search_knowledge$/ },
+  // §375: one search over what Foundry knows, the one Dispatch uses; §374: a client's facts and decisions.
+  { id: "search", label: "Search and facts", match: /^(search_knowledge|get_client_facts)$/ },
   // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
   { id: "dispatch", label: "Dispatch", match: /dispatch/ },
   { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*dispatch).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
@@ -73,6 +73,7 @@ const TITLE_OVERRIDES: Record<string, string> = {
   promote_request: "Move request to the Board",
   ask_dispatch: "Ask Dispatch",
   search_knowledge: "Search what Foundry knows",
+  get_client_facts: "Read a client's facts and decisions",
   remember_for_dispatch: "Tell Dispatch to remember",
   draft_task_with_dispatch: "Draft a task with Dispatch",
   decide_dispatch_action: "Confirm or cancel a Dispatch change",
