@@ -345,6 +345,10 @@ model Workspace {
   /// included, so none of them ever sees the welcome page, its emails or the member panel.
   /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
   onboardingRequired            Boolean                    @default(false)
+  /// Gitwork's own demo business, "Demo Co" (§361): made by a platform admin from Settings → Labs →
+  /// Platform, seeded with invented data, and the only workspace that can be reset (deleted and
+  /// made again). The demo seed routes write here, never into Gitwork's workspace.
+  isDemo                        Boolean                    @default(false)
   /// Every step of /app/welcome done, or the owner pressed "I'm done".
   onboardingCompletedAt         DateTime?
   /// The owner chose "Skip for now": HQ stops offering the welcome page.

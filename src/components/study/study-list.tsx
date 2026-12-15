@@ -175,7 +175,8 @@ export function StudyList() {
 
   async function handleLoadDemo() {
     const result = await loadDemo();
-    router.push(`/app/study/${result.studyId}`);
+    // In Demo Co (§361): from another business the study isn't here to open.
+    if (!result.elsewhere) router.push(`/app/study/${result.studyId}`);
   }
 
   const personasById = Object.fromEntries((personas ?? []).map((p) => [p.id, p]));

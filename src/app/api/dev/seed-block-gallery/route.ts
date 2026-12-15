@@ -1,9 +1,10 @@
 import { Prisma } from "@prisma/client";
 import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
-import { apiOk, fromError } from "@/lib/api-response";
+import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { prisma } from "@/lib/prisma";
-import { ensureBaseRecords } from "@/server/bootstrap";
+import { demoSeedTarget, ensureDemoWorkspace } from "@/server/platform/demo-workspace";
 import { allocateDocumentNumber } from "@/server/documents";
 import {
   BLOCK_GALLERY_COSTS,
@@ -30,7 +31,20 @@ export async function POST(request: Request) {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
     const actor = await requirePlatformAdminOrServerKey(request);
 
-    const { workspace, user: workspaceOwner } = await ensureBaseRecords();
+    // Into Demo Co (§361): an invented client's proposal in Gitwork's Docs reached Money,
+    // Dispatch and the knowledge index.
+    const workspace = await ensureDemoWorkspace(actor?.id ?? null);
+    // A document needs an owner: the caller, else Demo Co's longest-standing member.
+    const ownerId =
+      actor?.id ??
+      (
+        await prisma.workspaceMember.findFirst({
+          where: { workspaceId: workspace.id, ...ACTIVE_MEMBER },
+          orderBy: { createdAt: "asc" },
+          select: { userId: true },
+        })
+      )?.userId;
+    if (!ownerId) return apiError("Make Demo Co from Platform first, so the gallery has an owner.", 409);
 
     await prisma.document.deleteMany({
       where: { workspaceId: workspace.id, title: BLOCK_GALLERY_TITLE },
@@ -42,7 +56,7 @@ export async function POST(request: Request) {
     const document = await prisma.document.create({
       data: {
         workspaceId: workspace.id,
-        ownerId: actor?.id ?? workspaceOwner.id,
+        ownerId,
         documentType: "PROPOSAL",
         documentNumber,
         status: "DRAFT",
@@ -95,6 +109,7 @@ export async function POST(request: Request) {
         proposal: serializeProposal(document),
         blockCount: sections.length,
         href: `/app/docs/${document.id}`,
+        ...demoSeedTarget(workspace.id, actor),
       },
       { status: 201 },
     );

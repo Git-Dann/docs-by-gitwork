@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef } from "react";
+import { useToast } from "@/components/ui/toast";
 import type { StudyListItem, StudyRecord } from "@/server/study";
 
 // ── Fetch helpers ─────────────────────────────────────────────────────────────
@@ -166,9 +167,14 @@ export function useStudyStream(studyId: string | null, onUpdate: (study: StudyRe
 
 export function useLoadStudyDemo() {
   const qc = useQueryClient();
+  const toast = useToast();
   return useMutation({
+    // Into Demo Co (§361); `elsewhere` when the caller is in another business.
     mutationFn: () =>
-      apiFetch<{ studyId: string }>("/api/dev/seed-study-demo", { method: "POST" }),
-    onSuccess: () => qc.invalidateQueries({ queryKey: ["study", "list"] }),
+      apiFetch<{ studyId: string; elsewhere: boolean }>("/api/dev/seed-study-demo", { method: "POST" }),
+    onSuccess: (data) => {
+      if (data.elsewhere) toast.success("Seeded into Demo Co", "Demo data goes into Demo Co, never your own business. Switch to it from the business switcher to see it.");
+      return qc.invalidateQueries({ queryKey: ["study", "list"] });
+    },
   });
 }

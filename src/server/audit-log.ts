@@ -44,6 +44,8 @@ export type AuditAction =
   | "platform.plan.created"
   | "platform.plan.updated"
   | "platform.plan.archived"
+  // Demo Co (§361): Gitwork's own demo business, made from Platform
+  | "platform.demo.created"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

@@ -103,10 +103,12 @@ export function LabsPanel() {
   const groups = GROUPS.filter((group) => !group.platformAdminOnly || isPlatformAdmin);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   async function createBlockGallery() {
     setBusy(true);
     setError(null);
+    setNotice(null);
     try {
       const response = await fetch("/api/dev/seed-block-gallery", { method: "POST" });
       const body = await response.json();
@@ -117,6 +119,13 @@ export function LabsPanel() {
       // click, because the gallery was built and the redirect was the only untested line.
       const href = typeof body?.href === "string" ? body.href : null;
       if (!href) throw new Error("The gallery was created but the server returned no link to it.");
+
+      // It's made in Demo Co (§361). From anywhere else its link would 404, so say where it is.
+      if (body?.elsewhere) {
+        setNotice("Made in Demo Co. Switch to Demo Co from the business switcher to open it.");
+        setBusy(false);
+        return;
+      }
 
       // Same tab: you asked for a document, so you get taken to it.
       window.location.href = href;
@@ -186,6 +195,7 @@ export function LabsPanel() {
                   {control(entry)}
                 </div>
                 {entry.action && error ? <p className="mt-2 text-sm text-[var(--danger-500)]">{error}</p> : null}
+                {entry.action && notice ? <p className="mt-2 text-sm text-[var(--text-2)]">{notice}</p> : null}
               </li>
             ))}
           </ul>

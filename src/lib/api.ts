@@ -1706,8 +1706,9 @@ export async function triggerDiscoveryKit(scanId: string): Promise<{ kit: Discov
   );
 }
 
-export async function loadDemoScan(): Promise<{ scanId: string }> {
-  return apiFetch<{ scanId: string }>("/api/dev/seed-demo", { method: "POST" });
+/** Seeds the demo scan into Demo Co (§361); `elsewhere` when the caller is in another business. */
+export async function loadDemoScan(): Promise<{ scanId: string; elsewhere: boolean }> {
+  return apiFetch<{ scanId: string; elsewhere: boolean }>("/api/dev/seed-demo", { method: "POST" });
 }
 
 export interface MonitorRecord {
@@ -5160,7 +5161,7 @@ export async function updateDevSignalNotice(content: NoticeContent) {
 }
 
 export async function seedDevSignalDemo() {
-  return apiFetch<{ created: number; skipped: number }>("/api/dev/seed-devsignal-demo", { method: "POST" });
+  return apiFetch<{ created: number; skipped: number; elsewhere: boolean }>("/api/dev/seed-devsignal-demo", { method: "POST" });
 }
 
 export async function clearDevSignalDemo() {

@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
 
 // Client-facing DTOs — redeclared here rather than imported from src/server/provenance/types so
 // client components never pull in a server-only module. Same convention as use-foreman.ts
@@ -159,6 +160,7 @@ export function useSetCountermarkSchedule() {
  */
 export function useSeedProvenanceDemo() {
   const qc = useQueryClient();
+  const toast = useToast();
   return useMutation({
     mutationFn: () =>
       apiFetch<{
@@ -167,8 +169,11 @@ export function useSeedProvenanceDemo() {
         standard: string;
         gradeMismatches: string[];
         note: string;
+        elsewhere: boolean;
       }>("/api/dev/seed-provenance-demo", { method: "POST" }),
-    onSuccess: () => {
+    onSuccess: (data) => {
+      // Into Demo Co (§361); `elsewhere` when the caller is in another business.
+      if (data.elsewhere) toast.success("Seeded into Demo Co", "Demo data goes into Demo Co, never your own business. Switch to it from the business switcher to see it.");
       void qc.invalidateQueries({ queryKey: KEY });
     },
   });

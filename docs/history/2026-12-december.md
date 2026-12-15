@@ -5568,3 +5568,43 @@ second to-do list in Commitments and two separate ways a client learned what we 
 Tests: Slack and lead items, their headlines, and the commitment move (own commitment only, never
 in a preview, note contents, the commitment closed) in `needs-you.test.ts` and
 `my-work-private.test.ts`.
+
+## §361 — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
+
+The fourth deep bet from the platform review. `/demo` is a fully mocked copy of the app; it can't
+show the AI working on real data, and it drifts from the live screens. And every demo seed route
+wrote invented records (a Pulse scan, a Study, DevSignal candidates, six countermarks, a proposal
+for an invented client) straight into Gitwork's own workspace, where Money, Dispatch, the
+knowledge index (§359) and the weekly emails read them as real.
+
+- **Demo Co** is a real workspace marked `Workspace.isDemo` (additive column). A platform admin
+  makes it from **Settings → Labs → Platform → Demo workspace**; they're added as its Super
+  Admin, so it's in their business switcher, and **Open Demo Co** switches to it.
+  `src/server/platform/demo-workspace.ts`, behind `GET`/`POST /api/platform/demo-workspace`
+  (`requirePlatformAdmin` on both).
+- **What it holds**, dated from the moment it's made: three clients with fifteen tasks (some
+  yours, one overdue, two blocked on the client), two leads with a follow-up each (one overdue),
+  two summarised calls with action items, two suggested commitments, the Pulse scan, the Study
+  and the DevSignal candidates. `src/lib/demo-workspace-data.ts`. Every name is invented and every
+  address is on an `.example` domain; it has no Slack, Google or GitHub connection, so nothing in
+  it can reach a person.
+- **AI**: it may use the platform's keys (`platformAiKeysAllowed`), so Dispatch can be shown. A
+  customer business still never can; Demo Co is Gitwork's own, run by Gitwork.
+- **Reset** deletes Demo Co and makes it again. The delete names `isDemo: true` and the demo's
+  slug, so it can't reach another business, and a real business that holds `demo-co` is refused
+  rather than reset.
+- **Every demo seed route writes into Demo Co**: `seed-demo` (Pulse), `seed-study-demo`,
+  `seed-devsignal-demo`, `seed-provenance-demo` and `seed-block-gallery`. The Pulse and Study seed
+  bodies moved to `src/server/demo-seeds/` so the builder can call them. `seed-team` and
+  `seed-starters-demo` stay where they were: one is Gitwork's real roster, the other the Starters
+  catalogue every business gets. The buttons that call them (Provenance, Study, DevSignal, the
+  gallery in Labs) say "Seeded into Demo Co" when you're in another business, instead of opening a
+  link that would 404. Records the old routes already wrote into Gitwork's workspace are still
+  there; this doesn't remove them.
+
+Checked on a real Postgres with the two-business fixtures: Demo Co made with the counts above, a
+second call adds a member without seeding again, Needs you in Demo Co shows the overdue follow-up
+and both suggestions, accepting one makes the My work to-do and closes it, another member can't
+take it, reset removes everything added during a demo (My work included), and neither other
+business changes. Tests: `demo-workspace.test.ts` (every demo seed route targets Demo Co, the one
+guarded delete, `.example` addresses only, the "elsewhere" answer).

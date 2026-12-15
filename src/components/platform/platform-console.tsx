@@ -33,6 +33,7 @@ import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
 import { BusinessBilling } from "@/components/platform/business-billing";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
+import { DemoWorkspacePanelBody } from "@/components/platform/demo-workspace-panel";
 
 function Panel({
   number,
@@ -726,7 +727,11 @@ export function PlatformConsole() {
         <PlansPanelBody />
       </Panel>
 
-      <Panel number="03" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
+      <Panel number="03" title="Demo workspace">
+        <DemoWorkspacePanelBody />
+      </Panel>
+
+      <Panel number="04" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
         {audit.isPending ? (
           <p className="text-sm text-[var(--text-3)]">Loading…</p>
         ) : audit.isError ? (
