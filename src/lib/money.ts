@@ -12,10 +12,14 @@
  *  - Any other line is a one-off, earned in the month the document was accepted.
  *  - A line marked recurring is a monthly fee with no end date.
  *  - Values are after the document's discount and without VAT.
- *  - This is revenue the documents commit to, not invoices. Foundry doesn't invoice.
+ *  - This is revenue the documents commit to, not invoices. Press invoices are shown on their
+ *    own and never added to it (src/lib/money-press.ts, §358).
+ *  - Press quotes are deals too, worth their lines before VAT, earned once (§358).
  *  - Other currencies are converted at the day's rate; when there's no rate, the amount is
  *    left out of totals and the page says how much.
  */
+
+import type { BillingSummary } from "@/lib/money-press";
 
 export type CostKind = "ONE_OFF" | "RECURRING";
 
@@ -233,6 +237,8 @@ export interface MoneySummary {
   fxAsOf: string | null;
   /** Set when the rate service could not be read at all — not the same as 'no rate for X'. */
   fxError: string | null;
+  /** Press invoices (§358): invoiced, paid, outstanding. Absent where nothing reads them (the demo). */
+  billing?: BillingSummary;
 }
 
 export const PAST_MONTHS = 12;

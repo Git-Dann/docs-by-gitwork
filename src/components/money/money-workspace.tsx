@@ -3,8 +3,9 @@
 /**
  * Money (/app/money): revenue under contract, what's still to bill, what's been won and what's
  * in the pipeline. Super Admins and people granted `clients.viewFinancials` only: the page and
- * the API both check. Every figure is worked out from accepted documents (src/lib/money.ts) and
- * the page says how, so nobody mistakes it for invoices.
+ * the API both check. Every figure is worked out from accepted documents and won Press quotes
+ * (src/lib/money.ts, src/lib/money-press.ts) and the page says how. Press invoices have their own
+ * card, Billing, and never add to revenue (§358).
  */
 
 import Link from "next/link";
@@ -19,6 +20,7 @@ import { Skeleton } from "@/components/ui/motion/skeleton";
 import { Segmented } from "@/components/ui/segmented";
 import { TileHeader } from "@/components/dashboard/tile-header";
 import { formatMoney, monthLabel, type MoneySummary } from "@/lib/money";
+import type { BillingSummary } from "@/lib/money-press";
 import { RecordDealDialog } from "@/components/money/record-deal-dialog";
 import { ProjectsBudgetTable } from "@/components/money/projects-budget-table";
 
@@ -62,6 +64,7 @@ export function MoneyView({ m }: { m: MoneySummary }) {
       <ClientsTable m={m} index={3} />
       <ProjectsBudgetTable index={4} />
       <Deals m={m} index={5} />
+      {m.billing ? <Billing b={m.billing} index={6} /> : null}
       <HowWorkedOut m={m} />
     </div>
   );
@@ -460,6 +463,55 @@ function DealRow({ href, title, client, meta, amount }: { href: string; title: s
   );
 }
 
+// ── Billing (Press invoices, §358) ─────────────────────────────────────────────
+
+const STATE_LABEL = { overdue: "Overdue", due: "Due", unknown: "No due date" } as const;
+
+function Billing({ b, index }: { b: BillingSummary; index: number }) {
+  const fmt = (v: number) => formatMoney(v, b.currency, { compact: true });
+  const day = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return (
+    <section className="widget-card" aria-label="Billing" data-money-billing>
+      <TileHeader index={index} label="Billing" />
+      <div className="grid grid-cols-2 xl:grid-cols-4">
+        <Figure
+          label="Outstanding"
+          value={<Money value={b.outstanding} base={b.currency} />}
+          note={`${b.outstandingCount} unpaid ${b.outstandingCount === 1 ? "invoice" : "invoices"}`}
+        />
+        <Figure
+          label="Overdue"
+          value={<span className={b.overdue > 0 ? "text-[var(--danger-500)]" : undefined}>{fmt(b.overdue)}</span>}
+          note={b.overdueCount ? `${b.overdueCount} past their due date` : "Nothing past its due date"}
+        />
+        <Figure
+          label="Invoiced, last 12 months"
+          value={<Money value={b.invoicedLast12} base={b.currency} />}
+          note={`${b.invoicesLast12} ${b.invoicesLast12 === 1 ? "invoice" : "invoices"}, with VAT`}
+        />
+        <Figure label="Paid, last 12 months" value={<Money value={b.paidLast12} base={b.currency} />} note="Invoices marked paid" />
+      </div>
+      <ul className="divide-y divide-[var(--border-1)] border-t border-[var(--border-1)]">
+        {b.open.map((inv) => (
+          <DealRow
+            key={inv.id}
+            href={`/app/docs/${inv.id}`}
+            title={[inv.number, inv.title].filter(Boolean).join(" · ")}
+            client={inv.clientName}
+            meta={inv.dueAt ? `${STATE_LABEL[inv.state]} ${day(inv.dueAt)}` : STATE_LABEL[inv.state]}
+            amount={inv.total == null ? "No priced lines" : formatMoney(inv.total, b.currency)}
+          />
+        ))}
+        {b.open.length === 0 ? (
+          <li className="px-4 py-6 text-sm text-[var(--text-3)]">
+            {b.invoicesLast12 ? "Every invoice is paid." : "No invoices yet. Invoices written in Press from the business suite show here."}
+          </li>
+        ) : null}
+      </ul>
+    </section>
+  );
+}
+
 // ── The rules, in words ────────────────────────────────────────────────────────
 
 function HowWorkedOut({ m }: { m: MoneySummary }) {
@@ -481,7 +533,13 @@ function HowWorkedOut({ m }: { m: MoneySummary }) {
         <summary className="cursor-pointer select-none font-medium text-[var(--text-2)]">How these figures are worked out</summary>
         <ul className="mt-2 list-disc space-y-1 pl-5">
           <li>Each accepted or signed document with a costing block is a schedule: a role at a monthly rate earns that rate each month for its months, starting the month it was accepted. Any other line is earned once, that month.</li>
+          <li>A Press quote is a deal worth its lines before VAT, earned once, in the month it was accepted, signed or invoiced, whichever came first. A quote shared or sent for signature in the last 120 days, and not yet decided, is in the pipeline.</li>
           <li>Values are after the document&apos;s discount and without VAT. This is what the documents commit to, not invoices.</li>
+          <li>
+            Billing reads Press invoices, with VAT. They are never added to revenue, so a quote and the invoices raised from it aren&apos;t counted twice.
+            An invoice is overdue from the day after its due date, until it is marked paid.
+            {m.billing?.unpriced ? ` ${m.billing.unpriced} ${m.billing.unpriced === 1 ? "invoice was" : "invoices were"} written without priced lines, so ${m.billing.unpriced === 1 ? "its amount isn't" : "their amounts aren't"} known.` : ""}
+          </li>
           <li>A proposal and a statement of work for the same job are both counted if both were accepted.</li>
           <li>A deal recorded by hand or from a file is saved as an accepted document labelled “Recorded deal”. Archive it in Docs to take it out.</li>
           <li>
@@ -523,6 +581,9 @@ export function summaryText(m: MoneySummary): string {
       ? `Margin this month: ${f(m.margin)}${m.marginShare != null ? ` (${Math.round(m.marginShare * 100)}%)` : ""} after ${f(m.teamCost)} of team cost`
       : null,
     `Pipeline: ${f(m.pipeline)} across ${m.pipelineDeals} sent ${m.pipelineDeals === 1 ? "document" : "documents"}`,
+    m.billing && m.billing.outstandingCount
+      ? `Outstanding invoices: ${formatMoney(m.billing.outstanding, m.billing.currency)} across ${m.billing.outstandingCount}${m.billing.overdueCount ? `, ${formatMoney(m.billing.overdue, m.billing.currency)} overdue` : ""}`
+      : null,
     top.length ? `Largest this month: ${top.map((c) => `${c.name} ${f(c.thisMonth)}`).join(", ")}` : null,
   ]
     .filter(Boolean)

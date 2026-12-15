@@ -7,7 +7,9 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { computeClientFinancials } from "@/server/client-metrics";
 import { loadFxRates } from "@/server/fx";
-import { docTerms, summariseMoney, type MoneySummary, type DocLine } from "@/lib/money";
+import { docTerms, summariseMoney, type MoneySummary, type DocLine, type PipelineDoc, type WonDoc } from "@/lib/money";
+import { INVOICE_TEMPLATES } from "@/lib/press-billing";
+import { QUOTE_TEMPLATE, invoicedQuotes, pressMoney, summariseBilling, type SuiteRow } from "@/lib/money-press";
 
 export const LINE_SELECT = { itemName: true, quantity: true, unitCost: true, subtotal: true, costKind: true } as const satisfies Prisma.CostLineItemSelect;
 
@@ -80,9 +82,11 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
     loadFxRates("GBP"),
   ]);
 
-  const team = await computeClientFinancials(workspaceId, clients);
+  const [team, suiteRows] = await Promise.all([computeClientFinancials(workspaceId, clients), loadSuiteMoneyRows(workspaceId, twoYearsAgo)]);
+  const press = pressMoney(suiteRows, now);
+  const names = new Map(clients.map((c) => [c.id, c.name]));
 
-  return summariseMoney({
+  const summary = summariseMoney({
     now,
     fx,
     clients: clients.map((c) => {
@@ -96,21 +100,85 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
         retainerDaysUsed: c.retainerDaysUsed,
       };
     }),
-    won: wonRaw.map((d) => ({
+    won: wonRaw.map((d): WonDoc => ({
       id: d.id,
       title: d.title,
       clientId: d.clientId,
       wonAt: (d.acceptedAt ?? d.signatureRequests[0]?.completedAt ?? d.updatedAt).toISOString(),
       terms: docTerms(lines(d.costLineItems as RawLine[]), costingOf(d.sections)),
       recorded: Boolean(d.metadata && typeof d.metadata === "object" && "recordedDeal" in d.metadata),
-    })),
-    pipeline: pipelineRaw.map((d) => ({
+    })).concat(press.won),
+    pipeline: pipelineRaw.map((d): PipelineDoc => ({
       id: d.id,
       title: d.title,
       clientId: d.clientId,
       sharedAt: d.sharedAt?.toISOString() ?? null,
       viewed: Boolean(d.firstViewedAt),
       terms: docTerms(lines(d.costLineItems as RawLine[]), costingOf(d.sections)),
-    })),
+    })).concat(press.pipeline),
   });
+  return { ...summary, billing: summariseBilling(press.invoices, names, now) };
+}
+
+export const SUITE_ROW_SELECT = {
+  id: true,
+  title: true,
+  clientId: true,
+  documentNumber: true,
+  metadata: true,
+  status: true,
+  acceptedAt: true,
+  declinedAt: true,
+  sharedAt: true,
+  firstViewedAt: true,
+  createdAt: true,
+  updatedAt: true,
+  signatureRequests: {
+    where: { status: { in: ["COMPLETED", "SENT"] } },
+    select: { status: true, completedAt: true, sentAt: true },
+  },
+} as const satisfies Prisma.DocumentSelect;
+
+/**
+ * Press quotes written since `since`, and every Press invoice (§358): invoices are read whatever
+ * their age, so an old debt never drops out of "outstanding". An archived document is withdrawn,
+ * as for Blocks.
+ */
+export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Promise<SuiteRow[]> {
+  const rows = await prisma.document.findMany({
+    where: {
+      workspaceId,
+      documentType: "PRESS",
+      archivedAt: null,
+      status: { not: "ARCHIVED" },
+      OR: [
+        { AND: [{ metadata: { path: ["pressSuite"], equals: QUOTE_TEMPLATE } }, { createdAt: { gte: since } }] },
+        ...[...INVOICE_TEMPLATES].map((t) => ({ metadata: { path: ["pressSuite"], equals: t } })),
+      ],
+    },
+    select: SUITE_ROW_SELECT,
+    orderBy: { createdAt: "asc" },
+    take: 2000,
+  });
+  return rows.map((r) => ({ ...r, status: String(r.status) }));
+}
+
+/**
+ * When each of these Press quotes was first invoiced (§358): an invoice raised from a quote is the
+ * sign it was accepted. Only this workspace's live invoices count.
+ */
+export async function quotesInvoicedAt(workspaceId: string, quoteIds: string[]): Promise<Map<string, Date>> {
+  const ids = [...new Set(quoteIds)].slice(0, 200);
+  if (!ids.length) return new Map();
+  const rows = await prisma.document.findMany({
+    where: {
+      workspaceId,
+      documentType: "PRESS",
+      archivedAt: null,
+      OR: ids.map((id) => ({ metadata: { path: ["pressSuiteFrom"], equals: id } })),
+    },
+    select: { metadata: true, createdAt: true },
+    take: 1000,
+  });
+  return invoicedQuotes(rows);
 }

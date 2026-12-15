@@ -12,7 +12,8 @@ import { prisma } from "@/lib/prisma";
 import { NotFoundError } from "@/server/auth/effective-user";
 import { normalizeToMonthly } from "@/server/rate-card";
 import { loadFxRates } from "@/server/fx";
-import { LINE_SELECT, costingOf, lines, type RawLine } from "@/server/money";
+import { LINE_SELECT, costingOf, lines, quotesInvoicedAt, type RawLine } from "@/server/money";
+import { isPressQuote, pressQuoteTerms, quoteWonAt } from "@/lib/money-press";
 import { docTerms, type FxRates } from "@/lib/money";
 import { releaseLabel } from "@/lib/tasks/releases";
 import {
@@ -58,12 +59,13 @@ type ProjectRow = Prisma.ProjectGetPayload<{ select: typeof PROJECT_SELECT }>;
 const DOC_BASE_SELECT = {
   id: true,
   title: true,
+  metadata: true,
   clientId: true,
   archivedAt: true,
   status: true,
   acceptedAt: true,
   updatedAt: true,
-  signatureRequests: { where: { status: "COMPLETED" }, select: { completedAt: true }, orderBy: { completedAt: "asc" }, take: 1 },
+  signatureRequests: { where: { status: "COMPLETED" }, select: { status: true, completedAt: true, sentAt: true }, orderBy: { completedAt: "asc" }, take: 1 },
 } as const satisfies Prisma.DocumentSelect;
 
 const DOC_MONEY_SELECT = {
@@ -72,8 +74,16 @@ const DOC_MONEY_SELECT = {
   sections: { where: { key: "costing" }, select: { data: true }, take: 1 },
 } as const satisfies Prisma.DocumentSelect;
 
-type DocRow = Prisma.DocumentGetPayload<{ select: typeof DOC_BASE_SELECT }>;
-type DocMoneyRow = Prisma.DocumentGetPayload<{ select: typeof DOC_MONEY_SELECT }>;
+/** `invoicedAt`: when a Press quote was first invoiced (§358), added after the read. */
+type DocRow = Prisma.DocumentGetPayload<{ select: typeof DOC_BASE_SELECT }> & { invoicedAt?: Date | null };
+type DocMoneyRow = Prisma.DocumentGetPayload<{ select: typeof DOC_MONEY_SELECT }> & { invoicedAt?: Date | null };
+
+/** Adds when each Press quote among these documents was first invoiced. */
+async function withInvoiced<T extends { id: string; metadata: unknown }>(workspaceId: string, docs: T[]): Promise<Array<T & { invoicedAt: Date | null }>> {
+  const quotes = docs.filter((d) => isPressQuote(d.metadata)).map((d) => d.id);
+  const invoiced = await quotesInvoicedAt(workspaceId, quotes);
+  return docs.map((d) => ({ ...d, invoicedAt: invoiced.get(d.id) ?? null }));
+}
 
 const PLACEMENT_SELECT = {
   clientId: true,
@@ -88,13 +98,18 @@ const PLACEMENT_SELECT = {
   },
 } as const satisfies Prisma.PlacementSelect;
 
-/** Accepted, or signed through DocuSeal: the same "won" Money uses. */
+/** Accepted, signed through DocuSeal, or (a Press quote) invoiced: the same "won" Money uses. */
 function isWon(d: DocRow): boolean {
-  return Boolean(d.acceptedAt) || d.status === "ACCEPTED" || d.signatureRequests.length > 0;
+  return Boolean(d.acceptedAt) || d.status === "ACCEPTED" || d.signatureRequests.length > 0 || Boolean(d.invoicedAt);
 }
 
 function wonAt(d: DocRow): Date {
-  return d.acceptedAt ?? d.signatureRequests[0]?.completedAt ?? d.updatedAt;
+  return quoteWonAt({ ...d, status: String(d.status) }, d.invoicedAt) ?? d.updatedAt;
+}
+
+/** A document's terms: a Press quote's priced lines (§358), else its Blocks costing. */
+function termsOf(doc: DocMoneyRow) {
+  return pressQuoteTerms(doc.metadata) ?? docTerms(lines(doc.costLineItems as RawLine[]), costingOf(doc.sections));
 }
 
 /** The budget a project gets: from its document, else typed by hand. With the reason when the document gives none. */
@@ -105,8 +120,8 @@ function budgetOf(
   if (p.documentId) {
     if (!doc) return { budget: null, problem: "The linked document can't be found." };
     if (doc.archivedAt) return { budget: null, problem: "The linked document was archived, so it gives no budget." };
-    if (!isWon(doc)) return { budget: null, problem: "The linked document hasn't been accepted or signed yet." };
-    const terms = docTerms(lines(doc.costLineItems as RawLine[]), costingOf(doc.sections));
+    if (!isWon(doc)) return { budget: null, problem: "The linked document hasn't been accepted, signed or invoiced yet." };
+    const terms = termsOf(doc);
     if (!(terms.total > 0)) return { budget: null, problem: "The linked document has no costs." };
     return { budget: { amount: terms.total, currency: terms.currency, source: "document" }, problem: null };
   }
@@ -178,7 +193,7 @@ async function buildProjects(
     const found = opts.financials
       ? await prisma.document.findMany({ where: { id: { in: docIds }, workspaceId, clientId: { in: clientIds } }, select: DOC_MONEY_SELECT })
       : await prisma.document.findMany({ where: { id: { in: docIds }, workspaceId, clientId: { in: clientIds } }, select: DOC_BASE_SELECT });
-    for (const d of found) docs.set(d.id, d);
+    for (const d of await withInvoiced<DocRow>(workspaceId, found)) docs.set(d.id, d);
   }
 
   // Money: placements across the projects' clients, and rates for each budget currency.
@@ -321,21 +336,27 @@ export async function loadProjectBudgets(workspaceId: string, now: Date = new Da
     }));
 }
 
-/** Accepted or signed documents of a client, for "Link a document". */
+/** Accepted, signed or invoiced documents of a client, for "Link a document". */
 export async function linkableDocuments(workspaceId: string, clientId: string, opts: { financials: boolean }): Promise<LinkableDocument[]> {
   const docs = await prisma.document.findMany({
     where: {
       workspaceId,
       clientId,
       archivedAt: null,
-      OR: [{ acceptedAt: { not: null } }, { status: "ACCEPTED" }, { signatureRequests: { some: { status: "COMPLETED" } } }],
+      OR: [
+        { acceptedAt: { not: null } },
+        { status: "ACCEPTED" },
+        { signatureRequests: { some: { status: "COMPLETED" } } },
+        // A Press quote counts once it's invoiced (§358); filtered below.
+        { documentType: "PRESS", metadata: { path: ["pressSuite"], equals: "quote" } },
+      ],
     },
     select: DOC_MONEY_SELECT,
     orderBy: { updatedAt: "desc" },
-    take: 50,
+    take: 100,
   });
-  return docs.map((d) => {
-    const terms = opts.financials ? docTerms(lines(d.costLineItems as RawLine[]), costingOf(d.sections)) : null;
+  return (await withInvoiced(workspaceId, docs)).filter(isWon).slice(0, 50).map((d) => {
+    const terms = opts.financials ? termsOf(d) : null;
     return {
       id: d.id,
       title: d.title,
@@ -346,12 +367,13 @@ export async function linkableDocuments(workspaceId: string, clientId: string, o
   });
 }
 
-/** A document can be linked when it belongs to this client, isn't archived and was accepted or signed. */
+/** A document can be linked when it belongs to this client, isn't archived and was accepted, signed or (a Press quote) invoiced. */
 async function assertLinkableDocument(workspaceId: string, clientId: string, documentId: string): Promise<void> {
-  const d = await prisma.document.findFirst({ where: { id: documentId, workspaceId }, select: { ...DOC_BASE_SELECT } });
+  const found = await prisma.document.findFirst({ where: { id: documentId, workspaceId }, select: { ...DOC_BASE_SELECT } });
+  const d = found ? (await withInvoiced(workspaceId, [found]))[0] : null;
   if (!d || d.clientId !== clientId) throw new ProjectError("That document isn't on this client.", 400);
   if (d.archivedAt) throw new ProjectError("That document is archived.", 400);
-  if (!isWon(d)) throw new ProjectError("Only an accepted or signed document can set a project's budget.", 400);
+  if (!isWon(d)) throw new ProjectError("Only an accepted, signed or invoiced document can set a project's budget.", 400);
 }
 
 /** A project id a task, release or category may point at: live and on the same client. */

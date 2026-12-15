@@ -5451,3 +5451,31 @@ The AI second-brain quick wins from the §353 review.
 
 Tests: `library-candidates`, `search-project-words`, `meetings-search-words`, `client-timeline`
 and `budget-hard-stop`.
+
+## §358 — Money reads Press: quotes are deals, invoices are billing
+
+Deep bet 2 from the §353 review. Since §341 new deals are written as Press quotes and invoices,
+which keep their priced lines on `metadata.pressSuiteMoney`, and Money and Projects read only
+Blocks cost lines. So every new deal was invisible to Money. The rules are in
+`src/lib/money-press.ts` (pure, tested); the reads are in `src/server/money.ts`.
+
+- **A Press quote is a deal**, worth its lines before VAT, earned once. It is **won** the first
+  time it is accepted, signed through DocuSeal or **invoiced** ("Invoice this quote", §340).
+  Invoicing is the clearest sign it was agreed, and most quotes are agreed by email, not in
+  Foundry. An undecided quote shared or sent for signature in the last 120 days is pipeline.
+- **Invoices are billing, never revenue.** Money's revenue figures come from what documents
+  commit to, so adding invoices would count a quote and its invoices twice. A new **Billing**
+  card shows outstanding, overdue, invoiced and paid (with VAT, because that's what is owed) and
+  lists unpaid invoices, overdue first. Every invoice is read whatever its age, so an old debt
+  never drops out of "outstanding". Overdue follows `paymentState` (§342): from the day after
+  the due date, London time. "Copy as an update" adds an outstanding line.
+- **Projects**: a project can link a Press quote once it's won, and takes its budget from the
+  quote's lines (`termsOf` in `projects.ts`). "Link a document" lists invoiced quotes.
+- **Not counted**: credit notes are written without priced lines, so they don't reduce
+  "invoiced"; an invoice written without priced lines is counted but its amount isn't known, and
+  the page says how many. Suite money is in pounds.
+
+Checked on a real Postgres: the JSON-path reads return the right rows, a business's invoice
+can't mark another business's quote won, and an invoiced quote can be linked to a project.
+
+Tests: `src/lib/__tests__/money-press.test.ts`.
