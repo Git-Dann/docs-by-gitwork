@@ -129,7 +129,7 @@ So for any visual change:
    `npm run audit:clipping http://localhost:3000/<path>`, self-test it first. Repeat it with
    `--theme=dark` (or open a `/demo` page with `?theme=dark`): the demo follows the theme, so
    dark mode can be checked like light (CLAUDE.md §131). Public pages
-   (`/`, `/pulse-overview`, `/api-docs`, `/context`, `/embed/*`, `/docs/[token]`,
+   (`/`, `/production-ready`, `/api-docs`, `/context`, `/embed/*`, `/docs/[token]`,
    `/timeline/[token]`, `/report/[token]`, `/login`) can be driven headlessly; Chromium is
    preinstalled.
 4. **Deck** has its own gate: `npm run deck:verify` (and rebuild + commit `public/deck/index.html`

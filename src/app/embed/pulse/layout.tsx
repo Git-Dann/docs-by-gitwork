@@ -2,8 +2,8 @@ import type { Metadata } from "next";
 import type { ReactNode } from "react";
 import { ADVERTISED_CHECK_COUNT_LABEL } from "@/server/checks-registry";
 
-// The embed is the widget surface (the indexable marketing pages are /pulse-overview
-// and /production-ready).
+// The embed is the widget surface (the indexable marketing page is /production-ready;
+// /pulse-overview redirects there since §370).
 //
 // The description claimed "100+" checks while the registry held over 1,600 and every
 // other surface said so — an understatement, but really just a number nobody

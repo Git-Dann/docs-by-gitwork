@@ -68,7 +68,7 @@ const SEEDS = [
   '/demo/backstage', '/demo/wiki', '/demo/studio', '/demo/devsignal', '/demo/pulse',
   '/demo/pulse/monitors', '/demo/pulse/portfolio', '/demo/pulse/compare', '/demo/pulse/growth',
   '/demo/pulse-embed', '/demo/Northwind',
-  '/portal/login', '/login', '/pulse-overview', '/production-ready', '/pulse/features', '/api-docs',
+  '/portal/login', '/login', '/production-ready', '/pulse/features', '/api-docs',
   '/embed/pulse',
 ]
 

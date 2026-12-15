@@ -159,6 +159,12 @@ const nextConfig: NextConfig = {
       // and `/clients` stays free if it's ever wanted for something real.
       { source: "/clients", destination: "/app/portal", permanent: false },
       { source: "/clients/:path*", destination: "/app/portal/:path*", permanent: false },
+      // The old Pulse pitch page (§370). /production-ready says the same thing and is the one
+      // public page about Pulse (§251, §253); this one had been noindex since then. Permanent, so
+      // a shared link and anything a search engine kept land on the page that replaced it. The
+      // second line catches its old OG image and anything else under it.
+      { source: "/pulse-overview", destination: "/production-ready", permanent: true },
+      { source: "/pulse-overview/:path*", destination: "/production-ready", permanent: true },
     ];
   },
   async headers() {
@@ -236,8 +242,9 @@ const nextConfig: NextConfig = {
       },
       {
         // The public Pulse scanner is a lead-gen widget for the gitwork.co.uk marketing
-        // site — restricted to Gitwork's own domains, plus 'self' so /pulse-overview's
-        // same-origin self-embed keeps working. No X-Frame-Options here (it can't
+        // site — restricted to Gitwork's own domains, plus 'self' for the same-origin previews
+        // (/app/pulse/embed's settings preview and /demo/pulse-embed; /pulse-overview's was the
+        // first, and is gone, §370). No X-Frame-Options here (it can't
         // express this multi-origin allow-list the way CSP frame-ancestors can).
         source: "/embed/:path*",
         headers: [{ key: "Content-Security-Policy", value: "frame-ancestors 'self' https://gitwork.co.uk https://www.gitwork.co.uk;" }],

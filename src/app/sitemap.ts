@@ -12,9 +12,9 @@ const BASE = "https://foundry.gitwork.co.uk";
  *
  * Every route absent from this list is absent on purpose: session-gated (/app, /deck, /edge),
  * token-gated (/docs, /report, /sign, /onboarding, /timeline, /brand, /wiki, /vet),
- * deliberately unsearchable (/demo), an auth entry point, or noindex (/pulse-overview,
- * /pulse/features — internal pitch pages). A URL must never be both listed here and
- * disallowed in robots.ts; robots-sitemap.test.ts enforces it.
+ * deliberately unsearchable (/demo), an auth entry point, or noindex (/pulse/features, an
+ * internal pitch page). /pulse-overview redirects to /production-ready since §370. A URL must
+ * never be both listed here and disallowed in robots.ts; robots-sitemap.test.ts enforces it.
  *
  * The Markdown twin is NOT listed: it is an alternate representation of the page (linked
  * from it with rel="alternate" and sending a canonical Link header back to it), and listing

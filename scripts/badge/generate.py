@@ -25,7 +25,7 @@ card renderers, print-to-PDF.
 
 So the static build is the default and the one that goes on someone else's site,
 and the animated build is for surfaces we control (the Pulse report,
-/pulse-overview, a proposal) where a real person scrolls it into view and the
+/production-ready, a proposal) where a real person scrolls it into view and the
 browser starts the timeline exactly then.
 
 The two share one geometry: the static build is the animated one with the

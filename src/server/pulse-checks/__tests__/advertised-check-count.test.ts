@@ -6,7 +6,7 @@ import { llmsTxt } from "@/app/production-ready/formats";
 
 // ─────────────────────────────────────────────────────────────────────────────
 // The same product was simultaneously advertised as "150+", "450+", "500+",
-// "900" and "100+ checks" across /context, /pulse-overview, the OG image, the
+// "900" and "100+ checks" across /context, /pulse-overview (gone, §370), the OG image, the
 // embed widget and the results email a visitor actually receives — against a real
 // registry of 1,646. The email was the worst: it understated by 16x.
 //
@@ -43,8 +43,12 @@ describe("the advertised count is derived and can only understate", () => {
 
 describe("no surface hardcodes a stale count", () => {
   const FILES = [
-    "src/app/pulse-overview/page.tsx",
-    "src/app/pulse-overview/opengraph-image.tsx",
+    // /pulse-overview's page and OG image were here until §370 redirected it to /production-ready.
+    "src/app/production-ready/page.tsx",
+    "src/app/production-ready/content.ts",
+    "src/app/embed/pulse/layout.tsx",
+    "src/app/embed/pulse/page.tsx",
+    "src/app/login/page.tsx",
     // leads.ts left this list in October 2026: the report email no longer quotes a check count.
   ];
 

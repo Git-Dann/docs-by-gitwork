@@ -442,7 +442,7 @@ export function PublicScanner({ variant = "embed", defaultSource, checkCountLabe
   }, [emailAlreadyUsed]);
 
   // Which site referred this embed — attributes leads to a placement in the Foundry
-  // leads dashboard. Same-origin (e.g. /pulse-overview's self-embed) or no referrer
+  // leads dashboard. Same-origin (e.g. the settings preview at /app/pulse/embed) or no referrer
   // falls back to "foundry-demo".
   useEffect(() => {
     // The caller already told us which door this is — believe it, and do not let a

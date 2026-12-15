@@ -193,7 +193,7 @@ Two consequences:
 
 - If a change only got a typecheck and a careful read, **say exactly that.** Then hand over a
   precise capture list: the page, 2–3 viewports, the specific elements to look at.
-- Public pages *can* be driven headlessly — `/`, `/pulse-overview`, `/production-ready`,
+- Public pages *can* be driven headlessly — `/`, `/production-ready`,
   `/api-docs`, `/context`, `/login`, `/embed/*`, and the tokenised `/docs/`, `/timeline/`,
   `/report/` pages. Run `npm run audit:clipping <url>` against them. It needs `npm i --no-save playwright-core` plus a
   Chromium; in a Claude Code web session one is already installed, locally you may need
