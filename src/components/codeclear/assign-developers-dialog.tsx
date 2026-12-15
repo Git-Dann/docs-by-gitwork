@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Who works on a client, as a list you tick (§357). One dialog, opened from Portal's Developers
+ * Who works on a client, as a list you tick (§358). One dialog, opened from Portal's Developers
  * card and from a client's column in Staff → Pipeline, so a developer can be placed from where
  * you are looking at the client rather than only by dragging a card.
  *
