@@ -5351,3 +5351,13 @@ change them.
 
 Tests: `src/lib/__tests__/staff-cards.test.ts` (grouping by client and department, the client
 and login filters).
+
+## §360 — Team tiles stay small, and a chart with no lines wraps
+
+The §358 tiles were square and four across, so on a wide screen each was ~450px tall and mostly
+empty. They're now a fixed size (`repeat(auto-fill, minmax(176px, 1fr))`, two-up on a phone),
+with a shorter banner and a smaller photo, and no longer forced square.
+
+A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
+(Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
+"Nobody reports to anyone yet. Use Edit chart to draw the lines."
