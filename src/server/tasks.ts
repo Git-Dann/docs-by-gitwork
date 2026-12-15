@@ -796,6 +796,7 @@ export class AssigneeNotMemberError extends Error {
 export async function assertAssigneesInWorkspace(workspaceId: string, ids: readonly string[] | undefined | null): Promise<void> {
   const wanted = [...new Set((ids ?? []).filter(Boolean))];
   if (!wanted.length) return;
+  // includes-archived: a task may still name someone who has since left; re-saving it must not fail.
   const found = await prisma.workspaceMember.findMany({
     where: { workspaceId, userId: { in: wanted } },
     select: { userId: true },
