@@ -662,6 +662,14 @@ npm run deck:verify  # Deck's own regression gate (see §30)
 - Use Anthropic embeddings API or OpenAI text-embedding-3-small
 - Enable semantic search across client conversation history in Care module
 
+### Other LLMs for Dispatch and the phone assistant (next, Dec 2026)
+- A business may sign up with any provider, but Dispatch (`dispatch/assistant/loop.ts`) and the
+  Foundry OS assistant (`os/assistant.ts`) call Anthropic's tool-use API directly, so without an
+  Anthropic key they refuse ("needs an Anthropic key")
+- Put a provider-neutral tool loop behind both (OpenAI and Gemini tool calling first), keeping
+  scope, approvals, the price rule, prompt caching where the provider has it, and the hard stop
+- Embeddings already follow the workspace's provider, and the AI budget counts every provider (Dec 2026)
+
 ### Backstage v2 ideas (post-MVP)
 - Per-leave-type allowances (separate sick allowance, etc.) — single annual pool today
 - Multi-currency FX conversion for expenses — currently amount + currency stored verbatim
