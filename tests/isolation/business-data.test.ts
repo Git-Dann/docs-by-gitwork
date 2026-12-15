@@ -85,7 +85,10 @@ describe("export and delete a business", () => {
     expect(refusedDemo.body).toMatch(/Demo Co/);
     await prisma.workspace.delete({ where: { id: demo.id } });
 
+    // Suspension is checked before the export (§368 + §369), so suspend B for this one check.
+    if (SCHEMA_HAS_SUSPENSION) await prisma.$executeRaw`UPDATE "Workspace" SET "suspendedAt" = now() WHERE "id" = ${B}`;
     const unexported = await deleteOf("a", B, "iso-canary");
+    if (SCHEMA_HAS_SUSPENSION) await prisma.$executeRaw`UPDATE "Workspace" SET "suspendedAt" = NULL WHERE "id" = ${B}`;
     expect(unexported.status).toBe(409);
     expect(unexported.body).toMatch(/export/i);
     expect(await prisma.workspace.findUnique({ where: { id: B } })).not.toBeNull();
