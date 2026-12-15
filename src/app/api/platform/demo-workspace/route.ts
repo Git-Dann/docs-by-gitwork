@@ -12,7 +12,7 @@ export const dynamic = "force-dynamic";
 // Seeding runs a few hundred inserts; a reset deletes the old workspace first.
 export const maxDuration = 120;
 
-/** GET — whether Demo Co exists, and whether the caller is in it (§361). Platform admins only. */
+/** GET — whether Demo Co exists, and whether the caller is in it (§366). Platform admins only. */
 export async function GET(request: Request) {
   try {
     const user = await requirePlatformAdmin(request);

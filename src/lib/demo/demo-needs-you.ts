@@ -171,7 +171,7 @@ export function demoNeedsYou(now: Date = new Date()): NeedsYouDTO {
       now,
     ),
     ...pulseItems([{ key: "url:ny-fairway", name: "fairwayclub.co.uk", reasons: ["Score fell 7 points since the last scan"], urgent: 2, href: "/app/pulse" }]),
-    // The Desk's lists, folded in (§360). No Slack link: the demo never leaves the demo.
+    // The Desk's lists, folded in (§365). No Slack link: the demo never leaves the demo.
     ...slackItems(
       [{ id: "ny-s-1", author: "Priya", text: "Can you confirm the go-live date before Friday's call?", ts: hoursAgo(now, 2), clientName: "Fairway Nine", link: null }],
       now,
@@ -251,7 +251,7 @@ export function demoNeedsYouApi(pathname: string, init?: { method?: string; body
     return { updated: keys.length };
   }
 
-  // Accepting a suggestion puts it in My work (§360).
+  // Accepting a suggestion puts it in My work (§365).
   if (pathname === "/api/my-work/items/from-commitment" && method === "POST") {
     const id = String(bodyOf(init).commitmentId ?? "");
     if (!id.startsWith("ny-")) return undefined;

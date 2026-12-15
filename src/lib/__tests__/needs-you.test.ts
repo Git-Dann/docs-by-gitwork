@@ -153,7 +153,7 @@ describe("dispatchItems: failing test questions (§364)", () => {
   });
 });
 
-describe("the Desk's lists, folded in (§360)", () => {
+describe("the Desk's lists, folded in (§365)", () => {
   it("an unanswered Slack mention is an item that opens Slack", () => {
     const [m] = slackItems(
       [{ id: "fairway:1765.1", author: "Priya", text: "Can you confirm the date?", ts: hoursAgo(3), clientName: "Fairway", link: "https://app.slack.com/client/T/C" }],

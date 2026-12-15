@@ -13,7 +13,7 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
  * in `internal` mode it's read-only (devs manage the block on the task board itself).
  */
 /**
- * Launchpad's still-needed items, shown under the blockers (§360). There is one place to see what
+ * Launchpad's still-needed items, shown under the blockers (§365). There is one place to see what
  * we're waiting on from the client: blocked tasks are the asks during delivery, Launchpad is the
  * setup checklist, and both land here. The items are only listed; they're provided on Launchpad.
  */

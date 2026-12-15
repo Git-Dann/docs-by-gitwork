@@ -172,7 +172,7 @@ export function useSeedProvenanceDemo() {
         elsewhere: boolean;
       }>("/api/dev/seed-provenance-demo", { method: "POST" }),
     onSuccess: (data) => {
-      // Into Demo Co (§361); `elsewhere` when the caller is in another business.
+      // Into Demo Co (§366); `elsewhere` when the caller is in another business.
       if (data.elsewhere) toast.success("Seeded into Demo Co", "Demo data goes into Demo Co, never your own business. Switch to it from the business switcher to see it.");
       void qc.invalidateQueries({ queryKey: KEY });
     },

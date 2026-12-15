@@ -120,7 +120,7 @@ export function LabsPanel() {
       const href = typeof body?.href === "string" ? body.href : null;
       if (!href) throw new Error("The gallery was created but the server returned no link to it.");
 
-      // It's made in Demo Co (§361). From anywhere else its link would 404, so say where it is.
+      // It's made in Demo Co (§366). From anywhere else its link would 404, so say where it is.
       if (body?.elsewhere) {
         setNotice("Made in Demo Co. Switch to Demo Co from the business switcher to open it.");
         setBusy(false);

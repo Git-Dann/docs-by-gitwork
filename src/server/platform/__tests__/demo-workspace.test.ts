@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { DEMO_CLIENTS, DEMO_COMMITMENTS, DEMO_LEADS, DEMO_MEETINGS } from "@/lib/demo-workspace-data";
 
 /**
- * Demo Co (§361). Demo data goes into the demo business and nowhere else, can't reach a real
+ * Demo Co (§366). Demo data goes into the demo business and nowhere else, can't reach a real
  * person, and only the demo can be reset. The real-database run is in the history entry; these
  * keep the rules from drifting.
  */

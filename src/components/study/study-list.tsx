@@ -175,7 +175,7 @@ export function StudyList() {
 
   async function handleLoadDemo() {
     const result = await loadDemo();
-    // In Demo Co (§361): from another business the study isn't here to open.
+    // In Demo Co (§366): from another business the study isn't here to open.
     if (!result.elsewhere) router.push(`/app/study/${result.studyId}`);
   }
 

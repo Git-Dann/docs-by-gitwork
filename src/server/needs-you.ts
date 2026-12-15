@@ -260,7 +260,7 @@ export async function loadNeedsYou(
     };
   }
 
-  // Unanswered Slack @mentions and due lead follow-ups (§360): the Desk's own lists, folded in.
+  // Unanswered Slack @mentions and due lead follow-ups (§365): the Desk's own lists, folded in.
   // Both are the person's own, so neither is read while viewing as someone.
   if (!external && !opts.viewingAs) {
     readers.slack = async () => {

@@ -8,7 +8,7 @@ export const dynamic = "force-dynamic";
 const bodySchema = z.object({ commitmentId: z.string().min(1).max(64) });
 
 /**
- * POST — accept one of the caller's own commitment suggestions into My work (§360). The
+ * POST — accept one of the caller's own commitment suggestions into My work (§365). The
  * commitment is marked done, noting where it went; the to-do keeps the quote and the link.
  */
 export async function POST(req: Request) {

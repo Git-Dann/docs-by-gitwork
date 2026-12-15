@@ -5,7 +5,7 @@ import { seedStudyDemo } from "@/server/demo-seeds/study";
 
 export const dynamic = "force-dynamic";
 
-/** POST — seed the Study demo into Demo Co (§361), never into Gitwork's workspace. */
+/** POST — seed the Study demo into Demo Co (§366), never into Gitwork's workspace. */
 export async function POST(request: Request) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).

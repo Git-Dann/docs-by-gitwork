@@ -12,7 +12,7 @@ export async function POST(request: NextRequest) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
     const actor = await requirePlatformAdminOrServerKey(request);
-    // Into Demo Co (§361), never Gitwork's workspace.
+    // Into Demo Co (§366), never Gitwork's workspace.
     const workspace = await ensureDemoWorkspace(actor?.id ?? null);
     return apiOk({ ...(await seedDevSignalDemo(workspace.id)), ...demoSeedTarget(workspace.id, actor) });
   } catch (error) {
@@ -25,7 +25,7 @@ export async function DELETE(request: NextRequest) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
     const actor = await requirePlatformAdminOrServerKey(request);
-    // Into Demo Co (§361), never Gitwork's workspace.
+    // Into Demo Co (§366), never Gitwork's workspace.
     const workspace = await ensureDemoWorkspace(actor?.id ?? null);
     return apiOk({ ...(await clearDevSignalDemo(workspace.id)), ...demoSeedTarget(workspace.id, actor) });
   } catch (error) {

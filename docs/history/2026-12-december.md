@@ -5530,7 +5530,7 @@ finding nothing to change.
 
 Tests: `knowledge.test.ts`, `search-knowledge.test.ts`, a case in `needs-you.test.ts`.
 
-## §360 — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
+## §365 — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
 
 The third deep bet from the platform review. There were five places that said "this needs you":
 Needs you, the bell, the Desk's own "Needs you today", its Tasks tab and its Alerts tab, plus a
@@ -5569,7 +5569,7 @@ Tests: Slack and lead items, their headlines, and the commitment move (own commi
 in a preview, note contents, the commitment closed) in `needs-you.test.ts` and
 `my-work-private.test.ts`.
 
-## §361 — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
+## §366 — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
 
 The fourth deep bet from the platform review. `/demo` is a fully mocked copy of the app; it can't
 show the AI working on real data, and it drifts from the live screens. And every demo seed route

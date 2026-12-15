@@ -92,7 +92,7 @@ export type NextHoliday = { name: string; date: string; inDays: number } | null;
 export type DeskHolidays = { gb: NextHoliday; pk: NextHoliday };
 
 /**
- * Today and Meetings (§360). Tasks, Mail and Alerts went: your work is in My work, what needs you
+ * Today and Meetings (§365). Tasks, Mail and Alerts went: your work is in My work, what needs you
  * is in Needs you (Slack @mentions and lead follow-ups included), notifications are in the bell,
  * and mail is in your mail. A remembered tab that's gone opens Today.
  */

@@ -144,7 +144,7 @@ export function useNeedsYouActions() {
             break;
           }
           case "accept-commitment":
-            // My work is the one to-do list (§360); Commitments only suggests.
+            // My work is the one to-do list (§365); Commitments only suggests.
             await acceptCommitmentToMyWork(action.commitmentId);
             void qc.invalidateQueries({ queryKey: ["my-work"] });
             toast.success("Added to My work");

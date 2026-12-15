@@ -169,7 +169,7 @@ export function useLoadStudyDemo() {
   const qc = useQueryClient();
   const toast = useToast();
   return useMutation({
-    // Into Demo Co (§361); `elsewhere` when the caller is in another business.
+    // Into Demo Co (§366); `elsewhere` when the caller is in another business.
     mutationFn: () =>
       apiFetch<{ studyId: string; elsewhere: boolean }>("/api/dev/seed-study-demo", { method: "POST" }),
     onSuccess: (data) => {

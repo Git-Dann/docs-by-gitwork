@@ -37,7 +37,7 @@ export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "docs",
   "pulse",
   "dispatch",
-  // The Desk's own lists, folded in (§360): one inbox, not three.
+  // The Desk's own lists, folded in (§365): one inbox, not three.
   "slack",
   "leads",
 ];
@@ -806,7 +806,7 @@ export type SlackMentionInput = {
 };
 
 /**
- * Slack messages from the last day that @mention the person and that they haven't answered (§360).
+ * Slack messages from the last day that @mention the person and that they haven't answered (§365).
  * The Desk had its own "Needs you today" list for these, with dismissals kept in the browser;
  * here they snooze and dismiss like everything else, on every device.
  */
@@ -838,7 +838,7 @@ export type LeadActionInput = {
 };
 
 /**
- * Sales follow-ups the person owns on a lead, once they're due (§360). They were only on the
+ * Sales follow-ups the person owns on a lead, once they're due (§365). They were only on the
  * Desk's Tasks tab, so a follow-up waited for someone to open it.
  */
 export function leadItems(rows: LeadActionInput[], now: Date): NeedsYouItem[] {

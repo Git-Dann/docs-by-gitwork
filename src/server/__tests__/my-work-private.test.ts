@@ -96,7 +96,7 @@ describe("My work stays with its owner", () => {
     for (const c of calls) expect(scopeOf(c), c.op).toMatchObject({ userId: "u1", workspaceId: "w1" });
   });
 
-  it("moves the caller's own commitment into My work, and nobody else's (§360)", async () => {
+  it("moves the caller's own commitment into My work, and nobody else's (§365)", async () => {
     await expect(mw.createMyWorkItemFromCommitment(ME, "theirs")).rejects.toThrow(/already been dealt with/);
     expect(calls[0].args.where).toMatchObject({ id: "theirs", userId: "u1", workspaceId: "w1", state: { not: "done" } });
     expect(calls.some((c) => c.op === "item.create" || c.op === "commitment.update")).toBe(false);

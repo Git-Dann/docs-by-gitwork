@@ -1707,7 +1707,7 @@ export async function triggerDiscoveryKit(scanId: string): Promise<{ kit: Discov
   );
 }
 
-/** Seeds the demo scan into Demo Co (§361); `elsewhere` when the caller is in another business. */
+/** Seeds the demo scan into Demo Co (§366); `elsewhere` when the caller is in another business. */
 export async function loadDemoScan(): Promise<{ scanId: string; elsewhere: boolean }> {
   return apiFetch<{ scanId: string; elsewhere: boolean }>("/api/dev/seed-demo", { method: "POST" });
 }
@@ -5840,7 +5840,7 @@ export async function updateCommitment(
   });
 }
 
-/** Accept a commitment suggestion into My work (§360): the to-do is made, the suggestion closed. */
+/** Accept a commitment suggestion into My work (§365): the to-do is made, the suggestion closed. */
 export async function acceptCommitmentToMyWork(commitmentId: string): Promise<{ item: import("@/types/my-work").MyWorkItemDTO }> {
   return apiFetch("/api/my-work/items/from-commitment", {
     method: "POST",

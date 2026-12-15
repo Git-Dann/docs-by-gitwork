@@ -1,5 +1,5 @@
 /**
- * Demo Co (§361): Gitwork's own demo business inside the real app.
+ * Demo Co (§366): Gitwork's own demo business inside the real app.
  *
  * The /demo pages are a separate, fully mocked copy of the app. This is the other kind of demo: a
  * real workspace, reached through the business switcher, where every page is the live code

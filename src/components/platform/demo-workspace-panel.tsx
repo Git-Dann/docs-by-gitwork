@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Demo Co (§361): Gitwork's own demo business, made, opened and reset from the Platform console.
+ * Demo Co (§366): Gitwork's own demo business, made, opened and reset from the Platform console.
  * Opening it switches business the same way the sidebar's switcher does, which also lists it once
  * you're a member.
  */

@@ -34,7 +34,7 @@ export async function POST(request: Request) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
     const actor = await requirePlatformAdminOrServerKey(request);
-    // Into Demo Co (§361), never Gitwork's workspace.
+    // Into Demo Co (§366), never Gitwork's workspace.
     const workspace = await ensureDemoWorkspace(actor?.id ?? null);
 
     // Idempotent re-seed. Countermarks are deleted explicitly because `scanId` is a loose

@@ -204,7 +204,7 @@ Two consequences:
 - **`/demo/**` is your way in to a gated screen.** The 16 sales demos render the *real* components
   on mock data and are public, so `/demo/care`, `/demo/docs`, `/demo/portal` … are drivable. Layout
   work on an `/app` screen should be verified through its demo before you call it done.
-- **Demo Co is the other demo: a real workspace (§361).** Platform → Demo workspace makes it, and
+- **Demo Co is the other demo: a real workspace (§366).** Platform → Demo workspace makes it, and
   the business switcher opens it. Every demo seed route (`/api/dev/seed-*-demo`, the block
   gallery) writes there, never into Gitwork's workspace, so seeded data won't appear where you are.
 - **A state behind a click needs its own harness.** `audit:clipping <url>` only sees the page as it

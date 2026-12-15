@@ -11,7 +11,7 @@ import { EditorialRow, DeskEmpty, DeskSkeleton } from "./desk-shared";
 const PEEK = 4;
 
 /**
- * Needs you, as a peek on the Desk (§360). There is one inbox: this reads the same list as HQ and
+ * Needs you, as a peek on the Desk (§365). There is one inbox: this reads the same list as HQ and
  * /app/inbox, Slack @mentions and lead follow-ups included, and snoozing or dismissing happens
  * there. It replaced the Desk's own "Needs you today", which kept a separate list of mentions
  * with dismissals stored in the browser.

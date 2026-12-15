@@ -294,7 +294,7 @@ curl -X POST https://foundry.gitwork.co.uk/api/dev/seed-provenance-demo \
 ```
 
 Either route seeds **six countermarks** covering every grade, plus one revoked and one
-superseded pair, **into Demo Co** (§361), never into the business you're in: switch to Demo Co to
+superseded pair, **into Demo Co** (§366), never into the business you're in: switch to Demo Co to
 see them. Idempotent — safe to re-run mid-demo (it deletes only its own rows, matched
 on the demo project names).
 

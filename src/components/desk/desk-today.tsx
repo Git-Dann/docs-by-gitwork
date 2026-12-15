@@ -80,7 +80,7 @@ export function DeskToday() {
   return (
     <div>
       {/* Workspace-wide broadcast: everyone sees an active one; admins post or replace it. It was
-          on the Alerts tab, which went in §360. */}
+          on the Alerts tab, which went in §365. */}
       <DeskBroadcast />
 
       {/* The Monday Brief — peeks from the top of the desk; opens the full page. */}
@@ -141,7 +141,7 @@ export function DeskToday() {
         )}
 
         <div className="mt-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
-          {/* Your client tasks sit in My work, under your own (§282); the Tasks tab went in §360. */}
+          {/* Your client tasks sit in My work, under your own (§282); the Tasks tab went in §365. */}
           <Stat n={overdueCount} label="Overdue" danger href="/app/my-work" />
           <Stat n={doingCount} label="Doing" href="/app/my-work" />
           <Stat n={dueSoonCount} label="Due soon" href="/app/my-work" />
@@ -162,7 +162,7 @@ export function DeskToday() {
       {/* My work (§282): quick add + today's own to-dos; the full list is its own page. */}
       <DeskMyWork />
 
-      {/* Needs you (§360): a peek at the one inbox, Slack @mentions and lead follow-ups included. */}
+      {/* Needs you (§365): a peek at the one inbox, Slack @mentions and lead follow-ups included. */}
       <DeskNeedsYou />
 
       {/* Around the team — who's off + next UK/PK holiday + working-hours overlap. */}

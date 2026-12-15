@@ -5,7 +5,7 @@ import { seedPulseDemo } from "@/server/demo-seeds/pulse";
 
 export const dynamic = "force-dynamic";
 
-/** POST — seed the Pulse demo scan into Demo Co (§361), never into Gitwork's workspace. */
+/** POST — seed the Pulse demo scan into Demo Co (§366), never into Gitwork's workspace. */
 export async function POST(request: Request) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).

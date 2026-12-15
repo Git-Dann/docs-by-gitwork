@@ -31,7 +31,7 @@ export async function POST(request: Request) {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
     const actor = await requirePlatformAdminOrServerKey(request);
 
-    // Into Demo Co (§361): an invented client's proposal in Gitwork's Docs reached Money,
+    // Into Demo Co (§366): an invented client's proposal in Gitwork's Docs reached Money,
     // Dispatch and the knowledge index.
     const workspace = await ensureDemoWorkspace(actor?.id ?? null);
     // A document needs an owner: the caller, else Demo Co's longest-standing member.

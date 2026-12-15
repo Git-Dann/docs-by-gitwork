@@ -1,5 +1,5 @@
 /**
- * What Demo Co is seeded with (§361). Every name is invented and every address is on an
+ * What Demo Co is seeded with (§366). Every name is invented and every address is on an
  * `.example` domain, which never resolves, so nothing here can reach a real person or site.
  * Days are relative to the moment it's seeded, so the demo always has something due today.
  */

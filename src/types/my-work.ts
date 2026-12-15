@@ -16,7 +16,7 @@ export interface MyWorkItemDTO {
   status: MyWorkStatus;
   orderKey: number;
   completedAt: string | null;
-  /** COMMITMENT: accepted from a suggestion Commitments found (§360). */
+  /** COMMITMENT: accepted from a suggestion Commitments found (§365). */
   source: "MANUAL" | "DESK" | "SLACK" | "COMMITMENT";
   createdAt: string;
 }

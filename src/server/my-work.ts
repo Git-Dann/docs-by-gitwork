@@ -151,7 +151,7 @@ export async function createMyWorkItem(
 }
 
 /**
- * A commitment Foundry found in the person's own messages, accepted into My work (§360). My work
+ * A commitment Foundry found in the person's own messages, accepted into My work (§365). My work
  * is the one to-do list; Commitments finds things and suggests them. The commitment is marked
  * done with a note saying where it went, so it isn't on two lists at once, and the to-do keeps
  * the quote and the link to where it was said.

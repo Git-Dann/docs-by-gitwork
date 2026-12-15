@@ -1,5 +1,5 @@
 /**
- * Demo seed data (§361). Seeds only the workspace it's given: the demo routes and the Demo Co
+ * Demo seed data (§366). Seeds only the workspace it's given: the demo routes and the Demo Co
  * builder (src/server/platform/demo-workspace.ts) pass Demo Co's, never Gitwork's.
  */
 import { prisma } from "@/lib/prisma";
