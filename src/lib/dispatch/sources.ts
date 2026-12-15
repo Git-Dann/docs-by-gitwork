@@ -38,7 +38,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     connectAt: { label: "Always on", href: "/app/dispatch" },
     canSwitchOff: false,
     tools: [
-      "project_overview", "my_work", "find_tasks", "get_task", "search_project", "get_wiki_page", "get_document",
+      "project_overview", "my_work", "find_tasks", "get_task", "get_wiki_page", "get_document",
       "list_releases", "release_tasks", "my_clients", "switch_client", "person_work", "all_clients_overview",
       "propose_tasks", "propose_subtasks", "propose_task_update", "propose_comment", "propose_flag",
       "foundry_find", "foundry", "client_timeline", "search_knowledge",

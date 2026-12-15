@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 194 tools", tools.length === 194, `got ${tools.length}`);
+    check("returns 195 tools", tools.length === 195, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -180,6 +180,7 @@ console.log("tools/list");
       "update_dispatch_test",
       "delete_dispatch_test",
       "run_dispatch_test",
+      "search_knowledge",
       "pulse_scan",
       "pulse_scan_result",
       "whoami",

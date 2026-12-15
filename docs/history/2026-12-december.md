@@ -6207,3 +6207,93 @@ Tests: `src/lib/__tests__/money-press.test.ts`, `src/server/documents/__tests__/
 
 Tests: `src/lib/__tests__/wiki-team.test.ts` (reading a second lead, placing under the first, the
 five cases that are ignored).
+
+## §375 — One assistant brain: the phone shares Dispatch's memory and search, and search_project is retired
+
+Dispatch, the Foundry OS phone assistant and the MCP were three assistants with three memories of
+a person and three ways to look things up. They now share one of each. Approvals were looked at
+too and left as two records, for the reasons below.
+
+**One memory.** The phone's memory routes (`GET/POST /api/os/v1/memories`,
+`DELETE /api/os/v1/memories/{id}`) keep their contract but read and write the person's
+`DispatchMemory` rows, scoped by user and business, through `src/server/dispatch/assistant/memory.ts`.
+
+- The phone assistant's `remember` saves there, and it gains `forget`, the same as Dispatch's.
+  Its system prompt still lists what the person asked it to remember, now the same list the
+  Dispatch panel shows under the bookmark.
+- Dispatch's rules apply everywhere: at most 30 notes, each cut to 300 characters. New since this
+  section, every note loses its credentials first (`redactSecrets`, the same rules Dispatch's
+  output uses), because a note is read into every later chat. A full list is a 409 on the phone,
+  an empty note a 400, and the same note again returns the one already kept.
+- **The phone's old notes move across once, on the person's first read** (`carryOverOsMemories`).
+  In one transaction it deletes that person's `OsMemory` rows in that business, cleans them like
+  a new note, drops any already kept (case and spacing ignored) and copies the rest with their
+  dates. Two first reads at once: the second finds the rows already gone and rolls back, so
+  nothing is copied twice. A failure is logged and never blocks the read. The table stays in the
+  schema; nothing writes to it now.
+
+**One search.** `findInKnowledge` in the new `src/server/knowledge/ask.ts` is the scoped search
+behind Dispatch's `search_knowledge`, factored out of `tools.ts`: the caller's clients, documents
+re-checked against their document access, passages redacted, and prices hidden for anyone who
+can't see money.
+
+- **MCP `search_knowledge`** (`src/server/mcp/knowledge-tools.ts`): read-only, one client or every
+  client the caller can see, refused for guests and anyone without Portal. Money follows the
+  caller's own cost, rate or financial permission. It is in the catalogue under a new Search area
+  and stays on for a business that is read-only for billing.
+- **The phone** gets `search_knowledge` in its read tools, so the briefing can use it too.
+
+**`search_project` is retired.** `search_knowledge` covered everything it did, so the model is no
+longer offered it (`DISPATCH_TOOLS`, the sources list and the task-draft tools).
+
+- Its code is kept as `searchProjectByWords` and is now `search_knowledge`'s fallback: while a
+  business's index is still empty, a question on one client gets the old word search instead of
+  "still being built". A whole-company chat still says the index is being built.
+- **Old chats still work.** A stored conversation replays exactly as it was, `search_project` calls
+  included, and if the model calls the old name again it runs `search_knowledge` with the same
+  input (`RETIRED_TOOLS` in `tools.ts`). Its status line stays "Searching the project".
+- Checked for anything keyed by the name: Tune Dispatch's ratings keep the tool names an answer
+  used only for display, which the status mapping covers; `DispatchSourceUse` is keyed by source
+  (`foundry`), not tool; the tuning config has no tool names in it.
+
+**Approvals stay as two records.** The phone's pending write (`OsPendingAction`) and Dispatch's
+proposal card (`DispatchAction`) look alike but do different jobs, so sharing one record is not
+cheap. To merge them, `DispatchAction` would need:
+
+1. a resume snapshot (the phone saves the turn's messages and the `tool_use` id, so approving runs
+   the change and carries the same turn on); `DispatchAction` ends the turn and the card runs on
+   its own;
+2. an expiry (the phone's lapses after 10 minutes; a card waits until it's answered);
+3. a nullable `conversationId` and `clientId`, or a phone conversation and a client guessed for
+   every write; the phone has neither;
+4. the executor's `foundry` kind opened to non-admins for the three phone writes
+   (`create_task`, `update_task`, `comment_task`), which today it refuses below Admin, with the
+   same audit entry the panel writes (phone writes are not audited now);
+5. somewhere on the web to see phone approvals, if they were to be answered there.
+
+That is a schema change and a behaviour change for both, for no gain anyone has asked for, so
+both stay. The one gap worth closing on its own is item 4's audit entry for phone writes.
+
+**Left out.**
+
+- The MCP tool has no word-search fallback while the index is empty; it says the index isn't
+  built yet and names the list tools to use instead.
+- Notes carried over from the phone are not capped, so someone with more than 30 between the two
+  keeps them all, but Dispatch lists (and `forget` sees) the oldest 30 until some are deleted.
+- A note posted from the phone is now cut to 300 characters (the route still accepts 500).
+- Adding a tool changes Dispatch's tool list, which can stop old extended-thinking blocks in a
+  stored chat from being read back. That was already true of every tool added before this one.
+
+**How it was checked.** On a scratch Postgres: one person's phone notes move into their own
+memory in that business only, never another person's or another business's; duplicates are
+dropped and a password in a note is hidden; dates are kept; two first reads at once copy once;
+lists and deletes stay per person and per business. Taking the business out of the move's filter
+makes all four fail. Removing the alias makes the replay test fail.
+
+Tests: `tests/isolation/assistant-memory.test.ts` (runs with `test:isolation`),
+`src/server/os/__tests__/one-memory.test.ts`, `src/server/os/__tests__/assistant-tools.test.ts`,
+`src/server/os/__tests__/intelligence.test.ts`, `src/server/mcp/__tests__/knowledge-tools.test.ts`,
+`src/server/dispatch/assistant/__tests__/search-project-words.test.ts`,
+`src/server/dispatch/assistant/__tests__/old-chat-replay.test.ts`,
+`src/server/dispatch/assistant/__tests__/search-knowledge.test.ts`,
+`src/server/mcp/__tests__/tool-catalog-parity.test.ts`.

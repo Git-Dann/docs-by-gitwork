@@ -91,6 +91,8 @@ const READ_TOOLS = new Set([
   "summarise_monitors",
   "forge_import_plan",
   "sheets_to_board_plan",
+  // §375: a search, so a business read-only for billing keeps it.
+  "search_knowledge",
 ]);
 
 /**
