@@ -10,7 +10,7 @@
 import { strFromU8, unzipSync } from "fflate";
 import { prisma } from "@/lib/prisma";
 import { docxText } from "@/lib/press-signature";
-import type { KnowledgeType } from "@/lib/knowledge";
+import type { RowKnowledgeType } from "@/lib/knowledge";
 
 export interface KnowledgeSource {
   sourceId: string;
@@ -197,7 +197,7 @@ function pressBody(bytes: Uint8Array): string {
   }
 }
 
-export const LOADERS: Record<KnowledgeType, Loader> = {
+export const LOADERS: Record<RowKnowledgeType, Loader> = {
   meeting: meetings,
   wiki: wikiPages,
   page: textPages,
@@ -206,7 +206,7 @@ export const LOADERS: Record<KnowledgeType, Loader> = {
 };
 
 /** Which of these source ids still exist, for the sweep that removes passages of deleted sources. */
-export async function existingIds(type: KnowledgeType, workspaceId: string, ids: string[]): Promise<Set<string>> {
+export async function existingIds(type: RowKnowledgeType, workspaceId: string, ids: string[]): Promise<Set<string>> {
   if (!ids.length) return new Set();
   const select = { id: true } as const;
   const rows: Array<{ id: string }> =

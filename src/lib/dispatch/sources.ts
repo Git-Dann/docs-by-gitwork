@@ -67,9 +67,9 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
   {
     id: "drive",
     label: "Google Drive",
-    covers: "Each client's Drive folder and its guide; for admins, everything in Drive they can open.",
+    covers: "Each client's Drive folder and its guide; for admins, everything in Drive they can open. Folders a client's wiki shows are also indexed, so search finds their text.",
     how: "live",
-    readAs: "The person's own Google account, so Drive's sharing decides",
+    readAs: "The person's own Google account, so Drive's sharing decides. The index reads only a folder the wiki already shows, as the wiki's Drive reader",
     connectAt: { label: "Account settings → Google", href: "/app/settings/account" },
     canSwitchOff: true,
     tools: ["search_drive", "read_drive_file", "client_guide", "drive_search", "drive_read"],
@@ -87,7 +87,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
   {
     id: "slack",
     label: "Slack",
-    covers: "Each client's internal channel and the conversation around a question; for admins, every channel Foundry has been added to.",
+    covers: "Each client's internal channel and the conversation around a question; for admins, every channel Foundry has been added to. The internal channels are also indexed, 90 days back, so search finds what was agreed there.",
     how: "live",
     readAs: "Foundry's Slack app, in channels it's a member of",
     connectAt: { label: "Settings → Integrations → Slack", href: "/app/settings/integrations" },

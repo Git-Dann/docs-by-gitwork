@@ -1469,34 +1469,39 @@ const clientTimeline = tool({
 
 /**
  * The knowledge layer (§364): one search over every meeting, wiki page, Page, task and document
- * of the clients the asker can see, by words and, when the workspace has embeddings, by meaning.
- * Hits are re-checked: documents against the asker's document access, prices against canSeeMoney.
+ * of the clients the asker can see, and (§373) each client's internal Slack channel and the Drive
+ * folder its wiki shows, by words and, when the workspace has embeddings, by meaning. Hits are
+ * re-checked: documents against the asker's document access, prices against canSeeMoney. Slack and
+ * Drive passages are left out while a Super Admin has that source switched off.
  */
+const KNOWLEDGE_KINDS = ["meeting", "wiki", "page", "task", "document", "slack", "drive"] as const;
+
 const searchKnowledgeTool = tool({
   name: "search_knowledge",
   description:
-    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Returns the best passages with their source, date and id. Use it for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\", and to find anything by its words. Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing. types narrows it to some kinds.",
+    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks, documents, the client's internal Slack channel (a day of messages per passage, threads included) and the files in the client's Drive folder that its wiki shows, by meaning as well as by words. Returns the best passages with their source, date and id. Use it for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\", and to find anything by its words. Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing; read_slack and read_drive_file read Slack and Drive live. types narrows it to some kinds.",
   input_schema: obj(
     {
       query: { type: "string" },
-      types: { type: "array", items: { type: "string", enum: ["meeting", "wiki", "page", "task", "document"] } },
+      types: { type: "array", items: { type: "string", enum: [...KNOWLEDGE_KINDS] } },
     },
     ["query"],
   ),
   schema: z
     .object({
       query: z.string().min(1).max(300),
-      types: z.array(z.enum(["meeting", "wiki", "page", "task", "document"])).max(5).optional(),
+      types: z.array(z.enum(KNOWLEDGE_KINDS)).max(KNOWLEDGE_KINDS.length).optional(),
     })
     .strict(),
   status: "Searching what Foundry knows",
-  async run(scope, { query, types }) {
+  async run(scope, { query, types }, ctx) {
     // The same search the MCP and the phone use (§375): findInKnowledge, as this asker.
     const { clientsVisibleTo, findInKnowledge } = await import("@/server/knowledge/ask");
     // Which clients: this one, or (a whole-company chat) every client the asker can see.
     const clients = scope.company ? await clientsVisibleTo(scope.user) : new Map([[scope.client.id, scope.client.name]]);
-    const found = await findInKnowledge(scope, { query, types, clients, limit: 8 });
+    const found = await findInKnowledge(scope, { query, types, clients, limit: 8, disabledSources: ctx?.disabledSources });
 
+    if (found.switchedOff) return { text: "Those kinds are switched off for Dispatch (Dispatch → Knowledge base). Say you can't look there right now." };
     if (!found.hits.length) {
       // No index yet for this business (§364): search the old way, word by word, so nothing
       // regresses before the first knowledge-index run (§375).

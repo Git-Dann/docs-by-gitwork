@@ -3,13 +3,16 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 /**
  * search_knowledge (§364): searches only the clients the asker can see, drops documents they
  * can't open, passes their money permission through, and never embeds a question without the
- * workspace's own key.
+ * workspace's own key. §373: embeds with the workspace's own OpenAI or Gemini key and compares
+ * only with passages of that model; Slack and Drive are left out while their source is off.
  */
 
 type Row = { id: string };
 const prisma = vi.hoisted(() => ({
   document: { findMany: vi.fn<(args: unknown) => Promise<Row[]>>(async () => []) },
-  workspace: { findUnique: vi.fn<(args: unknown) => Promise<{ openaiApiKey: string | null; platformAiKeysAllowed: boolean } | null>>() },
+  workspace: {
+    findUnique: vi.fn<(args: unknown) => Promise<{ aiProvider?: string; openaiApiKey: string | null; geminiApiKey?: string | null; platformAiKeysAllowed: boolean } | null>>(),
+  },
   workspaceClient: { findMany: vi.fn<(args: unknown) => Promise<Array<{ id: string; name: string }>>>(async () => []) },
 }));
 const searchKnowledge = vi.hoisted(() => vi.fn());
@@ -53,6 +56,13 @@ beforeEach(() => {
 });
 
 describe("search_knowledge", () => {
+  it("offers every kind the index holds", async () => {
+    const { KNOWLEDGE_TYPES } = await import("@/lib/knowledge");
+    const def = DISPATCH_TOOLS.find((t) => t.name === "search_knowledge")!;
+    const types = (def.input_schema as { properties: { types: { items: { enum: string[] } } } }).properties.types.items.enum;
+    expect(types).toEqual([...KNOWLEDGE_TYPES]);
+  });
+
   it("is the newest tool, last in the list", () => {
     expect(DISPATCH_TOOLS.at(-1)?.name).toBe("search_knowledge");
   });
@@ -71,9 +81,42 @@ describe("search_knowledge", () => {
   it("embeds the question with the workspace's own key when passages have embeddings", async () => {
     prisma.workspace.findUnique.mockResolvedValue({ openaiApiKey: "sk-own", platformAiKeysAllowed: false });
     const out = await runTool({ ...base, canSeeMoney: true }, "search_knowledge", { query: "loyalty launch" }, ctx);
-    expect(embedQuestion).toHaveBeenCalledWith("ws", "sk-own", "loyalty launch");
-    expect(searchKnowledge).toHaveBeenCalledWith(expect.objectContaining({ allowPrices: true, questionEmbedding: [0.1, 0.2] }));
+    const openai = { provider: "OPENAI", model: "text-embedding-3-small", key: "sk-own" };
+    expect(hasEmbeddings).toHaveBeenCalledWith("ws", "text-embedding-3-small");
+    expect(embedQuestion).toHaveBeenCalledWith("ws", openai, "loyalty launch");
+    expect(searchKnowledge).toHaveBeenCalledWith(expect.objectContaining({ allowPrices: true, questionEmbedding: [0.1, 0.2], embeddingModel: "text-embedding-3-small" }));
     expect(out.text).toContain("by meaning and by words");
+  });
+
+  it("a Claude business with a Gemini key searches by meaning with Gemini's model only", async () => {
+    prisma.workspace.findUnique.mockResolvedValue({ aiProvider: "ANTHROPIC", openaiApiKey: null, geminiApiKey: "g-own", platformAiKeysAllowed: false });
+    await runTool(base, "search_knowledge", { query: "loyalty launch" }, ctx);
+    expect(hasEmbeddings).toHaveBeenCalledWith("ws", "gemini-embedding-001");
+    expect(embedQuestion).toHaveBeenCalledWith("ws", { provider: "GEMINI", model: "gemini-embedding-001", key: "g-own" }, "loyalty launch");
+    expect(searchKnowledge).toHaveBeenCalledWith(expect.objectContaining({ embeddingModel: "gemini-embedding-001" }));
+  });
+
+  it("searches Slack and Drive too, and leaves them out while their source is switched off", async () => {
+    await runTool(base, "search_knowledge", { query: "loyalty" }, ctx);
+    expect(searchKnowledge.mock.calls[0][0].types).toEqual(expect.arrayContaining(["slack", "drive"]));
+    searchKnowledge.mockClear();
+    await runTool(base, "search_knowledge", { query: "loyalty" }, { ...ctx, disabledSources: ["slack", "drive"] });
+    const types = searchKnowledge.mock.calls[0][0].types as string[];
+    expect(types).not.toContain("slack");
+    expect(types).not.toContain("drive");
+    expect(types).toContain("meeting");
+    const out = await runTool(base, "search_knowledge", { query: "loyalty", types: ["slack"] }, { ...ctx, disabledSources: ["slack"] });
+    expect(out.text).toMatch(/switched off/);
+  });
+
+  it("names a Slack day and a Drive file by what opens them", async () => {
+    searchKnowledge.mockResolvedValue([
+      { ...hit("4", "slack", "C1:2026-12-01", "10:00 Dan: launch on 14 March"), title: "#acme-team, Tuesday 1 December 2026" },
+      { ...hit("5", "drive", "c1:FILE123", "The brief says 14 March"), meta: { fileId: "FILE123" } },
+    ]);
+    const out = await runTool(base, "search_knowledge", { query: "launch" }, ctx);
+    expect(out.text).toContain("Slack [C1:2026-12-01] #acme-team");
+    expect(out.text).toContain("Drive file [FILE123]");
   });
 
   // A Developer without "see all clients": only the clients they're assigned to.

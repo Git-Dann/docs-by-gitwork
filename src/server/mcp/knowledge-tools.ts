@@ -52,7 +52,8 @@ export function buildKnowledgeTools({ resolveClient, textResult }: KnowledgeTool
       name: "search_knowledge",
       description:
         "Search everything Foundry knows about one client, or every client you can see: meeting notes and " +
-        "transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Use it for " +
+        "transcripts, wiki pages, Pages, tasks, documents, the client's internal Slack channel and the Drive files its wiki " +
+        "shows, by meaning as well as by words. Use it for " +
         "\"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\". Returns the best " +
         "passages with their source, client, date and id; open one with get_task, find_meetings, get_wiki_page, " +
         "get_text_page or get_document. Passages that carry prices are left out unless you can see costs. " +

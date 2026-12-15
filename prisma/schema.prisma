@@ -7358,7 +7358,7 @@ model KnowledgeChunk {
   id          String                       @id
   workspaceId String
   clientId    String
-  /// meeting | wiki | page | task | document (src/lib/knowledge.ts).
+  /// meeting | wiki | page | task | document | slack | drive (src/lib/knowledge.ts, §373).
   sourceType  String
   sourceId    String
   title       String
@@ -7372,8 +7372,12 @@ model KnowledgeChunk {
   meta        Json?
   /// to_tsvector('english', title + text), written with the row.
   tsv         Unsupported("tsvector")?
-  /// OpenAI text-embedding-3-small, when the workspace has an OpenAI key. Null otherwise.
+  /// The workspace's embedder (OpenAI text-embedding-3-small or Gemini gemini-embedding-001, 1536
+  /// numbers either way), when it has a key for one. Null otherwise.
   embedding   Unsupported("vector(1536)")?
+  /// The model that made `embedding` (§373): vectors of different models aren't compared. Null on a
+  /// passage embedded before §373 means text-embedding-3-small.
+  embeddingModel String?
   createdAt   DateTime                     @default(now())
 
   @@index([workspaceId, clientId])

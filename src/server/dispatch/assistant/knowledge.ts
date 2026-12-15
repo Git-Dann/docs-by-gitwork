@@ -14,6 +14,8 @@ import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { readSecret } from "@/server/stored-secret";
 import { googleConnectedWhere } from "@/server/google-auth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
+import { EMBEDDER_SELECT, chooseEmbedder, embedderLabel } from "@/server/knowledge/embed";
+import { knowledgeCounts } from "@/server/knowledge/search";
 
 export interface SourceStatus extends Omit<KnowledgeSource, "tools"> {
   enabled: boolean;
@@ -55,8 +57,15 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
   const since = new Date(now.getTime() - 30 * 86_400_000);
   const ws = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { dispatchConfig: true, figmaToken: true, slackBotToken: true, slackBotTokenEncrypted: true },
+    select: { dispatchConfig: true, figmaToken: true, slackBotToken: true, slackBotTokenEncrypted: true, ...EMBEDDER_SELECT },
   });
+  // The knowledge index (§364, §373): what's in it per kind, and which provider embeds it.
+  const [indexed, wikiDriveFolders] = await Promise.all([
+    knowledgeCounts(workspaceId),
+    prisma.clientWiki.count({ where: { driveEnabled: true, client: { workspaceId, status: "ACTIVE", googleDriveFolderUrl: { not: null } } } }),
+  ]);
+  const embedsWith = embedderLabel(chooseEmbedder(ws));
+  const indexedSources = (kind: string) => n(indexed[kind]?.sources ?? 0);
   const config = ws?.dispatchConfig && typeof ws.dispatchConfig === "object" ? (ws.dispatchConfig as Record<string, unknown>) : {};
   const off = new Set<SourceId>(disabledSources(config.disabledSources));
   const { getSlackBotToken } = await import("@/server/slack/client");
@@ -130,13 +139,19 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
   const facts: Record<SourceId, Pick<SourceStatus, "state" | "detail" | "stats" | "lastSyncedAt">> = {
     foundry: {
       state: "ready",
-      detail: "Always on. Read as the person asking; admins reach every action.",
+      detail: `Always on. Read as the person asking; admins reach every action. ${
+        embedsWith
+          ? `Search finds things by meaning as well as by words, embedded with ${embedsWith}.`
+          : "Search is by words only. Add an OpenAI or Gemini key in Settings → Integrations to search by meaning too."
+      }`,
       stats: [
         { label: "Active clients", value: n(activeClients) },
         { label: "Open tasks", value: n(openTasks) },
         { label: "Wiki pages", value: n(wikiPages) },
         { label: "Documents", value: n(documents) },
         { label: "Team", value: n(members) },
+        { label: "Passages indexed", value: n(Object.values(indexed).reduce((sum, c) => sum + c.passages, 0)) },
+        { label: "Search by meaning", value: embedsWith ?? "Off, words only" },
       ],
       lastSyncedAt: lastScan?.createdAt.toISOString() ?? null,
     },
@@ -168,10 +183,12 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
     },
     drive: {
       state: googleConnected === 0 ? "setup" : googleConnected < members ? "partly" : "ready",
-      detail: `${googleConnected} of ${members} people have connected Google; it reads Drive as each of them.`,
+      detail: `${googleConnected} of ${members} people have connected Google; it reads Drive as each of them. A folder a client's wiki shows (its Drive section on) is also indexed for search, read as the wiki's Drive reader.`,
       stats: [
         { label: "Clients with a Drive folder", value: `${driveFolders} of ${activeClients}` },
         { label: "People connected", value: `${googleConnected} of ${members}` },
+        { label: "Folders indexed (wiki Drive on)", value: n(wikiDriveFolders) },
+        { label: "Files indexed", value: indexedSources("drive") },
       ],
       lastSyncedAt: null,
     },
@@ -185,6 +202,7 @@ export async function knowledgeStatus(workspaceId: string, now = new Date()): Pr
       stats: [
         { label: "Channels Foundry is in", value: channelCount === null ? "?" : n(channelCount) },
         { label: "Clients with an internal channel", value: `${internalChannels} of ${activeClients}` },
+        { label: "Channel-days indexed", value: indexedSources("slack") },
       ],
       lastSyncedAt: null,
     },
