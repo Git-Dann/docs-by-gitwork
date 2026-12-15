@@ -5445,6 +5445,20 @@ export function resolveDemoApi(
       return demoActionItems;
     case "/api/desk/slack":
       return demoSlack;
+    case "/api/integrations/slack/channels":
+      // The Edit client dialog's channel pickers (§351): a few to search, some Foundry isn't in.
+      return {
+        channels: [
+          { id: "C0NORTHWIND", name: "northwind-internal", isPrivate: true, isMember: true, memberCount: 6 },
+          { id: "C0NORTHEXT", name: "northwind", isPrivate: false, isMember: true, memberCount: 11 },
+          { id: "C0HALCYON", name: "halcyon-internal", isPrivate: true, isMember: true, memberCount: 4 },
+          { id: "C0HALEXT", name: "halcyon", isPrivate: false, isMember: true, memberCount: 9 },
+          { id: "C0DELIVERY", name: "delivery", isPrivate: false, isMember: true, memberCount: 18 },
+          { id: "C0ALERTS", name: "client-alerts", isPrivate: false, isMember: false, memberCount: 7 },
+          { id: "C0DESIGN", name: "design-internal", isPrivate: false, isMember: false, memberCount: 5 },
+          { id: "C0GENERAL", name: "general", isPrivate: false, isMember: false, memberCount: 24 },
+        ],
+      };
     case "/api/desk/holidays":
       return demoDeskHolidays;
     case "/api/auth/session":

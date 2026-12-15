@@ -51,6 +51,9 @@ import { Avatar } from "@/components/ui/avatar";
 import { useCountUp } from "@/components/ui/motion/use-count-up";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { LogoImagePicker } from "@/components/ui/logo-image-picker";
+import { Modal } from "@/components/ui/modal";
+import { Switch } from "@/components/ui/switch";
+import { SlackChannelPicker } from "@/components/clients/slack-channel-picker";
 import { CountrySelect, PhoneInput, WebsiteInput } from "@/components/ui/contact-fields";
 import { ClientDesignFormModal } from "@/components/clients/client-design-form";
 import { ClientDocumentLinks } from "@/components/clients/client-document-links";
@@ -3595,6 +3598,29 @@ function ProductTeamField({
   );
 }
 
+// The Edit client dialog, in sections (§351). It was one long two-column form that scrolled inside
+// the dialog, with every Slack channel in a native select. Now a rail picks one short section at a
+// time, the pane keeps one height so switching doesn't jump, and Save sits under all of them: a
+// change in any section is saved together, as before.
+const EDIT_SECTIONS = [
+  { id: "client", label: "Client", hint: "Name, logo, website", icon: BriefcaseIcon },
+  { id: "contact", label: "Contact", hint: "Who we talk to, and where", icon: UserGroupIcon },
+  { id: "engagement", label: "Engagement", hint: "Type, end date, retainer", icon: CalendarDaysIcon },
+  { id: "connections", label: "Slack & Drive", hint: "Channels and the folder", icon: ChatBubbleLeftRightIcon },
+  { id: "team", label: "Product team", hint: "Leads on the wiki", icon: SparklesIcon },
+  { id: "notes", label: "Notes", hint: "Anything else", icon: DocumentTextIcon },
+] as const;
+type EditSectionId = (typeof EDIT_SECTIONS)[number]["id"];
+
+function EditSectionHeading({ title, description }: { title: string; description?: string }) {
+  return (
+    <div className="mb-4">
+      <h3 className="text-[15px] font-semibold tracking-[-0.01em] text-[var(--text-1)]">{title}</h3>
+      {description ? <p className="mt-0.5 text-[13px] text-[var(--text-3)]">{description}</p> : null}
+    </div>
+  );
+}
+
 function ClientEditModal({
   form,
   onChange,
@@ -3616,6 +3642,7 @@ function ClientEditModal({
 }) {
   const [channels, setChannels] = useState<SlackAvailableChannel[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(false);
+  const [section, setSection] = useState<EditSectionId>("client");
 
   useEffect(() => {
     setLoadingChannels(true);
@@ -3639,310 +3666,323 @@ function ClientEditModal({
     if (!on) onChange({ ...form, retainerDays: "", retainerDaysUsed: "" });
   }
 
-  return (
-    <div className="fixed inset-0 z-50">
-      <button
-        type="button"
-        aria-label="Close"
-        className="app-dialog-backdrop absolute inset-0"
-        onClick={onClose}
-      />
-      <div className="absolute inset-0 flex items-center justify-center p-4">
-        <div className="app-dialog-panel app-dialog-fixed flex w-full max-w-3xl flex-col overflow-hidden">
-          {/* Modal widget header */}
-          <div className="widget-header shrink-0">
-            <span className="widget-header__label">EDIT CLIENT</span>
-          </div>
+  const noSlack = channels.length === 0 && !loadingChannels;
 
-          <div className="flex-1 min-h-0 space-y-5 overflow-y-auto p-6">
-            <h2 className="text-xl font-semibold tracking-[-0.03em] text-[var(--text-1)]">
-              Edit client
-            </h2>
-              <div className="grid gap-x-6 gap-y-5 sm:grid-cols-2">
-                {/* LEFT — identity, brand & integrations (avatar leads) */}
-                <div className="space-y-4">
-                  <div>
-                    <span className="app-field-label mb-2 block">Logo</span>
-                    <LogoImagePicker
-                      value={form.logoUrl}
-                      onChange={(value) => set("logoUrl", value)}
-                    />
-                  </div>
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="EDIT CLIENT"
+      panelClassName="flex w-full max-w-4xl flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]"
+    >
+      {/* Who this is: the logo and name as they stand in the form, so you can see the edit land. */}
+      <div className="flex shrink-0 items-center gap-3 border-b border-[var(--border-2)] px-5 py-4 sm:px-6">
+        <span className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)]">
+          {form.logoUrl ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={form.logoUrl} alt="" className="h-full w-full object-contain" />
+          ) : (
+            <span className="text-sm font-semibold text-[var(--text-3)]">{(form.name.trim()[0] ?? "?").toUpperCase()}</span>
+          )}
+        </span>
+        <div className="min-w-0">
+          <h2 className="truncate text-lg font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+            {form.name.trim() || "Untitled client"}
+          </h2>
+          <p className="text-[12px] text-[var(--text-4)]">Every section saves together.</p>
+        </div>
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        {/* Section rail: a column on a desktop, a row of chips on a phone. */}
+        <nav
+          aria-label="Client details"
+          className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-2)] px-3 py-2 sm:w-56 sm:flex-col sm:overflow-visible sm:border-b-0 sm:border-r sm:px-3 sm:py-4"
+        >
+          {EDIT_SECTIONS.map((s) => {
+            const active = s.id === section;
+            const Icon = s.icon;
+            return (
+              <button
+                key={s.id}
+                type="button"
+                onClick={(e) => {
+                  setSection(s.id);
+                  // On a phone the rail is a row that scrolls: bring the chosen tab fully into view.
+                  e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
+                }}
+                aria-current={active ? "true" : undefined}
+                className={cn(
+                  "flex shrink-0 items-center gap-2.5 rounded-[8px] px-3 py-2 text-left transition",
+                  active
+                    ? "bg-[var(--brand-50)] text-[var(--brand-700)]"
+                    : "text-[var(--text-2)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
+                )}
+              >
+                <Icon aria-hidden className="h-4 w-4 shrink-0" />
+                <span className="min-w-0">
+                  <span className="block whitespace-nowrap text-[13px] font-medium">{s.label}</span>
+                  <span className={cn("hidden text-[11px] sm:block", active ? "text-[var(--brand-600)]" : "text-[var(--text-4)]")}>
+                    {s.hint}
+                  </span>
+                </span>
+              </button>
+            );
+          })}
+        </nav>
+
+        {/* One section at a time, at one height, so moving between them doesn't resize the dialog. */}
+        <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:h-[540px] sm:px-7 sm:py-6">
+          {section === "client" ? (
+            <div>
+              <EditSectionHeading title="Client" description="How the client appears across Foundry and on their wiki." />
+              <div className="space-y-5">
+                <div>
+                  <span className="app-field-label mb-2 block">Logo</span>
+                  <LogoImagePicker value={form.logoUrl} onChange={(value) => set("logoUrl", value)} />
+                </div>
+                <div className="grid gap-4 sm:grid-cols-2">
                   <label className="block">
                     <span className="app-field-label">Client name</span>
-                    <input
-                      value={form.name}
-                      onChange={(e) => set("name", e.target.value)}
-                      className="app-input"
-                    />
+                    <input value={form.name} onChange={(e) => set("name", e.target.value)} className="app-input text-base sm:text-sm" />
                   </label>
                   <label className="block">
                     <span className="app-field-label">Website</span>
                     <WebsiteInput value={form.website} onChange={(v) => set("website", v)} />
                   </label>
-                  <label className="block">
-                    <span className="app-field-label">Google Drive folder URL</span>
-                    <input
-                      value={form.googleDriveFolderUrl}
-                      onChange={(e) => set("googleDriveFolderUrl", e.target.value)}
-                      className="app-input"
-                      placeholder="https://drive.google.com/drive/folders/…"
-                      type="url"
-                    />
-                  </label>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    <label className="block">
-                      <span className="app-field-label flex items-center gap-1.5">
-                        <SlackGlyph className="h-3.5 w-3.5 shrink-0" />
-                        Internal
-                        {loadingChannels && (
-                          <span className="text-[var(--text-4)]">Loading…</span>
-                        )}
-                      </span>
-                      <select
-                        value={form.slackInternalChannelId || form.slackChannelId}
-                        onChange={(e) => set("slackInternalChannelId", e.target.value)}
-                        className="app-select w-full"
-                      >
-                        <option value="">— None —</option>
-                        {channels.map((ch) => (
-                          <option key={ch.id} value={ch.id}>
-                            {ch.isPrivate ? "🔒 " : "#"}{ch.name}
-                            {ch.isMember ? "" : " (invite bot)"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="app-field-label flex items-center gap-1.5">
-                        <SlackGlyph className="h-3.5 w-3.5 shrink-0" />
-                        External
-                      </span>
-                      <select
-                        value={form.slackExternalChannelId}
-                        onChange={(e) => set("slackExternalChannelId", e.target.value)}
-                        className="app-select w-full"
-                      >
-                        <option value="">— None —</option>
-                        {channels.map((ch) => (
-                          <option key={ch.id} value={ch.id}>
-                            {ch.isPrivate ? "🔒 " : "#"}{ch.name}
-                            {ch.isMember ? "" : " (invite bot)"}
-                          </option>
-                        ))}
-                      </select>
-                    </label>
-                  </div>
-                  {channels.length === 0 && !loadingChannels && (
-                    <p className="text-xs text-[var(--text-4)]">
-                      Add a Slack bot token in Settings → Integrations to enable Slack pickers.
-                    </p>
-                  )}
-                  <SlackProvisionRetry slug={slug} initialError={slackProvisionError} />
-
-                  {/* Retainer — off for most clients; toggle reveals the day fields. */}
-                  <div>
-                    <div className="flex items-center justify-between">
-                      <span className="app-field-label !mb-0">Retainer</span>
-                      <button
-                        type="button"
-                        role="switch"
-                        aria-checked={retainerOn}
-                        aria-label="Toggle retainer"
-                        onClick={() => toggleRetainer(!retainerOn)}
-                        className={cn(
-                          "relative inline-flex h-5 w-9 shrink-0 items-center rounded-full transition-colors",
-                          retainerOn ? "bg-[var(--brand-700)]" : "bg-[var(--border-3)]",
-                        )}
-                      >
-                        <span
-                          className={cn(
-                            "inline-block h-4 w-4 transform rounded-full bg-white shadow transition-transform",
-                            retainerOn ? "translate-x-[18px]" : "translate-x-0.5",
-                          )}
-                        />
-                      </button>
-                    </div>
-                    {retainerOn && (
-                      <div className="mt-3 grid grid-cols-2 gap-3">
-                        <label className="block">
-                          <span className="app-field-label">Days / month</span>
-                          <input
-                            value={form.retainerDays}
-                            onChange={(e) => set("retainerDays", e.target.value)}
-                            className="app-input"
-                            type="number"
-                            min={0}
-                            max={31}
-                            placeholder="e.g. 28"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="app-field-label">Used this month</span>
-                          <input
-                            value={form.retainerDaysUsed}
-                            onChange={(e) => set("retainerDaysUsed", e.target.value)}
-                            className="app-input"
-                            type="number"
-                            min={0}
-                            max={31}
-                            placeholder="e.g. 12"
-                          />
-                        </label>
-                      </div>
-                    )}
-                  </div>
-
-                  {/* Engagement structure + project end date. */}
-                  <div className="grid grid-cols-2 gap-3">
-                    <label className="block">
-                      <span className="app-field-label">Engagement type</span>
-                      <select
-                        value={form.engagementType}
-                        onChange={(e) =>
-                          onChange({
-                            ...form,
-                            engagementType: e.target.value as ClientEngagementType | "",
-                          })
-                        }
-                        className="app-select w-full"
-                      >
-                        <option value="">— Unset —</option>
-                        <option value="FIXED_SCOPE">Fixed scope</option>
-                        <option value="PHASED">Phased</option>
-                        <option value="ROLLING">Rolling</option>
-                        <option value="RETAINER">Retainer</option>
-                      </select>
-                    </label>
-                    <label className="block">
-                      <span className="app-field-label">End date</span>
-                      <DatePicker value={form.endDate} onChange={(next) => set("endDate", next)} />
-                    </label>
-                  </div>
-
-                  {/* Product team — Gitwork leads shown on the client wiki header. */}
-                  <ProductTeamField
-                    value={form.productTeamUserIds}
-                    onChange={(ids) => onChange({ ...form, productTeamUserIds: ids })}
-                  />
                 </div>
-
-                {/* RIGHT — primary contact & address */}
-                <div className="space-y-5">
-                  <div>
-                    <p className="mb-3 text-sm font-medium text-[var(--text-2)]">Primary contact</p>
-                    <div className="space-y-4">
-                      <label className="block">
-                        <span className="app-field-label">Name</span>
-                        <input
-                          value={form.primaryContactName}
-                          onChange={(e) => set("primaryContactName", e.target.value)}
-                          className="app-input"
-                          placeholder="Jane Smith"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="app-field-label">Email</span>
-                        <input
-                          value={form.primaryContactEmail}
-                          onChange={(e) => set("primaryContactEmail", e.target.value)}
-                          className="app-input"
-                          placeholder="jane@client.com"
-                          type="email"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="app-field-label">Phone</span>
-                        <PhoneInput
-                          value={form.primaryContactPhone}
-                          onChange={(v) => set("primaryContactPhone", v)}
-                        />
-                      </label>
-                    </div>
-                  </div>
-                  <div>
-                    <p className="mb-3 text-sm font-medium text-[var(--text-2)]">Address</p>
-                    <div className="space-y-4">
-                      <label className="block">
-                        <span className="app-field-label">Address line 1</span>
-                        <input
-                          value={form.addressLine1}
-                          onChange={(e) => set("addressLine1", e.target.value)}
-                          className="app-input"
-                          placeholder="123 High Street"
-                        />
-                      </label>
-                      <label className="block">
-                        <span className="app-field-label">Address line 2</span>
-                        <input
-                          value={form.addressLine2}
-                          onChange={(e) => set("addressLine2", e.target.value)}
-                          className="app-input"
-                          placeholder="Floor 2"
-                        />
-                      </label>
-                      <div className="grid gap-4 sm:grid-cols-2">
-                        <label className="block">
-                          <span className="app-field-label">City</span>
-                          <input
-                            value={form.city}
-                            onChange={(e) => set("city", e.target.value)}
-                            className="app-input"
-                            placeholder="London"
-                          />
-                        </label>
-                        <label className="block">
-                          <span className="app-field-label">Postcode</span>
-                          <input
-                            value={form.postcode}
-                            onChange={(e) => set("postcode", e.target.value)}
-                            className="app-input"
-                            placeholder="SW1A 1AA"
-                          />
-                        </label>
-                      </div>
-                      <label className="block">
-                        <span className="app-field-label">Country</span>
-                        <CountrySelect value={form.country} onChange={(v) => set("country", v)} />
-                      </label>
-                    </div>
-                  </div>
-                </div>
-
-                {/* Notes — full width */}
-                <div className="border-t border-[rgba(0,0,0,0.08)] pt-4 sm:col-span-2">
-                  <label className="block">
-                    <span className="app-field-label">Notes</span>
-                    <textarea
-                      value={form.notes}
-                      onChange={(e) => set("notes", e.target.value)}
-                      className="app-textarea min-h-[80px]"
-                      placeholder="General notes about this client…"
-                    />
-                  </label>
-                </div>
-
-                {error && <p className="text-sm text-rose-700 sm:col-span-2">{error}</p>}
               </div>
-          </div>
+            </div>
+          ) : null}
 
-          <div className="flex shrink-0 justify-end gap-2 border-t border-[rgba(0,0,0,0.08)] px-6 py-4">
-            <Button type="button" variant="secondary" size="md" onClick={onClose}>
-              Cancel
-            </Button>
-            <Button
-              type="button"
-              variant="primary"
-              size="md"
-              loading={isSaving}
-              onClick={onSave}
-            >
-              Save changes
-            </Button>
-          </div>
+          {section === "contact" ? (
+            <div className="space-y-6">
+              <div>
+                <EditSectionHeading title="Primary contact" description="The person at the client we deal with day to day." />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="app-field-label">Name</span>
+                    <input
+                      value={form.primaryContactName}
+                      onChange={(e) => set("primaryContactName", e.target.value)}
+                      className="app-input text-base sm:text-sm"
+                      placeholder="Jane Smith"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="app-field-label">Email</span>
+                    <input
+                      value={form.primaryContactEmail}
+                      onChange={(e) => set("primaryContactEmail", e.target.value)}
+                      className="app-input text-base sm:text-sm"
+                      placeholder="jane@client.com"
+                      type="email"
+                    />
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="app-field-label">Phone</span>
+                    <PhoneInput value={form.primaryContactPhone} onChange={(v) => set("primaryContactPhone", v)} />
+                  </label>
+                </div>
+              </div>
+              <div className="border-t border-[var(--border-2)] pt-5">
+                <EditSectionHeading title="Address" />
+                <div className="grid gap-4 sm:grid-cols-2">
+                  <label className="block">
+                    <span className="app-field-label">Address line 1</span>
+                    <input
+                      value={form.addressLine1}
+                      onChange={(e) => set("addressLine1", e.target.value)}
+                      className="app-input text-base sm:text-sm"
+                      placeholder="123 High Street"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="app-field-label">Address line 2</span>
+                    <input
+                      value={form.addressLine2}
+                      onChange={(e) => set("addressLine2", e.target.value)}
+                      className="app-input text-base sm:text-sm"
+                      placeholder="Floor 2"
+                    />
+                  </label>
+                  <label className="block">
+                    <span className="app-field-label">City</span>
+                    <input value={form.city} onChange={(e) => set("city", e.target.value)} className="app-input text-base sm:text-sm" placeholder="London" />
+                  </label>
+                  <label className="block">
+                    <span className="app-field-label">Postcode</span>
+                    <input value={form.postcode} onChange={(e) => set("postcode", e.target.value)} className="app-input text-base sm:text-sm" placeholder="SW1A 1AA" />
+                  </label>
+                  <label className="block sm:col-span-2">
+                    <span className="app-field-label">Country</span>
+                    <CountrySelect value={form.country} onChange={(v) => set("country", v)} />
+                  </label>
+                </div>
+              </div>
+            </div>
+          ) : null}
+
+          {section === "engagement" ? (
+            <div>
+              <EditSectionHeading title="Engagement" description="How the work is structured, and when it ends." />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <label className="block">
+                  <span className="app-field-label">Engagement type</span>
+                  <select
+                    value={form.engagementType}
+                    onChange={(e) => onChange({ ...form, engagementType: e.target.value as ClientEngagementType | "" })}
+                    className="app-select w-full"
+                  >
+                    <option value="">— Unset —</option>
+                    <option value="FIXED_SCOPE">Fixed scope</option>
+                    <option value="PHASED">Phased</option>
+                    <option value="ROLLING">Rolling</option>
+                    <option value="RETAINER">Retainer</option>
+                  </select>
+                </label>
+                <label className="block">
+                  <span className="app-field-label">End date</span>
+                  <DatePicker value={form.endDate} onChange={(next) => set("endDate", next)} />
+                </label>
+              </div>
+
+              <div className="mt-6 border-t border-[var(--border-2)] pt-5">
+                <div className="flex items-start justify-between gap-4">
+                  <div>
+                    <p className="text-sm font-medium text-[var(--text-1)]">Retainer</p>
+                    <p className="mt-0.5 text-[13px] text-[var(--text-3)]">A set number of days a month, with what&rsquo;s been used so far.</p>
+                  </div>
+                  <Switch checked={retainerOn} onChange={toggleRetainer} label="Retainer" />
+                </div>
+                {retainerOn ? (
+                  <div className="mt-4 grid grid-cols-2 gap-4">
+                    <label className="block">
+                      <span className="app-field-label">Days / month</span>
+                      <input
+                        value={form.retainerDays}
+                        onChange={(e) => set("retainerDays", e.target.value)}
+                        className="app-input text-base sm:text-sm"
+                        type="number"
+                        min={0}
+                        max={31}
+                        placeholder="e.g. 28"
+                      />
+                    </label>
+                    <label className="block">
+                      <span className="app-field-label">Used this month</span>
+                      <input
+                        value={form.retainerDaysUsed}
+                        onChange={(e) => set("retainerDaysUsed", e.target.value)}
+                        className="app-input text-base sm:text-sm"
+                        type="number"
+                        min={0}
+                        max={31}
+                        placeholder="e.g. 12"
+                      />
+                    </label>
+                  </div>
+                ) : null}
+              </div>
+            </div>
+          ) : null}
+
+          {section === "connections" ? (
+            <div className="space-y-6">
+              <div>
+                <EditSectionHeading title="Slack" description="Type to find a channel. Foundry posts updates and answers in them." />
+                <div className="space-y-4">
+                  <div>
+                    <span className="app-field-label flex items-center gap-1.5">
+                      <SlackGlyph className="h-3.5 w-3.5 shrink-0" />
+                      Internal channel
+                      <span className="font-normal text-[var(--text-4)]">· the team</span>
+                    </span>
+                    <SlackChannelPicker
+                      label="Internal Slack channel"
+                      value={form.slackInternalChannelId || form.slackChannelId}
+                      onChange={(id) => set("slackInternalChannelId", id)}
+                      channels={channels}
+                      loading={loadingChannels}
+                      disabled={noSlack}
+                    />
+                  </div>
+                  <div>
+                    <span className="app-field-label flex items-center gap-1.5">
+                      <SlackGlyph className="h-3.5 w-3.5 shrink-0" />
+                      External channel
+                      <span className="font-normal text-[var(--text-4)]">· shared with the client</span>
+                    </span>
+                    <SlackChannelPicker
+                      label="External Slack channel"
+                      value={form.slackExternalChannelId}
+                      onChange={(id) => set("slackExternalChannelId", id)}
+                      channels={channels}
+                      loading={loadingChannels}
+                      disabled={noSlack}
+                    />
+                  </div>
+                  {noSlack ? (
+                    <p className="text-[13px] text-[var(--text-4)]">Connect Slack in Settings → Integrations to pick channels here.</p>
+                  ) : null}
+                  <SlackProvisionRetry slug={slug} initialError={slackProvisionError} />
+                </div>
+              </div>
+              <div className="border-t border-[var(--border-2)] pt-5">
+                <EditSectionHeading title="Google Drive" description="The client's folder, shown in Portal and on their wiki." />
+                <label className="block">
+                  <span className="app-field-label">Folder URL</span>
+                  <input
+                    value={form.googleDriveFolderUrl}
+                    onChange={(e) => set("googleDriveFolderUrl", e.target.value)}
+                    className="app-input text-base sm:text-sm"
+                    placeholder="https://drive.google.com/drive/folders/…"
+                    type="url"
+                  />
+                </label>
+              </div>
+            </div>
+          ) : null}
+
+          {section === "team" ? (
+            <div>
+              <EditSectionHeading title="Product team" description="Gitwork's leads for this client." />
+              <ProductTeamField
+                value={form.productTeamUserIds}
+                onChange={(ids) => onChange({ ...form, productTeamUserIds: ids })}
+              />
+            </div>
+          ) : null}
+
+          {section === "notes" ? (
+            <div className="flex h-full flex-col">
+              <EditSectionHeading title="Notes" description="For the team only. The client never sees these." />
+              <textarea
+                aria-label="Notes"
+                value={form.notes}
+                onChange={(e) => set("notes", e.target.value)}
+                className="app-textarea min-h-[200px] flex-1 text-base sm:text-sm"
+                placeholder="General notes about this client…"
+              />
+            </div>
+          ) : null}
         </div>
       </div>
-    </div>
+
+      <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3.5 sm:px-6">
+        {error ? (
+          <p role="alert" className="mr-auto min-w-0 text-sm text-[var(--danger-500)]">
+            {error}
+          </p>
+        ) : null}
+        <Button type="button" variant="secondary" size="md" onClick={onClose}>
+          Cancel
+        </Button>
+        <Button type="button" variant="primary" size="md" loading={isSaving} onClick={onSave}>
+          Save changes
+        </Button>
+      </div>
+    </Modal>
   );
 }
 

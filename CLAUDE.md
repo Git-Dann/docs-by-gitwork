@@ -1106,3 +1106,4 @@ be resolved by reading. Do not renumber either one.
 - **§348** — Studio: colours can be see-through, and the shape buttons look like their shapes
 - **§349** — A see-through gradient stop really is see-through
 - **§350** — A client's Slack channels are named for the client, without "client-"
+- **§351** — Edit client in sections, and Slack channels you can search
