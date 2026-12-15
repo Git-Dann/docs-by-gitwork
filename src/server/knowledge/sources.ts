@@ -1,5 +1,5 @@
 /**
- * What each kind of source looks like to the knowledge layer (§359): its client, title, date and
+ * What each kind of source looks like to the knowledge layer (§364): its client, title, date and
  * text, read in pages of `updatedAt` so the indexer can pick up where it stopped. A source that is
  * archived, deleted or has no client comes back with `text: null`, and its passages are removed.
  *

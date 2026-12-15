@@ -728,7 +728,7 @@ export interface DispatchReviewInput {
   oldestAt: string | null;
   /** The newest open one, ISO: part of the fingerprint, so a swap (one resolved, one new) still shows. */
   newestAt?: string | null;
-  /** Test questions that failed on the live version in their last run (§359, run nightly). */
+  /** Test questions that failed on the live version in their last run (§364, run nightly). */
   failingTests?: number;
   /** When the last of those failures ran, ISO: part of that item's fingerprint. */
   testsRanAt?: string | null;
@@ -743,7 +743,7 @@ export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
   return [...reviewItems(r), ...testItems(r)];
 }
 
-/** Test questions failing on what's live (§359): the nightly run found Dispatch answering wrong. */
+/** Test questions failing on what's live (§364): the nightly run found Dispatch answering wrong. */
 function testItems(r: DispatchReviewInput): NeedsYouItem[] {
   const n = r.failingTests ?? 0;
   if (n <= 0) return [];

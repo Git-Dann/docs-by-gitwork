@@ -1,5 +1,5 @@
 /**
- * The knowledge layer's pure rules (§359): how a source is split into passages, when it must be
+ * The knowledge layer's pure rules (§364): how a source is split into passages, when it must be
  * indexed again, how a question becomes a search, and how the word and meaning searches are
  * merged. The server side is src/server/knowledge/.
  */

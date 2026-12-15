@@ -56,7 +56,7 @@ beforeEach(() => {
 
 describe("client_timeline", () => {
   it("is offered to the model, after every older tool so the cached tool list doesn't move", () => {
-    // Newer tools go after it (search_knowledge, §359); nothing older moves behind it.
+    // Newer tools go after it (search_knowledge, §364); nothing older moves behind it.
     expect(DISPATCH_TOOLS.slice(-2).map((t) => t.name)).toEqual(["client_timeline", "search_knowledge"]);
   });
 

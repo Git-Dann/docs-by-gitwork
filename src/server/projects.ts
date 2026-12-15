@@ -74,7 +74,7 @@ const DOC_MONEY_SELECT = {
   sections: { where: { key: "costing" }, select: { data: true }, take: 1 },
 } as const satisfies Prisma.DocumentSelect;
 
-/** `invoicedAt`: when a Press quote was first invoiced (§358), added after the read. */
+/** `invoicedAt`: when a Press quote was first invoiced (§363), added after the read. */
 type DocRow = Prisma.DocumentGetPayload<{ select: typeof DOC_BASE_SELECT }> & { invoicedAt?: Date | null };
 type DocMoneyRow = Prisma.DocumentGetPayload<{ select: typeof DOC_MONEY_SELECT }> & { invoicedAt?: Date | null };
 
@@ -107,7 +107,7 @@ function wonAt(d: DocRow): Date {
   return quoteWonAt({ ...d, status: String(d.status) }, d.invoicedAt) ?? d.updatedAt;
 }
 
-/** A document's terms: a Press quote's priced lines (§358), else its Blocks costing. */
+/** A document's terms: a Press quote's priced lines (§363), else its Blocks costing. */
 function termsOf(doc: DocMoneyRow) {
   return pressQuoteTerms(doc.metadata) ?? docTerms(lines(doc.costLineItems as RawLine[]), costingOf(doc.sections));
 }
@@ -347,7 +347,7 @@ export async function linkableDocuments(workspaceId: string, clientId: string, o
         { acceptedAt: { not: null } },
         { status: "ACCEPTED" },
         { signatureRequests: { some: { status: "COMPLETED" } } },
-        // A Press quote counts once it's invoiced (§358); filtered below.
+        // A Press quote counts once it's invoiced (§363); filtered below.
         { documentType: "PRESS", metadata: { path: ["pressSuite"], equals: "quote" } },
       ],
     },

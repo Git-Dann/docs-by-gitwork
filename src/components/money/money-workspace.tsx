@@ -5,7 +5,7 @@
  * in the pipeline. Super Admins and people granted `clients.viewFinancials` only: the page and
  * the API both check. Every figure is worked out from accepted documents and won Press quotes
  * (src/lib/money.ts, src/lib/money-press.ts) and the page says how. Press invoices have their own
- * card, Billing, and never add to revenue (§358).
+ * card, Billing, and never add to revenue (§363).
  */
 
 import Link from "next/link";
@@ -463,7 +463,7 @@ function DealRow({ href, title, client, meta, amount }: { href: string; title: s
   );
 }
 
-// ── Billing (Press invoices, §358) ─────────────────────────────────────────────
+// ── Billing (Press invoices, §363) ─────────────────────────────────────────────
 
 const STATE_LABEL = { overdue: "Overdue", due: "Due", unknown: "No due date" } as const;
 

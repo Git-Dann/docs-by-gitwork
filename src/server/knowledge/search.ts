@@ -1,5 +1,5 @@
 /**
- * Searching the knowledge layer (§359): by words (Postgres full-text, ranked by how many of the
+ * Searching the knowledge layer (§364): by words (Postgres full-text, ranked by how many of the
  * question's words a passage holds, then ts_rank_cd) and,
  * when the workspace has embeddings, by meaning (pgvector cosine distance), merged with
  * reciprocal rank fusion. Every query is bounded by workspace and by the clients the caller

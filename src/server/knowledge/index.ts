@@ -1,5 +1,5 @@
 /**
- * Keeps the knowledge layer (§359) in step with Foundry: run every ten minutes by the
+ * Keeps the knowledge layer (§364) in step with Foundry: run every ten minutes by the
  * `knowledge-index` cron, one workspace at a time.
  *
  *  1. For each kind of source, read what changed since the last run (a cursor per workspace and

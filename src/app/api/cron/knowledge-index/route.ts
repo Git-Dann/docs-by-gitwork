@@ -10,7 +10,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 300;
 
 /**
- * The knowledge layer's indexer (§359), every ten minutes: each workspace's changed meetings,
+ * The knowledge layer's indexer (§364), every ten minutes: each workspace's changed meetings,
  * wiki pages, Pages, tasks and documents are split into passages and indexed, and embedded with
  * that workspace's OWN OpenAI key (never another business's). Embedding is Dispatch spend, so it
  * pauses while the workspace's Dispatch budget hard stop (§357) is in force; words still index.

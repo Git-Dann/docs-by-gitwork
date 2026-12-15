@@ -5384,7 +5384,7 @@ the roster (Care's screens are hidden, §277).
 Tests: `task-assignees-workspace.test.ts`, `notifications-named-members.test.ts` and a §355 case
 in `workspace-modules.test.ts`.
 
-## §356 — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
+## §362 — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
 
 The ops quick wins from the §353 review. Two of the four turned out to be wrong once the code was
 read, so they were left alone on purpose.
@@ -5452,7 +5452,7 @@ The AI second-brain quick wins from the §353 review.
 Tests: `library-candidates`, `search-project-words`, `meetings-search-words`, `client-timeline`
 and `budget-hard-stop`.
 
-## §358 — Money reads Press: quotes are deals, invoices are billing
+## §363 — Money reads Press: quotes are deals, invoices are billing
 
 Deep bet 2 from the §353 review. Since §341 new deals are written as Press quotes and invoices,
 which keep their priced lines on `metadata.pressSuiteMoney`, and Money and Projects read only
@@ -5480,7 +5480,7 @@ can't mark another business's quote won, and an invoiced quote can be linked to 
 
 Tests: `src/lib/__tests__/money-press.test.ts`.
 
-## §359 — The knowledge layer: one search over what Foundry holds, by words and by meaning
+## §364 — The knowledge layer: one search over what Foundry holds, by words and by meaning
 
 Deep bet 1 from the §353 review, first phase. Dispatch searched four places four ways: a
 substring match per source in `search_project`, the library's own passages, live Drive and live
@@ -5575,7 +5575,7 @@ The fourth deep bet from the platform review. `/demo` is a fully mocked copy of 
 show the AI working on real data, and it drifts from the live screens. And every demo seed route
 wrote invented records (a Pulse scan, a Study, DevSignal candidates, six countermarks, a proposal
 for an invented client) straight into Gitwork's own workspace, where Money, Dispatch, the
-knowledge index (§359) and the weekly emails read them as real.
+knowledge index (§364) and the weekly emails read them as real.
 
 - **Demo Co** is a real workspace marked `Workspace.isDemo` (additive column). A platform admin
   makes it from **Settings → Labs → Platform → Demo workspace**; they're added as its Super

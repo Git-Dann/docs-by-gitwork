@@ -20,7 +20,7 @@ if [ -z "${CI:-}" ] && command -v pg_ctlcluster >/dev/null 2>&1; then
   sudo -u postgres psql -qc "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='foundry') THEN CREATE ROLE foundry LOGIN PASSWORD 'foundry' CREATEDB; END IF; END \$\$;" >/dev/null
   sudo -u postgres psql -qc "DROP DATABASE IF EXISTS foundry_smoke" >/dev/null
   sudo -u postgres psql -qc "CREATE DATABASE foundry_smoke OWNER foundry" >/dev/null
-  # pgvector (§359): the knowledge layer's embedding column. Needs a superuser to create.
+  # pgvector (§364): the knowledge layer's embedding column. Needs a superuser to create.
   sudo -u postgres psql -d foundry_smoke -qc "CREATE EXTENSION IF NOT EXISTS vector" >/dev/null
 fi
 

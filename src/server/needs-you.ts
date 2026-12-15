@@ -299,7 +299,7 @@ export async function loadNeedsYou(
           take: 200,
           select: { signal: true, createdAt: true },
         }),
-        // Failing on what's live (§359). A failure on the draft is the person's own work in progress.
+        // Failing on what's live (§364). A failure on the draft is the person's own work in progress.
         prisma.dispatchTestQuestion.findMany({
           where: { workspaceId, lastPassed: false, lastRanOn: { startsWith: "v" } },
           orderBy: { lastRunAt: "desc" },

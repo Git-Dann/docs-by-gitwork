@@ -140,7 +140,7 @@ describe("dispatchItems (§305)", () => {
   });
 });
 
-describe("dispatchItems: failing test questions (§359)", () => {
+describe("dispatchItems: failing test questions (§364)", () => {
   it("adds one item for test questions failing on what's live, beside the reviews", async () => {
     const { dispatchItems } = await import("../needs-you");
     expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null, failingTests: 0 })).toEqual([]);

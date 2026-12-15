@@ -361,7 +361,7 @@ export async function runTest(user: EffectiveUser, id: string, on: "draft" | "li
 }
 
 /**
- * The nightly run (§359): every test question of a workspace, on what's live, so a change that
+ * The nightly run (§364): every test question of a workspace, on what's live, so a change that
  * breaks an answer is noticed the next morning (Needs you) rather than the next time someone
  * thinks to click Run. Run as a Super Admin of that workspace: the test's author while they still
  * are one, else the longest-standing active Super Admin. Nothing runs while the Dispatch budget's

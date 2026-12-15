@@ -29,7 +29,7 @@ vi.mock("@/server/ai-keys", () => ({
   aiKeyFor: (_p: string, ws: { openaiApiKey: string | null }) => ws.openaiApiKey,
 }));
 vi.mock("@/server/support-notify", () => ({ postCareDigest: digest }));
-// The per-workspace behaviour is tested with Care visible; the pause (§356) with it hidden.
+// The per-workspace behaviour is tested with Care visible; the pause (§362) with it hidden.
 const care = vi.hoisted(() => ({ visible: true }));
 vi.mock("@/lib/care-links", () => ({
   CARE_PAUSED_REASON: "Care is hidden (CARE_UI_VISIBLE is false), so this job is paused",
@@ -94,7 +94,7 @@ describe("care-digest", () => {
   });
 });
 
-describe("while Care's screens are hidden (§356)", () => {
+describe("while Care's screens are hidden (§362)", () => {
   it("care-digest and embed-conversations do nothing and say why", async () => {
     care.visible = false;
     db.workspaces = [{ id: "a", openaiApiKey: "sk-a", platformAiKeysAllowed: true }];

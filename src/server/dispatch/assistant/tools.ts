@@ -1470,7 +1470,7 @@ const clientTimeline = tool({
 });
 
 /**
- * The knowledge layer (§359): one search over every meeting, wiki page, Page, task and document
+ * The knowledge layer (§364): one search over every meeting, wiki page, Page, task and document
  * of the clients the asker can see, by words and, when the workspace has embeddings, by meaning.
  * Hits are re-checked: documents against the asker's document access, prices against canSeeMoney.
  */
@@ -1605,7 +1605,7 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   // No my_todos: a person's own My work list never goes to a model (§291).
   // §357: the client's week-by-week timeline, the one Portal shows.
   clientTimeline,
-  // §359: the knowledge layer, one search over meetings, wiki, Pages, tasks and documents.
+  // §364: the knowledge layer, one search over meetings, wiki, Pages, tasks and documents.
   searchKnowledgeTool,
 ];
 

@@ -1,5 +1,5 @@
 /**
- * Money from Press (§358). Since §341 new deals are written as Press quotes and invoices, which
+ * Money from Press (§363). Since §341 new deals are written as Press quotes and invoices, which
  * keep their priced lines on `metadata.pressSuiteMoney` rather than in Blocks cost lines, so
  * Money and Projects read them here. Pure, so every rule is tested.
  *

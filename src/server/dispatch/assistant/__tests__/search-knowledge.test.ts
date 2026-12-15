@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * search_knowledge (§359): searches only the clients the asker can see, drops documents they
+ * search_knowledge (§364): searches only the clients the asker can see, drops documents they
  * can't open, passes their money permission through, and never embeds a question without the
  * workspace's own key.
  */

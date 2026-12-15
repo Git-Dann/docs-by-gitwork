@@ -140,7 +140,7 @@ export const SUITE_ROW_SELECT = {
 } as const satisfies Prisma.DocumentSelect;
 
 /**
- * Press quotes written since `since`, and every Press invoice (§358): invoices are read whatever
+ * Press quotes written since `since`, and every Press invoice (§363): invoices are read whatever
  * their age, so an old debt never drops out of "outstanding". An archived document is withdrawn,
  * as for Blocks.
  */
@@ -164,7 +164,7 @@ export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Prom
 }
 
 /**
- * When each of these Press quotes was first invoiced (§358): an invoice raised from a quote is the
+ * When each of these Press quotes was first invoiced (§363): an invoice raised from a quote is the
  * sign it was accepted. Only this workspace's live invoices count.
  */
 export async function quotesInvoicedAt(workspaceId: string, quoteIds: string[]): Promise<Map<string, Date>> {

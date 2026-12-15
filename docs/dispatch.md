@@ -352,7 +352,7 @@ gathers through `openScope`; `src/lib/dispatch/brief.ts` decides, pure and teste
 you" is only the asker's tasks; with nothing of their own, an admin sees open work per person
 and anyone else only how much has nobody assigned.
 
-## The knowledge layer (§359)
+## The knowledge layer (§364)
 
 `search_knowledge` searches one index of everything Foundry holds on a client: meeting notes and
 transcripts, wiki pages, Pages, tasks and documents (Blocks sections and Press text). It finds

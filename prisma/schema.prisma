@@ -7319,7 +7319,7 @@ model LibraryPassage {
   @@index([workspaceId])
 }
 
-/// The knowledge layer (§359): what Foundry itself holds about a client (meetings, wiki pages,
+/// The knowledge layer (§364): what Foundry itself holds about a client (meetings, wiki pages,
 /// Pages, tasks and documents) split into passages and indexed by words and by meaning, so
 /// Dispatch searches one place. Written only by src/server/knowledge/index.ts, which owns the
 /// tsv and embedding columns through raw SQL; read by searchKnowledge, which re-checks every hit

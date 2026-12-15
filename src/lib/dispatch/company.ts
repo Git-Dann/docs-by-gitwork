@@ -42,7 +42,7 @@ export const COMPANY_TOOLS: ReadonlySet<string> = new Set([
   "gmail_read",
   "library_search",
   "library_read",
-  // §359: across every client the asker can see.
+  // §364: across every client the asker can see.
   "search_knowledge",
 ]);
 

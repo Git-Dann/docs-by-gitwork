@@ -293,7 +293,7 @@ still serves the Gitwork workspace to everyone. The suite fails when:
 **The list is the Phase 2.2b worklist, and an empty list is the gate.** The full result of the
 last run is in `tests/isolation/.report.md` (gitignored).
 
-Both local databases need **pgvector** since §359 (`KnowledgeChunk.embedding` is a `vector`
+Both local databases need **pgvector** since §364 (`KnowledgeChunk.embedding` is a `vector`
 column, and the scripts create the extension before the schema push). Install it once:
 
 ```bash

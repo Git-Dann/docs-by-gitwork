@@ -9,7 +9,7 @@ export const dynamic = "force-dynamic";
 export const maxDuration = 900;
 
 /**
- * Nightly (§359): each workspace's Tune Dispatch test questions, run on what's live. A failure
+ * Nightly (§364): each workspace's Tune Dispatch test questions, run on what's live. A failure
  * shows in its Super Admins' Needs you. Only workspaces that have written a test are touched.
  */
 export async function GET(request: NextRequest) {

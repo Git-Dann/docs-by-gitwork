@@ -12,7 +12,7 @@ export const maxDuration = 30;
 export async function GET(request: NextRequest) {
   try {
     assertCron(request);
-    // Paused while Care's screens are hidden (§356): nobody reads what this produces. The
+    // Paused while Care's screens are hidden (§362): nobody reads what this produces. The
     // crontab line stays, so it resumes by itself when CARE_UI_VISIBLE goes back to true.
     if (!CARE_UI_VISIBLE) return apiOk({ posted: false, skipped: CARE_PAUSED_REASON });
 
