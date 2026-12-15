@@ -96,6 +96,7 @@ import { driveFolderIdFromUrl } from "@/lib/client-drive";
 import { portalSectionNumbers } from "@/lib/client-portal-layout";
 import { meetingStatusChip } from "@/lib/meeting-status";
 import { ClientDevelopersCard } from "@/components/clients/client-developers-card";
+import { AssignDevelopersPanel } from "@/components/codeclear/assign-developers-dialog";
 import { ClientLifecycleCard } from "@/components/clients/client-lifecycle";
 import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
@@ -1446,6 +1447,8 @@ export function ClientDetail({ slug }: { slug: string }) {
           isSaving={updateClientMutation.isPending}
           error={editError}
           slug={slug}
+          clientId={client.id}
+          clientName={client.name}
           slackProvisionError={client.slackProvisionError ?? null}
         />
       )}
@@ -3546,7 +3549,7 @@ function ProductTeamField({
             </button>
           </span>
         ))}
-        <div ref={ref} className="relative">
+        <div ref={ref} className="contents">
           <button
             type="button"
             onClick={() => setOpen((o) => !o)}
@@ -3555,14 +3558,16 @@ function ProductTeamField({
             <PlusIcon className="h-3.5 w-3.5" />
             Add
           </button>
+          {/* Opens in the flow under the chips, not as a popover: a popover was cut off by the
+              dialog's right edge once the chips wrapped the Add button over there (§361). */}
           {open && (
-            <div className="absolute left-0 top-full z-50 mt-1.5 w-60 overflow-hidden rounded-[10px] border border-[rgba(0,0,0,0.1)] bg-white shadow-[0_12px_32px_-4px_rgba(0,0,0,0.18)]">
+            <div className="mt-1 basis-full overflow-hidden rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-0)] sm:max-w-sm">
               <input
                 autoFocus
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 placeholder="Search members…"
-                className="w-full border-b border-[var(--border-1)] px-3 py-2 text-[13px] outline-none"
+                className="w-full border-b border-[var(--border-1)] bg-transparent px-3 py-2 text-base text-[var(--text-1)] outline-none sm:text-[13px]"
               />
               <div className="max-h-56 overflow-y-auto py-1">
                 {membersQuery.isLoading ? (
@@ -3607,7 +3612,7 @@ const EDIT_SECTIONS = [
   { id: "contact", label: "Contact", hint: "Who we talk to, and where", icon: UserGroupIcon },
   { id: "engagement", label: "Engagement", hint: "Type, end date, retainer", icon: CalendarDaysIcon },
   { id: "connections", label: "Slack & Drive", hint: "Channels and the folder", icon: ChatBubbleLeftRightIcon },
-  { id: "team", label: "Product team", hint: "Leads on the wiki", icon: SparklesIcon },
+  { id: "team", label: "Team", hint: "Leads and developers", icon: SparklesIcon },
   { id: "notes", label: "Notes", hint: "Anything else", icon: DocumentTextIcon },
 ] as const;
 type EditSectionId = (typeof EDIT_SECTIONS)[number]["id"];
@@ -3629,6 +3634,8 @@ function ClientEditModal({
   isSaving,
   error,
   slug,
+  clientId,
+  clientName,
   slackProvisionError,
 }: {
   form: EditFormState;
@@ -3638,8 +3645,11 @@ function ClientEditModal({
   isSaving: boolean;
   error: string | null;
   slug: string;
+  clientId: string;
+  clientName: string;
   slackProvisionError: string | null;
 }) {
+  const { canManageCode } = usePermissions();
   const [channels, setChannels] = useState<SlackAvailableChannel[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(false);
   const [section, setSection] = useState<EditSectionId>("client");
@@ -3945,12 +3955,22 @@ function ClientEditModal({
           ) : null}
 
           {section === "team" ? (
-            <div>
-              <EditSectionHeading title="Product team" description="Gitwork's leads for this client." />
-              <ProductTeamField
-                value={form.productTeamUserIds}
-                onChange={(ids) => onChange({ ...form, productTeamUserIds: ids })}
-              />
+            <div className="space-y-6">
+              <div>
+                <EditSectionHeading title="Product team" description="Gitwork's leads for this client." />
+                <ProductTeamField
+                  value={form.productTeamUserIds}
+                  onChange={(ids) => onChange({ ...form, productTeamUserIds: ids })}
+                />
+              </div>
+              {/* Developers here too (§361), the same list as Assign developers. It places people
+                  as you tick, not on Save, so it never disagrees with Staff and Pipeline. */}
+              {canManageCode ? (
+                <div>
+                  <EditSectionHeading title="Developers" description="Who works on this client. Saved as you tick." />
+                  <AssignDevelopersPanel clientId={clientId} clientName={clientName} clientSlug={slug} />
+                </div>
+              ) : null}
             </div>
           ) : null}
 

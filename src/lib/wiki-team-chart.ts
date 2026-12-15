@@ -8,6 +8,10 @@
  *  3. nobody: they sit at the top.
  * A line that would make a loop is dropped, so a bad save can never hang the page.
  *
+ * A person may also answer to a second lead (§361): stored in the same chart as
+ * { "+childKey": otherParentKey }. That line is drawn, dashed, but the person is placed under
+ * their first; someone at the top has no second line.
+ *
  * Keys are "u:<userId>" for anyone with a login, else "c:<staffRecordId>", so a lead who is also
  * placed as a developer appears once.
  */
@@ -23,6 +27,9 @@ export interface TeamTreeNode<T extends ChartMember> {
 }
 
 const KEY_RE = /^[uc]:[A-Za-z0-9_-]{1,64}$/;
+/** The chart key holding someone's second lead (§361). */
+export const ALSO_PREFIX = "+";
+export const alsoKey = (key: string) => `${ALSO_PREFIX}${key}`;
 
 export function teamMemberKey(userId: string | null, recordId: string | null): string {
   return userId ? `u:${userId}` : `c:${recordId ?? ""}`;
@@ -33,7 +40,13 @@ export function readTeamChart(v: unknown): Record<string, string> {
   if (!v || typeof v !== "object" || Array.isArray(v)) return {};
   const out: Record<string, string> = {};
   for (const [k, p] of Object.entries(v as Record<string, unknown>)) {
-    if (!KEY_RE.test(k) || typeof p !== "string") continue;
+    if (typeof p !== "string") continue;
+    if (k.startsWith(ALSO_PREFIX)) {
+      // A second lead always names someone; "" would mean nothing.
+      if (KEY_RE.test(k.slice(ALSO_PREFIX.length)) && KEY_RE.test(p)) out[k] = p;
+      continue;
+    }
+    if (!KEY_RE.test(k)) continue;
     if (p !== "" && !KEY_RE.test(p)) continue;
     out[k] = p;
   }
@@ -77,6 +90,36 @@ export function teamParents<T extends ChartMember>(members: readonly T[], chart:
     }
   }
   return parents;
+}
+
+/**
+ * Each person's second lead, where they have one that still makes sense: on this team, not
+ * themselves, not their first lead, not someone who reports to them, and only when they have a
+ * first lead at all.
+ */
+export function teamAlsoParents<T extends ChartMember>(members: readonly T[], chart: Record<string, string>): Map<string, string> {
+  const parents = teamParents(members, chart);
+  const keys = new Set(members.map((m) => m.key));
+  const out = new Map<string, string>();
+  for (const m of members) {
+    const want = chart[alsoKey(m.key)];
+    const first = parents.get(m.key) ?? null;
+    if (!want || !first || want === m.key || want === first || !keys.has(want)) continue;
+    // Not someone below them: walk up from `want`; reaching m means m is above it.
+    let at: string | null = want;
+    let below = false;
+    const seen = new Set<string>();
+    while (at && !seen.has(at)) {
+      if (at === m.key) {
+        below = true;
+        break;
+      }
+      seen.add(at);
+      at = parents.get(at) ?? null;
+    }
+    if (!below) out.set(m.key, want);
+  }
+  return out;
 }
 
 /**

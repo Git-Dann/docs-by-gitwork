@@ -1358,7 +1358,7 @@ const demoWiki: WikiDTO = {
     { name: "Syed Ali", initials: "SA", avatarUrl: null, bio: null, key: "u:demo-syed", managerKey: null, profile: { role: "CTO", location: null, tagline: null, about: null, banner: null } },
   ],
   teamEnabled: true,
-  teamChart: { "u:demo-harry": "", "u:demo-dan": "u:demo-harry", "u:demo-syed": "u:demo-harry", "c:demo-sam": "u:demo-syed", "c:demo-alex": "c:demo-sam", "c:demo-marco": "c:demo-sam" },
+  teamChart: { "u:demo-harry": "", "u:demo-dan": "u:demo-harry", "u:demo-syed": "u:demo-harry", "c:demo-sam": "u:demo-syed", "c:demo-alex": "c:demo-sam", "c:demo-marco": "c:demo-sam", "+c:demo-sam": "u:demo-dan" },
   headerLinks: {
     platformName: "Web app",
     productionUrl: "https://app.northwind.co",

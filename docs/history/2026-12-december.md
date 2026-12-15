@@ -6188,3 +6188,22 @@ id; a web day change drops the stored time; deleting a list leaves its to-dos.
 Tests: `src/lib/__tests__/money-press.test.ts`, `src/server/documents/__tests__/press-suite-follow-up.test.ts`,
 `src/app/__tests__/robots-sitemap.test.ts`, `src/lib/my-work/__tests__/mac-todo.test.ts`,
 `src/server/__tests__/my-work-private.test.ts`.
+
+## §361 — A second lead on the Team chart, developers in Edit client, and an Add list that isn't cut off
+
+- **Someone can answer to two people.** The chart editor has an **Also reports to** column beside
+  Reports to. The person still sits under their first lead; the second is a dashed line, with no
+  packet, so the main line reads first. A phone's list says "Also reports to …". Stored in the same
+  `ClientWiki.teamChart` as `{ "+childKey": parentKey }` (`ALSO_PREFIX`), so existing charts and the
+  route's shape are unchanged; `teamAlsoParents` drops a second lead that is the person, their
+  first lead, someone below them, off the team, or set on someone at the top.
+- **Developers in Edit client.** The rail's Product team section is now **Team**: leads as before,
+  and, for `code.manage`, the same developer tick-list as Assign developers
+  (`AssignDevelopersPanel`, split out of the dialog with `useAssignDevelopers`). It places people
+  as you tick, not on Save, so it never disagrees with Staff and Pipeline; the heading says so.
+- **The Product team Add list opens in place.** It was an absolute popover that the dialog's
+  right edge cut off once the chips pushed Add over there. It now opens under the chips, on
+  surface tokens rather than `bg-white`.
+
+Tests: `src/lib/__tests__/wiki-team.test.ts` (reading a second lead, placing under the first, the
+five cases that are ignored).

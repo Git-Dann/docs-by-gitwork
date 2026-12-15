@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, readTeamChart, teamMemberKey, teamParents } from "@/lib/wiki-team-chart";
+import { buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, readTeamChart, teamAlsoParents, teamMemberKey, teamParents } from "@/lib/wiki-team-chart";
 import { pickProfileRecord, wikiTeamProfileOf, type WikiTeamProfileSource } from "@/lib/wiki-team-profile";
 
 const m = (key: string, managerKey: string | null = null) => ({ key, managerKey });
@@ -95,6 +95,37 @@ const rec = (over: Partial<WikiTeamProfileSource> = {}): WikiTeamProfileSource =
   profileSummary: "About me",
   profileCard: { layout: "photo-top", font: "clean", colour: "navy", pattern: "topo" },
   ...over,
+});
+
+describe("A second lead (§361)", () => {
+  const team = [{ key: "u:harry" }, { key: "u:dan" }, { key: "u:syed" }, { key: "c:fahad" }, { key: "c:waqar" }];
+  const base = { "u:harry": "", "u:dan": "u:harry", "u:syed": "u:harry", "c:fahad": "u:dan", "c:waqar": "u:syed" };
+
+  it("keeps a second lead in the stored chart, and drops one that names nobody", () => {
+    expect(readTeamChart({ ...base, "+c:fahad": "u:syed", "+c:waqar": "", "+bad": "u:dan" })).toEqual({ ...base, "+c:fahad": "u:syed" });
+  });
+
+  it("gives Fahad Syed as well as Dan, and places him under Dan", () => {
+    const chart = { ...base, "+c:fahad": "u:syed", "+c:waqar": "u:dan" };
+    const also = teamAlsoParents(team, chart);
+    expect(also.get("c:fahad")).toBe("u:syed");
+    expect(also.get("c:waqar")).toBe("u:dan");
+    const dan = buildTeamTree(team, chart)[0].children.find((n) => n.member.key === "u:dan")!;
+    expect(dan.children.map((n) => n.member.key)).toEqual(["c:fahad"]);
+  });
+
+  it("ignores a second lead that is themselves, their first lead, below them, off the team, or with no first lead", () => {
+    const also = teamAlsoParents(team, {
+      ...base,
+      "u:harry": "",
+      "+u:harry": "u:dan", // top of the chart: no first lead
+      "+u:dan": "c:fahad", // reports to Dan
+      "+u:syed": "u:harry", // same as their first
+      "+c:fahad": "c:fahad", // themselves
+      "+c:waqar": "u:gone", // not on the team
+    });
+    expect([...also]).toEqual([]);
+  });
 });
 
 describe("Team profile cards (§356)", () => {
