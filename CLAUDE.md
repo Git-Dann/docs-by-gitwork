@@ -1112,3 +1112,4 @@ be resolved by reading. Do not renumber either one.
 - **§358** — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
 - **§359** — Staff → People: group by client, filter by client and login, place people from their card
 - **§360** — Team tiles stay small, and a chart with no lines wraps
+- **§361** — A second lead on the Team chart, developers in Edit client, and an Add list that isn't cut off

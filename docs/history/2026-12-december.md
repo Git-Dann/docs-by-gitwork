@@ -5361,3 +5361,22 @@ with a shorter banner and a smaller photo, and no longer forced square.
 A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
+
+## §361 — A second lead on the Team chart, developers in Edit client, and an Add list that isn't cut off
+
+- **Someone can answer to two people.** The chart editor has an **Also reports to** column beside
+  Reports to. The person still sits under their first lead; the second is a dashed line, with no
+  packet, so the main line reads first. A phone's list says "Also reports to …". Stored in the same
+  `ClientWiki.teamChart` as `{ "+childKey": parentKey }` (`ALSO_PREFIX`), so existing charts and the
+  route's shape are unchanged; `teamAlsoParents` drops a second lead that is the person, their
+  first lead, someone below them, off the team, or set on someone at the top.
+- **Developers in Edit client.** The rail's Product team section is now **Team**: leads as before,
+  and, for `code.manage`, the same developer tick-list as Assign developers
+  (`AssignDevelopersPanel`, split out of the dialog with `useAssignDevelopers`). It places people
+  as you tick, not on Save, so it never disagrees with Staff and Pipeline; the heading says so.
+- **The Product team Add list opens in place.** It was an absolute popover that the dialog's
+  right edge cut off once the chips pushed Add over there. It now opens under the chips, on
+  surface tokens rather than `bg-white`.
+
+Tests: `src/lib/__tests__/wiki-team.test.ts` (reading a second lead, placing under the first, the
+five cases that are ignored).
