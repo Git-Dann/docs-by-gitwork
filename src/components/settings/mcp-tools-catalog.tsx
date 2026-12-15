@@ -422,6 +422,16 @@ const TOOLS: Tool[] = [
     examples: ["Delete the duplicate v2.0.1 release."],
   },
   {
+    name: "search_knowledge",
+    blurb:
+      "Search everything Foundry knows about a client, or every client you can see: meetings, wiki pages, Pages, tasks and documents, by meaning as well as by words. The same search Dispatch uses; prices stay hidden unless you can see costs.",
+    examples: [
+      "What did we agree with Big Wedge about the loyalty launch?",
+      "Have we discussed offline mode with any client?",
+      "Why did we decide to drop Android tablets for Pollen?",
+    ],
+  },
+  {
     name: "find_meetings",
     blurb:
       "Search Scribe meeting notes for a client. Returns titles, dates, AI summary, decisions, and action items.",

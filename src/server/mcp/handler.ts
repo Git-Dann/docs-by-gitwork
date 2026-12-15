@@ -30,6 +30,7 @@ import { documentHref } from "@/lib/document-href";
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
+import { buildKnowledgeTools } from "@/server/mcp/knowledge-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast } from "@/types/auth";
@@ -4215,6 +4216,8 @@ const TOOLS: ToolDef[] = [
   // Press beyond writing a body, and Dispatch (§345): own modules, the app's own gates.
   ...buildPressTools({ resolveClient, textResult }),
   ...buildDispatchTools({ resolveClient, textResult }),
+  // One search over what Foundry knows, the one Dispatch uses (§375).
+  ...buildKnowledgeTools({ resolveClient, textResult }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

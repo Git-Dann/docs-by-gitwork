@@ -794,91 +794,89 @@ async function searchClientDocuments(scope: DispatchScope, terms: string[]) {
     .map((x) => x.d);
 }
 
-const searchProject = tool({
-  name: "search_project",
-  description:
-    "Search everything Foundry holds for this client at once: tasks, meeting notes, wiki pages (including its free-text Pages: FAQs, sources of truth) and documents. Returns short snippets with ids; open one with get_task, get_meeting, get_wiki_page or get_document. For Drive files use search_drive; for Slack, read_slack.",
-  input_schema: obj({ query: { type: "string" } }, ["query"]),
-  schema: z.object({ query: z.string().min(1).max(200) }).strict(),
-  status: "Searching the project",
-  async run(scope, { query }) {
-    const q = query.trim();
-    // Words, not one phrase (§357): "iOS release date feedback" used to find only text holding
-    // those words in that order. Each source is filtered on ANY word, then ranked by how many it
-    // holds (scorePassage), so the item with every word comes first and one word still counts.
-    const terms = searchTerms(q);
-    const anyWord = (field: string) => terms.map((w) => ({ [field]: { contains: w, mode: "insensitive" as const } }));
-    const score = (...texts: (string | null | undefined)[]) => scorePassage(texts.filter(Boolean).join("\n"), terms);
-    /** Highest score first; ties keep the order the query gave (most recent first). */
-    const best = <T,>(rows: T[], scoreOf: (r: T) => number, n: number) =>
-      rows
-        .map((r, i) => ({ r, i, s: scoreOf(r) }))
-        .filter((x) => x.s > 0)
-        .sort((a, b) => b.s - a.s || a.i - b.i)
-        .slice(0, n)
-        .map((x) => x.r);
-    const { listClientMeetings } = await import("@/server/meetings");
-    const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
-      prisma.task.findMany({
-        where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [...anyWord("title"), ...anyWord("description")] },
-        select: { id: true, title: true, status: true, description: true },
-        orderBy: { updatedAt: "desc" },
-        take: 40,
-      }),
-      listClientMeetings(scope.user.workspaceId, scope.client.id, q, { match: "any" }),
-      // The most recently edited pages first, so a large wiki's live pages are always read.
-      prisma.clientWikiPage.findMany({
-        where: { wiki: { clientId: scope.client.id } },
-        select: { id: true, title: true, content: true },
-        orderBy: { updatedAt: "desc" },
-        take: 150,
-      }),
-      searchClientDocuments(scope, terms),
-      // Pages (§180): the wiki's free-text pages, written by the team and the client.
-      prisma.wikiTextPage.findMany({
-        where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [...anyWord("title"), ...anyWord("content")] },
-        select: { id: true, title: true, content: true, teamOnly: true },
-        orderBy: { updatedAt: "desc" },
-        take: 20,
-      }),
-    ]);
-    const snippet = (text: string) => {
-      const lower = text.toLowerCase();
-      const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
-      const start = Math.max(0, at - 80);
-      return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
-    };
-    const topTasks = best(tasks, (t) => score(t.title, t.title, t.description), 6);
-    // A meeting can match on its transcript alone, which isn't loaded here; it still counts.
-    const topMeetings = best(meetings, (m) => score(m.title, m.title, m.summary) || 1, 5);
-    const wikiHits = [
-      ...best(
-        wiki.map((p) => ({ p, text: textOf(p.content).join("\n") })),
-        ({ p, text }) => score(p.title, p.title, text),
-        5,
-      ),
-      ...best(textPages, (p) => score(p.title, p.title, p.content), 5).map((p) => ({
-        p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` },
-        text: p.content,
-      })),
-    ];
-    const sections = [
-      topTasks.length ? `Tasks:\n${topTasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
-      topMeetings.length
-        ? `Meetings:\n${topMeetings.map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
-        : "",
-      wikiHits.length ? `Wiki:\n${wikiHits.map(({ p, text }) => `- [${p.id}] ${p.title}${text ? `: ${snippet(text)}` : ""}`).join("\n")}` : "",
-      docs.length
-        ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})${d.summary ? `: ${snippet(d.summary)}` : ""}`).join("\n")}`
-        : "",
-    ].filter(Boolean);
-    return { text: sections.length ? asSource("search", q, sections.join("\n\n")) : `Nothing in tasks, meetings, wiki or documents matches "${q}".` };
-  },
-});
+/**
+ * What `search_project` did, kept as `search_knowledge`'s fallback (§375). Retired as a tool so the
+ * model has one way to search what Foundry holds; until a business's knowledge index has been
+ * built (§364), search_knowledge answers with this instead, so nothing is lost in the meantime.
+ * One client only (a whole-company chat has none). Matches words, not one phrase (§357).
+ */
+export async function searchProjectByWords(scope: DispatchScope, query: string): Promise<ToolOutcome> {
+  const q = query.trim();
+  // Words, not one phrase (§357): "iOS release date feedback" used to find only text holding
+  // those words in that order. Each source is filtered on ANY word, then ranked by how many it
+  // holds (scorePassage), so the item with every word comes first and one word still counts.
+  const terms = searchTerms(q);
+  const anyWord = (field: string) => terms.map((w) => ({ [field]: { contains: w, mode: "insensitive" as const } }));
+  const score = (...texts: (string | null | undefined)[]) => scorePassage(texts.filter(Boolean).join("\n"), terms);
+  /** Highest score first; ties keep the order the query gave (most recent first). */
+  const best = <T,>(rows: T[], scoreOf: (r: T) => number, n: number) =>
+    rows
+      .map((r, i) => ({ r, i, s: scoreOf(r) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, n)
+      .map((x) => x.r);
+  const { listClientMeetings } = await import("@/server/meetings");
+  const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
+    prisma.task.findMany({
+      where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [...anyWord("title"), ...anyWord("description")] },
+      select: { id: true, title: true, status: true, description: true },
+      orderBy: { updatedAt: "desc" },
+      take: 40,
+    }),
+    listClientMeetings(scope.user.workspaceId, scope.client.id, q, { match: "any" }),
+    // The most recently edited pages first, so a large wiki's live pages are always read.
+    prisma.clientWikiPage.findMany({
+      where: { wiki: { clientId: scope.client.id } },
+      select: { id: true, title: true, content: true },
+      orderBy: { updatedAt: "desc" },
+      take: 150,
+    }),
+    searchClientDocuments(scope, terms),
+    // Pages (§180): the wiki's free-text pages, written by the team and the client.
+    prisma.wikiTextPage.findMany({
+      where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [...anyWord("title"), ...anyWord("content")] },
+      select: { id: true, title: true, content: true, teamOnly: true },
+      orderBy: { updatedAt: "desc" },
+      take: 20,
+    }),
+  ]);
+  const snippet = (text: string) => {
+    const lower = text.toLowerCase();
+    const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
+    const start = Math.max(0, at - 80);
+    return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
+  };
+  const topTasks = best(tasks, (t) => score(t.title, t.title, t.description), 6);
+  // A meeting can match on its transcript alone, which isn't loaded here; it still counts.
+  const topMeetings = best(meetings, (m) => score(m.title, m.title, m.summary) || 1, 5);
+  const wikiHits = [
+    ...best(
+      wiki.map((p) => ({ p, text: textOf(p.content).join("\n") })),
+      ({ p, text }) => score(p.title, p.title, text),
+      5,
+    ),
+    ...best(textPages, (p) => score(p.title, p.title, p.content), 5).map((p) => ({
+      p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` },
+      text: p.content,
+    })),
+  ];
+  const sections = [
+    topTasks.length ? `Tasks:\n${topTasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
+    topMeetings.length
+      ? `Meetings:\n${topMeetings.map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
+      : "",
+    wikiHits.length ? `Wiki:\n${wikiHits.map(({ p, text }) => `- [${p.id}] ${p.title}${text ? `: ${snippet(text)}` : ""}`).join("\n")}` : "",
+    docs.length
+      ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})${d.summary ? `: ${snippet(d.summary)}` : ""}`).join("\n")}`
+      : "",
+  ].filter(Boolean);
+  return { text: sections.length ? asSource("search", q, sections.join("\n\n")) : `Nothing in tasks, meetings, wiki or documents matches "${q}".` };
+}
 
 const getMeetingTool = tool({
   name: "get_meeting",
-  description: "One meeting's notes: summary, decisions, action items, and the notes text. Pass the meeting id from search_project or project_overview.",
+  description: "One meeting's notes: summary, decisions, action items, and the notes text. Pass the meeting id from search_knowledge or project_overview.",
   input_schema: obj({ meetingId: { type: "string" } }, ["meetingId"]),
   schema: z.object({ meetingId: z.string().min(1).max(60) }).strict(),
   status: "Reading meeting notes",
@@ -904,7 +902,7 @@ const getMeetingTool = tool({
 const getWikiPage = tool({
   name: "get_wiki_page",
   description:
-    "One page of this client's wiki: a runbook, architecture, API docs and so on, or one of its free-text Pages (FAQs, sources of truth). Pass its id from search_project.",
+    "One page of this client's wiki: a runbook, architecture, API docs and so on, or one of its free-text Pages (FAQs, sources of truth). Pass its id from search_knowledge.",
   input_schema: obj({ pageId: { type: "string" } }, ["pageId"]),
   schema: z.object({ pageId: z.string().min(1).max(60) }).strict(),
   status: "Reading the wiki",
@@ -1477,7 +1475,7 @@ const clientTimeline = tool({
 const searchKnowledgeTool = tool({
   name: "search_knowledge",
   description:
-    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Returns the best passages with their source, date and id. Prefer it to search_project for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\". Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing. types narrows it to some kinds.",
+    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Returns the best passages with their source, date and id. Use it for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\", and to find anything by its words. Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing. types narrows it to some kinds.",
   input_schema: obj(
     {
       query: { type: "string" },
@@ -1493,69 +1491,28 @@ const searchKnowledgeTool = tool({
     .strict(),
   status: "Searching what Foundry knows",
   async run(scope, { query, types }) {
-    const { searchKnowledge, hasEmbeddings, knowledgeStats } = await import("@/server/knowledge/search");
-    const { embedQuestion } = await import("@/server/knowledge/index");
-    const { KNOWLEDGE_LABEL } = await import("@/lib/knowledge");
-    const { aiKeyFor } = await import("@/server/ai-keys");
-    const ws = scope.user.workspaceId;
-
+    // The same search the MCP and the phone use (§375): findInKnowledge, as this asker.
+    const { clientsVisibleTo, findInKnowledge } = await import("@/server/knowledge/ask");
     // Which clients: this one, or (a whole-company chat) every client the asker can see.
-    let clientIds: string[] = [scope.client.id];
-    let names = new Map<string, string>([[scope.client.id, scope.client.name]]);
-    if (scope.company) {
-      const { canSeeAllClients } = await import("@/server/auth/effective-user");
-      const { assignedClientIds } = await import("@/server/tasks");
-      const rows = await prisma.workspaceClient.findMany({
-        where: { workspaceId: ws, ...(canSeeAllClients(scope.user) ? {} : { id: { in: await assignedClientIds(scope.user) } }) },
-        select: { id: true, name: true },
-      });
-      clientIds = rows.map((r) => r.id);
-      names = new Map(rows.map((r) => [r.id, r.name]));
-    }
+    const clients = scope.company ? await clientsVisibleTo(scope.user) : new Map([[scope.client.id, scope.client.name]]);
+    const found = await findInKnowledge(scope, { query, types, clients, limit: 8 });
 
-    const keys = await prisma.workspace.findUnique({ where: { id: ws }, select: { openaiApiKey: true, platformAiKeysAllowed: true } });
-    const key = keys ? aiKeyFor("OPENAI", keys, "workspace") : null;
-    const embedding = key && (await hasEmbeddings(ws)) ? await embedQuestion(ws, key, query) : null;
-    const raw = await searchKnowledge({ workspaceId: ws, clientIds, question: query, types, allowPrices: scope.canSeeMoney, questionEmbedding: embedding, limit: 12 });
-
-    // Documents the asker can't open are dropped, whatever the index holds.
-    const docIds = [...new Set(raw.filter((h) => h.sourceType === "document").map((h) => h.sourceId))];
-    const visibleDocs = docIds.length
-      ? new Set(
-          (
-            await prisma.document.findMany({
-              where: { AND: [{ id: { in: docIds }, workspaceId: ws, documentType: { in: scope.documentTypes } }, dispatchDocumentWhere(scope.user, scope.inChannel)] },
-              select: { id: true },
-            })
-          ).map((d) => d.id),
-        )
-      : new Set<string>();
-    const hits = raw.filter((h) => h.sourceType !== "document" || visibleDocs.has(h.sourceId)).slice(0, 8);
-
-    if (!hits.length) {
-      const stats = await knowledgeStats(ws);
+    if (!found.hits.length) {
+      // No index yet for this business (§364): search the old way, word by word, so nothing
+      // regresses before the first knowledge-index run (§375).
+      if (found.indexEmpty && !scope.company) return searchProjectByWords(scope, query);
       return {
-        text: stats.passages
-          ? `Nothing Foundry holds matches "${query}". Try other words, or search_drive, read_slack or the library.`
-          : "Foundry's knowledge index is still being built for this workspace. Use search_project for now.",
+        text: found.indexEmpty
+          ? "Foundry's knowledge index is still being built for this workspace. Try foundry_find, or choose a client in the picker and ask again."
+          : `Nothing Foundry holds matches "${query}". Try other words, or search_drive, read_slack or the library.`,
       };
     }
 
-    const terms = searchTerms(query);
-    const snippet = (text: string) => {
-      const lower = text.toLowerCase();
-      const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
-      const start = Math.max(0, at - 100);
-      return (start > 0 ? "…" : "") + text.slice(start, start + 320).replace(/\s+/g, " ") + (start + 320 < text.length ? "…" : "");
-    };
-    const lines = hits.map((h) => {
-      const label = KNOWLEDGE_LABEL[h.sourceType] ?? h.sourceType;
-      const ref = h.sourceType === "task" ? `ref ${taskRef(h.sourceId).replace(/^#/, "")}` : h.sourceId;
-      const teamOnly = h.meta && (h.meta as { teamOnly?: unknown }).teamOnly ? ", team only" : "";
-      const client = scope.company ? ` · ${names.get(h.clientId) ?? "a client"}` : "";
-      return `- ${label} [${ref}] ${h.title}${client} · ${day(h.sourceDate)}${teamOnly}\n  ${snippet(h.text)}`;
+    const lines = found.hits.map((h) => {
+      const client = scope.company ? ` · ${h.clientName}` : "";
+      return `- ${h.label} [${h.ref}] ${h.title}${client} · ${h.date}${h.teamOnly ? ", team only" : ""}\n  ${h.snippet}`;
     });
-    const how = embedding ? "by meaning and by words" : "by words";
+    const how = found.byMeaning ? "by meaning and by words" : "by words";
     return { text: asSource("knowledge", query, `Searched ${how}. Best passages first:\n${lines.join("\n")}`) };
   },
 });
@@ -1565,7 +1522,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   myWork,
   findTasks,
   getTaskTool,
-  searchProject,
+  // search_project was here until §375: search_knowledge replaced it, falling back to its
+  // word search (searchProjectByWords) while a business's index is still being built.
   getMeetingTool,
   getWikiPage,
   getDocument,
@@ -1611,6 +1569,16 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));
 
+/**
+ * Tools no longer offered to the model (§375), with what replaced them. Chats are replayed exactly
+ * as stored (loop.ts), their tool calls included, so a model reading an old chat may ask for an
+ * old name again: it runs the replacement rather than hitting "no such tool". Ratings and reviews
+ * that recorded the old name still read in its own words (toolStatus).
+ */
+export const RETIRED_TOOLS: ReadonlyMap<string, { now: string; status: string }> = new Map([
+  ["search_project", { now: "search_knowledge", status: "Searching the project" }],
+]);
+
 /** The tool definitions sent to the model. Identical for every person and client. */
 export function toolDefinitions() {
   return DISPATCH_TOOLS.map((t) => ({ name: t.name, description: t.description, input_schema: t.input_schema }));
@@ -1626,7 +1594,7 @@ export function toolDefinitionsNamed(names: readonly string[]) {
 }
 
 export function toolStatus(name: string): string {
-  return BY_NAME.get(name)?.status ?? "Working";
+  return BY_NAME.get(name)?.status ?? RETIRED_TOOLS.get(name)?.status ?? "Working";
 }
 
 /**
@@ -1656,10 +1624,12 @@ function noteSourceUse(workspaceId: string, source: string): void {
 
 export async function runTool(
   scope: DispatchScope,
-  name: string,
+  asked: string,
   input: unknown,
   ctx: ToolContext,
 ): Promise<ToolOutcome> {
+  // A retired name runs its replacement (§375); every check below is the replacement's own.
+  const name = RETIRED_TOOLS.get(asked)?.now ?? asked;
   const t = BY_NAME.get(name);
   if (!t) return { text: `There is no tool called ${name}.`, isError: true };
   try {

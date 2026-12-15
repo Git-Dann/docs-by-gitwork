@@ -254,7 +254,9 @@ after Foundry's message, is answered without an @mention (`isUnmentionedReply` i
 `my_calendar` reads the asker's own Google Calendar (never in a channel). `check_links`, and the Check
 links action on the Figma and GitHub rows of Dispatch → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
 how to fix the rest. `remember` / `forget` keep the person's own notes across chats
-(`DispatchMemory`), listed under the bookmark in the panel.
+(`DispatchMemory`), listed under the bookmark in the panel. They are the same notes the Foundry OS
+phone assistant remembers and forgets (§375): one memory per person per business, wherever they
+ask.
 
 ### Admins: all of Foundry (§243)
 
@@ -370,6 +372,13 @@ meaning (pgvector), and merges the two rankings.
 - **Cost**: embeddings use the workspace's OWN OpenAI key (`text-embedding-3-small`, about $0.02
   per million tokens), logged to `AiUsageLog` as `EMBEDDING`. No key: words only. Embedding pauses
   while the Dispatch budget's hard stop is in force (§357).
+- **One search everywhere (§375)**: the MCP's `search_knowledge` and the Foundry OS phone's
+  `search_knowledge` call the same function as Dispatch's (`findInKnowledge` in
+  `src/server/knowledge/ask.ts`), with the caller's client access and price rule.
+  `search_project` is retired: it is no longer offered to the model. While a business's index is
+  still empty, Dispatch's `search_knowledge` on one client falls back to the old word search
+  (`searchProjectByWords`), and an old chat that called `search_project` still replays and runs
+  (`RETIRED_TOOLS` in `tools.ts` maps it to `search_knowledge`).
 - **Not in it yet**: Slack history, Drive and the library keep their own tools.
 
 The test questions in Tune Dispatch also run nightly on what's live (`dispatch-tests` cron, 02:40),

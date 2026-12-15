@@ -90,10 +90,13 @@ describe("search_knowledge", () => {
     expect(out.text).toContain("· Bolt ·");
   });
 
-  it("says when the index is still being built", async () => {
+  // On one client it falls back to the word search instead (§375, search-project-words.test.ts).
+  it("in a whole-company chat, says when the index is still being built", async () => {
     searchKnowledge.mockResolvedValue([]);
     knowledgeStats.mockResolvedValueOnce({ passages: 0, sources: 0, embedded: 0 });
-    const out = await runTool(base, "search_knowledge", { query: "anything" }, ctx);
+    const company = { ...base, company: true, client: { id: "", name: "Gitwork", slug: "" }, isAdmin: true } as typeof base;
+    const out = await runTool(company, "search_knowledge", { query: "anything" }, ctx);
     expect(out.text).toMatch(/still being built/);
+    expect(out.text).not.toMatch(/search_project/);
   });
 });

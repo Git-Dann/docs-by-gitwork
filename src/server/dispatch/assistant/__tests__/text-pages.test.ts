@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * Dispatch reads the wiki's free-text Pages (§180, §182): search_project finds them and
+ * Dispatch reads the wiki's free-text Pages (§180, §182): the word search finds them (search_project
+ * until §375, now search_knowledge's fallback, searchProjectByWords) and
  * get_wiki_page opens one. Every query is scoped to the asker's client, deleted pages are left out,
  * and a team-only page says so, so it isn't quoted to the client.
  */
@@ -16,7 +17,7 @@ vi.mock("@/lib/prisma", () => ({ prisma }));
 vi.mock("../scope", () => ({ assertStillAllowed: vi.fn() }));
 vi.mock("@/server/meetings", () => ({ listClientMeetings: vi.fn(async () => []) }));
 
-const { runTool } = await import("../tools");
+const { runTool, searchProjectByWords } = await import("../tools");
 
 const scope = {
   user: { id: "u", name: "Syed", email: "s@x.test", role: "DEVELOPER", permissions: [], workspaceId: "ws", membershipId: "m" },
@@ -33,13 +34,13 @@ beforeEach(() => {
   prisma.wikiTextPage.findFirst.mockReset();
 });
 
-describe("search_project finds Pages", () => {
+describe("the word search finds Pages", () => {
   it("searches this client's live Pages, and marks a team-only one", async () => {
     prisma.wikiTextPage.findMany.mockResolvedValue([
       { id: "p1", title: "FAQs", content: "How do I reset my password? Use the sign-in page.", teamOnly: false },
       { id: "p2", title: "Internal notes", content: "password rotation is quarterly", teamOnly: true },
     ]);
-    const out = await runTool(scope, "search_project", { query: "password" }, ctx);
+    const out = await searchProjectByWords(scope, "password");
     expect(out.text).toContain("[p1] FAQs (Page)");
     expect(out.text).toContain("[p2] Internal notes (Page, team only)");
     expect(prisma.wikiTextPage.findMany).toHaveBeenCalledWith(

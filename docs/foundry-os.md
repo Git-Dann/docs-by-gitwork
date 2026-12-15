@@ -104,14 +104,20 @@ workspace's Anthropic key and model (adaptive thinking, server-side fallback), l
 `osAssistant`.
 
 - **Tools:** 14 read-only MCP tools run as the person (their permissions apply): tasks, clients,
-  meetings, projects, documents, wiki, members, releases, monitors. Also `search_my_recordings`
-  and `remember`.
+  meetings, projects, documents, wiki, members, releases, monitors, and `search_knowledge`, the
+  same search Dispatch uses (§375). Also `search_my_recordings`, `remember` and `forget`.
 - **Approvals:** `create_task`, `update_task` and `comment_task` stop the turn and return a
   `pendingAction`. `POST assistant/actions/{id}` `{approve}` runs or declines it and carries on.
   Single use (claimed in one write), expires after 10 minutes.
 - **Phone actions:** `set_reminder` and `start_recording` come back as `phoneActions`; the phone
   confirms before acting.
-- **Memory:** `GET/POST memories`, `DELETE memories/{id}`. Per person, fed into the system prompt.
+- **Memory:** `GET/POST memories`, `DELETE memories/{id}`. Since §375 these are the person's
+  Dispatch memories (`DispatchMemory`), per person and per business, so the phone, the Dispatch
+  panel and Slack remember the same things. The contract is unchanged: `GET` newest first, `POST`
+  returns the saved row (or the one already kept, for the same note again), `DELETE` 404s for
+  anyone else's. Dispatch's rules apply: at most 30, each cut to 300 characters, credentials
+  hidden. A full list is a 409, an empty note a 400. The phone's old `OsMemory` rows move across
+  once, on the person's first read. Fed into the system prompt as before.
 - **Briefing:** `GET briefing`, read-only lookups only. The phone asks once a morning if opted in.
 
 ## Remote agents (step 17)
