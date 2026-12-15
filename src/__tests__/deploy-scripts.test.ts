@@ -252,16 +252,24 @@ describe("the repo's own files", () => {
     expect(wf).toContain("tail -n +4 | xargs -r rm -f");
   });
 
-  // §377: a stray `docker compose run db` one-off was picked by `compose exec db`, so pg_isready
-  // failed 30 times and the first deploy with the snapshot stopped. Reach it by container name.
-  it("deploy.yml reaches the database by container name, and says why a snapshot failed", () => {
+  // §377/§378: `docker exec` into any container fails on the VPS (a seccomp error from the
+  // runtime), so the snapshot's pg_isready failed 30 times, twice. The database tools run in a
+  // one-off container from the db image instead, as the schema push always has.
+  it("deploy.yml never execs into a container, and says why a snapshot failed", () => {
     const wf = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
-    expect(wf).not.toMatch(/docker compose exec[^\n]*\bdb\b/);
-    expect(wf).toContain("docker exec foundry-db pg_isready -U foundry -d foundry");
-    expect(wf).toContain("docker exec foundry-db pg_dump -U foundry -d foundry --format=custom");
-    expect(wf).toContain('head -c 2000 "$SNAP.err"');
-    const compose = readFileSync(join(ROOT, "docker-compose.yml"), "utf8");
-    expect(compose).toContain("container_name: foundry-db");
+    const code = wf
+      .split("\n")
+      .filter((line) => !line.trim().startsWith("#"))
+      .join("\n");
+    expect(code).not.toMatch(/docker (compose )?exec/);
+    expect(code).toContain("docker compose run --rm --no-deps -T --entrypoint sh db");
+    expect(code).toContain('PGHOST=db PGPASSWORD="$POSTGRES_PASSWORD" exec "$@"');
+    expect(code).toContain("pgtool pg_isready -U foundry -d foundry");
+    expect(code).toContain("pgtool pg_dump -U foundry -d foundry --format=custom");
+    expect(code).toContain('pgtool psql -U foundry -d foundry -qc "CREATE EXTENSION IF NOT EXISTS vector"');
+    expect(code).toContain('head -c 2000 "$SNAP.err"');
+    const script = readFileSync(join(ROOT, "scripts/drop-dormant-tables.sh"), "utf8");
+    expect(script).not.toMatch(/^[^#]*docker (compose )?exec/m);
   });
 
   // 20–23 Nov 2026: deploy/run-cron.sh was encoded but not checked out, so an EMPTY runner was
