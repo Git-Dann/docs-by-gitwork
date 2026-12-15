@@ -1068,21 +1068,13 @@ async function ensureSampleCodeClearCandidates({
   });
 
   const candidates = getDefaultCodeClearCandidatePayloads(workspace.id, rateCardPeople);
-  const existingHandles = new Set(
-    (
-      await prisma.candidate.findMany({
-        where: {
-          workspaceId: workspace.id,
-          githubHandle: {
-            in: candidates.map((candidate) => candidate.githubHandle),
-          },
-        },
-        select: {
-          githubHandle: true,
-        },
-      })
-    ).map((candidate) => candidate.githubHandle),
-  );
+
+  // Seed a NEW workspace only. This ran on every start-up and created any roster handle it
+  // couldn't find, so a developer record deleted in Staff came back on the next deploy, as a
+  // "no login" copy of someone who already had a real record (Shahab, Waqar, Hassaan; Dec
+  // 2026, §358). Once a workspace has any developer record, the team is managed in Staff.
+  const hasAny = await prisma.candidate.findFirst({ where: { workspaceId: workspace.id }, select: { id: true } });
+  const existingHandles = new Set<string>(hasAny ? candidates.map((candidate) => candidate.githubHandle) : []);
 
   for (const candidate of candidates) {
     if (existingHandles.has(candidate.githubHandle)) {

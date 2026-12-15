@@ -371,6 +371,10 @@ export interface CodeClearCandidateListItem extends CodeClearCandidateRecord {
   // Every current Portal client the dev is open against (derived from
   // open-ended placements). Empty array = unassigned. Order: alpha by name.
   currentClients: CodeClearCandidateCurrentClient[];
+  /** Their Foundry profile photo, else the developer card's own. */
+  photoUrl?: string | null;
+  /** They have a Foundry login here that isn't archived. */
+  signedIn?: boolean;
 }
 
 export interface CodeClearCandidateDetail extends CodeClearCandidateRecord {
@@ -405,6 +409,8 @@ export interface CandidateListParams {
   archived?: boolean;
   /** Only developers with no GitHub handle or no main stack. */
   missing?: boolean;
+  /** Only developers with a Foundry login here that isn't archived (Pipeline, §358). */
+  signedIn?: boolean;
 }
 
 export interface CandidateListResponse {

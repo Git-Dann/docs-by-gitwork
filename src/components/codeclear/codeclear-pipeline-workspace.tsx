@@ -27,12 +27,15 @@ import {
 } from "@/components/codeclear/codeclear-shared";
 import { ClientAvatar } from "@/components/codeclear/client-avatar";
 import { ScheduleEditor } from "@/components/codeclear/schedule-editor";
+import { AssignDevelopersDialog } from "@/components/codeclear/assign-developers-dialog";
+import { Avatar } from "@/components/ui/avatar";
+import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import {
   CalendarDaysIcon,
   EllipsisVerticalIcon,
   UserMinusIcon,
-  XMarkIcon,
+  UserPlusIcon,
 } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import type { CodeClearCandidateListItem } from "@/types/codeclear";
@@ -73,6 +76,9 @@ export function CodeClearPipelineWorkspace() {
     pageSize: 200,
     sortBy: "createdAt",
     sortDir: "desc",
+    // Only people with a Foundry login here: a record without one is a leftover or a duplicate
+    // (Shahab, Waqar and Hassaan each had a seeded "no login" copy), not someone to place (§358).
+    signedIn: true,
   });
   const clientsQuery = useClientList();
   const clients = useMemo(
@@ -90,6 +96,8 @@ export function CodeClearPipelineWorkspace() {
   const [activeDragId, setActiveDragId] = useState<string | null>(null);
   // When set, the schedule editor modal is open for this dev.
   const [scheduleCandidateId, setScheduleCandidateId] = useState<string | null>(null);
+  // When set, the assign dialog is open for this client column.
+  const [assignColumn, setAssignColumn] = useState<{ id: string; name: string } | null>(null);
   const scheduleCandidate = scheduleCandidateId
     ? candidates.find((entry) => entry.id === scheduleCandidateId) ?? null
     : null;
@@ -257,11 +265,11 @@ export function CodeClearPipelineWorkspace() {
       <CodeClearTabs />
 
       <div className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3 text-sm text-[var(--text-3)]">
-        <span className="font-medium text-[var(--text-2)]">Pipeline</span> shows where every dev
-        sits right now. A dev appears in every client they&apos;re engaged with — drag a card
-        between columns to <em>move</em> the placement (close one, open another). To add a dev
-        to a <em>second</em> client without removing the first, use the picker on the registry
-        table or profile page. Click a card to open the full profile.
+        <span className="font-medium text-[var(--text-2)]">Pipeline</span> shows every developer
+        with a Foundry login and the clients they&apos;re on. Drag a card to <em>move</em> them, or
+        use <UserPlusIcon aria-hidden className="inline h-3.5 w-3.5 align-[-2px]" /> on a client to
+        tick who&apos;s on it without moving anyone off their other clients. The same list opens from
+        the client&apos;s Developers card in Portal.
       </div>
 
       <DndContext
@@ -283,6 +291,7 @@ export function CodeClearPipelineWorkspace() {
               }
               onSchedule={(candidateId) => setScheduleCandidateId(candidateId)}
               onRemoveFromClient={handleRemoveFromClient}
+              onAssign={column.id === UNASSIGNED_COLUMN_ID ? undefined : () => setAssignColumn({ id: column.id, name: column.name })}
             />
           ))}
         </div>
@@ -291,6 +300,10 @@ export function CodeClearPipelineWorkspace() {
           {activeCandidate ? <PipelineCard candidate={activeCandidate} isOverlay /> : null}
         </DragOverlay>
       </DndContext>
+
+      {assignColumn ? (
+        <AssignDevelopersDialog open onClose={() => setAssignColumn(null)} clientId={assignColumn.id} clientName={assignColumn.name} />
+      ) : null}
 
       {scheduleCandidateId ? (
         <ScheduleModal
@@ -313,44 +326,19 @@ function ScheduleModal({
   onClose: () => void;
 }) {
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center px-4 py-8">
-      <button
-        type="button"
-        className="app-dialog-backdrop absolute inset-0"
-        aria-label="Close schedule editor"
-        onClick={onClose}
-      />
-      <div className="app-dialog-panel relative z-10 flex max-h-full w-full max-w-2xl flex-col">
-        <div className="flex items-start justify-between gap-3 border-b border-[var(--border-2)] px-6 py-4">
-          <div>
-            <p className="widget-data-label">SCHEDULE</p>
-            <h3 className="mt-1 text-lg font-semibold tracking-[-0.02em] text-[var(--text-1)]">
-              {candidateName}
-            </h3>
-            <p className="mt-1 text-xs text-[var(--text-4)]">
-              Manage every client this dev is engaged with. Changes propagate to the Portal client
-              page and the iOS scheduler.
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="text-[var(--text-4)] transition hover:text-[var(--text-1)]"
-          >
-            <XMarkIcon className="h-5 w-5" />
-          </button>
-        </div>
-        <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5">
-          <ScheduleEditor candidateId={candidateId} />
-        </div>
-        <div className="flex justify-end border-t border-[var(--border-2)] px-6 py-4">
-          <Button type="button" variant="secondary" size="sm" onClick={onClose}>
-            Done
-          </Button>
-        </div>
+    <Modal open onClose={onClose} title={`${candidateName}'s schedule`} panelClassName="flex w-full max-w-2xl flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-4rem)]">
+      <p className="shrink-0 border-b border-[var(--border-2)] px-5 py-3 text-[13px] text-[var(--text-3)]">
+        Every client {candidateName.split(" ")[0]} is on. Changes show on the Portal client page and in the iOS scheduler.
+      </p>
+      <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4">
+        <ScheduleEditor candidateId={candidateId} />
       </div>
-    </div>
+      <div className="flex shrink-0 justify-end border-t border-[var(--border-2)] px-5 py-3">
+        <Button type="button" variant="secondary" size="sm" onClick={onClose}>
+          Done
+        </Button>
+      </div>
+    </Modal>
   );
 }
 
@@ -361,6 +349,7 @@ function PipelineColumn({
   onCardClick,
   onSchedule,
   onRemoveFromClient,
+  onAssign,
 }: {
   column: { id: string; name: string; logoUrl: string | null };
   candidates: CodeClearCandidateListItem[];
@@ -368,6 +357,7 @@ function PipelineColumn({
   onCardClick: (candidateId: string) => void;
   onSchedule: (candidateId: string) => void;
   onRemoveFromClient: (candidateId: string, clientId: string) => void;
+  onAssign?: () => void;
 }) {
   const { setNodeRef, isOver } = useDroppable({ id: column.id });
   const isUnassigned = column.id === UNASSIGNED_COLUMN_ID;
@@ -376,7 +366,7 @@ function PipelineColumn({
     <section
       ref={setNodeRef}
       className={cn(
-        "flex h-full min-h-[400px] flex-col rounded-[10px] border bg-white transition",
+        "flex h-full min-h-[400px] flex-col rounded-[12px] border bg-[var(--surface-0)] transition",
         isOver
           ? "border-[var(--brand-500)] bg-[var(--surface-brand-soft)]"
           : "border-[var(--border-2)]",
@@ -394,16 +384,37 @@ function PipelineColumn({
           )}
           <p className="truncate text-sm font-semibold text-[var(--text-1)]">{column.name}</p>
         </div>
-        <span className="shrink-0 font-mono text-[11px] text-[var(--text-4)]">
-          {candidates.length}
+        <span className="flex shrink-0 items-center gap-1.5">
+          <span className="font-mono text-[11px] text-[var(--text-4)]">{candidates.length}</span>
+          {onAssign ? (
+            <button
+              type="button"
+              onClick={onAssign}
+              aria-label={`Assign developers to ${column.name}`}
+              title={`Assign developers to ${column.name}`}
+              className="flex h-7 w-7 items-center justify-center rounded-[6px] text-[var(--text-4)] transition hover:bg-[var(--surface-1)] hover:text-[var(--brand-700)]"
+            >
+              <UserPlusIcon className="h-4 w-4" />
+            </button>
+          ) : null}
         </span>
       </div>
 
       <div className="min-h-0 flex-1 space-y-2 overflow-y-auto p-3">
         {candidates.length === 0 ? (
-          <p className="rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-6 text-center text-xs text-[var(--text-4)]">
-            {isUnassigned ? "All assigned." : "Drop devs here."}
-          </p>
+          isUnassigned ? (
+            <p className="rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-6 text-center text-xs text-[var(--text-4)]">
+              Everyone is on a client.
+            </p>
+          ) : (
+            <button
+              type="button"
+              onClick={onAssign}
+              className="w-full rounded-[8px] border border-dashed border-[var(--border-2)] px-3 py-6 text-center text-xs text-[var(--text-4)] transition hover:border-[var(--brand-400)] hover:text-[var(--brand-700)]"
+            >
+              Drop a developer here, or assign
+            </button>
+          )
         ) : (
           candidates.map((candidate) => {
             const dragId = makeDragId(candidate.id, column.id);
@@ -495,18 +506,18 @@ function PipelineCard({
   return (
     <div
       className={cn(
-        "group cursor-pointer rounded-[8px] border bg-white p-3 transition",
+        "group cursor-pointer rounded-[10px] border bg-[var(--surface-0)] p-2.5 transition",
         isOverlay
           ? "rotate-[1deg] scale-[1.02] border-[var(--brand-500)] shadow-[0_16px_40px_rgba(29,78,216,0.18)]"
-          : "border-[var(--border-2)] hover:border-[var(--border-1)]",
+          : "border-[var(--border-2)] hover:border-[var(--brand-400)]",
       )}
     >
-      <div className="flex items-start gap-2">
+      <div className="flex items-center gap-2">
         <button
           type="button"
           {...(isOverlay ? {} : (listeners ?? {}))}
           aria-label="Drag to move dev"
-          className="mt-0.5 grid h-5 w-4 cursor-grab grid-cols-2 gap-[3px] text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
+          className="grid h-5 w-4 shrink-0 cursor-grab grid-cols-2 gap-[3px] text-[var(--text-4)] hover:text-[var(--text-2)] active:cursor-grabbing"
           onClick={(event) => event.stopPropagation()}
         >
           {Array.from({ length: 6 }).map((_, index) => (
@@ -517,16 +528,19 @@ function PipelineCard({
         <button
           type="button"
           onClick={onClick}
-          className="min-w-0 flex-1 text-left"
+          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
         >
+          <Avatar src={candidate.photoUrl ?? candidate.avatarUrl} name={candidate.name} size={34} />
+          <span className="min-w-0 flex-1">
           <p className="truncate text-sm font-semibold text-[var(--text-1)]">{candidate.name}</p>
-          <p className="mt-0.5 truncate text-xs text-[var(--text-4)]">{candidate.primaryStack}</p>
+          <p className="mt-0.5 truncate text-xs text-[var(--text-4)]">{candidate.primaryStack || "Developer"}</p>
           {candidate.currentClients.length > 1 ? (
             <p className="mt-1 truncate font-mono text-[10px] text-[var(--text-4)]">
               +{candidate.currentClients.length - 1} other
               {candidate.currentClients.length - 1 === 1 ? "" : "s"}
             </p>
           ) : null}
+          </span>
         </button>
 
         {!isOverlay && clientId && onRemoveFromClient ? (
@@ -551,7 +565,7 @@ function PipelineCard({
                     setMenuOpen(false);
                   }}
                 />
-                <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-white shadow-lg">
+                <div className="absolute right-0 top-full z-50 mt-1 w-52 overflow-hidden rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] shadow-lg">
                   <button
                     type="button"
                     onClick={(event) => {
@@ -579,7 +593,7 @@ function PipelineCard({
               event.stopPropagation();
               onSchedule();
             }}
-            className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-2)] bg-white px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-3)] transition hover:border-[var(--brand-400)] hover:text-[var(--brand-700)]"
+            className="inline-flex items-center gap-1 rounded-[4px] border border-[var(--border-2)] bg-[var(--surface-0)] px-1.5 py-0.5 text-[10px] font-medium uppercase tracking-[0.06em] text-[var(--text-3)] transition hover:border-[var(--brand-400)] hover:text-[var(--brand-700)]"
             aria-label={`Edit ${candidate.name}'s schedule`}
           >
             <CalendarDaysIcon className="h-3 w-3" />

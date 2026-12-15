@@ -261,6 +261,9 @@ export const codeClearListInclude = {
     },
     take: 1,
   },
+  // The person's own login, for their profile photo (a URL, never a blob: see the avatar rule)
+  // and whether they are signed up at all (Pipeline lists only those who are, §358).
+  member: { select: { archivedAt: true, user: { select: { avatarUrl: true } } } },
   // Placements filter uses an OR so the shape covers both branches at the
   // type level. The literal here uses `endDate: null` AND `endDate: gte
   // now` so callers don't need to override it per query — except for the
@@ -528,6 +531,8 @@ export function serializeCandidateListItem(
     latestGitHubAnalysis,
     analysisState: deriveCandidateAnalysisState(latestGitHubAnalysis, scoreDraft, score),
     currentClients,
+    photoUrl: candidate.member?.user?.avatarUrl ?? candidate.avatarUrl ?? null,
+    signedIn: Boolean(candidate.member && !candidate.member.archivedAt),
   };
 }
 

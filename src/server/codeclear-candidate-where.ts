@@ -53,6 +53,9 @@ export function buildCandidateWhere(
   ];
   // `missing=1` → only developers with no GitHub handle or no main stack.
   if (searchParams.get("missing") === "1") and.push(MISSING_DEVELOPER_DETAILS);
+  // `signedIn=1` → only developers who have a Foundry login here that isn't archived. Pipeline
+  // asks for this: a record with no login is a leftover or a duplicate, not someone to place (§358).
+  if (searchParams.get("signedIn") === "1") and.push({ member: { is: { archivedAt: null } } });
 
   if (stack) {
     and.push({
