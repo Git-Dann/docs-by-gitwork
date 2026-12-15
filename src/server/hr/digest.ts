@@ -27,6 +27,7 @@ import { sendWorkspaceEmail } from "@/server/email";
 import { composeHrDigest, digestWeekDue, londonToday } from "@/lib/hr-digest";
 import { workspaceHasModule, resolveWorkspaceModules } from "@/lib/workspace-modules";
 import { isSuperAdmin, normalizeMatrix, normalizeOverrides, resolveEffectivePermissions } from "@/types/auth";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 const appBaseUrl = () => (process.env.NEXT_PUBLIC_APP_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");
 
@@ -45,7 +46,7 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
 
   // Only workspaces that haven't had this week's digest. Cheap on every other minute of the day.
   const due = await prisma.workspace.findMany({
-    where: { OR: [{ hrDigestWeek: null }, { hrDigestWeek: { not: week } }] },
+    where: { OR: [{ hrDigestWeek: null }, { hrDigestWeek: { not: week } }], ...ACTIVE_WORKSPACE }, // §368
     select: { id: true, rolePermissions: true, modulesRestricted: true, enabledModules: true },
   });
   const today = londonToday(now);

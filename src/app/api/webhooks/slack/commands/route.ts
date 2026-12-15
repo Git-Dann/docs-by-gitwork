@@ -18,6 +18,7 @@ import { verifySlackSignature } from "@/server/slack/signature";
 import { slackSigningSecretFor } from "@/server/slack/signing";
 import { getSlackBotToken } from "@/server/slack/client";
 import { handleDeskCommand } from "@/server/slack/commands";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 10;
@@ -77,6 +78,10 @@ export async function POST(request: NextRequest) {
       `Slack signature check failed (reason: ${verdict.reason}). If you just re-saved the secret, confirm it matches Slack → Basic Information → Signing Secret.`,
     );
   }
+
+  // The workspace gate (§368): /desk writes, so a suspended or read-only business is told why.
+  const refusal = await workspaceRefusal(ws.id, "write");
+  if (refusal) return ephemeral(refusal);
 
   try {
     const reply = await handleDeskCommand({

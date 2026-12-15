@@ -77,3 +77,28 @@ export function mcpToolRefusal(name: string): string {
   const label = WORKSPACE_MODULES.find((m) => m.id === moduleId)?.label ?? moduleId;
   return `${name} is part of ${label}, which this workspace doesn't have.`;
 }
+
+// ─── Read or write (§368) ────────────────────────────────────────────────────
+
+/** Tool-name prefixes that only read. Everything else counts as a write. */
+const READ_TOOL_PREFIXES = ["list_", "get_", "read_", "find_"] as const;
+
+/** Reads whose names don't start with a read prefix. Dry runs write nothing; a style check reads. */
+const READ_TOOLS = new Set([
+  "whoami",
+  "pulse_scan_result",
+  "check_press_style",
+  "summarise_monitors",
+  "forge_import_plan",
+  "sheets_to_board_plan",
+]);
+
+/**
+ * Does this tool only read? A business that is read-only for billing (§272) keeps its reads
+ * through the MCP, as it does in the browser; every other tool is a write and is refused. Deny
+ * by default: a new tool counts as a write until someone decides otherwise here.
+ */
+export function mcpToolUse(name: string): "read" | "write" {
+  if (READ_TOOLS.has(name) || READ_TOOL_PREFIXES.some((p) => name.startsWith(p))) return "read";
+  return "write";
+}

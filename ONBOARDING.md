@@ -184,6 +184,10 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
     or email domains) must ask `isGitworkWorkspace` (`src/server/workspaces/home.ts`) and give
     any other business its own, or nothing. A slug or a global lookup alone hands Gitwork's data
     to whoever has a matching row. `/api/dev/**` needs a platform admin; a sweep test checks.
+    **A new way in that doesn't go through `requireAuthedUser`** (a webhook, an agent route, an
+    MCP or Slack path) must call `assertWorkspaceUsable` itself, or a suspended or unpaid business
+    walks straight past billing (§368); a new path that adds a member calls `assertSeatAvailable`.
+    `workspace-gate-entry-points.test.ts` lists both, so add yours to it.
 
 ## 5. Verifying honestly
 

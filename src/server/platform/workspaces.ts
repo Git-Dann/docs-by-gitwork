@@ -53,6 +53,9 @@ const WORKSPACE_SELECT = {
   stripeCustomerId: true,
   stripeSubscriptionId: true,
   billingSeats: true,
+  isDemo: true,
+  suspendedAt: true,
+  suspendedReason: true,
   _count: { select: { members: { where: { ...ACTIVE_MEMBER } } } },
 } as const satisfies Prisma.WorkspaceSelect;
 
@@ -82,6 +85,9 @@ function toPlatformWorkspace(w: WorkspaceRow, planNames: Map<string, string> = n
       billingSeats: w.billingSeats,
       access: billingAccess({ status: w.billingStatus, trialEndsAt: w.trialEndsAt, pastDueSince: w.pastDueSince }).access,
     },
+    isDemo: w.isDemo,
+    suspendedAt: w.suspendedAt?.toISOString() ?? null,
+    suspendedReason: w.suspendedReason,
   };
 }
 

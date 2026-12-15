@@ -7,7 +7,7 @@ import { resolveApiKey } from "@/server/api-keys";
 import { recordWorkspaceShadow } from "@/server/auth/request-workspace";
 import { getRequestUser } from "@/server/auth/request-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { assertBillingAllowsRequest } from "@/server/billing/enforce";
+import { assertRequestUsable } from "@/server/workspaces/gate";
 import { allowedDocTypes } from "@/lib/templates";
 import { resolveWorkspaceModules, workspaceAllowsPath } from "@/lib/workspace-modules";
 import type { DocumentType } from "@/types/proposal";
@@ -212,9 +212,11 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
     via: claimedWorkspace.via,
   });
 
-  // Billing (§272): a lapsed trial or unpaid business is read-only. Complimentary workspaces
-  // (Gitwork, and every one made before billing) return on the gate's first line.
-  assertBillingAllowsRequest(req, membership.workspace, claimedWorkspace.via === "mobile");
+  // The workspace gate (§368, src/server/workspaces/gate.ts), for every caller that comes through
+  // here: a browser session, the iOS app and a workspace API key alike. A suspended business is
+  // refused outright; a lapsed trial or unpaid one is read-only (§272). Gitwork, and every
+  // complimentary workspace, return on the rule's first lines.
+  assertRequestUsable(req, membership.workspace, claimedWorkspace.via === "mobile");
 
   return applyViewAs(req, real);
 }

@@ -46,6 +46,9 @@ export type AuditAction =
   | "platform.plan.archived"
   // Demo Co (§366): Gitwork's own demo business, made from Platform
   | "platform.demo.created"
+  // A business suspended, or its suspension lifted (§368)
+  | "platform.workspace.suspended"
+  | "platform.workspace.unsuspended"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

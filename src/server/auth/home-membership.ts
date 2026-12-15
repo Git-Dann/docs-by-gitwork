@@ -19,8 +19,11 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { isActiveMember } from "@/server/auth/member-status";
 
-/** The workspace's billing state, read with the membership so the write gate costs no extra query (§272). */
-const BILLING_STATE_SELECT = { billingStatus: true, trialEndsAt: true, pastDueSince: true } as const;
+/**
+ * The workspace's billing and suspension state, read with the membership so the workspace gate
+ * costs no extra query (§272, §368). `slug` is already in the select below.
+ */
+const BILLING_STATE_SELECT = { billingStatus: true, trialEndsAt: true, pastDueSince: true, suspendedAt: true } as const;
 
 export interface MembershipCandidate {
   workspaceId: string;

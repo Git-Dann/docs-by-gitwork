@@ -7,6 +7,8 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { ROLE_IDS } from "@/types/auth";
 import { recomputeMember } from "@/server/permissions";
 import { isSeedAccountEmail } from "@/server/seed-accounts";
+import { assertSeatAvailable } from "@/server/billing/seats";
+import { queueSeatSync } from "@/server/billing/workspace-billing";
 
 const CreateMemberSchema = z.object({
   name: z.string().min(1),
@@ -67,6 +69,8 @@ export async function POST(req: NextRequest) {
 
     const existing = await prisma.user.findUnique({ where: { email: body.email } });
     if (existing) return apiError("A user with that email already exists", 409);
+    // A new member takes a seat (§368), checked before the account is made.
+    await assertSeatAvailable(workspace.id);
 
     const passwordHash = await bcrypt.hash(body.password, 12);
 
@@ -85,6 +89,7 @@ export async function POST(req: NextRequest) {
     // Resolve the cached effective permissions from the role matrix (new member →
     // empty overrides → role defaults). Keeps `permissions` consistent with the model.
     await recomputeMember(member.id);
+    queueSeatSync(workspace.id);
 
     return apiOk({
       userId: user.id,

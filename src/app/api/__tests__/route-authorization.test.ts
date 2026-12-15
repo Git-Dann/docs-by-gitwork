@@ -282,8 +282,6 @@ const VERDICTS: Record<string, string> = {
     "An export endpoint Big Wedge's own developers call with the workspace API key, which middleware verifies. A user-permission gate would refuse the integration it exists for.",
   "GET golf/clubs/openapi/route.ts":
     "The OpenAPI document for the endpoint above. It describes the shape and returns no data.",
-  "POST agents/pulse-scan/route.ts":
-    "Runs a lite scan of a public URL for an AI coding tool, behind middleware's workspace API key or OAuth bearer. It is SSRF-guarded, AI-free and persists nothing, so there is no workspace row to scope it to.",
   "GET agents/status/route.ts":
     "An ephemeral in-memory agent-state beacon, scoped to the caller's workspace and never persisted. Reading it tells you which of your own sessions is busy.",
   "POST agents/status/route.ts":

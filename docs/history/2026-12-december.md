@@ -5834,3 +5834,93 @@ as a Super Admin at 390px, 768px and 1280px: the four tabs wrap without clipping
 drops under them on a phone; each tab's panel loads; the Settings rail's Dispatch row, the AI spend
 card, the panel's cog and ⌘K "Dispatch" all open the page; `/app/settings/tuning?view=tests` lands
 on Tuning's Test questions; and as an Admin, `/app/dispatch` shows the "Super Admins only" card.
+
+## §368 — No side doors: one workspace gate for every way in, seat limits enforced, and a business can be suspended
+
+The billing gate (§272) lived in `requireAuthedUser`, so it covered the browser, the iOS app and
+workspace API keys, and nothing else. A lapsed business carried on as normal through the MCP,
+Slack, Dispatch and `/api/agents/pulse-scan`, and that route ran every caller's scan as Gitwork,
+with Gitwork's GitHub token. A plan's seat limit was shown in Settings → Billing and enforced
+nowhere. And there was no way to stop a business at all.
+
+**One gate.** `src/lib/workspace-gate.ts` holds the rule (pure) and
+`src/server/workspaces/gate.ts` the server side: `assertWorkspaceUsable(workspaceId, { use })`,
+`workspaceRefusal` (the same, as a sentence for Slack) and `assertRequestUsable` (the per-request
+form `requireAuthedUser` and the Foundry OS phone routes use, with the state already read
+alongside the membership). The answer, in order:
+
+1. **Gitwork** is never refused, whatever its columns say.
+2. **Suspended**: refused for everything, reads included (403). Only `/api/auth` (signing in and
+   out) still works. Billing is refused too: lifting a suspension is a platform admin's decision,
+   not something a card can undo.
+3. **Read-only for billing** (a lapsed trial, a cancelled plan, overdue past grace, as §272):
+   reads work and writes are refused (402). It may still pay (`/api/billing`), sign in and out,
+   change its own account and take people out of the team, as before. Billing only refuses while
+   Stripe is set up.
+
+Who calls it: `requireAuthedUser` (browser, iOS, workspace API keys); `/api/mcp` on every request
+and `handleToolCall` on every tool call, where a tool that only reads (`mcpToolUse` in
+`tool-modules.ts`: `list_`, `get_`, `read_`, `find_` and a short named list) stays open to a
+read-only business and every other tool is a write, a new one included; Slack events, slash
+commands and interactivity, which answer a lapsed or suspended business with one plain line (the
+events handler in the thread, commands as an ephemeral reply; interactivity drops the click);
+Dispatch's `runTurn` and `draftTaskField`, where the panel, Slack, the MCP's `ask_dispatch` and
+test runs all meet, so an answer that costs AI money is refused before the model is called; the
+Foundry OS routes (`withOsActor`); and `/api/agents/pulse-scan`.
+
+**The Pulse agent route** now resolves its caller like every other route: a workspace key acts as
+its creator inside its own business, a person needs `pulse.manage`, and the env `API_KEY` (no
+person behind it) is still Gitwork, so `scripts/pulse-gate.mjs` works unchanged. The route is in
+Pulse's `apiPrefixes`, so a business without Pulse is refused, and the scan uses that business's
+own GitHub token (§353) and check settings. It still persists nothing. The MCP's quick
+`pulse_scan` passes the business's check settings too.
+
+**Seat limits.** `src/server/billing/seats.ts`: `countActiveSeats` counts every active member,
+guests included (`...ACTIVE_MEMBER` and nothing else), and is now the one count behind Settings →
+Billing, the Stripe seat sync and the limit. Gitwork, a business with no plan and a plan with no
+`seatLimit` are unlimited. Checked before creating an invite (so nobody is sent a link that can't
+work), accepting one signed in or with a new password, a business Google sign-in that would make a
+new member, Settings → People's direct add, restoring an archived member and reinstating a removed
+one. The refusal is a 409 that says the plan's seats are all in use and to archive someone or ask
+Foundry support; an invite page shows its own line for it (`seats_full`).
+
+**Suspend a business.** Two additive columns, `Workspace.suspendedAt` and `suspendedReason`.
+Platform console → a business → **Suspend business** asks for a reason (only platform admins see
+it) and confirms in a modal; **Lift suspension** confirms too. Both write an audit entry
+(`platform.workspace.suspended` / `unsuspended`). `PUT /api/platform/workspaces/[id]/suspension`,
+`requirePlatformAdmin`, rules in `planSuspension`: Gitwork is refused outright, Demo Co needs an
+extra tick so it can't be suspended by accident, and a second click is a no-op. A suspended
+business shows a Suspended badge in the list. Its members see one plain page in place of `/app`
+("This business is suspended", contact Foundry support, never the reason), with Sign out and a
+button for any other business they belong to. Scheduled work skips it: `forEachWorkspace`, the
+job queue's claim, Curator, Foreman, the docs backup reconcile, Pulse monitors, wiki uptime
+monitors, Jira syncs, CRM lead syncs, AI search runs and the HR digest. `/demo` mirrors the
+controls.
+
+**Left out, on purpose or for now.**
+
+- Public token pages (`/docs/[token]`, the client wiki, the client intake API and the like) are
+  not gated: they are the business's clients' view, and the billing gate never covered them
+  either. A suspended business's shared links keep working until someone decides otherwise.
+- Crons that don't go through `forEachWorkspace` or the queue and weren't listed above
+  (commitment sync, countermark rechecks, AI budget checks, library refresh, the availability
+  digest, task auto-archive, absence cover, the Big Wedge jobs, which are Gitwork's) still run for
+  a suspended business. None of them sends anything to a suspended business's clients.
+- The seat check is not atomic: two people accepting the last seat in the same instant can both
+  get in. One seat over at worst, visible in Settings → Billing.
+- A business Google sign-in that adds a member doesn't queue a Stripe seat sync (it didn't
+  before either; importing billing there risks an import cycle through `auth.ts`).
+- A refused Slack button click is logged and dropped rather than answered.
+
+Checked on a real Postgres with the two-business fixtures (`tests/isolation/workspace-gate.test.ts`,
+run with `npm run test:isolation`): as business B, suspended is refused on the browser path, a
+workspace API key, every MCP tool, Slack, Dispatch's turn and the Pulse agent route; lapsed keeps
+its reads and its billing route and is refused writes on each; Gitwork with the same columns set is
+refused nowhere; `forEachWorkspace` skips B and still runs Gitwork; a full plan refuses an invite
+and never limits Gitwork; suspending Gitwork or without a reason is refused, and both directions
+write an audit entry. The whole isolation suite still reports no leaks. Tests:
+`src/lib/__tests__/workspace-gate.test.ts` (the rule, `planSuspension`, `seatLimitRefusal`),
+`src/server/billing/__tests__/seats.test.ts` (the count), `billing-gate.test.ts` (suspended
+through `requireAuthedUser`), and `src/server/__tests__/workspace-gate-entry-points.test.ts`,
+which fails if any entry point above, any member-adding path or any listed cron stops calling
+its check.

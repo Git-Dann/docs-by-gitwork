@@ -128,6 +128,11 @@ export async function runTurn(
   const { budgetStopReason } = await import("./budget");
   const stopped = await budgetStopReason(scope.user.workspaceId);
   if (stopped) throw new DispatchLimitError(stopped);
+  // The workspace gate (§368), here for the same reason: every caller meets at runTurn. A
+  // suspended business, or one read-only for billing, gets the gate's own words, not an answer.
+  const { workspaceRefusal } = await import("@/server/workspaces/gate");
+  const refused = await workspaceRefusal(scope.user.workspaceId, "write");
+  if (refused) throw new DispatchLimitError(refused);
 
   // ── The conversation ──
   let conversationId: string;

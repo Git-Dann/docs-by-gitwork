@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCron } from "@/server/auth/cron";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { enqueueJob } from "@/server/jobs/queue";
 import { isCuratorDue } from "@/server/curator/queries";
 
@@ -20,7 +21,8 @@ export async function GET(request: NextRequest) {
   try {
     assertCron(request);
 
-    const workspaces = await prisma.workspace.findMany({ select: { id: true } });
+  // §368: a suspended business is skipped.
+    const workspaces = await prisma.workspace.findMany({ where: { ...ACTIVE_WORKSPACE }, select: { id: true } });
     let queued = 0;
     for (const ws of workspaces) {
       const { enabled, due } = await isCuratorDue(ws.id);

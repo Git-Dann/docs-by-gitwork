@@ -6,6 +6,7 @@ import { validateOsBearer, type OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
 import { isWorker } from "@/server/os/worker";
 import { validateHostBearer, type AgentHostActor } from "@/server/os/agent";
+import { assertRequestUsable, loadWorkspaceGateState } from "@/server/workspaces/gate";
 
 export async function withOsActor(request: Request, run: (actor: OsActor) => Promise<Response>): Promise<Response> {
   try {
@@ -15,6 +16,9 @@ export async function withOsActor(request: Request, run: (actor: OsActor) => Pro
       res.headers.set("WWW-Authenticate", 'Bearer realm="Foundry OS", error="invalid_token"');
       return res;
     }
+    // The workspace gate (§368), as for the iOS app: suspended refuses everything, read-only
+    // refuses writes (an upload included). Its message names no billing link (App Store 3.1.1).
+    assertRequestUsable(request, await loadWorkspaceGateState(actor.workspaceId), true);
     return await run(actor);
   } catch (error) {
     if (error instanceof OsIngestError) return apiError(error.message, error.status);

@@ -49,6 +49,7 @@ import {
   nameWithEnvironment,
   type MonitorEnvironment,
 } from "@/lib/monitor-environment";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 /** The URL a job calls each time it runs. Add /fail to report a failed run. */
 export function heartbeatPingUrl(token: string): string {
@@ -710,7 +711,11 @@ export async function runDueMonitors(
   const due = (
     await prisma.wikiMonitor.findMany({
       // `workspaceId`: the Monitors page's Refresh runs only its own workspace's checks.
-      where: { enabled: true, ...(opts.workspaceId ? { wiki: { client: { workspaceId: opts.workspaceId } } } : {}) },
+      // §368: a suspended business's monitors are not checked.
+      where: {
+        enabled: true,
+        wiki: { client: { workspace: ACTIVE_WORKSPACE, ...(opts.workspaceId ? { workspaceId: opts.workspaceId } : {}) } },
+      },
       orderBy: { lastCheckedAt: "asc" },
     })
   ).filter(

@@ -20,6 +20,7 @@ import { inviteRefusal, inviteRole } from "@/lib/invite-rules";
 import { findHomeMembership } from "@/server/auth/home-membership";
 import { recomputeMember } from "@/server/permissions";
 import { applyInviteDeveloperFlag } from "@/server/staff";
+import { seatRefusal } from "@/server/billing/seats";
 
 export function businessGoogleConfigured(env: Record<string, string | undefined> = process.env): boolean {
   return Boolean(env.AUTH_GOOGLE_BUSINESS_ID && env.AUTH_GOOGLE_BUSINESS_SECRET);
@@ -70,6 +71,11 @@ export async function provisionBusinessGoogleUser(email: string, name: string | 
   // Same rule as businessGoogleAllowed: a domain only admits a brand-new account.
   const workspaceId = invite?.workspaceId ?? (user ? null : await workspaceForEmailDomain(normalised));
   if (!workspaceId) return null;
+  // A new member takes a seat (§368). Checked before any account is made; no seat, no sign-in.
+  const hasRow = user
+    ? await prisma.workspaceMember.findUnique({ where: { workspaceId_userId: { workspaceId, userId: user.id } }, select: { id: true } })
+    : null;
+  if (!hasRow && (await seatRefusal(workspaceId))) return null;
 
   if (!user) {
     user = await prisma.user.create({ data: { email: normalised, name: name?.trim() || normalised.split("@")[0] }, select: { id: true } });

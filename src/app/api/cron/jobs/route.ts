@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCron } from "@/server/auth/cron";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { drainJobs } from "@/server/jobs/runner";
 import { enqueueJob } from "@/server/jobs/queue";
 import { checkMonitorsWatchdog } from "@/server/wiki-monitors";
@@ -39,7 +40,7 @@ export async function GET(request: NextRequest) {
     // ── Reconcile: archived/deleted clients missing a Drive archive ──
     let reconciled = 0;
     const workspaces = await prisma.workspace.findMany({
-      where: { docsBackupEnabled: true },
+      where: { docsBackupEnabled: true, ...ACTIVE_WORKSPACE }, // §368: a suspended business is skipped
       select: { id: true },
     });
     for (const ws of workspaces) {
