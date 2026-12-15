@@ -6,7 +6,7 @@ code cites them. `CLAUDE.md` indexes every section here.
 
 ---
 
-## 176. Recent Changes (December 2026) — A client's DESIGN.md: the brand's rules for people and LLMs
+## §176 — A client's DESIGN.md: the brand's rules for people and LLMs
 
 Dan, 1 Dec, on Campfire's Design System page: "we need … a strict design.md file for campfire.
 This must be the golden rule set that they can use for their llms and building."
@@ -32,7 +32,7 @@ This must be the golden rule set that they can use for their llms and building."
 
 ---
 
-## 177. The MCP's `list_tasks` includes archived tasks, rather than returning only them
+## §177 — The MCP's `list_tasks` includes archived tasks, rather than returning only them
 
 Found while filling in Campfire's wiki: `list_tasks(client: "campfire", includeArchived: true)`
 returned **0 tasks** on a client with a full board. The tool says it "returns active tasks by
@@ -50,7 +50,7 @@ for more got you less, and a client with nothing archived looked empty.
 
 ---
 
-## 178. The client moves a release's dates on their Board Timeline
+## §178 — The client moves a release's dates on their Board Timeline
 
 Big Wedge plan their own releases, and Luke asked to be able to move them. Until now only the team
 could: the calendar button beside each release on the Timeline only appeared on the internal wiki,
@@ -78,7 +78,7 @@ passed once restored.
 
 ---
 
-## 179. A release can be hidden from the Board Timeline
+## §179 — A release can be hidden from the Board Timeline
 
 Luke (Big Wedge) wanted to remove old releases from the Timeline. Deleting a release is the team's
 call and loses its history, so he can **hide** it instead: the Timeline stays clean and nothing is
@@ -101,7 +101,7 @@ lost.
 
 ---
 
-## 180. Pages: free-text pages in a client's wiki
+## §180 — Pages: free-text pages in a client's wiki
 
 A home for anything that doesn't fit another section: FAQs, descriptions, sources of truth, who to
 ask. **The team and the client both write them**, any number per wiki, in a WYSIWYG editor.
@@ -156,7 +156,7 @@ wiring, visibility, dashboard and page-actions tests.
 
 ---
 
-## 181. Docs no longer shows stray backslashes, or italics inside a word
+## §181 — Docs no longer shows stray backslashes, or italics inside a word
 
 Found while building Pages (§180): typed text that *looks* like Markdown came out wrong on the
 client's document.
@@ -184,7 +184,7 @@ typed and reopens unchanged.
 
 ---
 
-## 182. Dispatch and the MCP read Pages
+## §182 — Dispatch and the MCP read Pages
 
 Pages (§180) are where FAQs and sources of truth now live, so the assistants that answer questions
 about a client read them too.
@@ -203,7 +203,7 @@ about a client read them too.
 Tests: `src/server/dispatch/assistant/__tests__/text-pages.test.ts` (search and open, scoping, the
 team-only note, not found); the MCP catalogue parity test covers the new tool.
 
-## 183. The Timeline popover: no Cancel, and Hide off the edge
+## §183 — The Timeline popover: no Cancel, and Hide off the edge
 
 Feedback on the release dates popover (§178, §179): "Hide" sat flush against the panel's left edge
 as a borderless text button, and Cancel added nothing, since clicking outside the popover or Esc
@@ -214,7 +214,7 @@ already closes it.
   fields above it instead of the text running to the panel's edge. "Show on timeline" uses the same
   button when the release is already hidden.
 
-## 184. Pages: New FAQ, and questions that fold open
+## §184 — Pages: New FAQ, and questions that fold open
 
 Asked after Pages shipped (§180): "How do I add an FAQ?" There was no FAQ type, and there still
 isn't: an FAQ is a Page laid out as questions and answers. **New FAQ** (beside New page, and
@@ -235,7 +235,7 @@ and saves it unchanged, it's laid out as topics and questions) and
 `src/lib/__tests__/faq-accordion.test.ts` (what counts as a question, where an answer ends, code
 blocks and H1/H4 left alone, the template's questions fold).
 
-## 185. `/clients/<slug>` forwards to Portal
+## §185 — `/clients/<slug>` forwards to Portal
 
 Someone typed `foundry.gitwork.co.uk/clients/campfire` and got a 404. That path never existed: client
 pages are `/app/portal/<slug>`, and the legacy `/app/clients/<slug>` already forwards there (§4).
@@ -243,7 +243,7 @@ Nothing in the codebase builds the bare `/clients/` link, so it was a guess, but
 `next.config.ts` now sends `/clients` and `/clients/*` to `/app/portal` and `/app/portal/*` (307,
 not 308, so browsers don't cache it and the path stays free). The target is still behind sign-in.
 
-## 186. The MCP can run the task board
+## §186 — The MCP can run the task board
 
 Asked for "MCP tools for everything we need in tasks: categories, dates, assignees, adding,
 editing, deleting". The MCP could already list, open, create, update and comment on tasks, and
@@ -275,7 +275,7 @@ over MCP), and changing a board's columns (a board-settings change, not a task o
 The catalogue (`mcp-tools-catalog.tsx`) and `scripts/mcp-smoke.ts` list the nine new tools (70
 in all). Tests: `src/server/mcp/__tests__/task-tools.test.ts`.
 
-## 187. The timeline opens on Week, with a column per day
+## §187 — The timeline opens on Week, with a column per day
 
 Asked: "I would also like the default to be Week, a new one where we can see the days." The
 project timeline (`src/components/tasks/gantt-chart.tsx`, used by the wiki Timeline, RoundUp, the
@@ -290,7 +290,7 @@ it's now the default everywhere the chart is used (`initialScale = "week"`).
 - **It opens on this week's Monday**, so the days already done this week are on screen.
   Everything else is a scroll away, and Fit still shows the whole project.
 
-## 188. The MCP switches on the rest of a client's wiki, and adds to the Changelog
+## §188 — The MCP switches on the rest of a client's wiki, and adds to the Changelog
 
 Asked while setting up Campfire's wiki: "add launchpad, requests and changelog toggles to the MCP
 too". `enable_wiki_section` could switch on Meetings and Pages but not Launchpad, Requests or the
@@ -310,7 +310,7 @@ Changelog, so those had to be clicked in.
 
 Tests: `src/server/mcp/__tests__/wiki-section-tools.test.ts`.
 
-## 189. Launchpad can be removed from a wiki again
+## §189 — Launchpad can be removed from a wiki again
 
 "Can't delete launchpad": an added Launchpad had no delete control in the wiki sidebar. Its delete
 handler and the `confirmDeletePage` guard both knew about it, but it was missing from the
@@ -318,7 +318,7 @@ handler and the `confirmDeletePage` guard both knew about it, but it was missing
 remove it from the UI. It's in the list now, with a wiring test for it. Removing it keeps the
 client's answers, as before.
 
-## 190. Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
+## §190 — Platform cards get their marks, colour and a padlock; the details dialog fits; solid avatars
 
 Three bits of feedback on Campfire's wiki.
 
@@ -343,7 +343,7 @@ Three bits of feedback on Campfire's wiki.
   or password (the §77 rule that logins stay in Portal stands; the test that pins the select now
   also pins the count).
 
-## 191. Resolved incidents are a short history, not a wall of cards
+## §191 — Resolved incidents are a short history, not a wall of cards
 
 Feedback on a client's Monitors section: every resolved incident was a full card, with "Not
 acknowledged", a "Post update" button and its whole update log, so two short outages from November
@@ -368,7 +368,7 @@ Tests: `src/lib/__tests__/monitor-incidents.test.ts` (the split, order and cap) 
 `src/components/clients/wiki/__tests__/monitor-incident-list.test.tsx` (renders the real list: one
 card, five rows without controls, Show all, the history-only case).
 
-## 192. The wiki team shows the same photos as Portal, and the status dot is a dot
+## §192 — The wiki team shows the same photos as Portal, and the status dot is a dot
 
 Two things on Campfire, from one screenshot.
 
@@ -383,7 +383,7 @@ Two things on Campfire, from one screenshot.
   inline span, so it took the line height of the text (10×23px) and drew a tall white pill beside
   the photo. The wrapper and backing are now flex with no line box: a 10×10 ring.
 
-## 193. Integrations, starting with a client's own Jira (phase 1: the live mirror)
+## §193 — Integrations, starting with a client's own Jira (phase 1: the live mirror)
 
 Dan, 30 Nov: "client owned Jira boards they'll want two way sync on tasks and timelines … this will
 be the start of many integrations." The plan is `docs/jira-sync-plan.md`; this is its phase 1.
@@ -585,7 +585,7 @@ PRs #965, #966.
 
 ---
 
-## 195. Call notes are organised: series, call types, owners and a speaker-labelled transcript
+## §195 — Call notes are organised: series, call types, owners and a speaker-labelled transcript
 
 Dan asked for the call notes in Portal and the wiki to be "fleshed out … smart about the
 organisation and action points", with a Notion Notetaker email as the reference. Scribe already
@@ -632,7 +632,7 @@ is called: `src/lib/meeting-insights.ts` reads structure out of what we already 
 Demo data gained a weekly-sync series, a second sprint planning, an internal huddle and a
 transcript for the sprint planning call, at `/demo/portal` and `/demo/wiki#meetings`.
 
-## 196. Call notes use the house look: profile cards, client logos, one-click actions
+## §196 — Call notes use the house look: profile cards, client logos, one-click actions
 
 Follow-up to §195, asked for as "use the colours, the headers, the profile cards we use for devs
 and logos for clients, and make it easy to act on".
@@ -667,7 +667,7 @@ and logos for clients, and make it easy to act on".
 - "Who's doing what" and each call's actions use the same profile cards, with the client's logo on
   their people.
 
-## 197. Share a call to the client's wiki from Portal
+## §197 — Share a call to the client's wiki from Portal
 
 Sharing a call used to mean going to the wiki's Meetings page and finding it in the "Share with
 client" picker (§65's per-meeting rule). Now the Portal note has the same switch.
@@ -685,7 +685,7 @@ client" picker (§65's per-meeting rule). Now the Portal note has the same switc
 The list endpoint now selects `Meeting.sharedWithClientAt`, and `GET /api/clients/[slug]/wiki/meetings`
 also returns `enabled`. Sharing refreshes the Portal list as well as the wiki.
 
-## 198. Call notes, tidied: lighter actions, no hovers, a call card with some life in it
+## §198 — Call notes, tidied: lighter actions, no hovers, a call card with some life in it
 
 Dan, looking at a real Campfire call: the note's actions were a wall of full-width blue buttons,
 the left column ran out long before the right one (an empty block as you scrolled), a joint
@@ -748,7 +748,7 @@ field to `z.string()`.
 
 PR #970.
 
-## 200. "Who's doing what" as proper cards
+## §200 — "Who's doing what" as proper cards
 
 Dan, on the wiki's overview: "these cards don't look great". Uneven owner cards in a two-column
 grid left ragged gaps, and the person and their actions ran together.
@@ -813,7 +813,7 @@ static weights. And "Press as the default" is only half-answered: the products s
 the library's own **+ New Document** button still opens the Blocks wizard, which builds sections
 and has no Press path. Which of those two is "the default front door" is Dan's call.
 
-## 202. No side stroke bends round a corner, anywhere
+## §202 — No side stroke bends round a corner, anywhere
 
 Dan, on the wiki call card's summary panel (§198): a 3px brand stroke down the left of a rounded
 box, bending round both corners. He had already ruled that out in November (DESIGN.md: a side
@@ -832,7 +832,7 @@ Seven were fixed:
 - Square left corners, stroke kept: the signing-page notice, two DevSignal panels, the Gitwork OS
   demo calendar event, the Pulse release-gate banner, and the toast.
 
-## 203. The timeline's bottom edge is no longer cut off
+## §203 — The timeline's bottom edge is no longer cut off
 
 Dan, on a client's wiki Timeline: the bottom of the Gantt looked clipped, with a hard rule along
 the last row and the box's bottom-left corner missing.
@@ -848,7 +848,7 @@ Two causes in `gantt-chart.tsx`:
 
 Same component on the Tasks board, so it's fixed there too.
 
-## 204. A client has one dev count: Off Bench people are listed, not counted
+## §204 — A client has one dev count: Off Bench people are listed, not counted
 
 Dan: Wedge's Portal card said **4 devs** and its client page's DEVS tile said **6**. The MCP
 `get_client` tool gave a third answer, "6 active devs" alongside `devCount: 0`.
@@ -866,7 +866,7 @@ record's placeholder `devCount` (always 0).
   "3 active · 1 off bench · 1 past".
 - The demo has an Off Bench developer, and its Portal card count and faces now match its detail.
 
-## 205. Requests and the Plan: two pages, one hand-off you can see
+## §205 — Requests and the Plan: two pages, one hand-off you can see
 
 Dan, on the wiki sidebar: "requests and board seem to be the same idea, no? but I don't want to
 lose the requests feature". They aren't the same: **Requests** is where the client asks
@@ -933,7 +933,7 @@ a `button` rather than a link. Checked against the bug — restoring the old `bu
 `leaves the other cards usable afterwards`. The two new page-number assertions read the footer
 XML, because the structure of a field is invisible at the model level.
 
-## 207. Plan comes first, and opens on its Timeline
+## §207 — Plan comes first, and opens on its Timeline
 
 Dan, the day §205 shipped: "plan needs to be first and timeline needs to be the default".
 
@@ -2432,7 +2432,7 @@ list stopped at tasks, documents and monitors. All 62 wiki tools from §241 are 
 - **The system prompt** now says a change to anything on a client's wiki needs approval, not only a
   task or a comment.
 
-## 243. Dispatch for admins reaches all of Foundry
+## §243 — Dispatch for admins reaches all of Foundry
 
 Dan, 9 Dec: "for ADMINS only I do need it to become a bit of a second brain… read it all, MCP
 anything and everything… I need Harry to be able to ask questions about anything… create, edit,
@@ -2463,7 +2463,7 @@ plain-English tone.
   change; agrees with the OS assistant's reads; finding actions from words; who gets in). Checked
   by breaking the read rule on purpose: two tests failed, as they should.
 
-## 244. Dispatch's knowledge base: all of Drive and Slack, and a page to see it
+## §244 — Dispatch's knowledge base: all of Drive and Slack, and a page to see it
 
 Dan, 9 Dec, the same afternoon as §243: Dispatch for admins should use "the GDrive and Foundry and
 Slack as THE knowledge base" (Slack: "channels Foundry already has access to"), and "in the
@@ -2501,7 +2501,7 @@ integrations are… add more/less integrations… a data pool".
   full access only for Drive and Slack, never in a channel; the search helpers), checked by
   removing the switch check on purpose (the test failed).
 
-## 245. The library: files Dispatch can read, and Gmail
+## §245 — The library: files Dispatch can read, and Gmail
 
 Dan, 9 Dec, pointing at a Figma reference (an "upload to the knowledge base" screen from another
 product): "in the settings… a UI similar to this, where we can upload information to be used";
@@ -5243,3 +5243,24 @@ Slack fields were native selects of every channel in the workspace, with no way 
 - It is now built on the house `Modal`, so it has the focus trap and Escape-to-close the
   hand-rolled one lacked, and Retainer uses the shared `Switch`.
 - `/demo/portal` gets a mock Slack channel list, so the picker can be seen there.
+
+## §352 — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
+
+DocuSeal has not yet been tried with a live key, and two of its fallbacks were unsafe in
+production:
+
+- **No `DOCUSEAL_WEBHOOK_SECRET`:** the webhook accepted every event with only a warning, so
+  anyone who could reach `/api/webhooks/docuseal` could post `form.completed` and mark a document
+  signed. In production it now refuses every event with a 401 until the secret is set. Local dev
+  and tests still accept them, with the warning.
+- **No `DOCUSEAL_API_KEY`:** Press **Sign**, Blocks e-sign and MCP `send_press_for_signature`
+  made mock links that looked real but that DocuSeal would never complete. In production
+  `createDocuSealSubmission` and `createDocuSealDocxSubmission` now throw `DocuSealNotConfigured`
+  (503, "Signing isn't set up on this server yet"), before anything is revoked or recorded. Local
+  dev still gets mock submitters (`docuSealMockAllowed()`).
+
+`.env.example` and `docs/fasthosts-secrets-recovery.md` say both are required in production, and
+`.env.example` now lists `DOCUSEAL_WEBHOOK_URL`.
+
+Tests: `server/__tests__/docuseal-not-configured.test.ts`, and two cases in
+`docuseal-webhook.test.ts`. Both fail with the production checks switched off.
