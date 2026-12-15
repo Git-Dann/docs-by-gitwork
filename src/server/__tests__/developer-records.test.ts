@@ -132,6 +132,21 @@ describe("filters", () => {
     expect(w.AND).toContainEqual(MISSING_DEVELOPER_DETAILS);
     expect(buildCandidateWhere("w1", new URLSearchParams(), []).AND).not.toContainEqual(MISSING_DEVELOPER_DETAILS);
   });
+
+  it("signedIn=1 keeps only developers with a live login, and Pipeline asks for it (§358)", () => {
+    const signedIn = { member: { is: { archivedAt: null } } };
+    expect(buildCandidateWhere("w1", new URLSearchParams("signedIn=1"), []).AND).toContainEqual(signedIn);
+    expect(buildCandidateWhere("w1", new URLSearchParams(), []).AND).not.toContainEqual(signedIn);
+    const pipeline = readFileSync(join(process.cwd(), "src/components/codeclear/codeclear-pipeline-workspace.tsx"), "utf8");
+    expect(pipeline).toMatch(/signedIn: true/);
+  });
+
+  it("the roster seed only fills a new workspace, so a deleted record stays deleted (§358)", () => {
+    const boot = readFileSync(join(process.cwd(), "src/server/bootstrap.ts"), "utf8");
+    const seed = boot.slice(boot.indexOf("async function ensureSampleCodeClearCandidates"));
+    expect(seed).toMatch(/const hasAny = await prisma\.candidate\.findFirst/);
+    expect(seed).toMatch(/new Set<string>\(hasAny \? candidates\.map/);
+  });
 });
 
 describe("wiring", () => {

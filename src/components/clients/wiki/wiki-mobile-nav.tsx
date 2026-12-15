@@ -35,6 +35,7 @@ import {
   Squares2X2Icon,
   VideoCameraIcon,
   WrenchScrewdriverIcon,
+  UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import type { WikiSection } from "./wiki-sidebar";
 import {
@@ -65,6 +66,7 @@ const SECTION_ICON: Record<WikiSection, IconType> = {
   roundup: NewspaperIcon,
   updates: EnvelopeOpenIcon,
   delivery: ChartBarSquareIcon,
+  team: UserGroupIcon,
   support: LifebuoyIcon,
   metrics: PresentationChartLineIcon,
   meetings: VideoCameraIcon,

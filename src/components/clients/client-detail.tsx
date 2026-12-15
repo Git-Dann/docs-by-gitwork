@@ -1080,7 +1080,7 @@ export function ClientDetail({ slug }: { slug: string }) {
 
       {/* ── DEVELOPERS — full width, a card per person ── */}
       <div className="motion-rise" style={rise()}>
-        <ClientDevelopersCard number={num.developers} clientId={client.id} placements={placements ?? []} />
+        <ClientDevelopersCard number={num.developers} clientId={client.id} clientName={client.name} clientSlug={slug} placements={placements ?? []} />
       </div>
 
       {/* ── TIMELINE: what happened on the work, week by week, and the weekly update draft ── */}

@@ -32,6 +32,7 @@ export const SECTION_GROUP = {
   roundup: "overview",
   updates: "overview",
   meetings: "overview",
+  team: "overview",
 
   // The Plan first: what we are building, then what the client is asking for (Dan, Dec 2026).
   board: "together",
@@ -92,6 +93,7 @@ export const SECTION_BLURB: Record<GroupedWikiSection, string> = {
   roundup: "Weekly progress write-up",
   updates: "Weekly updates, as sent",
   meetings: "Shared meeting notes",
+  team: "Who's on the project, as a chart",
   intake: "Bugs, feedback and requests",
   board: "Product cards to move and sign off",
   launchpad: "What we need from the client",

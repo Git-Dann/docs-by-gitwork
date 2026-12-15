@@ -1109,7 +1109,10 @@ be resolved by reading. Do not renumber either one.
 - **§353** — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle
 - **§354** — The demo stays in the demo, names no real client, and matches the live app
 - **§355** — One business can't assign, notify or reach past its own boundary
+- **§356** — Team: a client's leads and developers as an org chart and profile cards
 - **§357** — Dispatch finds by words, reads the client timeline, and can stop at the budget
+- **§358** — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
+- **§359** — Staff → People: group by client, filter by client and login, place people from their card
 - **§360** — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
 - **§361** — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
 - **§362** — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail

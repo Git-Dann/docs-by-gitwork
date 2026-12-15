@@ -6,8 +6,11 @@
  * Rules in src/lib/client-developers.ts. Rates are never shown here.
  */
 
+import { useState } from "react";
 import Link from "next/link";
-import { ChevronRightIcon } from "@heroicons/react/24/outline";
+import { ChevronRightIcon, UserPlusIcon } from "@heroicons/react/24/outline";
+import { AssignDevelopersDialog } from "@/components/codeclear/assign-developers-dialog";
+import { usePermissions } from "@/hooks/use-permissions";
 import { Avatar } from "@/components/ui/avatar";
 import { StatusDot } from "@/components/ui/motion/status-dot";
 import { useClientActiveCovers } from "@/hooks/use-backstage";
@@ -27,12 +30,18 @@ const dayLabel = (iso: string) => new Date(iso).toLocaleDateString("en-GB", { da
 export function ClientDevelopersCard({
   number,
   clientId,
+  clientName,
+  clientSlug,
   placements,
 }: {
   number: string;
   clientId: string;
+  clientName: string;
+  clientSlug: string;
   placements: ClientPlacementRecord[];
 }) {
+  const { canManageCode } = usePermissions();
+  const [assigning, setAssigning] = useState(false);
   const covers = useClientActiveCovers(clientId);
   // The demo's catch-all can answer {} here; only a list is a list.
   const coverList = Array.isArray(covers.data) ? covers.data : [];
@@ -47,7 +56,23 @@ export function ClientDevelopersCard({
           <span className="widget-header__label--number">{number}</span>
           {" // DEVELOPERS"}
         </span>
-        {active.length > 0 || past.length > 0 ? (
+        {canManageCode ? (
+          <span className="flex items-center gap-3">
+            {active.length > 0 ? (
+              <span className="widget-header__status hidden sm:inline">
+                {active.length - offBench} active{offBench > 0 ? ` · ${offBench} off bench` : ""}
+              </span>
+            ) : null}
+            <button
+              type="button"
+              onClick={() => setAssigning(true)}
+              className="inline-flex min-h-[32px] items-center gap-1.5 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2.5 text-[12px] font-medium text-[var(--text-2)] transition hover:border-[var(--brand-400)] hover:text-[var(--brand-700)]"
+            >
+              <UserPlusIcon aria-hidden className="h-3.5 w-3.5" />
+              Assign developers
+            </button>
+          </span>
+        ) : active.length > 0 || past.length > 0 ? (
           <span className="widget-header__status">
             {/* The same number as the DEVS tile and the Portal card: Off Bench people are listed,
                 but counted on their own. */}
@@ -64,9 +89,15 @@ export function ClientDevelopersCard({
         {active.length === 0 && standIns.length === 0 ? (
           <p className="text-sm text-[var(--text-4)]">
             Nobody is placed on this client.{" "}
-            <Link href="/app/staff/developers" className="text-[var(--brand-700)] hover:underline">
-              Place a developer
-            </Link>
+            {canManageCode ? (
+              <button type="button" onClick={() => setAssigning(true)} className="text-[var(--brand-700)] hover:underline">
+                Assign developers
+              </button>
+            ) : (
+              <Link href="/app/staff/developers" className="text-[var(--brand-700)] hover:underline">
+                Place a developer
+              </Link>
+            )}
           </p>
         ) : (
           // Wrapping flex rather than a fixed grid: the per-row count comes from how many there are,
@@ -180,6 +211,9 @@ export function ClientDevelopersCard({
           </details>
         ) : null}
       </div>
+      {assigning ? (
+        <AssignDevelopersDialog open onClose={() => setAssigning(false)} clientId={clientId} clientName={clientName} clientSlug={clientSlug} />
+      ) : null}
     </section>
   );
 }

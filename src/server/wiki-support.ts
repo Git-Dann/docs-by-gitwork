@@ -170,6 +170,26 @@ export async function setWikiDeliveryEnabled(clientId: string, enabled: boolean)
   });
 }
 
+/** The Team section (§356): profile cards for the product leads and developers. */
+export async function setWikiTeamEnabled(clientId: string, enabled: boolean): Promise<void> {
+  await prisma.clientWiki.upsert({
+    where: { clientId },
+    create: { clientId, teamEnabled: enabled },
+    update: { teamEnabled: enabled },
+    select: { id: true },
+  });
+}
+
+/** The Team chart's lines (§356), child key → parent key, "" = top. Replaces the whole chart. */
+export async function setWikiTeamChart(clientId: string, chart: Record<string, string>): Promise<void> {
+  await prisma.clientWiki.upsert({
+    where: { clientId },
+    create: { clientId, teamChart: chart },
+    update: { teamChart: chart },
+    select: { id: true },
+  });
+}
+
 export async function setWikiRoundupEnabled(clientId: string, enabled: boolean): Promise<void> {
   await prisma.clientWiki.upsert({
     where: { clientId },

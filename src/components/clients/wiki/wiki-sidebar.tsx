@@ -44,6 +44,7 @@ import {
   RocketLaunchIcon,
   Squares2X2Icon,
   TrashIcon,
+  UserGroupIcon,
   VideoCameraIcon,
 } from "@heroicons/react/24/outline";
 
@@ -63,6 +64,7 @@ export type WikiSection =
   | "roundup"
   | "updates"
   | "delivery"
+  | "team"
   | "support"
   | "metrics"
   | "meetings"
@@ -238,6 +240,7 @@ export function WikiSidebar({
       "roundup",
       "updates",
       "delivery",
+      "team",
       "support",
       "metrics",
       "meetings",
@@ -420,6 +423,7 @@ export function WikiSidebar({
           navItem("roundup", "RoundUp", <NewspaperIcon />),
           navItem("updates", "Updates", <EnvelopeOpenIcon />),
           navItem("meetings", "Meetings", <VideoCameraIcon />),
+          navItem("team", "Team", <UserGroupIcon />),
         ])}
         {group("together", [
           navItem("board", "Plan", <RectangleStackIcon />, undefined, foldedChildren("board", available)),

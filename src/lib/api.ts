@@ -952,6 +952,7 @@ export async function listCodeClearCandidates(
   if (typeof params.scoreMax === "number") query.set("scoreMax", String(params.scoreMax));
   if (params.archived) query.set("archived", "1");
   if (params.missing) query.set("missing", "1");
+  if (params.signedIn) query.set("signedIn", "1");
   const qs = query.toString();
   return apiFetch<CandidateListResponse>(`/api/codeclear/candidates${qs ? `?${qs}` : ""}`);
 }
@@ -3914,6 +3915,23 @@ export async function setWikiDeliveryEnabledApi(slug: string, enabled: boolean):
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ enabled }),
+  });
+}
+
+export async function setWikiTeamEnabledApi(slug: string, enabled: boolean): Promise<void> {
+  await apiFetch(`/api/clients/${slug}/wiki/team`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** The Team chart's lines (§356): child key → parent key, "" = top. Replaces the whole chart. */
+export async function setWikiTeamChartApi(slug: string, chart: Record<string, string>): Promise<void> {
+  await apiFetch(`/api/clients/${slug}/wiki/team`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chart }),
   });
 }
 

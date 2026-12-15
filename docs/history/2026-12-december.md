@@ -5608,3 +5608,89 @@ and both suggestions, accepting one makes the My work to-do and closes it, anoth
 take it, reset removes everything added during a demo (My work included), and neither other
 business changes. Tests: `demo-workspace.test.ts` (every demo seed route targets Demo Co, the one
 guarded delete, `.example` addresses only, the "elsewhere" answer).
+## §356 — Team: a client's leads and developers as an org chart and profile cards
+
+Dan, for Nomos: "when we assign a dev and leads I want to link all their profiles … we don't want
+their socials", then "show Harry at the top, me and Syed, then Shahab, then Waqar and Fahad …
+family tree like … look at the Dispatch graph in Settings".
+
+- **A new wiki section, Team** (Overview group, `wiki-team-section.tsx`). Off until added from
+  **+ Add new**, like Delivery: `ClientWiki.teamEnabled`, `PATCH /api/clients/[slug]/wiki/team`,
+  and `team` in the MCP's `enable_wiki_section`. The client's link shows it only when somebody is
+  on the team. The people are the ones the wiki already loads: the product team (Portal → Edit
+  client → Product team) and the developers with an open placement.
+- **The org chart** is drawn like the Dispatch diagram in Settings → Knowledge base: a dotted
+  canvas, curved brand lines with a packet running down each, the top of the tree in the solid
+  brand box. Each person hangs under who they report to on this project, from
+  `ClientWiki.teamChart` (set with **Edit chart** on the page: a "reports to" picker per person
+  that never offers someone's own reports), else their Staff manager when that person is on the
+  team too, else the top. A loop in a saved chart is broken rather than hiding everyone in it
+  (`src/lib/wiki-team-chart.ts`). A lead who is also placed appears once. On a phone the same tree
+  is an indented list, since the diagram would only scroll off the side.
+- **A card per person**, in chart order: the top of their public profile (§139), with the banner
+  in their card's colour, photo, name, headline, location, one-liner and About. **Never their links,
+  socials or share panel.**
+- ⚠️ **Privacy.** The wiki is read by the client, and a public profile is off until its owner
+  switches it on. So the profile's own words are used only while that page is live; otherwise the
+  card is name, photo and job title (`src/lib/wiki-team-profile.ts`). Leads are Users, so their
+  card reads the Staff record their membership links to, preferring the one whose profile is live
+  when there are two (§121). Photos on the client's link go through the wiki's own avatar route,
+  which already served both product leads and placed developers.
+
+Schema: two additive columns on `ClientWiki` (`teamEnabled Boolean @default(false)`,
+`teamChart Json?`). Tests: `src/lib/__tests__/wiki-team.test.ts`.
+
+## §358 — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
+
+**Team tiles.** The §356 profile cards were large and wide. Each person is now a small,
+near-square tile (banner, photo, name, role, where they are) in a 2 → 5 column grid, and the
+whole profile opens in the house `Modal`. The chart's nodes open the same dialog instead of
+scrolling. At the top of the tree, whoever leads the most people comes first, so the head of the
+chart is tile 01 even before every line is set (Harry, for Nomos). Ties keep team order.
+
+**Deleted developer records came back.** `ensureSampleCodeClearCandidates` ran on every start-up
+and created a record for each roster handle in `rate-card.ts` it couldn't find. Deleting one in
+Staff only lasted until the next deploy, which brought it back as a "no login" copy of someone who
+already had a real record (Shahab, Waqar, Hassaan). It now seeds a new workspace only: once a
+workspace has any developer record, the team is managed in Staff. Records already recreated still
+need deleting once more; after that they stay deleted.
+
+**Pipeline shows developers with a login.** A new `signedIn=1` filter on
+`/api/codeclear/candidates` keeps records linked to a non-archived membership. Pipeline asks for
+it, so leftovers and duplicates aren't offered for placement. List items also carry `photoUrl`
+(the person's Foundry photo, else the card's) and `signedIn`, both additive for the iOS app.
+Cards show the photo; the board and its menus use surface tokens instead of `bg-white`; and the
+Schedule dialog is the house `Modal`.
+
+**Assign developers.** One dialog, `src/components/codeclear/assign-developers-dialog.tsx`,
+lists developers with a login, searchable by name or stack, with who's on the client first. Ticking
+adds or ends just that client's placement and keeps the developer's other clients, through the same
+`current-clients` route Pipeline's drag uses (`code.manage`). It opens from a person icon on each
+client column in Pipeline and from **Assign developers** on Portal's Developers card, which until
+now could only link to Staff.
+
+Tests: `src/server/__tests__/developer-records.test.ts` (the filter, Pipeline asking for it, and
+the seed guard), `src/lib/__tests__/wiki-team.test.ts` (root order).
+
+## §359 — Staff → People: group by client, filter by client and login, place people from their card
+
+The top of People grouped by Foundry role (Admins, Staff, Developers, Guests, No login) and
+filtered by Department and Type, HR fields that are mostly empty for developers. Nothing grouped
+by client, nothing found the no-login leftovers, and a card listed someone's clients but couldn't
+change them.
+
+- **Group by** Role (as before), **Client** or **Department** (`groupStaffBy` in
+  `src/lib/staff.ts`). By client gives one heading per client, A–Z, then "Not on a client".
+  Someone on two clients is under both, because the view answers "who works on what".
+- **Client** and **Login** filters on the main row (`filter.client`, including `NO_CLIENT`, and
+  the existing `presence`, which had no control). Department and Type moved behind **More**, which
+  stays open while either is set, with Clear filters.
+- **Clients** on a developer's card (`code.manage`) opens `PersonClientsDialog`: the person's
+  clients as a tick-list, saved through the same `current-clients` route as Pipeline. Ticks come
+  from a new `placedClientIds` on `StaffPerson` (open placements by client id), not
+  `currentClients`, which also lists clients a member leads.
+- One toolbar: search, Group by, Client, Login, Sort, More. On a phone, Group by takes the full
+  row and the rest go two-up.
+
+Tests: `src/lib/__tests__/staff-cards.test.ts` (grouping by client and department, the client
+and login filters).

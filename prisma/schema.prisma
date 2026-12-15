@@ -184,94 +184,94 @@ enum GitHubAnalysisScope {
 }
 
 model User {
-  id                         String                    @id @default(cuid())
-  email                      String                    @unique
+  id                        String                  @id @default(cuid())
+  email                     String                  @unique
   /// Gitwork's platform operators (the Platform console, /app/platform). Separate from
   /// any workspace role: a customer's own Super Admin is never a platform admin. See
   /// src/server/platform/admin.ts, which also honours a seed list of emails.
-  isPlatformAdmin            Boolean                   @default(false)
-  name                       String?
+  isPlatformAdmin           Boolean                 @default(false)
+  name                      String?
   // ALWAYS a small value safe to embed in API payloads: an external https URL
   // (Google photo) or our served path `/api/avatars/{id}`. NEVER a base64 data
   // URL — those are stored in `avatarImage` and served by the endpoint. This is
   // the invariant that keeps list responses (tasks board, portal, etc.) small:
   // any code selecting avatarUrl gets a ~30-char string, not a multi-MB blob.
-  avatarUrl                  String?
+  avatarUrl                 String?
   // Private: the raw uploaded avatar as a base64 data URL (up to ~8MB). Served
   // by GET /api/avatars/{id}; NEVER selected into an API list/DTO. Additive.
-  avatarImage                String?                   @db.Text
+  avatarImage               String?                 @db.Text
   // CSS object-position for the avatar crop (e.g. "50% 30%"). Lets a user nudge the
   // cover-fit so faces aren't cut off. Null → centred. Additive (safe for db push).
-  avatarPosition             String?
-  passwordHash               String?
-  createdAt                  DateTime                  @default(now())
-  updatedAt                  DateTime                  @updatedAt
-  memberships                WorkspaceMember[]
-  documents                  Document[]                @relation("DocumentOwner")
-  documentMemberships        DocumentMember[]          @relation("DocumentMemberUser")
-  documentFavorites          DocumentFavorite[]
-  invitesSent                WorkspaceInvite[]         @relation("InvitesSent")
-  invitesAccepted            WorkspaceInvite[]         @relation("InvitesAccepted")
-  proofDocuments             ProofDocument[]
-  signatureRequestsCreated   SignatureRequest[]        @relation("SignatureRequestCreator")
-  deviceTokens               DeviceToken[]
-  webPushSubscriptions       WebPushSubscription[]
-  triggeredPulseScans        PulseScan[]               @relation("PulseScanTriggeredBy")
-  notificationPreference     NotificationPreference?
-  notifications              Notification[]
-  auditLogEntries            AuditLog[]
-  meetingSummariesGenerated  MeetingSummary[]          @relation("MeetingSummaryGenerator")
-  meetingsOwned              Meeting[]                 @relation("MeetingOwner")
-  osUploads                  OsUpload[]
-  leaveRequests              LeaveRequest[]            @relation("LeaveRequester")
-  leaveRequestsApproved      LeaveRequest[]            @relation("LeaveApprover")
-  absences                   Absence[]                 @relation("AbsenceUser")
-  absencesCreated            Absence[]                 @relation("AbsenceCreator")
-  absencesCovering           Absence[]                 @relation("AbsenceCover")
-  handovers                  Handover[]                @relation("HandoverUser")
-  handoversCreated           Handover[]                @relation("HandoverCreator")
-  handoverItemsOwned         HandoverItem[]            @relation("HandoverItemOwner")
-  handoverItemsResolved      HandoverItem[]            @relation("HandoverItemResolver")
-  expensesSubmitted          Expense[]                 @relation("ExpenseClaimant")
-  expensesReviewed           Expense[]                 @relation("ExpenseReviewer")
-  clientAssignments          ClientAssignment[]
-  tasksAssigned              Task[]                    @relation("TaskAssignee")
-  assignedTasks              Task[]                    @relation("TaskAssignees")
-  tasksCreated               Task[]                    @relation("TaskCreator")
-  tasksFlagged               Task[]                    @relation("TaskFlaggedBy")
-  designSystemsUpdated       ClientDesignSystem[]      @relation("DesignSystemUpdatedBy")
-  taskComments               TaskComment[]
-  taskAttachments            TaskAttachment[]
-  wikiIntakeComments         ClientWikiIntakeComment[]
-  dailyUpdates               DailyUpdate[]
-  slackUpdateLogs            SlackUpdateLog[]
+  avatarPosition            String?
+  passwordHash              String?
+  createdAt                 DateTime                @default(now())
+  updatedAt                 DateTime                @updatedAt
+  memberships               WorkspaceMember[]
+  documents                 Document[]              @relation("DocumentOwner")
+  documentMemberships       DocumentMember[]        @relation("DocumentMemberUser")
+  documentFavorites         DocumentFavorite[]
+  invitesSent               WorkspaceInvite[]       @relation("InvitesSent")
+  invitesAccepted           WorkspaceInvite[]       @relation("InvitesAccepted")
+  proofDocuments            ProofDocument[]
+  signatureRequestsCreated  SignatureRequest[]      @relation("SignatureRequestCreator")
+  deviceTokens              DeviceToken[]
+  webPushSubscriptions      WebPushSubscription[]
+  triggeredPulseScans       PulseScan[]             @relation("PulseScanTriggeredBy")
+  notificationPreference    NotificationPreference?
+  notifications             Notification[]
+  auditLogEntries           AuditLog[]
+  meetingSummariesGenerated MeetingSummary[]        @relation("MeetingSummaryGenerator")
+  meetingsOwned             Meeting[]               @relation("MeetingOwner")
+  osUploads                 OsUpload[]
+  leaveRequests             LeaveRequest[]          @relation("LeaveRequester")
+  leaveRequestsApproved     LeaveRequest[]          @relation("LeaveApprover")
+  absences                  Absence[]               @relation("AbsenceUser")
+  absencesCreated           Absence[]               @relation("AbsenceCreator")
+  absencesCovering          Absence[]               @relation("AbsenceCover")
+  handovers                 Handover[]              @relation("HandoverUser")
+  handoversCreated          Handover[]              @relation("HandoverCreator")
+  handoverItemsOwned        HandoverItem[]          @relation("HandoverItemOwner")
+  handoverItemsResolved     HandoverItem[]          @relation("HandoverItemResolver")
+  expensesSubmitted         Expense[]               @relation("ExpenseClaimant")
+  expensesReviewed          Expense[]               @relation("ExpenseReviewer")
+  clientAssignments         ClientAssignment[]
+  tasksAssigned             Task[]                  @relation("TaskAssignee")
+  assignedTasks             Task[]                  @relation("TaskAssignees")
+  tasksCreated              Task[]                  @relation("TaskCreator")
+  tasksFlagged              Task[]                  @relation("TaskFlaggedBy")
+  designSystemsUpdated      ClientDesignSystem[]    @relation("DesignSystemUpdatedBy")
+  taskComments              TaskComment[]
+  taskAttachments           TaskAttachment[]
+  wikiIntakeComments        ClientWikiIntakeComment[]
+  dailyUpdates              DailyUpdate[]
+  slackUpdateLogs           SlackUpdateLog[]
   // MCP / OAuth (Phase 3) — Foundry as an OAuth 2.1 authorization server.
-  oauthAuthCodes             OAuthAuthCode[]
-  oauthTokens                OAuthToken[]
-  mcpConnections             McpConnection[]
-  deskReminders              DeskReminder[]
-  myWorkItems                MyWorkItem[]
-  myWorkLists                MyWorkList[]
-  broadcastsCreated          Broadcast[]               @relation("BroadcastCreator")
-  handbookArticles           HandbookArticle[]         @relation("HandbookAuthor")
-  aiUsageLogs                AiUsageLog[]              @relation("AiUsageUser")
+  oauthAuthCodes            OAuthAuthCode[]
+  oauthTokens               OAuthToken[]
+  mcpConnections            McpConnection[]
+  deskReminders             DeskReminder[]
+  myWorkItems               MyWorkItem[]
+  myWorkLists               MyWorkList[]
+  broadcastsCreated         Broadcast[]             @relation("BroadcastCreator")
+  handbookArticles          HandbookArticle[]       @relation("HandbookAuthor")
+  aiUsageLogs               AiUsageLog[]            @relation("AiUsageUser")
   // Per-user Google OAuth refresh token. Captured on sign-in. Drives the personal dashboard
   // widgets (Calendar, Gmail, Meeting summary) so each member sees only their own data.
   // Workspace-level `Workspace.googleOAuthRefreshToken` is separate and intended only for
   // shared org-wide sync (cron / Care Gmail ingest) — an admin sets that explicitly.
-  googleOAuthRefreshToken    String?
-  googleOAuthEmail           String?
+  googleOAuthRefreshToken   String?
+  googleOAuthEmail          String?
   /// Google for people at other businesses (CLAUDE.md §273): a refresh token from the SECOND
   /// Google client (AUTH_GOOGLE_BUSINESS_ID), encrypted (src/server/stored-secret.ts). Kept apart
   /// from `googleOAuthRefreshToken`, which only ever holds Gitwork's client's token: a token only
   /// works with the client that issued it, so the two must never mix.
-  googleBusinessRefreshToken String?                   @db.Text
+  googleBusinessRefreshToken String?  @db.Text
   googleBusinessEmail        String?
   /// The scopes Google actually granted, so a feature can say "not available yet" instead of failing.
-  googleBusinessScopes       String[]                  @default([])
+  googleBusinessScopes       String[] @default([])
   googleBusinessConnectedAt  DateTime?
-  teamMessagesAuthored       TeamMessage[]             @relation("TeamMessageAuthor")
-  teamMessagesReceived       TeamMessageRecipient[]    @relation("TeamMessageRecipient")
+  teamMessagesAuthored  TeamMessage[]          @relation("TeamMessageAuthor")
+  teamMessagesReceived  TeamMessageRecipient[] @relation("TeamMessageRecipient")
 }
 
 // APNs device registrations. One row per (user, device).
@@ -313,144 +313,144 @@ model DeviceToken {
 }
 
 model Workspace {
-  id                            String                     @id @default(cuid())
-  name                          String
-  slug                          String                     @unique
+  id                          String                     @id @default(cuid())
+  name                        String
+  slug                        String                     @unique
   /// Which modules this business has (src/lib/workspace-modules.ts). false = every
   /// module (Gitwork, and every workspace created before the switch existed); true =
   /// only `enabledModules`, refused even to the workspace's own Super Admins.
-  modulesRestricted             Boolean                    @default(false)
-  enabledModules                String[]                   @default([])
+  modulesRestricted           Boolean                    @default(false)
+  enabledModules              String[]                   @default([])
   /// May this workspace fall back on the SERVER's AI keys (ANTHROPIC_API_KEY …)?
   /// true for every workspace that existed before the switch (Gitwork). A new business
   /// is created with false, so it only ever spends its own keys. src/server/ai-keys.ts.
-  platformAiKeysAllowed         Boolean                    @default(true)
+  platformAiKeysAllowed       Boolean                    @default(true)
   /// Email domains whose people may sign in with Google and join this business as Developers
   /// (multi-tenant Phase 3, src/lib/email-domains.ts). Never a public mail domain, never Gitwork's.
-  allowedEmailDomains           String[]                   @default([])
+  allowedEmailDomains         String[]                   @default([])
   /// Billing (CLAUDE.md §272, docs/setup/stripe.md). COMPLIMENTARY is the default, so
   /// Gitwork and every workspace that existed before billing are never billed or gated.
   /// Only a business made by the public sign-up (or set in Platform) is TRIALING.
-  billingStatus                 WorkspaceBillingStatus     @default(COMPLIMENTARY)
+  billingStatus               WorkspaceBillingStatus     @default(COMPLIMENTARY)
   /// The Plan it is on (a loose id, no relation: a plan is archived, never deleted).
-  planId                        String?
-  trialEndsAt                   DateTime?
+  planId                      String?
+  trialEndsAt                 DateTime?
   /// When a payment first failed; read-only follows a grace period (src/lib/billing-rules.ts).
-  pastDueSince                  DateTime?
-  stripeCustomerId              String?
-  stripeSubscriptionId          String?
+  pastDueSince                DateTime?
+  stripeCustomerId            String?
+  stripeSubscriptionId        String?
   /// Seats last sent to Stripe for a per-seat plan.
-  billingSeats                  Int?
+  billingSeats                Int?
   /// Onboarding (CLAUDE.md §274). false for every workspace that existed before it, Gitwork
   /// included, so none of them ever sees the welcome page, its emails or the member panel.
   /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
-  onboardingRequired            Boolean                    @default(false)
+  onboardingRequired          Boolean                    @default(false)
   /// Gitwork's own demo business, "Demo Co" (§361): made by a platform admin from Settings → Labs →
   /// Platform, seeded with invented data, and the only workspace that can be reset (deleted and
   /// made again). The demo seed routes write here, never into Gitwork's workspace.
   isDemo                        Boolean                    @default(false)
   /// Every step of /app/welcome done, or the owner pressed "I'm done".
-  onboardingCompletedAt         DateTime?
+  onboardingCompletedAt       DateTime?
   /// The owner chose "Skip for now": HQ stops offering the welcome page.
-  onboardingDismissedAt         DateTime?
+  onboardingDismissedAt       DateTime?
   /// The sample client the welcome page added, so it can be removed in one click.
-  onboardingSampleClientId      String?
-  anthropicApiKey               String?
-  anthropicModel                String?
-  aiProvider                    String                     @default("ANTHROPIC")
-  openaiApiKey                  String?
-  openaiModel                   String?
-  geminiApiKey                  String?
-  geminiModel                   String?
-  localLlmUrl                   String?
-  localLlmModel                 String?
+  onboardingSampleClientId    String?
+  anthropicApiKey             String?
+  anthropicModel              String?
+  aiProvider                  String                     @default("ANTHROPIC")
+  openaiApiKey                String?
+  openaiModel                 String?
+  geminiApiKey                String?
+  geminiModel                 String?
+  localLlmUrl                 String?
+  localLlmModel               String?
   /// Read-only org Admin API keys used ONLY by the Super-Admin AI Spend card to read
   /// billed cost from the provider Cost APIs. Distinct from the workspace API keys above.
   /// Env vars ANTHROPIC_ADMIN_KEY / OPENAI_ADMIN_KEY take precedence when set.
-  anthropicAdminApiKey          String?
-  openaiAdminApiKey             String?
-  externalApiKey                String?
-  googleServiceAccountJson      String?
-  googleSubjectEmail            String?
-  googleCalendarId              String?
-  googleOAuthRefreshToken       String?
-  slackBotToken                 String? // legacy plaintext — kept for migration; new reads go through slackBotTokenEncrypted
+  anthropicAdminApiKey        String?
+  openaiAdminApiKey           String?
+  externalApiKey              String?
+  googleServiceAccountJson    String?
+  googleSubjectEmail          String?
+  googleCalendarId            String?
+  googleOAuthRefreshToken     String?
+  slackBotToken               String? // legacy plaintext — kept for migration; new reads go through slackBotTokenEncrypted
   /// Bot token (xoxb-…) stored as an AES-256-GCM JSON envelope via src/lib/encryption.ts.
   /// `getSlackBotToken(ws)` decrypts this if present, else falls back to the legacy `slackBotToken`.
-  slackBotTokenEncrypted        String?
+  slackBotTokenEncrypted      String?
   /// Slack app signing secret (needed to verify inbound interactivity requests).
   /// Encrypted with the same AES-256-GCM envelope. Required for buttons/modals.
-  slackSigningSecretEncrypted   String?
+  slackSigningSecretEncrypted String?
   /// Slack app identifier (e.g. "A0123456"). Display-only; not a secret.
-  slackAppId                    String?
+  slackAppId                  String?
   /// Slack team / workspace identifier returned by auth.test (e.g. "T012ABC").
-  slackTeamId                   String?
+  slackTeamId                 String?
   /// Slack team / workspace name returned by auth.test. Display-only.
-  slackTeamName                 String?
+  slackTeamName               String?
   /// Bot user ID returned by auth.test (e.g. "U012BOT"). Lets us ignore the bot's
   /// own events when the Events API is wired up later.
-  slackBotUserId                String?
+  slackBotUserId              String?
   /// Timestamp of the most recent successful Slack post — diagnostics for the
   /// Settings → Integrations connected-state card.
-  lastSlackPostAt               DateTime?
-  slackSummaryChannelId         String? // legacy single-channel — kept for migration
-  slackChannels                 Json? // Array<{ id: string; name: string }>
-  channelRoutes                 Json? // { "pulse.alert": "C123", "care.escalation": "C456", ... }
+  lastSlackPostAt             DateTime?
+  slackSummaryChannelId       String? // legacy single-channel — kept for migration
+  slackChannels               Json? // Array<{ id: string; name: string }>
+  channelRoutes               Json? // { "pulse.alert": "C123", "care.escalation": "C456", ... }
   // Backstage availability digest (combined leave + absence morning post) target.
   availabilityDigestChannelId   String?
   availabilityDigestChannelName String?
-  emailProvider                 String? // "RESEND" | "SMTP" | null
-  emailApiKey                   String? // Resend API key when emailProvider = RESEND
-  emailFromAddress              String?
-  emailFromName                 String?
-  emailReplyTo                  String?
-  emailSmtpHost                 String?
-  emailSmtpPort                 Int?
-  emailSmtpUser                 String?
-  emailSmtpPassword             String?
-  branding                      Json? // Cover branding: brandLogoUrl, accents, default confidentiality, etc.
-  proposalDefaults              Json? // preparedBy, team, contactDetails, objectiveSnippets
+  emailProvider               String? // "RESEND" | "SMTP" | null
+  emailApiKey                 String? // Resend API key when emailProvider = RESEND
+  emailFromAddress            String?
+  emailFromName               String?
+  emailReplyTo                String?
+  emailSmtpHost               String?
+  emailSmtpPort               Int?
+  emailSmtpUser               String?
+  emailSmtpPassword           String?
+  branding                    Json? // Cover branding: brandLogoUrl, accents, default confidentiality, etc.
+  proposalDefaults            Json? // preparedBy, team, contactDetails, objectiveSnippets
   /// Workspace-wide default rates per CodeClear tier. Shape:
   /// { tier1: { rate, currency, period }, tier2: {...}, tier3: {...} }
   /// Populated by /api/codeclear/admin/tier-defaults; consumed when a
   /// candidate's tier changes (unless RateCardPerson.manualRateOverride).
-  tierRateDefaults              Json?
+  tierRateDefaults            Json?
   // ── Public-share branding (P5.19) ───────────────────────────────────
-  customHostname                String?                    @unique // Workspace-chosen domain for /docs/[token] (e.g. docs.client.com)
-  customHostnameVerified        Boolean                    @default(false)
-  customHostnameToken           String? // Random CNAME challenge value for DNS verification
+  customHostname              String?                    @unique // Workspace-chosen domain for /docs/[token] (e.g. docs.client.com)
+  customHostnameVerified      Boolean                    @default(false)
+  customHostnameToken         String? // Random CNAME challenge value for DNS verification
   // ── Backstage (internal ops) ────────────────────────────────────────
-  defaultAnnualLeaveDays        Int                        @default(25)
-  expenseCategories             Json? // Optional override of the hardcoded category list
-  curatorConfig                 Json? // Curator settings: { enabled, staleAfterDays, archiveAfterDays, consolidate, intervalDays }
-  foremanConfig                 Json? // Foreman settings: { enabled, dueSoonDays, criticalOverdue, staleDoingDays, consolidate }
-  dispatchConfig                Json? // Dispatch settings: { enabled, recentDays, maxEvidenceItems, perChannelPerHour, allowExternalChannels }
+  defaultAnnualLeaveDays      Int                        @default(25)
+  expenseCategories           Json? // Optional override of the hardcoded category list
+  curatorConfig               Json? // Curator settings: { enabled, staleAfterDays, archiveAfterDays, consolidate, intervalDays }
+  foremanConfig               Json? // Foreman settings: { enabled, dueSoonDays, criticalOverdue, staleDoingDays, consolidate }
+  dispatchConfig              Json? // Dispatch settings: { enabled, recentDays, maxEvidenceItems, perChannelPerHour, allowExternalChannels }
   /// AI search (Pulse → AI search): { searchConsoleSite, ga4PropertyId }. Read through
   /// parseAiSearchConfig (src/lib/ai-search.ts); read with the workspace Google service account.
-  aiSearchConfig                Json?
+  aiSearchConfig              Json?
   /// Pulse → AI search buyer questions (src/lib/ai-answers.ts). Null = the built-in examples, not yet saved.
-  aiAnswersConfig               Json?
-  pulsePricingConfig            Json? // PulsePricingConfig — { fxFromUsd, dayRateOverrideGbp?, seniority? } for Pulse engagement pricing
-  costingConfig                 Json? // SavedCostingConfig — Studio Costing tool: advanced levers + editable per-dev cost rates (seeded from the Rate Card)
+  aiAnswersConfig             Json?
+  pulsePricingConfig          Json? // PulsePricingConfig — { fxFromUsd, dayRateOverrideGbp?, seniority? } for Pulse engagement pricing
+  costingConfig               Json? // SavedCostingConfig — Studio Costing tool: advanced levers + editable per-dev cost rates (seeded from the Rate Card)
   /// Master switch for the public Pulse embed (/embed/pulse + its API routes). Off = all
   /// public scan/unlock requests are rejected with a "temporarily unavailable" message.
-  pulseEmbedEnabled             Boolean                    @default(true)
+  pulseEmbedEnabled           Boolean                    @default(true)
   /// checkKey[] shown in the public embed's free teaser (score/counts/findings all derive
   /// from this subset, not the full scan). Null → DEFAULT_EMBED_CHECK_KEYS (pulse-embed-config.ts).
-  pulseEmbedCheckKeys           Json?
+  pulseEmbedCheckKeys         Json?
   /// "Book a call" CTA link shown on the public embed + the visitor results email.
   /// Null → DEFAULT_BOOKING_URL (pulse-embed-config.ts). Not a secret — plain text.
-  pulseEmbedBookingUrl          String?
+  pulseEmbedBookingUrl        String?
   /// Cloudflare Turnstile site key (public, safe to send to the client) for the public
   /// Pulse embed's bot protection. Null → falls back to NEXT_PUBLIC_TURNSTILE_SITE_KEY.
-  turnstileSiteKey              String?
+  turnstileSiteKey            String?
   /// Cloudflare Turnstile secret key, AES-256-GCM encrypted (src/lib/encryption.ts), same
   /// convention as slackBotTokenEncrypted. Null → falls back to TURNSTILE_SECRET_KEY env.
-  turnstileSecretKeyEncrypted   String?
+  turnstileSecretKeyEncrypted String?
   /// ISO-3166-1 alpha-2 country codes whose public/religious holidays show on the
   /// team calendar for EVERYONE (workspace-wide), independent of where each member
   /// is based. Defaults to UK + Pakistan; admins can extend to other countries.
-  holidayCountries              Json                       @default("[\"GB\", \"PK\"]")
+  holidayCountries            Json                       @default("[\"GB\", \"PK\"]")
   // ── Roles & Permissions ─────────────────────────────────────────────
   /// The role permission matrix — source of truth for what each configurable role
   /// (ADMIN/STAFF/DEVELOPER) can do. Shape: { ADMIN: string[], STAFF: string[], DEVELOPER: string[] }
@@ -458,125 +458,125 @@ model Workspace {
   /// SUPER_ADMIN is implicit-all and never stored here. Null → DEFAULT_ROLE_PERMISSIONS.
   /// Edited only by Super Admins via /app/settings/roles. A member's resolved
   /// `WorkspaceMember.permissions` is recomputed from this matrix + their overrides.
-  rolePermissions               Json?
+  rolePermissions             Json?
   // ── MCP / Claude integration (Phase 3) ──────────────────────────────
   /// Workspace-level master switch for the in-app MCP route at /api/mcp.
   /// Off by default — a Super Admin flips this on in Settings → MCP before
   /// any user can connect Claude (or any other MCP client). When off, the
   /// authorize/token endpoints return 503 and no new tokens issue.
-  mcpEnabled                    Boolean                    @default(false)
+  mcpEnabled                  Boolean                    @default(false)
   /// Text edits to the brand guidelines at /guidelines, keyed `<pageId>:<field>`
   /// (src/lib/guidelines/content.ts). Null = every page shows its default copy.
-  guidelinesOverrides           Json?
+  guidelinesOverrides         Json?
   // ── Docs → Google Drive backup ──────────────────────────────────────
   /// Master switch for the Docs Google Drive backup. Off by default; when on, the daily cron
   /// (and the best-effort on-share hook) mirror documents into Drive as native Google Docs.
-  docsBackupEnabled             Boolean                    @default(false)
+  docsBackupEnabled           Boolean                    @default(false)
   /// Cached id of the "Foundry Docs Backup" Drive folder (created by the backup account). All
   /// backed-up Google Docs live under it. Null until the first backup run creates the folder.
-  docsBackupFolderId            String?
+  docsBackupFolderId          String?
   /// Cached id of the "Foundry Client Archives" Drive folder — per-client archive subfolders live under it.
-  clientArchiveFolderId         String?
+  clientArchiveFolderId       String?
   /// Cached id of the "Foundry Cold Storage" Drive folder (retention cold store, drive adapter).
-  coldStoreFolderId             String?
+  coldStoreFolderId           String?
   /// Hide developer rates across the platform (On Your Desk cashflow, client cards). Off by default = rates hidden.
-  showDevRates                  Boolean                    @default(false)
+  showDevRates                Boolean                    @default(false)
   /// Which revision of the built-in Handbook seed this workspace has received. Bumped in code
   /// (HANDBOOK_SEED_VERSION); when the workspace's stored value is lower, bootstrap re-upserts the
   /// built-in articles by slug once, then advances this. Lets us ship improved built-in content on
   /// deploy without clobbering members' own edits between version bumps. 0 = never seeded.
-  handbookSeedVersion           Int                        @default(0)
-  golfClubSeedVersion           Int                        @default(0)
-  createdAt                     DateTime                   @default(now())
-  updatedAt                     DateTime                   @updatedAt
-  members                       WorkspaceMember[]
-  invites                       WorkspaceInvite[]
-  documents                     Document[]
-  documentCounters              DocumentCounter[]
-  templates                     DocumentTemplate[]
-  clients                       WorkspaceClient[]
-  clientOnboardings             ClientOnboarding[]
-  onboardingForms               OnboardingForm[]
-  launchpadTemplates            LaunchpadTemplate[]
-  rateCardPeople                RateCardPerson[]
-  proofDocuments                ProofDocument[]
-  candidates                    Candidate[]
-  suppliers                     Supplier[]
-  pulseScans                    PulseScan[]
-  pulseMonitors                 PulseMonitor[]
-  supportClients                SupportClient[]
-  studies                       Study[]
-  agentConfigs                  AgentConfig[]
-  checkConfigs                  PulseCheckConfig[]
-  signatureRequests             SignatureRequest[]
-  slackWebhooks                 SlackWebhookSubscription[]
-  auditLogs                     AuditLog[]
-  meetingSummaries              MeetingSummary[]
-  meetings                      Meeting[]
-  osUploads                     OsUpload[]
-  aiResponseCache               AiResponseCache[]
-  leaveRequests                 LeaveRequest[]
-  absences                      Absence[]
-  handovers                     Handover[]
-  handoverItems                 HandoverItem[]
-  expenses                      Expense[]
-  clientAssignments             ClientAssignment[]
-  tasks                         Task[]
-  dailyUpdates                  DailyUpdate[]
-  featureBlocks                 FeatureBlock[]
-  clientReleases                ClientRelease[]
-  projects                      Project[]
-  milestones                    Milestone[]
-  contentSnippets               ContentSnippet[]
-  starters                      Starter[]
-  starterRecipes                StarterRecipe[]
-  starterOutcomes               StarterOutcome[]
-  mcpConnections                McpConnection[]
-  slackMessageRefs              SlackMessageRef[]
-  slackUpdateLogs               SlackUpdateLog[]
-  broadcasts                    Broadcast[]
-  deskReminders                 DeskReminder[]
-  myWorkItems                   MyWorkItem[]
-  myWorkLists                   MyWorkList[]
-  devSignalAssessments          DevSignalAssessment[]
-  devSignalConfigs              DevSignalPipelineConfig[]
-  devSignalOutcomeLinks         DevSignalOutcomeLink[]
-  devSignalAuditEvents          DevSignalAuditEvent[]
-  devSignalChallenges           DevSignalChallenge[]
-  devSignalDataRequests         DevSignalDataRequest[]
-  devSignalNotices              DevSignalNotice[]
-  backgroundJobs                BackgroundJob[]
-  foremanRuns                   ForemanRun[]
-  dispatchExchanges             DispatchExchange[]
-  foremanFindingActions         ForemanFindingAction[]
-  coldArchives                  ColdArchive[]
-  handbookArticles              HandbookArticle[]
-  golfClubs                     GolfClub[]
-  pulseCheckStats               PulseCheckStat[]
-  curatorRuns                   CuratorRun[]
-  countermarks                  Countermark[]
-  aiUsageLogs                   AiUsageLog[]
+  handbookSeedVersion         Int                        @default(0)
+  golfClubSeedVersion         Int                        @default(0)
+  createdAt                   DateTime                   @default(now())
+  updatedAt                   DateTime                   @updatedAt
+  members                     WorkspaceMember[]
+  invites                     WorkspaceInvite[]
+  documents                   Document[]
+  documentCounters            DocumentCounter[]
+  templates                   DocumentTemplate[]
+  clients                     WorkspaceClient[]
+  clientOnboardings           ClientOnboarding[]
+  onboardingForms             OnboardingForm[]
+  launchpadTemplates          LaunchpadTemplate[]
+  rateCardPeople              RateCardPerson[]
+  proofDocuments              ProofDocument[]
+  candidates                  Candidate[]
+  suppliers                   Supplier[]
+  pulseScans                  PulseScan[]
+  pulseMonitors               PulseMonitor[]
+  supportClients              SupportClient[]
+  studies                     Study[]
+  agentConfigs                AgentConfig[]
+  checkConfigs                PulseCheckConfig[]
+  signatureRequests           SignatureRequest[]
+  slackWebhooks               SlackWebhookSubscription[]
+  auditLogs                   AuditLog[]
+  meetingSummaries            MeetingSummary[]
+  meetings                    Meeting[]
+  osUploads                   OsUpload[]
+  aiResponseCache             AiResponseCache[]
+  leaveRequests               LeaveRequest[]
+  absences                    Absence[]
+  handovers                   Handover[]
+  handoverItems               HandoverItem[]
+  expenses                    Expense[]
+  clientAssignments           ClientAssignment[]
+  tasks                       Task[]
+  dailyUpdates                DailyUpdate[]
+  featureBlocks               FeatureBlock[]
+  clientReleases              ClientRelease[]
+  projects                    Project[]
+  milestones                  Milestone[]
+  contentSnippets             ContentSnippet[]
+  starters                    Starter[]
+  starterRecipes              StarterRecipe[]
+  starterOutcomes             StarterOutcome[]
+  mcpConnections              McpConnection[]
+  slackMessageRefs            SlackMessageRef[]
+  slackUpdateLogs             SlackUpdateLog[]
+  broadcasts                  Broadcast[]
+  deskReminders               DeskReminder[]
+  myWorkItems                 MyWorkItem[]
+  myWorkLists                 MyWorkList[]
+  devSignalAssessments        DevSignalAssessment[]
+  devSignalConfigs            DevSignalPipelineConfig[]
+  devSignalOutcomeLinks       DevSignalOutcomeLink[]
+  devSignalAuditEvents        DevSignalAuditEvent[]
+  devSignalChallenges         DevSignalChallenge[]
+  devSignalDataRequests       DevSignalDataRequest[]
+  devSignalNotices            DevSignalNotice[]
+  backgroundJobs              BackgroundJob[]
+  foremanRuns                 ForemanRun[]
+  dispatchExchanges           DispatchExchange[]
+  foremanFindingActions       ForemanFindingAction[]
+  coldArchives                ColdArchive[]
+  handbookArticles            HandbookArticle[]
+  golfClubs                   GolfClub[]
+  pulseCheckStats             PulseCheckStat[]
+  curatorRuns                 CuratorRun[]
+  countermarks                   Countermark[]
+  aiUsageLogs                 AiUsageLog[]
   /// Master switch for per-call AI usage logging (feeds the Super-Admin Analytics → AI usage
   /// scope). Default ON; a Super Admin can disable per-workspace. Never blocks the AI call.
-  aiUsageLoggingEnabled         Boolean                    @default(true)
-  teamMessages                  TeamMessage[]
+  aiUsageLoggingEnabled       Boolean                    @default(true)
+  teamMessages TeamMessage[]
   /// HR documents (docs/hr-platform.md): { selfUploadTypes: string[], driveEnabled: boolean }.
   /// Read through parseHrDocumentSettings, never directly.
-  hrDocumentSettings            Json?
+  hrDocumentSettings          Json?
   /// The "Foundry HR" root folder in the workspace's Drive, cached once made.
-  hrDriveFolderId               String?
+  hrDriveFolderId             String?
   /// ISO week ("2026-W45") the weekly HR digest last went out for (src/server/hr/digest.ts). Claimed before sending, so two runs can't both send.
-  hrDigestWeek                  String?
+  hrDigestWeek                String?
   /// Seasonal theme for the whole workspace (src/lib/seasonal-themes.ts), set by an Admin in
   /// Settings → Appearance. Off by default; `seasonalTheme` keeps the choice while it's off.
-  seasonalThemeEnabled          Boolean                    @default(false)
-  seasonalTheme                 String                     @default("halloween")
+  seasonalThemeEnabled        Boolean                    @default(false)
+  seasonalTheme               String                     @default("halloween")
   /// Bank details and payment terms for invoices (§340): AES-256-GCM JSON (src/lib/encryption.ts)
   /// of `BillingSettings` (src/lib/press-billing.ts). Super Admins edit it; null until they do.
-  billingDetails                String?                    @db.Text
+  billingDetails              String?                    @db.Text
   /// Figma personal access token Dispatch reads the clients' designs with (§156). Written with
   /// storeSecret, read with readSecret; never sent to the browser.
-  figmaToken                    String?                    @db.Text
+  figmaToken String? @db.Text
 }
 
 /**
@@ -599,27 +599,27 @@ model ContentSnippet {
 }
 
 model WorkspaceMember {
-  id                  String      @id @default(cuid())
+  id                  String    @id @default(cuid())
   workspaceId         String
   userId              String
-  role                String      @default("STAFF")
+  role                String    @default("STAFF")
   /// Resolved effective permission ids (a cache). Recomputed from the workspace
   /// role matrix (Workspace.rolePermissions) + this member's permissionOverrides
   /// whenever the matrix, their role, or their overrides change. Every existing
   /// consumer (middleware JWT, requireAuthedUser, hasFeature, canSeeAllClients)
   /// reads this list, so it must always hold the fully-resolved set.
-  permissions         Json        @default("[]")
+  permissions         Json      @default("[]")
   /// Per-person delta on top of the role matrix. Shape: { grant: string[], revoke: string[] }.
   /// Lets a Super Admin make exceptions (e.g. give one developer code.viewRates)
   /// without changing the whole role. Empty object → pure role inheritance.
-  permissionOverrides Json        @default("{}")
+  permissionOverrides Json      @default("{}")
   /// Per-dev defaults for the per-client "Push to Slack" composer (Tasks page).
   /// Shape: { detail, statusGroups[], excludedCategoryIds[], defaultNote }. Null →
   /// no saved defaults yet (composer falls back to DEFAULT_PUSH_PREFS). Tasks-page
   /// only — does NOT affect the dashboard AM/PM standup.
   slackPushPrefs      Json?
   // ── Backstage (internal ops) ───────────────────────────────────────
-  countryCode         String      @default("GB") // ISO-3166-1 alpha-2; drives date-holidays lookup
+  countryCode         String    @default("GB") // ISO-3166-1 alpha-2; drives date-holidays lookup
   annualLeaveDays     Int? // Per-user override; null falls back to Workspace.defaultAnnualLeaveDays
   /// Set when the member is archived (someone leaving). Archived members lose all
   /// access immediately — sign-in is refused, live sessions are cleared on their
@@ -634,10 +634,10 @@ model WorkspaceMember {
   /// Opt-in: the CRM sync may read this person's Gmail, and ONLY messages to/from a lead's own
   /// email domains. Off by default — nobody's mailbox is read until they turn it on themselves.
   /// Per-membership, so archiving someone stops it (the sync filters on ACTIVE_MEMBER).
-  crmMailboxEnabled   Boolean     @default(false)
-  createdAt           DateTime    @default(now())
-  workspace           Workspace   @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  user                User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  crmMailboxEnabled   Boolean   @default(false)
+  createdAt           DateTime  @default(now())
+  workspace           Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  user                User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// This person's Staff record (Candidate.memberId), if they have one. A list because
   /// memberId is not unique in the database; src/server/staff.ts keeps it to one and
   /// reads the earliest.
@@ -956,10 +956,10 @@ model DocumentView {
   os         String? // iOS | Android | macOS | Windows | …
   durationMs Int? // Total visible time for this visit, flushed on pagehide
 
-  createdAt  DateTime            @default(now())
-  document   Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  signer     SignatureSigner?    @relation(fields: [signerId], references: [id], onDelete: SetNull)
-  events     DocumentViewEvent[]
+  createdAt DateTime            @default(now())
+  document  Document            @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  signer    SignatureSigner?    @relation(fields: [signerId], references: [id], onDelete: SetNull)
+  events    DocumentViewEvent[]
   linkClicks DocumentLinkClick[]
 
   @@index([documentId, createdAt])
@@ -1001,9 +1001,7 @@ model DocumentLinkClick {
   documentId String
   href       String       @db.Text
   label      String?
-  /**
-   * The page (`page-3`) or section key the link sat in.
-   */
+  /** The page (`page-3`) or section key the link sat in. */
   sectionKey String?
   createdAt  DateTime     @default(now())
   view       DocumentView @relation(fields: [viewId], references: [id], onDelete: Cascade)
@@ -1068,28 +1066,28 @@ enum SignatureEventKind {
 /// immutable snapshot of the document at send-time (so subsequent edits to the doc don't change
 /// what someone is signing).
 model SignatureRequest {
-  id                   String                 @id @default(cuid())
-  documentId           String
-  workspaceId          String
-  createdById          String
-  status               SignatureRequestStatus @default(DRAFT)
-  message              String?                @db.Text
-  expiresAt            DateTime?
-  sentAt               DateTime?
-  completedAt          DateTime?
+  id               String                 @id @default(cuid())
+  documentId       String
+  workspaceId      String
+  createdById      String
+  status           SignatureRequestStatus @default(DRAFT)
+  message          String?                @db.Text
+  expiresAt        DateTime?
+  sentAt           DateTime?
+  completedAt      DateTime?
   /// JSON snapshot of the document at the moment the request was SENT. Used by the public
   /// /sign/[token] page so subsequent edits don't change what's being signed. Null while the
   /// request is still DRAFT.
-  documentSnapshot     Json?
+  documentSnapshot Json?
   /// DocuSeal submission ID if created via DocuSeal API.
   docusealSubmissionId String?
-  createdAt            DateTime               @default(now())
-  updatedAt            DateTime               @updatedAt
-  document             Document               @relation(fields: [documentId], references: [id], onDelete: Cascade)
-  workspace            Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  createdBy            User                   @relation("SignatureRequestCreator", fields: [createdById], references: [id], onDelete: Cascade)
-  signers              SignatureSigner[]
-  events               SignatureEvent[]
+  createdAt        DateTime               @default(now())
+  updatedAt        DateTime               @updatedAt
+  document         Document               @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  workspace        Workspace              @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  createdBy        User                   @relation("SignatureRequestCreator", fields: [createdById], references: [id], onDelete: Cascade)
+  signers          SignatureSigner[]
+  events           SignatureEvent[]
 
   @@index([documentId, status])
   @@index([workspaceId, status])
@@ -1099,45 +1097,45 @@ model SignatureRequest {
 /// when the request flips from DRAFT to SENT. Once signed, the row carries the captured
 /// signature, signer-stated name, IP, and UA for audit.
 model SignatureSigner {
-  id                  String                  @id @default(cuid())
-  requestId           String
+  id               String                  @id @default(cuid())
+  requestId        String
   /// Order key for sequential signing flows. Null for parallel signing (v1 default).
-  signingOrder        Int?
-  name                String
-  email               String
-  role                String
-  organization        String?
+  signingOrder     Int?
+  name             String
+  email            String
+  role             String
+  organization     String?
   /// Signatory classification for DocuSeal ("gitwork" or "client").
-  signerType          String?
+  signerType       String?
   /// Variable key for signature tag (e.g. "gitwork_signature", "client_signature").
-  variableName        String?
+  variableName     String?
   /// Mirror of the signature block the parties/signatures section produced. Used to render the
   /// right block in the signed PDF.
-  signatureBlockId    String?
-  accessToken         String                  @unique
-  status              SignatureSignerStatus   @default(PENDING)
-  signedAt            DateTime?
-  declinedAt          DateTime?
-  declineReason       String?
-  signatureMethod     SignatureCaptureMethod?
+  signatureBlockId String?
+  accessToken      String                  @unique
+  status           SignatureSignerStatus   @default(PENDING)
+  signedAt         DateTime?
+  declinedAt       DateTime?
+  declineReason    String?
+  signatureMethod  SignatureCaptureMethod?
   /// Signature payload. For DRAWN: PNG data URL (base64). For TYPED: the typed string.
-  signaturePayload    String?                 @db.Text
+  signaturePayload String?                 @db.Text
   /// The name the signer typed in the consent box — kept separate from `name` (which is the
   /// invite recipient's name) so we have an auditable record of what they declared.
-  signedName          String?
+  signedName       String?
   /// Optional font key for TYPED signatures (e.g. "caveat", "great-vibes").
-  signedFontKey       String?
-  signedIp            String?
-  signedUserAgent     String?                 @db.Text
-  invitedAt           DateTime?
-  firstViewedAt       DateTime?
+  signedFontKey    String?
+  signedIp         String?
+  signedUserAgent  String?                 @db.Text
+  invitedAt        DateTime?
+  firstViewedAt    DateTime?
   /// DocuSeal submitter ID, slug, and direct embed src URL.
   docusealSubmitterId String?
   docusealSlug        String?
   docusealEmbedSrc    String?
-  request             SignatureRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
-  events              SignatureEvent[]
-  documentViews       DocumentView[]
+  request          SignatureRequest        @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  events           SignatureEvent[]
+  documentViews    DocumentView[]
 
   @@index([requestId, signingOrder])
 }
@@ -1342,17 +1340,17 @@ model WorkspaceClient {
   /// ⚠️ ONE stamp covers both. It means "when did anyone last write about this
   /// client", which is the question the staleness marker answers; a per-field stamp
   /// would let a card show a fresh date for a line nobody had touched.
-  summaryNote              String?                   @db.Text
-  summaryDetail            String?                   @db.Text
-  summaryNoteAt            DateTime?
+  summaryNote    String?   @db.Text
+  summaryDetail  String?   @db.Text
+  summaryNoteAt  DateTime?
   /// Hidden from the summary board. The board still reports how many are hidden, so it
   /// is never silently partial.
-  summaryHidden            Boolean                   @default(false)
+  summaryHidden  Boolean   @default(false)
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   workspace                Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   pulseScans               PulseScan[]
-  countermarks             Countermark[]
+  countermarks                Countermark[]
   platforms                ClientPlatform[]
   designs                  ClientDesign[]
   documentLinks            ClientDocumentLink[]
@@ -1374,8 +1372,8 @@ model WorkspaceClient {
   clientReleases           ClientRelease[]
   projects                 Project[]
   milestones               Milestone[]
-  absenceCovers            Absence[]                 @relation("AbsenceCoverClient")
-  wikiLinkedInto           ClientWikiLink[]          @relation("WikiLinkedClient")
+  absenceCovers            Absence[]                @relation("AbsenceCoverClient")
+  wikiLinkedInto           ClientWikiLink[]         @relation("WikiLinkedClient")
   /// Engagement shape — how this client's work is scoped/billed. Drives whether an end date
   /// applies (FIXED_SCOPE / PHASED have one; ROLLING / RETAINER are ongoing). Nullable = unset.
   engagementType           ClientEngagementType?
@@ -1441,30 +1439,30 @@ model WorkspaceClient {
 /// A logged lead/client touchpoint (call, email, meeting, note) — the CRM activity log
 /// surfaced on a lead's detail. Additive; cascades with its client.
 model ClientTouchpoint {
-  id               String          @id @default(cuid())
-  clientId         String
-  client           WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  workspaceId      String
+  id          String          @id @default(cuid())
+  clientId    String
+  client      WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  workspaceId String
   /// CALL | EMAIL | MEETING | NOTE (logged by hand) · SLACK | PROPOSAL | STAGE | SUGGESTION (CRM sync)
-  type             String
-  note             String?
-  occurredAt       DateTime        @default(now())
+  type        String
+  note        String?
+  occurredAt  DateTime        @default(now())
   /// workspace User id of the author; null = system/unknown.
-  authorId         String?
-  createdAt        DateTime        @default(now())
+  authorId    String?
+  createdAt   DateTime        @default(now())
   /// Where it came from: null = logged by hand; "gmail" | "slack" | "meeting" | "document" |
   /// "system" = written by the CRM sync.
-  source           String?
+  source          String?
   /// The source's own id (RFC Message-ID, Slack channel:ts, meeting id, docId:event) — the
   /// dedupe key. Deliberately NOT a unique constraint: adding one makes `prisma db push` treat
   /// the change as potentially data-losing, which skips the WHOLE sync (CLAUDE.md §2).
-  externalId       String?
+  externalId      String?
   /// "inbound" (from the lead) | "outbound" (from us) | "internal" (Gitwork-only)
-  direction        String?
+  direction       String?
   /// A stage the sync SUGGESTS from wording. Never applied without a person accepting it.
-  suggestedStage   LeadStage?
+  suggestedStage  LeadStage?
   /// "pending" | "accepted" | "dismissed" — only meaningful when suggestedStage is set.
-  suggestionState  String?
+  suggestionState String?
   /// The person on THEIR side of an email (sender if inbound, first recipient at their domain
   /// if outbound). Feeds "main contact" when the lead converts to a client.
   counterpartEmail String?
@@ -1478,28 +1476,28 @@ model ClientTouchpoint {
 /// NEXT STEP is its earliest open action. Actions the AI reads out of emails/Slack arrive as
 /// state "suggested" and only become "open" when a person accepts one — same rule as stages.
 model LeadAction {
-  id                   String          @id @default(cuid())
-  workspaceId          String
-  clientId             String
-  client               WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  title                String
-  dueAt                DateTime?
+  id          String          @id @default(cuid())
+  workspaceId String
+  clientId    String
+  client      WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  title       String
+  dueAt       DateTime?
   /// Loose User id. Open actions surface on the owner's On Your Desk.
-  ownerId              String?
+  ownerId     String?
   /// "suggested" | "open" | "done" | "dismissed"
-  state                String          @default("open")
+  state       String          @default("open")
   /// "manual" | "ai"
-  source               String          @default("manual")
+  source      String          @default("manual")
   /// The touchpoint an AI action was read from — shown as its evidence.
   evidenceTouchpointId String?
   /// Dedupe key for AI actions (message id + normalised title), so a re-read never doubles one.
-  externalId           String?
+  externalId  String?
   /// One-line "why" for an AI action.
-  reason               String?
-  doneAt               DateTime?
-  createdById          String?
-  createdAt            DateTime        @default(now())
-  updatedAt            DateTime        @updatedAt
+  reason      String?
+  doneAt      DateTime?
+  createdById String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
 
   @@index([clientId, state])
   @@index([ownerId, state, dueAt])
@@ -1637,163 +1635,170 @@ model ClientDesignSystem {
 /// sidebar. `shareToken` follows the same pattern as ClientDesignSystem.timelineShareToken —
 /// NOT @unique to avoid the Prisma db push data-loss guard; lookups use findFirst.
 model ClientWiki {
-  id                    String                   @id @default(cuid())
-  clientId              String                   @unique
-  client                WorkspaceClient          @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  shareToken            String?
-  shareEnabled          Boolean                  @default(false)
+  id                  String                 @id @default(cuid())
+  clientId            String                 @unique
+  client              WorkspaceClient        @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  shareToken          String?
+  shareEnabled        Boolean                @default(false)
   /// Secret token for the inbound course-request API. When set, external systems
   /// can POST course requests to /api/public/course-requests/[token]. Null = off.
-  courseIngestToken     String?                  @unique
+  courseIngestToken   String?                @unique
   /// Outbound webhook for intake changes — where to POST when a request's status
   /// changes on OUR side, so the client's tracker can follow without polling.
   /// Null = no webhook (the default; they poll `?items=1` instead).
-  intakeWebhookUrl      String?
+  intakeWebhookUrl    String?
   /// HMAC-SHA256 key the client verifies deliveries with (sent as
   /// `X-Foundry-Signature`). Without this a receiver can't tell our POST from
   /// anyone else's, so it's minted alongside the URL, never optional.
-  intakeWebhookSecret   String?
+  intakeWebhookSecret String?
   /// Enabled changelog platforms for this wiki (e.g. ["IOS","ANDROID","WEB"]).
   /// Null falls back to the default IOS/ANDROID/WEB set; FIRESTICK is opt-in.
-  platforms             Json?
+  platforms           Json?
   /// Per-page public share tokens: { "<section>": "<token>" } for individually
   /// shared sections (ia / dev-guide / api-docs / changelog etc.). shareToken above is whole-wiki.
-  pageShares            Json?
+  pageShares          Json?
   /// Section slugs manually removed from the private sidebar. Add New removes
   /// entries from this list when a page is restored.
-  hiddenSections        Json?
+  hiddenSections      Json?
   /// Flat list of the per-page tokens above, for fast public lookup by token.
-  pageShareTokens       String[]                 @default([])
-  linkedClients         ClientWikiLink[]
+  pageShareTokens     String[]               @default([])
+  linkedClients       ClientWikiLink[]
   /// DEPRECATED (v1 single-credential gate, superseded by ClientWikiUser).
   /// Kept to avoid Prisma's data-loss guard on a column drop; no longer read.
-  accessProtected       Boolean                  @default(false)
-  accessUsername        String?
-  accessPasswordHash    String?
+  accessProtected     Boolean                @default(false)
+  accessUsername      String?
+  accessPasswordHash  String?
   /// Whether the Monitors (uptime) section is enabled for this wiki. The section
   /// appears once enabled; individual monitors live in WikiMonitor.
-  monitorsEnabled       Boolean                  @default(false)
+  monitorsEnabled     Boolean                @default(false)
   /// Whether the Documents section is enabled. Entries live in WikiDocument.
-  documentsEnabled      Boolean                  @default(false)
+  documentsEnabled    Boolean                @default(false)
   /// Whether the Requests (client intake) section is enabled. When off, the
   /// section is hidden and the public token-based intake API rejects pushes.
   /// Defaults false so a fresh wiki starts minimal (Dashboard + Timeline only);
   /// existing wikis keep whatever value they already have stored.
-  intakeEnabled         Boolean                  @default(false)
+  intakeEnabled       Boolean                @default(false)
   /// This client's OWN Requests categories, as `[{ id, label, mapsTo }]` where
   /// `mapsTo` is a WikiIntakeItemType. Lets a client use their own vocabulary
   /// ("Quick Design fix (V1)") without their wording becoming a global enum
   /// value on every other client's form. Null/empty → the built-in four.
   /// Shape is parsed defensively in lib/wiki-intake-categories.ts.
-  intakeCategories      Json?
+  intakeCategories    Json?
   /// Whether the Code Handover section is enabled — versioned source per hardware
   /// module (e.g. Receiver / Sender firmware) handed to the client to flash.
-  codeHandoverEnabled   Boolean                  @default(false)
+  codeHandoverEnabled Boolean                @default(false)
   /// Whether the Launchpad section is enabled — the tracked list of everything we
   /// need FROM the client to start and ship, plus the fillable boilerplate legal
   /// docs. Flag-driven exactly like `intakeEnabled`: default false so a fresh wiki
   /// starts minimal, and the client-facing write routes reject until it's on.
-  launchpadEnabled      Boolean                  @default(false)
-  launchpad             ClientLaunchpad?
+  launchpadEnabled    Boolean                @default(false)
+  launchpad           ClientLaunchpad?
   /// Whether the Insights section is enabled — hand-authored charts and diagrams shown
   /// to the client. Flag-driven exactly like `codeHandoverEnabled`: default false so a
   /// fresh wiki starts minimal.
-  insightsEnabled       Boolean                  @default(false)
-  insightBoards         WikiInsightBoard[]
+  insightsEnabled     Boolean                @default(false)
+  insightBoards       WikiInsightBoard[]
   /// Whether the Delivery section is enabled — progress, phases, milestones and what we
   /// are waiting on the client for. Pure presentation over the timeline and blockers the
   /// wiki already carries, so this flag is the only storage it needs.
-  deliveryEnabled       Boolean                  @default(false)
+  deliveryEnabled     Boolean                @default(false)
+  /// Whether the Team section is enabled (§356): the product leads and developers as profile
+  /// cards. Reads the placements and product team the wiki already loads, so this flag is the
+  /// only storage it needs.
+  teamEnabled         Boolean                @default(false)
+  /// The Team chart's reporting lines for this client (§356): { childKey: parentKey }, "" = top.
+  /// Keys are "u:<userId>" or "c:<staffRecordId>". Null = follow each person's Staff manager.
+  teamChart           Json?
   /// RoundUp — the weekly summary. Derived entirely from the timeline the wiki already
   /// carries, so this flag is the only stored state the section has.
-  roundupEnabled        Boolean                  @default(false)
+  roundupEnabled      Boolean                @default(false)
   /// Updates — the weekly reports the team publishes to the client (the Friday email, as sent) and
   /// a week-by-week record of what happened, derived from the board, releases, requests, shared
   /// meetings and outages (CLAUDE.md §147). Off until switched on.
-  updatesEnabled        Boolean                  @default(false)
-  weeklyUpdates         WikiWeeklyUpdate[]
+  updatesEnabled      Boolean                @default(false)
+  weeklyUpdates       WikiWeeklyUpdate[]
   /// Board — the client's own Kanban of their product cards, grouped by release. The client can
   /// move cards (never into or out of Done), add cards and leave feedback or sign off a card.
-  boardEnabled          Boolean                  @default(false)
+  boardEnabled        Boolean                @default(false)
   /// Board: also show the client the team's plain dev tasks (not product cards), as titles only
   /// and read-only. Off by default: a dev task's description holds internal notes.
-  boardShowAllTasks     Boolean                  @default(false)
+  boardShowAllTasks   Boolean                @default(false)
   /// The team's default dashboard arrangement for this client (Decision E, Nov 2026); null = the code's default.
-  dashboardLayout       Json?
+  dashboardLayout     Json?
   /// Board: when the team was last told the client added cards. One notification per wiki per
   /// 10 minutes, claimed with a conditional update so two cards at once can't both send.
   boardClientNotifiedAt DateTime?
   /// Whether the Support section is enabled — the client's own Care figures, the same
   /// ones the monthly report already emails them. Off unless a linked SupportClient
   /// exists AND someone turns it on.
-  supportEnabled        Boolean                  @default(false)
+  supportEnabled      Boolean                @default(false)
   /// Whether the Running costs section is enabled — what the app costs to operate, and
   /// the cost per end user. Client-facing, so off until someone turns it on.
-  costsEnabled          Boolean                  @default(false)
+  costsEnabled        Boolean                @default(false)
   /// ⚠️ ONE currency for the whole model, entered by hand. Most infrastructure bills in
   /// USD, but a client-facing cost-per-user that moves with a live FX rate every time
   /// they reload implies a precision the model does not have. The rate assumed is a
   /// decision to record, not a feed.
-  costsCurrency         String                   @default("GBP")
+  costsCurrency       String                 @default("GBP")
   /// The user count the headline banner is calculated at.
-  costsHeadlineUsers    Int                      @default(1000)
+  costsHeadlineUsers  Int                    @default(1000)
   /// What the model deliberately excludes (staff time, payment fees, ...). Shown to the
   /// client under the figure, because a cost model without its exclusions reads as a
   /// total when it is a subtotal.
-  costsNotes            String?                  @db.Text
-  costItems             WikiCostItem[]
+  costsNotes          String?                @db.Text
+  costItems           WikiCostItem[]
   /// The scheduled Big Wedge course-request pull (src/server/wedge-course-feed.ts):
   /// `{ lastRunAt, lastSuccessAt, failingSince, lastError, lastCreated, lastStatusSyncAt }`.
   /// Recorded so a broken feed is visible on the Course Requests page instead of reading
   /// as "no golfer asked for a course" — which is how it went unnoticed for two months.
-  courseFeedStatus      Json?
+  courseFeedStatus    Json?
   /// Whether the Estimates section is enabled — how long a piece of work takes with 1, 2,
   /// 3… developers, on a calendar. Client-facing, so off until someone turns it on.
-  estimatesEnabled      Boolean                  @default(false)
-  estimates             WikiEstimate[]
+  estimatesEnabled    Boolean                @default(false)
+  estimates           WikiEstimate[]
   /// Whether the Metrics section is enabled — the client's own product numbers. Read from
   /// the Care analytics connector when one exists, else from one GET endpoint picked off
   /// the client's API Docs page (src/server/wiki-metrics.ts). Off until someone turns it on.
-  metricsEnabled        Boolean                  @default(false)
+  metricsEnabled      Boolean                @default(false)
   /// `{ hiddenKeys, featuredKeys, apiEndpoint: { serverUrl, path }, apiTokenCipher }`.
   /// The token is AES-256-GCM (src/lib/encryption.ts) and never leaves the server.
-  metricsConfig         Json?
-  metricSnapshots       WikiMetricSnapshot[]
+  metricsConfig       Json?
+  metricSnapshots     WikiMetricSnapshot[]
   /// Whether the Meetings section is enabled. Only meetings with `Meeting.sharedWithClientAt`
   /// set ever appear in it, so enabling the section shares nothing by itself.
-  meetingsEnabled       Boolean                  @default(false)
+  meetingsEnabled     Boolean                @default(false)
   /// Whether the Platforms section is enabled — the client's platforms from Portal, as
   /// links. Logins and internal notes never leave Portal.
-  platformsEnabled      Boolean                  @default(false)
+  platformsEnabled    Boolean                @default(false)
   /// Whether the Drive section is enabled — the files in the client's linked Google Drive
   /// folder (`WorkspaceClient.googleDriveFolderUrl`), on their wiki. Off until someone turns
   /// it on. A client has no Gitwork Google account, so their copy is read with the Google
   /// sign-in of `driveReaderUserId`: the team member who turned it on. The team always reads
   /// with their own.
-  driveEnabled          Boolean                  @default(false)
-  driveReaderUserId     String?
+  driveEnabled        Boolean                @default(false)
+  driveReaderUserId   String?
   /// Whether the Comparisons section is enabled — feature/plan comparison tables (Free vs
   /// Pro, the client vs competitors). Client-facing, so off until someone turns it on.
-  comparisonsEnabled    Boolean                  @default(false)
-  comparisons           WikiComparison[]
+  comparisonsEnabled  Boolean                @default(false)
+  comparisons         WikiComparison[]
   /// Free-text Pages (§180): FAQs, sources of truth, descriptions. Flag-driven like comparisons.
-  pagesEnabled          Boolean                  @default(false)
-  textPages             WikiTextPage[]
+  pagesEnabled        Boolean                @default(false)
+  textPages           WikiTextPage[]
   /// Retired Nov 2026 (CLAUDE.md §127): Sheets is no longer a section; its rows became Board
   /// cards. Kept, unread, until the data is moved: dropping a column blocks every deploy (§2).
-  sheetsEnabled         Boolean                  @default(false)
-  sheets                WikiSheet[]
-  pages                 ClientWikiPage[]
-  changelog             ClientChangelogEntry[]
-  courseRequests        ClientCourseRequest[]
-  courseFeedbackSeen    WikiCourseFeedbackSeen[]
-  intakeItems           ClientWikiIntakeItem[]
-  wikiUsers             ClientWikiUser[]
-  monitors              WikiMonitor[]
-  documents             WikiDocument[]
-  codeModules           WikiCodeModule[]
-  createdAt             DateTime                 @default(now())
-  updatedAt             DateTime                 @updatedAt
+  sheetsEnabled       Boolean                @default(false)
+  sheets              WikiSheet[]
+  pages               ClientWikiPage[]
+  changelog           ClientChangelogEntry[]
+  courseRequests      ClientCourseRequest[]
+  courseFeedbackSeen  WikiCourseFeedbackSeen[]
+  intakeItems         ClientWikiIntakeItem[]
+  wikiUsers           ClientWikiUser[]
+  monitors            WikiMonitor[]
+  documents           WikiDocument[]
+  codeModules         WikiCodeModule[]
+  createdAt           DateTime               @default(now())
+  updatedAt           DateTime               @updatedAt
 
   @@index([shareToken])
   @@map("ClientWiki")
@@ -1803,22 +1808,22 @@ model ClientWiki {
 /// "Sender") — a named bucket of versioned source. Lives in the wiki Code
 /// Handover section; the client copies/downloads it to flash themselves.
 model WikiCodeModule {
-  id           String            @id @default(cuid())
-  wikiId       String
-  wiki         ClientWiki        @relation(fields: [wikiId], references: [id], onDelete: Cascade)
-  name         String
-  description  String?           @db.Text
-  orderKey     Int               @default(0)
-  versions     WikiCodeVersion[]
-  variants     WikiCodeVariant[]
-  events       WikiCodeEvent[]
+  id          String            @id @default(cuid())
+  wikiId      String
+  wiki        ClientWiki        @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  name        String
+  description String?           @db.Text
+  orderKey    Int               @default(0)
+  versions    WikiCodeVersion[]
+  variants    WikiCodeVariant[]
+  events      WikiCodeEvent[]
   /// Locked by a Gitwork person: nothing in the module can change until it is unlocked, and
   /// unlocking means typing "Unlock Code" (src/lib/wiki-code-rules.ts).
   lockedAt     DateTime?
   lockedById   String?
   lockedByName String?
-  createdAt    DateTime          @default(now())
-  updatedAt    DateTime          @updatedAt
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
 
   @@index([wikiId])
   @@map("WikiCodeModule")
@@ -1828,18 +1833,18 @@ model WikiCodeModule {
 /// version that then gets its own versions. `baseVersionId` is the Master version it was
 /// copied from (loose: the version may later be deleted, so its label is kept too).
 model WikiCodeVariant {
-  id            String            @id @default(cuid())
-  moduleId      String
-  module        WikiCodeModule    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  name          String
-  notes         String?           @db.Text
-  baseVersionId String?
-  baseLabel     String?
-  orderKey      Int               @default(0)
-  createdByName String?
-  versions      WikiCodeVersion[]
-  createdAt     DateTime          @default(now())
-  updatedAt     DateTime          @updatedAt
+  id             String            @id @default(cuid())
+  moduleId       String
+  module         WikiCodeModule    @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  name           String
+  notes          String?           @db.Text
+  baseVersionId  String?
+  baseLabel      String?
+  orderKey       Int               @default(0)
+  createdByName  String?
+  versions       WikiCodeVersion[]
+  createdAt      DateTime          @default(now())
+  updatedAt      DateTime          @updatedAt
 
   @@index([moduleId])
   @@map("WikiCodeVariant")
@@ -1849,19 +1854,19 @@ model WikiCodeVariant {
 /// deletion, with who did it and whether they were a client. An edit or a deletion keeps the
 /// version as it was (`before`), so a change can be seen and put back.
 model WikiCodeEvent {
-  id            String         @id @default(cuid())
+  id            String          @id @default(cuid())
   moduleId      String
-  module        WikiCodeModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  module        WikiCodeModule  @relation(fields: [moduleId], references: [id], onDelete: Cascade)
   variantId     String?
   versionId     String?
   kind          String
   actorUserId   String?
   actorName     String
-  actorIsClient Boolean        @default(false)
-  detail        String?        @db.Text
+  actorIsClient Boolean         @default(false)
+  detail        String?         @db.Text
   before        Json?
   after         Json?
-  createdAt     DateTime       @default(now())
+  createdAt     DateTime        @default(now())
 
   @@index([moduleId, createdAt])
   @@map("WikiCodeEvent")
@@ -1870,24 +1875,24 @@ model WikiCodeEvent {
 /// One version of a module's code (e.g. "v1.2.0"). The current version is shown
 /// prominently; older versions collapse into an accordion. Files live inline.
 model WikiCodeVersion {
-  id              String           @id @default(cuid())
-  moduleId        String
-  module          WikiCodeModule   @relation(fields: [moduleId], references: [id], onDelete: Cascade)
-  label           String
-  notes           String?          @db.Text
+  id        String         @id @default(cuid())
+  moduleId  String
+  module    WikiCodeModule @relation(fields: [moduleId], references: [id], onDelete: Cascade)
+  label     String
+  notes     String?        @db.Text
   /// LIVE: the version actually running. One per line (the Master line, or one variant).
-  isCurrent       Boolean          @default(false)
+  isCurrent Boolean        @default(false)
   /// MASTER: the approved source of truth. One per module, on the Master line only.
-  isMaster        Boolean          @default(false)
+  isMaster  Boolean        @default(false)
   /// Null = the Master line; set = a variant line.
-  variantId       String?
-  variant         WikiCodeVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
+  variantId String?
+  variant   WikiCodeVariant? @relation(fields: [variantId], references: [id], onDelete: Cascade)
   createdByName   String?
-  createdByClient Boolean          @default(false)
+  createdByClient Boolean    @default(false)
   updatedByName   String?
-  files           WikiCodeFile[]
-  createdAt       DateTime         @default(now())
-  updatedAt       DateTime         @updatedAt
+  files     WikiCodeFile[]
+  createdAt DateTime       @default(now())
+  updatedAt DateTime       @updatedAt
 
   @@index([moduleId])
   @@map("WikiCodeVersion")
@@ -1912,27 +1917,27 @@ model WikiCodeFile {
 /// link (Google Docs, etc.), or an uploaded file (stored inline as bytea). Shown
 /// as a clean titled card; raw URLs are never exposed to clients.
 model WikiDocument {
-  id         String           @id @default(cuid())
-  wikiId     String
-  wiki       ClientWiki       @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  id        String           @id @default(cuid())
+  wikiId    String
+  wiki      ClientWiki       @relation(fields: [wikiId], references: [id], onDelete: Cascade)
   /// When set, this entry mirrors a Foundry Document (added from the Portal "Add to wiki"
   /// action) rather than a hand-pasted link/file. Nullable + no @@unique to stay additive
   /// under the guarded prisma db push; dedup is enforced in code. Cascades on doc delete.
   documentId String?
-  document   Document?        @relation("WikiDocumentSource", fields: [documentId], references: [id], onDelete: Cascade)
-  title      String
-  kind       WikiDocumentKind @default(LINK)
+  document   Document?       @relation("WikiDocumentSource", fields: [documentId], references: [id], onDelete: Cascade)
+  title     String
+  kind      WikiDocumentKind @default(LINK)
   /// External URL (LINK) or the Foundry doc share URL (FOUNDRY). Null for FILE.
-  url        String?
+  url       String?
   /// Uploaded file bytes (FILE only). Kept inline — volume is low; migrate to
   /// object storage if it grows (same trade-off as Backstage receipts).
-  fileData   Bytes?
-  fileName   String?
-  fileMime   String?
-  fileSize   Int?
-  sortOrder  Int              @default(0)
-  createdAt  DateTime         @default(now())
-  updatedAt  DateTime         @updatedAt
+  fileData  Bytes?
+  fileName  String?
+  fileMime  String?
+  fileSize  Int?
+  sortOrder Int              @default(0)
+  createdAt DateTime         @default(now())
+  updatedAt DateTime         @updatedAt
 
   @@index([wikiId])
   @@index([documentId])
@@ -1949,84 +1954,84 @@ enum WikiDocumentKind {
 /// schedule by /api/cron/wiki-monitors; each probe writes a WikiMonitorCheck and
 /// updates the denormalised `last*` fields for fast reads.
 model WikiMonitor {
-  id                String                @id @default(cuid())
-  wikiId            String
-  wiki              ClientWiki            @relation(fields: [wikiId], references: [id], onDelete: Cascade)
-  name              String
+  id              String             @id @default(cuid())
+  wikiId          String
+  wiki            ClientWiki         @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  name            String
   /// Connector type — see src/server/wiki-monitors (HTTP, TCP, …).
-  type              WikiMonitorType       @default(HTTP)
+  type            WikiMonitorType    @default(HTTP)
   /// URL for HTTP; "host:port" for TCP.
-  target            String
+  target          String
   /// HTTP request method (HTTP only).
-  method            String                @default("GET")
+  method          String             @default("GET")
   /// Exact expected HTTP status; null = any 2xx/3xx counts as up.
-  expectedStatus    Int?
+  expectedStatus  Int?
   /// Optional body substring that must be present for the check to pass (HTTP).
-  keyword           String?
+  keyword         String?
   /// Latency (ms) above which an otherwise-up check is reported DEGRADED. Null = off.
-  degradedMs        Int?
-  enabled           Boolean               @default(true)
-  intervalMinutes   Int                   @default(5)
-  sortOrder         Int                   @default(0)
+  degradedMs      Int?
+  enabled         Boolean            @default(true)
+  intervalMinutes Int                @default(5)
+  sortOrder       Int                @default(0)
   /// "production" | "staging" | "development" | "testing" (src/lib/monitor-environment.ts).
   /// The client only ever sees production; Gitwork sees every environment, labelled.
-  environment       String                @default("production")
+  environment     String             @default("production")
   /// Denormalised latest result for fast public reads.
-  lastStatus        WikiMonitorStatus     @default(UNKNOWN)
-  lastCheckedAt     DateTime?
-  lastLatencyMs     Int?
-  lastStatusCode    Int?
-  lastError         String?
+  lastStatus      WikiMonitorStatus  @default(UNKNOWN)
+  lastCheckedAt   DateTime?
+  lastLatencyMs   Int?
+  lastStatusCode  Int?
+  lastError       String?
   /// Consecutive DOWN checks. An alert fires at 2 — one failed check is a blip (src/lib/monitor-alerts.ts).
-  failStreak        Int                   @default(0)
+  failStreak      Int                @default(0)
   /// First failing check of the current outage — the "down since" in alerts.
-  downSince         DateTime?
+  downSince       DateTime?
   /// When the current run of consecutive failures began. A "down" post waits until this is
   /// ALERT_AFTER_MS old, so a service back within 5 minutes never reaches Slack (Nov 2026).
-  streakSince       DateTime?
+  streakSince     DateTime?
   /// When this outage's DOWN alert went out — the once-per-outage latch; cleared on recovery.
-  alertedDownAt     DateTime?
+  alertedDownAt   DateTime?
   /// When the watchdog reported this monitor as no longer being checked; cleared by the next check.
-  staleAlertedAt    DateTime?
+  staleAlertedAt  DateTime?
   /// What the open alert is about — "down" (2 in a row) or "flaky" (3 of the last 6). Null = none open.
-  alertKind         String?
+  alertKind       String?
   /// When the last alert cleared. Failures before it never count toward a new one.
-  alertClearedAt    DateTime?
+  alertClearedAt  DateTime?
   /// HEARTBEAT: the secret in the ping URL (/api/public/heartbeat/<token>). 144 random bits, so
   /// unique in practice. ⚠️ Deliberately NOT @unique: the guarded `prisma db push` refuses any new
   /// unique constraint and blocks the whole deploy (CLAUDE.md §2) — it did, on 30 Oct 2026.
-  heartbeatToken    String?
+  heartbeatToken  String?
   /// HEARTBEAT: last ping, and whether the job said it succeeded (false = /fail).
-  lastPingAt        DateTime?
-  lastPingOk        Boolean?
+  lastPingAt      DateTime?
+  lastPingOk      Boolean?
   /// HEARTBEAT: minutes after the expected ping before it counts as missed.
-  graceMinutes      Int?
+  graceMinutes    Int?
   /// Alerts are paused until this time (planned work). Checks still run.
-  maintenanceUntil  DateTime?
-  maintenanceNote   String?
+  maintenanceUntil DateTime?
+  maintenanceNote String?
   /// HTTPS certificate, read daily (src/server/wiki-monitor-expiry.ts).
-  sslExpiresAt      DateTime?
-  sslIssuer         String?
-  sslCheckedAt      DateTime?
-  sslError          String?
+  sslExpiresAt    DateTime?
+  sslIssuer       String?
+  sslCheckedAt    DateTime?
+  sslError        String?
   /// Last SSL warning tier sent ("30d" | "14d" | "3d" | "expired") — once per tier.
-  sslAlertedTier    String?
+  sslAlertedTier  String?
   /// Domain registration expiry, from RDAP.
-  domain            String?
-  domainExpiresAt   DateTime?
-  domainCheckedAt   DateTime?
-  domainError       String?
+  domain          String?
+  domainExpiresAt DateTime?
+  domainCheckedAt DateTime?
+  domainError     String?
   domainAlertedTier String?
   /// HTTP: extra request headers (auth etc.) as encrypted JSON {name: value}. Never sent to the browser.
-  requestHeaders    String?
+  requestHeaders  String?
   /// HTTP: request body for POST checks, encrypted.
-  requestBody       String?
+  requestBody     String?
   /// Where the latest check was confirmed from when it failed locally (second location), if anywhere.
-  lastRemoteNote    String?
-  incidents         WikiMonitorIncident[]
-  checks            WikiMonitorCheck[]
-  createdAt         DateTime              @default(now())
-  updatedAt         DateTime              @updatedAt
+  lastRemoteNote  String?
+  incidents       WikiMonitorIncident[]
+  checks          WikiMonitorCheck[]
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
 
   @@index([wikiId])
   @@index([heartbeatToken])
@@ -2142,17 +2147,17 @@ enum WikiMonitorStatus {
 /// whole picture belongs, and a symmetric link would put a client's entire board
 /// in front of whoever holds the other one's share token.
 model ClientWikiLink {
-  id             String   @id @default(cuid())
+  id       String @id @default(cuid())
   /// The wiki doing the showing.
-  wikiId         String
+  wikiId   String
   /// The client whose work is shown. A loose FK to WorkspaceClient, restricted so
   /// deleting a linked client cannot silently empty a wiki without anybody noticing.
   linkedClientId String
   /// Optional override for the chip shown against borrowed rows. Null = the
   /// client's own name, which is right almost always.
-  label          String?
-  orderKey       Int      @default(0)
-  createdAt      DateTime @default(now())
+  label     String?
+  orderKey  Int      @default(0)
+  createdAt DateTime @default(now())
 
   wiki         ClientWiki      @relation(fields: [wikiId], references: [id], onDelete: Cascade)
   linkedClient WorkspaceClient @relation("WikiLinkedClient", fields: [linkedClientId], references: [id], onDelete: Restrict)
@@ -2279,63 +2284,63 @@ model ClientWikiPage {
 /// Client-submitted bugs, feedback, and lightweight task requests kept inside
 /// the Wiki until a Gitwork admin/super-admin promotes one into Portal Tasks.
 model ClientWikiIntakeItem {
-  id             String                    @id @default(cuid())
-  wikiId         String
-  wiki           ClientWiki                @relation(fields: [wikiId], references: [id], onDelete: Cascade)
-  type           WikiIntakeItemType        @default(FEEDBACK)
-  title          String
-  description    String?                   @db.Text
-  priority       TaskPriority              @default(MEDIUM)
-  status         WikiIntakeItemStatus      @default(NEW)
-  requestedBy    String?
-  externalRef    String?
+  id          String               @id @default(cuid())
+  wikiId      String
+  wiki        ClientWiki           @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  type        WikiIntakeItemType   @default(FEEDBACK)
+  title       String
+  description String?              @db.Text
+  priority    TaskPriority         @default(MEDIUM)
+  status      WikiIntakeItemStatus @default(NEW)
+  requestedBy String?
+  externalRef String?
   /// The SAME dev-facing label Task.label uses (Backend/Frontend/UI-UX/Research/
   /// Design) — a client picks one in the Wiki form so a promoted request lands
   /// on the board already categorised the way devs already filter/label tasks,
   /// rather than needing a dev to re-triage it after the fact.
-  label          TaskLabel?
+  label       TaskLabel?
   /// Which of the CLIENT's own categories was picked (ClientWiki.intakeCategories).
   /// `type` above stays the underlying behaviour; this is the client's wording.
   /// Resolved live at render, so renaming a category updates requests already
   /// raised under it.
-  categoryId     String?
+  categoryId  String?
   /// The category's label AS IT READ when the request was raised. Fallback only —
   /// used when the category has since been deleted, so a client's own wording
   /// isn't silently rewritten to a generic type.
-  categoryLabel  String?
+  categoryLabel String?
   /// Deep link back to the item in the client's own tracker, sent by the intake
   /// API so the team can open the source of a request. Rendered as a link on the
   /// Requests row; never fetched server-side.
-  externalUrl    String?
+  externalUrl String?
   /// Attachment/screenshot LINKS supplied by the intake API, as a JSON string[].
   /// Deliberately links rather than bytes: an API that accepted a URL and fetched
   /// it would be an SSRF vector, and inlining binaries would bloat the payload
   /// (see the avatar-blob lesson). `image`/`thumb` below stay for UI uploads.
   attachmentUrls Json?
-  source         String?
-  taskId         String?
+  source      String?
+  taskId      String?
   /// The Plan release (ClientRelease) this request is for, so it shows on the Timeline under that
   /// version (§239). A loose id like `taskId`: a deleted release just stops matching. Carried onto
   /// the task when the request is promoted, and kept in step with it afterwards.
-  releaseId      String?
+  releaseId   String?
   /// Optional screenshot/image attached to the request (client or internal).
   /// `thumb` is a small server-generated preview; both are dropped-in Bytes,
   /// same lifecycle reasoning as Expense.receiptImage / TaskAttachment.
-  image          Bytes?
-  thumb          Bytes?
-  mime           String?
-  filename       String?
+  image       Bytes?
+  thumb       Bytes?
+  mime        String?
+  filename    String?
   /// Set when the screenshot lives in object storage (src/server/blob-storage.ts):
   /// the full image is at this key and its thumb at `<key>.thumb`, and image/thumb
   /// above are null. Null → the bytes are in image/thumb, as they always were.
-  storageKey     String?
+  storageKey  String?
   /// Free-text device/OS context supplied with the report (e.g. "iPhone 14 Pro" /
   /// "iOS 17.4") — both optional, filled in on the Add Request form.
-  device         String?
-  osVersion      String?
-  createdAt      DateTime                  @default(now())
-  updatedAt      DateTime                  @updatedAt
-  comments       ClientWikiIntakeComment[]
+  device      String?
+  osVersion   String?
+  createdAt   DateTime             @default(now())
+  updatedAt   DateTime             @updatedAt
+  comments    ClientWikiIntakeComment[]
 
   @@index([wikiId])
   @@index([wikiId, externalRef])
@@ -2353,37 +2358,37 @@ model ClientWikiIntakeItem {
 /// the page) — never a typed name, since every route into the public wiki
 /// is already authenticated one way or the other.
 model ClientWikiIntakeComment {
-  id               String                      @id @default(cuid())
-  intakeItemId     String
-  intakeItem       ClientWikiIntakeItem        @relation(fields: [intakeItemId], references: [id], onDelete: Cascade)
-  authorKind       WikiIntakeCommentAuthorKind
-  authorName       String
-  authorUserId     String?
-  authorUser       User?                       @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
-  body             String                      @db.Text
+  id           String                      @id @default(cuid())
+  intakeItemId String
+  intakeItem   ClientWikiIntakeItem        @relation(fields: [intakeItemId], references: [id], onDelete: Cascade)
+  authorKind   WikiIntakeCommentAuthorKind
+  authorName   String
+  authorUserId String?
+  authorUser   User?                       @relation(fields: [authorUserId], references: [id], onDelete: SetNull)
+  body         String                      @db.Text
   /// People @mentioned in this reply: [{ id, name, kind }] (src/lib/wiki-mentions.ts).
   /// Drives highlighting and the Slack Connect notification. Null on older replies.
-  mentions         Json?
+  mentions     Json?
   /// The signed-in client wiki user (ClientWikiUser.id) who wrote a CLIENT reply.
   /// A loose id, not a relation: it is what lets that person edit or delete their own
   /// reply from the shared wiki. Null on older replies and on staff replies, so those
   /// can never be edited from the client's side.
   authorWikiUserId String?
   /// Set when the author edits the reply — rendered as "edited".
-  editedAt         DateTime?
+  editedAt     DateTime?
   /// Soft delete: the row stays so the thread keeps its shape ("Reply deleted"), but
   /// the body, mentions and image are never sent to a browser once this is set.
-  deletedAt        DateTime?
+  deletedAt    DateTime?
   /// Optional screenshot on the reply — same storage and lifecycle as the request's own
   /// image (ClientWikiIntakeItem.image/thumb/mime/filename).
-  image            Bytes?
-  thumb            Bytes?
-  mime             String?
-  filename         String?
+  image        Bytes?
+  thumb        Bytes?
+  mime         String?
+  filename     String?
   /// Object-storage key when the screenshot lives in a bucket — same rule as
   /// ClientWikiIntakeItem.storageKey.
-  storageKey       String?
-  createdAt        DateTime                    @default(now())
+  storageKey   String?
+  createdAt    DateTime                    @default(now())
 
   @@index([intakeItemId, createdAt])
   @@map("ClientWikiIntakeComment")
@@ -2443,22 +2448,22 @@ model ClientIntakeKey {
 
 /// A single version-release entry in the client's changelog. Linked to a wiki.
 model ClientChangelogEntry {
-  id             String          @id @default(cuid())
-  wikiId         String
-  wiki           ClientWiki      @relation(fields: [wikiId], references: [id], onDelete: Cascade)
-  platform       WikiPlatform
-  version        String
-  title          String
-  body           String?         @db.Text
-  releasedAt     DateTime?
+  id         String          @id @default(cuid())
+  wikiId     String
+  wiki       ClientWiki      @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  platform   WikiPlatform
+  version    String
+  title      String
+  body       String?         @db.Text
+  releasedAt DateTime?
   /// Review state — PENDING until the release notes are approved for publishing.
-  status         WikiEntryStatus @default(PENDING)
+  status     WikiEntryStatus @default(PENDING)
   /// When, and by whom (a client user's or a teammate's display name), it was approved.
   /// Set on the move to APPROVED, cleared on the move back to PENDING.
   approvedAt     DateTime?
   approvedByName String?
-  createdAt      DateTime        @default(now())
-  updatedAt      DateTime        @updatedAt
+  createdAt  DateTime        @default(now())
+  updatedAt  DateTime        @updatedAt
 
   @@index([wikiId])
   @@map("ClientChangelogEntry")
@@ -2735,22 +2740,22 @@ model LaunchpadTemplate {
 /// `Document`'s template copy. `templateId` is SetNull so deleting a template can
 /// never destroy an assigned kit.
 model ClientLaunchpad {
-  id                String              @id @default(cuid())
-  wikiId            String              @unique
-  wiki              ClientWiki          @relation(fields: [wikiId], references: [id], onDelete: Cascade)
+  id                String             @id @default(cuid())
+  wikiId            String             @unique
+  wiki              ClientWiki         @relation(fields: [wikiId], references: [id], onDelete: Cascade)
   templateId        String?
-  template          LaunchpadTemplate?  @relation(fields: [templateId], references: [id], onDelete: SetNull)
+  template          LaunchpadTemplate? @relation(fields: [templateId], references: [id], onDelete: SetNull)
   /// The frozen LaunchpadStructure this kit renders from.
   structureSnapshot Json
   /// Module ids switched on for this client (e.g. ["foundations","ios"]).
-  enabledModules    String[]            @default([])
+  enabledModules    String[]           @default([])
   /// Custom (non-checklist, non-doc) field answers, keyed by field id.
   answers           Json?
   items             LaunchpadItem[]
   docs              LaunchpadDoc[]
   files             LaunchpadItemFile[]
-  createdAt         DateTime            @default(now())
-  updatedAt         DateTime            @updatedAt
+  createdAt         DateTime           @default(now())
+  updatedAt         DateTime           @updatedAt
 
   @@index([templateId])
 }
@@ -2948,21 +2953,21 @@ model Candidate {
   cvUrl                String?
   portfolioUrl         String?
   /// Public profile (CLAUDE.md §139): off until the PERSON switches it on. /u/<profileSlug>.
-  profilePublic        Boolean                @default(false)
+  profilePublic       Boolean   @default(false)
   /// The public URL handle. Unique across every workspace, enforced in code (never @unique, §2).
-  profileSlug          String?
-  profileHeadline      String?
-  profileSummary       String?
+  profileSlug         String?
+  profileHeadline     String?
+  profileSummary      String?
   /// [{ title, year?, detail? }], at most 12.
-  profileAchievements  Json?
+  profileAchievements Json?
   /// [{ label, url }], http(s) only, at most 8 (LinkedIn/portfolio/GitHub have their own fields).
-  profileLinks         Json?
+  profileLinks        Json?
   /// The business card at the top of the public page: { layout, font, colour, pattern } (src/lib/profile-card.ts). Null = the plain header.
-  profileCard          Json?
+  profileCard Json?
   /// A booking link (Cal.com, Calendly, Google appointments) shown as "Book a call" on the public page.
-  profileBookingUrl    String?
+  profileBookingUrl String?
   /// The rest of a fuller profile: { highlights, featured, testimonials, clients } (readExtras, src/lib/public-profile.ts).
-  profileExtras        Json?
+  profileExtras Json?
   yearsExperience      Int?
   hourlyRate           Decimal?               @db.Decimal(10, 2)
   currency             String?                @db.VarChar(3)
@@ -3376,25 +3381,25 @@ enum PulseCheckStatus {
 /// from scan to scan. Whether a finding is FIXED is never stored: a check that passes on
 /// the next scan is fixed. Loose ids (no FKs), matching the other cross-module links.
 model PulseFindingState {
-  id                  String                @id @default(cuid())
-  workspaceId         String
-  targetKey           String
-  checkKey            String
-  decision            PulseFindingDecision?
-  note                String?
+  id          String                @id @default(cuid())
+  workspaceId String
+  targetKey   String
+  checkKey    String
+  decision    PulseFindingDecision?
+  note        String?
   /// Task on the client's board this finding was sent to.
-  taskId              String?
-  decidedById         String?
-  decidedAt           DateTime?
+  taskId      String?
+  decidedById String?
+  decidedAt   DateTime?
   /// The scan the last change was made on.
-  scanId              String?
+  scanId      String?
   /// A short hash of the check's detail and evidence when the decision was made, so a
   /// dismissal can reopen when the finding changes (src/lib/pulse-findings.ts).
   decisionFingerprint String?
   /// The check's status (FAIL / WARN) when the decision was made.
   decisionStatus      String?
-  createdAt           DateTime              @default(now())
-  updatedAt           DateTime              @updatedAt
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
 
   @@unique([workspaceId, targetKey, checkKey])
   @@index([workspaceId, targetKey])
@@ -3501,31 +3506,31 @@ model PulseMonitor {
 }
 
 model PulseScanCheck {
-  id                   String            @id @default(cuid())
-  scanId               String
-  scan                 PulseScan         @relation(fields: [scanId], references: [id], onDelete: Cascade)
-  category             String
-  checkKey             String
-  label                String
-  status               PulseCheckStatus
-  detail               String?
-  evidence             String?
-  sortOrder            Int
-  createdAt            DateTime          @default(now())
+  id               String           @id @default(cuid())
+  scanId           String
+  scan             PulseScan        @relation(fields: [scanId], references: [id], onDelete: Cascade)
+  category         String
+  checkKey         String
+  label            String
+  status           PulseCheckStatus
+  detail           String?
+  evidence         String?
+  sortOrder        Int
+  createdAt        DateTime         @default(now())
   // Trust layer (additive): how sure we are the check is true + which bucket.
-  confidence           String? // "HIGH" | "MEDIUM" | "LOW"
-  confidenceReason     String?
-  trustBucket          String? // "CONFIRMED" | "LIKELY" | "VERIFIED_WORKING" | "INCONCLUSIVE"
-  severity             String? // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO"
-  evidenceStrength     String? // "VERIFIED" | "STRONG" | "HEURISTIC" | "CLAIMED"
-  scoreEligible        Boolean           @default(true)
-  controlId            String?
+  confidence       String? // "HIGH" | "MEDIUM" | "LOW"
+  confidenceReason String?
+  trustBucket      String? // "CONFIRMED" | "LIKELY" | "VERIFIED_WORKING" | "INCONCLUSIVE"
+  severity         String? // "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "INFO"
+  evidenceStrength String? // "VERIFIED" | "STRONG" | "HEURISTIC" | "CLAIMED"
+  scoreEligible    Boolean @default(true)
+  controlId        String?
   // Counts toward assurance completeness while contributing nothing to the health
   // score — a diagnostic saying "this family is unknown, not passing". It existed
   // on PulseScanCheckInput with no column here, so it was dropped on write and
   // completeness recomputed from stored rows disagreed with the value the scan
   // recorded. `false` matches how every historical row already behaves on read.
-  completenessEligible Boolean           @default(false)
+  completenessEligible Boolean @default(false)
   // What the DETECTOR concluded, before workspace policy was applied. Null means
   // policy changed nothing and `status`/`detail` are the detector's own words.
   //
@@ -3534,8 +3539,8 @@ model PulseScanCheck {
   // ask "what did the scanner actually find" about a disabled or re-graded check.
   // The policy DISPOSITION is derived from the pair, not stored — see
   // policyDisposition() in src/server/pulse-checks/policy-disposition.ts.
-  detectorStatus       PulseCheckStatus?
-  detectorDetail       String?
+  detectorStatus   PulseCheckStatus?
+  detectorDetail   String?
 
   @@index([scanId, category])
   @@index([scanId, sortOrder])
@@ -3729,6 +3734,7 @@ model SupportClient {
    * desk is not in alarm. The latch that makes it ONE alert per outage rather than one per run
    * of the worker — a desk that pages someone every minute gets muted, and a muted alert is
    * worse than none, because it looks like cover.
+   *
    * ⚠️ A column rather than a JSON blob only because `SupportClient` has none: the equivalent
    * latch for a connector rides `AccountConnection.lastSyncStats`, and a feed's rides
    * `ClientWiki.courseFeedStatus`. Additive and nullable → safe db push (§2).
@@ -3765,13 +3771,13 @@ model SupportClientMembership {
 }
 
 model AccountConnection {
-  id            String                @id @default(cuid())
+  id            String             @id @default(cuid())
   clientId      String
-  client        SupportClient         @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  client        SupportClient      @relation(fields: [clientId], references: [id], onDelete: Cascade)
   source        SupportSource
   label         String
   authMode      ConnectionAuthMode
-  health        ConnectionHealth      @default(NEEDS_SETUP)
+  health        ConnectionHealth   @default(NEEDS_SETUP)
   secretRef     String?
   scraperConfig Json?
   nextStep      String?
@@ -3781,6 +3787,7 @@ model AccountConnection {
    * rolling `lookbackDays`, and the window start is the LATER of the two, so a sync that has not
    * run for a fortnight still catches everything since it last ran instead of silently skipping a
    * week. Null means "read whatever the mailbox still holds", which is every existing connector.
+   *
    * ⚠️ A real column rather than a `scraperConfig` key, because `scraperConfig` is encrypted at
    * rest: this is cross-adapter policy that `runChannelSync` and the Connectors panel have to be
    * able to read without decrypting anything. Additive and nullable → safe db push.
@@ -3788,8 +3795,8 @@ model AccountConnection {
   ingestFrom    DateTime?
   lastSyncStats Json?
   syncCursor    String?
-  createdAt     DateTime              @default(now())
-  updatedAt     DateTime              @updatedAt
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
   channelTokens ChannelToken[]
   conversations SupportConversation[] @relation("ConnectionConversations")
 
@@ -4183,18 +4190,18 @@ model Starter {
 // membership is validated at the app layer (a stale id is silently dropped from the resolved
 // view, never a hard error, since a Recipe should keep working if a member Starter is deleted).
 model StarterRecipe {
-  id          String     @id @default(cuid())
+  id          String    @id @default(cuid())
   workspaceId String? // nullable → global built-in vs workspace-authored, mirrors Starter
   workspace   Workspace? @relation(fields: [workspaceId], references: [id], onDelete: SetNull)
   name        String
-  slug        String     @unique
+  slug        String    @unique
   summary     String // one-line card subtitle
   description String? // longer body (markdown)
-  starterIds  String[]   @default([]) // ordered — the sequence a user should reach for them in
-  isDefault   Boolean    @default(false) // shipped Gitwork built-in recipe
-  isArchived  Boolean    @default(false)
-  createdAt   DateTime   @default(now())
-  updatedAt   DateTime   @updatedAt
+  starterIds  String[]  @default([]) // ordered — the sequence a user should reach for them in
+  isDefault   Boolean   @default(false) // shipped Gitwork built-in recipe
+  isArchived  Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([workspaceId, createdAt])
 }
@@ -4207,16 +4214,16 @@ model StarterRecipe {
 // meaning; it's a historical fact, not a live reference). Written once per (beforeScanId,
 // afterScanId) pair — see recordStarterOutcomeIfApplicable() in src/server/pulse.ts.
 model StarterOutcome {
-  id           String    @id @default(cuid())
-  workspaceId  String
-  workspace    Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  starterId    String
+  id          String   @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  starterId   String
   beforeScanId String
   beforeScore  Int
   afterScanId  String
   afterScore   Int
   delta        Int // afterScore - beforeScore; positive = improved
-  createdAt    DateTime  @default(now())
+  createdAt    DateTime @default(now())
 
   @@unique([beforeScanId, afterScanId])
   @@index([starterId])
@@ -4748,16 +4755,16 @@ model Meeting {
 }
 
 model MeetingActionItem {
-  id        String    @id @default(cuid())
+  id        String   @id @default(cuid())
   meetingId String
-  meeting   Meeting   @relation(fields: [meetingId], references: [id], onDelete: Cascade)
+  meeting   Meeting  @relation(fields: [meetingId], references: [id], onDelete: Cascade)
   title     String? // short imperative title (AI); `text` holds the fuller detail/description
   text      String
   owner     String? // free-text owner name/email pulled from the transcript
-  done      Boolean   @default(false)
+  done      Boolean  @default(false)
   taskId    String? // the board Task created from this item (set on "Add task", cleared on remove)
   dueDate   DateTime? // when the transcript gave one (Foundry OS analysis); null otherwise
-  createdAt DateTime  @default(now())
+  createdAt DateTime @default(now())
 
   @@index([meetingId])
 }
@@ -4778,11 +4785,11 @@ enum OsUploadStatus {
 }
 
 model OsUpload {
-  id                String            @id @default(cuid())
+  id                String          @id @default(cuid())
   workspaceId       String
-  workspace         Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  workspace         Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   userId            String
-  user              User              @relation(fields: [userId], references: [id], onDelete: Cascade)
+  user              User            @relation(fields: [userId], references: [id], onDelete: Cascade)
   /// Client-chosen, stable per recording. Replaying it resumes this session.
   idempotencyKey    String
   clientRecordingId String
@@ -4794,21 +4801,21 @@ model OsUpload {
   /// The manifest the phone declared: [{ index, bytes, sha256, durationMs? }]. Every segment
   /// must match it before the upload can complete.
   manifest          Json
-  status            OsUploadStatus    @default(RECEIVING)
+  status            OsUploadStatus  @default(RECEIVING)
   error             String?
   /// Transcription attempts by the worker; FAILED after OS_MAX_ATTEMPTS.
-  attempts          Int               @default(0)
+  attempts          Int             @default(0)
   /// When the worker took it, so a crashed worker's claim can be taken again.
   claimedAt         DateTime?
-  meetingId         String?           @unique
-  meeting           Meeting?          @relation(fields: [meetingId], references: [id], onDelete: SetNull)
+  meetingId         String?         @unique
+  meeting           Meeting?        @relation(fields: [meetingId], references: [id], onDelete: SetNull)
   completedAt       DateTime?
   /// When the audio may be deleted (completion + 30 days). The transcript is kept.
   audioDeleteAfter  DateTime?
   audioDeletedAt    DateTime?
   segments          OsUploadSegment[]
-  createdAt         DateTime          @default(now())
-  updatedAt         DateTime          @updatedAt
+  createdAt         DateTime        @default(now())
+  updatedAt         DateTime        @updatedAt
 
   @@unique([userId, idempotencyKey])
   @@index([audioDeleteAfter])
@@ -4918,16 +4925,16 @@ model OsAgentSession {
 }
 
 model OsAgentApproval {
-  id        String    @id @default(cuid())
-  sessionId String
-  summary   String
-  detail    String
-  risk      String
+  id          String    @id @default(cuid())
+  sessionId   String
+  summary     String
+  detail      String
+  risk        String
   /// PENDING | APPROVED | DENIED (EXPIRED is computed from expiresAt)
-  decision  String    @default("PENDING")
-  expiresAt DateTime
-  decidedAt DateTime?
-  createdAt DateTime  @default(now())
+  decision    String    @default("PENDING")
+  expiresAt   DateTime
+  decidedAt   DateTime?
+  createdAt   DateTime  @default(now())
 
   @@index([sessionId])
 }
@@ -4938,24 +4945,24 @@ model OsAgentApproval {
 // on the Foundry HQ dashboard. Future sub-tools (finance, inventory, vendor
 // admin) slot in under the same module without re-shaping the schema.
 model LeaveRequest {
-  id                String    @id @default(cuid())
-  workspaceId       String
-  userId            String
-  type              String // ANNUAL | SICK | UNPAID | OTHER
-  startDate         DateTime // day-precision, UTC midnight
-  endDate           DateTime // inclusive
-  halfDayStart      Boolean   @default(false)
-  halfDayEnd        Boolean   @default(false)
-  reason            String?
+  id            String    @id @default(cuid())
+  workspaceId   String
+  userId        String
+  type          String // ANNUAL | SICK | UNPAID | OTHER
+  startDate     DateTime // day-precision, UTC midnight
+  endDate       DateTime // inclusive
+  halfDayStart  Boolean   @default(false)
+  halfDayEnd    Boolean   @default(false)
+  reason        String?
   /// Whether it uses up holiday allowance. Null (requests before Nov 2026) = only ANNUAL
   /// counts. See src/lib/leave-allowance.ts.
   countsToAllowance Boolean?
-  status            String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
-  approvedById      String?
-  approvedAt        DateTime?
-  rejectionNote     String?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  status        String    @default("PENDING") // PENDING | APPROVED | REJECTED | CANCELLED
+  approvedById  String?
+  approvedAt    DateTime?
+  rejectionNote String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   workspace  Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user       User      @relation("LeaveRequester", fields: [userId], references: [id], onDelete: Cascade)
@@ -4970,29 +4977,29 @@ model LeaveRequest {
 // NOT touch leave allowance and needs no approval. Marked from Backstage and
 // posted to a chosen Slack channel. Rendered as an overlay on the team calendar.
 model Absence {
-  id                     String    @id @default(cuid())
-  workspaceId            String
-  userId                 String // who is absent
-  date                   DateTime // first day, day-precision UTC midnight (usually today)
-  endDate                DateTime? // last day inclusive; null → single day (= date)
-  kind                   String // AWAY | ILL | WFH | APPOINTMENT
-  note                   String?
-  createdById            String? // who marked it
-  slackChannelId         String?
-  slackChannelName       String?
-  slackPosted            Boolean   @default(false)
-  slackMessageTs         String?
+  id               String    @id @default(cuid())
+  workspaceId      String
+  userId           String // who is absent
+  date             DateTime // first day, day-precision UTC midnight (usually today)
+  endDate          DateTime? // last day inclusive; null → single day (= date)
+  kind             String // AWAY | ILL | WFH | APPOINTMENT
+  note             String?
+  createdById      String? // who marked it
+  slackChannelId   String?
+  slackChannelName String?
+  slackPosted      Boolean   @default(false)
+  slackMessageTs   String?
   // ── Cover: a stand-in dev who picks up the absent person's work on one client
   //    for the absence period. Purely additive to the absent person's tasks; we
   //    record exactly what we changed so it reverts cleanly (nothing changes for them).
   coverUserId            String?
   coverClientId          String?
   coverTaskIds           String[] // tasks we ADDED the cover dev to (revert removes only these)
-  coverCreatedAssignment Boolean   @default(false) // did we create the temp ClientAssignment (vs it pre-existing)?
-  coverActive            Boolean   @default(false)
+  coverCreatedAssignment Boolean  @default(false) // did we create the temp ClientAssignment (vs it pre-existing)?
+  coverActive            Boolean  @default(false)
   coverEndedAt           DateTime?
-  createdAt              DateTime  @default(now())
-  updatedAt              DateTime  @updatedAt
+  createdAt        DateTime  @default(now())
+  updatedAt        DateTime  @updatedAt
 
   workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user        User             @relation("AbsenceUser", fields: [userId], references: [id], onDelete: Cascade)
@@ -5091,11 +5098,11 @@ model HandoverItem {
   /// `duties` is what somebody has to keep doing, `other` is everything else.
   /// Nothing derived ever goes in them — no task counts, no Care queues, no
   /// Foundry status. This page is one person's account of the work.
-  duties String?
-  other  String?
+  duties  String?
+  other   String?
 
-  status   String @default("OPEN") // OPEN | DONE | BLOCKED
-  orderKey Int    @default(0)
+  status String @default("OPEN") // OPEN | DONE | BLOCKED
+  orderKey Int   @default(0)
 
   resolvedAt   DateTime?
   resolvedById String?
@@ -5270,18 +5277,18 @@ model Task {
   /// Archived tab reads these). Set manually or by the daily auto-archive cron (DONE > 30d).
   archivedAt         DateTime?
 
-  workspace        Workspace            @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  client           WorkspaceClient      @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  workspace        Workspace         @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client           WorkspaceClient   @relation(fields: [clientId], references: [id], onDelete: Cascade)
   // Legacy single assignee — kept (not dropped) so prisma db push stays additive;
   // the app reads `assignees`, falling back to this when the join is empty.
-  assignee         User?                @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
-  assignees        User[]               @relation("TaskAssignees")
-  createdBy        User?                @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
-  flaggedBy        User?                @relation("TaskFlaggedBy", fields: [flaggedById], references: [id], onDelete: SetNull)
-  featureBlock     FeatureBlock?        @relation(fields: [featureBlockId], references: [id], onDelete: SetNull)
-  release          ClientRelease?       @relation(fields: [releaseId], references: [id], onDelete: SetNull)
-  parent           Task?                @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
-  subtasks         Task[]               @relation("Subtasks")
+  assignee         User?             @relation("TaskAssignee", fields: [assigneeId], references: [id], onDelete: SetNull)
+  assignees        User[]            @relation("TaskAssignees")
+  createdBy        User?             @relation("TaskCreator", fields: [createdById], references: [id], onDelete: SetNull)
+  flaggedBy        User?             @relation("TaskFlaggedBy", fields: [flaggedById], references: [id], onDelete: SetNull)
+  featureBlock     FeatureBlock?     @relation(fields: [featureBlockId], references: [id], onDelete: SetNull)
+  release          ClientRelease?    @relation(fields: [releaseId], references: [id], onDelete: SetNull)
+  parent           Task?             @relation("Subtasks", fields: [parentId], references: [id], onDelete: Cascade)
+  subtasks         Task[]            @relation("Subtasks")
   comments         TaskComment[]
   attachments      TaskAttachment[]
   clientFeedback   TaskClientFeedback[]
@@ -5404,14 +5411,14 @@ model TaskComment {
 /// preview for the attachments grid. Both are Postgres `Bytes` — same lifecycle
 /// reasoning as `Expense.receiptImage`, revisit if volume grows (CLAUDE.md §11).
 model TaskAttachment {
-  id            String    @id @default(cuid())
-  taskId        String
-  uploadedById  String?
-  image         Bytes
-  thumb         Bytes?
-  mime          String
-  filename      String?
-  createdAt     DateTime  @default(now())
+  id           String   @id @default(cuid())
+  taskId       String
+  uploadedById String?
+  image        Bytes
+  thumb        Bytes?
+  mime         String
+  filename     String?
+  createdAt    DateTime @default(now())
   /// Removed from the card (client or team, from the wiki Board). Kept so the team can put it
   /// back: every reader skips a removed row. The bytes stay; nothing purges them (§126.4).
   removedAt     DateTime?
@@ -5428,29 +5435,29 @@ model TaskAttachment {
 /// WHEN each phase was pushed plus the editable Monday "This week" plan + an
 /// optional free note. DevOps reads pmPushedAt across devs to gate the roll-up.
 model DailyUpdate {
-  id                String    @id @default(cuid())
-  workspaceId       String
-  userId            String
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
   /// UTC midnight of the work day this update covers.
-  workDate          DateTime
-  amPushedAt        DateTime?
-  pmPushedAt        DateTime?
+  workDate    DateTime
+  amPushedAt  DateTime?
+  pmPushedAt  DateTime?
   /// Monday "This week" section — prefilled from tasks due this ISO week, edited by the dev.
-  weekPlan          String?   @db.Text
-  note              String?   @db.Text
+  weekPlan    String?   @db.Text
+  note        String?   @db.Text
   /// Client ids this dev's standup covered on this day (union across AM/PM, honouring the
   /// composer's client picker). Drives per-client retainer-day accrual — one day per dev per
   /// day whose update touched the client. Empty until a phase is actually pushed.
-  involvedClientIds String[]  @default([])
+  involvedClientIds String[] @default([])
   /// What each phase actually REPORTED, per client, saved at push time —
   /// `{ v: 1, at, clients: { [clientId]: { inProgress, inReview, doneToday } } }`.
   /// The client wiki's history reads this. Without it, a past day could only be
   /// rebuilt from today's board, which describes today, not then. Cleared with
   /// the stamp when a phase is retracted, so a withdrawn update never lingers.
-  amSnapshot        Json?
-  pmSnapshot        Json?
-  createdAt         DateTime  @default(now())
-  updatedAt         DateTime  @updatedAt
+  amSnapshot  Json?
+  pmSnapshot  Json?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   workspace Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
   user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -5495,22 +5502,22 @@ model FeatureBlock {
 /// it on the board, the timeline and the client's wiki. Deleting one detaches its tasks
 /// (SetNull); it never deletes them. See src/lib/tasks/releases.ts.
 model ClientRelease {
-  id               String          @id @default(cuid())
-  workspaceId      String
-  clientId         String
+  id          String          @id @default(cuid())
+  workspaceId String
+  clientId    String
   /// "v2.0.0", "2.1", "Build 412": whatever the client calls it.
-  version          String
+  version     String
   /// Optional session or theme name ("Q4: Refinement Session").
-  name             String?
+  name        String?
   /// Optional. Without both dates the timeline estimates the bar from its tasks' due dates.
-  startDate        DateTime?
-  endDate          DateTime?
-  orderKey         Float           @default(0)
+  startDate   DateTime?
+  endDate     DateTime?
+  orderKey    Float           @default(0)
   /// Where this release came from in an outside planning tool ("forge:<id>"). The importer's
   /// key, so a re-run never makes a second copy. Indexed, NOT unique (CLAUDE.md §2).
-  externalRef      String?
+  externalRef String?
   /// The release document (http(s) only), e.g. Big Wedge's release doc. Client-safe.
-  docUrl           String?
+  docUrl      String?
   /// The changelog version this release ships as ("2.0.4"): shown instead of `version` when the
   /// client's `releasesUseChangelog` is on (§162).
   changelogVersion String?
@@ -5518,12 +5525,12 @@ model ClientRelease {
   /// stay on the Board; "Show hidden" on the Timeline brings it back.
   timelineHiddenAt DateTime?
   /// The Project this release belongs to (loose id, same client, checked in code). §150.
-  projectId        String?
-  createdAt        DateTime        @default(now())
-  updatedAt        DateTime        @updatedAt
-  workspace        Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  client           WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
-  tasks            Task[]
+  projectId   String?
+  createdAt   DateTime        @default(now())
+  updatedAt   DateTime        @updatedAt
+  workspace   Workspace       @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  client      WorkspaceClient @relation(fields: [clientId], references: [id], onDelete: Cascade)
+  tasks       Task[]
 
   @@index([clientId])
   @@index([workspaceId, clientId])
@@ -5735,10 +5742,10 @@ model TeamMessage {
 /// to four people is read by each of them separately, and "did Harry read it" is the
 /// question worth being able to answer.
 model TeamMessageRecipient {
-  id          String    @id @default(cuid())
-  messageId   String
-  userId      String
-  readAt      DateTime?
+  id        String    @id @default(cuid())
+  messageId String
+  userId    String
+  readAt    DateTime?
   /// Hidden from THIS person's list, without touching anyone else's copy or the
   /// author's read receipts. A recipient clearing their own list must not be able to
   /// destroy a message addressed to four other people — that is the author's call, and
@@ -6253,11 +6260,11 @@ model DevSignalNotice {
 // The `digest` is computed over the frozen payload, so re-deriving anything on read would
 // also break verification.
 model Countermark {
-  id          String           @id @default(cuid())
-  workspaceId String
-  workspace   Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
-  clientId    String?
-  client      WorkspaceClient? @relation(fields: [clientId], references: [id], onDelete: SetNull)
+  id            String           @id @default(cuid())
+  workspaceId   String
+  workspace     Workspace        @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  clientId      String?
+  client        WorkspaceClient? @relation(fields: [clientId], references: [id], onDelete: SetNull)
 
   // What the mark is about. Recorded verbatim so the certificate names the exact artifact
   // even if the client record is later renamed or the repo moved.
@@ -6267,14 +6274,14 @@ model Countermark {
   subjectUrl    String?
 
   // Evidence provenance. Loose id by design (see the note above) — the scan may be pruned.
-  scanId      String
-  scanVersion String
-  checkCount  Int
+  scanId        String
+  scanVersion   String
+  checkCount    Int
 
   standardId      String
   standardVersion String
   grade           CountermarkGrade
-  gradeReason     String           @db.Text
+  gradeReason     String        @db.Text
 
   clauses    Json // ClauseOutcome[] — frozen per-clause verdicts + rationale
   blindSpots Json // ProvenanceBlindSpot[] — what this mark does NOT establish
@@ -6333,11 +6340,11 @@ model Countermark {
 /// current, moved forward each time a re-check strikes a successor. Loose ids throughout,
 /// like Countermark.scanId — a schedule must survive its scan or mark being pruned.
 model CountermarkSchedule {
-  id            String   @id @default(cuid())
+  id            String    @id @default(cuid())
   workspaceId   String
   subjectName   String
   countermarkId String
-  enabled       Boolean  @default(true)
+  enabled       Boolean   @default(true)
   /// Days between re-examinations, counted from the current mark's issue. Null = re-examine
   /// when the mark enters its expiry notice window (14 days before it lapses).
   cadenceDays   Int?
@@ -6348,10 +6355,10 @@ model CountermarkSchedule {
   nextDueAt     DateTime
   /// Set when the schedule stopped itself (issuer lost access, mark revoked, repeated
   /// failures). A paused schedule never runs until someone with `provenance.issue` resumes it.
-  pausedReason  String?  @db.Text
-  failureStreak Int      @default(0)
-  createdAt     DateTime @default(now())
-  updatedAt     DateTime @updatedAt
+  pausedReason  String?   @db.Text
+  failureStreak Int       @default(0)
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
 
   @@index([workspaceId, subjectName])
   @@index([enabled, nextDueAt])
@@ -6989,47 +6996,47 @@ model PasswordResetToken {
 /// become open until the person accepts them. Per-user and private to them. Loose ids.
 /// See src/server/commitments.ts and src/lib/commitments.ts.
 model Commitment {
-  id            String    @id @default(cuid())
-  workspaceId   String
-  userId        String
-  title         String
-  notes         String?   @db.Text
-  dueAt         DateTime?
+  id          String    @id @default(cuid())
+  workspaceId String
+  userId      String
+  title       String
+  notes       String?   @db.Text
+  dueAt       DateTime?
   /// "suggested" | "open" | "done" | "dismissed"
-  state         String    @default("open")
+  state       String    @default("open")
   /// "manual" | "gmail" | "slack" | "meeting" | "calendar"
-  source        String    @default("manual")
+  source      String    @default("manual")
   /// Dedupe key for a suggestion (source + message/item id + normalised title).
-  externalId    String?
+  externalId  String?
   /// Who it was promised to, when known.
-  counterpart   String?
+  counterpart String?
   /// The words it was read from (clipped), the subject/meeting/channel, a link and when.
-  quote         String?   @db.Text
+  quote       String?   @db.Text
   evidenceLabel String?
-  evidenceUrl   String?
-  evidenceAt    DateTime?
-  reason        String?
-  snoozedUntil  DateTime?
-  doneAt        DateTime?
+  evidenceUrl String?
+  evidenceAt  DateTime?
+  reason      String?
+  snoozedUntil DateTime?
+  doneAt      DateTime?
   /// To-do fields (Foundry for Mac). Loose id of one of the owner's CommitmentLists.
-  listId        String?
+  listId      String?
   /// Lowercased, no '#', deduped, at most 20.
-  tags          String[]  @default([])
+  tags        String[]  @default([])
   /// 0 none · 1 low · 2 medium · 3 high
-  priority      Int       @default(0)
+  priority    Int       @default(0)
   /// The day it's planned for ("when"). Excludes `someday`.
-  startAt       DateTime?
+  startAt     DateTime?
   /// "This Evening".
-  evening       Boolean   @default(false)
-  someday       Boolean   @default(false)
-  remindAt      DateTime?
+  evening     Boolean   @default(false)
+  someday     Boolean   @default(false)
+  remindAt    DateTime?
   /// "daily" | "weekdays" | "weekly" | "fortnightly" | "monthly" | "yearly" | "every:N:day|week|month"
-  recurrence    String?
+  recurrence  String?
   /// [{ id, text, done }], at most 100.
-  checklist     Json?
-  orderKey      Float     @default(0)
-  createdAt     DateTime  @default(now())
-  updatedAt     DateTime  @updatedAt
+  checklist   Json?
+  orderKey    Float     @default(0)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
 
   @@index([userId, workspaceId, state])
   @@index([userId, externalId])
