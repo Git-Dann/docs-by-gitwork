@@ -4,7 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { demoSeedTarget, ensureDemoWorkspace } from "@/server/platform/demo-workspace";
 import { issueCountermark, revokeCountermark } from "@/server/provenance/issue";
 import { SAS_1 } from "@/server/provenance/standard";
-import { DEMO_NAMES, SCENARIOS } from "@/server/provenance/demo-scenarios";
+import { DEMO_NAMES, PROVENANCE_DEMO_ISSUER, PROVENANCE_DEMO_SCAN_VERSION, SCENARIOS } from "@/server/provenance/demo-scenarios";
 
 export const dynamic = "force-dynamic";
 // Six scans, each examined by the real engine, plus a revoke and a supersede.
@@ -58,7 +58,7 @@ export async function POST(request: Request) {
           inputUrl: scenario.url,
           inputGithubRepo: scenario.repo,
           status: "COMPLETED",
-          scanVersion: "demo-2026.07",
+          scanVersion: PROVENANCE_DEMO_SCAN_VERSION,
           healthScore: null,
           completedAt: new Date(),
           checksCompletedAt: new Date(),
@@ -80,7 +80,7 @@ export async function POST(request: Request) {
       let mark = await issueCountermark({
         workspaceId: workspace.id,
         scanId: scan.id,
-        issuerName: "Gitwork (demo)",
+        issuerName: PROVENANCE_DEMO_ISSUER,
       });
 
       // Assert the engine agreed. A demo that quietly shows the wrong grade is worse than
@@ -94,7 +94,7 @@ export async function POST(request: Request) {
         mark = await issueCountermark({
           workspaceId: workspace.id,
           scanId: scan.id,
-          issuerName: "Gitwork (demo)",
+          issuerName: PROVENANCE_DEMO_ISSUER,
         });
       }
 
@@ -103,7 +103,7 @@ export async function POST(request: Request) {
           workspaceId: workspace.id,
           id: mark.id,
           reason: scenario.revokeReason,
-          byName: "Gitwork (demo)",
+          byName: PROVENANCE_DEMO_ISSUER,
         });
       }
 

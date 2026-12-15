@@ -28,7 +28,7 @@ const LLM_ANALYSIS = {
     ],
   },
   executiveSummary:
-    "Estato is a credible early-stage property-tech SaaS with a solid Next.js / Supabase stack and a clear product direction, currently serving a small base of private landlords and small letting agencies. At a health score of 63/100, the platform has sound foundations but carries significant security and compliance debt that would block growth into the SME letting-agency market. Critical gaps include missing security headers, no server-side error monitoring, absent GDPR data processing documentation, and a Stripe webhook handler with no idempotency protection — the combination of which represents meaningful legal and operational risk.",
+    "Keyhaven is a credible early-stage property-tech SaaS with a solid Next.js / Supabase stack and a clear product direction, currently serving a small base of private landlords and small letting agencies. At a health score of 63/100, the platform has sound foundations but carries significant security and compliance debt that would block growth into the SME letting-agency market. Critical gaps include missing security headers, no server-side error monitoring, absent GDPR data processing documentation, and a Stripe webhook handler with no idempotency protection: the combination of which represents meaningful legal and operational risk.",
   healthNarrative:
     "The infrastructure scores well on fundamentals: HTTPS is enforced, the platform is deployed on Vercel with a valid SSL certificate, response times are acceptable, and basic SEO signals are present. However, the security posture degrades sharply on inspection — there is no Content Security Policy, no HSTS header, and no subresource integrity on third-party scripts. The codebase contains 3 known open-source vulnerabilities (1 high severity in jsonwebtoken, 2 medium in undici), branch protection is disabled on main, and fewer than 1 in 5 pull requests receive a review before merging. Lighthouse performance is 58 — driven by a 3.8s LCP and 0.18 CLS — which will affect conversion on paid acquisition channels. The property-tech market is trust-driven: landlords and tenants both expect visible compliance signals (privacy policy, GDPR notices, Right to Rent documentation) that are currently incomplete.",
   strengths: [
@@ -65,7 +65,7 @@ const LLM_ANALYSIS = {
     {
       category: "Compliance",
       gap: "No GDPR Data Processing Agreement (DPA) documentation or Records of Processing Activities (ROPA)",
-      impact: "ICO non-compliance. Any letting agency client operating under GDPR is legally required to sign a DPA with all data processors. Without one, they cannot onboard Estato.",
+      impact: "ICO non-compliance. Any letting agency client operating under GDPR is legally required to sign a DPA with all data processors. Without one, they cannot onboard Keyhaven.",
       urgency: "CRITICAL",
     },
     {
@@ -250,7 +250,7 @@ const LLM_ANALYSIS = {
     },
   ],
   proposalHook:
-    "Estato has the right stack and a real product — but a high-severity auth vulnerability, GDPR gaps, and invisible production errors mean the platform is one security incident away from regulatory action. We can close the critical issues in 6 weeks and position Estato for the agency market in under 6 months.",
+    "Keyhaven has the right stack and a real product, but a high-severity auth vulnerability, GDPR gaps, and invisible production errors mean the platform is one security incident away from regulatory action. We can close the critical issues in 6 weeks and position Keyhaven for the agency market in under 6 months.",
   productionReadinessChecklist: [
     { category: "Legal", item: "Privacy Policy", status: "DONE", notes: "Present at /privacy — last updated 8 months ago, may predate UK GDPR amendments" },
     { category: "Legal", item: "Terms of Service", status: "DONE", notes: "Present at /terms" },
@@ -314,7 +314,7 @@ const LLM_ANALYSIS = {
 
 const DISCOVERY_KIT = {
   openingStatement:
-    "We ran a full technical audit of Estato last week — we found some strong foundations but also a few things that would surprise you. I'd love to walk you through what we found and understand where the product is headed this year.",
+    "We ran a full technical audit of Keyhaven last week. We found some strong foundations but also a few things that would surprise you. I'd love to walk you through what we found and understand where the product is headed this year.",
   wowFinding: {
     finding: "There's a high-severity JWT vulnerability (CVE-2022-23529) in your tenant authentication flow, and your Stripe webhook handler is processing duplicate events — we can see duplicate payment records in the pattern.",
     impact: "The JWT issue means an attacker could forge a tenant token and access any other tenant's identity documents and payment history. The Stripe issue has already created incorrect rent ledger entries twice in the last 30 days.",
@@ -405,7 +405,7 @@ const AGENT_DATA = {
     prReviewRate: 0.19,
     commitVelocity: 3.5,
     uniqueContributors: 2,
-    homepageUrl: "https://app.estato.co.uk",
+    homepageUrl: "https://app.keyhaven.example",
   },
   deployInsights: {
     platform: "vercel",
@@ -443,10 +443,10 @@ const CHECKS: Array<{ category: string; checkKey: string; label: string; status:
   { category: "Infrastructure", checkKey: "infra_ssl_valid", label: "SSL certificate valid", status: "PASS", detail: "Certificate valid until 2026-02-14 (Let's Encrypt via Vercel)" },
   { category: "Infrastructure", checkKey: "infra_response_time", label: "Response time < 2s", status: "PASS", detail: "218ms average (Vercel Edge, EU-West)" },
   { category: "Infrastructure", checkKey: "infra_404_handling", label: "Custom 404 page", status: "PASS", detail: "Returns branded 404 with navigation" },
-  { category: "Infrastructure", checkKey: "infra_www_redirect", label: "www redirect configured", status: "PASS", detail: "www.estato.co.uk → estato.co.uk" },
+  { category: "Infrastructure", checkKey: "infra_www_redirect", label: "www redirect configured", status: "PASS", detail: "www.keyhaven.example → keyhaven.example" },
   { category: "Infrastructure", checkKey: "infra_compression", label: "Response compression enabled", status: "PASS", detail: "gzip/brotli encoding on all responses" },
   { category: "Infrastructure", checkKey: "infra_http2", label: "HTTP/2 protocol", status: "PASS", detail: "h2 via Vercel Edge" },
-  { category: "Infrastructure", checkKey: "infra_uptime_monitor", label: "Uptime monitoring configured", status: "FAIL", detail: "No uptime monitoring detected. No status page at /status or status.estato.co.uk" },
+  { category: "Infrastructure", checkKey: "infra_uptime_monitor", label: "Uptime monitoring configured", status: "FAIL", detail: "No uptime monitoring detected. No status page at /status or status.keyhaven.example" },
   { category: "Infrastructure", checkKey: "infra_status_page", label: "Public status page", status: "FAIL", detail: "Letting agency clients expect a public status page to track incidents" },
   { category: "Infrastructure", checkKey: "infra_cdn", label: "CDN configured", status: "PASS", detail: "Vercel Edge Network — 16 global PoPs" },
   { category: "Infrastructure", checkKey: "infra_server_header_obscured", label: "Server header obscured", status: "PASS", detail: "No server version disclosure" },
@@ -480,7 +480,7 @@ const CHECKS: Array<{ category: string; checkKey: string; label: string; status:
   { category: "Accessibility", checkKey: "a11y_skip_nav", label: "Skip navigation link", status: "FAIL", detail: "No skip-to-content link — keyboard users must tab through entire navigation on every page" },
   { category: "Accessibility", checkKey: "a11y_focus_visible", label: "Visible focus indicators", status: "WARN", detail: "Focus outline removed on most interactive elements — keyboard accessibility impaired" },
   // SEO
-  { category: "SEO", checkKey: "seo_title", label: "Title tag present and unique", status: "PASS", detail: "\"Estato — Landlord Management Software for UK Letting Agents\"" },
+  { category: "SEO", checkKey: "seo_title", label: "Title tag present and unique", status: "PASS", detail: "\"Keyhaven | Landlord Management Software for UK Letting Agents\"" },
   { category: "SEO", checkKey: "seo_meta_desc", label: "Meta description present", status: "PASS", detail: "167 characters — within recommended range" },
   { category: "SEO", checkKey: "seo_h1", label: "Single H1 tag on homepage", status: "PASS", detail: "H1: \"The smarter way to manage your properties\"" },
   { category: "SEO", checkKey: "seo_canonical", label: "Canonical URL tag", status: "PASS", detail: "Canonical self-referencing URL on all pages" },
@@ -492,14 +492,14 @@ const CHECKS: Array<{ category: string; checkKey: string; label: string; status:
   { category: "SEO", checkKey: "seo_score", label: "Lighthouse SEO ≥ 90", status: "PASS", detail: "SEO score: 84/100" },
   // Email Security
   { category: "Email Security", checkKey: "email_spf", label: "SPF record configured", status: "PASS", detail: "v=spf1 include:amazonses.com include:resend.com ~all" },
-  { category: "Email Security", checkKey: "email_dmarc", label: "DMARC policy configured", status: "WARN", detail: "DMARC policy set to p=none (monitoring only) — not enforcing. Should be p=quarantine to prevent spoofing", evidence: "v=DMARC1; p=none; rua=mailto:dmarc@estato.co.uk" },
+  { category: "Email Security", checkKey: "email_dmarc", label: "DMARC policy configured", status: "WARN", detail: "DMARC policy set to p=none (monitoring only), not enforcing. Should be p=quarantine to prevent spoofing", evidence: "v=DMARC1; p=none; rua=mailto:dmarc@keyhaven.example" },
   { category: "Email Security", checkKey: "email_dkim", label: "DKIM signing enabled", status: "PASS", detail: "DKIM records present for resend.com and amazonses.com" },
   { category: "Email Security", checkKey: "email_mx", label: "MX records configured", status: "PASS", detail: "MX records pointing to Google Workspace" },
   // Legal & Compliance
   { category: "Legal & Compliance", checkKey: "legal_privacy", label: "Privacy Policy present", status: "PASS", detail: "Privacy Policy at /privacy — 8 months old, may need review for UK GDPR amendments" },
   { category: "Legal & Compliance", checkKey: "legal_terms", label: "Terms of Service present", status: "PASS", detail: "Terms at /terms — well-structured" },
   { category: "Legal & Compliance", checkKey: "legal_cookie_consent", label: "Cookie consent management", status: "FAIL", detail: "No cookie consent platform — GA4 and Intercom fire before user consent. GDPR/PECR violation.", evidence: "No CMP script detected on page load." },
-  { category: "Legal & Compliance", checkKey: "legal_gdpr_dpa", label: "GDPR DPA available for B2B clients", status: "FAIL", detail: "No Data Processing Agreement template. Required before any letting agency can legally onboard Estato as a data processor." },
+  { category: "Legal & Compliance", checkKey: "legal_gdpr_dpa", label: "GDPR DPA available for B2B clients", status: "FAIL", detail: "No Data Processing Agreement template. Required before any letting agency can legally onboard Keyhaven as a data processor." },
   { category: "Legal & Compliance", checkKey: "legal_ico_registration", label: "ICO registration visible", status: "WARN", detail: "No ICO registration number visible on privacy policy or footer. Standard practice for UK SaaS handling personal data." },
   // Observability
   { category: "Observability", checkKey: "obs_error_monitoring", label: "Error monitoring configured (Sentry)", status: "FAIL", detail: "No Sentry or equivalent. Production errors including 504 timeouts on /api/payroll/run are undetected.", evidence: "No @sentry/nextjs in package.json." },
@@ -543,12 +543,24 @@ const CHECKS: Array<{ category: string; checkKey: string; label: string; status:
 
 // ─────────────────────────────────────────────────────────────────────────────
 
+/**
+ * What makes the demo scan the demo scan. Keyhaven is invented (§367; it was "Estato" before, a
+ * name a real business could hold). The leftovers cleanup (`src/server/platform/demo-cleanup.ts`)
+ * reads these, so the two can't drift apart.
+ */
+export const PULSE_DEMO_SCAN = {
+  projectName: "Keyhaven",
+  inputGithubRepo: "keyhaven-demo/keyhaven-platform",
+  scanVersion: "2.0",
+  healthScore: 63,
+} as const;
+
 export async function seedPulseDemo(workspaceId: string): Promise<{ scanId: string }> {
   const workspace = { id: workspaceId };
 
   // Idempotent — delete any existing demo scan and recreate fresh
   const existing = await prisma.pulseScan.findFirst({
-    where: { workspaceId: workspace.id, inputGithubRepo: "estato-hq/estato-platform" },
+    where: { workspaceId: workspace.id, inputGithubRepo: PULSE_DEMO_SCAN.inputGithubRepo },
     select: { id: true },
   });
   if (existing) {
@@ -559,14 +571,14 @@ export async function seedPulseDemo(workspaceId: string): Promise<{ scanId: stri
   const scan = await prisma.pulseScan.create({
     data: {
       workspaceId: workspace.id,
-      projectName: "Estato",
+      projectName: PULSE_DEMO_SCAN.projectName,
       inputType: "GITHUB_REPO",
-      inputGithubRepo: "estato-hq/estato-platform",
+      inputGithubRepo: PULSE_DEMO_SCAN.inputGithubRepo,
       status: "COMPLETED",
-      scanVersion: "2.0",
+      scanVersion: PULSE_DEMO_SCAN.scanVersion,
       startedAt: new Date(Date.now() - 1000 * 75),
       completedAt: new Date(),
-      healthScore: 63,
+      healthScore: PULSE_DEMO_SCAN.healthScore,
       previousHealthScore: 58,
       techStack: ["Next.js 15", "Supabase", "PostgreSQL", "Vercel", "Stripe", "GOV.UK Notify", "Resend", "Intercom", "GA4"] as unknown as Prisma.InputJsonValue,
       llmAnalysis: LLM_ANALYSIS as unknown as Prisma.InputJsonValue,

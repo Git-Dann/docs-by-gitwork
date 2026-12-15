@@ -77,7 +77,7 @@ export const SCENARIOS: Scenario[] = [
   // ── CERTIFIED — the happy path. Deliberately a mature project. ──────────────
   {
     projectName: "Northwind Ledger",
-    repo: "northwind/ledger-web",
+    repo: "northwind-demo/ledger-web",
     url: "https://ledger.northwind.example",
     expectGrade: "CERTIFIED",
     checks: withOverrides([
@@ -91,7 +91,7 @@ export const SCENARIOS: Scenario[] = [
   // Modelled on the published vibe-coded-app findings: keys in client JS, RLS off.
   {
     projectName: "Fernway Bookings",
-    repo: "fernway/booking-app",
+    repo: "fernway-demo/booking-app",
     url: "https://book.fernway.example",
     expectGrade: "NOT_CERTIFIED",
     checks: withOverrides([
@@ -109,7 +109,7 @@ export const SCENARIOS: Scenario[] = [
   // must NOT come out certified or failed. This is the §35 scenario made visible.
   {
     projectName: "Halcyon Care Portal",
-    repo: "halcyon-health/care-portal",
+    repo: "halcyon-health-demo/care-portal",
     url: null,
     expectGrade: "INCOMPLETE",
     checks: withOverrides(
@@ -133,7 +133,7 @@ export const SCENARIOS: Scenario[] = [
   // ── CONDITIONAL — critical clauses met, tidiness outstanding. ──────────────
   {
     projectName: "Talbot & Vine Storefront",
-    repo: "talbot-vine/storefront",
+    repo: "talbot-vine-demo/storefront",
     url: "https://shop.talbotvine.example",
     expectGrade: "CONDITIONAL",
     checks: withOverrides([
@@ -150,7 +150,7 @@ export const SCENARIOS: Scenario[] = [
   // ── REVOKED — shows that withdrawal is visible, not a dead link. ───────────
   {
     projectName: "Marrow Logistics API",
-    repo: "marrow/logistics-api",
+    repo: "marrow-demo/logistics-api",
     url: "https://api.marrow.example",
     expectGrade: "CONDITIONAL",
     checks: withOverrides([
@@ -166,7 +166,7 @@ export const SCENARIOS: Scenario[] = [
   // ── SUPERSEDED — two marks for one subject; the older points forward. ──────
   {
     projectName: "Ravensworth Intranet",
-    repo: "ravensworth/intranet",
+    repo: "ravensworth-demo/intranet",
     url: "https://intranet.ravensworth.example",
     expectGrade: "CERTIFIED",
     issueTwice: true,
@@ -179,3 +179,11 @@ export const SCENARIOS: Scenario[] = [
 ];
 
 export const DEMO_NAMES = SCENARIOS.map((s) => s.projectName);
+
+/**
+ * The seeded scans' version and the countermarks' issuer. With the project names, these are what
+ * the leftovers cleanup matches on, exactly (§367). Every repo owner ends `-demo` since §367, so
+ * a certificate can't name a real GitHub organisation.
+ */
+export const PROVENANCE_DEMO_SCAN_VERSION = "demo-2026.07";
+export const PROVENANCE_DEMO_ISSUER = "Gitwork (demo)";

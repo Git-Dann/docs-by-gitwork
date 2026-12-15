@@ -75,21 +75,21 @@ function scored(
 }
 
 const SPECS: Spec[] = [
-  scored("Amara Okafor", "amara-okafor", "TypeScript / Node", 7, 92, 88, 85, 0, { promoted: true, decision: "APPROVED_FOR_CODE" }),
-  scored("Diego Martins", "diego-martins", "React / TypeScript", 5, 84, 79, 82, 1),
-  scored("Mei Lin", "mei-lin-dev", "Python / Django", 8, 90, 86, 88, 0),
-  scored("Tomasz Kowalski", "tomasz-kowalski", "Go / Postgres", 6, 78, 82, 74, -1),
-  scored("Priya Nair", "priya-nair", "TypeScript / Next.js", 4, 71, 68, 70, 0),
-  scored("Luca Bianchi", "luca-bianchi", "Node / AWS", 9, 88, 90, 91, 0),
-  scored("Sofia Reyes", "sofia-reyes", "React / GraphQL", 3, 64, 60, 66, 1),
-  scored("Kwame Mensah", "kwame-mensah", "Python / ML", 6, 81, 77, 79, -1),
-  scored("Elena Petrova", "elena-petrova", "TypeScript / Node", 5, 76, 73, 80, 0),
-  scored("Hiro Tanaka", "hiro-tanaka", "Go / Kubernetes", 10, 94, 92, 89, 0),
-  scored("Fatima Al-Sayed", "fatima-alsayed", "React / TypeScript", 4, 69, 72, 65, 1, { decision: "NEEDS_MORE_INFO" }),
+  scored("Amara Okafor", "demo-amara-okafor", "TypeScript / Node", 7, 92, 88, 85, 0, { promoted: true, decision: "APPROVED_FOR_CODE" }),
+  scored("Diego Martins", "demo-diego-martins", "React / TypeScript", 5, 84, 79, 82, 1),
+  scored("Mei Lin", "demo-mei-lin-dev", "Python / Django", 8, 90, 86, 88, 0),
+  scored("Tomasz Kowalski", "demo-tomasz-kowalski", "Go / Postgres", 6, 78, 82, 74, -1),
+  scored("Priya Nair", "demo-priya-nair", "TypeScript / Next.js", 4, 71, 68, 70, 0),
+  scored("Luca Bianchi", "demo-luca-bianchi", "Node / AWS", 9, 88, 90, 91, 0),
+  scored("Sofia Reyes", "demo-sofia-reyes", "React / GraphQL", 3, 64, 60, 66, 1),
+  scored("Kwame Mensah", "demo-kwame-mensah", "Python / ML", 6, 81, 77, 79, -1),
+  scored("Elena Petrova", "demo-elena-petrova", "TypeScript / Node", 5, 76, 73, 80, 0),
+  scored("Hiro Tanaka", "demo-hiro-tanaka", "Go / Kubernetes", 10, 94, 92, 89, 0),
+  scored("Fatima Al-Sayed", "demo-fatima-alsayed", "React / TypeScript", 4, 69, 72, 65, 1, { decision: "NEEDS_MORE_INFO" }),
   // In-flight (no outcome yet) — populate the funnel + pending queue.
   {
     name: "Noah Williams",
-    handle: "noah-williams",
+    handle: "demo-noah-williams",
     stack: "TypeScript / React",
     years: 5,
     status: "PENDING_HUMAN",
@@ -99,7 +99,7 @@ const SPECS: Spec[] = [
   },
   {
     name: "Ana Costa",
-    handle: "ana-costa",
+    handle: "demo-ana-costa",
     stack: "Python / FastAPI",
     years: 3,
     status: "RUNNING",
@@ -109,7 +109,7 @@ const SPECS: Spec[] = [
   },
   {
     name: "Sam Patel",
-    handle: "sam-patel-dev",
+    handle: "demo-sam-patel-dev",
     stack: "Node / TypeScript",
     years: 2,
     status: "DRAFT",
@@ -120,6 +120,23 @@ const SPECS: Spec[] = [
 ];
 
 export const DEMO_HANDLES = SPECS.map((s) => s.handle);
+
+/**
+ * Who the showcase candidates are, as the leftovers cleanup matches them (§367): the handle and
+ * the name and the address together, all exact. Every handle starts `demo-` since §367; before, they were plain
+ * names like "amara-okafor", which a real GitHub account can hold, and every candidate card links
+ * to github.com/<handle>.
+ */
+export const DEVSIGNAL_DEMO_CANDIDATES: ReadonlyArray<{ githubHandle: string; name: string; email: string }> = SPECS.map((s) => ({
+  githubHandle: s.handle,
+  name: s.name,
+  email: devSignalDemoEmail(s.handle),
+}));
+
+/** A showcase candidate's address: on example.com, which never delivers. */
+export function devSignalDemoEmail(handle: string): string {
+  return `${handle.replace(/[^a-z0-9]/g, ".")}@example.com`;
+}
 
 function statusForScore(score: number): "PASS" | "WARN" | "FAIL" {
   return score >= 70 ? "PASS" : score >= 40 ? "WARN" : "FAIL";
@@ -138,7 +155,7 @@ export async function seedDevSignalDemo(workspaceId: string): Promise<{ created:
         workspaceId,
         name: spec.name,
         githubHandle: spec.handle,
-        email: `${spec.handle.replace(/[^a-z0-9]/g, ".")}@example.com`,
+        email: devSignalDemoEmail(spec.handle),
         primaryStack: spec.stack,
         techStacks: [spec.stack],
         signalSources: ["GITHUB"],

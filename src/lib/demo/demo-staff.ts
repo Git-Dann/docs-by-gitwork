@@ -222,7 +222,7 @@ function demoActivity(p: StaffPerson) {
           userId: p.memberId,
         }
       : null,
-    developer: p.isDeveloper ? { githubHandle: "alihassan", primaryStack: p.primaryStack, techStacks: ["TypeScript", "Swift"] } : null,
+    developer: p.isDeveloper ? { githubHandle: "octocat", primaryStack: p.primaryStack, techStacks: ["TypeScript", "Swift"] } : null,
   };
 }
 
@@ -583,7 +583,7 @@ function demoCandidate(recordId: string): CodeClearCandidateDetail | null {
     workspaceId: "demo",
     rateCardPersonId: null,
     name: p.name,
-    githubHandle: "alihassan",
+    githubHandle: "octocat",
     email: p.email,
     primaryStack: p.primaryStack ?? "TypeScript",
     techStacks: [p.primaryStack ?? "TypeScript", "TypeScript", "Swift"],

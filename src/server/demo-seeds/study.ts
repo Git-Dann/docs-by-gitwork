@@ -810,6 +810,9 @@ const REPORT = {
 
 // ── Route ─────────────────────────────────────────────────────────────────────
 
+/** What makes the demo Study the demo Study, read by the leftovers cleanup (§367). */
+export const STUDY_DEMO = { title: STUDY_TITLE, problemStatement: PROBLEM_STATEMENT } as const;
+
 export async function seedStudyDemo(workspaceId: string): Promise<{ studyId: string }> {
   const workspace = { id: workspaceId };
 
