@@ -136,3 +136,16 @@ describe("dispatchItems (§305)", () => {
     expect(after.fingerprint).not.toBe(before.fingerprint);
   });
 });
+
+describe("dispatchItems: failing test questions (§359)", () => {
+  it("adds one item for test questions failing on what's live, beside the reviews", async () => {
+    const { dispatchItems } = await import("../needs-you");
+    expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null, failingTests: 0 })).toEqual([]);
+    const items = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: "2026-12-01T00:00:00Z", failingTests: 3, testsRanAt: "2026-12-15T02:40:00Z" });
+    expect(items.map((i) => i.id)).toEqual(["dispatch:reviews", "dispatch:tests"]);
+    const tests = items[1];
+    expect(tests.title).toBe("3 Dispatch test questions are failing");
+    expect(tests.href).toBe("/app/settings/tuning");
+    expect(tests.fingerprint).toBe("tests:3:2026-12-15T02:40:00Z");
+  });
+});

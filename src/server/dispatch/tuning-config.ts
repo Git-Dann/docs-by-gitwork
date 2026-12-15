@@ -5,6 +5,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import {
   checkTestAnswer,
@@ -357,4 +358,57 @@ export async function runTest(user: EffectiveUser, id: string, on: "draft" | "li
     select: TEST_SELECT,
   });
   return (await toRows(user.workspaceId, [row]))[0];
+}
+
+/**
+ * The nightly run (§359): every test question of a workspace, on what's live, so a change that
+ * breaks an answer is noticed the next morning (Needs you) rather than the next time someone
+ * thinks to click Run. Run as a Super Admin of that workspace: the test's author while they still
+ * are one, else the longest-standing active Super Admin. Nothing runs while the Dispatch budget's
+ * hard stop is in force (§357): each answer costs AI.
+ */
+export async function runNightlyTests(workspaceId: string): Promise<{ ran: number; passed: number; failed: number; skipped: string | null }> {
+  const tests = await prisma.dispatchTestQuestion.findMany({
+    where: { workspaceId },
+    select: { id: true, createdById: true },
+    orderBy: { createdAt: "asc" },
+    take: TEST_MAX,
+  });
+  if (!tests.length) return { ran: 0, passed: 0, failed: 0, skipped: "No test questions." };
+  const { budgetStopReason } = await import("./assistant/budget");
+  if (await budgetStopReason(workspaceId)) return { ran: 0, passed: 0, failed: 0, skipped: "The Dispatch budget is used up and its hard stop is on." };
+
+  const { resolveEffectiveUserById } = await import("@/server/mcp/auth");
+  const { isSuperAdmin } = await import("@/types/auth");
+  const admins = await prisma.workspaceMember.findMany({
+    where: { workspaceId, role: "SUPER_ADMIN", ...ACTIVE_MEMBER },
+    select: { userId: true },
+    orderBy: { createdAt: "asc" },
+  });
+  const adminIds = new Set(admins.map((a) => a.userId));
+  const runners = new Map<string, EffectiveUser | null>();
+  const runnerFor = async (createdById: string | null): Promise<EffectiveUser | null> => {
+    const ids = [...(createdById && adminIds.has(createdById) ? [createdById] : []), ...admins.map((a) => a.userId)];
+    for (const id of ids) {
+      if (!runners.has(id)) {
+        const u = await resolveEffectiveUserById(id, workspaceId, { onlyThisWorkspace: true });
+        runners.set(id, u && isSuperAdmin(u.role) ? u : null);
+      }
+      const u = runners.get(id);
+      if (u) return u;
+    }
+    return null;
+  };
+
+  let ran = 0;
+  let passed = 0;
+  for (const t of tests) {
+    const user = await runnerFor(t.createdById);
+    if (!user) return { ran, passed, failed: ran - passed, skipped: "No active Super Admin to run the tests as." };
+    const row = await runTest(user, t.id, "live");
+    if (!row) continue;
+    ran += 1;
+    if (row.lastPassed) passed += 1;
+  }
+  return { ran, passed, failed: ran - passed, skipped: null };
 }

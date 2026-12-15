@@ -709,6 +709,10 @@ export interface DispatchReviewInput {
   oldestAt: string | null;
   /** The newest open one, ISO: part of the fingerprint, so a swap (one resolved, one new) still shows. */
   newestAt?: string | null;
+  /** Test questions that failed on the live version in their last run (§359, run nightly). */
+  failingTests?: number;
+  /** When the last of those failures ran, ISO: part of that item's fingerprint. */
+  testsRanAt?: string | null;
 }
 
 /**
@@ -717,6 +721,32 @@ export interface DispatchReviewInput {
  * snoozed item comes back when another arrives.
  */
 export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
+  return [...reviewItems(r), ...testItems(r)];
+}
+
+/** Test questions failing on what's live (§359): the nightly run found Dispatch answering wrong. */
+function testItems(r: DispatchReviewInput): NeedsYouItem[] {
+  const n = r.failingTests ?? 0;
+  if (n <= 0) return [];
+  return [
+    {
+      ...base(),
+      id: "dispatch:tests",
+      source: "dispatch" as const,
+      severity: "warn" as const,
+      title: n === 1 ? "A Dispatch test question is failing" : `${n} Dispatch test questions are failing`,
+      detail: "On the live version, in the nightly run",
+      why: "A question you wrote down with the answer it must give no longer gets that answer",
+      clientName: null,
+      href: "/app/settings/tuning",
+      action: "Review",
+      since: r.testsRanAt ?? null,
+      fingerprint: `tests:${n}:${r.testsRanAt ?? ""}`,
+    },
+  ];
+}
+
+function reviewItems(r: DispatchReviewInput): NeedsYouItem[] {
   if (r.open <= 0) return [];
   const gaps = [r.noAnswer ? `${r.noAnswer} it couldn't answer` : null, r.lowConfidence ? `${r.lowConfidence} it wasn't sure of` : null].filter(Boolean);
   return [

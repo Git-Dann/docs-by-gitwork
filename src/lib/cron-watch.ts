@@ -21,6 +21,8 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "wiki-monitors": 10 * MIN,
   "wedge-keepwarm": 30 * MIN,
   "integrations-sync": 30 * MIN,
+  // §359: the knowledge layer's indexer, every ten minutes.
+  "knowledge-index": 40 * MIN,
   "pulse-reconcile": 60 * MIN,
   "pulse-run-monitors": 3 * HOUR,
   "wedge-course-feed": 3 * HOUR,
@@ -33,6 +35,8 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "library-refresh": 26 * HOUR,
   "analytics-snapshot": 26 * HOUR,
   "embed-conversations": 26 * HOUR,
+  // §359: Dispatch's test questions, nightly.
+  "dispatch-tests": 26 * HOUR,
   "support-sync": 26 * HOUR,
   // Weekdays 08:30: Friday to Monday.
   "availability-digest": 3 * DAY + 2 * HOUR,

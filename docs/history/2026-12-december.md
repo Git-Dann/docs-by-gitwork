@@ -5479,3 +5479,53 @@ Checked on a real Postgres: the JSON-path reads return the right rows, a busines
 can't mark another business's quote won, and an invoiced quote can be linked to a project.
 
 Tests: `src/lib/__tests__/money-press.test.ts`.
+
+## §359 — The knowledge layer: one search over what Foundry holds, by words and by meaning
+
+Deep bet 1 from the §353 review, first phase. Dispatch searched four places four ways: a
+substring match per source in `search_project`, the library's own passages, live Drive and live
+Slack. pgvector held one embedding, for Care, whose screens are hidden.
+
+- **`KnowledgeChunk`** (new table): every meeting (summary, decisions, action items, transcript),
+  wiki page, Page, task and document (Blocks sections, and Press text read from the .docx) of
+  every client, split into passages of about 250 words (`chunkText`, `src/lib/knowledge.ts`).
+  Each passage has a full-text vector (`tsv`, English, title weighted) and, when the workspace has
+  an OpenAI key, an embedding (`text-embedding-3-small`, 1536 dimensions). Both columns are
+  `Unsupported(...)` in Prisma and written only by raw SQL in `src/server/knowledge/index.ts`.
+- **Indexing**: the `knowledge-index` cron, every ten minutes, reads what changed per kind with a
+  cursor kept as a system marker. A source is re-split only when its hash (title, text, client,
+  facts) changes. Rows that share one `updatedAt`, as a bulk update leaves them, are never
+  skipped: the cursor re-reads its own instant, and a page that never moves past it is read
+  whole. Archived and client-less sources lose their passages; a daily sweep removes passages
+  whose source was deleted outright. Up to 400 passages a run are embedded, newest first, with
+  the workspace's OWN key, never another business's; embedding pauses under the Dispatch budget
+  hard stop (§357). My work is never read (§291).
+- **Search**: `searchKnowledge` (`src/server/knowledge/search.ts`) ranks by words (how many of the
+  question's words a passage holds, then `ts_rank_cd`) and by meaning (cosine distance, at most
+  0.6), merged with reciprocal rank fusion, at most two passages per source. Every query is
+  bounded by workspace and the clients passed in; passages carrying prices (a priced Blocks
+  section, a Press quote or invoice, or Press text naming an amount) are left out for anyone who
+  can't see money.
+- **Dispatch's `search_knowledge` tool**, last in `DISPATCH_TOOLS` so the cached prefix doesn't
+  move, and in the whole-company chat (§346) across every client the asker can see. Documents
+  are re-checked against the asker's document access. `search_project` stays for now.
+- **Test questions run nightly** on what's live (`dispatch-tests` cron, 02:40), as the test's
+  author while they're still a Super Admin, else the longest-standing one. Failures show in
+  Super Admins' Needs you ("N Dispatch test questions are failing"). Not while the budget hard
+  stop is on.
+- **pgvector before the schema push.** `db push` can't create an extension, so `deploy.yml`,
+  `deploy/staging-deploy.sh`, `scripts/isolation-db.sh` and `scripts/smoke-db.sh` create it first.
+  Production and CI already run `pgvector/pgvector:pg17`. A local test database needs
+  `postgresql-16-pgvector` installed (build checklist §4b, ONBOARDING).
+
+**Not yet (the rest of the bet):** Slack history and Drive aren't indexed; the client fact sheet
+and decisions log; one assistant across the web, Slack, the phone and the MCP. Also found and
+left alone: Care's `SupportConversation.embedding` is added by raw SQL outside the Prisma schema,
+so `db push` would drop it whenever it holds no data, and refuse to deploy once it does.
+
+Checked on a real Postgres with pgvector: indexing, 150 tasks sharing one `updatedAt`, workspace
+and client bounds, the private client-less meeting left out, prices hidden, archive and delete
+removing passages, unchanged sources left alone, the meaning search and a second `db push`
+finding nothing to change.
+
+Tests: `knowledge.test.ts`, `search-knowledge.test.ts`, a case in `needs-you.test.ts`.

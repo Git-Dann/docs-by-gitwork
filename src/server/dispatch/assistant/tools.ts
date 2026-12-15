@@ -1469,6 +1469,97 @@ const clientTimeline = tool({
   },
 });
 
+/**
+ * The knowledge layer (§359): one search over every meeting, wiki page, Page, task and document
+ * of the clients the asker can see, by words and, when the workspace has embeddings, by meaning.
+ * Hits are re-checked: documents against the asker's document access, prices against canSeeMoney.
+ */
+const searchKnowledgeTool = tool({
+  name: "search_knowledge",
+  description:
+    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Returns the best passages with their source, date and id. Prefer it to search_project for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\". Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing. types narrows it to some kinds.",
+  input_schema: obj(
+    {
+      query: { type: "string" },
+      types: { type: "array", items: { type: "string", enum: ["meeting", "wiki", "page", "task", "document"] } },
+    },
+    ["query"],
+  ),
+  schema: z
+    .object({
+      query: z.string().min(1).max(300),
+      types: z.array(z.enum(["meeting", "wiki", "page", "task", "document"])).max(5).optional(),
+    })
+    .strict(),
+  status: "Searching what Foundry knows",
+  async run(scope, { query, types }) {
+    const { searchKnowledge, hasEmbeddings, knowledgeStats } = await import("@/server/knowledge/search");
+    const { embedQuestion } = await import("@/server/knowledge/index");
+    const { KNOWLEDGE_LABEL } = await import("@/lib/knowledge");
+    const { aiKeyFor } = await import("@/server/ai-keys");
+    const ws = scope.user.workspaceId;
+
+    // Which clients: this one, or (a whole-company chat) every client the asker can see.
+    let clientIds: string[] = [scope.client.id];
+    let names = new Map<string, string>([[scope.client.id, scope.client.name]]);
+    if (scope.company) {
+      const { canSeeAllClients } = await import("@/server/auth/effective-user");
+      const { assignedClientIds } = await import("@/server/tasks");
+      const rows = await prisma.workspaceClient.findMany({
+        where: { workspaceId: ws, ...(canSeeAllClients(scope.user) ? {} : { id: { in: await assignedClientIds(scope.user) } }) },
+        select: { id: true, name: true },
+      });
+      clientIds = rows.map((r) => r.id);
+      names = new Map(rows.map((r) => [r.id, r.name]));
+    }
+
+    const keys = await prisma.workspace.findUnique({ where: { id: ws }, select: { openaiApiKey: true, platformAiKeysAllowed: true } });
+    const key = keys ? aiKeyFor("OPENAI", keys, "workspace") : null;
+    const embedding = key && (await hasEmbeddings(ws)) ? await embedQuestion(ws, key, query) : null;
+    const raw = await searchKnowledge({ workspaceId: ws, clientIds, question: query, types, allowPrices: scope.canSeeMoney, questionEmbedding: embedding, limit: 12 });
+
+    // Documents the asker can't open are dropped, whatever the index holds.
+    const docIds = [...new Set(raw.filter((h) => h.sourceType === "document").map((h) => h.sourceId))];
+    const visibleDocs = docIds.length
+      ? new Set(
+          (
+            await prisma.document.findMany({
+              where: { AND: [{ id: { in: docIds }, workspaceId: ws, documentType: { in: scope.documentTypes } }, dispatchDocumentWhere(scope.user, scope.inChannel)] },
+              select: { id: true },
+            })
+          ).map((d) => d.id),
+        )
+      : new Set<string>();
+    const hits = raw.filter((h) => h.sourceType !== "document" || visibleDocs.has(h.sourceId)).slice(0, 8);
+
+    if (!hits.length) {
+      const stats = await knowledgeStats(ws);
+      return {
+        text: stats.passages
+          ? `Nothing Foundry holds matches "${query}". Try other words, or search_drive, read_slack or the library.`
+          : "Foundry's knowledge index is still being built for this workspace. Use search_project for now.",
+      };
+    }
+
+    const terms = searchTerms(query);
+    const snippet = (text: string) => {
+      const lower = text.toLowerCase();
+      const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
+      const start = Math.max(0, at - 100);
+      return (start > 0 ? "…" : "") + text.slice(start, start + 320).replace(/\s+/g, " ") + (start + 320 < text.length ? "…" : "");
+    };
+    const lines = hits.map((h) => {
+      const label = KNOWLEDGE_LABEL[h.sourceType] ?? h.sourceType;
+      const ref = h.sourceType === "task" ? `ref ${taskRef(h.sourceId).replace(/^#/, "")}` : h.sourceId;
+      const teamOnly = h.meta && (h.meta as { teamOnly?: unknown }).teamOnly ? ", team only" : "";
+      const client = scope.company ? ` · ${names.get(h.clientId) ?? "a client"}` : "";
+      return `- ${label} [${ref}] ${h.title}${client} · ${day(h.sourceDate)}${teamOnly}\n  ${snippet(h.text)}`;
+    });
+    const how = embedding ? "by meaning and by words" : "by words";
+    return { text: asSource("knowledge", query, `Searched ${how}. Best passages first:\n${lines.join("\n")}`) };
+  },
+});
+
 export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   projectOverview,
   myWork,
@@ -1514,6 +1605,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   // No my_todos: a person's own My work list never goes to a model (§291).
   // §357: the client's week-by-week timeline, the one Portal shows.
   clientTimeline,
+  // §359: the knowledge layer, one search over meetings, wiki, Pages, tasks and documents.
+  searchKnowledgeTool,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

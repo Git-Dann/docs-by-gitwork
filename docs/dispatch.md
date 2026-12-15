@@ -352,6 +352,29 @@ gathers through `openScope`; `src/lib/dispatch/brief.ts` decides, pure and teste
 you" is only the asker's tasks; with nothing of their own, an admin sees open work per person
 and anyone else only how much has nobody assigned.
 
+## The knowledge layer (§359)
+
+`search_knowledge` searches one index of everything Foundry holds on a client: meeting notes and
+transcripts, wiki pages, Pages, tasks and documents (Blocks sections and Press text). It finds
+passages by their words (Postgres full-text) and, when the workspace has an OpenAI key, by their
+meaning (pgvector), and merges the two rankings.
+
+- **Index**: `KnowledgeChunk`, written only by `src/server/knowledge/index.ts`, run every ten
+  minutes by the `knowledge-index` cron. A source is re-split only when its hash changes;
+  archived or client-less sources lose their passages; a daily sweep removes passages whose
+  source was deleted. My work is never read (§291), nor client-less Foundry OS recordings.
+- **Access**: every query is bounded by workspace and by the clients the asker can see (one
+  client, or in a whole-company chat every client they're assigned to or all of them). Documents
+  are re-checked against the asker's document access, and passages that carry prices are left
+  out for anyone who can't see money.
+- **Cost**: embeddings use the workspace's OWN OpenAI key (`text-embedding-3-small`, about $0.02
+  per million tokens), logged to `AiUsageLog` as `EMBEDDING`. No key: words only. Embedding pauses
+  while the Dispatch budget's hard stop is in force (§357).
+- **Not in it yet**: Slack history, Drive and the library keep their own tools.
+
+The test questions in Tune Dispatch also run nightly on what's live (`dispatch-tests` cron, 02:40),
+and a failure shows in Super Admins' Needs you.
+
 ## Over MCP (§345)
 
 Dispatch can be reached over Foundry's MCP as well as the panel and Slack.

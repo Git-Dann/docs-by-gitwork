@@ -397,6 +397,7 @@ src/
       assistant/                  ← The assistant (§154): loop.ts (tool loop, Haiku 5.5 / Sonnet 5.5 per chat §157, cached prefix), scope.ts (permission wall),
                                      tools.ts (read + propose_* tools), tools-code.ts (GitHub), tools-design.ts (Figma + page
                                      screenshots), actions.ts (confirm executor), slack.ts, redact.ts, budget.ts, purge.ts (§156)
+    knowledge/                    ← The knowledge layer (§359): sources.ts (what's indexed), index.ts (the knowledge-index cron), search.ts (words + pgvector)
     slack/
       events.ts                   ← Events API handler (loop guard, dedupe, Slack Connect refused, asker → Foundry member)
     support.ts                    ← Care/Support CRUD (clients, tickets, convos, workflow rules)
@@ -1111,3 +1112,4 @@ be resolved by reading. Do not renumber either one.
 - **§356** — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
 - **§357** — Dispatch finds by words, reads the client timeline, and can stop at the budget
 - **§358** — Money reads Press: quotes are deals, invoices are billing
+- **§359** — The knowledge layer: one search over what Foundry holds, by words and by meaning

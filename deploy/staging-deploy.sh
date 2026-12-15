@@ -79,6 +79,11 @@ dc() { "$DOCKER_CMD" compose -p "$PROJECT" -f "$STAGING_DIR/docker-compose.yml" 
 echo "Deploying $SHA to staging"
 dc pull app
 dc up -d db
+# pgvector before the schema push (§359): db push can't create an extension. Idempotent.
+for _ in $(seq 1 30); do dc exec -T db pg_isready -U foundry >/dev/null 2>&1 && break; sleep 1; done
+if ! dc exec -T db psql -U foundry -d foundry_staging -qc "CREATE EXTENSION IF NOT EXISTS vector"; then
+  fail "Could not create the pgvector extension on the staging database. The old staging app is still running."
+fi
 # --accept-data-loss is acceptable HERE ONLY: foundry_staging is staging's own throwaway data
 # (its own volume, checked above). Production's deploy never passes it (CLAUDE.md §2).
 if ! dc run --rm --no-deps --user root --entrypoint sh app \

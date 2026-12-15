@@ -239,13 +239,23 @@ export async function loadNeedsYou(
   // Dispatch answers rated not helpful (§305): the Tuning page is Super Admin only, so is this.
   if (isSuperAdmin(user.role)) {
     readers.dispatch = async () => {
-      const open = await prisma.dispatchAnswerRating.findMany({
-        where: { workspaceId, rating: "down", status: "open", createdAt: { gte: new Date(now.getTime() - 90 * 86_400_000) } },
-        orderBy: { createdAt: "desc" },
-        take: 200,
-        select: { signal: true, createdAt: true },
-      });
+      const [open, failing] = await Promise.all([
+        prisma.dispatchAnswerRating.findMany({
+          where: { workspaceId, rating: "down", status: "open", createdAt: { gte: new Date(now.getTime() - 90 * 86_400_000) } },
+          orderBy: { createdAt: "desc" },
+          take: 200,
+          select: { signal: true, createdAt: true },
+        }),
+        // Failing on what's live (§359). A failure on the draft is the person's own work in progress.
+        prisma.dispatchTestQuestion.findMany({
+          where: { workspaceId, lastPassed: false, lastRanOn: { startsWith: "v" } },
+          orderBy: { lastRunAt: "desc" },
+          select: { lastRunAt: true },
+        }),
+      ]);
       return dispatchItems({
+        failingTests: failing.length,
+        testsRanAt: failing[0]?.lastRunAt?.toISOString() ?? null,
         open: open.length,
         noAnswer: open.filter((r) => r.signal === "no_answer").length,
         lowConfidence: open.filter((r) => r.signal === "low_confidence").length,

@@ -372,6 +372,14 @@ jobs:
             echo "Pre-deploy snapshot: $SNAP ($(du -h "$SNAP" | cut -f1))"
             ls -1t backups/pre-deploy/*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
 
+            # pgvector must exist before the schema push: KnowledgeChunk.embedding is a vector
+            # column (§359), and `db push` can't create an extension. bootstrap.ts also creates it,
+            # but only after the push, on boot. Idempotent.
+            if ! docker compose exec -T db psql -U foundry -d foundry -qc "CREATE EXTENSION IF NOT EXISTS vector"; then
+              echo "::error::Could not create the pgvector extension. Leaving the running app on the previous image."
+              exit 1
+            fi
+
             # The migration must GATE the restart. ssh-action runs this script
             # without `set -e` and without script_stop, and the step's success is
             # decided by the last command — so a failed `db push` used to fall

@@ -108,7 +108,8 @@ broken or lost content. See `docs/build-checklist.md` §4a.
 
 **Touching an API route?** CI's `isolation` job calls every route as one business with another
 business's ids, and fails if anything new crosses. Run it locally with `./scripts/isolation-db.sh`
-then `npm run test:isolation` (§4b).
+then `npm run test:isolation` (§4b). Both local test databases need pgvector installed first
+(`postgresql-16-pgvector`, §359).
 
 **Touching an `/app` page?** CI's `smoke` job signs in as a seeded Super Admin and opens the main
 `/app` pages at 390 and 1440px: each must answer 200, log no console error, render its header and

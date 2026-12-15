@@ -42,7 +42,9 @@ export const COMPANY_TOOLS: ReadonlySet<string> = new Set([
   "gmail_read",
   "library_search",
   "library_read",
+  // §359: across every client the asker can see.
+  "search_knowledge",
 ]);
 
 export const COMPANY_TOOL_REFUSAL =
-  "This chat is about the whole company, not one client, so that lookup isn't available. Use foundry_find and foundry (every client's tasks, documents and wiki), all_clients_overview, person_work, the library, Drive, Slack or Gmail. If the person wants to work on one client, they can choose it in the picker at the top of the panel; don't switch for them.";
+  "This chat is about the whole company, not one client, so that lookup isn't available. Use search_knowledge (everything Foundry holds on every client you can see), foundry_find and foundry (every client's tasks, documents and wiki), all_clients_overview, person_work, the library, Drive, Slack or Gmail. If the person wants to work on one client, they can choose it in the picker at the top of the panel; don't switch for them.";

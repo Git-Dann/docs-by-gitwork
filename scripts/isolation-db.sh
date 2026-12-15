@@ -19,7 +19,12 @@ if [ -z "${CI:-}" ] && command -v pg_ctlcluster >/dev/null 2>&1; then
   sudo -u postgres psql -qc "DO \$\$ BEGIN IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname='foundry') THEN CREATE ROLE foundry LOGIN PASSWORD 'foundry' CREATEDB; END IF; END \$\$;" >/dev/null
   sudo -u postgres psql -qc "DROP DATABASE IF EXISTS foundry_isolation" >/dev/null
   sudo -u postgres psql -qc "CREATE DATABASE foundry_isolation OWNER foundry" >/dev/null
+  # pgvector (§359): the knowledge layer's embedding column. Needs a superuser to create.
+  sudo -u postgres psql -d foundry_isolation -qc "CREATE EXTENSION IF NOT EXISTS vector" >/dev/null
 fi
+
+# In CI the service container's user is a superuser; locally it already exists (above).
+echo "CREATE EXTENSION IF NOT EXISTS vector;" | npx prisma db execute --stdin --url "$URL" >/dev/null
 
 DATABASE_URL="$URL" DIRECT_URL="$URL" npx prisma db push --skip-generate --accept-data-loss >/dev/null
 echo "isolation-db: schema applied to foundry_isolation"
