@@ -49,6 +49,11 @@ export type AuditAction =
   // A business suspended, or its suspension lifted (§368)
   | "platform.workspace.suspended"
   | "platform.workspace.unsuspended"
+  // Export and delete a business (§369). A deletion is recorded in Gitwork's own log, before it
+  // runs, so the record outlives the business.
+  | "platform.workspace.exported"
+  | "platform.workspace.deleted"
+  | "platform.workspace.delete_failed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

@@ -5924,3 +5924,81 @@ write an audit entry. The whole isolation suite still reports no leaks. Tests:
 through `requireAuthedUser`), and `src/server/__tests__/workspace-gate-entry-points.test.ts`,
 which fails if any entry point above, any member-adding path or any listed cron stops calling
 its check.
+
+## §369 — Isolation tests that prove writes, and a business can be exported and deleted
+
+From the platform review: "The isolation tests are weaker than they look. They send empty write
+bodies, so they don't prove that writes are blocked", and "No way to suspend, export or delete a
+business". This covers the tests, export and delete. Suspension is separate work.
+
+**Writes carry real bodies.** The suite sent `{}` to every write, so any route that validates its
+body before it checks whose row it is answered 400 (`rejected`), and that proved nothing. Now:
+
+- `tests/isolation/bodies.ts` holds a realistic body for every write whose path names the other
+  business's row (63 routes): JSON, a multipart form (the image uploads, with a real PNG) or
+  raw bytes (the Press `.docx` PUT). Ids in a body point at the other business's records too, so
+  "assign my task to their person" is attacked as well as "edit their task".
+- Fixture ids are cuid-shaped (`cisoa…`, `cisob…`), because Zod's `cuid()` refused the old
+  `iso-a-…` ids before any check ran.
+- `routes.test.ts` now fails if any write ends `rejected` or `error` (`UNPROVEN_WRITE_CEILING = 0`).
+  **A new write route needs a body in `bodies.ts`**, or the suite fails and says so.
+- `tests/isolation/writes.test.ts` is the stronger check for the main writes: tasks (create,
+  update, batch create, edit and delete, assign), clients, documents and the Press file, comments,
+  wiki pages and Pages, meetings and their action items, My work, Needs you, monitors, releases,
+  requests, the Dispatch library, expenses, commitments and Dispatch proposals. Each case attacks in both directions,
+  requires a refusal and reads the target rows straight from the database to prove they didn't
+  change. Then the owner sends **the same body** at their own row and it must work and change it,
+  so a refusal can't come from a broken body. 37 cases, about 20 seconds.
+
+**What it found.** Two real cross-business writes, both fixed in `src/server/meetings.ts`:
+
+- `reassignMeetingClient` moved a meeting onto any client id, including another business's, and
+  that business's client page then listed the call. It now checks the client is in the meeting's
+  own workspace.
+- `linkActionItemTask` linked a meeting's action item to any task id. It now checks the task is
+  in the same workspace.
+
+Both answer 404, like a record that doesn't exist. Also `updateDeskReminder` threw a plain `Error`
+for a reminder that isn't yours, which answered 500; it throws `NotFoundError` now (404).
+
+**Export a business.** **Settings → Labs → Platform → a business → Data → Download export**, or
+`GET /api/platform/workspaces/[id]/export` (platform admins). A zip, streamed and read 500 rows at
+a time, so memory stays flat:
+
+- `data/<Model>.jsonl` for every table with the business's rows, `files/<Model>/<id>/<field>.<ext>`
+  for stored bytes (Press documents, receipts and other stored files), referenced from the row, `people.jsonl`
+  (the members' names and emails, archived members included) and `manifest.json` (counts, and what
+  was left out and why).
+- **Which tables** comes from the Prisma schema itself (`src/server/platform/workspace-scope.ts`):
+  a model is the business's if it has a `workspaceId`, or a required relation to a model that is.
+  A few loose parent ids (no relation in the schema) and 17 models that aren't business data
+  (User, OAuth, caches, Plans) are listed with a reason each. **A test fails if a new model is
+  neither scoped nor listed**, so a new table can't be missed silently.
+- **Secrets are left out**: any column named like a token, secret, password, hash, key or
+  credential, plus a named list (bank details, wiki share tokens, monitor headers, connector
+  config, HR's encrypted payload). A test fails if a new secret-looking column is in neither list.
+  Caches and embeddings that can be rebuilt are skipped. Nothing from another business goes in.
+- Each download writes `platform.workspace.exported` to the business's activity.
+
+**Delete a business.** Same Data section, or `GET` (what would go, and whether it may) and `POST
+{ confirmSlug }` on `/api/platform/workspaces/[id]/delete`.
+
+- Refused for Gitwork's workspace and for Demo Co (it has its own reset, §366). Refused until there
+  is an export from the last 24 hours. If `Workspace.suspendedAt` is in the schema, the business
+  must be suspended first as well; this is read from the schema, so it starts to apply when the
+  suspension work lands, with no change here.
+- The button opens the house `Modal`, where the business's slug has to be typed.
+- `platform.workspace.deleted` is written to **Gitwork's own activity** before anything is
+  deleted, with the counts, and marked done afterwards. A failure writes
+  `platform.workspace.delete_failed`.
+- Every row goes in **one transaction**, children before parents, in an order worked out from the
+  schema. People keep their accounts, since one person can belong to several businesses; their
+  membership of this business goes.
+
+Checked on `foundry_isolation`: `tests/isolation/business-data.test.ts` exports business B and
+compares every table's line count with the database, finds the `.docx` in the zip, and finds
+nothing of A's and no secret; then deletes B and counts every table before and after (through the
+schema, through raw SQL over every `workspaceId` column, and by the ids B had). B ends empty, A is
+unchanged apart from the one audit row, and a person in both keeps their account and their A
+membership. Removing one model from the delete makes it fail. Unit tests:
+`src/server/platform/__tests__/workspace-scope.test.ts`.

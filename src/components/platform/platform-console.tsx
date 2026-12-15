@@ -33,6 +33,7 @@ import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
 import { BusinessBilling } from "@/components/platform/business-billing";
 import { BusinessSuspension } from "@/components/platform/business-suspension";
+import { BusinessData } from "@/components/platform/business-data";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
 import { DemoWorkspacePanelBody } from "@/components/platform/demo-workspace-panel";
 
@@ -319,13 +320,14 @@ export function draftProblem(d: Draft): string | null {
   return null;
 }
 
-type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "activity";
+type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "data" | "activity";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "modules", label: "Modules" },
   { id: "ai", label: "AI keys" },
   { id: "signin", label: "Sign-in" },
   { id: "billing", label: "Billing" },
+  { id: "data", label: "Data" },
   { id: "activity", label: "Activity" },
 ];
 
@@ -566,6 +568,8 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <SignInDomains workspace={workspace} />
               ) : section === "billing" ? (
                 <BusinessBilling workspace={workspace} />
+              ) : section === "data" ? (
+                <BusinessData workspace={workspace} onDeleted={onClose} />
               ) : (
                 <div className="space-y-3">
                   {audit.isPending ? (

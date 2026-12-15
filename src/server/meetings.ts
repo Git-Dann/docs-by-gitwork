@@ -475,6 +475,12 @@ export async function linkActionItemTask(workspaceId: string, itemId: string, ta
     select: { id: true },
   });
   if (!item) return null;
+  // The task must be this business's too (§369): `taskId` is a loose id, so nothing else stops
+  // a Super Admin linking their own note to another business's task.
+  if (taskId !== null) {
+    const task = await prisma.task.findFirst({ where: { id: taskId, workspaceId }, select: { id: true } });
+    if (!task) return null;
+  }
   return prisma.meetingActionItem.update({ where: { id: itemId }, data: { taskId } });
 }
 
@@ -506,6 +512,12 @@ export async function removeMeetingDecision(workspaceId: string, meetingId: stri
 export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null) {
   const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true } });
   if (!meeting) return null;
+  // Only onto a client of the same business (§369). A Super Admin passes `assertClientAccess`
+  // for any id, so without this a meeting could be moved onto another business's client page.
+  if (clientId !== null) {
+    const client = await prisma.workspaceClient.findFirst({ where: { id: clientId, workspaceId }, select: { id: true } });
+    if (!client) return null;
+  }
   return prisma.meeting.update({ where: { id: meetingId }, data: { clientId } });
 }
 
