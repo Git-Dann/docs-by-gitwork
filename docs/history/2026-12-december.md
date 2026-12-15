@@ -5225,3 +5225,21 @@ with the client), and the Add client dialog previews the same names. Nothing mat
 the prefix, so existing `#client-…` channels keep working as they are; only new ones change. A
 custom name typed in still wins, and if the plain name is already taken in Slack the error says so
 and the client is still created, as before.
+
+## §351 — Edit client in sections, and Slack channels you can search
+
+The Edit client dialog was one long two-column form that scrolled inside the dialog, and both
+Slack fields were native selects of every channel in the workspace, with no way to search.
+
+- **Sections, not a scroll.** A rail down the side picks one short section at a time: Client,
+  Contact, Engagement, Slack & Drive, Product team and Notes. The pane keeps one height, so moving
+  between them doesn't resize the dialog, and every section still saves together with one Save. On
+  a phone the rail is a row of tabs along the top. The header shows the client's logo and name as
+  they stand in the form.
+- **Slack channels are searched, not scrolled** (`slack-channel-picker.tsx`). Type part of a name
+  and the list narrows. Channels Foundry is already in come first, the ones it would need inviting
+  to sit under their own heading, and each shows its member count. A private channel carries a
+  padlock icon instead of an emoji. Escape closes the list without closing the dialog.
+- It is now built on the house `Modal`, so it has the focus trap and Escape-to-close the
+  hand-rolled one lacked, and Retainer uses the shared `Switch`.
+- `/demo/portal` gets a mock Slack channel list, so the picker can be seen there.
