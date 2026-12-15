@@ -27,6 +27,7 @@ import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
+import { DISPATCH_HOME } from "@/lib/dispatch/page";
 
 export type SettingsSectionId =
   // My account
@@ -50,10 +51,6 @@ export type SettingsSectionId =
   | "checks"
   | "curator"
   | "foreman"
-  | "dispatch"
-  | "knowledge"
-  | "library"
-  | "tuning"
   | "appearance"
   | "mcp"
   | "agents-checks" // legacy — redirects to "agents"
@@ -69,10 +66,8 @@ export type SettingsSectionId =
   // Back-compat: the old "workspace" mega-section
   | "workspace";
 
-interface SectionDef {
-  id: SettingsSectionId;
-  /** Tab label inside its rail entry. */
-  label: string;
+/** Who may see a rail section (or a link-out row). */
+interface SectionGate {
   adminOnly?: boolean;
   /** Visible only to Super Admins (e.g. the role matrix editor). */
   superAdminOnly?: boolean;
@@ -90,6 +85,12 @@ interface SectionDef {
   billingOnly?: boolean;
 }
 
+interface SectionDef extends SectionGate {
+  id: SettingsSectionId;
+  /** Tab label inside its rail entry. */
+  label: string;
+}
+
 /**
  * One row in the settings rail. Related sections share a row and become tabs
  * on its page (Oct 2026: 19 rows became 9). Each section keeps its own URL,
@@ -102,6 +103,12 @@ interface RailEntry {
   label: string;
   icon: (props: React.ComponentProps<"svg">) => React.ReactNode;
   sections: SectionDef[];
+  /**
+   * A row that opens a page outside Settings (§371): it has no sections of its own, shows to
+   * whoever `gate` allows, and links to `href`. Dispatch is the one: its settings moved to
+   * /app/dispatch, and this row is still where people look for them.
+   */
+  linkOut?: { href: string; gate: SectionGate };
 }
 
 interface SectionGroup {
@@ -197,17 +204,15 @@ const GROUPS: SectionGroup[] = [
     label: "AI",
     entries: [
       // Its own row since 10 Dec 2026: Dispatch's settings, what it reads, and the files it was
-      // given were the last tabs under Automation, and Dan couldn't find them.
+      // given were the last tabs under Automation, and Dan couldn't find them. Since §371 the
+      // four tabs are Dispatch's own page; the row stays, as a link to it, for Super Admins.
       {
         id: "dispatch",
         label: "Dispatch",
         icon: ChatBubbleLeftRightIcon,
-        sections: [
-          { id: "dispatch", label: "Assistant", superAdminOnly: true },
-          { id: "knowledge", label: "Knowledge base", superAdminOnly: true },
-          { id: "library", label: "Library", superAdminOnly: true },
-          { id: "tuning", label: "Tuning", superAdminOnly: true },
-        ],
+        sections: [],
+        // Portal: /app/dispatch is Portal's page in the workspace-module map, as /api/dispatch is (§355).
+        linkOut: { href: DISPATCH_HOME, gate: { superAdminOnly: true, module: "clients" } },
       },
       {
         id: "automation",
@@ -262,6 +267,9 @@ export const RAIL_SECTION_IDS: SettingsSectionId[] = GROUPS.flatMap((g) =>
   g.entries.flatMap((e) => e.sections.map((s) => s.id)),
 );
 
+/** The rows that open a page outside Settings, as hrefs. Exported for tests. */
+export const RAIL_LINK_OUTS: string[] = GROUPS.flatMap((g) => g.entries.flatMap((e) => (e.linkOut ? [e.linkOut.href] : [])));
+
 /** Number of rows the rail can show. Exported for tests. */
 export const RAIL_ENTRY_COUNT = GROUPS.reduce((n, g) => n + g.entries.length, 0);
 
@@ -283,7 +291,7 @@ export function SettingsShell({
 
   const workspaceModules = account?.workspaceModules ?? null;
 
-  const canSee = (section: SectionDef) => {
+  const canSee = (section: SectionGate) => {
     if (section.module && !workspaceHasModule(section.module, workspaceModules)) return false;
     if (section.billingOnly) return !!account?.canManageBilling;
     if (section.superAdminOnly) return isSuper;
@@ -296,7 +304,7 @@ export function SettingsShell({
     ...group,
     visible: group.entries
       .map((entry) => ({ ...entry, visibleSections: entry.sections.filter(canSee) }))
-      .filter((entry) => entry.visibleSections.length > 0),
+      .filter((entry) => (entry.linkOut ? canSee(entry.linkOut.gate) : entry.visibleSections.length > 0)),
   })).filter((g) => g.visible.length > 0);
 
   const activeEntry = GROUPS.flatMap((g) => g.entries).find((e) =>
@@ -304,7 +312,8 @@ export function SettingsShell({
   );
   const tabs = activeEntry ? activeEntry.sections.filter(canSee) : [];
   const CurrentIcon = activeEntry?.icon;
-  const entryHref = (e: { visibleSections: SectionDef[] }) => `/app/settings/${e.visibleSections[0].id}`;
+  const entryHref = (e: { visibleSections: SectionDef[]; linkOut?: RailEntry["linkOut"] }) =>
+    e.linkOut ? e.linkOut.href : `/app/settings/${e.visibleSections[0].id}`;
 
   return (
     <div className="grid gap-6 xl:grid-cols-[200px_minmax(0,1fr)] xl:gap-10">

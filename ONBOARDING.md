@@ -233,11 +233,19 @@ npm run audit:clipping -- --self-test
   |---|---|---|---|
   | Portal | `/app/portal` | `/app/clients` | `clients` |
   | Care | `/app/care` | `/app/support` | `support` |
-  | Staff (was Code) | `/app/staff` | `/app/code`, `/app/codeclear/**` → redirect stubs (Developers `/app/staff/developers`, Hiring `/app/staff/hiring/**`) | `codeclear` |
-  | Docs | `/app/docs` | `/app/proposals` → redirects | `proposals` |
+  | Staff (was Code) | `/app/staff` | `/app/code`, `/app/codeclear/**` (Developers `/app/staff/developers`, Hiring `/app/staff/hiring/**`) | `codeclear` |
+  | Docs | `/app/docs` | `/app/proposals` | `proposals` |
 
   `MODULE_PATHS` in **`src/server/auth/module-gate.ts`** is the source of truth for which is
-  canonical, and for which permission gates each route.
+  canonical, and for which permission gates each route. **Moving a page? Redirect its old path in
+  `next.config.ts`** (`LEGACY_APP_REDIRECTS`, §371), not with a page that only calls `redirect()`:
+  the config carries the query string across and renders nothing, and
+  `src/__tests__/legacy-app-redirects.test.ts` fails if an old path stops landing. A page stub is
+  only for a redirect config can't express (Care's `/app/support/**` translates its query).
+
+  **Dispatch's settings live at `/app/dispatch`** (§371), not in Settings: its switch and AI
+  spend, knowledge base, library and Tune Dispatch, Super Admins only. Link there with
+  `dispatchHref()` from `src/lib/dispatch/page.ts`.
 
   **Docs holds two editors, not one** (§194): **Blocks** (`/app/docs/[id]`, the section builder)
   and **Press** (`/app/docs/press/[id]`, Word-compatible `.docx`). They share one library and one

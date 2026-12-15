@@ -26,7 +26,7 @@ describe("budgetStopReason", () => {
     expect(budget.hardStopMessage({ spentUsd: 99.99, budgetUsd: 100, period })).toBeNull();
     const over = budget.hardStopMessage({ spentUsd: 100, budgetUsd: 100, period });
     expect(over).toMatch(/December 2026 is used up \(\$100\.00 of \$100\.00\)/);
-    expect(over).toMatch(/Settings → Dispatch/);
+    expect(over).toMatch(/Dispatch → Settings/);
   });
 
   it("never stops when no budget is set", () => {

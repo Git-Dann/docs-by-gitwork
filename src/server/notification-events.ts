@@ -76,7 +76,7 @@ export const NOTIFICATION_EVENTS = [
   // The platform needs a look: a scheduled job stopped, the disk is filling, a backup failed
   // (src/server/ops-alert.ts)
   "system.ops_alert",
-  // AI spend has crossed 50/80/95% of the budget in Settings → Dispatch (src/server/dispatch/assistant/budget.ts)
+  // AI spend has crossed 50/80/95% of the budget in Dispatch → Settings (src/server/dispatch/assistant/budget.ts)
   "ai.budget_alert",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];

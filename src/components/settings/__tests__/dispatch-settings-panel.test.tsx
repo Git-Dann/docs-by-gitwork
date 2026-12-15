@@ -6,12 +6,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DispatchSettingsPanel } from "@/components/settings/dispatch-settings-panel";
 
 /**
- * Settings → Dispatch, from Dan's review (25 Nov 2026) and the Settings audit (10 Dec 2026):
+ * Dispatch → Settings, from Dan's review (25 Nov 2026) and the Settings audit (10 Dec 2026):
  *   - a connected key shows only Disconnect (no input, no Save next to it), and Disconnect asks
  *     first, because the key can't be shown again;
  *   - saving one thing spins only its own button (every button used to spin at once);
  *   - "count from" is a choice, Each month / From a date, and only the second shows a date field.
- * The Figma token moved to Settings → Knowledge base (knowledge-base-panel.test.tsx).
+ * The Figma token moved to Dispatch → Knowledge base (knowledge-base-panel.test.tsx).
  */
 
 const base = {
@@ -60,7 +60,7 @@ const spinning = () =>
   [...host.querySelectorAll("button")].filter((b) => b.querySelector(".animate-spin")).map((b) => b.textContent?.trim());
 const patches = () => fetchMock.mock.calls.filter(([, init]) => (init as RequestInit | undefined)?.method === "PATCH");
 
-describe("Settings → Dispatch", () => {
+describe("Dispatch → Settings", () => {
   it("the switch and AI spend only: no Figma, no link check", async () => {
     await render(base);
     const titles = [...host.querySelectorAll("h2")].map((h) => h.textContent);

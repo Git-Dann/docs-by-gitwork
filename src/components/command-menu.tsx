@@ -26,6 +26,7 @@ import { isCommandMenuShortcut, rankCommands, type CommandItem } from "@/lib/com
 import { normaliseQuery, type SearchGroup, type SearchHit, type SearchResponse } from "@/lib/global-search";
 import { apiFetch } from "@/lib/api";
 import { openDispatch } from "@/lib/dispatch/open";
+import { DISPATCH_HOME } from "@/lib/dispatch/page";
 import { useDispatchAvailable } from "@/hooks/use-dispatch";
 import { MY_WORK_KEY } from "@/hooks/use-my-work";
 import { parseQuickAdd } from "@/lib/my-work/quick-add";
@@ -106,6 +107,7 @@ export function CommandMenu({
   mapHref = (href) => href,
   searchRecords = true,
   canUseMyWork = false,
+  canManageDispatch = false,
 }: {
   pages: CommandPage[];
   canSeeClients: boolean;
@@ -116,6 +118,8 @@ export function CommandMenu({
   searchRecords?: boolean;
   /** Offer "Open My work" and "Add to my work" (§282). Internal people only; not the demo. */
   canUseMyWork?: boolean;
+  /** Offer Dispatch's page (§371): its settings, knowledge base, library and tuning. Super Admins. */
+  canManageDispatch?: boolean;
 }) {
   const queryClient = useQueryClient();
   const router = useRouter();
@@ -200,6 +204,16 @@ export function CommandMenu({
         action: "ask-dispatch",
       });
     }
+    if (canManageDispatch) {
+      out.push({
+        id: `page:${DISPATCH_HOME}`,
+        group: "Go to",
+        label: "Dispatch",
+        hint: "Settings, AI spend, knowledge base, library and tuning",
+        keywords: "dispatch settings budget spend knowledge base library tuning tune tests vocabulary",
+        href: DISPATCH_HOME,
+      });
+    }
     if (canUseMyWork) {
       out.push({ id: "page:/app/my-work", group: "Go to", label: "My work", hint: "Your own to-dos", keywords: "todo to-do list personal today", href: "/app/my-work" });
       out.push({
@@ -219,13 +233,14 @@ export function CommandMenu({
       action: "toggle-theme",
     });
     return out;
-  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork]);
+  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canManageDispatch]);
 
   const items = useMemo<EasyCommandItem[]>(() => {
     const iconFor = (item: CommandItem) => {
       if (item.group === "Go to") {
         if (item.href === "/app/settings") return Cog6ToothIcon;
         if (item.href === "/app/my-work") return CheckCircleIcon;
+        if (item.href === DISPATCH_HOME) return ChatBubbleLeftRightIcon;
         return pages.find((p) => p.href === item.href)?.icon ?? ArrowRightIcon;
       }
       if (item.group === "Clients") return BuildingOffice2Icon;

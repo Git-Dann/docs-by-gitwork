@@ -64,6 +64,6 @@ export function budgetAlertCopy(
 ): { title: string; body: string } {
   return {
     title: `AI spend has reached ${level}% of the ${formatBudgetUsd(budgetUsd)} budget`,
-    body: `${formatBudgetUsd(spentUsd)} of ${formatBudgetUsd(budgetUsd)} used ${period.label}, across every AI feature on the Anthropic key (Dispatch included). See Analytics → AI usage; the budget is in Settings → Dispatch.`,
+    body: `${formatBudgetUsd(spentUsd)} of ${formatBudgetUsd(budgetUsd)} used ${period.label}, across every AI feature on the Anthropic key (Dispatch included). See Analytics → AI usage; the budget is in Dispatch → Settings.`,
   };
 }

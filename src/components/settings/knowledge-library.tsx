@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Dispatch → Library (§245): the files Dispatch reads, uploaded by Super Admins.
+ * Dispatch → Library (§245): the files Dispatch reads, uploaded by Super Admins.
  * Dan, 9 Dec 2026, from a Figma reference: "a UI similar to this, where we can upload information
  * to be used". Drop files in; each is read (scans and pictures by Claude) and split into passages
  * Dispatch can search and quote; the table shows each file's state, who it's read for and how

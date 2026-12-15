@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 
 /**
@@ -43,10 +43,9 @@ describe("client-scoped page titles", () => {
     expect(src).toContain("sessionClientName(");
   });
 
-  it("the legacy /app/clients/[slug] redirect stub does NOT query for a title", () => {
-    // It redirects; a title would never render, and the lookup would be a wasted
-    // query on every hit of an old bookmark.
-    const src = readFileSync(join(ROOT, "src/app/(app)/app/clients/[slug]/page.tsx"), "utf8");
-    expect(src).not.toContain("generateMetadata");
+  it("the legacy /app/clients/[slug] is a config redirect, with no page to query for a title", () => {
+    // It redirects (next.config.ts since §371); a title would never render, and a lookup would be
+    // a wasted query on every hit of an old bookmark. There is no page left to add one to.
+    expect(existsSync(join(ROOT, "src/app/(app)/app/clients"))).toBe(false);
   });
 });

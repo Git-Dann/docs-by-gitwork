@@ -1,6 +1,6 @@
 /**
- * Dispatch's library (§245): store, read, find. Super Admins manage it in Settings → Knowledge
- * base; Dispatch reads it through library_search / library_read, for Admins (or for everyone,
+ * Dispatch's library (§245): store, read, find. Super Admins manage it in Dispatch → Library
+ * (/app/dispatch/library, §371); Dispatch reads it through library_search / library_read, for Admins (or for everyone,
  * file by file).
  *
  * ⚠️ `LibraryFile.file` holds the upload itself (up to 20 MB) and `text` up to 2M characters.

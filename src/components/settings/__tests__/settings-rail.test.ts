@@ -1,7 +1,8 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { RAIL_ENTRY_COUNT, RAIL_SECTION_IDS } from "@/components/settings/settings-shell";
+import { RAIL_ENTRY_COUNT, RAIL_LINK_OUTS, RAIL_SECTION_IDS } from "@/components/settings/settings-shell";
+import { DISPATCH_HOME } from "@/lib/dispatch/page";
 
 /**
  * The rail is a plain grouped list, one line per row (Dec 2026); closely related sections share
@@ -14,7 +15,6 @@ const RENDERED_SECTIONS = [
   "onboarding", "launchpad",
   "people",
   "integrations", "mcp", "developer", "dependencies",
-  "dispatch", "knowledge", "library", "tuning",
   "agents", "checks", "curator", "foreman",
   "labs",
   "audit", "privacy",
@@ -35,6 +35,13 @@ describe("settings rail", () => {
 
   it("lists each section once", () => {
     expect(new Set(RAIL_SECTION_IDS).size).toBe(RAIL_SECTION_IDS.length);
+  });
+
+  it("keeps the Dispatch row, as a link to Dispatch's own page (§371)", () => {
+    // Dispatch's settings, knowledge base, library and tuning left Settings for /app/dispatch. The
+    // row stays because it is where people look for them (it got its own row for that, §250).
+    expect(RAIL_LINK_OUTS).toEqual([DISPATCH_HOME]);
+    for (const id of ["dispatch", "knowledge", "library", "tuning"]) expect(RAIL_SECTION_IDS).not.toContain(id);
   });
 
   it("stays short enough to scan: one line a row, no more than 15 rows", () => {

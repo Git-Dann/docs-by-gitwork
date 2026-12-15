@@ -238,10 +238,18 @@ The sidebar uses different labels from the URL routes — mapping below.
 >
 > | Canonical | Legacy (still resolves) |
 > |---|---|
-> | `/app/portal` | `/app/clients` → `redirect()` stubs |
-> | `/app/care` | `/app/support` → query-preserving `redirect()` stub (§42.16) |
-> | `/app/staff` | `/app/code` and `/app/codeclear/**` → query-preserving `redirect()` stubs (§87.1) |
-> | `/app/docs` | `/app/proposals` → `redirect()` stubs |
+> | `/app/portal` | `/app/clients(/[slug])` → `next.config.ts` redirect (§371) |
+> | `/app/care` | `/app/support/**` → query-translating `redirect()` page stubs (§42.16) |
+> | `/app/staff` | `/app/code` and `/app/codeclear/**` → `next.config.ts` redirects (§371), except `/app/codeclear/archived`, a page stub (§87.1) |
+> | `/app/docs` | `/app/proposals/**` → `next.config.ts` redirects (§371) |
+>
+> **Legacy /app paths are `next.config.ts` redirects** (`LEGACY_APP_REDIRECTS`, §371): temporary
+> (307), query string carried across, run before the middleware so only the new page is gated.
+> A `redirect()` page stub stays only where config can't do the same thing: `/app/support/**`
+> (translates its query), `/app/codeclear/archived` (its target has its own query),
+> `/app/messages/[id]` (a live notification link, id → `?open=`). `MODULE_PATHS` keeps the legacy
+> prefixes on purpose. `src/__tests__/legacy-app-redirects.test.ts` fails if an old path stops
+> landing on a real page in one hop, or lands somewhere less gated.
 >
 > Note the **server module name is a third thing again** and doesn't match either: Portal →
 > `clients`, Care → `support`, Code → `codeclear`, Docs → `proposals`. The `Server module` column
@@ -267,7 +275,8 @@ The sidebar uses different labels from the URL routes — mapping below.
 | **Study** (tool) | `/app/study` | `src/server/study*.ts` + `study-agents/` | AI user research — multi-agent persona interviews, synthesis, reports. **No sidebar item** — surfaced as an optional tool inside Pulse (see §26). Routes/API/models unchanged at `/app/study` · `/api/study` |
 | **Monitors** | `/app/monitors` | `src/server/wiki-monitor-board.ts` (`loadMonitorBoard`) | Every client's uptime monitors and open incidents on one page. The monitors themselves still live in each client's wiki. Gated by the `monitors` module perm: Staff + Admin by default, granted per developer. Internal-only (no guests). See §108 |
 | **Backstage** | `/app/backstage` | `src/server/backstage.ts` + `backstage-holidays.ts` | Internal Gitwork ops umbrella — v1 covers staff leave booking + expenses tracking + staffing alerts on HQ. Future tools slot in as `/app/backstage/<slug>` |
-| **Settings** | `/app/settings` | — | AI provider config, rate card, workspace branding |
+| **Settings** | `/app/settings` | — | AI provider config, rate card, workspace branding. `/app/settings` itself redirects to `/app/settings/account` (next.config.ts) |
+| **Dispatch** (feature) | `/app/dispatch` · `/knowledge` · `/library` · `/tuning` | `src/server/dispatch/` · `src/lib/dispatch/page.ts` | Dispatch's own page (§371): **Settings** (the switch, AI spend and budget, Slack health), **Knowledge base** (§244), **Library** (§245), **Tuning** (Tune Dispatch, §304–§325; `?view=tests` opens on Test questions). Was a Settings row (§250); the old `/app/settings/dispatch|knowledge|library|tuning` URLs redirect here with their query. **Super Admins only**, checked by the page on a live DB role read, as the Settings row was; gated on Portal in `MODULE_PATHS` and the workspace-module map (Dispatch reads the client book; `/api/dispatch` is Portal's too, §355). **No sidebar item**: reached from the Settings rail's Dispatch row (now a link out), the AI spend card, a cog in the Dispatch panel's header and ⌘K. The assistant itself is still the panel every page opens; there is no full-page chat |
 | **Proof** | `/app/proof` | `src/server/proof.ts` | Document sign-off workflow — currently **hidden from nav** (commented out in app-shell.tsx) |
 | **Rate Card** | `/app/settings` (tab) | `src/server/rate-card.ts` | People rates used in proposal costing |
 
@@ -299,6 +308,11 @@ The sidebar uses different labels from the URL routes — mapping below.
 
 `/app/<name>` is for a **main product** — its own sidebar item and module permission.
 Anything else gets an entry point, not a namespace:
+
+- **A feature that needs a whole page** (My work, Money, Dispatch's settings, §371) → its own
+  `/app/<name>` with **no sidebar item**, reached from where people already look for it (an HQ
+  card, a Settings rail row that links out, ⌘K), and a gate decided on purpose in `MODULE_PATHS`
+  or the allow-lists.
 
 - **A feature of a product** → surfaced inside that product. Decks are made in Docs
   (+ New → Deck); Study sits inside Pulse; Scribe is a panel on the client detail page.
@@ -337,15 +351,15 @@ src/
     (app)/app/                    ← All platform app routes (wrapped in AppShell sidebar)
       page.tsx                    ← Foundry HQ dashboard
       pulse/                      ← Pulse pages
-      codeclear/                  ← CodeClear pages
-      proposals/                  ← Docs / Proposal builder pages
+      staff/                      ← Staff pages (was codeclear/: one stub left, the rest are next.config redirects, §371)
+      docs/                       ← Docs pages (proposals/ is gone: next.config redirects, §371)
       docs/press/                 ← Press (.docx) editor (§194; Grid parked, §247)
-      clients/                    ← Portal / Client pages
+      portal/                     ← Portal / Client pages (clients/ is gone: next.config redirects, §371)
       care/                       ← Care pages (support/ is redirect stubs only, §149)
       study/                      ← Study pages
       proof/                      ← Proof pages (built, nav hidden)
-      settings/                   ← Settings page
-      account-settings/           ← Account settings
+      settings/                   ← Settings page (Dispatch's tabs moved to dispatch/, §371)
+      dispatch/                   ← Dispatch's page: settings, knowledge base, library, tuning (§371)
     api/                          ← REST API routes (all gated by middleware)
       pulse/scans/                ← Pulse scan CRUD + run/stream/cancel/fix-agent/share
       pulse/monitors/             ← GitHub monitors CRUD
@@ -1119,3 +1133,4 @@ be resolved by reading. Do not renumber either one.
 - **§364** — The knowledge layer: one search over what Foundry holds, by words and by meaning
 - **§365** — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
 - **§366** — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
+- **§371** — Dispatch gets its own page, and the old /app addresses are config redirects

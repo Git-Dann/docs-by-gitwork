@@ -38,7 +38,7 @@ import { AppLogo } from "@/components/brand/app-logo";
 import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
 import { avatarPosition, resolveAvatar } from "@/lib/avatar";
 import { useAccount } from "@/hooks/use-account";
-import { isAtLeast, isExternalRole } from "@/types/auth";
+import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useViewAs, type ViewAsRole, type ViewAsUser } from "@/lib/view-as";
 import { listTeamMembers } from "@/lib/api";
@@ -534,6 +534,7 @@ export function AppShell({
         canSeeClients={primaryNav.some((item) => item.href === "/app/portal")}
         canSeeDocs={primaryNav.some((item) => item.href === "/app/docs")}
         canUseMyWork={Boolean(account.data) && !isExternalRole(account.data?.role ?? "")}
+        canManageDispatch={isSuperAdmin(account.data?.role ?? "") && workspaceHasModule("clients", workspaceModules)}
       />
     </div>
   );

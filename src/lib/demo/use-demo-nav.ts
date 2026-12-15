@@ -33,6 +33,9 @@ export function demoHrefFor(href: string): string | null {
     [/^\/app\/backstage\/?(?:[?#].*)?$/, "/demo/backstage"],
     [/^\/app\/staff\/suppliers\/?(?:[?#].*)?$/, "/demo/staff/suppliers"],
     [/^\/app\/staff\/?(?:[?#].*)?$/, "/demo/staff"],
+    // Dispatch's page (§371): the demo has its Knowledge base and Library, on one page.
+    [/^\/app\/dispatch\/knowledge\/?(?:[?#].*)?$/, "/demo/knowledge"],
+    [/^\/app\/dispatch\/library\/?(?:[?#].*)?$/, "/demo/knowledge?tab=library"],
   ];
   for (const [re, target] of simple) if (re.test(href)) return target;
   const staffPerson = href.match(/^\/app\/staff\/([^/?#]+)$/);

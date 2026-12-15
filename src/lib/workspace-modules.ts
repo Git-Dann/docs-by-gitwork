@@ -80,7 +80,8 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     description: "Clients, projects, tasks and client wikis",
     // /app/monitors reads the uptime monitors that live in client wikis, so a business
     // without Portal has none to show.
-    pagePrefixes: ["/app/portal", "/app/clients", "/app/projects", "/app/monitors", "/app/money"],
+    // /app/dispatch is Dispatch's settings page (§371): Portal's, like /api/dispatch below.
+    pagePrefixes: ["/app/portal", "/app/clients", "/app/projects", "/app/monitors", "/app/money", "/app/dispatch"],
     // Dispatch and Foreman read the client book: Dispatch's own permission already needs
     // Portal (src/server/mcp/tool-modules.ts), and Foreman watches client delivery (§355).
     apiPrefixes: ["/api/monitors", "/api/money", "/api/dispatch", "/api/foreman"],

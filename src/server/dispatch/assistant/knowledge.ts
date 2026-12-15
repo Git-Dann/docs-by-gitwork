@@ -1,5 +1,5 @@
 /**
- * Settings → Knowledge base (§244): the state of every source in Dispatch's data pool. Whether it's
+ * Dispatch → Knowledge base (§244): the state of every source in Dispatch's data pool. Whether it's
  * connected, how much is in it, whether a Super Admin has switched it off, and when it was last
  * used (Dispatch read it) or last synced (Scribe's meeting notes and Pulse scans come into Foundry
  * on their own). Read-only; the switches are saved through the Dispatch settings route.

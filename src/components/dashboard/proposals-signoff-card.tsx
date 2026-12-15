@@ -24,7 +24,7 @@ export function ProposalsSignoffCard() {
           {" // SIGN-OFF"}
         </span>
         <Link
-          href="/app/proposals"
+          href="/app/docs"
           className="widget-header__status inline-flex items-center gap-1 transition-colors hover:text-[var(--brand-700)]"
         >
           {awaiting.length > 0 ? `${awaiting.length} waiting` : "Docs"} <ArrowRightIcon className="h-3 w-3" />
@@ -41,7 +41,7 @@ export function ProposalsSignoffCard() {
             {awaiting.slice(0, 6).map((p) => (
               <Link
                 key={p.id}
-                href={`/app/proposals/${p.id}`}
+                href={`/app/docs/${p.id}`}
                 className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border-2)] bg-white px-3 py-2 transition hover:bg-[var(--surface-1)]"
               >
                 <div className="min-w-0">
@@ -54,7 +54,7 @@ export function ProposalsSignoffCard() {
               </Link>
             ))}
             {awaiting.length > 6 ? (
-              <Link href="/app/proposals" className="block text-center text-[11px] font-medium text-[var(--brand-700)] hover:underline">
+              <Link href="/app/docs" className="block text-center text-[11px] font-medium text-[var(--brand-700)] hover:underline">
                 +{awaiting.length - 6} more →
               </Link>
             ) : null}

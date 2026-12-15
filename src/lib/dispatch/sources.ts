@@ -4,7 +4,7 @@
  * is all connected and working, and when it was last synced, where its integrations are… add
  * more/less integrations… a data pool".
  *
- * Every Dispatch tool belongs to exactly one source (a test keeps it so). Settings → Knowledge
+ * Every Dispatch tool belongs to exactly one source (a test keeps it so). Dispatch → Knowledge
  * base lists these, shows each one's state, and can switch one off; a switched-off source's tools
  * refuse, with the reason, so the model says what it can't reach. Pure.
  */
@@ -35,7 +35,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "Clients, tasks, releases, the Board, wiki, documents, requests, Launchpad, estimates, monitors, Pulse, code handover and the team. Admins reach every action.",
     how: "live",
     readAs: "The person asking, with their own permissions",
-    connectAt: { label: "Always on", href: "/app/settings/dispatch" },
+    connectAt: { label: "Always on", href: "/app/dispatch" },
     canSwitchOff: false,
     tools: [
       "project_overview", "my_work", "find_tasks", "get_task", "search_project", "get_wiki_page", "get_document",
@@ -50,7 +50,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "Files uploaded here by a Super Admin: policies, contracts, price lists, manuals, handbooks, spreadsheets, scans.",
     how: "synced",
     readAs: "Admins and Super Admins, or everyone at Gitwork, file by file",
-    connectAt: { label: "Settings → Dispatch → Library", href: "/app/settings/library" },
+    connectAt: { label: "Dispatch → Library", href: "/app/dispatch/library" },
     canSwitchOff: true,
     tools: ["library_search", "library_read"],
   },
@@ -70,7 +70,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "Each client's Drive folder and its guide; for admins, everything in Drive they can open.",
     how: "live",
     readAs: "The person's own Google account, so Drive's sharing decides",
-    connectAt: { label: "Account settings → Google", href: "/app/account-settings" },
+    connectAt: { label: "Account settings → Google", href: "/app/settings/account" },
     canSwitchOff: true,
     tools: ["search_drive", "read_drive_file", "client_guide", "drive_search", "drive_read"],
   },
@@ -80,7 +80,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "For admins, their own email: search it and read a thread. Never anyone else's mailbox, never in a channel.",
     how: "live",
     readAs: "The person's own Google account, their own mailbox only",
-    connectAt: { label: "Account settings → Google", href: "/app/account-settings" },
+    connectAt: { label: "Account settings → Google", href: "/app/settings/account" },
     canSwitchOff: true,
     tools: ["gmail_search", "gmail_read"],
   },
@@ -100,7 +100,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "The person's own upcoming meetings, and which are with the client.",
     how: "live",
     readAs: "The person's own Google account",
-    connectAt: { label: "Account settings → Google", href: "/app/account-settings" },
+    connectAt: { label: "Account settings → Google", href: "/app/settings/account" },
     canSwitchOff: true,
     tools: ["my_calendar"],
   },
@@ -120,7 +120,7 @@ export const KNOWLEDGE_SOURCES: readonly KnowledgeSource[] = [
     covers: "The designs linked on each client in Portal: frames, their words, pictures of them.",
     how: "live",
     readAs: "The workspace's Figma token",
-    connectAt: { label: "Settings → Knowledge base → Figma", href: "/app/settings/knowledge" },
+    connectAt: { label: "Dispatch → Knowledge base → Figma", href: "/app/dispatch/knowledge" },
     canSwitchOff: true,
     tools: ["figma_frames", "figma_image", "check_links"],
   },
@@ -163,11 +163,11 @@ export function disabledSources(raw: unknown): SourceId[] {
 /** What a tool says when its source is switched off. */
 export function sourceOffMessage(id: SourceId): string {
   const s = KNOWLEDGE_SOURCES.find((x) => x.id === id);
-  return `${s?.label ?? id} is switched off for Dispatch (Settings → Knowledge base). Say you can't look there right now, and that a Super Admin can switch it back on.`;
+  return `${s?.label ?? id} is switched off for Dispatch (Dispatch → Knowledge base). Say you can't look there right now, and that a Super Admin can switch it back on.`;
 }
 
 /**
- * Sources that aren't built yet. Settings → Knowledge base names them in one line under the
+ * Sources that aren't built yet. Dispatch → Knowledge base names them in one line under the
  * Sources table ("Planned: Notion, ClickUp, … Ask if you need one."); they were a grid of logo
  * tiles until the Dec 2026 Settings audit, which hid things that don't work yet. Building one means
  * a connection and tools, then moving it up into KNOWLEDGE_SOURCES.

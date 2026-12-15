@@ -78,7 +78,7 @@ export interface ToolContext {
   conversationId: string;
   /** Pictures this question may still bring in; tools that return one take a slot first. */
   imagesLeft: number;
-  /** Knowledge sources a Super Admin switched off (Settings → Knowledge base, §244). */
+  /** Knowledge sources a Super Admin switched off (Dispatch → Knowledge base, §244). */
   disabledSources?: readonly string[];
 }
 
@@ -1638,7 +1638,7 @@ const lastNoted = new Map<string, number>();
 const NOTE_EVERY_MS = 5 * 60 * 1000;
 
 /**
- * Records that Dispatch used a knowledge source, for Settings → Knowledge base's "last used"
+ * Records that Dispatch used a knowledge source, for Dispatch → Knowledge base's "last used"
  * (§244). At most one row every few minutes per source, and never in the way of an answer.
  */
 function noteSourceUse(workspaceId: string, source: string): void {
@@ -1673,7 +1673,7 @@ export async function runTool(
     if (!parsed.success) {
       return { text: `That input wasn't right: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`, isError: true };
     }
-    // A source switched off in Settings → Knowledge base (§244): its tools say so instead.
+    // A source switched off in Dispatch → Knowledge base (§244): its tools say so instead.
     const { sourceOfTool, sourceOffMessage } = await import("@/lib/dispatch/sources");
     const source = sourceOfTool(name);
     if (ctx?.disabledSources?.includes(source)) return { text: sourceOffMessage(source), isError: true };

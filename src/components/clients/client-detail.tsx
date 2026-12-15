@@ -2979,7 +2979,7 @@ function SlackActivityBody({
         {reason === "no_token" ? (
           <p className="text-sm text-[var(--text-3)]">
             No Slack bot token is set up.{" "}
-            <Link href="/app/settings" className="text-[var(--brand-700)] hover:underline">
+            <Link href="/app/settings/integrations" className="text-[var(--brand-700)] hover:underline">
               Add one in Settings
             </Link>
           </p>

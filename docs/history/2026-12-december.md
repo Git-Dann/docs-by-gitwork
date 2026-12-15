@@ -5704,3 +5704,100 @@ with a shorter banner and a smaller photo, and no longer forced square.
 A chart where nobody reports to anyone yet was laid out as one long row, which ran off the card
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
+
+## §371 — Dispatch gets its own page, and the old /app addresses are config redirects
+
+Two tidy-ups from the platform review.
+
+**Dispatch's page.** Its switch and AI spend, knowledge base (§244, §288), library (§245, §303) and
+Tune Dispatch (§304 to §325) were four tabs on a Settings row (§250). They are now one page:
+
+- **`/app/dispatch`** opens on **Settings** (the switch, the budget and spend, the Anthropic Admin
+  key, Slack's week); **`/knowledge`**, **`/library`** and **`/tuning`** are the other three tabs,
+  each its own URL, drawn as the Settings rail's segmented control (it wraps on a phone). An "Ask
+  Dispatch" button beside the tabs opens the panel. There is no full-page chat to give a tab to:
+  the assistant is the panel every page opens, and this page is where it's set up. `?view=tests`
+  on Tuning opens on Test questions. The tabs and their URLs are one list in
+  `src/lib/dispatch/page.ts`; the panels themselves didn't move (`src/components/settings/`).
+- **Who sees it: Super Admins, as before.** The page reads the role live from the database, as
+  the Settings row did, and shows a "Super Admins only" card to anyone else. At the gate it's
+  Portal's, in `MODULE_PATHS` and in the workspace-module map: Dispatch reads the client book, its
+  own permission needs Portal (`tool-modules.ts`) and `/api/dispatch` was already Portal's (§355).
+  That keeps a guest, or a developer without Portal, off it before the page is reached.
+- **No sidebar item.** The sidebar is products only (§40) and Dispatch is a feature. It's reached
+  from where people already looked: the **Settings rail keeps its Dispatch row**, now a link out
+  (`linkOut` on a rail entry), because that row exists precisely so it could be found (§250); the
+  **AI spend card** in the sidebar footer; a **cog in the Dispatch panel's header** (Super Admins,
+  not in the demo); and **⌘K** ("Dispatch", Super Admins in a business with Portal). CLAUDE.md §4a
+  now says how a feature that needs a whole page is placed (My work, Money, this).
+- **Old links still land.** `/app/settings/dispatch`, `/knowledge`, `/library` and `/tuning`
+  redirect to the new tabs in `next.config.ts`, query string included (an old `?tab=library` on
+  the knowledge base still ends on the Library). The Settings page no longer opens them itself.
+  Every link in the app now names the new place: Needs you's review item and its failing-tests item
+  (which opens on Test questions), the AI spend card, the knowledge sources' "connect at" links, and
+  the knowledge base's own Library hop. No Slack message, email or MCP tool linked to the old URLs;
+  their text ("Settings → Dispatch", "Settings → Knowledge base → Figma") now says "Dispatch →
+  Settings" and "Dispatch → Knowledge base → Figma", including what Dispatch tells someone when the
+  budget stops it and the budget alert's body. Snoozed Needs you items keep their fingerprints.
+
+**The redirect stubs.** 25 of the 90 pages under `/app` did nothing but call `redirect()`. 20 are
+now `next.config.ts` redirects (`LEGACY_APP_REDIRECTS`) and their files are gone; 5 stay.
+
+| Old path | Lands on | Now | Why |
+|---|---|---|---|
+| `/app/settings` | `/app/settings/account` | config | plain |
+| `/app/account-settings` | `/app/settings/account` | config | plain |
+| `/app/team` | `/app/settings/people` | config | was two hops, via `/app/settings/team` |
+| `/app/clients` | `/app/portal` | config | plain |
+| `/app/clients/[slug]` | `/app/portal/[slug]` | config | plain |
+| `/app/proposals` | `/app/docs` | config | plain |
+| `/app/proposals/[id]` | `/app/docs/[id]` | config | plain |
+| `/app/proposals/[id]/preview` | `/app/docs/[id]/preview` | config | plain |
+| `/app/proposals/[id]/print` | `/app/docs/[id]/print` | config | plain |
+| `/app/code` | `/app/staff` | config | its stale "Code" link-preview image went with it |
+| `/app/staff/hiring` | `/app/staff/hiring/pipeline` | config | Hiring opens on Pipeline |
+| `/app/codeclear` | `/app/staff/hiring/pipeline` | config | was two hops, via `/app/staff/hiring` |
+| `/app/codeclear/pipeline` | `/app/staff/hiring/pipeline` | config | query-preserving stub (§87.1); config keeps the query too |
+| `/app/codeclear/candidates` | `/app/staff/developers` | config | as above |
+| `/app/codeclear/candidates/[id]` | `/app/staff/hiring/candidates/[id]` | config | as above |
+| `/app/codeclear/devsignal` | `/app/staff/hiring/devsignal` | config | as above |
+| `/app/codeclear/devsignal/[assessmentId]` | `/app/staff/hiring/devsignal/[id]` | config | as above |
+| `/app/codeclear/devsignal/challenges`, `/model`, `/notice` | the same names under `/app/staff/hiring/devsignal` | config | one rule with the assessment's: the names didn't change |
+| `/app/codeclear/archived` | `/app/staff?view=archived` | **stub** | its target has its own query; the stub appends the old link's, a config merge would let the target's win |
+| `/app/messages/[id]` | `/app/messages?open=[id]` | **stub** | not a legacy path: every notification links here, and it turns the id into a query |
+| `/app/support` | Care's section for `?client=&tab=&panel=` | **stub** | translates the query, not copies it (§42.16); Care is hidden, so it ends on HQ (§277) |
+| `/app/support/[...rest]` | as above | **stub** | as above |
+| `/app/support/reports/[reportId]` | `/app/care/reports/[id]` | **stub** | translates the query too |
+
+What a config redirect is, against the stub it replaced: also 307 (`permanent: false`, as
+`redirect()` was), so nothing is cached for good; the query string is carried across, where 11 of
+these stubs dropped it; nothing renders, so there's no server render per hit. It runs before the
+middleware, so the old path itself is never gated: it only sends you on, and the new page is gated
+exactly as before. Signed out, sign-in now returns you to the new address. Next's matching is
+case-insensitive, so `/app/Clients` now redirects too, where it was a 404.
+
+Kept on purpose: `MODULE_PATHS` and the workspace-module map still list the legacy prefixes (they
+gate the stubs that remain, and would gate any that came back); `src/server/proof.ts`'s absolute
+`/app/proof?…` URLs are a real page, untouched. **Nothing was deleted without a redirect in its
+place**: a link shared with a client lives for years, and every one of these could be in a Slack
+message, an email or a bookmark. Not done: the Settings page's own section aliases
+(`/app/settings/team`, `/roles`, `/branding`, `/content`, `/connected-apps`, `/agents-checks`,
+`/analytics`) are still `redirect()` calls inside its dynamic page, and still drop the query; they
+were never page files, and moving them is a separate change. Internal links that used a legacy path
+(the Docs sign-off card, the old Code widget, a Slack-token prompt) now use the canonical one.
+
+Checked: `src/__tests__/legacy-app-redirects.test.ts` reads `next.config.ts`'s own list and checks
+every old path lands on its canonical page with its query string, in one hop, on a page that exists,
+with nothing left at the old path, no rule shadowed by an earlier one, and the same module gate as
+before (or a narrower one: `/app/codeclear` and its candidates were Staff's and land in Hiring, as
+their stubs did). The same list was loaded through Next's own config loader and run through Next's
+own matcher (`getPathMatch` and `prepareDestination`): a repeated query parameter survives, an
+unmatched path is left alone. `src/lib/dispatch/__tests__/page.test.ts` covers which URL opens which
+tab and fails if anything in `src` links to the old Settings tabs; `module-gate.test.ts`,
+`settings-rail.test.ts`, `needs-you.test.ts`, `demo-href.test.ts`, `workspace-modules.test.ts`,
+`legacy-redirect.test.ts`, `staff.test.ts` and `page-title-wiring.test.ts` were updated to match.
+Not seen in a browser: `/app/dispatch` is behind sign-in and there is no staging. To check by hand,
+as a Super Admin at 390px, 768px and 1280px: the four tabs wrap without clipping and "Ask Dispatch"
+drops under them on a phone; each tab's panel loads; the Settings rail's Dispatch row, the AI spend
+card, the panel's cog and ⌘K "Dispatch" all open the page; `/app/settings/tuning?view=tests` lands
+on Tuning's Test questions; and as an Admin, `/app/dispatch` shows the "Super Admins only" card.

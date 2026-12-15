@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Settings → Dispatch (Super Admins, §156): the switch that releases the assistant to the team, and
+ * Dispatch → Settings (Super Admins, §156): the switch that releases the assistant to the team, and
  * AI spend: the meter, the budget the hourly check alerts against, and the Anthropic Admin key that
  * makes those figures Anthropic's own. The Figma token and the link check live with the sources on
- * Settings → Knowledge base (Dec 2026 Settings audit).
+ * Dispatch → Knowledge base (Dec 2026 Settings audit).
  */
 
 import { useState } from "react";

@@ -1,6 +1,6 @@
 /**
  * Dispatch over MCP (§345): ask it, read and tidy your own chats, rate an answer, confirm what it
- * proposed, and, for Super Admins, everything in Settings → Dispatch: the switch and budget, the
+ * proposed, and, for Super Admins, everything on Dispatch's page (/app/dispatch, §371): the switch and budget, the
  * knowledge base, the library, the reviews queue, and Tune Dispatch (vocabulary, answer rules,
  * approved answers, test questions, publish and restore).
  *
@@ -339,11 +339,11 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
       },
     },
 
-    // ── Super Admins: Settings → Dispatch ──────────────────────────────────────────────────
+    // ── Super Admins: Dispatch → Settings ──────────────────────────────────────────────────
     {
       name: "get_dispatch_settings",
       description:
-        "Settings → Dispatch: whether the assistant is switched on for everyone, the AI budget and what's spent, " +
+        "Dispatch → Settings: whether the assistant is switched on for everyone, the AI budget and what's spent, " +
         "whether Figma and Anthropic billing are connected (never the keys), and the last week in Slack. Super Admins only.",
       inputSchema: obj({}),
       handler: async (user) => {
@@ -354,7 +354,7 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
     {
       name: "update_dispatch_settings",
       description:
-        "Change Settings → Dispatch: switch the assistant on or off for everyone (app panel and Slack), the AI " +
+        "Change Dispatch → Settings: switch the assistant on or off for everyone (app panel and Slack), the AI " +
         "budget in US dollars, the date a one-off budget counts from (null for each calendar month), whether " +
         "Dispatch stops once spend reaches the budget (budgetHardStop), and the " +
         "knowledge sources switched off (get_dispatch_knowledge lists them). Keys are connected in Settings, never " +

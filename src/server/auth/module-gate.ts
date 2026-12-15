@@ -57,6 +57,12 @@ export const MODULE_PATHS: Array<{ prefix: string; module: string }> = [
   { prefix: "/app/proof", module: "proposals" }, // document sign-off — nav-hidden (§11)
   { prefix: "/app/templates", module: "proposals" }, // document templates
   { prefix: "/app/projects", module: "clients" }, // Foundry project detail
+  // Dispatch's own page (§371): its settings, knowledge base, library and tuning, which were a
+  // Settings row. Portal, because Dispatch's own permission needs Portal (src/server/mcp/
+  // tool-modules.ts) and /api/dispatch is Portal's in the workspace-module map (§355). The page
+  // itself then admits Super Admins only, read live, as the Settings row did; this entry is what
+  // keeps a guest, or a developer without Portal, off it at the gate.
+  { prefix: "/app/dispatch", module: "clients" },
   // Starters is NOT here — it's Super-Admin-ONLY, enforced by a dedicated role check in
   // the middleware that runs before this gate.
 ];

@@ -140,7 +140,7 @@ Behind `dispatchConfig.assistantEnabled` (default **off**; Super Admins can use 
 With it on, a person with `dispatch.use` gets the assistant both in the app (the right-hand panel)
 and in Slack; everyone else, and anything that isn't about one client, keeps the answer above.
 
-All of this is set in **Settings → Dispatch** (Super Admins), stored in `dispatchConfig`:
+All of this is set in **Dispatch → Settings** (Super Admins), stored in `dispatchConfig`:
 
 | Key | Default | Meaning |
 |---|---|---|
@@ -158,9 +158,9 @@ The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`)
    that key, whatever the workspace's own model setting says: Claude Haiku 5.5 for most chats,
    Claude Sonnet 5.5 for code and design-against-build chats (see Cost below).
 3. For code questions, the server's `GITHUB_TOKEN` must be able to read the clients' repos.
-   For design questions, add a Figma token in Settings → Knowledge base (the Figma row) from an account that can see
+   For design questions, add a Figma token in Dispatch → Knowledge base (the Figma row) from an account that can see
    the clients' files.
-4. Switch it on in Settings → Dispatch.
+4. Switch it on in Dispatch → Settings.
 
 To try it as a particular developer first, use view-as (Super Admins): Dispatch works in the
 preview while the switch is off, with exactly that person's access. Chats made while previewing
@@ -175,7 +175,7 @@ are saved as theirs, so delete test chats afterwards.
 - **What was built:** screenshots of the client's own sites (production or staging), and
   screenshots people attach or paste in the panel (at most four per question).
 
-**Where the spend comes from (§159).** With an Anthropic Admin key (Settings → Dispatch → AI spend,
+**Where the spend comes from (§159).** With an Anthropic Admin key (Dispatch → Settings → AI spend,
 "Use Anthropic's own billing"), Anthropic's own billed spend for the whole organisation, plus Foundry's
 estimate for today, since Anthropic reports a day behind. Without one, Foundry's estimate from
 list prices. The sidebar's AI spend card and the alerts use the same figure. The budget amount is
@@ -252,7 +252,7 @@ after Foundry's message, is answered without an @mention (`isUnmentionedReply` i
 ### Calendar, links and memory (§173)
 
 `my_calendar` reads the asker's own Google Calendar (never in a channel). `check_links`, and the Check
-links action on the Figma and GitHub rows of Settings → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
+links action on the Figma and GitHub rows of Dispatch → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
 how to fix the rest. `remember` / `forget` keep the person's own notes across chats
 (`DispatchMemory`), listed under the bookmark in the panel.
 
@@ -267,12 +267,12 @@ undone, and anything the client will see says so.
 
 Admins also get `drive_search`/`drive_read` (all of Drive they can open) and `slack_search`/
 `slack_channel` (every channel Foundry is in). Sources are listed in `KNOWLEDGE_SOURCES`;
-Settings → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
+Dispatch → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
 A switched-off source's tools refuse.
 
 ### The library and Gmail (§245)
 
-Super Admins upload files in Settings → Knowledge base → Library; Dispatch finds them with
+Super Admins upload files in Dispatch → Library; Dispatch finds them with
 `library_search` / `library_read`. Each file is read for Admins only (the default, never in a
 channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
 Never select `LibraryFile.file` or `.text` in a list.
@@ -303,7 +303,7 @@ Each answer in the panel has a thumbs up and down. `POST /api/dispatch/ratings
 rebuilds the turns with `chatTurns` (`src/lib/dispatch/tuning.ts`), finds the one meant
 (`matchTurn`) and stores a `DispatchAnswerRating` holding a copy of that question and answer, the
 tools it ran and the library ids it read. One per person per answer; a thumbs up is resolved from
-the start. Settings → Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
+the start. Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
 `GET`/`PATCH /api/dispatch/tuning/[id]`, Super Admins) reviews them: a root cause, a note, the
 weight of each source used, Resolve / Reopen. The audit never reads a chat. Ratings are deleted
 after 365 days by the nightly purge.
@@ -453,7 +453,7 @@ whole chat, so Dispatch asks for a new chat rather than letting one grow.
 > (§154) and what came after changed most of it, so each line now says what is true today.
 
 - **It reads Slack as the asker.** The thread it was asked in is read for context (§172), and
-  with the Slack knowledge source on (§244, Settings → Dispatch → Knowledge base) it can search
+  with the Slack knowledge source on (§244, Dispatch → Knowledge base) it can search
   and read channels too (`slack_search`, `read_slack`, `slack_channel`).
 - **There is no mission object yet.** Nothing in Foundry represents "the ElectricFire
   onboarding" as a durable thing with an owner, a completion target and an evidence log —
@@ -465,7 +465,7 @@ whole chat, so Dispatch asks for a new chat rather than letting one grow.
 - **Replies are always in-thread.** The point is to reduce Slack noise, so a bot answering into
   the channel body would be self-defeating.
 - **Chats are private.** A Super Admin sees an answer only when its asker rated it (Settings →
-  Dispatch → Tuning, §304–§305), and Slack only as counts and timing (Settings → Dispatch →
+  Dispatch → Tuning, §304–§305), and Slack only as counts and timing (Dispatch → Settings →
   Assistant, "In Slack this week", §306). Open reviews show in HQ's Needs you for Super Admins.
 - **The older Slack responder's options have no Settings UI.** `enabled`, `recentDays`,
   `maxEvidenceItems` and `perChannelPerHour` (above) only apply to the November pipeline, which
