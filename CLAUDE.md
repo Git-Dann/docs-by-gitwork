@@ -410,7 +410,7 @@ src/
       assistant/                  ← The assistant (§154): loop.ts (tool loop, Haiku 5.5 / Sonnet 5.5 per chat §157, cached prefix), scope.ts (permission wall),
                                      tools.ts (read + propose_* tools), tools-code.ts (GitHub), tools-design.ts (Figma + page
                                      screenshots), actions.ts (confirm executor), slack.ts, redact.ts, budget.ts, purge.ts (§156)
-    knowledge/                    ← The knowledge layer (§364): sources.ts (what's indexed), index.ts (the knowledge-index cron), search.ts (words + pgvector)
+    knowledge/                    ← The knowledge layer (§364): sources.ts (Foundry's records), slack.ts + drive.ts (§373: client Slack channels, wiki-shown Drive folders), store.ts (writes), index.ts (the knowledge-index cron), embed.ts (OpenAI or Gemini, §373), search.ts (words + pgvector)
     slack/
       events.ts                   ← Events API handler (loop guard, dedupe, Slack Connect refused, asker → Foundry member)
     support.ts                    ← Care/Support CRUD (clients, tickets, convos, workflow rules)
@@ -1140,3 +1140,4 @@ be resolved by reading. Do not renumber either one.
 - **§370** — Credit notes come off Billing, Care's embedding column is in the schema, /pulse-overview goes, and the Mac's to-dos are My work
 - **§371** — Dispatch gets its own page, and the old /app addresses are config redirects
 - **§372** — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
+- **§373** — The knowledge layer reads client Slack channels and Drive folders, and embeds with OpenAI or Gemini

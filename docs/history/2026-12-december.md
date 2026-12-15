@@ -6207,3 +6207,87 @@ Tests: `src/lib/__tests__/money-press.test.ts`, `src/server/documents/__tests__/
 
 Tests: `src/lib/__tests__/wiki-team.test.ts` (reading a second lead, placing under the first, the
 five cases that are ignored).
+
+## §373 — The knowledge layer reads client Slack channels and Drive folders, and embeds with OpenAI or Gemini
+
+The rest of deep bet 1 from the §353 review (§364 left Slack and Drive out), and the owner's point
+that Gitwork uses Claude only while other businesses will pick their own AI provider: embeddings
+were hard-wired to OpenAI, so a Claude-only or Gemini-only business never searched by meaning.
+
+- **Slack is indexed** (`src/server/knowledge/slack.ts`, rules in `slack-rules.ts`). The rule is
+  `read_slack`'s, exactly: a client's internal channel (`slackInternalChannelId ?? slackChannelId`),
+  read with the workspace's own bot token. Never the shared Slack Connect channel
+  (`slackExternalChannelId`), never one saved as both, never a DM ("D…", `is_im`, `is_mpim`), never
+  a channel Slack reports as shared with another organisation (`is_ext_shared`,
+  `is_pending_ext_shared`), never a channel no client is linked to. **Private internal channels are
+  indexed, with no flag**: `read_slack` already reads them for anyone who can open the client, and
+  every search is bounded by the clients the asker can see, so the index reaches nothing new. A
+  channel two clients share is indexed for one of them (the first by id).
+- **A source is one channel-day** (`<channelId>:<YYYY-MM-DD>`, UTC so days line up with the read
+  windows), titled "#acme-team, Monday 14 December 2026", each message as "10:00 Dan Lindsay: …"
+  with its thread replies under it. Names come from `users.info` (cached six hours); bot posts
+  (Foundry's own included), joins and leaves are left out, but people's replies to an app's post
+  are kept. Incremental: a cursor per channel (system marker), 90 days back on the first run, the
+  last two days re-read every run to catch late replies, week windows (a busy week is read a day
+  at a time, up to 1,000 messages a day), at most 25 threads expanded a day. A day whose messages,
+  edits and replies look the same as last time (`daySignature`, kept in `meta.sig`) costs no thread
+  calls and isn't rebuilt. At most 40 Slack calls per workspace a run, channels read longest ago
+  first; Slack's `ratelimited` stops that workspace's Slack until the next run. Unlinking a channel
+  removes its passages on the next run without asking Slack; so does Slack being disconnected.
+- **Drive is indexed, for some folders only** (`drive.ts`, rules in `drive-rules.ts`). Dispatch's
+  `search_drive` reads with the asker's own Google account, and indexing has no asker, so a
+  person's private access must not leak to everyone. The one folder already served to everyone
+  who can see the client is the one in the wiki's Drive section (§85): it reads with a named
+  teammate's sign-in (`ClientWiki.driveReaderUserId`) and serves the files, contents included, to
+  the client's wiki users and to anyone signed in to Foundry holding the link. So a client's
+  folder is indexed only while that section is on, read with exactly that reader (through
+  `readerDrive`, so only while they're an active member still connected with Drive read), and
+  only the folders the wiki's own walk reaches (five deep, 120 folders, screenshot folders left
+  out). Docs, Sheets (CSV), Slides, plain text and Markdown under 1 MB, the types `read_drive_file`
+  reads. One source per file (`<clientId>:<fileId>`, since one file can sit in two clients'
+  folders), read again only when `modifiedTime` changes, at most 30 files per workspace a run, a
+  folder listed at most hourly. Section off, reader gone or disconnected, folder link changed: the
+  passages go on the next run. The reader losing access to the folder removes them too. A file
+  gone from the folder loses its passages unless the folder held more than 600 text files, when
+  nothing is removed. Folders with the section off are still read live only, as the asker.
+- **Switching a source off** in Dispatch → Knowledge base works on the index too: search leaves
+  Slack or Drive passages out at once (`searchableTypes`, from the tool's `disabledSources`), and
+  the next run removes them and reads nothing.
+- **Embeddings from any provider** (`src/server/knowledge/embed.ts`). The workspace's chosen AI
+  provider first if it embeds, then OpenAI (`text-embedding-3-small`), then Gemini
+  (`gemini-embedding-001`, asked for 1536 numbers, REST with the key in a header), always through
+  `aiKeyFor` so a business only ever uses its own key. Anthropic, Groq and a local model have no
+  embeddings; Groq also keeps its key in the OpenAI field, so that key is never sent to OpenAI. A
+  new nullable column `KnowledgeChunk.embeddingModel` records which model made each embedding
+  (empty means OpenAI's, from before this change); a question is compared only with passages of
+  its own model (`sameModel`, in `searchKnowledge` and `hasEmbeddings`), and when a workspace's
+  embedder changes, passages of another model count as pending and are embedded again, newest
+  first, 400 a run. Usage is logged under the provider billed; Gemini's answer has no token count,
+  so it is estimated at four characters a token, priced at $0.15 a million. The budget hard stop
+  still pauses embedding.
+- **Where it shows**: `search_knowledge` takes `slack` and `drive` in `types`, says so in its
+  description, and gives a Drive hit's file id for `read_drive_file`. Dispatch → Knowledge base
+  says which provider embeds, or "Search is by words only. Add an OpenAI or Gemini key in Settings
+  → Integrations to search by meaning too.", with passages indexed, channel-days and files indexed.
+  The cron's answer reports Slack and Drive per workspace. Suspended businesses are skipped
+  (`forEachWorkspace`, §368).
+- `store.ts` now holds the passage writer `index.ts` had, shared by all three readers;
+  `conversationHistory` takes a page cursor.
+
+**Not done**: thread replies posted more than two days after their message aren't picked up
+until that day is otherwise rebuilt; Slack days are UTC, not London time; the library keeps its
+own tools. On Slack apps limited to one history call a minute (Slack's rule for some distributed
+apps since 2025), the backfill is slow and runs stop at the first `ratelimited`.
+
+Checked on a scratch Postgres with pgvector (`tests/isolation/knowledge-slack-drive.test.ts`,
+Slack, Drive and the embedder stood in): only the private internal channel is indexed, by day, with
+names and threads and without the bot's post or a join; the Slack Connect channel is refused and
+the shared-only client never read; a second run makes one history call and no thread calls; only
+the Drive folder whose section is on is indexed, and a PDF isn't; a search over the clients
+without Acme finds none of its Slack or Drive; OpenAI-embedded passages aren't compared with a
+Gemini question; a legacy passage counts as OpenAI's; moving to Gemini re-embeds every passage;
+switching Slack off removes its passages with no Slack call, as does unlinking the channel, and
+switching the Drive section off removes Drive's.
+
+Tests: `src/server/knowledge/__tests__/slack-drive-rules.test.ts`, `embedder.test.ts`,
+`search-knowledge.test.ts`, `tests/isolation/knowledge-slack-drive.test.ts`.

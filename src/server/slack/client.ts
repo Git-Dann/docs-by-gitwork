@@ -230,6 +230,9 @@ export interface SlackChannel {
   is_archived?: boolean;
   is_shared?: boolean;
   is_ext_shared?: boolean;
+  is_pending_ext_shared?: boolean;
+  is_im?: boolean;
+  is_mpim?: boolean;
   /** The bot is in it (conversations.list as the bot). */
   is_member?: boolean;
 }
@@ -264,6 +267,11 @@ export interface RawSlackMessage {
   bot_id?: string;
   subtype?: string;
   text?: string;
+  /** Threads (read by the knowledge index, §373). */
+  thread_ts?: string;
+  reply_count?: number;
+  latest_reply?: string;
+  edited?: { ts?: string };
 }
 
 /** conversations.replies: a thread, oldest first. Needs the channel's `*:history` scope. */
@@ -277,12 +285,12 @@ export function conversationReplies(
 /** conversations.history: a channel's latest messages before `latest`, newest first. */
 export function conversationHistory(
   token: string,
-  input: { channel: string; latest?: string; oldest?: string; limit?: number },
-): Promise<SlackResponse<{ messages?: RawSlackMessage[] }>> {
-  return call<{ messages?: RawSlackMessage[] }>(
+  input: { channel: string; latest?: string; oldest?: string; limit?: number; cursor?: string },
+): Promise<SlackResponse<{ messages?: RawSlackMessage[]; has_more?: boolean }>> {
+  return call<{ messages?: RawSlackMessage[]; has_more?: boolean }>(
     token,
     "conversations.history",
-    { channel: input.channel, latest: input.latest, oldest: input.oldest, limit: input.limit ?? 15, inclusive: false },
+    { channel: input.channel, latest: input.latest, oldest: input.oldest, limit: input.limit ?? 15, inclusive: false, cursor: input.cursor },
     { form: true },
   );
 }

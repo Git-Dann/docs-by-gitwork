@@ -1471,33 +1471,40 @@ const clientTimeline = tool({
 
 /**
  * The knowledge layer (§364): one search over every meeting, wiki page, Page, task and document
- * of the clients the asker can see, by words and, when the workspace has embeddings, by meaning.
- * Hits are re-checked: documents against the asker's document access, prices against canSeeMoney.
+ * of the clients the asker can see, and (§373) each client's internal Slack channel and the Drive
+ * folder its wiki shows, by words and, when the workspace has embeddings, by meaning. Hits are
+ * re-checked: documents against the asker's document access, prices against canSeeMoney. Slack and
+ * Drive passages are left out while a Super Admin has that source switched off.
  */
+const KNOWLEDGE_KINDS = ["meeting", "wiki", "page", "task", "document", "slack", "drive"] as const;
+
 const searchKnowledgeTool = tool({
   name: "search_knowledge",
   description:
-    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks and documents, by meaning as well as by words. Returns the best passages with their source, date and id. Prefer it to search_project for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\". Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing. types narrows it to some kinds.",
+    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks, documents, the client's internal Slack channel (a day of messages per passage, threads included) and the files in the client's Drive folder that its wiki shows, by meaning as well as by words. Returns the best passages with their source, date and id. Prefer it to search_project for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\". Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing; read_slack and read_drive_file read Slack and Drive live. types narrows it to some kinds.",
   input_schema: obj(
     {
       query: { type: "string" },
-      types: { type: "array", items: { type: "string", enum: ["meeting", "wiki", "page", "task", "document"] } },
+      types: { type: "array", items: { type: "string", enum: [...KNOWLEDGE_KINDS] } },
     },
     ["query"],
   ),
   schema: z
     .object({
       query: z.string().min(1).max(300),
-      types: z.array(z.enum(["meeting", "wiki", "page", "task", "document"])).max(5).optional(),
+      types: z.array(z.enum(KNOWLEDGE_KINDS)).max(KNOWLEDGE_KINDS.length).optional(),
     })
     .strict(),
   status: "Searching what Foundry knows",
-  async run(scope, { query, types }) {
+  async run(scope, { query, types: asked }, ctx) {
     const { searchKnowledge, hasEmbeddings, knowledgeStats } = await import("@/server/knowledge/search");
     const { embedQuestion } = await import("@/server/knowledge/index");
-    const { KNOWLEDGE_LABEL } = await import("@/lib/knowledge");
-    const { aiKeyFor } = await import("@/server/ai-keys");
+    const { EMBEDDER_SELECT, chooseEmbedder } = await import("@/server/knowledge/embed");
+    const { KNOWLEDGE_LABEL, searchableTypes } = await import("@/lib/knowledge");
     const ws = scope.user.workspaceId;
+    // Slack and Drive passages only while their source is on (Dispatch → Knowledge base, §373).
+    const types = searchableTypes(ctx?.disabledSources, asked);
+    if (!types.length) return { text: "Those kinds are switched off for Dispatch (Dispatch → Knowledge base). Say you can't look there right now." };
 
     // Which clients: this one, or (a whole-company chat) every client the asker can see.
     let clientIds: string[] = [scope.client.id];
@@ -1513,10 +1520,20 @@ const searchKnowledgeTool = tool({
       names = new Map(rows.map((r) => [r.id, r.name]));
     }
 
-    const keys = await prisma.workspace.findUnique({ where: { id: ws }, select: { openaiApiKey: true, platformAiKeysAllowed: true } });
-    const key = keys ? aiKeyFor("OPENAI", keys, "workspace") : null;
-    const embedding = key && (await hasEmbeddings(ws)) ? await embedQuestion(ws, key, query) : null;
-    const raw = await searchKnowledge({ workspaceId: ws, clientIds, question: query, types, allowPrices: scope.canSeeMoney, questionEmbedding: embedding, limit: 12 });
+    // The workspace's own embedder (OpenAI or Gemini, §373); the question is compared only with
+    // passages that model embedded.
+    const embedder = chooseEmbedder(await prisma.workspace.findUnique({ where: { id: ws }, select: EMBEDDER_SELECT }));
+    const embedding = embedder && (await hasEmbeddings(ws, embedder.model)) ? await embedQuestion(ws, embedder, query) : null;
+    const raw = await searchKnowledge({
+      workspaceId: ws,
+      clientIds,
+      question: query,
+      types,
+      allowPrices: scope.canSeeMoney,
+      questionEmbedding: embedding,
+      embeddingModel: embedding ? embedder?.model : null,
+      limit: 12,
+    });
 
     // Documents the asker can't open are dropped, whatever the index holds.
     const docIds = [...new Set(raw.filter((h) => h.sourceType === "document").map((h) => h.sourceId))];
@@ -1550,7 +1567,9 @@ const searchKnowledgeTool = tool({
     };
     const lines = hits.map((h) => {
       const label = KNOWLEDGE_LABEL[h.sourceType] ?? h.sourceType;
-      const ref = h.sourceType === "task" ? `ref ${taskRef(h.sourceId).replace(/^#/, "")}` : h.sourceId;
+      const fileId = (h.meta as { fileId?: unknown } | null)?.fileId;
+      // A Drive passage gives the file's own id, for read_drive_file.
+      const ref = h.sourceType === "task" ? `ref ${taskRef(h.sourceId).replace(/^#/, "")}` : h.sourceType === "drive" && typeof fileId === "string" ? fileId : h.sourceId;
       const teamOnly = h.meta && (h.meta as { teamOnly?: unknown }).teamOnly ? ", team only" : "";
       const client = scope.company ? ` · ${names.get(h.clientId) ?? "a client"}` : "";
       return `- ${label} [${ref}] ${h.title}${client} · ${day(h.sourceDate)}${teamOnly}\n  ${snippet(h.text)}`;

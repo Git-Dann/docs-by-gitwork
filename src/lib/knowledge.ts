@@ -7,8 +7,15 @@
 import { createHash } from "node:crypto";
 import { searchWords } from "@/lib/dispatch/library";
 
-export const KNOWLEDGE_TYPES = ["meeting", "wiki", "page", "task", "document"] as const;
+export const KNOWLEDGE_TYPES = ["meeting", "wiki", "page", "task", "document", "slack", "drive"] as const;
 export type KnowledgeType = (typeof KNOWLEDGE_TYPES)[number];
+
+/**
+ * The kinds read from Foundry's own tables, a page of `updatedAt` at a time (src/server/knowledge/
+ * sources.ts). Slack and Drive (§373) live outside Foundry and have their own readers.
+ */
+export const ROW_TYPES = ["meeting", "wiki", "page", "task", "document"] as const satisfies readonly KnowledgeType[];
+export type RowKnowledgeType = (typeof ROW_TYPES)[number];
 
 export const KNOWLEDGE_LABEL: Record<KnowledgeType, string> = {
   meeting: "Meeting",
@@ -16,7 +23,26 @@ export const KNOWLEDGE_LABEL: Record<KnowledgeType, string> = {
   page: "Page",
   task: "Task",
   document: "Document",
+  slack: "Slack",
+  drive: "Drive file",
 };
+
+/**
+ * The Dispatch source (Dispatch → Knowledge base) that each kind comes from, for the kinds a
+ * Super Admin can switch off there (§373). Switched off, the kind isn't indexed, its passages are
+ * removed by the next run, and search leaves it out straight away.
+ */
+export const KNOWLEDGE_SOURCE_OF: Partial<Record<KnowledgeType, "slack" | "drive">> = { slack: "slack", drive: "drive" };
+
+/** The kinds a search may return while these Dispatch sources are switched off. */
+export function searchableTypes(disabledSources: readonly string[] | undefined, asked?: readonly KnowledgeType[]): KnowledgeType[] {
+  const off = new Set(disabledSources ?? []);
+  const base = asked?.length ? asked : KNOWLEDGE_TYPES;
+  return base.filter((t) => {
+    const source = KNOWLEDGE_SOURCE_OF[t];
+    return !source || !off.has(source);
+  });
+}
 
 /** About 250 words: long enough to hold a point, short enough that a hit is specific. */
 export const CHUNK_CHARS = 1400;
@@ -133,4 +159,28 @@ export function fuseRankings<T extends RankedHit>(lists: T[][], limit: number, p
 export function vectorLiteral(v: number[]): string {
   if (!v.length || v.some((x) => !Number.isFinite(x))) throw new Error("Not a vector.");
   return `[${v.join(",")}]`;
+}
+
+/* ── Embeddings: whichever provider the workspace has a key for (§373) ── */
+
+/** The providers that embed, each with the one model the index uses. Both give 1536 numbers. */
+export const EMBEDDERS = {
+  OPENAI: { model: "text-embedding-3-small", label: "OpenAI" },
+  GEMINI: { model: "gemini-embedding-001", label: "Gemini" },
+} as const;
+export type EmbeddingProvider = keyof typeof EMBEDDERS;
+export const EMBEDDING_DIMENSIONS = 1536;
+/** Passages embedded before §373 carry no model: they were all OpenAI's. */
+export const LEGACY_EMBEDDING_MODEL = EMBEDDERS.OPENAI.model;
+
+/**
+ * The order to look for an embedding key in: the workspace's chosen AI provider first when it
+ * embeds, then OpenAI, then Gemini. Anthropic, Groq and a local model have no embeddings, so a
+ * workspace on one of them embeds only if it also holds an OpenAI or Gemini key. Groq is left out
+ * of OpenAI's turn too: it reuses the OpenAI key field, so that key is Groq's, not OpenAI's.
+ */
+export function embeddingProviderOrder(aiProvider: string | null | undefined): EmbeddingProvider[] {
+  const chosen = (aiProvider ?? "").toUpperCase();
+  const order: EmbeddingProvider[] = chosen === "GEMINI" ? ["GEMINI", "OPENAI"] : ["OPENAI", "GEMINI"];
+  return chosen === "GROQ" ? order.filter((p) => p !== "OPENAI") : order;
 }
