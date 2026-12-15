@@ -487,7 +487,9 @@ function Billing({ b, index }: { b: BillingSummary; index: number }) {
         <Figure
           label="Invoiced, last 12 months"
           value={<Money value={b.invoicedLast12} base={b.currency} />}
-          note={`${b.invoicesLast12} ${b.invoicesLast12 === 1 ? "invoice" : "invoices"}, with VAT`}
+          note={`${b.invoicesLast12} ${b.invoicesLast12 === 1 ? "invoice" : "invoices"}, with VAT${
+            b.creditNotesLast12 ? `, less ${b.creditNotesLast12} ${b.creditNotesLast12 === 1 ? "credit note" : "credit notes"}` : ""
+          }`}
         />
         <Figure label="Paid, last 12 months" value={<Money value={b.paidLast12} base={b.currency} />} note="Invoices marked paid" />
       </div>
@@ -498,8 +500,13 @@ function Billing({ b, index }: { b: BillingSummary; index: number }) {
             href={`/app/docs/${inv.id}`}
             title={[inv.number, inv.title].filter(Boolean).join(" · ")}
             client={inv.clientName}
-            meta={inv.dueAt ? `${STATE_LABEL[inv.state]} ${day(inv.dueAt)}` : STATE_LABEL[inv.state]}
-            amount={inv.total == null ? "No priced lines" : formatMoney(inv.total, b.currency)}
+            meta={[
+              inv.dueAt ? `${STATE_LABEL[inv.state]} ${day(inv.dueAt)}` : STATE_LABEL[inv.state],
+              inv.credited > 0 ? `${formatMoney(inv.credited, b.currency)} credited` : null,
+            ]
+              .filter(Boolean)
+              .join(" · ")}
+            amount={inv.total == null ? "No priced lines" : formatMoney(inv.total - inv.credited, b.currency)}
           />
         ))}
         {b.open.length === 0 ? (
@@ -538,7 +545,11 @@ function HowWorkedOut({ m }: { m: MoneySummary }) {
           <li>
             Billing reads Press invoices, with VAT. They are never added to revenue, so a quote and the invoices raised from it aren&apos;t counted twice.
             An invoice is overdue from the day after its due date, until it is marked paid.
+            A credit note raised from an invoice comes off what was invoiced, in the month it was written, and off what that invoice still owes.
             {m.billing?.unpriced ? ` ${m.billing.unpriced} ${m.billing.unpriced === 1 ? "invoice was" : "invoices were"} written without priced lines, so ${m.billing.unpriced === 1 ? "its amount isn't" : "their amounts aren't"} known.` : ""}
+            {m.billing?.uncountedCredits
+              ? ` ${m.billing.uncountedCredits} ${m.billing.uncountedCredits === 1 ? "credit note was" : "credit notes were"} written without priced lines, so ${m.billing.uncountedCredits === 1 ? "it isn't" : "they aren't"} taken off anything.`
+              : ""}
           </li>
           <li>A proposal and a statement of work for the same job are both counted if both were accepted.</li>
           <li>A deal recorded by hand or from a file is saved as an accepted document labelled “Recorded deal”. Archive it in Docs to take it out.</li>
