@@ -3477,6 +3477,9 @@ model PulseScan {
   // the [clientId, createdAt] index above doesn't cover status or completedAt.
   @@index([clientId, status, completedAt])
   @@index([shareToken])
+  // Made by bootstrap.ts until §370, outside the schema, so every deploy dropped it and the next
+  // boot made it again. Same name, so production keeps the one it has.
+  @@index([triggeredByUserId])
 }
 
 model PulseMonitor {
@@ -3880,6 +3883,13 @@ model SupportConversation {
   // ── deep-link out to the native channel ──
   externalUrl     String? // canonical native-thread URL ("Open in {channel}")
   externalGuildId String? // Discord guild id, used to build the channel deep-link
+  /// Care's similar-replies search (src/server/care-agents/embeddings.ts): OpenAI
+  /// text-embedding-3-small. Written and read only by raw SQL. Declared here (§370) because it
+  /// was added by bootstrap.ts outside the schema, so `db push` dropped it while it was empty and
+  /// would refuse to deploy once it held data. No vector index, deliberately: Prisma can't declare
+  /// HNSW (it reads one as a plain index, and a plain index on vector(1536) refuses every row),
+  /// and the one query filters by client first. See bootstrap.ts.
+  embedding       Unsupported("vector(1536)")?
   messages        SupportMessage[]
   tickets         SupportTicket[]
   notes           SupportConversationNote[]
@@ -5673,6 +5683,11 @@ model MyWorkItem {
   completedAt DateTime?
   /// MANUAL (typed in My work) | DESK (the drawer) | SLACK (/desk).
   source      String    @default("MANUAL")
+  /// The to-do fields Foundry for Mac keeps that My work has no column for (§370): tags,
+  /// priority, when, evening, someday, reminder, its own repeat rule, checklist, who it was promised
+  /// to, the exact due time, and where an accepted suggestion came from. Read and written only by
+  /// src/server/my-work.ts through src/lib/my-work/mac-todo.ts. Null for a to-do made on the web.
+  extras      Json?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -5691,6 +5706,8 @@ model MyWorkList {
   userId      String
   name        String
   orderKey    Float    @default(0)
+  /// Foundry for Mac's look for the list (§370): { color, symbol, area }. Null for a web list.
+  extras      Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 

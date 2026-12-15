@@ -17,7 +17,7 @@ import Link from "next/link";
  * specimen. Do not add an unsourced number to this page.
  */
 
-// ── tokens (inline, matching the /pulse-overview precedent for standalone pages) ──
+// ── tokens (inline, as the old /pulse-overview page did for standalone pages; it's gone, §370) ──
 const INK = "#0F172A";
 const SLATE = "#475569";
 const STEEL = "#64748B";

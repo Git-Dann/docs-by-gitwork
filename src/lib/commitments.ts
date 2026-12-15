@@ -26,6 +26,13 @@ export const SOURCE_LABEL: Record<CommitmentSource, string> = {
 };
 
 export const TITLE_MAX = 140;
+
+/**
+ * Written on a commitment that has become a My work to-do (§365, §370). The row stays, so the next
+ * read of the person's messages still recognises it and doesn't suggest it again, but it's hidden
+ * from the Commitments list: the to-do in My work stands for it.
+ */
+export const MOVED_TO_MY_WORK = "Moved to My work.";
 export const QUOTE_MAX = 280;
 /** Most suggestions one read may return. A wall of suggestions is worse than none. */
 export const MAX_SUGGESTIONS_PER_READ = 20;

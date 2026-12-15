@@ -99,7 +99,9 @@ async function ensurePortalSchema() {
       CONSTRAINT "DocumentCounter_pkey" PRIMARY KEY ("id"),
       CONSTRAINT "DocumentCounter_workspaceId_docType_year_key" UNIQUE ("workspaceId", "docType", "year")
     )`,
-    `CREATE INDEX IF NOT EXISTS "DocumentCounter_workspaceId_idx" ON "DocumentCounter"("workspaceId")`,
+    // No "DocumentCounter_workspaceId_idx" (§370): it was outside the schema, so every deploy's
+    // `db push` dropped it and the next boot made it again, and the schema's own
+    // [workspaceId, documentType] index already serves a workspace lookup.
     // ClientPlatform table
     `CREATE TABLE IF NOT EXISTS "ClientPlatform" (
       "id" TEXT NOT NULL,
@@ -137,11 +139,15 @@ async function ensurePortalSchema() {
     // Wave 3 — Push notifications
     // PulseScan: track who triggered the scan so we can target push notifications
     `ALTER TABLE "PulseScan" ADD COLUMN IF NOT EXISTS "triggeredByUserId" TEXT`,
-    `CREATE INDEX IF NOT EXISTS "PulseScan_triggeredByUserId_idx" ON "PulseScan"("triggeredByUserId")`,
-    // pgvector — semantic search for Care conversations
+    // (Its index is declared in the schema now, §370: `@@index([triggeredByUserId])`.)
+    // pgvector — semantic search for Care conversations. The column is declared in the schema
+    // since §370 (`SupportConversation.embedding`), so `db push` makes it and keeps its data; this
+    // line is a no-op on any database the deploy has pushed. There is deliberately no HNSW index:
+    // Prisma can't declare one, so `db push` dropped it on every deploy, and the only query
+    // (findSimilarReplied) filters by client first, which an approximate index answers badly
+    // (pgvector filters after the index scan, so another client's rows crowd out this one's).
     `CREATE EXTENSION IF NOT EXISTS vector`,
     `ALTER TABLE "SupportConversation" ADD COLUMN IF NOT EXISTS embedding vector(1536)`,
-    `CREATE INDEX IF NOT EXISTS "SupportConversation_embedding_hnsw" ON "SupportConversation" USING hnsw (embedding vector_cosine_ops)`,
     // DeviceToken table — one row per (user, APNs device)
     `CREATE TABLE IF NOT EXISTS "DeviceToken" (
       "id" TEXT NOT NULL,

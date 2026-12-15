@@ -12,12 +12,14 @@ import { prisma } from "@/lib/prisma";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { suiteTemplate } from "@/lib/press-suite";
 import {
+  CREDIT_NOTE_TEMPLATE,
   FOLLOW_UP,
   INVOICE_TEMPLATES,
   PRICED_TEMPLATES,
   invoicePayment,
   readSuiteMoney,
   type SuiteFollowUp,
+  type SuiteItem,
   type SuiteMoney,
 } from "@/lib/press-billing";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
@@ -57,7 +59,10 @@ export interface CreateSuiteInput {
   clientId?: string | null;
   /** Overrides the template's own title. */
   title?: string;
-  /** Priced lines for a quote or an invoice (§340). Ignored by every other template. */
+  /**
+   * Priced lines for a quote or an invoice (§340), or the lines a credit note raised against an
+   * invoice credits (§370). Ignored by every other template.
+   */
   money?: SuiteMoney | null;
   /** The invoice a reminder, receipt or credit note is raised against (§342). */
   against?: SuiteInvoiceRef | null;
@@ -69,7 +74,8 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
   const template = suiteTemplate(input.templateId);
   if (!template) throw new Error(`No business-suite template "${input.templateId}".`);
 
-  const money = input.money && PRICED_TEMPLATES.has(template.id) ? input.money : undefined;
+  const takesMoney = PRICED_TEMPLATES.has(template.id) || (template.id === CREDIT_NOTE_TEMPLATE && Boolean(input.against));
+  const money = input.money && takesMoney ? input.money : undefined;
   const [identity, billing, client] = await Promise.all([
     loadWorkspaceIdentity(input.workspaceId),
     loadBilling(input.workspaceId),
@@ -139,6 +145,8 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
  *    number is named in the invoice.
  *  · payment reminder, receipt, credit note: written against the invoice, with its number, date,
  *    due date and lines. A receipt also marks the invoice paid, since it says it was.
+ *  · a credit note credits `items` when they're given (the lines chosen in Press), else every line
+ *    of the invoice, and keeps them on its metadata so Money's Billing can take them off (§370).
  *
  * The source is read inside the caller's workspace only. Lines are the ones the source was created
  * with, not later edits in Press.
@@ -149,6 +157,8 @@ export async function createSuiteFollowUp(input: {
   kind: SuiteFollowUp;
   ownerId: string;
   author: { name: string; email: string };
+  /** Credit note only: the lines to credit, before VAT. Defaults to every line of the invoice. */
+  items?: SuiteItem[];
 }) {
   const source = await prisma.document.findFirst({
     where: { id: input.sourceId, workspaceId: input.workspaceId, documentType: "PRESS", archivedAt: null },
@@ -184,14 +194,22 @@ export async function createSuiteFollowUp(input: {
   }
 
   const payment = invoicePayment(source.metadata);
+  const credit = input.kind === "credit-from-invoice";
   const against: SuiteInvoiceRef = {
     number: source.documentNumber ?? "",
     date: source.createdAt,
     dueAt: payment?.dueAt ? new Date(payment.dueAt) : null,
-    items: money?.items ?? [],
+    items: credit && input.items?.length ? input.items : (money?.items ?? []),
     vatRate: money?.vatRate ?? (await loadBilling(input.workspaceId)).vatRate,
   };
-  const created = await createSuiteDocument({ ...common, templateId: plan.to, against });
+  const created = await createSuiteDocument({
+    ...common,
+    templateId: plan.to,
+    against,
+    // The lines it credits, so Billing can take them off the invoice (§370). None when the invoice
+    // had no priced lines and none were chosen: that credit note is counted as uncounted.
+    money: credit && against.items.length ? { items: against.items, vatRate: against.vatRate } : null,
+  });
   if (input.kind === "receipt-from-invoice" && !payment?.paidAt) {
     await setInvoicePaid(input.workspaceId, source.id, true);
   }

@@ -167,6 +167,13 @@ export function readSuiteMoney(metadata: unknown): SuiteMoney | null {
 /** Templates that take priced lines when they are created. */
 export const PRICED_TEMPLATES = new Set(["quote", "invoice"]);
 
+/**
+ * A credit note (§342). Since §370 one raised from an invoice carries the lines it credits on
+ * `pressSuiteMoney`, like an invoice, and names the invoice in `pressSuiteFrom`, so Money's
+ * Billing can take it off what was invoiced and off that invoice's outstanding.
+ */
+export const CREDIT_NOTE_TEMPLATE = "credit-note";
+
 // ── Follow-ups ─────────────────────────────────────────────────────────────────────────────
 
 export const SUITE_FOLLOW_UPS = [
@@ -211,7 +218,7 @@ export const FOLLOW_UP: Record<SuiteFollowUp, { from: string; to: string; hint: 
   "credit-from-invoice": {
     from: "invoice",
     to: "credit-note",
-    hint: "A credit note against this invoice, starting from its lines",
+    hint: "A credit note against this invoice, for the lines you choose",
   },
 };
 
@@ -246,6 +253,17 @@ export function invoicePayment(metadata: unknown): InvoicePayment | null {
     dueAt: isoOrNull(m.pressSuiteDueAt),
     paidAt: isoOrNull(m.pressSuitePaidAt),
   };
+}
+
+/**
+ * What a credit note takes off, with VAT, or null when it was written without priced lines (every
+ * credit note before §370). Undefined when the document isn't a credit note.
+ */
+export function creditNoteTotal(metadata: unknown): number | null | undefined {
+  const m = (metadata ?? {}) as { pressSuite?: unknown };
+  if (m.pressSuite !== CREDIT_NOTE_TEMPLATE) return undefined;
+  const money = readSuiteMoney(metadata);
+  return money && money.items.length ? suiteTotals(money.items, money.vatRate).total : null;
 }
 
 export type PaymentState = "paid" | "overdue" | "due" | "unknown";

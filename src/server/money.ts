@@ -8,7 +8,7 @@ import { prisma } from "@/lib/prisma";
 import { computeClientFinancials } from "@/server/client-metrics";
 import { loadFxRates } from "@/server/fx";
 import { docTerms, summariseMoney, type MoneySummary, type DocLine, type PipelineDoc, type WonDoc } from "@/lib/money";
-import { INVOICE_TEMPLATES } from "@/lib/press-billing";
+import { CREDIT_NOTE_TEMPLATE, INVOICE_TEMPLATES } from "@/lib/press-billing";
 import { QUOTE_TEMPLATE, invoicedQuotes, pressMoney, summariseBilling, type SuiteRow } from "@/lib/money-press";
 
 export const LINE_SELECT = { itemName: true, quantity: true, unitCost: true, subtotal: true, costKind: true } as const satisfies Prisma.CostLineItemSelect;
@@ -117,7 +117,7 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
       terms: docTerms(lines(d.costLineItems as RawLine[]), costingOf(d.sections)),
     })).concat(press.pipeline),
   });
-  return { ...summary, billing: summariseBilling(press.invoices, names, now) };
+  return { ...summary, billing: summariseBilling(press.invoices, names, now, press.credits) };
 }
 
 export const SUITE_ROW_SELECT = {
@@ -140,9 +140,9 @@ export const SUITE_ROW_SELECT = {
 } as const satisfies Prisma.DocumentSelect;
 
 /**
- * Press quotes written since `since`, and every Press invoice (§363): invoices are read whatever
- * their age, so an old debt never drops out of "outstanding". An archived document is withdrawn,
- * as for Blocks.
+ * Press quotes written since `since`, and every Press invoice (§363) and credit note (§370):
+ * invoices are read whatever their age, so an old debt never drops out of "outstanding", and so
+ * are credit notes, which come off them. An archived document is withdrawn, as for Blocks.
  */
 export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Promise<SuiteRow[]> {
   const rows = await prisma.document.findMany({
@@ -154,6 +154,7 @@ export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Prom
       OR: [
         { AND: [{ metadata: { path: ["pressSuite"], equals: QUOTE_TEMPLATE } }, { createdAt: { gte: since } }] },
         ...[...INVOICE_TEMPLATES].map((t) => ({ metadata: { path: ["pressSuite"], equals: t } })),
+        { metadata: { path: ["pressSuite"], equals: CREDIT_NOTE_TEMPLATE } },
       ],
     },
     select: SUITE_ROW_SELECT,

@@ -12,10 +12,21 @@
  *  - Invoices are billing, not revenue: they never add to "revenue under contract", so a deal
  *    and the invoices raised from it aren't counted twice. They have their own figures:
  *    invoiced, paid, outstanding and overdue, with VAT, because that's what is owed.
+ *  - A credit note raised from an invoice (§370) takes its lines off "invoiced", in the window it
+ *    was written in, and off that invoice's outstanding, never below nothing. One written without
+ *    priced lines (every one before §370) isn't counted, and the page says how many.
  *  - Suite money is in pounds.
  */
 
-import { INVOICE_TEMPLATES, invoicePayment, paymentState, readSuiteMoney, suiteTotals } from "@/lib/press-billing";
+import {
+  CREDIT_NOTE_TEMPLATE,
+  INVOICE_TEMPLATES,
+  creditNoteTotal,
+  invoicePayment,
+  paymentState,
+  readSuiteMoney,
+  suiteTotals,
+} from "@/lib/press-billing";
 import type { DocTerms, PipelineDoc, WonDoc } from "@/lib/money";
 
 export const QUOTE_TEMPLATE = "quote";
@@ -86,6 +97,17 @@ export interface InvoiceDoc {
   paidAt: string | null;
 }
 
+export interface CreditDoc {
+  id: string;
+  number: string | null;
+  /** The invoice it credits (`pressSuiteFrom`), or null. */
+  invoiceId: string | null;
+  /** When it was written. ISO. */
+  issuedAt: string;
+  /** With VAT. Null when it was written without priced lines. */
+  total: number | null;
+}
+
 /** When each quote was first invoiced: quote id → the earliest invoice raised from it. */
 export function invoicedQuotes(rows: Array<Pick<SuiteRow, "metadata" | "createdAt">>): Map<string, Date> {
   const out = new Map<string, Date>();
@@ -110,16 +132,30 @@ export function quoteWonAt(q: Pick<SuiteRow, "status" | "acceptedAt" | "updatedA
   return new Date(Math.min(...dates.map((d) => d.getTime())));
 }
 
-/** Splits Press suite documents into won quotes, open quotes and invoices. */
-export function pressMoney(rows: SuiteRow[], now: Date): { won: WonDoc[]; pipeline: PipelineDoc[]; invoices: InvoiceDoc[] } {
+/** Splits Press suite documents into won quotes, open quotes, invoices and credit notes. */
+export function pressMoney(
+  rows: SuiteRow[],
+  now: Date,
+): { won: WonDoc[]; pipeline: PipelineDoc[]; invoices: InvoiceDoc[]; credits: CreditDoc[] } {
   const invoiced = invoicedQuotes(rows);
   const won: WonDoc[] = [];
   const pipeline: PipelineDoc[] = [];
   const invoices: InvoiceDoc[] = [];
+  const credits: CreditDoc[] = [];
   const coldBefore = now.getTime() - PIPELINE_DAYS * DAY_MS;
 
   for (const r of rows) {
     const template = suiteTemplate(r.metadata);
+    if (template === CREDIT_NOTE_TEMPLATE) {
+      credits.push({
+        id: r.id,
+        number: r.documentNumber,
+        invoiceId: suiteFrom(r.metadata),
+        issuedAt: r.createdAt.toISOString(),
+        total: creditNoteTotal(r.metadata) ?? null,
+      });
+      continue;
+    }
     if (template && INVOICE_TEMPLATES.has(template)) {
       const p = invoicePayment(r.metadata);
       invoices.push({
@@ -155,7 +191,7 @@ export function pressMoney(rows: SuiteRow[], now: Date): { won: WonDoc[]; pipeli
       terms,
     });
   }
-  return { won, pipeline, invoices };
+  return { won, pipeline, invoices, credits };
 }
 
 // ── Billing ────────────────────────────────────────────────────────────────────
@@ -166,15 +202,21 @@ export interface OpenInvoice {
   number: string | null;
   clientName: string | null;
   dueAt: string | null;
+  /** The invoice's total, with VAT. */
   total: number | null;
+  /** Taken off it by credit notes (§370). What is still owed is `total - credited`. */
+  credited: number;
   state: "overdue" | "due" | "unknown";
 }
 
 export interface BillingSummary {
   currency: string;
-  /** Invoices written in the last 12 months, with VAT. */
+  /** Invoices written in the last 12 months, with VAT, less credit notes written in them (§370). */
   invoicedLast12: number;
   invoicesLast12: number;
+  /** Credit notes written in the last 12 months: what they took off, and how many. */
+  creditedLast12: number;
+  creditNotesLast12: number;
   /** Of those, the ones marked paid. */
   paidLast12: number;
   /** Every unpaid invoice, whenever it was written. */
@@ -184,6 +226,8 @@ export interface BillingSummary {
   overdueCount: number;
   /** Invoices written without priced lines: counted, but their amount isn't known. */
   unpriced: number;
+  /** Credit notes written without priced lines (all of them before §370): not taken off anything. */
+  uncountedCredits: number;
   /** Unpaid invoices, overdue first, then by due date. */
   open: OpenInvoice[];
 }
@@ -192,8 +236,48 @@ export const OPEN_INVOICES_SHOWN = 8;
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
 
-export function summariseBilling(invoices: InvoiceDoc[], clientName: Map<string, string>, now: Date): BillingSummary {
+/**
+ * What each credit note takes off its invoice (§370): its total, oldest note first, never more than
+ * the invoice has left. A note whose invoice isn't among `invoices` (withdrawn, or none) takes
+ * nothing: there is no invoice amount for it to come off. Unpriced notes take nothing either.
+ */
+export function applyCredits(invoices: InvoiceDoc[], credits: CreditDoc[]): Map<string, number> {
+  const left = new Map(invoices.filter((i) => i.total != null).map((i) => [i.id, i.total as number]));
+  const applied = new Map<string, number>();
+  const inOrder = [...credits].sort((a, b) => Date.parse(a.issuedAt) - Date.parse(b.issuedAt) || a.id.localeCompare(b.id));
+  for (const c of inOrder) {
+    if (c.total == null || !(c.total > 0) || !c.invoiceId) continue;
+    const room = left.get(c.invoiceId);
+    if (room == null) continue;
+    const take = round2(Math.min(c.total, room));
+    left.set(c.invoiceId, round2(room - take));
+    applied.set(c.id, take);
+  }
+  return applied;
+}
+
+export function summariseBilling(
+  invoices: InvoiceDoc[],
+  clientName: Map<string, string>,
+  now: Date,
+  credits: CreditDoc[] = [],
+): BillingSummary {
   const yearAgo = now.getTime() - 365 * DAY_MS;
+  const applied = applyCredits(invoices, credits);
+  const creditedOn = new Map<string, number>();
+  let creditedLast12 = 0;
+  let creditNotesLast12 = 0;
+  let uncountedCredits = 0;
+  for (const c of credits) {
+    if (c.total == null) uncountedCredits += 1;
+    const take = applied.get(c.id) ?? 0;
+    if (take > 0 && c.invoiceId) creditedOn.set(c.invoiceId, round2((creditedOn.get(c.invoiceId) ?? 0) + take));
+    if (Date.parse(c.issuedAt) >= yearAgo) {
+      creditNotesLast12 += 1;
+      creditedLast12 += take;
+    }
+  }
+
   let invoicedLast12 = 0;
   let invoicesLast12 = 0;
   let paidLast12 = 0;
@@ -213,11 +297,15 @@ export function summariseBilling(invoices: InvoiceDoc[], clientName: Map<string,
       if (inv.paidAt) paidLast12 += total ?? 0;
     }
     if (inv.paidAt) continue;
+    // Credited in full: nothing is owed, so it isn't outstanding (§370).
+    const credited = creditedOn.get(inv.id) ?? 0;
+    const owed = total == null ? null : round2(total - credited);
+    if (owed != null && credited > 0 && owed <= 0) continue;
     const state = paymentState({ total, dueAt: inv.dueAt, paidAt: null }, now) as OpenInvoice["state"];
-    outstanding += total ?? 0;
+    outstanding += owed ?? 0;
     outstandingCount += 1;
     if (state === "overdue") {
-      overdue += total ?? 0;
+      overdue += owed ?? 0;
       overdueCount += 1;
     }
     open.push({
@@ -227,6 +315,7 @@ export function summariseBilling(invoices: InvoiceDoc[], clientName: Map<string,
       clientName: inv.clientId ? clientName.get(inv.clientId) ?? null : null,
       dueAt: inv.dueAt,
       total,
+      credited,
       state,
     });
   }
@@ -241,14 +330,17 @@ export function summariseBilling(invoices: InvoiceDoc[], clientName: Map<string,
 
   return {
     currency: SUITE_CURRENCY,
-    invoicedLast12: round2(invoicedLast12),
+    invoicedLast12: round2(Math.max(0, invoicedLast12 - creditedLast12)),
     invoicesLast12,
+    creditedLast12: round2(creditedLast12),
+    creditNotesLast12,
     paidLast12: round2(paidLast12),
     outstanding: round2(outstanding),
     outstandingCount,
     overdue: round2(overdue),
     overdueCount,
     unpriced,
+    uncountedCredits,
     open: open.slice(0, OPEN_INVOICES_SHOWN),
   };
 }

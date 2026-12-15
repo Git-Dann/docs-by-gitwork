@@ -693,55 +693,6 @@
         }
       }
     },
-    "/pulse-overview": {
-      "viewports": {
-        "390": {
-          "clipping": 0,
-          "content": [
-            "Any product. Any platform. Any codebase.",
-            "Everything you need for the discovery call",
-            "Millions of products built with AI. Almost none of them production-ready.",
-            "Pulse overview · Foundry",
-            "Scan any site right now",
-            "Three steps to a closed engagement",
-            "Try it now.",
-            "We diagnose anyvibe-coded productin # seconds.",
-            "Your model. Your data. Your choice.",
-            "over #,# checks.# categories.Built for AI products."
-          ]
-        },
-        "768": {
-          "clipping": 0,
-          "content": [
-            "Any product. Any platform. Any codebase.",
-            "Everything you need for the discovery call",
-            "Millions of products built with AI. Almost none of them production-ready.",
-            "Pulse overview · Foundry",
-            "Scan any site right now",
-            "Three steps to a closed engagement",
-            "Try it now.",
-            "We diagnose anyvibe-coded productin # seconds.",
-            "Your model. Your data. Your choice.",
-            "over #,# checks.# categories.Built for AI products."
-          ]
-        },
-        "1440": {
-          "clipping": 0,
-          "content": [
-            "Any product. Any platform. Any codebase.",
-            "Everything you need for the discovery call",
-            "Millions of products built with AI. Almost none of them production-ready.",
-            "Pulse overview · Foundry",
-            "Scan any site right now",
-            "Three steps to a closed engagement",
-            "Try it now.",
-            "We diagnose anyvibe-coded productin # seconds.",
-            "Your model. Your data. Your choice.",
-            "over #,# checks.# categories.Built for AI products."
-          ]
-        }
-      }
-    },
     "/production-ready": {
       "viewports": {
         "390": {

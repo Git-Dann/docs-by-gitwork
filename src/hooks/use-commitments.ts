@@ -10,8 +10,12 @@ import {
   updateCommitmentSettings,
 } from "@/lib/api";
 import type { CommitmentDTO, CommitmentsResponse } from "@/types/commitments";
+import { MY_WORK_KEY } from "@/hooks/use-my-work";
 
 export const COMMITMENTS_KEY = ["commitments"] as const;
+
+/** A to-do written here is a My work item (§370), so My work reads it again. */
+const refreshMyWork = (qc: ReturnType<typeof useQueryClient>) => qc.invalidateQueries({ queryKey: MY_WORK_KEY });
 
 export function useCommitments() {
   return useQuery({
@@ -38,6 +42,7 @@ export function useCreateCommitment() {
       qc.setQueryData<CommitmentsResponse>(COMMITMENTS_KEY, (old) =>
         old ? { ...old, commitments: [commitment, ...old.commitments] } : old,
       ),
+    onSettled: () => refreshMyWork(qc),
   });
 }
 
@@ -56,6 +61,7 @@ export function useUpdateCommitment() {
       if (ctx?.previous) qc.setQueryData(COMMITMENTS_KEY, ctx.previous);
     },
     onSuccess: ({ commitment }) => patchCache(qc, commitment.id, commitment),
+    onSettled: () => refreshMyWork(qc),
   });
 }
 
@@ -67,6 +73,7 @@ export function useDeleteCommitment() {
       qc.setQueryData<CommitmentsResponse>(COMMITMENTS_KEY, (old) =>
         old ? { ...old, commitments: old.commitments.filter((c) => c.id !== id) } : old,
       ),
+    onSettled: () => refreshMyWork(qc),
   });
 }
 

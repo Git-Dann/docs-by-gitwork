@@ -139,3 +139,31 @@ transaction:
   none set, `dueAt` is the next occurrence from now, at the current time of day.
 
 The `PATCH` response is `{ commitment, next }`, where `next` is that new to-do or `null`.
+
+## To-dos are My work (December 2026, CLAUDE.md §370)
+
+The routes above are unchanged for the Mac: same paths, same bodies, same response shapes. Under
+them, a to-do is now a **My work** item (`MyWorkItem`) and a list is a `MyWorkList`, so the Mac
+and `/app/my-work` show one list. The server side is the "Mac" functions at the end of
+`src/server/my-work.ts`; the translation is `src/lib/my-work/mac-todo.ts` (pure, tested).
+
+- **Suggestions stay here**, in `Commitment`. Accepting one (`PATCH { state: "open" }`, or straight
+  to `done`) makes a My work item with the **same id**, and the suggestion is marked done with
+  `reason` "Moved to My work.", so the next read recognises it and `GET` doesn't show it twice.
+- **What My work has no column for** is kept on `extras` (JSON): tags, priority, `startAt`,
+  `evening`, `someday`, `remindAt`, checklist, `counterpart`, `snoozedUntil`, the repeat rule, the
+  exact due time, and a suggestion's source, quote and evidence. `dueAt` is stored as its **UTC
+  day** (as this page always counted days); the exact time comes back on `GET` until the day is
+  changed on the web, after which it reads as midnight UTC of the new day. A rule My work also has
+  (`daily`, `weekdays`, `weekly`, `monthly`) sets its repeat too; others are kept for the Mac only.
+- **Dismissed** is My work's DONE plus `extras.dismissed`. Done and dismissed to-dos are returned
+  for 14 days after they were completed, as before.
+- **Deleting a list** deletes it in My work; its to-dos stay, with no list. The response is still
+  `{ archived: true }`.
+- **Reorder** takes My work to-dos and suggestions in one list; each gets its position.
+- **The move** from the old tables is one-off and runs by itself on the first read (any of these
+  routes, or opening My work): open, done and hand-typed dismissed to-dos and the unarchived lists
+  are copied with their ids, then the to-dos are marked moved and the lists archived. Idempotent,
+  500 to-dos at a time.
+- A guest or a "view as" preview has no My work: for them the routes still use `Commitment` and
+  `CommitmentList` as before.

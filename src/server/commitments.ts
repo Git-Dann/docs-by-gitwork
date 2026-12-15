@@ -45,6 +45,7 @@ import {
   readChecklist,
   RECURRENCE_ERROR,
   MAX_REORDER_IDS,
+  MOVED_TO_MY_WORK,
   followUpFromEvent,
   normaliseExtraction,
   stripQuotedEmail,
@@ -146,7 +147,9 @@ export async function listCommitments(user: EffectiveUser): Promise<CommitmentDT
       OR: [
         { state: "open" },
         { state: "suggested", createdAt: { gte: new Date(Date.now() - SUGGESTION_TTL_DAYS * DAY_MS) } },
-        { state: { in: ["done", "dismissed"] }, updatedAt: { gte: since } },
+        // A to-do moved to My work (§365, §370) is shown from there, not twice.
+        { state: "dismissed", updatedAt: { gte: since } },
+        { state: "done", updatedAt: { gte: since }, OR: [{ reason: null }, { reason: { not: MOVED_TO_MY_WORK } }] },
       ],
     },
     orderBy: [{ orderKey: "asc" }, { createdAt: "desc" }],
@@ -405,6 +408,21 @@ export async function reorderCommitments(user: EffectiveUser, ids: string[]): Pr
   if (owned !== ids.length) throw new CommitmentError("Some of those to-dos aren't yours.", 404);
   await prisma.$transaction(
     ids.map((id, index) => prisma.commitment.updateMany({ where: { id, ...mine(user) }, data: { orderKey: index } })),
+  );
+}
+
+/** Which of these ids are the caller's own commitments (for a reorder that spans My work, §370). */
+export async function ownCommitmentIds(user: EffectiveUser, ids: string[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set();
+  const rows = await prisma.commitment.findMany({ where: { id: { in: ids }, ...mine(user) }, select: { id: true } });
+  return new Set(rows.map((r) => r.id));
+}
+
+/** Sets each commitment's order, in one transaction. The caller has checked they're all theirs. */
+export async function setCommitmentOrder(user: EffectiveUser, order: Array<{ id: string; orderKey: number }>): Promise<void> {
+  if (order.length === 0) return;
+  await prisma.$transaction(
+    order.map((o) => prisma.commitment.updateMany({ where: { id: o.id, ...mine(user) }, data: { orderKey: o.orderKey } })),
   );
 }
 

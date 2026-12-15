@@ -1,7 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { readFileSync } from "node:fs";
 import path from "node:path";
-import { invoicedQuotes, pressMoney, pressQuoteTerms, quoteWonAt, summariseBilling, type SuiteRow } from "@/lib/money-press";
+import { applyCredits, invoicedQuotes, pressMoney, pressQuoteTerms, quoteWonAt, summariseBilling, type SuiteRow } from "@/lib/money-press";
+import { creditNoteTotal } from "@/lib/press-billing";
 import { summariseMoney } from "@/lib/money";
 
 const NOW = new Date("2026-12-15T12:00:00Z");
@@ -114,6 +115,7 @@ describe("pressMoney", () => {
       won: [],
       pipeline: [],
       invoices: [],
+      credits: [],
     });
   });
 
@@ -175,6 +177,108 @@ describe("summariseBilling", () => {
   });
 });
 
+const credit = (id: string, invoiceId: string | null, over: Partial<SuiteRow> = {}, items: Array<[string, number, number]> | null = [["Build", 1, 1000]]) =>
+  row({
+    id,
+    metadata: { pressSuite: "credit-note", ...(invoiceId ? { pressSuiteFrom: invoiceId } : {}), ...(items ? { pressSuiteMoney: money(items) } : {}) },
+    ...over,
+  });
+
+describe("credit notes (§370)", () => {
+  const names = new Map([["c1", "Acme"]]);
+
+  it("a credit note's total is its lines with VAT; null without lines; undefined for anything else", () => {
+    expect(creditNoteTotal({ pressSuite: "credit-note", pressSuiteMoney: money([["Two days", 2, 500]]) })).toBe(1200);
+    expect(creditNoteTotal({ pressSuite: "credit-note" })).toBeNull();
+    expect(creditNoteTotal({ pressSuite: "invoice", pressSuiteMoney: money([["x", 1, 10]]) })).toBeUndefined();
+  });
+
+  it("pressMoney lists credit notes with the invoice they credit, and never as invoices or deals", () => {
+    const out = pressMoney([invoice("i1"), credit("cn1", "i1", { documentNumber: "CN-2026-001" }), credit("old", "i1", {}, null)], NOW);
+    expect(out.invoices.map((i) => i.id)).toEqual(["i1"]);
+    expect(out.credits).toEqual([
+      { id: "cn1", number: "CN-2026-001", invoiceId: "i1", issuedAt: "2026-11-01T10:00:00.000Z", total: 1200 },
+      { id: "old", number: null, invoiceId: "i1", issuedAt: "2026-11-01T10:00:00.000Z", total: null },
+    ]);
+    expect(out.won).toEqual([]);
+  });
+
+  it("comes off invoiced and off its invoice's outstanding and overdue", () => {
+    // Two unpaid invoices of £1,200 each, one overdue; £600 (with VAT) credited on the overdue one.
+    const p = pressMoney(
+      [
+        invoice("late", { createdAt: d("2026-11-01T00:00:00Z") }, { pressSuiteDueAt: "2026-12-01T00:00:00Z" }),
+        invoice("soon", { createdAt: d("2026-12-10T00:00:00Z") }, { pressSuiteDueAt: "2027-01-09T00:00:00Z" }),
+        credit("cn1", "late", { createdAt: d("2026-12-05T00:00:00Z") }, [["Half a day back", 1, 500]]),
+      ],
+      NOW,
+    );
+    const b = summariseBilling(p.invoices, names, NOW, p.credits);
+    expect(b).toMatchObject({
+      invoicedLast12: 1800,
+      invoicesLast12: 2,
+      creditedLast12: 600,
+      creditNotesLast12: 1,
+      outstanding: 1800,
+      outstandingCount: 2,
+      overdue: 600,
+      overdueCount: 1,
+      uncountedCredits: 0,
+    });
+    expect(b.open.find((o) => o.id === "late")).toMatchObject({ total: 1200, credited: 600, state: "overdue" });
+    expect(b.open.find((o) => o.id === "soon")).toMatchObject({ credited: 0 });
+  });
+
+  it("an invoice credited in full is no longer outstanding, and a credit never takes off more than the invoice", () => {
+    const p = pressMoney(
+      [
+        invoice("i1", { createdAt: d("2026-11-01T00:00:00Z") }),
+        credit("cn1", "i1", { createdAt: d("2026-11-10T00:00:00Z") }, [["All of it", 1, 1000]]),
+        credit("cn2", "i1", { createdAt: d("2026-11-11T00:00:00Z") }, [["And again by mistake", 1, 1000]]),
+      ],
+      NOW,
+    );
+    expect([...applyCredits(p.invoices, p.credits)]).toEqual([
+      ["cn1", 1200],
+      ["cn2", 0],
+    ]);
+    const b = summariseBilling(p.invoices, names, NOW, p.credits);
+    expect(b).toMatchObject({ invoicedLast12: 0, creditedLast12: 1200, creditNotesLast12: 2, outstanding: 0, outstandingCount: 0, overdueCount: 0 });
+    expect(b.open).toEqual([]);
+  });
+
+  it("a credit on a paid invoice comes off invoiced, not off paid or outstanding", () => {
+    const p = pressMoney(
+      [invoice("i1", {}, { pressSuitePaidAt: "2026-11-20T00:00:00Z" }), credit("cn1", "i1", { createdAt: d("2026-11-25T00:00:00Z") }, [["Refund", 1, 250]])],
+      NOW,
+    );
+    expect(summariseBilling(p.invoices, names, NOW, p.credits)).toMatchObject({ invoicedLast12: 900, paidLast12: 1200, outstanding: 0 });
+  });
+
+  it("old credit notes without lines aren't counted, and are counted as such; a note for a withdrawn invoice takes nothing", () => {
+    const p = pressMoney([invoice("i1"), credit("old", "i1", {}, null), credit("orphan", "archived-invoice"), credit("loose", null)], NOW);
+    const b = summariseBilling(p.invoices, names, NOW, p.credits);
+    expect(b).toMatchObject({ invoicedLast12: 1200, creditedLast12: 0, outstanding: 1200, uncountedCredits: 1 });
+  });
+
+  it("a credit written over a year ago doesn't touch the last 12 months, but still comes off what is owed", () => {
+    const p = pressMoney(
+      [
+        invoice("ancient", { createdAt: d("2025-06-01T00:00:00Z") }, { pressSuiteDueAt: "2025-07-01T00:00:00Z" }),
+        credit("cn1", "ancient", { createdAt: d("2025-08-01T00:00:00Z") }, [["Part", 1, 400]]),
+      ],
+      NOW,
+    );
+    expect(summariseBilling(p.invoices, names, NOW, p.credits)).toMatchObject({
+      invoicedLast12: 0,
+      creditedLast12: 0,
+      creditNotesLast12: 0,
+      outstanding: 720,
+      overdue: 720,
+    });
+  });
+});
+
 describe("the server reads Press money (source contract)", () => {
   const read = (p: string) => readFileSync(path.join(process.cwd(), p), "utf8");
 
@@ -182,9 +286,10 @@ describe("the server reads Press money (source contract)", () => {
     const src = read("src/server/money.ts");
     expect(src).toMatch(/\.concat\(press\.won\)/);
     expect(src).toMatch(/\.concat\(press\.pipeline\)/);
-    expect(src).toMatch(/billing: summariseBilling\(press\.invoices/);
-    // Every invoice, whatever its age, so an old debt stays outstanding.
+    expect(src).toMatch(/billing: summariseBilling\(press\.invoices, names, now, press\.credits\)/);
+    // Every invoice, whatever its age, so an old debt stays outstanding; and every credit note (§370).
     expect(src).toMatch(/\.\.\.\[\.\.\.INVOICE_TEMPLATES\]\.map/);
+    expect(src).toMatch(/\{ metadata: \{ path: \["pressSuite"\], equals: CREDIT_NOTE_TEMPLATE \} \}/);
   });
 
   it("Projects treat an invoiced quote as won and budget from its lines", () => {

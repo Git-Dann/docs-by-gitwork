@@ -9,28 +9,45 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  *  2. a repeating to-do ticked off adds its next one, and old Desk reminders move in once;
  *  3. nothing else in src/ reads the tables, so no client wiki, Dispatch answer, Slack update or
  *     export can carry someone's personal list. A new reader has to be added here on purpose.
+ *
+ * Foundry for Mac's to-do list is My work too (§370): its Commitments routes call the Mac
+ * functions in src/server/my-work.ts, which are held to the same rules here.
  */
 
 type Call = { op: string; args: Record<string, unknown> };
 const calls: Call[] = [];
-const state: { found: Record<string, unknown> | null; reminders: Record<string, unknown>[]; commitment: Record<string, unknown> | null } = {
+const state: {
+  found: Record<string, unknown> | null;
+  reminders: Record<string, unknown>[];
+  commitment: Record<string, unknown> | null;
+  todos: Record<string, unknown>[];
+  lists: Record<string, unknown>[];
+} = {
   found: null,
   reminders: [],
   commitment: null,
+  todos: [],
+  lists: [],
 };
 const rec = (op: string, result: () => unknown) =>
   vi.fn(async (args: Record<string, unknown>) => {
     calls.push({ op, args });
     return result();
   });
-const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, dueTime: null, repeat: null, status: "TODO", orderKey: 0, completedAt: null, source: "MANUAL", createdAt: new Date() };
+const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, dueTime: null, repeat: null, status: "TODO", orderKey: 0, completedAt: null, source: "MANUAL", extras: null, createdAt: new Date(), updatedAt: new Date() };
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
     commitment: {
       findFirst: rec("commitment.findFirst", () => state.commitment),
+      findMany: rec("commitment.findMany", () => state.todos),
       update: rec("commitment.update", () => state.commitment),
+      updateMany: rec("commitment.updateMany", () => ({ count: state.todos.length })),
+    },
+    commitmentList: {
+      findMany: rec("commitmentList.findMany", () => state.lists),
+      updateMany: rec("commitmentList.updateMany", () => ({ count: state.lists.length })),
     },
     deskReminder: {
       findMany: rec("reminder.findMany", () => state.reminders),
@@ -47,6 +64,8 @@ vi.mock("@/lib/prisma", () => ({
     },
     myWorkList: {
       findMany: rec("list.findMany", () => []),
+      findFirst: rec("list.findFirst", () => null),
+      createMany: rec("list.createMany", () => ({ count: 0 })),
       count: rec("list.count", () => 0),
       create: rec("list.create", () => ({ id: "l", name: "n", orderKey: 0 })),
       updateMany: rec("list.updateMany", () => ({ count: 0 })),
@@ -81,6 +100,8 @@ describe("My work stays with its owner", () => {
     state.found = null;
     state.reminders = [];
     state.commitment = null;
+    state.todos = [];
+    state.lists = [];
   });
 
   it("scopes every read and write to the caller and their business", async () => {
@@ -166,6 +187,133 @@ describe("My work stays with its owner", () => {
   });
 });
 
+describe("Foundry for Mac's to-dos are My work (§370)", () => {
+  beforeEach(() => {
+    calls.length = 0;
+    state.found = null;
+    state.reminders = [];
+    state.commitment = null;
+    state.todos = [];
+    state.lists = [];
+  });
+
+  const COMMITMENT = {
+    id: "c1",
+    title: "Send the timeline",
+    notes: null,
+    dueAt: new Date("2026-12-18T17:00:00Z"),
+    state: "open",
+    source: "manual",
+    counterpart: "Priya",
+    quote: null,
+    evidenceLabel: null,
+    evidenceUrl: null,
+    evidenceAt: null,
+    reason: null,
+    snoozedUntil: null,
+    doneAt: null,
+    listId: "l1",
+    tags: ["client"],
+    priority: 2,
+    startAt: null,
+    evening: false,
+    someday: false,
+    remindAt: null,
+    recurrence: "weekly",
+    checklist: [],
+    orderKey: 3,
+    createdAt: new Date("2026-12-01T09:00:00Z"),
+    updatedAt: new Date("2026-12-01T09:00:00Z"),
+  };
+
+  it("moves the caller's lists and to-dos once, with the same ids, and marks them moved", async () => {
+    state.lists = [{ id: "l1", name: "Clients", orderKey: 1, color: "blue", symbol: null, area: null, createdAt: new Date() }];
+    state.todos = [COMMITMENT];
+    await mw.loadMyWork(ME);
+    const read = calls.find((c) => c.op === "commitment.findMany")!.args as { where: Record<string, unknown> };
+    expect(read.where).toMatchObject({ userId: "u1", workspaceId: "w1" });
+    // A suggestion stays a suggestion; a moved one isn't read again.
+    expect(JSON.stringify(read.where)).not.toContain('"suggested"');
+    expect(JSON.stringify(read.where)).toContain(mw.MOVED_TO_MY_WORK);
+
+    const lists = calls.find((c) => c.op === "list.createMany")!.args as { data: Record<string, unknown>[]; skipDuplicates: boolean };
+    expect(lists.skipDuplicates).toBe(true);
+    expect(lists.data[0]).toMatchObject({ id: "l1", userId: "u1", workspaceId: "w1", name: "Clients", extras: { color: "blue" } });
+    const items = calls.find((c) => c.op === "item.createMany" && (c.args.data as { id?: string }[])[0]?.id === "c1")!.args as {
+      data: Record<string, unknown>[];
+      skipDuplicates: boolean;
+    };
+    expect(items.skipDuplicates).toBe(true);
+    expect(items.data[0]).toMatchObject({
+      id: "c1",
+      userId: "u1",
+      workspaceId: "w1",
+      listId: "l1",
+      dueDate: "2026-12-18",
+      repeat: "WEEKLY",
+      status: "TODO",
+      orderKey: 3,
+      extras: { counterpart: "Priya", tags: ["client"], priority: 2, recurrence: "weekly", dueAt: "2026-12-18T17:00:00.000Z" },
+    });
+    const marked = calls.find((c) => c.op === "commitment.updateMany")!.args as { where: Record<string, unknown>; data: Record<string, unknown> };
+    expect(marked.where).toMatchObject({ userId: "u1", workspaceId: "w1", id: { in: ["c1"] } });
+    expect(marked.data).toMatchObject({ state: "done", reason: mw.MOVED_TO_MY_WORK });
+    const archived = calls.find((c) => c.op === "commitmentList.updateMany")!.args as { where: Record<string, unknown> };
+    expect(archived.where).toMatchObject({ userId: "u1", workspaceId: "w1", id: { in: ["l1"] } });
+  });
+
+  it("writes nothing when there's nothing left to move", async () => {
+    await mw.carryOverCommitmentTodos(ME);
+    expect(calls.map((c) => c.op).sort()).toEqual(["commitment.findMany", "commitmentList.findMany"]);
+  });
+
+  it("scopes every Mac read and write to the caller and their business", async () => {
+    await mw.listMacTodos(ME);
+    await mw.listMacLists(ME);
+    await mw.myMacTodoIds(ME, ["x"]);
+    await mw.createMacTodo(ME, { title: "Ring Sam" });
+    await expect(mw.createMacTodo(ME, { title: "x", listId: "their-list" })).rejects.toThrow(/isn't one of yours/);
+    await expect(mw.updateMacTodo(ME, "someone-elses", { title: "y" })).rejects.toThrow(/not found/);
+    await expect(mw.deleteMacTodo(ME, "someone-elses")).rejects.toThrow(/not found/);
+    await expect(mw.updateMacList(ME, "their-list", { name: "n" })).rejects.toThrow(/not found/);
+    await expect(mw.deleteMacList(ME, "their-list")).rejects.toThrow(/not found/);
+    await mw.reorderMacTodos(ME, [{ id: "a", orderKey: 0 }]);
+    expect(await mw.acceptCommitmentAsMacTodo(ME, "theirs", { state: "open" })).toBeNull();
+    expect(calls.length).toBeGreaterThan(8);
+    for (const c of calls) expect(scopeOf(c), c.op).toMatchObject({ userId: "u1", workspaceId: "w1" });
+  });
+
+  it("a to-do from the Mac keeps what My work has no column for", async () => {
+    await mw.createMacTodo(ME, { title: "Ring Sam", dueAt: "2026-12-18T09:30:00Z", tags: ["calls"], priority: 3, recurrence: "every:2:week" });
+    const create = calls.find((c) => c.op === "item.create")!.args as { data: Record<string, unknown> };
+    expect(create.data).toMatchObject({
+      userId: "u1",
+      workspaceId: "w1",
+      title: "Ring Sam",
+      dueDate: "2026-12-18",
+      repeat: null,
+      orderKey: 0,
+      source: "MANUAL",
+      extras: { tags: ["calls"], priority: 3, recurrence: "every:2:week", dueAt: "2026-12-18T09:30:00.000Z" },
+    });
+  });
+
+  it("refuses a guest and a preview, and the routes keep Commitments for them", async () => {
+    await expect(mw.listMacTodos({ ...ME, role: "GUEST" })).rejects.toThrow();
+    await expect(mw.createMacTodo({ ...ME, previewedBy: "admin" }, { title: "x" })).rejects.toThrow(/private/);
+    expect(calls).toHaveLength(0);
+    expect(mw.usesMyWork(ME)).toBe(true);
+    expect(mw.usesMyWork({ ...ME, role: "GUEST" })).toBe(false);
+    expect(mw.usesMyWork({ ...ME, previewedBy: "admin" })).toBe(false);
+  });
+
+  it("a suggestion typed by nobody can't be deleted from the Mac, only dismissed", async () => {
+    state.found = { ...ROW, extras: { source: "gmail" } };
+    await expect(mw.deleteMacTodo(ME, "i1")).rejects.toThrow(/dismissed, not deleted/);
+    expect(calls.some((c) => c.op === "item.deleteMany")).toBe(false);
+  });
+});
+
 describe("nothing else reads My work's tables", () => {
   const ALLOWED = new Set(["src/server/my-work.ts"]);
   const root = join(__dirname, "../../..");
@@ -192,11 +340,13 @@ describe("nothing else reads My work's tables", () => {
     expect(sources).not.toMatch(/"my_todos"/);
     const server = readFileSync(join(root, "src/server/my-work.ts"), "utf8");
     expect(server).not.toMatch(/ForDispatch/);
-    // Who may import My work's server module at all: its own routes and Slack /desk, which only adds.
+    // Who may import My work's server module at all: its own routes, Slack /desk, which only adds,
+    // and the Commitments routes, which are Foundry for Mac's way into the owner's own list (§370).
+    // Those routes are the caller's own, behind `commitmentsUser`, and refuse "view as".
     const importers = walk(join(root, "src"))
       .filter((p) => /from ["']@\/server\/my-work["']|import\(["']@\/server\/my-work["']\)/.test(readFileSync(p, "utf8")))
       .map((p) => relative(root, p))
-      .filter((r) => !r.startsWith("src/app/api/my-work/"));
+      .filter((r) => !r.startsWith("src/app/api/my-work/") && !r.startsWith("src/app/api/backstage/commitments/"));
     expect(importers).toEqual(["src/server/slack/commands.ts"]);
   });
 });
