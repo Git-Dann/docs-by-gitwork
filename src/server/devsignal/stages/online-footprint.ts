@@ -1,4 +1,5 @@
 import { prisma } from "@/lib/prisma";
+import { withWorkspaceGithub } from "@/server/github-scope";
 import { analyzeGitHubProfile, getGitHubAnalysisVersion } from "@/server/codeclear-analysis";
 import type {
   DevSignalStageContext,
@@ -50,7 +51,9 @@ export const onlineFootprintRunner: DevSignalStageRunner = {
     }
 
     try {
-      const analysis = await analyzeGitHubProfile(candidate.githubHandle);
+      // §353: as this workspace, never with Gitwork's token for another business.
+      const handle = candidate.githubHandle;
+      const analysis = await withWorkspaceGithub(context.workspaceId, () => analyzeGitHubProfile(handle));
 
       const subScores: DevSignalSubScore[] = [
         {

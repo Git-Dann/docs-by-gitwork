@@ -1,7 +1,7 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
-import { githubRequest, githubHeaders, parseGithubRepo } from "@/lib/github";
+import { githubRequest, githubHeaders, githubToken, parseGithubRepo } from "@/lib/github";
 import type { AiConfig } from "@/server/pulse-ai";
 import { getModelForTask, UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
@@ -360,7 +360,7 @@ async function createFixPR(
   scanId: string,
   manualActions: ManualAction[] = [],
 ): Promise<string | null> {
-  const token = process.env.GITHUB_TOKEN?.trim();
+  const token = githubToken();
   if (!token) return null;
 
   const headers = { ...githubHeaders(), "Content-Type": "application/json" };

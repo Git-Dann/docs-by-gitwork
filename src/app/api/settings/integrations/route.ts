@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { assertOutboundHost, assertOutboundUrl } from "@/server/outbound-url";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
@@ -191,7 +192,13 @@ export async function PUT(request: NextRequest) {
     if (body.openaiModel) data.openaiModel = body.openaiModel;
     if (body.geminiApiKey) data.geminiApiKey = storeSecret(body.geminiApiKey);
     if (body.geminiModel) data.geminiModel = body.geminiModel;
-    if (body.localLlmUrl) data.localLlmUrl = body.localLlmUrl;
+    // §353: an address the server will connect to must be public, unless this is Gitwork's own
+    // workspace (src/server/outbound-url.ts).
+    if (body.localLlmUrl) {
+      await assertOutboundUrl(body.localLlmUrl, workspaceId, "The local AI server");
+      data.localLlmUrl = body.localLlmUrl;
+    }
+    if (body.emailSmtpHost) await assertOutboundHost(body.emailSmtpHost, workspaceId, "The SMTP host");
     if (body.localLlmModel) data.localLlmModel = body.localLlmModel;
     if (body.externalApiKey) data.externalApiKey = storeSecret(body.externalApiKey);
     if (body.googleServiceAccountJson) data.googleServiceAccountJson = storeSecret(body.googleServiceAccountJson);

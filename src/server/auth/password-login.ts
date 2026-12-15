@@ -80,3 +80,30 @@ export async function verifyPassword(
 
   return { ok: true, userId: user.id, email: user.email, name: user.name };
 }
+
+/**
+ * Web password sign-in throttle (§353): 30 tries per IP and 10 per email address in 15 minutes,
+ * the same limits the iOS sign-in already had. Until Dec 2026 the web form had none, and it is
+ * the sign-in every client guest and every other business uses. False means refuse this try
+ * without checking the password; the form shows the same generic failure, so a throttled address
+ * can't be told apart from a wrong password. Fails open on a database error, like the limiter.
+ */
+export const PASSWORD_SIGNIN_WINDOW_MS = 15 * 60 * 1000;
+export const PASSWORD_SIGNIN_MAX_PER_IP = 30;
+export const PASSWORD_SIGNIN_MAX_PER_EMAIL = 10;
+
+export async function passwordSignInAllowed(email: string, headers: Headers | null | undefined): Promise<boolean> {
+  const { assertWithinRateLimit, clientIpFrom, RateLimitedError } = await import("@/server/rate-limit");
+  const ip = (headers && clientIpFrom(headers)) || "unknown";
+  const address = email.trim().toLowerCase();
+  try {
+    await assertWithinRateLimit({ bucket: `password-login:ip:${ip}`, max: PASSWORD_SIGNIN_MAX_PER_IP, windowMs: PASSWORD_SIGNIN_WINDOW_MS });
+    if (address) {
+      await assertWithinRateLimit({ bucket: `password-login:email:${address}`, max: PASSWORD_SIGNIN_MAX_PER_EMAIL, windowMs: PASSWORD_SIGNIN_WINDOW_MS });
+    }
+    return true;
+  } catch (err) {
+    if (err instanceof RateLimitedError) return false;
+    return true;
+  }
+}

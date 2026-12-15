@@ -259,7 +259,12 @@ npm run audit:clipping -- --self-test
 **Schema changes:** the deploy runs `prisma db push` *without* `--accept-data-loss`, and Prisma's
 safety check is all-or-nothing per push — so if your diff drops anything, **the whole sync is
 skipped including the additive parts**, and the live DB silently never gets your new column. Read
-`CLAUDE.md` §2 before touching `schema.prisma`.
+`CLAUDE.md` §2 before touching `schema.prisma`. Every deploy snapshots the database into
+`backups/pre-deploy` on the VPS before the push (newest three kept); a deploy that can't take one
+stops with the old release running (§353).
+
+**A 500 from `fromError` is now logged and alerted** (§353), and a Prisma error's text is replaced
+with a generic line. Throw an error with a `status` for anything the person should read.
 
 ## 7. When in doubt
 

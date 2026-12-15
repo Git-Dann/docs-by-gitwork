@@ -2,7 +2,7 @@ import { createHmac, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
-import { githubHeaders } from "@/lib/github";
+import { githubHeaders, githubToken } from "@/lib/github";
 import { sendWorkspaceEmail, listAdminEmails, escapeHtml } from "@/server/email";
 import { getSlackBotToken } from "@/server/slack/client";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
@@ -331,7 +331,7 @@ async function sendMonitorAlert(
 
   // 3. GitHub Issue for repo monitors.
   if (!monitor.inputGithubRepo) return;
-  const token = process.env.GITHUB_TOKEN?.trim();
+  const token = githubToken();
   if (!token) return;
   const [owner, repo] = monitor.inputGithubRepo.includes("/")
     ? monitor.inputGithubRepo.split("/").slice(-2)

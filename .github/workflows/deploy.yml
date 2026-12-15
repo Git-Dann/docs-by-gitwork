@@ -348,6 +348,30 @@ jobs:
 
             docker compose pull app
             docker compose up -d db
+
+            # A snapshot of the database before the schema push (§353). `db push` without
+            # --accept-data-loss refuses a destructive change, but until Dec 2026 nothing was kept
+            # from just before a deploy, and the off-site backup is daily at best. Kept on the box
+            # in backups/pre-deploy, newest three only. No snapshot, no schema push: a deploy that
+            # can't take one stops here, with the running app untouched.
+            DB_READY=""
+            for _ in $(seq 1 30); do
+              if docker compose exec -T db pg_isready -U foundry -d foundry >/dev/null 2>&1; then DB_READY=1; break; fi
+              sleep 1
+            done
+            mkdir -p backups/pre-deploy
+            chmod 700 backups/pre-deploy
+            SNAP="backups/pre-deploy/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%s' "$DEPLOY_SHA" | cut -c1-7).dump"
+            if [ -z "$DB_READY" ] || ! docker compose exec -T db pg_dump -U foundry -d foundry --format=custom > "$SNAP.partial"; then
+              rm -f "$SNAP.partial"
+              echo "::error::Could not snapshot the database before the schema push. Leaving the running app on the previous image."
+              exit 1
+            fi
+            mv "$SNAP.partial" "$SNAP"
+            chmod 600 "$SNAP"
+            echo "Pre-deploy snapshot: $SNAP ($(du -h "$SNAP" | cut -f1))"
+            ls -1t backups/pre-deploy/*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+
             # The migration must GATE the restart. ssh-action runs this script
             # without `set -e` and without script_stop, and the step's success is
             # decided by the last command — so a failed `db push` used to fall

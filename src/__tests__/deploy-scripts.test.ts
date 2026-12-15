@@ -241,6 +241,17 @@ describe("the repo's own files", () => {
     expect(wf.indexOf("sync-compose.sh")).toBeLessThan(wf.indexOf("docker compose pull app"));
   });
 
+  // §353: nothing was kept from just before a schema push.
+  it("deploy.yml snapshots the database before the schema push, and stops if it can't", () => {
+    const wf = readFileSync(join(ROOT, ".github/workflows/deploy.yml"), "utf8");
+    const dump = wf.indexOf("pg_dump -U foundry -d foundry --format=custom");
+    const push = wf.indexOf("prisma@6.19.3 db push");
+    expect(dump).toBeGreaterThan(-1);
+    expect(dump).toBeLessThan(push);
+    expect(wf.slice(dump, push)).toContain("exit 1");
+    expect(wf).toContain("tail -n +4 | xargs -r rm -f");
+  });
+
   // 20–23 Nov 2026: deploy/run-cron.sh was encoded but not checked out, so an EMPTY runner was
   // shipped, passed its exit-code-only smoke test, and every scheduled job ran a 0-byte script.
   it("deploy.yml checks out every file it encodes, and refuses an empty one", () => {

@@ -5264,3 +5264,58 @@ production:
 
 Tests: `server/__tests__/docuseal-not-configured.test.ts`, and two cases in
 `docuseal-webhook.test.ts`. Both fail with the production checks switched off.
+
+## §353 — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle
+
+A read-only review of the whole platform (15 Dec 2026) found these, each checked in the code and,
+for the backup and ops-alert points, against the production `.env`:
+
+1. **Off-site backups were off and nothing said so.** No `BACKUP_S3_*` or `BACKUP_ENCRYPTION_KEY`
+   is set on the VPS, so `runDbBackup` answered `{ skipped }` every day, and the cron watchdog
+   counts a call as a run. The only copy was the weekly one on the same disk. In production a
+   skipped backup now alerts Gitwork's admins daily (`db-backup-off`). **The fix that matters is
+   still the bucket:** set the six secrets in GitHub Actions and the next deploy writes them.
+2. **No snapshot before a schema push.** `deploy.yml` now runs `pg_dump` into
+   `backups/pre-deploy/<time>-<sha>.dump` on the box before `prisma db push`, keeps the newest
+   three, and stops the deploy (old release still running) if it can't take one.
+3. **The API failed open without `API_KEY`.** Every check sat inside `if (apiKey)`, and routes read
+   "no caller" as the server key in Gitwork's workspace. The caller checks now always run; the
+   shared key is only accepted when it is set, and `NEXT_PUBLIC_API_KEY` is no longer accepted as
+   the master key anywhere (a `NEXT_PUBLIC_` value is meant for the browser).
+4. **A business Admin could point the server inside the network.** The local AI server URL and the
+   custom SMTP host took any string; the server posted prompts to that URL and returned the reply.
+   `src/server/outbound-url.ts` now refuses private, loopback and metadata addresses on save
+   (settings PUT), on the model list, and in `completeText` when the workspace is known. Gitwork's
+   own workspace may still use a private address. Pulse's own LOCAL call sites build the URL
+   themselves and are covered by the save check only.
+5. **Gitwork's `GITHUB_TOKEN` was used for any business.** `src/lib/github.ts` reads its token
+   through `githubToken()`, and `src/server/github-scope.ts` runs work inside a per-workspace scope
+   (`withWorkspaceGithub`): the server token for Gitwork, the business's connected token, or none.
+   Wrapped: Pulse `runAnalysis` (repo checks and the code-health clone), Hiring profile and
+   placement analysis, DevSignal's footprint stage, the fix agent (which now needs the workspace's
+   own GitHub access to open a PR) and the MCP `pulse_scan` tool. Outside a scope nothing changes.
+6. **Background jobs could stick for ever.** A job left RUNNING by a restart was never recovered,
+   and `enqueueJob` skips any key with a RUNNING row, so Foreman, the Curator, retention and client
+   archive could stop permanently with every cron still answering 200. `recoverStaleJobs` runs at
+   the start of each drain: RUNNING for over 30 minutes goes back to PENDING, or FAILED when out
+   of attempts.
+7. **Caught 500s were invisible.** `fromError` returned the raw message, logged nothing, and never
+   reached `onRequestError`. It now logs, reports through the same rate-limited error alert
+   (registered from `instrumentation-node.ts`), and replaces a Prisma error's text with a generic
+   line. Other messages pass through as before, because many routes throw a sentence meant for the
+   person.
+8. **The web password sign-in had no throttle.** `passwordSignInAllowed` applies the iOS limits
+   (30 per IP, 10 per email, 15 minutes) before the password is checked; a throttled try fails
+   with the same generic message.
+9. **Every business's AI spend went to Gitwork's ops Slack.** The budget alert now posts to the
+   webhook for Gitwork's workspace only; each business's Super Admins still get it in Foundry.
+
+**Found in the production `.env`, not fixable in code:** `SLACK_OPS_WEBHOOK_URL` holds a 64-character
+hex string (the same value as `MONITOR_PROBE_SECRET`), not a `hooks.slack.com` URL, so
+`postOpsWebhook` has refused it and **no ops alert has reached Slack**; admins only saw them in
+Foundry. The value comes from the GitHub Actions secret of the same name. `ANTHROPIC_ADMIN_KEY` is
+empty, so §159's billing read can't work.
+
+Tests: `outbound-url.test.ts`, `github-scope.test.ts`, `jobs-stale-recovery.test.ts`,
+`api-response-500.test.ts`, `password-signin-throttle.test.ts`, `fail-closed-guards.test.ts`, a
+production case in `db-backup.test.ts` and a snapshot-order case in `deploy-scripts.test.ts`.

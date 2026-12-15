@@ -1,4 +1,5 @@
 import { Prisma } from "@prisma/client";
+import { withWorkspaceGithub } from "@/server/github-scope";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -99,12 +100,15 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     });
 
     try {
-      const analysis = await analyzeGitHubRepoScope({
-        handle: githubHandle,
-        repoUrl,
-        paths: placement.repoPaths,
-        branch: placement.repoBranch,
-      });
+      // §353: as this workspace, never with Gitwork's token for another business.
+      const analysis = await withWorkspaceGithub(workspace.id, () =>
+        analyzeGitHubRepoScope({
+          handle: githubHandle,
+          repoUrl,
+          paths: placement.repoPaths,
+          branch: placement.repoBranch,
+        }),
+      );
       const checks = buildChecksFromScopedAnalysis(analysis);
 
       const completedRun = await prisma.gitHubAnalysisRun.update({

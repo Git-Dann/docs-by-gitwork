@@ -210,7 +210,7 @@ OPENAI_API_KEY=""      # optional
 GEMINI_API_KEY=""      # optional
 
 # API auth — gates all /api/ routes (except /api/health)
-API_KEY=""             # or NEXT_PUBLIC_API_KEY as fallback
+API_KEY=""             # never NEXT_PUBLIC_API_KEY: no longer accepted (§353). Unset = only sessions/workspace keys work
 
 # GitHub — required for Pulse repo scans and fix-agent PR creation
 GITHUB_TOKEN=""        # PAT with repo + metadata read permissions
@@ -1108,3 +1108,4 @@ be resolved by reading. Do not renumber either one.
 - **§350** — A client's Slack channels are named for the client, without "client-"
 - **§351** — Edit client in sections, and Slack channels you can search
 - **§352** — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
+- **§353** — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle

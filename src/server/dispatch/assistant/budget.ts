@@ -157,9 +157,13 @@ export async function checkAiBudgets(now: Date = new Date()): Promise<{ checked:
       groupKey: `ai.budget_alert:${period.key}:${send}`,
       count: 1,
     });
-    // The ops channel too, so it is seen even with Foundry closed.
-    const { postOpsWebhook } = await import("@/server/ops-alert");
-    await postOpsWebhook(`⚠️ *${copy.title}*\n${copy.body}`);
+    // The ops channel too, so it is seen even with Foundry closed. Gitwork's own spend only
+    // (§353): that channel is Gitwork's, and another business's figures are its own business.
+    const { isGitworkWorkspace } = await import("@/server/workspaces/home");
+    if (await isGitworkWorkspace(workspaceId)) {
+      const { postOpsWebhook } = await import("@/server/ops-alert");
+      await postOpsWebhook(`⚠️ *${copy.title}*\n${copy.body}`);
+    }
     sent.push(`${workspaceId}:${send}`);
   }
   return { checked: active.length, sent };

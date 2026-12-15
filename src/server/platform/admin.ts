@@ -38,7 +38,7 @@ export async function requirePlatformAdmin(req: Request): Promise<EffectiveUser>
  * staging deploy to seed demo data)? Constant-time, and false when no key is configured.
  */
 export function isServerApiKeyCall(req: Request): boolean {
-  const apiKey = (process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? "").trim();
+  const apiKey = (process.env.API_KEY ?? "").trim(); // never the NEXT_PUBLIC_ copy (§353)
   if (!apiKey) return false;
   const header = req.headers.get("authorization") ?? "";
   const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";

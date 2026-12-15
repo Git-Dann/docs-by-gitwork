@@ -5,9 +5,11 @@
  * BACKUP_ENCRYPTION_KEY → one PUT to the BACKUP_S3_* bucket. The plain dump never leaves the
  * container and is deleted straight after; the bucket only ever holds ciphertext.
  *
- * Off until BACKUP_S3_* and BACKUP_ENCRYPTION_KEY are set: the route then answers
- * `{ skipped }` and alerts nobody. Once configured, a failure alerts Gitwork's admins with the
- * reason. How long backups are kept is the bucket's lifecycle rule, not this code.
+ * Off until BACKUP_S3_* and BACKUP_ENCRYPTION_KEY are set: the route then answers `{ skipped }`.
+ * In production that is no longer silent (§353): each daily run alerts Gitwork's admins that
+ * backups are off, because "off" meant the only copy was on the same disk as the database and
+ * nothing said so. Once configured, a failure alerts with the reason. How long backups are kept
+ * is the bucket's lifecycle rule, not this code.
  */
 
 import { spawn } from "node:child_process";
@@ -117,7 +119,16 @@ async function upload(s3: S3Config, objectKey: string, body: Buffer): Promise<vo
 
 export async function runDbBackup(env: Env = process.env, now: Date = new Date()): Promise<BackupResult> {
   const config = backupConfig(env);
-  if ("skipped" in config) return config;
+  if ("skipped" in config) {
+    if (env.NODE_ENV === "production") {
+      await sendOpsAlert({
+        key: "db-backup-off",
+        title: "Off-site database backups are off",
+        body: `${config.skipped} Until then the only copy is on the same server as the database, so losing that disk loses everything.`,
+      });
+    }
+    return config;
+  }
   const started = Date.now();
   const dir = await mkdtemp(join(tmpdir(), "foundry-backup-"));
   try {

@@ -3567,7 +3567,11 @@ const TOOLS: ToolDef[] = [
           `Saved scan ${scan.id} started on ${client.name}. Check it with pulse_scan_result in a few minutes.`,
         );
       }
-      const verdict = await runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets });
+      // §353: a repository is read as this workspace, never with Gitwork's token for another business.
+      const { withWorkspaceGithub } = await import("@/server/github-scope");
+      const verdict = await withWorkspaceGithub(user.workspaceId, () =>
+        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets }),
+      );
       return textResult(verdict, verdict.summary);
     },
   },

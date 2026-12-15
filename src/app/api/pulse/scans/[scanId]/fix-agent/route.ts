@@ -1,4 +1,6 @@
 import { prisma } from "@/lib/prisma";
+import { githubAccessFor } from "@/server/github-connection";
+import { withWorkspaceGithub } from "@/server/github-scope";
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getPulseScan, requireScanAccess } from "@/server/pulse";
@@ -46,9 +48,15 @@ export async function POST(
              : null,
     };
     if (!aiConfig.apiKey) return apiError("No AI API key configured — add one in Settings → Integrations.", 400);
-    if (!process.env.GITHUB_TOKEN?.trim()) return apiError("GITHUB_TOKEN is not set — add it to your environment variables to allow the fix agent to create pull requests.", 400);
+    // §353: the fix agent opens a pull request as whoever owns the token, so it only ever runs
+    // with this workspace's own GitHub access: Gitwork's server token for Gitwork, the business's
+    // connected token otherwise.
+    const access = await githubAccessFor(scan.workspaceId);
+    if (!access || (access.source === "server" && !process.env.GITHUB_TOKEN?.trim())) {
+      return apiError("Connect GitHub in Settings → Integrations to let the fix agent open pull requests.", 400);
+    }
 
-    const result = await runFixAgent(scanId, aiConfig);
+    const result = await withWorkspaceGithub(scan.workspaceId, () => runFixAgent(scanId, aiConfig));
     return apiOk(result);
   } catch (error) {
     return fromError(error);

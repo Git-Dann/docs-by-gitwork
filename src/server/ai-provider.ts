@@ -196,6 +196,14 @@ export async function completeText({ config, system, user, maxTokens = 1024, tie
   if (!config.apiKey) {
     throw new Error("No AI API key configured. Add one in Settings → Integrations.");
   }
+  // §353: a LOCAL server is called at whatever URL the business saved. Re-checked here, where
+  // the workspace is known, so an address re-pointed into a private network is refused.
+  if (config.provider === "LOCAL" && usageContext?.workspaceId) {
+    const { safeLocalLlmUrl } = await import("@/server/outbound-url");
+    if (!(await safeLocalLlmUrl(config.baseUrl, usageContext.workspaceId))) {
+      throw new Error("The local AI server must be a public address on the internet. Change it in Settings → Integrations.");
+    }
+  }
 
   const model = (tier === "light" && LIGHT_MODELS[config.provider]) ? LIGHT_MODELS[config.provider]! : config.model;
   const t0 = Date.now();
