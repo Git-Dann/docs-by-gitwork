@@ -54,6 +54,8 @@ export type AuditAction =
   | "platform.workspace.exported"
   | "platform.workspace.deleted"
   | "platform.workspace.delete_failed"
+  // §367: what the old demo seed routes wrote into a real business, removed from Platform
+  | "platform.demo.leftovers_removed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

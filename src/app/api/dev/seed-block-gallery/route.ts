@@ -7,6 +7,7 @@ import { prisma } from "@/lib/prisma";
 import { demoSeedTarget, ensureDemoWorkspace } from "@/server/platform/demo-workspace";
 import { allocateDocumentNumber } from "@/server/documents";
 import {
+  BLOCK_GALLERY_CLIENT,
   BLOCK_GALLERY_COSTS,
   BLOCK_GALLERY_PHASES,
   BLOCK_GALLERY_TITLE,
@@ -62,10 +63,10 @@ export async function POST(request: Request) {
         status: "DRAFT",
         title: BLOCK_GALLERY_TITLE,
         productName: "Foundry Docs",
-        clientName: "Northwind Labs",
+        clientName: BLOCK_GALLERY_CLIENT,
         summary: "Every block Docs can render, with sample content.",
         version: "v1.0",
-        metadata: { ...DEFAULT_PROPOSAL_METADATA, client: "Northwind Labs" },
+        metadata: { ...DEFAULT_PROPOSAL_METADATA, client: BLOCK_GALLERY_CLIENT },
         sections: {
           create: sections.map((section) => ({
             key: section.key,

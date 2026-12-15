@@ -9,6 +9,8 @@ describe("demoHrefFor", () => {
     expect(demoHrefFor("/app/portal/northwind/tasks")).toBe("/demo/tasks");
     expect(demoHrefFor("/app/portal/northwind")).toBe("/demo/portal");
     expect(demoHrefFor("/app/docs/doc-1")).toBe("/demo/docs/doc-1?tab=builder");
+    // §367: a Press card used to open "/demo/docs/press?tab=builder", an empty builder.
+    expect(demoHrefFor("/app/docs/press/press-quote")).toBe("/demo/docs/press/press-quote");
     expect(demoHrefFor("/app/pulse")).toBe("/demo/pulse");
     expect(demoHrefFor("/app/pulse/embed")).toBe("/demo/pulse/growth");
     expect(demoHrefFor("/app/pulse/projects/p1")).toBe("/demo/pulse/projects/p1");

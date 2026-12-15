@@ -117,6 +117,7 @@ import { DEFAULT_NOTICE_CONTENT } from "@/lib/devsignal/processing-notice";
 import { resolveDemoPlatform } from "@/lib/demo/demo-platform";
 import { resolveDemoCommitments } from "@/lib/demo/demo-commitments";
 import { resolveDemoCandidate, resolveDemoStaff, resolveDemoTeamArchive } from "@/lib/demo/demo-staff";
+import { DEMO_PRESS_DOCS, demoPressAnalytics, demoPressListItem, getDemoPressDoc } from "@/lib/demo/demo-press";
 
 // ─── Demo identity ────────────────────────────────────────────────────────────
 
@@ -5829,13 +5830,28 @@ export function resolveDemoApi(
     return demoPortalShape() === "dense" ? denseClientDetail() : demoClientDetail;
   }
 
-  // Docs.
-  if (pathname === "/api/proposals") return demoProposals;
+  // Docs. The library holds the dev documents above and the Press examples (§367).
+  if (pathname === "/api/proposals") {
+    // The New Document gallery creates and then opens the new document in the real app, which
+    // would leave the demo. Refuse it the way a route would, so the gallery says why.
+    if ((init?.method ?? "GET").toUpperCase() === "POST") {
+      return { __status: 409, error: "The demo doesn't make new documents. Open one of the Press examples in the library to see what this one would look like." };
+    }
+    return { ...demoProposals, proposals: [...DEMO_PRESS_DOCS.map(demoPressListItem), ...demoProposals.proposals] };
+  }
+  {
+    const an = pathname.match(/^\/api\/documents\/([^/?#]+)\/analytics$/);
+    const press = an ? getDemoPressDoc(an[1]) : null;
+    if (press) return { analytics: demoPressAnalytics(press) };
+  }
+  // The gallery's priced-lines step reads the VAT rate and whether bank details are set (§340).
+  if (pathname === "/api/settings/billing") return { billing: { vatRate: 20, paymentDays: 30 }, hasBankDetails: false };
   // Who can see a document (§279): the demo viewer owns it unless the list says otherwise.
   {
     const am = pathname.match(/^\/api\/documents\/([^/?#]+)\/access$/);
     if (am) {
-      const item = demoProposals.proposals.find((p) => p.id === am[1]);
+      const press = getDemoPressDoc(am[1]);
+      const item = press ? demoPressListItem(press) : demoProposals.proposals.find((p) => p.id === am[1]);
       const marco = { userId: "demo-marco", name: "Marco Bianchi", avatarUrl: null };
       const priya = { userId: "demo-priya", name: "Priya Shah", avatarUrl: null };
       const me = { userId: DEV.id, name: DEV.name, avatarUrl: null };
