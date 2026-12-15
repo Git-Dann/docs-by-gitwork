@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { embedConversation } from "@/server/care-agents/embeddings";
 import { aiKeyFor } from "@/server/ai-keys";
 import { forEachWorkspace } from "@/server/workspaces/for-each";
+import { CARE_PAUSED_REASON, CARE_UI_VISIBLE } from "@/lib/care-links";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -20,6 +21,9 @@ const BATCH_SIZE = 50;
 export async function GET(request: NextRequest) {
   try {
     assertCron(request);
+    // Paused while Care's screens are hidden (§356): nobody reads what this produces. The
+    // crontab line stays, so it resumes by itself when CARE_UI_VISIBLE goes back to true.
+    if (!CARE_UI_VISIBLE) return apiOk({ total: 0, embedded: 0, errors: [], skipped: CARE_PAUSED_REASON });
 
     const runs = await forEachWorkspace(
       {

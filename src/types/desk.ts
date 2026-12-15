@@ -98,6 +98,8 @@ export const DESK_TAB_LABELS: Record<DeskTab, string> = {
   TODAY: "Today",
   TASKS: "Tasks",
   MEETINGS: "Meetings",
-  INBOX: "Inbox",
+  // Gmail and Slack, so "Mail": "Inbox" means Needs you everywhere else (§356). The id stays
+  // INBOX because a person's last-open tab is remembered by id.
+  INBOX: "Mail",
   ALERTS: "Alerts",
 };

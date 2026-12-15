@@ -141,7 +141,7 @@ export function DeskDrawer({ sidebarCollapsed = false }: { sidebarCollapsed?: bo
   const showPanel = open && isDesktop;
   const showSheet = open && !isDesktop;
   // HQ has its own Desk tab (§275), so the collapsed bar would repeat it there. Only the bar
-  // goes: ⌘J still opens the full drawer on HQ, for Inbox, Meetings and Alerts.
+  // goes: ⌘J still opens the full drawer on HQ, for Mail, Meetings and Alerts.
   const showBar = !open && !isDeskTabPage(pathname);
 
   return (

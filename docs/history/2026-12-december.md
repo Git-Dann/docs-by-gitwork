@@ -5383,3 +5383,31 @@ the roster (Care's screens are hidden, §277).
 
 Tests: `task-assignees-workspace.test.ts`, `notifications-named-members.test.ts` and a §355 case
 in `workspace-modules.test.ts`.
+
+## §356 — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
+
+The ops quick wins from the §353 review. Two of the four turned out to be wrong once the code was
+read, so they were left alone on purpose.
+
+- **`care-digest` and `embed-conversations` pause while `CARE_UI_VISIBLE` is false.** The digest
+  is an internal Slack post about a product nobody can open, and the embeddings are used only by
+  Care's own search and reply drafts. Both routes now answer with `CARE_PAUSED_REASON` and do
+  nothing. Their crontab lines stay, so they resume by themselves when the flag flips back.
+  `embed-conversations` then catches up 50 conversations per workspace a run, newest first.
+- **`support-sync` is NOT paused**, though the review said to. The client wiki's Support page
+  (`wiki-support.ts`) and the monthly Care report emailed to clients are both built from the mail
+  it brings in, so pausing it would leave clients looking at stale figures. A test fails if the
+  route starts reading `CARE_UI_VISIBLE`. Course requests no longer depend on it (they come from
+  the Wedge API feed, §60), and wiki Metrics has its own `analytics-snapshot` cron.
+- **The Desk's Inbox tab is called Mail.** It shows Gmail and Slack, and "Inbox" now means Needs
+  you only. The tab id stays `INBOX`, because the drawer remembers a person's last tab by id in
+  localStorage. HQ's tab was already "Mail & calendar". My work's Inbox (the capture list, §290)
+  is a different idea and was left as it is.
+- **`/api/desk/reminders` stays.** The review called it dead, but §283 kept it for older iOS
+  builds, and `carryOverDeskReminders` moves anything they add into My work. Delete it once the
+  newest `DeskReminder.createdAt` on production is weeks old.
+- **No CLAUDE.md count drift was left to fix.** The demo count was corrected in §354, and the
+  1,170 test-file figure no longer appears in CLAUDE.md, ONBOARDING.md or the build checklist.
+
+Tests: two cases in `care-crons-per-workspace.test.ts`, which now mocks the flag so its
+per-workspace cases still run.
