@@ -3,7 +3,7 @@
  * from managers, the CSV export, and HR's reminders.
  */
 import { describe, expect, it } from "vitest";
-import { buildOrgTree, groupStaff, staffGroupOf, staffToCsv, type StaffPerson } from "@/lib/staff";
+import { NO_CLIENT, buildOrgTree, clientsOfRoster, filterStaff, groupStaff, groupStaffBy, staffGroupOf, staffToCsv, type StaffPerson } from "@/lib/staff";
 import { comingUpWithin, missingDetailsFor, type ComingUpItem } from "@/lib/hr";
 
 const person = (key: string, over: Partial<StaffPerson> = {}): StaffPerson => ({
@@ -102,5 +102,39 @@ describe("HR reminders", () => {
     expect(missingDetailsFor({ ...base, managerRecordId: null, isTopOfTree: true })).toEqual([]);
     expect(missingDetailsFor({ ...base, managerRecordId: null })).toEqual(["manager"]);
     expect(missingDetailsFor({ ...base, hasSensitive: false })).toEqual(["personal details"]);
+  });
+});
+
+describe("Group by and the placing filters (§359)", () => {
+  const acme = { name: "Acme", slug: "acme" };
+  const nomos = { name: "Nomos", slug: "nomos" };
+  const people = [
+    person("waqar", { memberId: "m1", currentClients: [nomos, acme], department: "Engineering" }),
+    person("fahad", { memberId: "m2", currentClients: [nomos] }),
+    person("ghost", { currentClients: [] }),
+  ];
+
+  it("by client: one heading per client A–Z, someone on two is under both, then Not on a client", () => {
+    const g = groupStaffBy(people, "client");
+    expect(g.map((x) => [x.label, x.people.map((p) => p.key)])).toEqual([
+      ["Acme", ["waqar"]],
+      ["Nomos", ["waqar", "fahad"]],
+      ["Not on a client", ["ghost"]],
+    ]);
+  });
+
+  it("by department: A–Z, then No department", () => {
+    expect(groupStaffBy(people, "department").map((x) => x.label)).toEqual(["Engineering", "No department"]);
+  });
+
+  it("by role is the old grouping", () => {
+    expect(groupStaffBy(people, "role")).toEqual(groupStaff(people));
+  });
+
+  it("filters by client, by no client, and by login", () => {
+    expect(filterStaff(people, { client: "Nomos" }).map((p) => p.key)).toEqual(["waqar", "fahad"]);
+    expect(filterStaff(people, { client: NO_CLIENT }).map((p) => p.key)).toEqual(["ghost"]);
+    expect(filterStaff(people, { presence: "no-account" }).map((p) => p.key)).toEqual(["ghost"]);
+    expect(clientsOfRoster(people)).toEqual(["Acme", "Nomos"]);
   });
 });

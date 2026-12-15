@@ -5328,3 +5328,26 @@ now could only link to Staff.
 
 Tests: `src/server/__tests__/developer-records.test.ts` (the filter, Pipeline asking for it, and
 the seed guard), `src/lib/__tests__/wiki-team.test.ts` (root order).
+
+## §359 — Staff → People: group by client, filter by client and login, place people from their card
+
+The top of People grouped by Foundry role (Admins, Staff, Developers, Guests, No login) and
+filtered by Department and Type, HR fields that are mostly empty for developers. Nothing grouped
+by client, nothing found the no-login leftovers, and a card listed someone's clients but couldn't
+change them.
+
+- **Group by** Role (as before), **Client** or **Department** (`groupStaffBy` in
+  `src/lib/staff.ts`). By client gives one heading per client, A–Z, then "Not on a client".
+  Someone on two clients is under both, because the view answers "who works on what".
+- **Client** and **Login** filters on the main row (`filter.client`, including `NO_CLIENT`, and
+  the existing `presence`, which had no control). Department and Type moved behind **More**, which
+  stays open while either is set, with Clear filters.
+- **Clients** on a developer's card (`code.manage`) opens `PersonClientsDialog`: the person's
+  clients as a tick-list, saved through the same `current-clients` route as Pipeline. Ticks come
+  from a new `placedClientIds` on `StaffPerson` (open placements by client id), not
+  `currentClients`, which also lists clients a member leads.
+- One toolbar: search, Group by, Client, Login, Sort, More. On a phone, Group by takes the full
+  row and the rest go two-up.
+
+Tests: `src/lib/__tests__/staff-cards.test.ts` (grouping by client and department, the client
+and login filters).

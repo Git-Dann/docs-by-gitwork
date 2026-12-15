@@ -65,6 +65,11 @@ export interface StaffPerson {
   hasGithubHandle: boolean;
   primaryStack: string | null;
   currentClients: StaffClient[];
+  /**
+   * The Portal clients they're PLACED on (open placements), by id. `currentClients` also lists
+   * clients a member leads, which aren't placements, so the Clients picker on a card reads this.
+   */
+  placedClientIds?: string[];
   /** Set only in the archived view: when they were archived (membership or record). */
   archivedAt: string | null;
 }
@@ -104,7 +109,12 @@ export interface StaffFilter {
   employmentType?: EmploymentType | null;
   /** "account" = signs in to Foundry, "no-account" = a record only, "no-record" = signs in, no profile yet. */
   presence?: "account" | "no-account" | "no-record" | null;
+  /** A client's name, or NO_CLIENT for people on none. */
+  client?: string | null;
 }
+
+/** The Client filter's "not on a client" choice. */
+export const NO_CLIENT = "__none__";
 
 export function filterStaff(people: StaffPerson[], filter: StaffFilter): StaffPerson[] {
   const q = filter.q?.trim().toLowerCase();
@@ -114,6 +124,8 @@ export function filterStaff(people: StaffPerson[], filter: StaffFilter): StaffPe
     if (filter.presence === "account" && !p.memberId) return false;
     if (filter.presence === "no-account" && p.memberId) return false;
     if (filter.presence === "no-record" && p.recordId) return false;
+    if (filter.client === NO_CLIENT && p.currentClients.length > 0) return false;
+    if (filter.client && filter.client !== NO_CLIENT && !p.currentClients.some((c) => c.name === filter.client)) return false;
     if (q) {
       const hay = [p.name, p.email, p.jobTitle, p.department, p.primaryStack, ...p.currentClients.map((c) => c.name)]
         .filter(Boolean)
@@ -123,6 +135,11 @@ export function filterStaff(people: StaffPerson[], filter: StaffFilter): StaffPe
     }
     return true;
   });
+}
+
+/** Distinct, sorted client names across the roster, for the Client filter. */
+export function clientsOfRoster(people: StaffPerson[]): string[] {
+  return [...new Set(people.flatMap((p) => p.currentClients.map((c) => c.name)))].sort((a, b) => a.localeCompare(b));
 }
 
 /** Distinct, sorted department names, for the filter. */
@@ -332,4 +349,37 @@ export function staffToCsv(people: StaffPerson[]): string {
     p.currentClients.map((c) => c.name).join("; "),
   ]);
   return [header, ...rows].map((r) => r.map(csvCell).join(",")).join("\n");
+}
+
+// ── Group by (§359) ─────────────────────────────────────────────────────────────
+
+export type StaffGroupBy = "role" | "client" | "department";
+
+export const STAFF_GROUP_BY_LABEL: Record<StaffGroupBy, string> = {
+  role: "Role",
+  client: "Client",
+  department: "Department",
+};
+
+/**
+ * People under headings of the chosen kind, keeping the order they came in.
+ * - role: Admins, Staff, Developers, Guests, No login (`groupStaff`).
+ * - client: one heading per client, A–Z, then "Not on a client". Someone on two clients is
+ *   under both: the point of this view is who works on what.
+ * - department: A–Z, then "No department".
+ */
+export function groupStaffBy(people: StaffPerson[], by: StaffGroupBy): Array<{ id: string; label: string; people: StaffPerson[] }> {
+  if (by === "role") return groupStaff(people);
+  const by_ = new Map<string, StaffPerson[]>();
+  const none: StaffPerson[] = [];
+  for (const p of people) {
+    const keys = by === "client" ? [...new Set(p.currentClients.map((c) => c.name))] : p.department ? [p.department] : [];
+    if (!keys.length) none.push(p);
+    for (const k of keys) by_.set(k, [...(by_.get(k) ?? []), p]);
+  }
+  const groups = [...by_.keys()]
+    .sort((a, b) => a.localeCompare(b))
+    .map((k) => ({ id: `${by}:${k}`, label: k, people: by_.get(k)! }));
+  if (none.length) groups.push({ id: `${by}:none`, label: by === "client" ? "Not on a client" : "No department", people: none });
+  return groups;
 }
