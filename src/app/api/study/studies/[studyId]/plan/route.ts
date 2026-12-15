@@ -3,6 +3,7 @@ import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { triggerPlanGeneration, savePlan, getStudy } from "@/server/study";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 import { assertCan, canManageStudy, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
@@ -31,6 +32,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const body = await request.json();
 
     if (body.generate === true) {
+      await assertAiBudget(await workspaceIdForRequest(request)); // §376: refuse now, not in the background
       // Fire off async plan generation
       after(() => triggerPlanGeneration(studyId).catch(console.error));
       return apiOk({ generating: true });

@@ -6,6 +6,7 @@ import { embedConversation } from "@/server/care-agents/embeddings";
 import { aiKeyFor } from "@/server/ai-keys";
 import { forEachWorkspace } from "@/server/workspaces/for-each";
 import { CARE_PAUSED_REASON, CARE_UI_VISIBLE } from "@/lib/care-links";
+import { skipForAiBudget } from "@/server/ai-budget-gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -40,6 +41,9 @@ export async function GET(request: NextRequest) {
       async (workspace) => {
         const apiKey = aiKeyFor("OPENAI", workspace, "env");
         if (!apiKey) return { total: 0, embedded: 0, errors: [] as string[], skipped: "No OpenAI API key configured" };
+        if (await skipForAiBudget(workspace.id, "embed-conversations")) {
+          return { total: 0, embedded: 0, errors: [] as string[], skipped: "The AI budget is used up and its hard stop is on (§376)" };
+        }
 
         // Raw SQL because the embedding column isn't in the Prisma schema.
         const rows = await prisma.$queryRawUnsafe<Array<{ id: string }>>(

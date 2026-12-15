@@ -50,6 +50,7 @@ import {
   normaliseMessageId,
   parseAddressList,
 } from "@/lib/crm/signals";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 const CLAIM_TTL_MS = 5 * 60_000;
 const FIRST_SYNC_LOOKBACK_DAYS = 180;
@@ -438,6 +439,8 @@ async function judgeSignals(opts: {
     };
   } catch (err) {
     // The read is optional. A failed call costs the suggestions, never the facts.
+    // §376: the AI budget's hard stop is expected; say it as the skip reason, without a log line.
+    if (isAiBudgetStopped(err)) return { ...none, skipped: err.message };
     console.warn("[crm] judgement failed", { clientId: opts.clientId, model: config.model, error: (err as Error).message });
     return { ...none, skipped: `The AI read failed (${config.model}), so no suggestions this run.` };
   }

@@ -16,6 +16,7 @@ import { prisma } from "@/lib/prisma";
 import { addCourseRequest, type CourseRequestRecord } from "@/server/wiki";
 import { resolveAiConfig, completeText, parseJsonObject } from "@/server/ai-provider";
 import { checkCourseName } from "@/lib/wiki-course-name";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 const FEEDBACK_SUBJECT = "New Feedback";
 const PREVIEW_LEN = 240;
@@ -377,6 +378,8 @@ async function aiExtractCourses(
           });
         }
       } catch (err) {
+        // §376: the AI budget's hard stop is expected, not a fault: the items wait for a later run.
+        if (isAiBudgetStopped(err)) return;
         // ⚠️ This used to be a bare `catch {}` with the comment "chunk failed — leave
         // its items unfilled". That is how a RETIRED MODEL ID looked identical to "the
         // feedback simply contained no courses": every call 404'd, every chunk was

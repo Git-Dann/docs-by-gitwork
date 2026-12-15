@@ -4,7 +4,7 @@
  *   assistantEnabled  the release switch for the assistant (app panel + Slack)
  *   budgetUsd         the AI budget the hourly check alerts against (50/80/95%)
  *   budgetSince       YYYY-MM-DD to count a one-off pot from; null for each calendar month
- *   budgetHardStop    stop Dispatch once spend reaches the budget (§357); off by default
+ *   budgetHardStop    stop all of the business's AI once spend reaches the budget (§357, §376); off by default
  *   figmaToken        a Figma personal access token; checked with Figma before it is saved,
  *                     stored encrypted, never sent back (only whether one is set)
  *   anthropicAdminKey an Anthropic Admin key (sk-ant-admin…), so the budget uses Anthropic's
@@ -154,6 +154,8 @@ export async function PATCH(req: Request) {
         ...(body.anthropicAdminKey !== undefined ? { anthropicAdminKey: body.anthropicAdminKey === null ? "removed" : "set" } : {}),
       },
     });
+    // §376: the AI budget gate caches its answer a minute; a changed budget or stop applies now.
+    (await import("@/server/ai-budget-gate")).clearAiBudgetCache(user.workspaceId);
     return apiOk(await view(user.workspaceId));
   } catch (err) {
     return fromError(err);

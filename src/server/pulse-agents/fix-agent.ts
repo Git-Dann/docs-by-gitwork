@@ -5,6 +5,7 @@ import { githubRequest, githubHeaders, githubToken, parseGithubRepo } from "@/li
 import type { AiConfig } from "@/server/pulse-ai";
 import { getModelForTask, UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 export interface ProposedFix {
   checkKey: string;
@@ -490,6 +491,7 @@ ${issueChecks}
 Start by listing the root directory, then dive into relevant files.`;
 
   const proposedFixes: ProposedFix[] = [];
+  await assertAiBudget(scan.workspaceId); // §376: the AI budget's hard stop (402)
 
   if (aiConfig.provider === "ANTHROPIC") {
     const client = new Anthropic({ apiKey: aiConfig.apiKey });

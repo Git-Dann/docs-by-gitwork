@@ -217,6 +217,8 @@ export function describeWrite(name: string, input: unknown): string {
 async function loop(actor: OsActor, messages: Msg[], opts: { allowWrites: boolean; operation: string }): Promise<AssistantReply> {
   const ai = await clientFor(actor);
   if (!ai) return { text: "The assistant needs an Anthropic key in Foundry → Settings → Integrations.", pendingAction: null, phoneActions: [], outcome: "no_key" };
+  const stopped = await (await import("@/server/ai-budget-gate")).aiBudgetStop(actor.workspaceId); // §376
+  if (stopped) return { text: stopped, pendingAction: null, phoneActions: [], outcome: "failed" };
   const system = await systemFor(actor);
   const tools = toolList(opts.allowWrites);
   const phone: PhoneAction[] = [];

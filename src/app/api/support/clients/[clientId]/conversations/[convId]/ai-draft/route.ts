@@ -9,6 +9,7 @@ import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { requireSupportClient, requireSupportRow } from "@/server/support-scope";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -53,6 +54,7 @@ export async function POST(
         422,
       );
     }
+    await assertAiBudget(workspace.id); // §376: the AI budget's hard stop (402)
 
     const conversation = await prisma.supportConversation.findUnique({
       where: { id: convId, clientId },

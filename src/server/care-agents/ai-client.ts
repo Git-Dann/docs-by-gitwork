@@ -3,8 +3,9 @@ import type { WorkspaceAiFields } from "@/server/ai-provider";
 import type { AiUsageContext } from "@/server/ai-usage";
 
 /** Minimal workspace AI config the agents need — a structural subset of both
- *  the sync `SyncContext` and the old `AgentContext`, so either can be passed. */
-export type AiWorkspaceConfig = WorkspaceAiFields;
+ *  the sync `SyncContext` and the old `AgentContext`, so either can be passed. With its `id`
+ *  the call is logged and checked against the business's AI budget (§376). */
+export type AiWorkspaceConfig = WorkspaceAiFields & { id?: string };
 
 export interface AiContext {
   workspace: AiWorkspaceConfig;
@@ -19,7 +20,9 @@ export async function callAI(
   usageContext?: AiUsageContext,
 ): Promise<string> {
   const config = resolveAiConfig(ctx.workspace);
-  return completeText({ config, system: systemPrompt, user: userPrompt, maxTokens, tier, usageContext });
+  // §376: completeText checks the AI budget for the workspace it is told about, so tell it.
+  const context = usageContext ?? (ctx.workspace.id ? { module: "CARE" as const, workspaceId: ctx.workspace.id, operation: "care-agent" } : undefined);
+  return completeText({ config, system: systemPrompt, user: userPrompt, maxTokens, tier, usageContext: context });
 }
 
 export function extractJson<T>(text: string, fallback: T): T {

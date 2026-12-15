@@ -1,11 +1,12 @@
 /**
- * The AI budget Dispatch watches: the $200 pot on the workspace's Anthropic key, shared with
- * every AI feature (Pulse, Docs, Care…), not just Dispatch. Pure.
+ * The AI budget Dispatch watches: the $200 pot shared by every AI feature (Pulse, Docs, Care…),
+ * whichever provider it uses, not just Dispatch (§376). Pure.
  *
  * A period is the calendar month (UTC) unless `budgetSince` is set, in which case it is
  * everything since that date: a one-off pot of credit rather than a monthly allowance.
  * Super Admins are told once at each of 50%, 80% and 95% per period. Nothing is blocked at
- * 100%: the pot is a figure to watch, and the provider stops calls when credit runs out.
+ * 100% unless the business switches on the hard stop, which then pauses all of its AI
+ * (src/server/ai-budget-gate.ts, §376).
  */
 
 export const BUDGET_LEVELS = [50, 80, 95] as const;
@@ -64,6 +65,6 @@ export function budgetAlertCopy(
 ): { title: string; body: string } {
   return {
     title: `AI spend has reached ${level}% of the ${formatBudgetUsd(budgetUsd)} budget`,
-    body: `${formatBudgetUsd(spentUsd)} of ${formatBudgetUsd(budgetUsd)} used ${period.label}, across every AI feature on the Anthropic key (Dispatch included). See Analytics → AI usage; the budget is in Dispatch → Settings.`,
+    body: `${formatBudgetUsd(spentUsd)} of ${formatBudgetUsd(budgetUsd)} used ${period.label}, across every AI feature and provider (Dispatch included). See Analytics → AI usage; the budget is in Dispatch → Settings.`,
   };
 }

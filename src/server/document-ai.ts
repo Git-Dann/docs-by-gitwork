@@ -31,6 +31,7 @@ import { SECTION_REGISTRY } from "@/lib/sections/registry";
 import type { ProposalDocument, ProposalSection, SectionKey } from "@/types/proposal";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 const DEFAULT_MODEL = DEFAULT_MODELS.ANTHROPIC;
 
@@ -62,6 +63,7 @@ async function loadWorkspaceAnthropic(workspaceId: string) {
   if (!apiKey) {
     throw new AiNotConfiguredError();
   }
+  await assertAiBudget(workspaceId); // §376: the AI budget's hard stop (402)
 
   return {
     client: new Anthropic({ apiKey, timeout: 120_000, maxRetries: 1 }),

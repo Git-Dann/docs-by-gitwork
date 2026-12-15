@@ -11,6 +11,7 @@ import { prisma } from "@/lib/prisma";
 import { getTemplateBlueprintsForType } from "@/lib/templates";
 import { completeText, parseJsonObject, resolveAiConfig, type WorkspaceAiFields } from "@/server/ai-provider";
 import type { EffectiveUser } from "@/server/auth/effective-user";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 export interface GenerateDocumentInput {
   extractedText: string;
@@ -67,6 +68,9 @@ export async function generateDocumentFromIntake(input: GenerateDocumentInput) {
 
   // 1. Resolve AI provider config (Anthropic Claude 3.5 Sonnet / Groq / OpenAI compatible)
   const aiConfig = resolveAiConfig(workspace);
+  // §376: refused up front with the budget message. Inside the try below it would be swallowed
+  // into the blank-template fallback, and the person would never learn why.
+  await assertAiBudget(workspace.id);
 
   // 2. Load base section blueprints for this document type
   const baseBlueprints = getTemplateBlueprintsForType(documentType);
@@ -149,6 +153,7 @@ ${extractedText.slice(0, 18_000)}`;
       user: userPrompt,
       tier: "standard",
       maxTokens: 8192,
+      usageContext: { module: "DOCS", workspaceId: workspace.id, userId: actor?.id ?? null, operation: "generateDocumentFromIntake" },
     });
     extractedData = parseJsonObject<ExtractedDocMetadata>(rawAiResponse);
     if (extractedData) {

@@ -41,6 +41,7 @@ import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { readSecret } from "@/server/stored-secret";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -107,6 +108,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     if (!ws || (ws.aiProvider ?? "ANTHROPIC") !== "ANTHROPIC" || !ws.anthropicApiKey) {
       throw new AiNotConfiguredError();
     }
+    await assertAiBudget(workspace.id); // §376: the AI budget's hard stop (402)
 
     const client = new Anthropic({
       apiKey: readSecret(ws.anthropicApiKey) ?? "",
