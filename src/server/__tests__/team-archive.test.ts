@@ -44,6 +44,9 @@ vi.mock("@/lib/prisma", () => ({
 vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
 vi.mock("@/server/permissions", () => ({ recomputeMember: vi.fn(async () => []) }));
+// Seat limits are tested in src/server/billing/__tests__/seats.test.ts and against a real
+// database in tests/isolation/workspace-gate.test.ts (§368); here every seat is free.
+vi.mock("@/server/billing/seats", () => ({ assertSeatAvailable: vi.fn(async () => undefined), seatRefusal: vi.fn(async () => null) }));
 vi.mock("@/server/seed-accounts", () => ({
   seedAccountUserWhere: () => ({}),
   isSeedAccount: () => false,

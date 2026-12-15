@@ -9,6 +9,7 @@ import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { MAX_DIGEST_RECIPIENTS, maybeSendWeeklyDigest, parseDigestEmails } from "@/server/pulse-agents/monitor-digest";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 export type MonitorFrequency = "DAILY" | "WEEKLY" | "OFF";
 
@@ -126,7 +127,7 @@ const FREQUENCY_MS: Record<MonitorFrequency, number | null> = {
  *  in so the decision is testable. */
 export async function listDueMonitorIds(now: number = Date.now(), cap = 5): Promise<string[]> {
   const monitors = await prisma.pulseMonitor.findMany({
-    where: { isActive: true, frequency: { not: "OFF" } },
+    where: { isActive: true, frequency: { not: "OFF" }, workspace: ACTIVE_WORKSPACE }, // §368: not for a suspended business
     select: { id: true, frequency: true, lastRunAt: true },
     orderBy: { lastRunAt: { sort: "asc", nulls: "first" } },
     take: cap * 4,

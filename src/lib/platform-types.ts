@@ -22,6 +22,20 @@ export interface PlatformWorkspace {
   billing?: PlatformWorkspaceBilling;
   /** What it has connected (CLAUDE.md §273). Only on a single business's read, not the list. */
   integrations?: PlatformIntegrationHealth;
+  /** Demo Co (§366). Optional so older fixtures still type-check. */
+  isDemo?: boolean;
+  /** Suspended by a platform admin (§368): when, and why. Null or absent: not suspended. */
+  suspendedAt?: string | null;
+  suspendedReason?: string | null;
+}
+
+/** Suspend a business, or lift its suspension (§368). */
+export interface PlatformSuspensionUpdate {
+  suspend: boolean;
+  /** Required to suspend: why, for platform admins. Never shown to the business. */
+  reason?: string;
+  /** Demo Co needs saying twice. */
+  confirmDemo?: boolean;
 }
 
 /** Plain words for the business popup's Overview: connected or not, never a credential. */

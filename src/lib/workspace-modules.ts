@@ -41,7 +41,8 @@ export const WORKSPACE_MODULES: WorkspaceModuleDef[] = [
     label: "Pulse",
     description: "Project health checks, monitors and the code portfolio",
     pagePrefixes: ["/app/pulse", "/app/study", "/app/settings/checks"],
-    apiPrefixes: ["/api/pulse", "/api/study"],
+    // `/api/agents/pulse-scan` is Pulse too (§368): an API key's scan is refused to a business without it.
+    apiPrefixes: ["/api/pulse", "/api/study", "/api/agents/pulse-scan"],
   },
   {
     id: "provenance",

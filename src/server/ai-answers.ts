@@ -23,6 +23,7 @@ import { aiKeyFor, type WorkspaceAiKeys } from "@/server/ai-keys";
 import { AI_ANSWER_MODELS } from "@/server/ai-provider";
 import { recordAiUsage } from "@/server/ai-usage";
 import { ASK, ENGINE_PROVIDER, EngineHttpError, type AskArgs, type EngineAnswer } from "@/server/ai-answers-engines";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 /**
  * Pulse → AI search: buyer questions. Puts each saved question to each AI assistant that has a
@@ -326,7 +327,7 @@ export async function executeAnswerRun(runId: string, deps: { ask?: typeof ASK }
  */
 export async function startDueAnswerRuns(now = new Date()): Promise<{ started: number }> {
   const workspaces = await prisma.workspace.findMany({
-    where: { aiAnswersConfig: { not: Prisma.DbNull } },
+    where: { aiAnswersConfig: { not: Prisma.DbNull }, ...ACTIVE_WORKSPACE }, // §368: not for a suspended business
     select: { id: true, aiAnswersConfig: true },
   });
   let started = 0;

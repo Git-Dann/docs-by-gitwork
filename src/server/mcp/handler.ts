@@ -156,7 +156,8 @@ import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { starterTemplateFor } from "@/server/documents-scope";
-import { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { mcpToolAllowed, mcpToolRefusal, mcpToolUse, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
@@ -3571,8 +3572,11 @@ const TOOLS: ToolDef[] = [
       }
       // §353: a repository is read as this workspace, never with Gitwork's token for another business.
       const { withWorkspaceGithub } = await import("@/server/github-scope");
+      // §368: the business's own check settings, as /api/agents/pulse-scan reads them.
+      const { loadCheckPolicy } = await import("@/server/check-config");
+      const checkPolicy = await loadCheckPolicy(user.workspaceId);
       const verdict = await withWorkspaceGithub(user.workspaceId, () =>
-        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets }),
+        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets, checkPolicy }),
       );
       return textResult(verdict, verdict.summary);
     },
@@ -4305,6 +4309,14 @@ async function handleToolCall(
   // the module's pages (§270). Gitwork is unrestricted.
   if (!mcpToolAllowed(name, await mcpWorkspaceModules(user.workspaceId))) {
     return rpcResult(id, { isError: true, content: [{ type: "text", text: mcpToolRefusal(name) }] });
+  }
+  // The workspace gate, per call (§368): a suspended business gets nothing, and a read-only one
+  // (a lapsed trial, an unpaid bill) keeps its reads but not its writes, as in the browser.
+  try {
+    await assertWorkspaceUsable(user.workspaceId, { use: mcpToolUse(name) });
+  } catch (err) {
+    if (isWorkspaceGateError(err)) return rpcResult(id, { isError: true, content: [{ type: "text", text: err.message }] });
+    throw err;
   }
   try {
     const args = callParams?.arguments ?? {};

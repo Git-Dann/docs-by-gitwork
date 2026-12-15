@@ -32,6 +32,7 @@ import { SortHeader } from "@/components/ui/sort-header";
 import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
 import { BusinessBilling } from "@/components/platform/business-billing";
+import { BusinessSuspension } from "@/components/platform/business-suspension";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
 import { DemoWorkspacePanelBody } from "@/components/platform/demo-workspace-panel";
 
@@ -228,6 +229,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate font-medium text-[var(--text-1)]" title={w.name}>{w.name}</span>
                       {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                      {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                     </span>
                     <span className="font-mono text-[11px] text-[var(--text-4)]">
                       {w.slug} · {w.activeMembers} member{w.activeMembers === 1 ? "" : "s"} · {formatDay(w.createdAt)}
@@ -266,6 +268,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                         >
                           <span className="truncate" title={w.name}>{w.name}</span>
                           {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                          {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                         </button>
                         <span className="block truncate font-mono text-[11px] text-[var(--text-4)]" title={w.slug}>{w.slug}</span>
                       </td>
@@ -440,6 +443,7 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                       <span className="flex flex-wrap items-center gap-2">
                         {workspace.name}
                         {workspace.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                        {workspace.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                       </span>
                     </Fact>
                     <Fact label="Slug"><span className="font-mono text-[13px]">{workspace.slug}</span></Fact>
@@ -470,6 +474,7 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                       </dl>
                     </section>
                   ) : null}
+                  <BusinessSuspension workspace={workspace} />
                   <p className="text-[12px] text-[var(--text-4)]">Last changed {formatRelative(workspace.updatedAt)}.</p>
                 </div>
               ) : section === "modules" ? (
@@ -647,6 +652,11 @@ export function describePlatformChange(
     if (entry.action === "platform.plan.archived") return `archived the plan ${name}`;
     return `edited the plan ${name}`;
   }
+  if (entry.action === "platform.workspace.suspended") {
+    const reason = (entry.after as { suspendedReason?: string | null } | null)?.suspendedReason;
+    return reason ? `suspended it: ${reason}` : "suspended it";
+  }
+  if (entry.action === "platform.workspace.unsuspended") return "lifted its suspension";
   if (entry.action === "platform.workspace.created") {
     const owner = (entry.after as { ownerEmail?: string } | null)?.ownerEmail;
     return owner ? `created it and invited ${owner} as owner` : "created it";

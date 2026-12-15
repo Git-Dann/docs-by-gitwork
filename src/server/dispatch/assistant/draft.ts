@@ -179,6 +179,10 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
   const { budgetStopReason } = await import("./budget");
   const stopped = await budgetStopReason(user.workspaceId);
   if (stopped) throw new DispatchLimitError(stopped);
+  // The workspace gate (§368): a suspended or read-only business drafts nothing.
+  const { workspaceRefusal } = await import("@/server/workspaces/gate");
+  const refused = await workspaceRefusal(user.workspaceId, "write");
+  if (refused) throw new DispatchLimitError(refused);
 
   const ws = await prisma.workspace.findUnique({
     where: { id: user.workspaceId },

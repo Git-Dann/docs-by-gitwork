@@ -355,6 +355,12 @@ model Workspace {
   onboardingDismissedAt       DateTime?
   /// The sample client the welcome page added, so it can be removed in one click.
   onboardingSampleClientId    String?
+  /// Suspended by a platform admin (§368): set, the business is refused everywhere the workspace
+  /// gate applies (src/server/workspaces/gate.ts), its members see "This business is suspended",
+  /// and its scheduled jobs skip it. Gitwork's workspace can never be suspended.
+  suspendedAt                 DateTime?
+  /// Why, in the platform admin's words. Shown in the Platform console, never to the business.
+  suspendedReason             String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")

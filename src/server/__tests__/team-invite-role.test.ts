@@ -10,6 +10,9 @@ vi.mock("@/server/auth/effective-user", () => ({ ForbiddenError: class extends E
 vi.mock("@/server/audit-log", () => ({ recordAuditEntry: vi.fn() }));
 vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 vi.mock("@/server/permissions", () => ({ recomputeMember: vi.fn() }));
+// Seat limits are tested in src/server/billing/__tests__/seats.test.ts and against a real
+// database in tests/isolation/workspace-gate.test.ts (§368); here every seat is free.
+vi.mock("@/server/billing/seats", () => ({ assertSeatAvailable: vi.fn(async () => undefined), seatRefusal: vi.fn(async () => null) }));
 vi.mock("@/server/seed-accounts", () => ({ seedAccountUserWhere: () => ({}), isSeedAccount: () => false }));
 
 import { createInvite } from "../team";

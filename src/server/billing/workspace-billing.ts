@@ -9,7 +9,7 @@
 
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { countActiveSeats } from "@/server/billing/seats";
 import { ForbiddenError, type EffectiveUser } from "@/server/auth/effective-user";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 import { isSuperAdmin } from "@/types/auth";
@@ -86,7 +86,8 @@ async function requireBillingManager(user: EffectiveUser) {
 export async function getBillingOverview(user: EffectiveUser): Promise<BillingOverview> {
   const ws = await requireBillingManager(user);
   const plan = ws.planId ? await prisma.plan.findUnique({ where: { id: ws.planId } }) : null;
-  const activeMembers = await prisma.workspaceMember.count({ where: { workspaceId: ws.id, ...ACTIVE_MEMBER } });
+  // The same count the seat limit is enforced on (§368), so the two can't disagree.
+  const activeMembers = await countActiveSeats(ws.id);
   return {
     status: ws.billingStatus,
     access: billingAccess({ status: ws.billingStatus, trialEndsAt: ws.trialEndsAt, pastDueSince: ws.pastDueSince }),
@@ -115,7 +116,7 @@ export async function startCheckout(user: EffectiveUser): Promise<{ url: string 
     customerId = (await createCustomer({ workspaceId: ws.id, name: ws.name, email: user.email })).id;
     await prisma.workspace.update({ where: { id: ws.id }, data: { stripeCustomerId: customerId } });
   }
-  const activeMembers = await prisma.workspaceMember.count({ where: { workspaceId: ws.id, ...ACTIVE_MEMBER } });
+  const activeMembers = await countActiveSeats(ws.id);
   const session = await createCheckoutSession({
     workspaceId: ws.id,
     customerId,
@@ -144,7 +145,7 @@ export async function syncBillingSeats(workspaceId: string): Promise<void> {
     if (!ws || ws.billingStatus === "COMPLIMENTARY" || !ws.stripeSubscriptionId || !ws.planId) return;
     const plan = await prisma.plan.findUnique({ where: { id: ws.planId }, select: { priceModel: true } });
     if (plan?.priceModel !== "PER_SEAT") return;
-    const seats = billableSeats("PER_SEAT", await prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } }));
+    const seats = billableSeats("PER_SEAT", await countActiveSeats(workspaceId));
     if (seats === ws.billingSeats) return;
     await updateSubscriptionQuantity({ subscriptionId: ws.stripeSubscriptionId, quantity: seats });
     await prisma.workspace.update({ where: { id: workspaceId }, data: { billingSeats: seats } });

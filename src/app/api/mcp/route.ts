@@ -18,6 +18,7 @@ import { validateMcpBearer } from "@/server/mcp/auth";
 import { dispatch } from "@/server/mcp/handler";
 import { assertMcpEnabled, OAuthError } from "@/server/oauth";
 import { originFrom } from "@/lib/request-origin";
+import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 
 export const dynamic = "force-dynamic";
 
@@ -66,6 +67,19 @@ export async function POST(request: Request) {
 
   const user = await validateMcpBearer(request);
   if (!user) return unauthorized(request);
+
+  // The workspace gate (§368), on every request: a suspended business is refused before any
+  // method runs. Reads stay open to a business that is read-only for billing; each tool call
+  // checks its own write in the handler (src/server/mcp/handler.ts).
+  try {
+    await assertWorkspaceUsable(user.workspaceId, { use: "read" });
+  } catch (e) {
+    if (!isWorkspaceGateError(e)) throw e;
+    return new NextResponse(
+      JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32002, message: e.message } }),
+      { status: e.status, headers: COMMON_HEADERS },
+    );
+  }
 
   let body: unknown;
   try {

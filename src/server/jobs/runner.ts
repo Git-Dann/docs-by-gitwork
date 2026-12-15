@@ -14,6 +14,7 @@ import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { getJobHandler } from "@/server/jobs/handlers";
 import { backoffFor } from "@/server/jobs/types";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 export interface DrainResult {
   claimed: number;
@@ -30,7 +31,8 @@ export interface DrainResult {
 async function claimNext(now: Date) {
   // Look at a small window of due jobs (oldest first) and try to claim one.
   const candidates = await prisma.backgroundJob.findMany({
-    where: { status: "PENDING", runAt: { lte: now } },
+    // §368: a suspended business's jobs wait, PENDING, until the suspension is lifted.
+    where: { status: "PENDING", runAt: { lte: now }, OR: [{ workspaceId: null }, { workspace: ACTIVE_WORKSPACE }] },
     orderBy: { runAt: "asc" },
     take: 10,
     select: { id: true },
