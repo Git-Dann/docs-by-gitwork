@@ -13,7 +13,7 @@
 import Link from "next/link";
 import { useMemo, useState } from "react";
 import { motion, useReducedMotion } from "framer-motion";
-import { ArrowDownTrayIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
+import { AdjustmentsHorizontalIcon, ArrowDownTrayIcon, BriefcaseIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { DatePicker } from "@/components/ui/date-picker";
 import { cn } from "@/lib/format";
 import {
@@ -22,14 +22,19 @@ import {
   filterStaff,
   sortStaffBy,
   buildOrgTree,
-  groupStaff,
+  groupStaffBy,
+  clientsOfRoster,
+  NO_CLIENT,
+  STAFF_GROUP_BY_LABEL,
   splitGitworkStaff,
   staffToCsv,
   type EmploymentType,
   type StaffFilter,
   type StaffPerson,
   type StaffSortKey,
+  type StaffGroupBy,
 } from "@/lib/staff";
+import { PersonClientsDialog } from "@/components/staff/person-clients-dialog";
 import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
@@ -365,11 +370,14 @@ function PersonCard({
   basePath,
   archived,
   onCreateProfile,
+  onClients,
 }: {
   person: StaffPerson;
   basePath: string;
   archived: boolean;
   onCreateProfile?: () => void;
+  /** Opens the tick-list of clients they're placed on (§359). */
+  onClients?: () => void;
 }) {
   const reduce = useReducedMotion();
   const [hover, setHover] = useState(false);
@@ -395,7 +403,7 @@ function PersonCard({
       <p className="mt-3 truncate font-mono text-[11px] text-[var(--text-4)]" title={metaOf(person, archived)}>
         {metaOf(person, archived) || "No details yet"}
       </p>
-      <p className="mt-1 truncate text-[12px] text-[var(--text-3)]" title={clientsOf(person) ?? undefined}>
+      <p className={cn("mt-1 truncate text-[12px] text-[var(--text-3)]", onClients && !archived && "pr-20")} title={clientsOf(person) ?? undefined}>
         {clientsOf(person) ?? "No clients"}
       </p>
     </>
@@ -443,6 +451,18 @@ function PersonCard({
           </div>
         )}
       </motion.div>
+      {onClients && !archived ? (
+        <button
+          type="button"
+          onClick={onClients}
+          aria-label={`Change ${person.name}'s clients`}
+          title="Change the clients they're placed on"
+          className="absolute bottom-2.5 right-2.5 z-20 inline-flex min-h-[28px] items-center gap-1 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2 text-[11px] font-medium text-[var(--text-3)] transition hover:border-[var(--brand-400)] hover:text-[var(--brand-700)]"
+        >
+          <BriefcaseIcon aria-hidden className="h-3.5 w-3.5" />
+          Clients
+        </button>
+      ) : null}
       {archived && canRestore && (person.recordId || person.memberId) ? (
         <button
           type="button"
@@ -646,6 +666,9 @@ export function StaffRoster({
   const { canManageCode, canManageHr } = usePermissions();
   const [filter, setFilter] = useState<StaffFilter>({});
   const [sort, setSort] = useState<StaffSortKey>("name");
+  const [groupBy, setGroupBy] = useState<StaffGroupBy>("role");
+  const [moreOpen, setMoreOpen] = useState(false);
+  const [placing, setPlacing] = useState<StaffPerson | null>(null);
   const [editing, setEditing] = useState<StaffPerson | null>(null);
   const [adding, setAdding] = useState(false);
 
@@ -656,15 +679,17 @@ export function StaffRoster({
   const { isAdmin: looksAfterEveryone } = useBackstageAccess();
   const split = useMemo(() => splitGitworkStaff(shown), [shown]);
   const focused = !looksAfterEveryone && split.gitwork.length > 0 && split.others.length > 0;
-  const groups = useMemo(() => groupStaff(focused ? split.gitwork : shown), [focused, split, shown]);
-  const otherGroups = useMemo(() => (focused ? groupStaff(split.others) : []), [focused, split]);
+  const groups = useMemo(() => groupStaffBy(focused ? split.gitwork : shown, groupBy), [focused, split, shown, groupBy]);
+  const otherGroups = useMemo(() => (focused ? groupStaffBy(split.others, groupBy) : []), [focused, split, groupBy]);
+  const rosterClients = useMemo(() => clientsOfRoster(people), [people]);
   const tree = useMemo(() => buildOrgTree(shown), [shown]);
-  const filtered = Boolean(filter.q || filter.department || filter.employmentType);
+  const filtered = Boolean(filter.q || filter.department || filter.employmentType || filter.client || filter.presence);
+  const moreSet = Boolean(filter.department || filter.employmentType);
   const archived = view === "archived";
   // The tour points at the cards and the For HR card, so it waits for both to be on screen.
   const tour = useStaffHrTour({ canManageHr, archived, hasPeople: groups.length > 0 && layout === "cards" });
 
-  function renderGroup(g: ReturnType<typeof groupStaff>[number], tourTarget?: string) {
+  function renderGroup(g: ReturnType<typeof groupStaffBy>[number], tourTarget?: string) {
     return (
       <div key={g.id} data-tour={tourTarget}>
         <p className="widget-data-label mb-1 text-[var(--text-4)]">
@@ -678,6 +703,7 @@ export function StaffRoster({
               basePath={basePath}
               archived={archived}
               onCreateProfile={canManageCode && !p.recordId ? () => setEditing(p) : undefined}
+              onClients={canManageCode && p.recordId && p.isDeveloper ? () => setPlacing(p) : undefined}
             />
           ))}
         </div>
@@ -749,53 +775,112 @@ export function StaffRoster({
                 ) : null}
               </div>
             </div>
+            {/* One row: search, then how to group, then the two filters that matter for placing
+                people (Client, Login), then sort. Department and Type are HR fields, mostly
+                empty for developers, so they sit behind More (§359). On a phone the selects go
+                two-up under the search. */}
             <div className="flex flex-wrap items-center gap-2">
               <input
                 type="search"
                 className="app-input min-w-[200px] flex-1"
-                placeholder="Search people…"
+                placeholder="Search people, roles or clients…"
                 aria-label="Search people"
                 value={filter.q ?? ""}
                 onChange={(e) => setFilter((f) => ({ ...f, q: e.target.value }))}
               />
-              {/* On a phone: department across the row (its names run long), type and sort two-up. Inline from sm. */}
-              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto">
-              {roster.data?.departments.length ? (
+              <div className="grid w-full grid-cols-2 gap-2 sm:flex sm:w-auto sm:flex-wrap">
+                {layout === "cards" ? (
+                  <select className="app-select col-span-2 w-full min-w-0 sm:col-span-1 sm:w-auto" aria-label="Group by" value={groupBy} onChange={(e) => setGroupBy(e.target.value as StaffGroupBy)}>
+                    {(Object.keys(STAFF_GROUP_BY_LABEL) as StaffGroupBy[]).map((g) => (
+                      <option key={g} value={g}>
+                        Group by {STAFF_GROUP_BY_LABEL[g].toLowerCase()}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
                 <select
-                  className="app-select col-span-2 w-full min-w-0 sm:w-auto"
-                  aria-label="Department"
-                  value={filter.department ?? ""}
-                  onChange={(e) => setFilter((f) => ({ ...f, department: e.target.value || null }))}
+                  className="app-select w-full min-w-0 sm:w-auto"
+                  aria-label="Client"
+                  value={filter.client ?? ""}
+                  onChange={(e) => setFilter((f) => ({ ...f, client: e.target.value || null }))}
                 >
-                  <option value="">All departments</option>
-                  {roster.data.departments.map((d) => (
-                    <option key={d} value={d}>
-                      {d}
+                  <option value="">All clients</option>
+                  <option value={NO_CLIENT}>Not on a client</option>
+                  {rosterClients.map((c) => (
+                    <option key={c} value={c}>
+                      {c}
                     </option>
                   ))}
                 </select>
-              ) : null}
-              <select
-                className="app-select w-full min-w-0 sm:w-auto"
-                aria-label="Type"
-                value={filter.employmentType ?? ""}
-                onChange={(e) => setFilter((f) => ({ ...f, employmentType: (e.target.value || null) as EmploymentType | null }))}
-              >
-                <option value="">All types</option>
-                {EMPLOYMENT_TYPES.map((t) => (
-                  <option key={t} value={t}>
-                    {EMPLOYMENT_TYPE_LABEL[t]}
-                  </option>
-                ))}
-              </select>
-              {layout === "cards" ? (
-                <select className="app-select w-full min-w-0 sm:w-auto" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as StaffSortKey)}>
-                  <option value="name">By name</option>
-                  <option value="startDate">Newest first</option>
+                <select
+                  className="app-select w-full min-w-0 sm:w-auto"
+                  aria-label="Login"
+                  value={filter.presence ?? ""}
+                  onChange={(e) => setFilter((f) => ({ ...f, presence: (e.target.value || null) as StaffFilter["presence"] }))}
+                >
+                  <option value="">Any login</option>
+                  <option value="account">Has a login</option>
+                  <option value="no-account">No login</option>
                 </select>
-              ) : null}
+                {layout === "cards" ? (
+                  <select className="app-select w-full min-w-0 sm:w-auto" aria-label="Sort" value={sort} onChange={(e) => setSort(e.target.value as StaffSortKey)}>
+                    <option value="name">By name</option>
+                    <option value="startDate">Newest first</option>
+                  </select>
+                ) : null}
+                <button
+                  type="button"
+                  onClick={() => setMoreOpen((o) => !o)}
+                  aria-expanded={moreOpen || moreSet}
+                  className={cn(
+                    // Beside Sort on a phone; alone (so full width) when the org chart hides Sort.
+                    "app-button app-button-tertiary app-button-sm h-9 justify-center",
+                    layout !== "cards" && "col-span-2 sm:col-span-1",
+                    moreSet && "text-[var(--brand-700)]",
+                  )}
+                >
+                  <AdjustmentsHorizontalIcon aria-hidden className="h-4 w-4" />
+                  More{moreSet ? " · on" : ""}
+                </button>
               </div>
             </div>
+            {moreOpen || moreSet ? (
+              <div className="grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+                {roster.data?.departments.length ? (
+                  <select
+                    className="app-select col-span-2 w-full min-w-0 sm:col-span-1 sm:w-auto"
+                    aria-label="Department"
+                    value={filter.department ?? ""}
+                    onChange={(e) => setFilter((f) => ({ ...f, department: e.target.value || null }))}
+                  >
+                    <option value="">All departments</option>
+                    {roster.data.departments.map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
+                  </select>
+                ) : null}
+                <select
+                  className="app-select w-full min-w-0 sm:w-auto"
+                  aria-label="Type"
+                  value={filter.employmentType ?? ""}
+                  onChange={(e) => setFilter((f) => ({ ...f, employmentType: (e.target.value || null) as EmploymentType | null }))}
+                >
+                  <option value="">All types</option>
+                  {EMPLOYMENT_TYPES.map((t) => (
+                    <option key={t} value={t}>
+                      {EMPLOYMENT_TYPE_LABEL[t]}
+                    </option>
+                  ))}
+                </select>
+                {filtered ? (
+                  <button type="button" className="app-button app-button-tertiary app-button-sm h-9" onClick={() => setFilter({})}>
+                    Clear filters
+                  </button>
+                ) : null}
+              </div>
+            ) : null}
           </div>
 
           {roster.isPending ? (
@@ -835,6 +920,7 @@ export function StaffRoster({
         </div>
         {editing ? <DetailsDialog person={editing} people={people} onClose={() => setEditing(null)} /> : null}
         {adding ? <AddPersonDialog onClose={() => setAdding(false)} /> : null}
+        {placing ? <PersonClientsDialog person={placing} onClose={() => setPlacing(null)} /> : null}
       </section>
       {canManageHr && !archived ? <HrOverviewCard basePath={basePath} onTour={tour.start} /> : null}
       {canManageHr ? <StaffHrTour open={tour.open} onClose={tour.close} /> : null}

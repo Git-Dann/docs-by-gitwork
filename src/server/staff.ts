@@ -106,7 +106,7 @@ const RECORD_SELECT = {
   archivedAt: true,
   placements: {
     where: { endDate: null },
-    select: { clientName: true, client: { select: { name: true, slug: true } } },
+    select: { clientName: true, client: { select: { id: true, name: true, slug: true } } },
   },
 } as const satisfies Prisma.CandidateSelect;
 
@@ -127,6 +127,7 @@ function recordFields(r: RecordRow | null | undefined) {
       hasGithubHandle: false,
       primaryStack: null,
       currentClients: [],
+      placedClientIds: [],
     };
   }
   return {
@@ -144,6 +145,7 @@ function recordFields(r: RecordRow | null | undefined) {
     currentClients: r.placements
       .map((p) => (p.client ? { name: p.client.name, slug: p.client.slug } : { name: p.clientName, slug: null }))
       .sort((a, b) => a.name.localeCompare(b.name)),
+    placedClientIds: r.placements.map((p) => p.client?.id).filter((id): id is string => Boolean(id)),
   };
 }
 

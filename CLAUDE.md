@@ -1110,3 +1110,4 @@ be resolved by reading. Do not renumber either one.
 - **§352** — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
 - **§356** — Team: a client's leads and developers as an org chart and profile cards
 - **§358** — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
+- **§359** — Staff → People: group by client, filter by client and login, place people from their card
