@@ -33,6 +33,7 @@ const ChangelogSection = dynamic(() => import("./changelog-section").then((m) =>
 const WikiIntakeSection = dynamic(() => import("./wiki-intake-section").then((m) => m.WikiIntakeSection), { loading: SectionLoading });
 const LaunchpadSection = dynamic(() => import("@/components/clients/launchpad/launchpad-section").then((m) => m.LaunchpadSection), { loading: SectionLoading });
 const WikiInsightsSectionView = dynamic(() => import("@/components/clients/insights/insights-section").then((m) => m.WikiInsightsSectionView), { loading: SectionLoading });
+const WikiTeamSection = dynamic(() => import("@/components/clients/wiki/wiki-team-section").then((m) => m.WikiTeamSection), { loading: SectionLoading });
 const WikiDeliverySection = dynamic(() => import("@/components/clients/wiki/wiki-delivery-section").then((m) => m.WikiDeliverySection), { loading: SectionLoading });
 const WikiCostsSection = dynamic(() => import("./wiki-costs-section").then((m) => m.WikiCostsSection), { loading: SectionLoading });
 const WikiEstimatesSection = dynamic(() => import("./wiki-estimates-section").then((m) => m.WikiEstimatesSection), { loading: SectionLoading });
@@ -219,6 +220,9 @@ export function WikiPublicView({
       );
     }
 
+    if (activeSection === "team") {
+      return <WikiTeamSection productTeam={wiki.productTeam} team={wiki.team} chart={wiki.teamChart ?? {}} />;
+    }
     if (activeSection === "delivery") {
       return (
         <WikiDeliverySection

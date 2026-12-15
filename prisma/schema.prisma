@@ -1698,6 +1698,13 @@ model ClientWiki {
   /// are waiting on the client for. Pure presentation over the timeline and blockers the
   /// wiki already carries, so this flag is the only storage it needs.
   deliveryEnabled     Boolean                @default(false)
+  /// Whether the Team section is enabled (§356): the product leads and developers as profile
+  /// cards. Reads the placements and product team the wiki already loads, so this flag is the
+  /// only storage it needs.
+  teamEnabled         Boolean                @default(false)
+  /// The Team chart's reporting lines for this client (§356): { childKey: parentKey }, "" = top.
+  /// Keys are "u:<userId>" or "c:<staffRecordId>". Null = follow each person's Staff manager.
+  teamChart           Json?
   /// RoundUp — the weekly summary. Derived entirely from the timeline the wiki already
   /// carries, so this flag is the only stored state the section has.
   roundupEnabled      Boolean                @default(false)

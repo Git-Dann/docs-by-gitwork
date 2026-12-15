@@ -9,6 +9,8 @@
 import { ensureReleaseForChangelogEntry } from "@/server/release-changelog-sync";
 import { releaseLabel, releaseProgress, releaseSpan, releaseStatusCounts, safeReleaseDocUrl, sortReleases } from "@/lib/tasks/releases";
 import { publicTeamAvatarUrl } from "@/lib/wiki-team-avatar";
+import { pickProfileRecord, wikiTeamProfileOf, type WikiTeamProfile } from "@/lib/wiki-team-profile";
+import { readTeamChart, teamMemberKey } from "@/lib/wiki-team-chart";
 import { randomBytes } from "crypto";
 import bcrypt from "bcryptjs";
 import { Prisma } from "@prisma/client";
@@ -352,13 +354,21 @@ export interface WikiTimeline {
   unassigned: WikiTimelineTask[];
 }
 
-/** A delivery-team member (active dev on the client), for the dashboard hero stack. */
+/** A team member (an active dev, or a product lead), for the dashboard hero stack and the Team page. */
 export interface WikiTeamMember {
   name: string;
   initials: string;
   avatarUrl: string | null;
   /** Short tagline (≤25 chars) shown under the name on avatar hover. */
   bio: string | null;
+  /** The top of their public profile, for the Team page (§356); see src/lib/wiki-team-profile.ts.
+   *  Optional so fixtures and older readers without it still type. */
+  profile?: WikiTeamProfile;
+  /** Stable id on the Team chart: "u:<userId>" for a login, else "c:<staffRecordId>". A lead who is
+   *  also placed has one key, so the chart shows them once. */
+  key?: string;
+  /** Their Staff manager's key, the chart's default line when this client sets none (§356). */
+  managerKey?: string | null;
 }
 
 /** Production + staging links surfaced in the wiki header (from the featured platform). */
@@ -502,6 +512,12 @@ export interface WikiDTO {
    * would only be a second copy of data this object already carries.
    */
   deliveryEnabled: boolean;
+  /** Team — the product leads and developers as profile cards (§356). Reads `team` and
+   *  `productTeam`, which are already here, so this flag is its only state. */
+  teamEnabled: boolean;
+  /** The Team chart's lines for this client, child key → parent key ("" = top of the tree).
+   *  Overrides `managerKey`; see src/lib/wiki-team-chart.ts. */
+  teamChart: Record<string, string>;
   /** RoundUp — the weekly summary. Pure derivation; this flag is its only state. */
   roundupEnabled: boolean;
   /**
@@ -726,6 +742,34 @@ function initialsOf(name: string): string {
  * (endDate null), excluding off-billing PRO_BONO devs. Same source as the Portal
  * "DEVS" tile. Shown as a stacked avatar row on the wiki dashboard hero.
  */
+/** The Staff-record fields the Team page's profile card reads; see src/lib/wiki-team-profile.ts. */
+const PROFILE_SELECT = {
+  jobTitle: true,
+  location: true,
+  bio: true,
+  archivedAt: true,
+  profilePublic: true,
+  profileHeadline: true,
+  profileSummary: true,
+  profileCard: true,
+  managerId: true,
+} as const satisfies Prisma.CandidateSelect;
+
+/**
+ * Who each person's Staff manager is, as a Team-chart key (§356): "u:<userId>" for someone with a
+ * login, else "c:<recordId>". The chart only joins two people who are both on this client's team,
+ * so a manager who isn't on it is simply no line.
+ */
+async function managerKeysFor(managerIds: readonly (string | null)[]): Promise<Map<string, string>> {
+  const ids = [...new Set(managerIds.filter((id): id is string => Boolean(id)))];
+  if (ids.length === 0) return new Map();
+  const rows = await prisma.candidate.findMany({
+    where: { id: { in: ids } },
+    select: { id: true, member: { select: { userId: true } } },
+  });
+  return new Map(rows.map((r) => [r.id, teamMemberKey(r.member?.userId ?? null, r.id)]));
+}
+
 async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
   const placements = await prisma.placement.findMany({
     where: { clientId, endDate: null, candidate: { devGroup: { not: "PRO_BONO" } } },
@@ -737,14 +781,16 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
           name: true,
           avatarUrl: true,
           wikiBio: true,
+          ...PROFILE_SELECT,
           // Their own account photo comes first, as on Portal's Developers card (§192): a
           // developer who set a photo on their account but not on their Staff record showed
           // as initials here and as a photo there.
-          member: { select: { user: { select: { avatarUrl: true } } } },
+          member: { select: { userId: true, user: { select: { avatarUrl: true } } } },
         },
       },
     },
   });
+  const managers = await managerKeysFor(placements.map((p) => p.candidate?.managerId ?? null));
   const seen = new Set<string>();
   const team: WikiTeamMember[] = [];
   for (const p of placements) {
@@ -756,6 +802,9 @@ async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
       initials: initialsOf(c.name),
       avatarUrl: placementAvatarUrl(c.member?.user.avatarUrl ?? null, c.avatarUrl),
       bio: c.wikiBio ?? null,
+      key: teamMemberKey(c.member?.userId ?? null, c.id),
+      managerKey: (c.managerId && managers.get(c.managerId)) || null,
+      profile: wikiTeamProfileOf(c),
     });
   }
   return team;
@@ -778,12 +827,35 @@ async function loadWikiProductTeam(clientId: string): Promise<WikiTeamMember[]> 
     select: { id: true, name: true, email: true, avatarUrl: true },
   });
   const byId = new Map(users.map((u) => [u.id, u]));
+  // Their Staff record, for the Team page's profile card (§356). Leads are Users; the profile
+  // lives on the Staff record their membership is linked to.
+  const records = await prisma.candidate.findMany({
+    where: { member: { userId: { in: ids } } },
+    select: { id: true, ...PROFILE_SELECT, member: { select: { userId: true } } },
+  });
+  const managers = await managerKeysFor(records.map((r) => r.managerId));
+  const recordsByUser = new Map<string, (typeof records)[number][]>();
+  for (const r of records) {
+    const uid = r.member?.userId;
+    if (uid) recordsByUser.set(uid, [...(recordsByUser.get(uid) ?? []), r]);
+  }
   // Preserve the stored display order; skip any ids that no longer resolve.
   return ids.flatMap((id) => {
     const u = byId.get(id);
     if (!u) return [];
     const displayName = u.name?.trim() || u.email;
-    return [{ name: displayName, initials: initialsOf(displayName), avatarUrl: u.avatarUrl, bio: null }];
+    const record = pickProfileRecord(recordsByUser.get(id) ?? []);
+    return [
+      {
+        name: displayName,
+        initials: initialsOf(displayName),
+        avatarUrl: u.avatarUrl,
+        bio: null,
+        key: teamMemberKey(id, null),
+        managerKey: (record?.managerId && managers.get(record.managerId)) || null,
+        profile: wikiTeamProfileOf(record),
+      },
+    ];
   });
 }
 
@@ -1120,6 +1192,8 @@ async function buildDTO(
   launchpadEnabled?: boolean;
   insightsEnabled?: boolean;
   deliveryEnabled?: boolean;
+  teamEnabled?: boolean;
+  teamChart?: unknown;
   roundupEnabled?: boolean;
   updatesEnabled?: boolean;
   intakeCategories?: unknown;
@@ -1369,6 +1443,8 @@ async function buildDTO(
     sheets: RETIRED_SHEETS,
     board,
     deliveryEnabled: wiki.deliveryEnabled ?? false,
+    teamEnabled: wiki.teamEnabled ?? false,
+    teamChart: readTeamChart(wiki.teamChart),
     roundupEnabled: wiki.roundupEnabled ?? false,
     updates,
     support,
@@ -3573,6 +3649,7 @@ export const SHAREABLE_SECTIONS = [
   "board",
   "roundup",
   "delivery",
+  "team",
   "updates",
   "support",
   "metrics",

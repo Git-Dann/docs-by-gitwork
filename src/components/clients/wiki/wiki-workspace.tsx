@@ -77,6 +77,7 @@ import {
 import { useSetLaunchpadEnabled } from "@/hooks/use-launchpad";
 import {
   useSetWikiDeliveryEnabled,
+  useSetWikiTeamEnabled,
   useSetWikiInsightsEnabled,
   useSetWikiCostsEnabled,
   useSetWikiEstimatesEnabled,
@@ -106,6 +107,7 @@ const WikiIntakeSection = dynamic(() => import("./wiki-intake-section").then((m)
 const LaunchpadSection = dynamic(() => import("@/components/clients/launchpad/launchpad-section").then((m) => m.LaunchpadSection), { loading: SectionLoading });
 const WikiInsightsSectionView = dynamic(() => import("@/components/clients/insights/insights-section").then((m) => m.WikiInsightsSectionView), { loading: SectionLoading });
 const WikiDeliverySection = dynamic(() => import("@/components/clients/wiki/wiki-delivery-section").then((m) => m.WikiDeliverySection), { loading: SectionLoading });
+const WikiTeamSection = dynamic(() => import("@/components/clients/wiki/wiki-team-section").then((m) => m.WikiTeamSection), { loading: SectionLoading });
 const WikiCostsSection = dynamic(() => import("./wiki-costs-section").then((m) => m.WikiCostsSection), { loading: SectionLoading });
 const WikiEstimatesSection = dynamic(() => import("./wiki-estimates-section").then((m) => m.WikiEstimatesSection), { loading: SectionLoading });
 const WikiTextPagesSection = dynamic(() => import("./wiki-text-pages-section").then((m) => m.WikiTextPagesSection), { loading: SectionLoading });
@@ -170,6 +172,7 @@ const SECTION_WIDGET_LABELS: Partial<Record<WikiSection, string>> = {
   roundup: "ROUNDUP",
   updates: "UPDATES",
   delivery: "DELIVERY",
+  team: "TEAM",
   support: "SUPPORT",
   metrics: "METRICS",
   meetings: "MEETINGS",
@@ -869,7 +872,7 @@ const ALL_PLATFORM_OPTIONS = [
 
 /** Every valid section id — used to validate a section restored from the URL hash. */
 const ALL_WIKI_SECTIONS: WikiSection[] = [
-  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "estimates", "comparisons", "pages", "board", "roundup", "updates", "delivery", "support", "metrics", "meetings", "platforms", "code-handover",
+  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "estimates", "comparisons", "pages", "board", "roundup", "updates", "delivery", "team", "support", "metrics", "meetings", "platforms", "code-handover",
   "design-system", "ia", "dev-guide", "api-docs", "architecture", "runbook",
   "data-model", "changelog", "course-requests", "golf-data", "settings",
 ];
@@ -979,6 +982,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const setRoundupEnabled = useSetWikiRoundupEnabled(slug);
   const setUpdatesEnabled = useSetWikiUpdatesEnabled(slug);
   const setDeliveryEnabled = useSetWikiDeliveryEnabled(slug);
+  const setTeamEnabled = useSetWikiTeamEnabled(slug);
   const setSupportEnabled = useSetWikiSupportEnabled(slug);
   const updateMetrics = useUpdateWikiMetrics(slug);
   const setMeetingsEnabled = useSetWikiMeetingsEnabled(slug);
@@ -1047,6 +1051,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const roundupOn = wiki.roundupEnabled ?? false;
   const updatesOn = wiki.updates?.enabled ?? false;
   const deliveryOn = wiki.deliveryEnabled;
+  const teamOn = wiki.teamEnabled ?? false;
   const supportOn = wiki.support.enabled;
   const metricsOn = wiki.metrics.enabled;
   const meetingsOn = wiki.meetings.enabled;
@@ -1072,6 +1077,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(roundupOn ? (["roundup"] as const) : []),
     ...(updatesOn ? (["updates"] as const) : []),
     ...(deliveryOn ? (["delivery"] as const) : []),
+    ...(teamOn ? (["team"] as const) : []),
     ...(supportOn ? (["support"] as const) : []),
     ...(metricsOn ? (["metrics"] as const) : []),
     ...(meetingsOn ? (["meetings"] as const) : []),
@@ -1104,6 +1110,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(roundupOn ? [] : [{ section: "roundup" as WikiSection, label: "RoundUp" }]),
     ...(updatesOn ? [] : [{ section: "updates" as WikiSection, label: "Updates" }]),
     ...(deliveryOn ? [] : [{ section: "delivery" as WikiSection, label: "Delivery" }]),
+    ...(teamOn ? [] : [{ section: "team" as WikiSection, label: "Team" }]),
     ...(supportOn ? [] : [{ section: "support" as WikiSection, label: "Support" }]),
     ...(metricsOn ? [] : [{ section: "metrics" as WikiSection, label: "Metrics" }]),
     ...(meetingsOn ? [] : [{ section: "meetings" as WikiSection, label: "Meetings" }]),
@@ -1211,6 +1218,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (section === "delivery") {
       await setDeliveryEnabled.mutateAsync(true);
       setActiveSection("delivery");
+      return;
+    }
+    if (section === "team") {
+      await setTeamEnabled.mutateAsync(true);
+      setActiveSection("team");
       return;
     }
     if (section === "support") {
@@ -1323,6 +1335,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       setActiveSection(availableSections.find((s) => s !== "delivery") ?? "dashboard");
       return;
     }
+    if (section === "team") {
+      await setTeamEnabled.mutateAsync(false);
+      setActiveSection(availableSections.find((s) => s !== "team") ?? "dashboard");
+      return;
+    }
     if (section === "support") {
       await setSupportEnabled.mutateAsync(false);
       setActiveSection(availableSections.find((s) => s !== "support") ?? "dashboard");
@@ -1372,6 +1389,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       section !== "roundup" &&
       section !== "updates" &&
       section !== "delivery" &&
+      section !== "team" &&
       section !== "support" &&
       section !== "metrics" &&
       section !== "meetings" &&
@@ -1633,6 +1651,9 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (activeSection === "launchpad") {
       if (!wiki!.launchpad) return null;
       return <LaunchpadSection launchpad={wiki!.launchpad} slug={slug} mode="internal" />;
+    }
+    if (activeSection === "team") {
+      return <WikiTeamSection productTeam={wiki!.productTeam} team={wiki!.team} chart={wiki!.teamChart ?? {}} slug={slug} editable />;
     }
     if (activeSection === "delivery") {
       return (
@@ -2178,6 +2199,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 s === "roundup" ||
                 s === "updates" ||
                 s === "delivery" ||
+                s === "team" ||
                 s === "support" ||
                 s === "metrics" ||
                 s === "meetings" ||

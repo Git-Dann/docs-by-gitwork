@@ -1108,3 +1108,4 @@ be resolved by reading. Do not renumber either one.
 - **§350** — A client's Slack channels are named for the client, without "client-"
 - **§351** — Edit client in sections, and Slack channels you can search
 - **§352** — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
+- **§356** — Team: a client's leads and developers as an org chart and profile cards

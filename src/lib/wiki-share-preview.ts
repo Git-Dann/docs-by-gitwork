@@ -28,6 +28,7 @@ export const WIKI_SHARE_SECTION_LABELS: Record<string, string> = {
   roundup: "RoundUp",
   updates: "Updates",
   delivery: "Delivery",
+  team: "Team",
   support: "Support",
   metrics: "Metrics",
   meetings: "Meetings",

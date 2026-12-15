@@ -5264,3 +5264,35 @@ production:
 
 Tests: `server/__tests__/docuseal-not-configured.test.ts`, and two cases in
 `docuseal-webhook.test.ts`. Both fail with the production checks switched off.
+
+## §356 — Team: a client's leads and developers as an org chart and profile cards
+
+Dan, for Nomos: "when we assign a dev and leads I want to link all their profiles … we don't want
+their socials", then "show Harry at the top, me and Syed, then Shahab, then Waqar and Fahad …
+family tree like … look at the Dispatch graph in Settings".
+
+- **A new wiki section, Team** (Overview group, `wiki-team-section.tsx`). Off until added from
+  **+ Add new**, like Delivery: `ClientWiki.teamEnabled`, `PATCH /api/clients/[slug]/wiki/team`,
+  and `team` in the MCP's `enable_wiki_section`. The client's link shows it only when somebody is
+  on the team. The people are the ones the wiki already loads: the product team (Portal → Edit
+  client → Product team) and the developers with an open placement.
+- **The org chart** is drawn like the Dispatch diagram in Settings → Knowledge base: a dotted
+  canvas, curved brand lines with a packet running down each, the top of the tree in the solid
+  brand box. Each person hangs under who they report to on this project, from
+  `ClientWiki.teamChart` (set with **Edit chart** on the page: a "reports to" picker per person
+  that never offers someone's own reports), else their Staff manager when that person is on the
+  team too, else the top. A loop in a saved chart is broken rather than hiding everyone in it
+  (`src/lib/wiki-team-chart.ts`). A lead who is also placed appears once. On a phone the same tree
+  is an indented list, since the diagram would only scroll off the side.
+- **A card per person**, in chart order: the top of their public profile (§139), with the banner
+  in their card's colour, photo, name, headline, location, one-liner and About. **Never their links,
+  socials or share panel.**
+- ⚠️ **Privacy.** The wiki is read by the client, and a public profile is off until its owner
+  switches it on. So the profile's own words are used only while that page is live; otherwise the
+  card is name, photo and job title (`src/lib/wiki-team-profile.ts`). Leads are Users, so their
+  card reads the Staff record their membership links to, preferring the one whose profile is live
+  when there are two (§121). Photos on the client's link go through the wiki's own avatar route,
+  which already served both product leads and placed developers.
+
+Schema: two additive columns on `ClientWiki` (`teamEnabled Boolean @default(false)`,
+`teamChart Json?`). Tests: `src/lib/__tests__/wiki-team.test.ts`.

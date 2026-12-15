@@ -37,6 +37,7 @@ import {
   UserIcon,
   VideoCameraIcon,
   WrenchScrewdriverIcon,
+  UserGroupIcon,
 } from "@heroicons/react/24/outline";
 import { projectProgress, summariseDelivery } from "@/lib/wiki-delivery";
 import { formatCostMoney, projectAt } from "@/lib/wiki-costs";
@@ -87,6 +88,7 @@ const SECTION_META: Record<
   roundup: { label: "RoundUp", icon: NewspaperIcon },
   updates: { label: "Updates", icon: EnvelopeOpenIcon },
   delivery: { label: "Delivery", icon: ChartBarSquareIcon },
+  team: { label: "Team", icon: UserGroupIcon },
   support: { label: "Support", icon: LifebuoyIcon },
   metrics: { label: "Metrics", icon: PresentationChartLineIcon },
   meetings: { label: "Meetings", icon: VideoCameraIcon },
@@ -812,6 +814,17 @@ export function WikiDashboard({
                 {when}
               </p>
             ) : null}
+          </div>
+        );
+      }
+      case "team": {
+        const people = wiki.productTeam.length + wiki.team.length;
+        return people === 0 ? (
+          <p className="text-[13px] text-[var(--text-4)]">Nobody on the team yet.</p>
+        ) : (
+          <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
+            <Metric value={String(wiki.productTeam.length)} label={wiki.productTeam.length === 1 ? "Lead" : "Leads"} />
+            <Metric value={String(wiki.team.length)} label={wiki.team.length === 1 ? "Developer" : "Developers"} />
           </div>
         );
       }

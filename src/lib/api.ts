@@ -3916,6 +3916,23 @@ export async function setWikiDeliveryEnabledApi(slug: string, enabled: boolean):
   });
 }
 
+export async function setWikiTeamEnabledApi(slug: string, enabled: boolean): Promise<void> {
+  await apiFetch(`/api/clients/${slug}/wiki/team`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ enabled }),
+  });
+}
+
+/** The Team chart's lines (§356): child key → parent key, "" = top. Replaces the whole chart. */
+export async function setWikiTeamChartApi(slug: string, chart: Record<string, string>): Promise<void> {
+  await apiFetch(`/api/clients/${slug}/wiki/team`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ chart }),
+  });
+}
+
 export async function setWikiSupportEnabledApi(slug: string, enabled: boolean): Promise<void> {
   await apiFetch(`/api/clients/${slug}/wiki/support`, {
     method: "PATCH",

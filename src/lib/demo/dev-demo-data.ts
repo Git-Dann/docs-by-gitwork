@@ -1347,15 +1347,17 @@ const demoWiki: WikiDTO = {
     ],
   },
   team: [
-    { name: "Alex Rivera", initials: "AR", avatarUrl: null, bio: "Frontend & design system" },
-    { name: "Marco Bianchi", initials: "MB", avatarUrl: null, bio: "Backend & infra" },
-    { name: "Sam Okafor", initials: "SO", avatarUrl: null, bio: "iOS lead" },
+    { name: "Alex Rivera", initials: "AR", avatarUrl: null, bio: "Frontend & design system", key: "c:demo-alex", managerKey: null, profile: { role: "Senior Frontend Engineer", location: "Lisbon", tagline: "Interfaces that feel obvious", about: "Builds the design system and the web app's front end. Eight years on product teams, most of them shipping to millions of people a week.", banner: null } },
+    { name: "Marco Bianchi", initials: "MB", avatarUrl: null, bio: "Backend & infra", key: "c:demo-marco", managerKey: null, profile: { role: "Backend Engineer", location: "Milan", tagline: null, about: null, banner: { colour: "forest", pattern: "topo" } } },
+    { name: "Sam Okafor", initials: "SO", avatarUrl: null, bio: "iOS lead", key: "c:demo-sam", managerKey: null, profile: { role: "Technical Lead", location: "Manchester", tagline: "ideas to actions", about: "Leads the build day to day. Hand Sam a problem nobody has seen before and there will be something working before long.\n\nOwns the architecture and the infrastructure, and cares about systems that are fast, dependable and easy to reason about.", banner: null } },
   ],
   productTeam: [
-    { name: "Dan Lindsay", initials: "DL", avatarUrl: null, bio: null },
-    { name: "Harry Brown", initials: "HB", avatarUrl: null, bio: null },
-    { name: "Syed Ali", initials: "SA", avatarUrl: null, bio: null },
+    { name: "Dan Lindsay", initials: "DL", avatarUrl: null, bio: null, key: "u:demo-dan", managerKey: null, profile: { role: "Project Manager", location: "London", tagline: null, about: null, banner: null } },
+    { name: "Harry Brown", initials: "HB", avatarUrl: null, bio: null, key: "u:demo-harry", managerKey: null, profile: { role: "Managing Director", location: null, tagline: null, about: null, banner: null } },
+    { name: "Syed Ali", initials: "SA", avatarUrl: null, bio: null, key: "u:demo-syed", managerKey: null, profile: { role: "CTO", location: null, tagline: null, about: null, banner: null } },
   ],
+  teamEnabled: true,
+  teamChart: { "u:demo-harry": "", "u:demo-dan": "u:demo-harry", "u:demo-syed": "u:demo-harry", "c:demo-sam": "u:demo-syed", "c:demo-alex": "c:demo-sam", "c:demo-marco": "c:demo-sam" },
   headerLinks: {
     platformName: "Web app",
     productionUrl: "https://app.northwind.co",

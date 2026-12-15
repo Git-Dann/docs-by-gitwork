@@ -92,6 +92,8 @@ export function clientVisibleSections(wiki: WikiDTO): WikiSection[] {
     // Delivery needs a timeline to describe, or the client lands on "no plan yet" from a
     // link that promised progress.
     ...(wiki.deliveryEnabled && wiki.timeline.blocks.length > 0 ? (["delivery"] as const) : []),
+    // Team needs somebody on it, or the client opens an empty chart.
+    ...(wiki.teamEnabled && (wiki.team.length > 0 || wiki.productTeam.length > 0) ? (["team"] as const) : []),
     // Updates needs something to read: a published update, or a plan whose weeks it can describe.
     // Enabled-and-empty would land the client on a page with nothing on it.
     ...(wiki.updates?.enabled && (wiki.updates.published > 0 || wiki.timeline.blocks.length > 0)
