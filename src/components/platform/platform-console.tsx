@@ -647,6 +647,11 @@ export function describePlatformChange(
     if (entry.action === "platform.plan.archived") return `archived the plan ${name}`;
     return `edited the plan ${name}`;
   }
+  if (entry.action === "platform.demo.created") return "made it as the demo business";
+  if (entry.action === "platform.demo.leftovers_removed") {
+    const total = (entry.after as { total?: number } | null)?.total ?? 0;
+    return `removed ${total} record${total === 1 ? "" : "s"} the old demo seeds had left in it`;
+  }
   if (entry.action === "platform.workspace.created") {
     const owner = (entry.after as { ownerEmail?: string } | null)?.ownerEmail;
     return owner ? `created it and invited ${owner} as owner` : "created it";
