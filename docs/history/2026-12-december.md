@@ -5265,6 +5265,349 @@ production:
 Tests: `server/__tests__/docuseal-not-configured.test.ts`, and two cases in
 `docuseal-webhook.test.ts`. Both fail with the production checks switched off.
 
+## §353 — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle
+
+A read-only review of the whole platform (15 Dec 2026) found these, each checked in the code and,
+for the backup and ops-alert points, against the production `.env`:
+
+1. **Off-site backups were off and nothing said so.** No `BACKUP_S3_*` or `BACKUP_ENCRYPTION_KEY`
+   is set on the VPS, so `runDbBackup` answered `{ skipped }` every day, and the cron watchdog
+   counts a call as a run. The only copy was the weekly one on the same disk. In production a
+   skipped backup now alerts Gitwork's admins daily (`db-backup-off`). **The fix that matters is
+   still the bucket:** set the six secrets in GitHub Actions and the next deploy writes them.
+2. **No snapshot before a schema push.** `deploy.yml` now runs `pg_dump` into
+   `backups/pre-deploy/<time>-<sha>.dump` on the box before `prisma db push`, keeps the newest
+   three, and stops the deploy (old release still running) if it can't take one.
+3. **The API failed open without `API_KEY`.** Every check sat inside `if (apiKey)`, and routes read
+   "no caller" as the server key in Gitwork's workspace. The caller checks now always run; the
+   shared key is only accepted when it is set, and `NEXT_PUBLIC_API_KEY` is no longer accepted as
+   the master key anywhere (a `NEXT_PUBLIC_` value is meant for the browser).
+4. **A business Admin could point the server inside the network.** The local AI server URL and the
+   custom SMTP host took any string; the server posted prompts to that URL and returned the reply.
+   `src/server/outbound-url.ts` now refuses private, loopback and metadata addresses on save
+   (settings PUT), on the model list, and in `completeText` when the workspace is known. Gitwork's
+   own workspace may still use a private address. Pulse's own LOCAL call sites build the URL
+   themselves and are covered by the save check only.
+5. **Gitwork's `GITHUB_TOKEN` was used for any business.** `src/lib/github.ts` reads its token
+   through `githubToken()`, and `src/server/github-scope.ts` runs work inside a per-workspace scope
+   (`withWorkspaceGithub`): the server token for Gitwork, the business's connected token, or none.
+   Wrapped: Pulse `runAnalysis` (repo checks and the code-health clone), Hiring profile and
+   placement analysis, DevSignal's footprint stage, the fix agent (which now needs the workspace's
+   own GitHub access to open a PR) and the MCP `pulse_scan` tool. Outside a scope nothing changes.
+6. **Background jobs could stick for ever.** A job left RUNNING by a restart was never recovered,
+   and `enqueueJob` skips any key with a RUNNING row, so Foreman, the Curator, retention and client
+   archive could stop permanently with every cron still answering 200. `recoverStaleJobs` runs at
+   the start of each drain: RUNNING for over 30 minutes goes back to PENDING, or FAILED when out
+   of attempts.
+7. **Caught 500s were invisible.** `fromError` returned the raw message, logged nothing, and never
+   reached `onRequestError`. It now logs, reports through the same rate-limited error alert
+   (registered from `instrumentation-node.ts`), and replaces a Prisma error's text with a generic
+   line. Other messages pass through as before, because many routes throw a sentence meant for the
+   person.
+8. **The web password sign-in had no throttle.** `passwordSignInAllowed` applies the iOS limits
+   (30 per IP, 10 per email, 15 minutes) before the password is checked; a throttled try fails
+   with the same generic message.
+9. **Every business's AI spend went to Gitwork's ops Slack.** The budget alert now posts to the
+   webhook for Gitwork's workspace only; each business's Super Admins still get it in Foundry.
+
+**Found in the production `.env`, not fixable in code:** `SLACK_OPS_WEBHOOK_URL` holds a 64-character
+hex string (the same value as `MONITOR_PROBE_SECRET`), not a `hooks.slack.com` URL, so
+`postOpsWebhook` has refused it and **no ops alert has reached Slack**; admins only saw them in
+Foundry. The value comes from the GitHub Actions secret of the same name. `ANTHROPIC_ADMIN_KEY` is
+empty, so §159's billing read can't work.
+
+Tests: `outbound-url.test.ts`, `github-scope.test.ts`, `jobs-stale-recovery.test.ts`,
+`api-response-500.test.ts`, `password-signin-throttle.test.ts`, `fail-closed-guards.test.ts`, a
+production case in `db-backup.test.ts` and a snapshot-order case in `deploy-scripts.test.ts`.
+
+## §354 — The demo stays in the demo, names no real client, and matches the live app
+
+From the same review as §353. The `/demo` suite renders the real components on sample data, but
+its edges let prospects down:
+
+- **Links leaked or did nothing.** `demoHrefFor` only handled links starting `/app/`, so HQ's
+  Dashboard card (`/app`) left the demo for the login page. Money, Monitors, Inbox, Studio,
+  Backstage (and Commitments) and Staff (a person, Suppliers) were swallowed, a dead click, though
+  each has a demo page. All now map. A test checks every HQ card the demo shows has a demo page.
+- **Real clients and people in a white-labelled demo.** "Big Wedge app API is down", end-user
+  complaints "From Big Wedge Golf", "Care analytics — Fellas Loaded", a client called Freeway, a
+  Dispatch check on `bigwedge/backend`, two Wedge-only cron names in the Platform popup, and Dan's
+  own address as a meeting attendee. Replaced with the demo's own clients (Fairway Nine, Orrery
+  Health, Tidewater Cover). `demo-no-real-clients.test.ts` fails on any of them in a line that
+  renders. Gitwork OS (`src/lib/demo/os/`) is left out on purpose: it is Gitwork's own sales site
+  and its case studies name clients deliberately. The demo team keeps the agency's email domain,
+  because meeting attribution reads that domain as "us".
+- **Care was sold, Monitors wasn't.** The hub and demo sidebar listed Care, whose screens are hidden
+  in the real app (§277). `DEMO_MODULES` now includes Care only while `CARE_UI_VISIBLE` is true,
+  and adds Monitors. Old links with `?modules=care` simply show nothing for it.
+- **The demo HQ had no HQ header.** `/demo/hq` rendered `AppOverview` alone, without §286's
+  greeting and place cards; `/demo/money` had a different title bar. Both now draw the header
+  (`DemoHqHeader`), showing only the places with a demo page (`DEMO_HQ_PLACES`: Dashboard, Money),
+  so no card is a dead click.
+- **`/context` is deleted.** Noindex, no inbound links, it listed Proof and Care as live and was
+  dated September. Removed from the baseline seeds and snapshot (`/demo`'s snapshot now has
+  Monitors in place of Care) and from the advertised-count test. `npm run test:baseline` was not
+  re-run here: it needs a database and a running server.
+
+## §355 — One business can't assign, notify or reach past its own boundary
+
+The three multi-tenant quick wins from the §353 review. None of them leaked another business's
+data (the isolation suite covers reads), but each let one business act across the line.
+
+- **Task assignees are members of the task's workspace.** Create, update and batch took
+  `assigneeIds` straight from the request body, so a user id from another business could be put on
+  a task, and that person was then notified about it. `assertAssigneesInWorkspace` in
+  `src/server/tasks.ts` now checks every id against `WorkspaceMember` for the task's workspace and
+  refuses the request with a 400 ("Only people in this workspace can be assigned"). Archived members
+  still pass, so an old task that names a leaver can still be edited. The CSV import already did
+  this.
+- **Notifications to named people go to members only.** `dispatchNotification` with
+  `target: { kind: "users" }` skipped every check on the grounds that being named was the
+  authorisation. It now keeps only the named ids that are active members of `input.workspaceId`.
+  Broadcast audiences were already built from the workspace's own roster.
+- **Five API trees now belong to a module.** `workspaceAllowsPath` lets through any path no module
+  owns, so a business without the module could still call the API behind it:
+  - `/api/dispatch` and `/api/foreman` → **Portal** (`clients`). Dispatch's own permission already
+    needs Portal, and Foreman watches client delivery.
+  - `/api/curator` → **Starters**, beside `/app/settings/curator`.
+  - `/api/studio` and `/api/costing` → **Labs**. `/api/costing` serves Studio's Costing tool, not
+    Docs costing (that reads `/api/rate-card`, which stays shared).
+
+  Gitwork is unrestricted, so nothing changes for it. A business on the default bundle keeps
+  Dispatch and Foreman (it has Portal) and loses Studio, costing and Curator, which it was never
+  meant to have.
+
+**Not done here:** `/api/agents/pulse-scan` still runs a Pulse scan without resolving the caller's
+workspace or checking billing, and Care's `supportConversation.assigneeId` is not checked against
+the roster (Care's screens are hidden, §277).
+
+Tests: `task-assignees-workspace.test.ts`, `notifications-named-members.test.ts` and a §355 case
+in `workspace-modules.test.ts`.
+
+## §362 — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
+
+The ops quick wins from the §353 review. Two of the four turned out to be wrong once the code was
+read, so they were left alone on purpose.
+
+- **`care-digest` and `embed-conversations` pause while `CARE_UI_VISIBLE` is false.** The digest
+  is an internal Slack post about a product nobody can open, and the embeddings are used only by
+  Care's own search and reply drafts. Both routes now answer with `CARE_PAUSED_REASON` and do
+  nothing. Their crontab lines stay, so they resume by themselves when the flag flips back.
+  `embed-conversations` then catches up 50 conversations per workspace a run, newest first.
+- **`support-sync` is NOT paused**, though the review said to. The client wiki's Support page
+  (`wiki-support.ts`) and the monthly Care report emailed to clients are both built from the mail
+  it brings in, so pausing it would leave clients looking at stale figures. A test fails if the
+  route starts reading `CARE_UI_VISIBLE`. Course requests no longer depend on it (they come from
+  the Wedge API feed, §60), and wiki Metrics has its own `analytics-snapshot` cron.
+- **The Desk's Inbox tab is called Mail.** It shows Gmail and Slack, and "Inbox" now means Needs
+  you only. The tab id stays `INBOX`, because the drawer remembers a person's last tab by id in
+  localStorage. HQ's tab was already "Mail & calendar". My work's Inbox (the capture list, §290)
+  is a different idea and was left as it is.
+- **`/api/desk/reminders` stays.** The review called it dead, but §283 kept it for older iOS
+  builds, and `carryOverDeskReminders` moves anything they add into My work. Delete it once the
+  newest `DeskReminder.createdAt` on production is weeks old.
+- **No CLAUDE.md count drift was left to fix.** The demo count was corrected in §354, and the
+  1,170 test-file figure no longer appears in CLAUDE.md, ONBOARDING.md or the build checklist.
+
+Tests: two cases in `care-crons-per-workspace.test.ts`, which now mocks the flag so its
+per-workspace cases still run.
+
+## §357 — Dispatch finds by words, reads the client timeline, and can stop at the budget
+
+The AI second-brain quick wins from the §353 review.
+
+- **Library search ranks before it cuts.** `searchLibrary` used to load up to 400 passages that
+  matched any word, in no particular order, and rank only those. With more than 400 matches the
+  best passage could be left out, and the answer changed between runs. `candidatePassages`
+  (`src/server/dispatch/library.ts`) now counts how many of the words each passage holds in SQL,
+  orders by that (then file and position, so ties are stable) and only then takes 400. Checked
+  against a real Postgres with 600 one-word passages and one passage holding every word: the old
+  query missed it, the new one returns it first every time.
+- **`search_project` searches each word, not the whole phrase.** "invoice reminder copy" used to
+  match only text containing that exact phrase. Tasks, meetings, wiki pages and text pages now
+  match any of the words and are ranked by how many they hold (`searchTerms` in
+  `src/lib/dispatch/library.ts`, which falls back to the whole query when every word is a stop
+  word).
+  - **Meetings** are searched in their transcript as well as title and summary.
+    `listClientMeetings` takes `{ match: "any" }` for Dispatch; Portal and the MCP keep `"all"`,
+    so their search still narrows as you type.
+  - **Wiki pages**: the newest 150 are read, most recent first. It was the first 60 in no order.
+  - **Documents** are searched in their section text, not only their title.
+    `searchClientDocuments` counts word hits across a document's sections in SQL, inside the same
+    visibility rule as `list_documents` (`dispatchDocumentWhere`). **Press documents store a
+    .docx, not text, so only their title and summary are searched.**
+- **`client_timeline` is a Dispatch tool.** The week-by-week timeline Portal shows (§142):
+  what shipped, what was decided, who's waiting on whom, the next release. Built on
+  `loadDeliveryTimeline`, with quiet weeks folded. Documents the asker can't open are dropped and
+  contacts are named without their email address. It is last in `DISPATCH_TOOLS`, so the cached
+  prefix of the earlier tools is untouched, and it is listed under Foundry in `sources.ts`.
+- **An optional hard stop on the AI budget.** Settings → Dispatch → AI spend has a "Stop Dispatch
+  at the budget" switch (`budgetHardStop`, off by default; also on `update_dispatch_settings` in
+  the MCP). When it's on and spend reaches the budget, Dispatch says so and stops answering until
+  the budget is raised or the next period starts. Checked in `runTurn` (panel, Slack, MCP and
+  test runs), task drafts and small talk. **It stops Dispatch only**: Pulse, Scribe and anything
+  a client sees carry on, because stopping those would break things clients rely on. If spend
+  can't be read, it fails open.
+
+Tests: `library-candidates`, `search-project-words`, `meetings-search-words`, `client-timeline`
+and `budget-hard-stop`.
+
+## §363 — Money reads Press: quotes are deals, invoices are billing
+
+Deep bet 2 from the §353 review. Since §341 new deals are written as Press quotes and invoices,
+which keep their priced lines on `metadata.pressSuiteMoney`, and Money and Projects read only
+Blocks cost lines. So every new deal was invisible to Money. The rules are in
+`src/lib/money-press.ts` (pure, tested); the reads are in `src/server/money.ts`.
+
+- **A Press quote is a deal**, worth its lines before VAT, earned once. It is **won** the first
+  time it is accepted, signed through DocuSeal or **invoiced** ("Invoice this quote", §340).
+  Invoicing is the clearest sign it was agreed, and most quotes are agreed by email, not in
+  Foundry. An undecided quote shared or sent for signature in the last 120 days is pipeline.
+- **Invoices are billing, never revenue.** Money's revenue figures come from what documents
+  commit to, so adding invoices would count a quote and its invoices twice. A new **Billing**
+  card shows outstanding, overdue, invoiced and paid (with VAT, because that's what is owed) and
+  lists unpaid invoices, overdue first. Every invoice is read whatever its age, so an old debt
+  never drops out of "outstanding". Overdue follows `paymentState` (§342): from the day after
+  the due date, London time. "Copy as an update" adds an outstanding line.
+- **Projects**: a project can link a Press quote once it's won, and takes its budget from the
+  quote's lines (`termsOf` in `projects.ts`). "Link a document" lists invoiced quotes.
+- **Not counted**: credit notes are written without priced lines, so they don't reduce
+  "invoiced"; an invoice written without priced lines is counted but its amount isn't known, and
+  the page says how many. Suite money is in pounds.
+
+Checked on a real Postgres: the JSON-path reads return the right rows, a business's invoice
+can't mark another business's quote won, and an invoiced quote can be linked to a project.
+
+Tests: `src/lib/__tests__/money-press.test.ts`.
+
+## §364 — The knowledge layer: one search over what Foundry holds, by words and by meaning
+
+Deep bet 1 from the §353 review, first phase. Dispatch searched four places four ways: a
+substring match per source in `search_project`, the library's own passages, live Drive and live
+Slack. pgvector held one embedding, for Care, whose screens are hidden.
+
+- **`KnowledgeChunk`** (new table): every meeting (summary, decisions, action items, transcript),
+  wiki page, Page, task and document (Blocks sections, and Press text read from the .docx) of
+  every client, split into passages of about 250 words (`chunkText`, `src/lib/knowledge.ts`).
+  Each passage has a full-text vector (`tsv`, English, title weighted) and, when the workspace has
+  an OpenAI key, an embedding (`text-embedding-3-small`, 1536 dimensions). Both columns are
+  `Unsupported(...)` in Prisma and written only by raw SQL in `src/server/knowledge/index.ts`.
+- **Indexing**: the `knowledge-index` cron, every ten minutes, reads what changed per kind with a
+  cursor kept as a system marker. A source is re-split only when its hash (title, text, client,
+  facts) changes. Rows that share one `updatedAt`, as a bulk update leaves them, are never
+  skipped: the cursor re-reads its own instant, and a page that never moves past it is read
+  whole. Archived and client-less sources lose their passages; a daily sweep removes passages
+  whose source was deleted outright. Up to 400 passages a run are embedded, newest first, with
+  the workspace's OWN key, never another business's; embedding pauses under the Dispatch budget
+  hard stop (§357). My work is never read (§291).
+- **Search**: `searchKnowledge` (`src/server/knowledge/search.ts`) ranks by words (how many of the
+  question's words a passage holds, then `ts_rank_cd`) and by meaning (cosine distance, at most
+  0.6), merged with reciprocal rank fusion, at most two passages per source. Every query is
+  bounded by workspace and the clients passed in; passages carrying prices (a priced Blocks
+  section, a Press quote or invoice, or Press text naming an amount) are left out for anyone who
+  can't see money.
+- **Dispatch's `search_knowledge` tool**, last in `DISPATCH_TOOLS` so the cached prefix doesn't
+  move, and in the whole-company chat (§346) across every client the asker can see. Documents
+  are re-checked against the asker's document access. `search_project` stays for now.
+- **Test questions run nightly** on what's live (`dispatch-tests` cron, 02:40), as the test's
+  author while they're still a Super Admin, else the longest-standing one. Failures show in
+  Super Admins' Needs you ("N Dispatch test questions are failing"). Not while the budget hard
+  stop is on.
+- **pgvector before the schema push.** `db push` can't create an extension, so `deploy.yml`,
+  `deploy/staging-deploy.sh`, `scripts/isolation-db.sh` and `scripts/smoke-db.sh` create it first.
+  Production and CI already run `pgvector/pgvector:pg17`. A local test database needs
+  `postgresql-16-pgvector` installed (build checklist §4b, ONBOARDING).
+
+**Not yet (the rest of the bet):** Slack history and Drive aren't indexed; the client fact sheet
+and decisions log; one assistant across the web, Slack, the phone and the MCP. Also found and
+left alone: Care's `SupportConversation.embedding` is added by raw SQL outside the Prisma schema,
+so `db push` would drop it whenever it holds no data, and refuse to deploy once it does.
+
+Checked on a real Postgres with pgvector: indexing, 150 tasks sharing one `updatedAt`, workspace
+and client bounds, the private client-less meeting left out, prices hidden, archive and delete
+removing passages, unchanged sources left alone, the meaning search and a second `db push`
+finding nothing to change.
+
+Tests: `knowledge.test.ts`, `search-knowledge.test.ts`, a case in `needs-you.test.ts`.
+
+## §365 — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
+
+The third deep bet from the platform review. There were five places that said "this needs you":
+Needs you, the bell, the Desk's own "Needs you today", its Tasks tab and its Alerts tab, plus a
+second to-do list in Commitments and two separate ways a client learned what we were waiting on.
+
+- **Needs you is the inbox.** Two sources join it: **Slack** (unanswered @mentions in the client
+  channels you can see, from the last day, which the Desk listed with dismissals kept in the
+  browser) and **Leads** (sales follow-ups you own, once due; warn once a day overdue, and a
+  snoozed one comes back each extra day). Both are the person's own, so neither is read while
+  viewing as someone. Slack is read with a six-second limit: a slow Slack shows as "couldn't
+  check Slack", it doesn't hold up the inbox. `src/lib/needs-you.ts` (`slackItems`, `leadItems`)
+  and the readers in `src/server/needs-you.ts`.
+- **The Desk is Today and Meetings.** Tasks, Mail and Alerts are gone. Your work is in My work
+  (your client tasks already sit there, under your own, §282), so Today's four figures open My
+  work; notifications are in the bell, which already had the same "For you" list; mail is in your
+  mail. Today's "Needs you today" became a peek at Needs you itself (the top four, then a link),
+  and the broadcast moved from Alerts to the top of Today. A remembered tab that's gone opens on
+  Today. The `/api/desk/slack`, `/mentions` and `/lead-actions` routes stay: older iOS builds and
+  the demo still call them.
+- **Commitments land in My work.** "Add to My work" on a suggested commitment in Needs you makes a
+  My work to-do with the quote, who it was to and the link to where it was said, and marks the
+  commitment done with "Moved to My work.", so it's never on two lists. Undo on a dismissal does
+  the same. It's `createMyWorkItemFromCommitment` in `src/server/my-work.ts`, behind
+  `POST /api/my-work/items/from-commitment`, scoped to the caller's own commitment like every
+  other My work write. The Commitments page in Backstage still has its own list: Foundry for Mac
+  uses it as a to-do list, so it wasn't folded in here.
+- **One place for what we're waiting on from the client.** The decision: a blocked task
+  (`Task.blockedReason`) is how we ask for something during delivery, and Launchpad is the setup
+  checklist. Neither replaces the other: a blocked task is tied to the work it holds up, and
+  Launchpad takes files and account details a task can't. What changed is where the client sees
+  them: the Requests page's "Action needed" card now lists Launchpad's outstanding items under the
+  blocked tasks, counted in its "waiting on you" total, with a button to Launchpad when that page
+  is shared. Both wiki views; nothing new is loaded, the wiki already carried both.
+
+Tests: Slack and lead items, their headlines, and the commitment move (own commitment only, never
+in a preview, note contents, the commitment closed) in `needs-you.test.ts` and
+`my-work-private.test.ts`.
+
+## §366 — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
+
+The fourth deep bet from the platform review. `/demo` is a fully mocked copy of the app; it can't
+show the AI working on real data, and it drifts from the live screens. And every demo seed route
+wrote invented records (a Pulse scan, a Study, DevSignal candidates, six countermarks, a proposal
+for an invented client) straight into Gitwork's own workspace, where Money, Dispatch, the
+knowledge index (§364) and the weekly emails read them as real.
+
+- **Demo Co** is a real workspace marked `Workspace.isDemo` (additive column). A platform admin
+  makes it from **Settings → Labs → Platform → Demo workspace**; they're added as its Super
+  Admin, so it's in their business switcher, and **Open Demo Co** switches to it.
+  `src/server/platform/demo-workspace.ts`, behind `GET`/`POST /api/platform/demo-workspace`
+  (`requirePlatformAdmin` on both).
+- **What it holds**, dated from the moment it's made: three clients with fifteen tasks (some
+  yours, one overdue, two blocked on the client), two leads with a follow-up each (one overdue),
+  two summarised calls with action items, two suggested commitments, the Pulse scan, the Study
+  and the DevSignal candidates. `src/lib/demo-workspace-data.ts`. Every name is invented and every
+  address is on an `.example` domain; it has no Slack, Google or GitHub connection, so nothing in
+  it can reach a person.
+- **AI**: it may use the platform's keys (`platformAiKeysAllowed`), so Dispatch can be shown. A
+  customer business still never can; Demo Co is Gitwork's own, run by Gitwork.
+- **Reset** deletes Demo Co and makes it again. The delete names `isDemo: true` and the demo's
+  slug, so it can't reach another business, and a real business that holds `demo-co` is refused
+  rather than reset.
+- **Every demo seed route writes into Demo Co**: `seed-demo` (Pulse), `seed-study-demo`,
+  `seed-devsignal-demo`, `seed-provenance-demo` and `seed-block-gallery`. The Pulse and Study seed
+  bodies moved to `src/server/demo-seeds/` so the builder can call them. `seed-team` and
+  `seed-starters-demo` stay where they were: one is Gitwork's real roster, the other the Starters
+  catalogue every business gets. The buttons that call them (Provenance, Study, DevSignal, the
+  gallery in Labs) say "Seeded into Demo Co" when you're in another business, instead of opening a
+  link that would 404. Records the old routes already wrote into Gitwork's workspace are still
+  there; this doesn't remove them.
+
+Checked on a real Postgres with the two-business fixtures: Demo Co made with the counts above, a
+second call adds a member without seeding again, Needs you in Demo Co shows the overdue follow-up
+and both suggestions, accepting one makes the My work to-do and closes it, another member can't
+take it, reset removes everything added during a demo (My work included), and neither other
+business changes. Tests: `demo-workspace.test.ts` (every demo seed route targets Demo Co, the one
+guarded delete, `.example` addresses only, the "elsewhere" answer).
 ## §356 — Team: a client's leads and developers as an org chart and profile cards
 
 Dan, for Nomos: "when we assign a dev and leads I want to link all their profiles … we don't want
@@ -5362,6 +5705,490 @@ A chart where nobody reports to anyone yet was laid out as one long row, which r
 (Nomos, five people, before its lines were set). A one-level chart now wraps, and an editor sees
 "Nobody reports to anyone yet. Use Edit chart to draw the lines."
 
+## §372 — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
+
+Three follow-ups from the §353 review, decided by Dan on 15 Dec 2026.
+
+- **A platform sender for other businesses.** A business that hasn't set up its own Resend or
+  SMTP sender (Settings → Integrations → Email) used to send through Gitwork's own Gmail, as
+  "Acme via Foundry" (§273). `platformSender()` in `src/server/email.ts` reads Foundry's own
+  sending account from the environment: `PLATFORM_EMAIL_FROM` plus either
+  `PLATFORM_EMAIL_RESEND_API_KEY` or `PLATFORM_SMTP_HOST`/`_PORT`/`_USER`/`_PASSWORD`. When it is
+  set, every other business's mail, and a sign-up's mail before the business exists, goes through
+  it as "Acme via Foundry" <the platform address>. Gitwork's own mail stays on `SMTP_*`. Until it
+  is set, nothing changes, and the Platform console's Email fact says "Gitwork's mailbox (set the
+  platform sender)" so it is visible. `deploy.yml` syncs the Resend key and the from address from
+  GitHub Actions secrets of the same names. Tests in `email-smtp.test.ts`.
+- **My work's Inbox is called Unsorted.** Needs you is the only inbox (§365). Only the label
+  changed: the view is still `kind: "inbox"` in code and URLs, so links and saved views keep
+  working. The empty state reads "Nothing unsorted."
+- **ChannelToken and CustomerIdentity can be dropped.** CustomerIdentity had no code at all.
+  ChannelToken was only read (Care's connection list and sync included it, to show a connected
+  address from an OAuth token), and nothing has written one since the OAuth connector went. The
+  reads are gone; a connection's address now comes only from its own config.
+  `scripts/drop-dormant-tables.sh` shows the row counts, snapshots both tables with `pg_dump` and
+  drops them in one transaction, on the VPS, by hand: `db push` refuses drops (CLAUDE.md §2). The
+  models stay in the schema until that has run; then a follow-up PR removes them.
+- **Not dropped, and why.** `WikiSheet`, `WikiSheetRow` and `WikiSheetFile` are not unused, which
+  the review got wrong: Board cards moved from Sheets (§127) show their images through
+  `/api/wiki/files/<key>`, which reads `WikiSheetFile`, and the MCP's sheets-to-board tools still
+  read the sheets. `DeskReminder` stays while older iOS builds still write it; check the newest
+  row's `createdAt` on production before removing its routes.
+- **Agent worktrees are out of the type check and git.** `.claude/worktrees/` (one checkout per
+  Claude Code agent) is now in `.gitignore` and `tsconfig.json`'s `exclude`, so `tsc` in the main
+  checkout no longer type-checks every agent's copy.
+
+## §371 — Dispatch gets its own page, and the old /app addresses are config redirects
+
+Two tidy-ups from the platform review.
+
+**Dispatch's page.** Its switch and AI spend, knowledge base (§244, §288), library (§245, §303) and
+Tune Dispatch (§304 to §325) were four tabs on a Settings row (§250). They are now one page:
+
+- **`/app/dispatch`** opens on **Settings** (the switch, the budget and spend, the Anthropic Admin
+  key, Slack's week); **`/knowledge`**, **`/library`** and **`/tuning`** are the other three tabs,
+  each its own URL, drawn as the Settings rail's segmented control (it wraps on a phone). An "Ask
+  Dispatch" button beside the tabs opens the panel. There is no full-page chat to give a tab to:
+  the assistant is the panel every page opens, and this page is where it's set up. `?view=tests`
+  on Tuning opens on Test questions. The tabs and their URLs are one list in
+  `src/lib/dispatch/page.ts`; the panels themselves didn't move (`src/components/settings/`).
+- **Who sees it: Super Admins, as before.** The page reads the role live from the database, as
+  the Settings row did, and shows a "Super Admins only" card to anyone else. At the gate it's
+  Portal's, in `MODULE_PATHS` and in the workspace-module map: Dispatch reads the client book, its
+  own permission needs Portal (`tool-modules.ts`) and `/api/dispatch` was already Portal's (§355).
+  That keeps a guest, or a developer without Portal, off it before the page is reached.
+- **No sidebar item.** The sidebar is products only (§40) and Dispatch is a feature. It's reached
+  from where people already looked: the **Settings rail keeps its Dispatch row**, now a link out
+  (`linkOut` on a rail entry), because that row exists precisely so it could be found (§250); the
+  **AI spend card** in the sidebar footer; a **cog in the Dispatch panel's header** (Super Admins,
+  not in the demo); and **⌘K** ("Dispatch", Super Admins in a business with Portal). CLAUDE.md §4a
+  now says how a feature that needs a whole page is placed (My work, Money, this).
+- **Old links still land.** `/app/settings/dispatch`, `/knowledge`, `/library` and `/tuning`
+  redirect to the new tabs in `next.config.ts`, query string included (an old `?tab=library` on
+  the knowledge base still ends on the Library). The Settings page no longer opens them itself.
+  Every link in the app now names the new place: Needs you's review item and its failing-tests item
+  (which opens on Test questions), the AI spend card, the knowledge sources' "connect at" links, and
+  the knowledge base's own Library hop. No Slack message, email or MCP tool linked to the old URLs;
+  their text ("Settings → Dispatch", "Settings → Knowledge base → Figma") now says "Dispatch →
+  Settings" and "Dispatch → Knowledge base → Figma", including what Dispatch tells someone when the
+  budget stops it and the budget alert's body. Snoozed Needs you items keep their fingerprints.
+
+**The redirect stubs.** 25 of the 90 pages under `/app` did nothing but call `redirect()`. 20 are
+now `next.config.ts` redirects (`LEGACY_APP_REDIRECTS`) and their files are gone; 5 stay.
+
+| Old path | Lands on | Now | Why |
+|---|---|---|---|
+| `/app/settings` | `/app/settings/account` | config | plain |
+| `/app/account-settings` | `/app/settings/account` | config | plain |
+| `/app/team` | `/app/settings/people` | config | was two hops, via `/app/settings/team` |
+| `/app/clients` | `/app/portal` | config | plain |
+| `/app/clients/[slug]` | `/app/portal/[slug]` | config | plain |
+| `/app/proposals` | `/app/docs` | config | plain |
+| `/app/proposals/[id]` | `/app/docs/[id]` | config | plain |
+| `/app/proposals/[id]/preview` | `/app/docs/[id]/preview` | config | plain |
+| `/app/proposals/[id]/print` | `/app/docs/[id]/print` | config | plain |
+| `/app/code` | `/app/staff` | config | its stale "Code" link-preview image went with it |
+| `/app/staff/hiring` | `/app/staff/hiring/pipeline` | config | Hiring opens on Pipeline |
+| `/app/codeclear` | `/app/staff/hiring/pipeline` | config | was two hops, via `/app/staff/hiring` |
+| `/app/codeclear/pipeline` | `/app/staff/hiring/pipeline` | config | query-preserving stub (§87.1); config keeps the query too |
+| `/app/codeclear/candidates` | `/app/staff/developers` | config | as above |
+| `/app/codeclear/candidates/[id]` | `/app/staff/hiring/candidates/[id]` | config | as above |
+| `/app/codeclear/devsignal` | `/app/staff/hiring/devsignal` | config | as above |
+| `/app/codeclear/devsignal/[assessmentId]` | `/app/staff/hiring/devsignal/[id]` | config | as above |
+| `/app/codeclear/devsignal/challenges`, `/model`, `/notice` | the same names under `/app/staff/hiring/devsignal` | config | one rule with the assessment's: the names didn't change |
+| `/app/codeclear/archived` | `/app/staff?view=archived` | **stub** | its target has its own query; the stub appends the old link's, a config merge would let the target's win |
+| `/app/messages/[id]` | `/app/messages?open=[id]` | **stub** | not a legacy path: every notification links here, and it turns the id into a query |
+| `/app/support` | Care's section for `?client=&tab=&panel=` | **stub** | translates the query, not copies it (§42.16); Care is hidden, so it ends on HQ (§277) |
+| `/app/support/[...rest]` | as above | **stub** | as above |
+| `/app/support/reports/[reportId]` | `/app/care/reports/[id]` | **stub** | translates the query too |
+
+What a config redirect is, against the stub it replaced: also 307 (`permanent: false`, as
+`redirect()` was), so nothing is cached for good; the query string is carried across, where 11 of
+these stubs dropped it; nothing renders, so there's no server render per hit. It runs before the
+middleware, so the old path itself is never gated: it only sends you on, and the new page is gated
+exactly as before. Signed out, sign-in now returns you to the new address. Next's matching is
+case-insensitive, so `/app/Clients` now redirects too, where it was a 404.
+
+Kept on purpose: `MODULE_PATHS` and the workspace-module map still list the legacy prefixes (they
+gate the stubs that remain, and would gate any that came back); `src/server/proof.ts`'s absolute
+`/app/proof?…` URLs are a real page, untouched. **Nothing was deleted without a redirect in its
+place**: a link shared with a client lives for years, and every one of these could be in a Slack
+message, an email or a bookmark. Not done: the Settings page's own section aliases
+(`/app/settings/team`, `/roles`, `/branding`, `/content`, `/connected-apps`, `/agents-checks`,
+`/analytics`) are still `redirect()` calls inside its dynamic page, and still drop the query; they
+were never page files, and moving them is a separate change. Internal links that used a legacy path
+(the Docs sign-off card, the old Code widget, a Slack-token prompt) now use the canonical one.
+
+Checked: `src/__tests__/legacy-app-redirects.test.ts` reads `next.config.ts`'s own list and checks
+every old path lands on its canonical page with its query string, in one hop, on a page that exists,
+with nothing left at the old path, no rule shadowed by an earlier one, and the same module gate as
+before (or a narrower one: `/app/codeclear` and its candidates were Staff's and land in Hiring, as
+their stubs did). The same list was loaded through Next's own config loader and run through Next's
+own matcher (`getPathMatch` and `prepareDestination`): a repeated query parameter survives, an
+unmatched path is left alone. `src/lib/dispatch/__tests__/page.test.ts` covers which URL opens which
+tab and fails if anything in `src` links to the old Settings tabs; `module-gate.test.ts`,
+`settings-rail.test.ts`, `needs-you.test.ts`, `demo-href.test.ts`, `workspace-modules.test.ts`,
+`legacy-redirect.test.ts`, `staff.test.ts` and `page-title-wiring.test.ts` were updated to match.
+Not seen in a browser: `/app/dispatch` is behind sign-in and there is no staging. To check by hand,
+as a Super Admin at 390px, 768px and 1280px: the four tabs wrap without clipping and "Ask Dispatch"
+drops under them on a phone; each tab's panel loads; the Settings rail's Dispatch row, the AI spend
+card, the panel's cog and ⌘K "Dispatch" all open the page; `/app/settings/tuning?view=tests` lands
+on Tuning's Test questions; and as an Admin, `/app/dispatch` shows the "Super Admins only" card.
+
+## §368 — No side doors: one workspace gate for every way in, seat limits enforced, and a business can be suspended
+
+The billing gate (§272) lived in `requireAuthedUser`, so it covered the browser, the iOS app and
+workspace API keys, and nothing else. A lapsed business carried on as normal through the MCP,
+Slack, Dispatch and `/api/agents/pulse-scan`, and that route ran every caller's scan as Gitwork,
+with Gitwork's GitHub token. A plan's seat limit was shown in Settings → Billing and enforced
+nowhere. And there was no way to stop a business at all.
+
+**One gate.** `src/lib/workspace-gate.ts` holds the rule (pure) and
+`src/server/workspaces/gate.ts` the server side: `assertWorkspaceUsable(workspaceId, { use })`,
+`workspaceRefusal` (the same, as a sentence for Slack) and `assertRequestUsable` (the per-request
+form `requireAuthedUser` and the Foundry OS phone routes use, with the state already read
+alongside the membership). The answer, in order:
+
+1. **Gitwork** is never refused, whatever its columns say.
+2. **Suspended**: refused for everything, reads included (403). Only `/api/auth` (signing in and
+   out) still works. Billing is refused too: lifting a suspension is a platform admin's decision,
+   not something a card can undo.
+3. **Read-only for billing** (a lapsed trial, a cancelled plan, overdue past grace, as §272):
+   reads work and writes are refused (402). It may still pay (`/api/billing`), sign in and out,
+   change its own account and take people out of the team, as before. Billing only refuses while
+   Stripe is set up.
+
+Who calls it: `requireAuthedUser` (browser, iOS, workspace API keys); `/api/mcp` on every request
+and `handleToolCall` on every tool call, where a tool that only reads (`mcpToolUse` in
+`tool-modules.ts`: `list_`, `get_`, `read_`, `find_` and a short named list) stays open to a
+read-only business and every other tool is a write, a new one included; Slack events, slash
+commands and interactivity, which answer a lapsed or suspended business with one plain line (the
+events handler in the thread, commands as an ephemeral reply; interactivity drops the click);
+Dispatch's `runTurn` and `draftTaskField`, where the panel, Slack, the MCP's `ask_dispatch` and
+test runs all meet, so an answer that costs AI money is refused before the model is called; the
+Foundry OS routes (`withOsActor`); and `/api/agents/pulse-scan`.
+
+**The Pulse agent route** now resolves its caller like every other route: a workspace key acts as
+its creator inside its own business, a person needs `pulse.manage`, and the env `API_KEY` (no
+person behind it) is still Gitwork, so `scripts/pulse-gate.mjs` works unchanged. The route is in
+Pulse's `apiPrefixes`, so a business without Pulse is refused, and the scan uses that business's
+own GitHub token (§353) and check settings. It still persists nothing. The MCP's quick
+`pulse_scan` passes the business's check settings too.
+
+**Seat limits.** `src/server/billing/seats.ts`: `countActiveSeats` counts every active member,
+guests included (`...ACTIVE_MEMBER` and nothing else), and is now the one count behind Settings →
+Billing, the Stripe seat sync and the limit. Gitwork, a business with no plan and a plan with no
+`seatLimit` are unlimited. Checked before creating an invite (so nobody is sent a link that can't
+work), accepting one signed in or with a new password, a business Google sign-in that would make a
+new member, Settings → People's direct add, restoring an archived member and reinstating a removed
+one. The refusal is a 409 that says the plan's seats are all in use and to archive someone or ask
+Foundry support; an invite page shows its own line for it (`seats_full`).
+
+**Suspend a business.** Two additive columns, `Workspace.suspendedAt` and `suspendedReason`.
+Platform console → a business → **Suspend business** asks for a reason (only platform admins see
+it) and confirms in a modal; **Lift suspension** confirms too. Both write an audit entry
+(`platform.workspace.suspended` / `unsuspended`). `PUT /api/platform/workspaces/[id]/suspension`,
+`requirePlatformAdmin`, rules in `planSuspension`: Gitwork is refused outright, Demo Co needs an
+extra tick so it can't be suspended by accident, and a second click is a no-op. A suspended
+business shows a Suspended badge in the list. Its members see one plain page in place of `/app`
+("This business is suspended", contact Foundry support, never the reason), with Sign out and a
+button for any other business they belong to. Scheduled work skips it: `forEachWorkspace`, the
+job queue's claim, Curator, Foreman, the docs backup reconcile, Pulse monitors, wiki uptime
+monitors, Jira syncs, CRM lead syncs, AI search runs and the HR digest. `/demo` mirrors the
+controls.
+
+**Left out, on purpose or for now.**
+
+- Public token pages (`/docs/[token]`, the client wiki, the client intake API and the like) are
+  not gated: they are the business's clients' view, and the billing gate never covered them
+  either. A suspended business's shared links keep working until someone decides otherwise.
+- Crons that don't go through `forEachWorkspace` or the queue and weren't listed above
+  (commitment sync, countermark rechecks, AI budget checks, library refresh, the availability
+  digest, task auto-archive, absence cover, the Big Wedge jobs, which are Gitwork's) still run for
+  a suspended business. None of them sends anything to a suspended business's clients.
+- The seat check is not atomic: two people accepting the last seat in the same instant can both
+  get in. One seat over at worst, visible in Settings → Billing.
+- A business Google sign-in that adds a member doesn't queue a Stripe seat sync (it didn't
+  before either; importing billing there risks an import cycle through `auth.ts`).
+- A refused Slack button click is logged and dropped rather than answered.
+
+Checked on a real Postgres with the two-business fixtures (`tests/isolation/workspace-gate.test.ts`,
+run with `npm run test:isolation`): as business B, suspended is refused on the browser path, a
+workspace API key, every MCP tool, Slack, Dispatch's turn and the Pulse agent route; lapsed keeps
+its reads and its billing route and is refused writes on each; Gitwork with the same columns set is
+refused nowhere; `forEachWorkspace` skips B and still runs Gitwork; a full plan refuses an invite
+and never limits Gitwork; suspending Gitwork or without a reason is refused, and both directions
+write an audit entry. The whole isolation suite still reports no leaks. Tests:
+`src/lib/__tests__/workspace-gate.test.ts` (the rule, `planSuspension`, `seatLimitRefusal`),
+`src/server/billing/__tests__/seats.test.ts` (the count), `billing-gate.test.ts` (suspended
+through `requireAuthedUser`), and `src/server/__tests__/workspace-gate-entry-points.test.ts`,
+which fails if any entry point above, any member-adding path or any listed cron stops calling
+its check.
+
+## §369 — Isolation tests that prove writes, and a business can be exported and deleted
+
+From the platform review: "The isolation tests are weaker than they look. They send empty write
+bodies, so they don't prove that writes are blocked", and "No way to suspend, export or delete a
+business". This covers the tests, export and delete. Suspension is separate work.
+
+**Writes carry real bodies.** The suite sent `{}` to every write, so any route that validates its
+body before it checks whose row it is answered 400 (`rejected`), and that proved nothing. Now:
+
+- `tests/isolation/bodies.ts` holds a realistic body for every write whose path names the other
+  business's row (63 routes): JSON, a multipart form (the image uploads, with a real PNG) or
+  raw bytes (the Press `.docx` PUT). Ids in a body point at the other business's records too, so
+  "assign my task to their person" is attacked as well as "edit their task".
+- Fixture ids are cuid-shaped (`cisoa…`, `cisob…`), because Zod's `cuid()` refused the old
+  `iso-a-…` ids before any check ran.
+- `routes.test.ts` now fails if any write ends `rejected` or `error` (`UNPROVEN_WRITE_CEILING = 0`).
+  **A new write route needs a body in `bodies.ts`**, or the suite fails and says so.
+- `tests/isolation/writes.test.ts` is the stronger check for the main writes: tasks (create,
+  update, batch create, edit and delete, assign), clients, documents and the Press file, comments,
+  wiki pages and Pages, meetings and their action items, My work, Needs you, monitors, releases,
+  requests, the Dispatch library, expenses, commitments and Dispatch proposals. Each case attacks in both directions,
+  requires a refusal and reads the target rows straight from the database to prove they didn't
+  change. Then the owner sends **the same body** at their own row and it must work and change it,
+  so a refusal can't come from a broken body. 37 cases, about 20 seconds.
+
+**What it found.** Two real cross-business writes, both fixed in `src/server/meetings.ts`:
+
+- `reassignMeetingClient` moved a meeting onto any client id, including another business's, and
+  that business's client page then listed the call. It now checks the client is in the meeting's
+  own workspace.
+- `linkActionItemTask` linked a meeting's action item to any task id. It now checks the task is
+  in the same workspace.
+
+Both answer 404, like a record that doesn't exist. Also `updateDeskReminder` threw a plain `Error`
+for a reminder that isn't yours, which answered 500; it throws `NotFoundError` now (404).
+
+**Export a business.** **Settings → Labs → Platform → a business → Data → Download export**, or
+`GET /api/platform/workspaces/[id]/export` (platform admins). A zip, streamed and read 500 rows at
+a time, so memory stays flat:
+
+- `data/<Model>.jsonl` for every table with the business's rows, `files/<Model>/<id>/<field>.<ext>`
+  for stored bytes (Press documents, receipts and other stored files), referenced from the row, `people.jsonl`
+  (the members' names and emails, archived members included) and `manifest.json` (counts, and what
+  was left out and why).
+- **Which tables** comes from the Prisma schema itself (`src/server/platform/workspace-scope.ts`):
+  a model is the business's if it has a `workspaceId`, or a required relation to a model that is.
+  A few loose parent ids (no relation in the schema) and 17 models that aren't business data
+  (User, OAuth, caches, Plans) are listed with a reason each. **A test fails if a new model is
+  neither scoped nor listed**, so a new table can't be missed silently.
+- **Secrets are left out**: any column named like a token, secret, password, hash, key or
+  credential, plus a named list (bank details, wiki share tokens, monitor headers, connector
+  config, HR's encrypted payload). A test fails if a new secret-looking column is in neither list.
+  Caches and embeddings that can be rebuilt are skipped. Nothing from another business goes in.
+- Each download writes `platform.workspace.exported` to the business's activity.
+
+**Delete a business.** Same Data section, or `GET` (what would go, and whether it may) and `POST
+{ confirmSlug }` on `/api/platform/workspaces/[id]/delete`.
+
+- Refused for Gitwork's workspace and for Demo Co (it has its own reset, §366). Refused until there
+  is an export from the last 24 hours. If `Workspace.suspendedAt` is in the schema, the business
+  must be suspended first as well; this is read from the schema, so it starts to apply when the
+  suspension work lands, with no change here.
+- The button opens the house `Modal`, where the business's slug has to be typed.
+- `platform.workspace.deleted` is written to **Gitwork's own activity** before anything is
+  deleted, with the counts, and marked done afterwards. A failure writes
+  `platform.workspace.delete_failed`.
+- Every row goes in **one transaction**, children before parents, in an order worked out from the
+  schema. People keep their accounts, since one person can belong to several businesses; their
+  membership of this business goes.
+
+Checked on `foundry_isolation`: `tests/isolation/business-data.test.ts` exports business B and
+compares every table's line count with the database, finds the `.docx` in the zip, and finds
+nothing of A's and no secret; then deletes B and counts every table before and after (through the
+schema, through raw SQL over every `workspaceId` column, and by the ids B had). B ends empty, A is
+unchanged apart from the one audit row, and a person in both keeps their account and their A
+membership. Removing one model from the delete makes it fail. Unit tests:
+`src/server/platform/__tests__/workspace-scope.test.ts`.
+
+## §367 — Demo data names nobody real, old demo records can be cleared, and the Docs demo shows Press
+
+Three pieces of the demo work that §354 and §366 left open.
+
+**The demo seeds were scrubbed of real-looking names.** The Pulse seed scanned "Estato" at
+`estato-hq/estato-platform`, the DevSignal candidates had plain GitHub handles a real account
+could hold (every candidate card links to `github.com/<handle>`), the block gallery was signed by
+Dan with his own address, and the provenance scenarios used repo owners that could exist. Now:
+
+- Pulse scans **Keyhaven** at `keyhaven-demo/keyhaven-platform`, on `keyhaven.example`.
+- Every DevSignal handle starts `demo-`, and every candidate address is on `example.com`
+  (`devSignalDemoEmail`).
+- Every provenance repo owner ends `-demo`. The block gallery is from Alex Rivera at
+  `alex@demo-co.example`. The demo Staff card's `githubHandle` is `octocat`.
+- `prisma/seed-demo.ts` is gone. It was a stale CLI copy of the Pulse seed that still wrote
+  Estato into the `gitwork` workspace.
+- `demo-no-real-clients.test.ts` now reads the seed files and the `seed-*` routes too: no banned
+  name, no "estato", no Dan; every email on `.example` or `example.com`; every site on `.example`
+  (gitwork.co.uk and youtube.com are the two allowed exceptions); DevSignal handles start `demo-`;
+  Pulse and provenance repo owners end `-demo`.
+
+The seeds now export the values that identify their rows (`PULSE_DEMO_SCAN`, `STUDY_DEMO`,
+`DEVSIGNAL_DEMO_CANDIDATES`, `PROVENANCE_DEMO_SCAN_VERSION`, `PROVENANCE_DEMO_ISSUER`,
+`BLOCK_GALLERY_CLIENT`), so the cleanup below reads them rather than copying them. A Demo Co made
+before this still holds the old names until someone presses **Reset**.
+
+**Old demo data can be cleared out of real businesses.** §366 stopped the seeds writing into
+Gitwork's workspace but left behind what they had already written. **Settings → Labs → Platform →
+Demo workspace → Look for old demo data** lists it: per kind, a count and the names, and which
+business it's in. **Remove these** asks again in the house `Modal`, then deletes exactly that list.
+
+- `src/server/platform/demo-cleanup.ts`, behind `GET`/`POST /api/platform/demo-workspace/leftovers`
+  (`requirePlatformAdmin` on both).
+- A row matches only by exact equality on every field of a seed's fingerprint: the Pulse scan's
+  project, repo, scan version and score; the provenance scans' project name and scan version; the
+  countermarks' issuer and scan version; the Study's title and problem statement; each candidate's
+  handle, name, email and `EXTERNAL` origin; the gallery's title, client and `PROPOSAL` type. There
+  is no `contains`, no prefix and no case folding, so a real Estato scan, a real person called
+  Amara Okafor or a real proposal for Northwind doesn't match.
+- The pre-§367 values (Estato and the old handles) are frozen in `demo-cleanup-legacy.ts`, checked
+  against every commit that touched the seeds. That one file is exempt from the ban-list test,
+  because finding those rows is its only job.
+- Demo Co is never touched: the query and every delete exclude `isDemo` workspaces.
+- The preview returns a key (a hash of the matched ids). The delete recomputes the list and
+  refuses with 409 if it changed since the preview, so what was shown is what goes. Child rows
+  (scan checks, Study sessions, DevSignal assessments, document sections) go by their cascades;
+  countermarks are deleted first because their `scanId` is loose.
+- One audit entry per business, `platform.demo.leftovers_removed`, with what was removed by kind
+  and name. The Platform console's activity list reads it.
+
+Checked on a scratch Postgres with the old seeds run into "Gitwork", a stray Estato scan in a
+second business, and Demo Co made and given the old Pulse and provenance seeds too. The preview
+found 31 rows: the Pulse scan in each business, 6 provenance scans, 7 countermarks, the Study, 14
+candidates and the gallery. A stale key was refused and nothing removed. The delete then removed
+those 31; in Gitwork, 353 scan checks, 14 assessments and 38 gallery sections went with them. These stayed: an Estato
+scan with another scan version, a "Northwind Ledger" scan, a countermark issued as "Gitwork", a
+Study with the same title and a different problem, an Amara Okafor with another handle, an
+`INTERNAL` candidate with a demo handle, and a proposal for Northwind with the gallery's title.
+Demo Co's rows were all still there. Two audit entries were written, and a second look found
+nothing. Tests: `src/server/platform/__tests__/demo-cleanup.test.ts` (fingerprints come from the
+seeds, exact matching and its near misses, the key, and source guards: no fuzzy operator, every
+delete scoped by id, `isDemo` and fingerprint, no workspace delete, the key checked first).
+
+**The Docs demo shows Press.** `/demo/docs` listed six Blocks documents and nothing made in Press,
+though Press is where documents are made now (§341).
+
+- The library has six Press examples: a proposal for Cadenza, a quote, three invoices (due,
+  overdue, paid) and a master services agreement. Each is a real .docx in `public/demo/press/`,
+  written by the real business-suite builder from the fixtures in `src/lib/demo/demo-press.ts`
+  (`npx tsx scripts/build-demo-press.ts`; run it when a fixture or a suite template changes).
+  The placeholders a writer would fill in are filled in, apart from bank details, which stay
+  `[Sort code]` as they would for a business that hasn't set them. The embedded fonts are taken
+  out of the demo copies (200KB of each file); the viewer draws the same families from the web.
+- The issuer is Demo Co on `demo-co.example`, not Gitwork: Gitwork's letterhead carries its real
+  company and VAT numbers, and these are invented invoices.
+- A Press card opens `/demo/docs/press/[id]`: the document drawn by the same read-only viewer the
+  client gets on a share link (`PressShareViewer`, §338), with the real engagement panel beside
+  it reading fixture tracking (views, reading per page, links clicked), and a Download .docx
+  button. Before, a Press card's link was read as a document called "press".
+- **New document** above the library opens the real gallery as an Admin sees it, business suite
+  included, since the demo's viewer is a developer. Creating is refused with a message that says
+  the demo doesn't make documents, because the real gallery opens the new one in the app.
+- The fixtures' dates are fixed, because the pages inside the files are. INV-2026-014 shows as due
+  until 7 January 2027 and as overdue after that.
+
+Checked: `demo-press.test.ts` holds each fixture's title to what the builder calls it, each file to
+its number and client, every address and link in the files to `.example`, no bank details
+invented and no fonts embedded, invoice totals to the figure in the file, and the panel's pages
+and links to each other. The pages were counted in the viewer itself, since that is what the share
+tracker keys on (proposal 4, quote 2, each invoice 1, MSA 6; LibreOffice lays the proposal out in
+3), and the fixtures follow it. In a browser against `next dev` (headless Chrome): the library
+shows the six cards with Due, Overdue and Paid badges; a Press card opens its page; every example
+draws; the gallery opens with the suite and creating says the demo doesn't make documents; and at
+390px the page scrolls in `<main>` with nothing wider than the screen.
+
+Left out: the mock demo's own pages still use domains such as `fairwaynine.co.uk` and
+`northwind.co` for its invented clients (about 70 uses). They name nobody real but aren't reserved
+domains; moving them to `.example` is a separate sweep. The white-label `?client=` brand doesn't
+reach inside the Press files, which always say Demo Co.
+
+## §370 — Credit notes come off Billing, Care's embedding column is in the schema, /pulse-overview goes, and the Mac's to-dos are My work
+
+Four day-to-day fixes from the platform review.
+
+**Credit notes count in Money.** §363 left them out because they were written without lines. A
+credit note now carries its money on `metadata.pressSuiteMoney`, like an invoice, and names the
+invoice it credits (`pressSuiteFrom`).
+
+- "Credit note" on an invoice (Press toolbar, `/api/documents/[id]/suite-follow-up`, the MCP's
+  `create_press_follow_up`) opens a dialog of the invoice's lines: tick the ones being credited
+  and change a quantity or price. Without a choice it credits every line.
+- Billing (`summariseBilling` in `src/lib/money-press.ts`) takes credits off "invoiced" (never
+  below nothing) and off the credited invoice's outstanding, oldest first, never more than the
+  invoice. An invoice credited in full drops out of outstanding and overdue. A credit against a
+  paid invoice comes off invoiced, not off paid. Open rows show "£x credited".
+- An old credit note with no lines still isn't counted, and "How this is worked out" says how
+  many there are. A credit note whose invoice is gone or unpriced takes nothing.
+
+Checked on a scratch Postgres: Money's JSON-path read returns credit notes alongside invoices
+and quotes, and not an archived one, a letter or another business's.
+
+**Care's embedding column is declared.** `SupportConversation.embedding` was added by hand in
+`bootstrap.ts` and missing from `schema.prisma`, so `prisma db push` saw a column to drop: with
+rows in it the push refused, which blocks every later schema change. It's now
+`Unsupported("vector(1536)")?`, as `KnowledgeChunk` already does.
+
+- **The HNSW index is gone, on purpose.** Prisma can't declare one, and a push drops an index it
+  doesn't know. Declaring it as a plain `@@index` passes a diff but makes a btree on a fresh
+  database, and a btree refuses vectors this size, so every insert would fail. The only query
+  (`findSimilarReplied`) filters to one client before it compares, so scanning that client's
+  rows is enough, and `KnowledgeChunk` has no vector index either. Add one by hand later only with a
+  migration that Prisma is told about.
+- Two other bootstrap indexes were outside the schema, so each deploy dropped them and each boot
+  made them again: `DocumentCounter_workspaceId_idx` (the schema's `[workspaceId, documentType]`
+  index already covers it) is no longer made, and `PulseScan_triggeredByUserId_idx` is declared.
+- Checked on a scratch Postgres loaded like production: the old schema's push refused ("5
+  non-null values"); the new one dropped only the HNSW and DocumentCounter indexes, kept all five
+  embeddings, needed no `--accept-data-loss`, and a second diff was empty, also after bootstrap
+  ran again. A fresh database diffs empty too.
+
+**`/pulse-overview` is a 308 to `/production-ready`** (`next.config.ts`, anything under it too).
+The page, its layout, its OG image and its link test are deleted; no component was only its own
+(`src/components/pulse/pulse-overview.tsx` is the in-app Pulse overview and stays). `'self'`
+stays in `/embed/pulse`'s `frame-ancestors`, because `/app/pulse/embed` and `/demo/pulse-embed`
+preview it on the same origin. The advertised-count test reads `/production-ready`, the embed and
+the login page instead, and `robots-sitemap.test.ts` checks the redirect.
+
+**Foundry for Mac's to-do list is My work.** The Mac uses `/api/backstage/commitments*`, which
+kept to-dos in `Commitment`, so a to-do had two homes. The routes are unchanged (same paths, same
+fields, same response shapes, docs/commitments.md) and now read and write My work through
+`src/server/my-work.ts`, translated by `src/lib/my-work/mac-todo.ts` (pure, tested).
+
+- A to-do is a `MyWorkItem`; a list is a `MyWorkList`. What My work has no column for (tags,
+  priority, when, evening, someday, reminder, checklist, who it's for, the Mac's own repeat rule,
+  the exact due time, where a suggestion came from) is kept on a new `extras Json?` on each.
+  `dueAt` becomes the UTC day, as Commitments always counted days; the time is kept until the day
+  is changed on the web. A rule My work has (daily, weekdays, weekly, monthly) is also its repeat.
+- Suggestions stay in `Commitment`. Accepting one, on the Mac or on the web, makes a My work item
+  with the **same id** and marks the suggestion "Moved to My work.", so the next read still
+  recognises it. `GET` merges My work's to-dos with the suggestions; moved rows are hidden.
+- **The move is one-off and idempotent, on first read**: `carryOverCommitmentTodos` runs at the
+  start of `loadMyWork` and of every Commitments route. It copies the caller's open, done and
+  hand-typed dismissed to-dos and their lists with the same ids (`createMany`, `skipDuplicates`),
+  then marks the to-dos moved and archives the lists, in one transaction, 500 at a time. No
+  script to run.
+- A web edit keeps the Mac's copy honest: a new day drops the exact time, a new repeat replaces
+  the rule, and ticking off a to-do with a Mac-only rule ("every:3:day") adds the next the Mac's
+  way. Deleting a list from the Mac now deletes it in My work (its to-dos stay, with no list);
+  the response is still `{ archived: true }`.
+- A guest or a "view as" preview has no My work, so for them the routes keep Commitments' own
+  tables (`usesMyWork`). Every Mac function refuses both anyway.
+- The web's Commitments page shows a count and **Open My work** instead of a second list, and
+  "Add to my list" reads **Add to My work**.
+- **Privacy (§291) holds.** Only `src/server/my-work.ts` touches the tables. The Commitments
+  routes are added to the importers allowed by `my-work-private.test.ts`, deliberately: they are
+  the owner's own way in, behind `commitmentsUser`. `commitments.ts` does not import My work.
+
+Checked on a scratch Postgres: two moves in a row copy once; another person's rows are untouched;
+`GET` returns moved to-dos with their tags, checklist, list and exact time; completing a weekly
+to-do adds next week's with its checklist unticked; accepting a suggestion keeps its quote and
+id; a web day change drops the stored time; deleting a list leaves its to-dos.
+
+Tests: `src/lib/__tests__/money-press.test.ts`, `src/server/documents/__tests__/press-suite-follow-up.test.ts`,
+`src/app/__tests__/robots-sitemap.test.ts`, `src/lib/my-work/__tests__/mac-todo.test.ts`,
+`src/server/__tests__/my-work-private.test.ts`.
+
 ## §361 — A second lead on the Team chart, developers in Edit client, and an Add list that isn't cut off
 
 - **Someone can answer to two people.** The chart editor has an **Also reports to** column beside
@@ -5380,3 +6207,345 @@ A chart where nobody reports to anyone yet was laid out as one long row, which r
 
 Tests: `src/lib/__tests__/wiki-team.test.ts` (reading a second lead, placing under the first, the
 five cases that are ignored).
+
+## §375 — One assistant brain: the phone shares Dispatch's memory and search, and search_project is retired
+
+Dispatch, the Foundry OS phone assistant and the MCP were three assistants with three memories of
+a person and three ways to look things up. They now share one of each. Approvals were looked at
+too and left as two records, for the reasons below.
+
+**One memory.** The phone's memory routes (`GET/POST /api/os/v1/memories`,
+`DELETE /api/os/v1/memories/{id}`) keep their contract but read and write the person's
+`DispatchMemory` rows, scoped by user and business, through `src/server/dispatch/assistant/memory.ts`.
+
+- The phone assistant's `remember` saves there, and it gains `forget`, the same as Dispatch's.
+  Its system prompt still lists what the person asked it to remember, now the same list the
+  Dispatch panel shows under the bookmark.
+- Dispatch's rules apply everywhere: at most 30 notes, each cut to 300 characters. New since this
+  section, every note loses its credentials first (`redactSecrets`, the same rules Dispatch's
+  output uses), because a note is read into every later chat. A full list is a 409 on the phone,
+  an empty note a 400, and the same note again returns the one already kept.
+- **The phone's old notes move across once, on the person's first read** (`carryOverOsMemories`).
+  In one transaction it deletes that person's `OsMemory` rows in that business, cleans them like
+  a new note, drops any already kept (case and spacing ignored) and copies the rest with their
+  dates. Two first reads at once: the second finds the rows already gone and rolls back, so
+  nothing is copied twice. A failure is logged and never blocks the read. The table stays in the
+  schema; nothing writes to it now.
+
+**One search.** `findInKnowledge` in the new `src/server/knowledge/ask.ts` is the scoped search
+behind Dispatch's `search_knowledge`, factored out of `tools.ts`: the caller's clients, documents
+re-checked against their document access, passages redacted, and prices hidden for anyone who
+can't see money.
+
+- **MCP `search_knowledge`** (`src/server/mcp/knowledge-tools.ts`): read-only, one client or every
+  client the caller can see, refused for guests and anyone without Portal. Money follows the
+  caller's own cost, rate or financial permission. It is in the catalogue under a new Search area
+  and stays on for a business that is read-only for billing.
+- **The phone** gets `search_knowledge` in its read tools, so the briefing can use it too.
+
+**`search_project` is retired.** `search_knowledge` covered everything it did, so the model is no
+longer offered it (`DISPATCH_TOOLS`, the sources list and the task-draft tools).
+
+- Its code is kept as `searchProjectByWords` and is now `search_knowledge`'s fallback: while a
+  business's index is still empty, a question on one client gets the old word search instead of
+  "still being built". A whole-company chat still says the index is being built.
+- **Old chats still work.** A stored conversation replays exactly as it was, `search_project` calls
+  included, and if the model calls the old name again it runs `search_knowledge` with the same
+  input (`RETIRED_TOOLS` in `tools.ts`). Its status line stays "Searching the project".
+- Checked for anything keyed by the name: Tune Dispatch's ratings keep the tool names an answer
+  used only for display, which the status mapping covers; `DispatchSourceUse` is keyed by source
+  (`foundry`), not tool; the tuning config has no tool names in it.
+
+**Approvals stay as two records.** The phone's pending write (`OsPendingAction`) and Dispatch's
+proposal card (`DispatchAction`) look alike but do different jobs, so sharing one record is not
+cheap. To merge them, `DispatchAction` would need:
+
+1. a resume snapshot (the phone saves the turn's messages and the `tool_use` id, so approving runs
+   the change and carries the same turn on); `DispatchAction` ends the turn and the card runs on
+   its own;
+2. an expiry (the phone's lapses after 10 minutes; a card waits until it's answered);
+3. a nullable `conversationId` and `clientId`, or a phone conversation and a client guessed for
+   every write; the phone has neither;
+4. the executor's `foundry` kind opened to non-admins for the three phone writes
+   (`create_task`, `update_task`, `comment_task`), which today it refuses below Admin, with the
+   same audit entry the panel writes (phone writes are not audited now);
+5. somewhere on the web to see phone approvals, if they were to be answered there.
+
+That is a schema change and a behaviour change for both, for no gain anyone has asked for, so
+both stay. The one gap worth closing on its own is item 4's audit entry for phone writes.
+
+**Left out.**
+
+- The MCP tool has no word-search fallback while the index is empty; it says the index isn't
+  built yet and names the list tools to use instead.
+- Notes carried over from the phone are not capped, so someone with more than 30 between the two
+  keeps them all, but Dispatch lists (and `forget` sees) the oldest 30 until some are deleted.
+- A note posted from the phone is now cut to 300 characters (the route still accepts 500).
+- Adding a tool changes Dispatch's tool list, which can stop old extended-thinking blocks in a
+  stored chat from being read back. That was already true of every tool added before this one.
+
+**How it was checked.** On a scratch Postgres: one person's phone notes move into their own
+memory in that business only, never another person's or another business's; duplicates are
+dropped and a password in a note is hidden; dates are kept; two first reads at once copy once;
+lists and deletes stay per person and per business. Taking the business out of the move's filter
+makes all four fail. Removing the alias makes the replay test fail.
+
+Tests: `tests/isolation/assistant-memory.test.ts` (runs with `test:isolation`),
+`src/server/os/__tests__/one-memory.test.ts`, `src/server/os/__tests__/assistant-tools.test.ts`,
+`src/server/os/__tests__/intelligence.test.ts`, `src/server/mcp/__tests__/knowledge-tools.test.ts`,
+`src/server/dispatch/assistant/__tests__/search-project-words.test.ts`,
+`src/server/dispatch/assistant/__tests__/old-chat-replay.test.ts`,
+`src/server/dispatch/assistant/__tests__/search-knowledge.test.ts`,
+`src/server/mcp/__tests__/tool-catalog-parity.test.ts`.
+
+## §376 — The AI budget's hard stop covers every AI call, and every provider's spend counts
+
+§357 added "Stop Dispatch at the budget" (`budgetHardStop` in `Workspace.dispatchConfig`, off by
+default). The budget it measures is the whole business's AI spend, but only Dispatch stopped, so
+Pulse, Study, Scribe, the Docs AI, Care, the Foundry OS assistant and the client-facing features
+carried on spending past it. And the spend itself counted Anthropic alone: a business that chose
+OpenAI, Gemini or Groq in Settings → Integrations never reached its budget, so neither the alerts
+nor the stop ever fired for it.
+
+**One gate.** `src/server/ai-budget-gate.ts`, asked before every AI call made for a business:
+
+- `assertAiBudget(workspaceId)` throws `AiBudgetStoppedError`, status **402** (the same status
+  the read-only billing refusal uses, §368), which `fromError` turns into the plain message:
+  "Foundry's AI is paused for this business: the AI budget for December 2026 is used up ($100.00
+  of $100.00). A Super Admin can raise it in Dispatch → Settings, or it starts again when the next
+  period begins." Not 429: Pulse's retry loop treats 429 as "try again in five seconds".
+- `aiBudgetStop` (the message or null) for best-effort extras, `skipForAiBudget(workspaceId, job)`
+  for scheduled work (logs once per job, business and period), `isAiBudgetStopped(err)` for
+  catch blocks that should stay quiet.
+- **Fails open**, as §357 did: if the setting or the spend can't be read, AI runs.
+- **Cached a minute** per business in memory, so a Pulse scan's several calls read billing once.
+  Saving the Dispatch settings (the page or the MCP) clears it, so switching the stop off or
+  raising the budget applies at once. `budgetStatus` still caches Anthropic's billed figure an hour.
+- Dispatch's `budgetStopReason` now asks the gate and keeps its own first-person wording.
+
+**`completeText`** checks it whenever its `usageContext` names a workspace, which covers most
+callers in one place. Two callers passed none, so their spend was neither checked nor logged: the
+document generator (Docs → generate from an upload) and the Care triage and draft agents
+(`callAI`). Both now pass one, so both are counted too.
+
+**What happens when the stop is in force:**
+
+- **Refused with the message (402):** the Docs AI (chat, draft, expand a section, generate from
+  an upload), Care's AI reply draft and semantic search, Proof's brief analysis, the Pulse fix
+  agent and discovery kit, a manual AI search run, Study's plan and run (refused before the
+  background work starts), the weekly update draft, reading a deal into Money, the meeting
+  summary. Cached answers are still served: they cost nothing.
+- **Pulse scans still complete**, without their AI write-up, through §116's path: the stop's
+  message is the scan's `aiError`. Monitors' scans and "Regenerate AI analysis" the same. The
+  discovery kit, competitor comparison and visual scoring are skipped.
+- **Dispatch** says so in its own words (as §357). **The Foundry OS assistant** replies with the
+  message.
+- **Scheduled work skips quietly:** Foreman and the Curator still run their deterministic passes
+  and skip only the write-up; CRM suggestions, Commitments, Care enrichment and embeddings, the
+  knowledge layer's embeddings, and the weekly AI search run are skipped. Scribe marks a summary
+  failed with the message (it can be retried), as does Foundry OS recording analysis. DevSignal
+  scoring falls back to its heuristic. A library scan or picture is left for review, saying why.
+  **Course requests from a client's feedback wait**: the classifier fails closed (§53), so
+  nothing is imported until the stop lifts, and the next sync picks the items up.
+
+**Spend counts every provider.** `budgetStatus` is now Anthropic's billed figure (with an Admin
+key) plus Foundry's estimate of what Anthropic hasn't billed yet, **plus Foundry's estimate for
+every other provider over the whole period** (`otherProvidersUsd`, shown in Dispatch → Settings
+→ AI spend when there is any). The "of which Dispatch" figure counts every provider too. The
+hourly alert check looks at any business with paid usage this month, not only Anthropic usage.
+The settings copy says "whichever provider it uses" where it said "the Anthropic key".
+
+Where the estimate is weak, so the stop may fire early or late:
+
+- **A self-hosted LOCAL model is left out**: it costs nothing, and its model names would otherwise
+  be priced at the Sonnet fallback in `ai-pricing.ts`.
+- **Models with no price in `ai-pricing.ts`** are priced at that fallback ($3 / $15 per million
+  tokens), which overstates them: Groq's default `openai/gpt-oss-120b`, `gpt-5`,
+  `gemini-2.5-*` and Perplexity's `sonar` (AI search). Groq's Llama models match the free
+  `llama` row and are counted as nothing, which understates them. The price table needs those
+  rows; it was left alone here because the figures would have to be checked against each
+  provider's current list prices.
+- **A business that switches AI usage logging off** (`aiUsageLoggingEnabled`) logs nothing, so its
+  estimate is zero and the stop can fire only on Anthropic's billed figure.
+- Anthropic's billed figure is organisation-wide (one prepaid credit pays for every key), as §159.
+
+**The setting** keeps its name, `budgetHardStop`, with no schema change. In Dispatch → Settings it
+is now "Stop all AI at the budget", says what stops, and a line under the meter says when the stop
+is in force. The sidebar's AI spend card says "AI paused" instead of the percentage. The MCP's
+`update_dispatch_settings` describes it the same way.
+
+**Deliberately not covered:**
+
+- **The public free Pulse scan** (`/production-ready`, `/embed/pulse`) spends no AI at all:
+  `pulse-lite` imports no AI module, and neither does the enquiry route that opens the full
+  report. So there is nothing to stop. Were it to spend AI, it would spend Gitwork's own budget,
+  and it should then stop with the rest of Gitwork's AI rather than be an exception.
+- Listing a key's models (Settings → Integrations) and reading the providers' billing
+  (`ai-cost.ts`) spend no tokens.
+- DevSignal's video transcription goes to Deepgram, which isn't an AI model call in
+  `AiUsageLog`; it is neither counted nor stopped. Foundry OS transcription is self-hosted.
+- A call already running when spend crosses the budget finishes; the next one is refused. A
+  multi-step job (a Study run, an AI search run) stops at its next step.
+
+**The guard.** `src/server/__tests__/ai-budget-gate-coverage.test.ts` finds every file that
+imports a provider SDK as a value, constructs a client or fetches a model endpoint, and fails if
+one doesn't reference the gate (or Dispatch's `budgetStopReason`, which asks it) and isn't on a
+short, commented allow-list. It also fails if a `completeText` caller passes no `usageContext`,
+or if `completeText` stops checking it.
+
+Tests: `ai-budget-gate.test.ts` (stop off, under and at the budget, another provider's spend
+stopping a business, failing open on a billing or database error, the minute's cache and its
+expiry, clearing it on save, logging once, `fromError` giving 402 with the message, and the
+spend sum with and without Anthropic's billing, LOCAL left out), `ai-budget-gate-coverage.test.ts`
+and the updated `budget-hard-stop.test.ts`.
+
+## §373 — The knowledge layer reads client Slack channels and Drive folders, and embeds with OpenAI or Gemini
+
+The rest of deep bet 1 from the §353 review (§364 left Slack and Drive out), and the owner's point
+that Gitwork uses Claude only while other businesses will pick their own AI provider: embeddings
+were hard-wired to OpenAI, so a Claude-only or Gemini-only business never searched by meaning.
+
+- **Slack is indexed** (`src/server/knowledge/slack.ts`, rules in `slack-rules.ts`). The rule is
+  `read_slack`'s, exactly: a client's internal channel (`slackInternalChannelId ?? slackChannelId`),
+  read with the workspace's own bot token. Never the shared Slack Connect channel
+  (`slackExternalChannelId`), never one saved as both, never a DM ("D…", `is_im`, `is_mpim`), never
+  a channel Slack reports as shared with another organisation (`is_ext_shared`,
+  `is_pending_ext_shared`), never a channel no client is linked to. **Private internal channels are
+  indexed, with no flag**: `read_slack` already reads them for anyone who can open the client, and
+  every search is bounded by the clients the asker can see, so the index reaches nothing new. A
+  channel two clients share is indexed for one of them (the first by id).
+- **A source is one channel-day** (`<channelId>:<YYYY-MM-DD>`, UTC so days line up with the read
+  windows), titled "#acme-team, Monday 14 December 2026", each message as "10:00 Dan Lindsay: …"
+  with its thread replies under it. Names come from `users.info` (cached six hours); bot posts
+  (Foundry's own included), joins and leaves are left out, but people's replies to an app's post
+  are kept. Incremental: a cursor per channel (system marker), 90 days back on the first run, the
+  last two days re-read every run to catch late replies, week windows (a busy week is read a day
+  at a time, up to 1,000 messages a day), at most 25 threads expanded a day. A day whose messages,
+  edits and replies look the same as last time (`daySignature`, kept in `meta.sig`) costs no thread
+  calls and isn't rebuilt. At most 40 Slack calls per workspace a run, channels read longest ago
+  first; Slack's `ratelimited` stops that workspace's Slack until the next run. Unlinking a channel
+  removes its passages on the next run without asking Slack; so does Slack being disconnected.
+- **Drive is indexed, for some folders only** (`drive.ts`, rules in `drive-rules.ts`). Dispatch's
+  `search_drive` reads with the asker's own Google account, and indexing has no asker, so a
+  person's private access must not leak to everyone. The one folder already served to everyone
+  who can see the client is the one in the wiki's Drive section (§85): it reads with a named
+  teammate's sign-in (`ClientWiki.driveReaderUserId`) and serves the files, contents included, to
+  the client's wiki users and to anyone signed in to Foundry holding the link. So a client's
+  folder is indexed only while that section is on, read with exactly that reader (through
+  `readerDrive`, so only while they're an active member still connected with Drive read), and
+  only the folders the wiki's own walk reaches (five deep, 120 folders, screenshot folders left
+  out). Docs, Sheets (CSV), Slides, plain text and Markdown under 1 MB, the types `read_drive_file`
+  reads. One source per file (`<clientId>:<fileId>`, since one file can sit in two clients'
+  folders), read again only when `modifiedTime` changes, at most 30 files per workspace a run, a
+  folder listed at most hourly. Section off, reader gone or disconnected, folder link changed: the
+  passages go on the next run. The reader losing access to the folder removes them too. A file
+  gone from the folder loses its passages unless the folder held more than 600 text files, when
+  nothing is removed. Folders with the section off are still read live only, as the asker.
+- **Switching a source off** in Dispatch → Knowledge base works on the index too: search leaves
+  Slack or Drive passages out at once (`searchableTypes`, from the tool's `disabledSources`), and
+  the next run removes them and reads nothing.
+- **Embeddings from any provider** (`src/server/knowledge/embed.ts`). The workspace's chosen AI
+  provider first if it embeds, then OpenAI (`text-embedding-3-small`), then Gemini
+  (`gemini-embedding-001`, asked for 1536 numbers, REST with the key in a header), always through
+  `aiKeyFor` so a business only ever uses its own key. Anthropic, Groq and a local model have no
+  embeddings; Groq also keeps its key in the OpenAI field, so that key is never sent to OpenAI. A
+  new nullable column `KnowledgeChunk.embeddingModel` records which model made each embedding
+  (empty means OpenAI's, from before this change); a question is compared only with passages of
+  its own model (`sameModel`, in `searchKnowledge` and `hasEmbeddings`), and when a workspace's
+  embedder changes, passages of another model count as pending and are embedded again, newest
+  first, 400 a run. Usage is logged under the provider billed; Gemini's answer has no token count,
+  so it is estimated at four characters a token, priced at $0.15 a million. The budget hard stop
+  still pauses embedding.
+- **Where it shows**: `search_knowledge` takes `slack` and `drive` in `types`, says so in its
+  description, and gives a Drive hit's file id for `read_drive_file`. Dispatch → Knowledge base
+  says which provider embeds, or "Search is by words only. Add an OpenAI or Gemini key in Settings
+  → Integrations to search by meaning too.", with passages indexed, channel-days and files indexed.
+  The cron's answer reports Slack and Drive per workspace. Suspended businesses are skipped
+  (`forEachWorkspace`, §368).
+- `store.ts` now holds the passage writer `index.ts` had, shared by all three readers;
+  `conversationHistory` takes a page cursor.
+
+**Not done**: thread replies posted more than two days after their message aren't picked up
+until that day is otherwise rebuilt; Slack days are UTC, not London time; the library keeps its
+own tools. On Slack apps limited to one history call a minute (Slack's rule for some distributed
+apps since 2025), the backfill is slow and runs stop at the first `ratelimited`.
+
+Checked on a scratch Postgres with pgvector (`tests/isolation/knowledge-slack-drive.test.ts`,
+Slack, Drive and the embedder stood in): only the private internal channel is indexed, by day, with
+names and threads and without the bot's post or a join; the Slack Connect channel is refused and
+the shared-only client never read; a second run makes one history call and no thread calls; only
+the Drive folder whose section is on is indexed, and a PDF isn't; a search over the clients
+without Acme finds none of its Slack or Drive; OpenAI-embedded passages aren't compared with a
+Gemini question; a legacy passage counts as OpenAI's; moving to Gemini re-embeds every passage;
+switching Slack off removes its passages with no Slack call, as does unlinking the channel, and
+switching the Drive section off removes Drive's.
+
+Tests: `src/server/knowledge/__tests__/slack-drive-rules.test.ts`, `embedder.test.ts`,
+`search-knowledge.test.ts`, `tests/isolation/knowledge-slack-drive.test.ts`.
+
+## §374 — Facts and decisions: a client's fact sheet, pulled from meetings and requests
+
+Deep bet 1 from the §353 review, second phase. "What have we agreed with X?" had no answer short of
+reading every call and every request thread. §364 made those searchable; this keeps the short,
+dated list itself, each line with where it came from.
+
+- **`ClientFact`** (new table): one line per fact or decision for a client, with its kind, the
+  source it came from (type, id, title, date), whether it names a price, and three states:
+  superseded (by which later line, and when), hidden as wrong (by whom, and when), or live.
+  **`ClientFactSource`** keeps one row per source read, with its hash and how many lines it gave.
+  Both use loose ids like `KnowledgeChunk`. Purely additive: two indexes each, no `@unique`, and
+  `FACTS` added to the `AiModule` enum so the calls show in AI usage.
+- **The extractor** (`src/server/client-facts/`), the `client-facts` cron every 30 minutes through
+  `forEachWorkspace`. Each source type reads what changed since its cursor, with the knowledge
+  indexer's handling of rows that share one `updatedAt`, at most 10 model calls per type per run.
+  A source is read once per hash (title, text, client, date and extractor version) and read again
+  when it changes, which replaces its own lines. Sources today are meetings with a client (never a
+  client-less Foundry OS recording, §230) and wiki request threads that have replies, the thread's
+  latest 40 replies, dated by the latest one. A new source is one loader in `FACT_LOADERS`
+  (`sources.ts`): Slack threads are the next, once §373 indexes them.
+- **One light-tier call per source** (`completeText`, usage recorded as `FACTS`), with the
+  workspace's own AI key. The prompt (`EXTRACTION_SYSTEM`, `src/lib/client-facts.ts`) asks for
+  strict JSON, a decision only where something was explicitly agreed, and nothing invented: an
+  empty list is the right answer for a call with nothing to keep. The reply goes through
+  `parseJsonObject` and Zod per item; at most 12 lines a source, 300 characters a line. The model
+  is shown the client's current lines (newest 60) and may say a new line replaces one of them;
+  that is honoured only for a line it was shown, still live, and not newer than the source.
+  Re-reading a source puts back whatever its old lines had replaced. A line someone hid as wrong
+  is not written again from the same source. Skipped entirely when `budgetStopReason` gives a
+  reason or the workspace has no AI key; the daily sweep (clients gone, sources deleted) still
+  runs. A provider error stops that workspace's run and the source is tried again next time.
+- **Portal**: a "Facts and decisions" card on the client page, after the Timeline, internal only.
+  Newest first, a kind badge, the source as a link (a meeting opens its notes through
+  `?meeting=<id>`, a request opens the wiki) and the date. Replaced lines fold under "Earlier".
+  Anyone who can edit the client can mark a line wrong, with an undo, and put it back.
+- **Prices**: a line that names a price is shown only to someone who can see costs, rates or
+  client financials, everywhere: the card, the API, Dispatch and the MCP. Hiding one needs the
+  same.
+- **API**: `GET` and `PATCH /api/clients/[slug]/facts`, with the §135 client checks
+  (`assertClientReader`, `assertClientWriter`), and refused to guests.
+- **Dispatch's `client_facts` tool**, last in `DISPATCH_TOOLS`, in the Foundry source, and the
+  system prompt says to try it first for "what did we agree". It reads the client in scope.
+- **MCP**: `get_client_facts` (a client, optionally a kind and the earlier lines).
+
+**Different from the brief, on purpose:** the Dispatch tool takes no client. The permission wall
+(`prompt-and-tools.test.ts`) allows only `switch_client` to take one, so another client is reached
+by switching, which checks access. For the same reason it isn't in the whole-company chat (§346);
+`search_knowledge` covers that. A request's link opens the client's wiki, not the request itself,
+because the wiki has no deep link to one. Hiding a line is stored on the line (who and when), not
+in the audit log.
+
+**Not yet:** Slack threads as a source (one loader, after §373); the Foundry OS assistant's tool
+list is left alone (§375 merges the assistants).
+
+Checked on a real Postgres with pgvector: the extractor reads only its own business's sources,
+skips the private recording, sends nothing again for an unchanged source, re-reads a thread on a
+new reply, supersedes and restores, refuses an older source overturning a newer line and an id it
+was never shown, doesn't bring back a hidden line, and drops a meeting's lines when it loses its
+client; a provider error loses nothing. Business B can't read or hide A's lines, by A's client or
+its own; a guest gets 403; a developer sees no prices and can't hide a priced line; the Dispatch
+tool reads only the client the asker may see. Base schema pushed, then this schema pushed without
+`--accept-data-loss`: applied.
+
+Tests: `src/lib/__tests__/client-facts.test.ts`,
+`src/server/dispatch/assistant/__tests__/client-facts-tool.test.ts`,
+`tests/isolation/client-facts.test.ts`, and the facts route added to the isolation write tests.

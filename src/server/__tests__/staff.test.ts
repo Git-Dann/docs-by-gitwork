@@ -152,8 +152,10 @@ describe("Staff routes are gated", () => {
   });
 
   it("/app/code redirects to Staff, so old links land somewhere", () => {
-    const page = readFileSync(join(root, "src/app/(app)/app/code/page.tsx"), "utf8");
-    expect(page).toContain('redirect("/app/staff")');
+    // A next.config.ts redirect since §371 (was a page stub); src/__tests__/legacy-app-redirects.test.ts
+    // checks it lands, query string included.
+    const config = readFileSync(join(root, "next.config.ts"), "utf8");
+    expect(config).toContain('{ source: "/app/code", destination: "/app/staff", permanent: false }');
   });
 });
 

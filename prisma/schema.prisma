@@ -345,12 +345,22 @@ model Workspace {
   /// included, so none of them ever sees the welcome page, its emails or the member panel.
   /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
   onboardingRequired          Boolean                    @default(false)
+  /// Gitwork's own demo business, "Demo Co" (§366): made by a platform admin from Settings → Labs →
+  /// Platform, seeded with invented data, and the only workspace that can be reset (deleted and
+  /// made again). The demo seed routes write here, never into Gitwork's workspace.
+  isDemo                        Boolean                    @default(false)
   /// Every step of /app/welcome done, or the owner pressed "I'm done".
   onboardingCompletedAt       DateTime?
   /// The owner chose "Skip for now": HQ stops offering the welcome page.
   onboardingDismissedAt       DateTime?
   /// The sample client the welcome page added, so it can be removed in one click.
   onboardingSampleClientId    String?
+  /// Suspended by a platform admin (§368): set, the business is refused everywhere the workspace
+  /// gate applies (src/server/workspaces/gate.ts), its members see "This business is suspended",
+  /// and its scheduled jobs skip it. Gitwork's workspace can never be suspended.
+  suspendedAt                 DateTime?
+  /// Why, in the platform admin's words. Shown in the Platform console, never to the business.
+  suspendedReason             String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")
@@ -3467,6 +3477,9 @@ model PulseScan {
   // the [clientId, createdAt] index above doesn't cover status or completedAt.
   @@index([clientId, status, completedAt])
   @@index([shareToken])
+  // Made by bootstrap.ts until §370, outside the schema, so every deploy dropped it and the next
+  // boot made it again. Same name, so production keeps the one it has.
+  @@index([triggeredByUserId])
 }
 
 model PulseMonitor {
@@ -3870,6 +3883,13 @@ model SupportConversation {
   // ── deep-link out to the native channel ──
   externalUrl     String? // canonical native-thread URL ("Open in {channel}")
   externalGuildId String? // Discord guild id, used to build the channel deep-link
+  /// Care's similar-replies search (src/server/care-agents/embeddings.ts): OpenAI
+  /// text-embedding-3-small. Written and read only by raw SQL. Declared here (§370) because it
+  /// was added by bootstrap.ts outside the schema, so `db push` dropped it while it was empty and
+  /// would refuse to deploy once it held data. No vector index, deliberately: Prisma can't declare
+  /// HNSW (it reads one as a plain index, and a plain index on vector(1536) refuses every row),
+  /// and the one query filters by client first. See bootstrap.ts.
+  embedding       Unsupported("vector(1536)")?
   messages        SupportMessage[]
   tickets         SupportTicket[]
   notes           SupportConversationNote[]
@@ -4612,6 +4632,8 @@ enum AiModule {
   CRM
   COMMITMENTS
   DISPATCH
+  /// The client fact sheet's extractor (§374).
+  FACTS
   OTHER
 }
 
@@ -4763,6 +4785,57 @@ model MeetingActionItem {
   createdAt DateTime @default(now())
 
   @@index([meetingId])
+}
+
+/// A client's fact sheet and decisions log (§374): one dated, sourced line each, pulled from a
+/// meeting or a request thread by the `client-facts` cron (src/server/client-facts/extract.ts),
+/// so "what have we agreed with X" is answered from a short cited list, not raw transcripts.
+/// Internal only: read by Portal's client page, Dispatch's client_facts and the MCP's
+/// get_client_facts, never by the client's wiki. Loose ids, like KnowledgeChunk.
+model ClientFact {
+  id             String    @id @default(cuid())
+  workspaceId    String
+  clientId       String
+  /// fact | decision (src/lib/client-facts.ts). A decision is only something explicitly agreed.
+  kind           String
+  /// One plain sentence.
+  text           String
+  /// meeting | request (FACT_SOURCE_TYPES); Slack plugs in as one more loader.
+  sourceType     String
+  sourceId       String
+  sourceTitle    String
+  /// The day it was said (the meeting, the thread's latest message), not when it was extracted.
+  sourceDate     DateTime
+  /// Carries money: hidden from anyone who can't see costs, rates or financials (§364's rule).
+  price          Boolean   @default(false)
+  /// A later fact replaced this one. Kept, and shown under "Earlier".
+  supersededById String?
+  supersededAt   DateTime?
+  /// Someone marked it wrong. Hidden everywhere, and not extracted again from the same source.
+  hiddenAt       DateTime?
+  hiddenById     String?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  @@index([workspaceId, clientId, sourceDate])
+  @@index([workspaceId, sourceType, sourceId])
+}
+
+/// Which version of each source the fact extractor has read (§374), so a source is sent to the
+/// model once per version (sourceHash) and again only when it changes. One row per source, kept
+/// one per source in code (no @unique, CLAUDE.md §2).
+model ClientFactSource {
+  id          String   @id @default(cuid())
+  workspaceId String
+  clientId    String
+  sourceType  String
+  sourceId    String
+  sourceHash  String
+  /// How many facts the last read produced (zero is a real answer, not a reason to ask again).
+  factCount   Int      @default(0)
+  processedAt DateTime @default(now())
+
+  @@index([workspaceId, sourceType, sourceId])
 }
 
 // ── Foundry OS: recordings uploaded from the phone ─────────────────────
@@ -5663,6 +5736,11 @@ model MyWorkItem {
   completedAt DateTime?
   /// MANUAL (typed in My work) | DESK (the drawer) | SLACK (/desk).
   source      String    @default("MANUAL")
+  /// The to-do fields Foundry for Mac keeps that My work has no column for (§370): tags,
+  /// priority, when, evening, someday, reminder, its own repeat rule, checklist, who it was promised
+  /// to, the exact due time, and where an accepted suggestion came from. Read and written only by
+  /// src/server/my-work.ts through src/lib/my-work/mac-todo.ts. Null for a to-do made on the web.
+  extras      Json?
   createdAt   DateTime  @default(now())
   updatedAt   DateTime  @updatedAt
 
@@ -5681,6 +5759,8 @@ model MyWorkList {
   userId      String
   name        String
   orderKey    Float    @default(0)
+  /// Foundry for Mac's look for the list (§370): { color, symbol, area }. Null for a web list.
+  extras      Json?
   createdAt   DateTime @default(now())
   updatedAt   DateTime @updatedAt
 
@@ -7320,6 +7400,41 @@ model LibraryPassage {
 
   @@index([fileId, position])
   @@index([workspaceId])
+}
+
+/// The knowledge layer (§364): what Foundry itself holds about a client (meetings, wiki pages,
+/// Pages, tasks and documents) split into passages and indexed by words and by meaning, so
+/// Dispatch searches one place. Written only by src/server/knowledge/index.ts, which owns the
+/// tsv and embedding columns through raw SQL; read by searchKnowledge, which re-checks every hit
+/// against the asker's access. Derived data: dropping every row loses nothing but a re-index.
+model KnowledgeChunk {
+  id          String                       @id
+  workspaceId String
+  clientId    String
+  /// meeting | wiki | page | task | document | slack | drive (src/lib/knowledge.ts, §373).
+  sourceType  String
+  sourceId    String
+  title       String
+  /// The day the source is about (a meeting) or was last changed.
+  sourceDate  DateTime
+  position    Int
+  text        String
+  /// Hash of everything indexed for the source: an unchanged source isn't re-split or re-embedded.
+  sourceHash  String
+  /// Extra facts the reader needs: a Page's teamOnly, a document's type.
+  meta        Json?
+  /// to_tsvector('english', title + text), written with the row.
+  tsv         Unsupported("tsvector")?
+  /// The workspace's embedder (OpenAI text-embedding-3-small or Gemini gemini-embedding-001, 1536
+  /// numbers either way), when it has a key for one. Null otherwise.
+  embedding   Unsupported("vector(1536)")?
+  /// The model that made `embedding` (§373): vectors of different models aren't compared. Null on a
+  /// passage embedded before §373 means text-embedding-3-small.
+  embeddingModel String?
+  createdAt   DateTime                     @default(now())
+
+  @@index([workspaceId, clientId])
+  @@index([workspaceId, sourceType, sourceId])
 }
 
 model DispatchAction {

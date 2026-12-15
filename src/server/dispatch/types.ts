@@ -47,10 +47,16 @@ export interface DispatchConfig {
    * for testing. Only a literal `true` turns it on.
    */
   assistantEnabled: boolean;
-  /** The AI budget in US dollars, shared by every AI feature on the Anthropic key (§156). */
+  /** The AI budget in US dollars, shared by every AI feature, whatever the provider (§156, §376). */
   budgetUsd: number;
   /** YYYY-MM-DD: count spend since this date (a one-off pot). Null: each calendar month. */
   budgetSince: string | null;
+  /**
+   * Stop all of Foundry's AI for this business once spend reaches the budget, until the budget is
+   * raised or the next period starts (§357 for Dispatch, every AI call since §376: the gate is
+   * src/server/ai-budget-gate.ts). Off by default; only a literal `true` turns it on.
+   */
+  budgetHardStop: boolean;
   // There is deliberately no switch for Slack Connect (externally shared) channels. Those
   // channels contain the client, and Dispatch never answers in them (respond.ts). It used to be
   // an `allowExternalChannels` option; a stored value is now ignored.
@@ -64,6 +70,7 @@ export const DISPATCH_DEFAULTS: DispatchConfig = {
   assistantEnabled: false,
   budgetUsd: 200,
   budgetSince: null,
+  budgetHardStop: false,
 };
 
 // ─── Evidence ───────────────────────────────────────────────────────────────

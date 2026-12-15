@@ -17,7 +17,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
   }
 }
 
-/** DELETE — remove a list. Its items stay, in the Inbox. */
+/** DELETE — remove a list. Its items stay, in Unsorted. */
 export async function DELETE(req: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuthedUser(req);

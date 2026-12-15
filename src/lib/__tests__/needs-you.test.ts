@@ -4,8 +4,11 @@ import {
   careItems,
   docItems,
   foremanItems,
+  groupHeadline,
+  leadItems,
   monitorItems,
   rankItems,
+  slackItems,
   type NeedsYouItem,
 } from "@/lib/needs-you";
 
@@ -127,12 +130,71 @@ describe("dispatchItems (§305)", () => {
     const { dispatchItems } = await import("../needs-you");
     expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null })).toEqual([]);
     const [one] = dispatchItems({ open: 3, noAnswer: 1, lowConfidence: 2, oldestAt: "2026-12-01T00:00:00.000Z" });
-    expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/settings/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
+    expect(one).toMatchObject({ id: "dispatch:reviews", source: "dispatch", href: "/app/dispatch/tuning", title: "3 Dispatch answers to review", since: "2026-12-01T00:00:00.000Z" });
     expect(one.detail).toBe("Includes 1 it couldn't answer and 2 it wasn't sure of");
     expect(dispatchItems({ open: 4, noAnswer: 0, lowConfidence: 0, oldestAt: null })[0].fingerprint).not.toBe(one.fingerprint);
     // One resolved and one new: the same count, but it comes back from a snooze.
     const before = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: null, newestAt: "2026-12-01T00:00:00.000Z" })[0];
     const after = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: null, newestAt: "2026-12-02T00:00:00.000Z" })[0];
     expect(after.fingerprint).not.toBe(before.fingerprint);
+  });
+});
+
+describe("dispatchItems: failing test questions (§364)", () => {
+  it("adds one item for test questions failing on what's live, beside the reviews", async () => {
+    const { dispatchItems } = await import("../needs-you");
+    expect(dispatchItems({ open: 0, noAnswer: 0, lowConfidence: 0, oldestAt: null, failingTests: 0 })).toEqual([]);
+    const items = dispatchItems({ open: 2, noAnswer: 0, lowConfidence: 0, oldestAt: "2026-12-01T00:00:00Z", failingTests: 3, testsRanAt: "2026-12-15T02:40:00Z" });
+    expect(items.map((i) => i.id)).toEqual(["dispatch:reviews", "dispatch:tests"]);
+    const tests = items[1];
+    expect(tests.title).toBe("3 Dispatch test questions are failing");
+    expect(tests.href).toBe("/app/dispatch/tuning?view=tests");
+    expect(tests.fingerprint).toBe("tests:3:2026-12-15T02:40:00Z");
+  });
+});
+
+describe("the Desk's lists, folded in (§365)", () => {
+  it("an unanswered Slack mention is an item that opens Slack", () => {
+    const [m] = slackItems(
+      [{ id: "fairway:1765.1", author: "Priya", text: "Can you confirm the date?", ts: hoursAgo(3), clientName: "Fairway", link: "https://app.slack.com/client/T/C" }],
+      NOW,
+    );
+    expect(m).toMatchObject({
+      id: "slack:fairway:1765.1",
+      source: "slack",
+      severity: "info",
+      title: "Priya mentioned you",
+      detail: "Can you confirm the date?",
+      clientName: "Fairway",
+      href: "https://app.slack.com/client/T/C",
+      action: "Reply in Slack",
+    });
+    expect(m.why).toContain("3h ago");
+  });
+
+  it("a long mention is cut, and one without a link still opens somewhere", () => {
+    const [m] = slackItems([{ id: "a:1", author: "Sam", text: "x".repeat(400), ts: hoursAgo(1), clientName: "A", link: null }], NOW);
+    expect(m.detail.length).toBe(160);
+    expect(m.href).toBe("/app");
+    expect(m.action).toBe("Open");
+  });
+
+  it("a lead follow-up shows once it's due, and warns once it's overdue", () => {
+    const rows = [
+      { id: "l1", title: "Send the estimate", dueAt: hoursAgo(50), leadName: "Cadenza", leadSlug: "cadenza", stageLabel: "Proposal" },
+      { id: "l2", title: "Call back", dueAt: hoursAgo(1), leadName: "Brightwell", leadSlug: "brightwell", stageLabel: null },
+      { id: "l3", title: "Later", dueAt: hoursAgo(-48), leadName: "X", leadSlug: "x", stageLabel: null },
+      { id: "l4", title: "Undated", dueAt: null, leadName: "Y", leadSlug: "y", stageLabel: null },
+    ];
+    const items = leadItems(rows, NOW);
+    expect(items.map((i) => i.id)).toEqual(["leads:l1", "leads:l2"]);
+    expect(items[0]).toMatchObject({ severity: "warn", detail: "Cadenza · Proposal", href: "/app/portal/cadenza", fingerprint: "2" });
+    expect(items[0].why).toBe("A follow-up you own, 2 days overdue");
+    expect(items[1]).toMatchObject({ severity: "info", why: "A follow-up you own, due today", fingerprint: "0" });
+  });
+
+  it("both have a headline", () => {
+    expect(groupHeadline("slack", 2)).toBe("2 Slack mentions to answer");
+    expect(groupHeadline("leads", 1)).toBe("1 lead follow-up due");
   });
 });

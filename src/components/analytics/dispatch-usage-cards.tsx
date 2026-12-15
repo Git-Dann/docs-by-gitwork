@@ -50,7 +50,7 @@ export function DispatchUsageCards({ days, firstNumber }: { days?: number; first
           </div>
         ) : null}
         <p className="mt-3 text-xs leading-relaxed text-[var(--text-4)]">
-          The budget counts every AI feature on the Anthropic key; Dispatch is {formatUsd(b.dispatchUsd)} of it. Set it in Settings → Dispatch.
+          The budget counts every AI feature on the Anthropic key; Dispatch is {formatUsd(b.dispatchUsd)} of it. Set it in Dispatch → Settings.
         </p>
       </WidgetCard>
 

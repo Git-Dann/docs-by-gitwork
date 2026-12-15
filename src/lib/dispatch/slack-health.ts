@@ -1,6 +1,6 @@
 /**
  * How Dispatch is doing in Slack (§306): counts over the last week, from `DispatchExchange` rows,
- * for Settings → Dispatch → Assistant. Status and timing only: no question or answer text is ever
+ * for Dispatch → Settings. Status and timing only: no question or answer text is ever
  * read for it, because chats stay private (§304).
  */
 

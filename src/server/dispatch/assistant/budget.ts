@@ -6,8 +6,14 @@
  * report stops at the last UTC midnight, so today is added from Foundry's own log (AiUsageLog,
  * estimated from list prices). With no Admin key it is Foundry's estimate alone, and says so.
  *
+ * Every other provider (OpenAI, Gemini, Groq: a business may choose any of them) is added from
+ * Foundry's own estimate for the whole period (§376). Before that only Anthropic was counted, so
+ * a business on OpenAI never reached its budget and the hard stop never fired. A LOCAL model is
+ * self-hosted and costs nothing, so it is left out (its model names would otherwise be priced at
+ * the Sonnet fallback in ai-pricing.ts).
+ *
  * There is no API for the credit balance or a spend limit on a Console organisation, so the
- * budget figure itself is the one set in Settings → Dispatch.
+ * budget figure itself is the one set in Dispatch → Settings.
  *
  * Checked hourly from the `jobs` worker (the disk check's pattern, CLAUDE.md §144): each level is
  * sent once per period, latched with a system marker.
@@ -31,6 +37,8 @@ export interface BudgetStatus {
   spentUsd: number;
   /** Of which Dispatch (Foundry's own estimate: Anthropic doesn't split by feature). */
   dispatchUsd: number;
+  /** Of which providers other than Anthropic, from Foundry's own estimate (§376). */
+  otherProvidersUsd: number;
   /** "anthropic": Anthropic's billed spend (+ today's estimate). "estimate": Foundry's alone. */
   source: "anthropic" | "estimate";
   /** With Anthropic's figures: billed up to here (the last UTC midnight); estimated after it. */
@@ -40,17 +48,25 @@ export interface BudgetStatus {
   period: { key: string; label: string; start: string };
 }
 
-async function estimateSince(workspaceId: string, since: Date, module?: "DISPATCH"): Promise<number> {
+/** Rows that cost money: every provider but a self-hosted LOCAL model (§376). */
+const PAID: Prisma.AiUsageLogWhereInput = { NOT: { provider: { equals: "LOCAL", mode: "insensitive" } } };
+const ANTHROPIC: Prisma.AiUsageLogWhereInput = { provider: { equals: "anthropic", mode: "insensitive" } };
+const NOT_ANTHROPIC: Prisma.AiUsageLogWhereInput = { NOT: ANTHROPIC };
+
+async function estimateSince(workspaceId: string, since: Date, which: Prisma.AiUsageLogWhereInput): Promise<number> {
   const agg = await prisma.aiUsageLog.aggregate({
-    where: {
-      workspaceId,
-      createdAt: { gte: since },
-      provider: { equals: "anthropic", mode: "insensitive" },
-      ...(module ? { module } : {}),
-    },
+    where: { workspaceId, createdAt: { gte: since }, AND: [PAID, which] },
     _sum: { costUsd: true },
   });
   return agg._sum.costUsd ?? 0;
+}
+
+/**
+ * PURE: the period's spend. Anthropic's billed figure (null without an Admin key) plus Foundry's
+ * estimate of the Anthropic calls it hasn't billed yet, plus every other provider's estimate.
+ */
+export function spendTotal(billedUsd: number | null, anthropicEstUsd: number, otherProvidersUsd: number): number {
+  return round2((billedUsd ?? 0) + anthropicEstUsd + otherProvidersUsd);
 }
 
 /** Anthropic's billed figure for the period, cached an hour in AiResponseCache. */
@@ -95,20 +111,47 @@ export async function budgetStatus(workspaceId: string, now: Date = new Date()):
   const key = ws ? await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }) : null;
   const billed = key ? await billedCached(workspaceId, key, period, now) : null;
 
-  const [dispatchEst, totalEst] = await Promise.all([
-    estimateSince(workspaceId, period.start, "DISPATCH"),
+  const [dispatchEst, anthropicEst, otherEst] = await Promise.all([
+    estimateSince(workspaceId, period.start, { module: "DISPATCH" }),
     // With Anthropic's figure, only what it hasn't reported yet (since its last midnight).
-    estimateSince(workspaceId, billed ? billed.through : period.start),
+    estimateSince(workspaceId, billed ? billed.through : period.start, ANTHROPIC),
+    // Nobody bills the other providers back to Foundry: the estimate is all there is (§376).
+    estimateSince(workspaceId, period.start, NOT_ANTHROPIC),
   ]);
   return {
     budgetUsd: config.budgetUsd,
-    spentUsd: round2((billed?.usd ?? 0) + totalEst),
+    spentUsd: spendTotal(billed?.usd ?? null, anthropicEst, otherEst),
     dispatchUsd: round2(dispatchEst),
+    otherProvidersUsd: round2(otherEst),
     source: billed ? "anthropic" : "estimate",
     billedThrough: billed ? billed.through.toISOString() : null,
     anthropicError: Boolean(key) && !billed,
     period: { key: period.key, label: period.label, start: period.start.toISOString() },
   };
+}
+
+/**
+ * With the hard stop on (§357): why Dispatch won't answer, once spend has reached the budget.
+ * Null when it may answer: the stop is off, spend is under the budget, or the spend couldn't be
+ * read (a billing hiccup must not switch Dispatch off; the hourly alerts still run).
+ *
+ * The decision is the shared AI budget gate's (§376, src/server/ai-budget-gate.ts), cached a
+ * minute; only the wording is Dispatch's own, in the first person.
+ */
+export async function budgetStopReason(workspaceId: string, now: Date = new Date()): Promise<string | null> {
+  const { aiBudgetStopState } = await import("@/server/ai-budget-gate");
+  const stop = await aiBudgetStopState(workspaceId, now);
+  return stop ? hardStopMessage(stop) : null;
+}
+
+/** PURE: the stop message once spend has reached the budget, else null. */
+export function hardStopMessage(status: Pick<BudgetStatus, "spentUsd" | "budgetUsd"> & { period: { label: string } }): string | null {
+  if (!(status.budgetUsd > 0) || status.spentUsd < status.budgetUsd) return null;
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  return (
+    `The AI budget for ${status.period.label} is used up (${usd(status.spentUsd)} of ${usd(status.budgetUsd)}), ` +
+    "so I've stopped answering until it's raised or the next period starts. A Super Admin can change it in Dispatch → Settings."
+  );
 }
 
 const round2 = (n: number) => Math.round(n * 100) / 100;
@@ -121,11 +164,11 @@ export async function checkAiBudgets(now: Date = new Date()): Promise<{ checked:
   if (last && now.getTime() - last.getTime() < EVERY_MS) return null;
   await markSystem(CHECKED, now);
 
-  // Only workspaces that spend on AI at all: the ones with Anthropic usage this month or a
-  // Dispatch budget set (a handful).
+  // Only workspaces that spend on AI at all: the ones with paid usage this month, from any
+  // provider (§376: it was Anthropic's alone, so a business on OpenAI was never told).
   const since = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1));
   const active = await prisma.aiUsageLog.findMany({
-    where: { createdAt: { gte: since }, provider: { equals: "anthropic", mode: "insensitive" } },
+    where: { createdAt: { gte: since }, ...PAID },
     distinct: ["workspaceId"],
     select: { workspaceId: true },
   });
@@ -157,9 +200,13 @@ export async function checkAiBudgets(now: Date = new Date()): Promise<{ checked:
       groupKey: `ai.budget_alert:${period.key}:${send}`,
       count: 1,
     });
-    // The ops channel too, so it is seen even with Foundry closed.
-    const { postOpsWebhook } = await import("@/server/ops-alert");
-    await postOpsWebhook(`⚠️ *${copy.title}*\n${copy.body}`);
+    // The ops channel too, so it is seen even with Foundry closed. Gitwork's own spend only
+    // (§353): that channel is Gitwork's, and another business's figures are its own business.
+    const { isGitworkWorkspace } = await import("@/server/workspaces/home");
+    if (await isGitworkWorkspace(workspaceId)) {
+      const { postOpsWebhook } = await import("@/server/ops-alert");
+      await postOpsWebhook(`⚠️ *${copy.title}*\n${copy.body}`);
+    }
     sent.push(`${workspaceId}:${send}`);
   }
   return { checked: active.length, sent };

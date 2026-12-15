@@ -1,6 +1,7 @@
 import { triageConversation } from "./triage-agent";
 import { prisma } from "@/lib/prisma";
 import type { AiContext } from "./ai-client";
+import { skipForAiBudget } from "@/server/ai-budget-gate";
 
 /**
  * Non-gating enrichment pass. Ingestion has already stored every conversation —
@@ -16,6 +17,9 @@ export async function enrichConversations(
   conversationIds: string[],
   opts: { max?: number } = {},
 ): Promise<{ enriched: number; errors: string[] }> {
+  // §376: with the AI budget used up and its hard stop on, annotate nothing (quietly; the
+  // conversations themselves are already stored).
+  if (ctx.workspace.id && (await skipForAiBudget(ctx.workspace.id, "care-enrich"))) return { enriched: 0, errors: [] };
   const max = opts.max ?? 25;
   const slice = conversationIds.slice(0, max);
   let enriched = 0;

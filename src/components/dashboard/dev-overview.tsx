@@ -206,7 +206,7 @@ export function DevOverview({ places = ["dashboard", "my-work"], showHeader = tr
                         title and no scroll means the full value is unreadable
                         anywhere — `audit:clipping` flags exactly that, and it
                         already flags these two on production at 375 and 390.
-                        `desk-tasks.tsx` is the precedent. */}
+                        The Desk's Tasks tab did the same before §365 removed it. */}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium text-[var(--text-1)]" title={t.title}>{t.title}</p>
                       <p className="truncate text-xs text-[var(--text-4)]" title={t.client.name}>

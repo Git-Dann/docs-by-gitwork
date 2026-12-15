@@ -25,8 +25,11 @@ const { createSuiteFollowUp } = await import("@/server/documents/press-suite/cre
 
 const items = [{ description: "Build", quantity: 1, unitPrice: 1000 }];
 type Written = { clientId: string | null; documentNumber: string; documentType: string; metadata: Record<string, unknown> & { pressSuiteMoney?: unknown } };
-const run = async (kind: "invoice-from-quote" | "next-invoice" | "reminder-from-invoice" | "receipt-from-invoice" | "credit-from-invoice") =>
-  (await createSuiteFollowUp({ workspaceId: "w1", sourceId: "s1", kind, ownerId: "u1", author: { name: "Dan", email: "dan@x.test" } })) as unknown as Written | null;
+const run = async (
+  kind: "invoice-from-quote" | "next-invoice" | "reminder-from-invoice" | "receipt-from-invoice" | "credit-from-invoice",
+  extra: { items?: typeof items } = {},
+) =>
+  (await createSuiteFollowUp({ workspaceId: "w1", sourceId: "s1", kind, ownerId: "u1", author: { name: "Dan", email: "dan@x.test" }, ...extra })) as unknown as Written | null;
 
 describe("suite follow-ups", () => {
   beforeEach(() => {
@@ -97,5 +100,21 @@ describe("suite follow-ups", () => {
     expect(h.update).not.toHaveBeenCalled();
     h.source = { ...invoice(), metadata: { pressSuite: "quote" } };
     expect(await run("reminder-from-invoice")).toBeNull();
+  });
+
+  it("a credit note carries the lines it credits and names the invoice, so Billing counts it (§370)", async () => {
+    h.source = invoice();
+    const all = await run("credit-from-invoice");
+    expect(all!.metadata).toMatchObject({ pressSuite: "credit-note", pressSuiteFrom: "s1", pressSuiteMoney: { items, vatRate: 20 } });
+    const part = [{ description: "Half a day back", quantity: 0.5, unitPrice: 1000 }];
+    const chosen = await run("credit-from-invoice", { items: part });
+    expect(chosen!.metadata.pressSuiteMoney).toEqual({ items: part, vatRate: 20 });
+  });
+
+  it("a credit note against an invoice without lines has none either; other follow-ups never carry a credit's lines", async () => {
+    h.source = { ...invoice(), metadata: { pressSuite: "invoice" } };
+    expect((await run("credit-from-invoice"))!.metadata.pressSuiteMoney).toBeUndefined();
+    h.source = invoice();
+    expect((await run("reminder-from-invoice", { items }))!.metadata.pressSuiteMoney).toBeUndefined();
   });
 });

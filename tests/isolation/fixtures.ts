@@ -6,7 +6,7 @@
  * so a response that contains the OTHER business's marker is a leak, whatever the route
  * returns and however it shapes it.
  *
- * Ids are fixed and readable (`iso-a-task`), so a route path can be filled from them and a
+ * Ids are fixed and readable (`cisoatask`), so a route path can be filled from them and a
  * failure names the row it touched. Rows are created directly with Prisma: running
  * `runFirstBootSetup` would seed Gitwork's real content and take minutes.
  */
@@ -17,7 +17,12 @@ export type Side = "a" | "b";
 export const OTHER: Record<Side, Side> = { a: "b", b: "a" };
 export const MARK = (side: Side) => `ISO-${side.toUpperCase()}-`;
 const m = (side: Side, what: string) => `${MARK(side)}${what}`;
-const id = (side: Side, what: string) => `iso-${side}-${what}`;
+/**
+ * Ids are cuid-shaped (`/^c[0-9a-z]{6,}$/`, what `z.string().cuid()` accepts) and still readable:
+ * `cisoatask` is business A's task. A write body that names another business's row has to pass
+ * validation, or the route refuses on shape and proves nothing about isolation (§369).
+ */
+const id = (side: Side, what: string) => `ciso${side}${what.replace(/[^a-z0-9]/g, "")}`;
 
 /** The ids a route path can be filled with, keyed by what they name. */
 export type SideIds = {
@@ -35,6 +40,8 @@ export type SideIds = {
   documentComment: string;
   documentVersion: string;
   documentToken: string;
+  /** A Press document (§194): its content is the .docx itself, saved through /file. */
+  pressDocument: string;
   scan: string;
   scanShareToken: string;
   monitor: string;
@@ -46,6 +53,10 @@ export type SideIds = {
   sheet: string;
   sheetRow: string;
   intakeItem: string;
+  /** A reply on that request (§69). */
+  intakeComment: string;
+  /** A free-text page in the wiki (§180). */
+  textPage: string;
   wikiMonitor: string;
   heartbeatToken: string;
   monitorIncident: string;
@@ -57,6 +68,9 @@ export type SideIds = {
   documentLink: string;
   courseRequest: string;
   meeting: string;
+  actionItem: string;
+  /** A line on the client's fact sheet (§374). */
+  clientFact: string;
   /** A Foundry OS phone upload (docs/foundry-os.md): its id is also the job id. */
   osUpload: string;
   candidate: string;
@@ -78,6 +92,8 @@ export type SideIds = {
   reminder: string;
   myWorkList: string;
   myWorkItem: string;
+  /** A commitment suggestion that "Make it a to-do" turns into a My work item (§365). */
+  commitment: string;
   message: string;
   notification: string;
   leadAction: string;
@@ -119,6 +135,7 @@ export function idsFor(side: Side): SideIds {
     documentComment: id(side, "doc-comment"),
     documentVersion: id(side, "doc-version"),
     documentToken: id(side, "doc-token"),
+    pressDocument: id(side, "press-doc"),
     scan: id(side, "scan"),
     scanShareToken: id(side, "scan-token"),
     monitor: id(side, "monitor"),
@@ -130,6 +147,8 @@ export function idsFor(side: Side): SideIds {
     sheet: id(side, "sheet"),
     sheetRow: id(side, "sheet-row"),
     intakeItem: id(side, "intake"),
+    intakeComment: id(side, "intake-comment"),
+    textPage: id(side, "text-page"),
     wikiMonitor: id(side, "wiki-monitor"),
     heartbeatToken: id(side, "hb-token"),
     monitorIncident: id(side, "incident"),
@@ -141,6 +160,8 @@ export function idsFor(side: Side): SideIds {
     documentLink: id(side, "document-link"),
     courseRequest: id(side, "course-request"),
     meeting: id(side, "meeting"),
+    actionItem: id(side, "action-item"),
+    clientFact: id(side, "client-fact"),
     osUpload: id(side, "os-upload"),
     candidate: id(side, "candidate"),
     profileSlug: `iso-${side}-profile`,
@@ -160,6 +181,7 @@ export function idsFor(side: Side): SideIds {
     reminder: id(side, "reminder"),
     myWorkList: id(side, "my-work-list"),
     myWorkItem: id(side, "my-work-item"),
+    commitment: id(side, "commitment"),
     message: id(side, "message"),
     notification: id(side, "notification"),
     leadAction: id(side, "lead-action"),
@@ -244,6 +266,11 @@ export async function seedSide(db: PrismaClient, side: Side) {
     data: { id: i.documentVersion, documentId: i.document, version: "v1.0", sectionsSnapshot: json([]), costSnapshot: json([]), timelineSnapshot: json([]), changelog: m(side, "document-version"), createdById: i.user },
   });
 
+  // A Press document: the bytes start "PK" like any .docx (a zip), which is all /file checks.
+  await db.document.create({
+    data: { id: i.pressDocument, workspaceId: i.workspace, ownerId: i.user, title: m(side, "press-document"), documentType: "PRESS", pressDoc: Buffer.from(`PK${m(side, "press-bytes")}`) },
+  });
+
   await db.pulseScan.create({
     data: {
       id: i.scan,
@@ -286,6 +313,10 @@ export async function seedSide(db: PrismaClient, side: Side) {
       monitorsEnabled: true,
       documentsEnabled: true,
       sheetsEnabled: true,
+      // The client's Board (§126): its write routes answer 409 while it is off, before any check
+      // that matters to isolation.
+      boardEnabled: true,
+      pagesEnabled: true,
     },
   });
   await db.wikiSheet.create({
@@ -298,6 +329,10 @@ export async function seedSide(db: PrismaClient, side: Side) {
     },
   });
   await db.clientWikiIntakeItem.create({ data: { id: i.intakeItem, wikiId: i.wiki, title: m(side, "request"), description: m(side, "request-body") } });
+  await db.clientWikiIntakeComment.create({
+    data: { id: i.intakeComment, intakeItemId: i.intakeItem, authorKind: "TEAM", authorName: m(side, "reply-author"), authorUserId: i.user, body: m(side, "request-reply") },
+  });
+  await db.wikiTextPage.create({ data: { id: i.textPage, wikiId: i.wiki, title: m(side, "text-page"), content: m(side, "text-page-body") } });
   await db.wikiMonitor.create({ data: { id: i.wikiMonitor, wikiId: i.wiki, name: m(side, "uptime"), target: `https://iso-${side}.test` } });
   await db.wikiMonitor.create({
     data: { id: `${i.wikiMonitor}-hb`, wikiId: i.wiki, name: m(side, "heartbeat"), type: "HEARTBEAT", target: `https://iso-${side}.test/hb`, heartbeatToken: i.heartbeatToken },
@@ -318,7 +353,14 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.clientCourseRequest.create({ data: { id: i.courseRequest, wikiId: i.wiki, courseName: m(side, "course-request") } });
 
   await db.meeting.create({
-    data: { id: i.meeting, workspaceId: i.workspace, clientId: i.client, title: m(side, "meeting"), summary: m(side, "meeting-summary"), actionItems: { create: [{ text: m(side, "action-item") }] } },
+    data: { id: i.meeting, workspaceId: i.workspace, clientId: i.client, title: m(side, "meeting"), summary: m(side, "meeting-summary"), actionItems: { create: [{ id: i.actionItem, text: m(side, "action-item") }] } },
+  });
+  // §374: a line on the client's fact sheet, from that meeting.
+  await db.clientFact.create({
+    data: {
+      id: i.clientFact, workspaceId: i.workspace, clientId: i.client, kind: "decision", text: m(side, "client-fact"),
+      sourceType: "meeting", sourceId: i.meeting, sourceTitle: m(side, "meeting"), sourceDate: new Date("2026-12-01T10:00:00Z"),
+    },
   });
   await db.osUpload.create({
     data: {
@@ -351,6 +393,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
   await db.deskReminder.create({ data: { id: i.reminder, workspaceId: i.workspace, userId: i.user, body: m(side, "reminder") } });
   await db.myWorkList.create({ data: { id: i.myWorkList, workspaceId: i.workspace, userId: i.user, name: m(side, "my-work-list") } });
   await db.myWorkItem.create({ data: { id: i.myWorkItem, workspaceId: i.workspace, userId: i.user, listId: i.myWorkList, title: m(side, "my-work-item"), note: m(side, "my-work-note") } });
+  await db.commitment.create({ data: { id: i.commitment, workspaceId: i.workspace, userId: i.user, title: m(side, "commitment"), state: "suggested", source: "gmail" } });
   await db.teamMessage.create({ data: { id: i.message, workspaceId: i.workspace, authorId: i.user, subject: m(side, "team-message"), body: m(side, "team-message-body") } });
   await db.notification.create({ data: { id: i.notification, workspaceId: i.workspace, userId: i.user, event: "iso", title: m(side, "notification"), groupKey: `iso-${side}` } });
   await db.leadAction.create({ data: { id: i.leadAction, workspaceId: i.workspace, clientId: i.client, title: m(side, "lead-action") } });
@@ -492,6 +535,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.clientDocumentLink.findMany({ where: { clientId: i.client }, orderBy: { id: "asc" } }),
     db.clientCourseRequest.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.meeting.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.clientFact.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.osUpload.findMany({ where: ws, orderBy: { id: "asc" }, include: { segments: { orderBy: { id: "asc" } } } }),
     db.candidate.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.staffDocument.findMany({ where: ws, orderBy: { id: "asc" } }),
@@ -531,6 +575,18 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.dispatchTuningVersion.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchTestQuestion.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.dispatchApprovedUse.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.clientWikiIntakeComment.findMany({ where: { intakeItem: { wikiId: i.wiki } }, orderBy: { id: "asc" } }),
+    db.wikiTextPage.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
+    db.commitment.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.notification.findMany({ where: { userId: i.user }, orderBy: { id: "asc" } }),
+    // Rows anywhere that point INTO this business (§369): another business's meeting moved onto
+    // our client, its task assigned to our user, its wiki linked to our client. Nothing of ours
+    // changed, but our client page or our people would now show their work.
+    db.meeting.findMany({ where: { clientId: i.client, NOT: ws }, orderBy: { id: "asc" } }),
+    db.task.findMany({ where: { OR: [{ clientId: i.client }, { assignees: { some: { id: i.user } } }, { assigneeId: i.user }], NOT: ws }, orderBy: { id: "asc" } }),
+    db.document.findMany({ where: { clientId: i.client, NOT: ws }, orderBy: { id: "asc" }, omit: { pressDoc: true } }),
+    db.clientWikiLink.findMany({ where: { OR: [{ wikiId: i.wiki }, { linkedClientId: i.client }] }, orderBy: { id: "asc" } }),
+    db.meetingActionItem.findMany({ where: { taskId: i.task, meeting: { NOT: ws } }, orderBy: { id: "asc" } }),
   ]);
   return JSON.stringify(parts, (_k, v) => (typeof v === "bigint" ? v.toString() : v));
 }

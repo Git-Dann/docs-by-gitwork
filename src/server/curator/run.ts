@@ -18,6 +18,7 @@ import { runStartersPass } from "./starters-pass";
 import { runChecksPass } from "./checks-pass";
 import { runConsolidation } from "./consolidate";
 import type { CuratorProposal, CuratorRunResult, CuratorStats, CuratorTransition } from "./types";
+import { skipForAiBudget } from "@/server/ai-budget-gate";
 
 /** ⚠️ `satisfies`, not `as const`. Extracting a Prisma args object into a named
  *  const DISABLES the excess-property check that would otherwise catch a field
@@ -74,7 +75,8 @@ export async function runCurator(opts: RunCuratorOptions): Promise<CuratorRunRes
     let aiModel: string | null = null;
     let aiSkipped = true;
 
-    if (wantLLM && hasReviewable) {
+    // §376: with the AI budget's hard stop in force, the deterministic passes still run.
+    if (wantLLM && hasReviewable && !(await skipForAiBudget(ws.id, "curator"))) {
       const consolidation = await runConsolidation({
         workspaceId: ws.id,
         aiFields: ws as WorkspaceAiFields,

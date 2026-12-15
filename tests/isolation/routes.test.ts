@@ -5,6 +5,11 @@
  * its path, in both directions. A response containing the other business's marker is a LEAK; a
  * write that changes the other business's rows is WROTE. See docs/build-checklist.md §4b.
  *
+ * Every write carries a real body, the shape the app sends (bodies.ts, §369), so a refusal is
+ * about whose row it is, not about an empty body. writes.test.ts goes further for the main write
+ * routes: valid bodies that name the other business's rows in the body as well as the path, the
+ * database read back, and the owner's own call as the control that proves each body is accepted.
+ *
  * Today's code still serves the Gitwork workspace to everyone (Phase 2.2b changes that), so some
  * routes leak. `known-leaks.json` records exactly which. This test fails when:
  *   - a route leaks that is NOT on the list (a new leak), or
@@ -23,6 +28,13 @@ const KNOWN_FILE = join(__dirname, "known-leaks.json");
 const REPORT_FILE = join(__dirname, ".report.md");
 const UPDATE = process.env.ISOLATION_UPDATE === "1";
 const UNCOVERED_CEILING = 58;
+/**
+ * Writes that ended `rejected` (a 4xx other than 401/403/404) or `error`. Every write is sent a
+ * real body (bodies.ts, §369), so one of these means a route refused or failed on its body before
+ * deciding whose row it was, and the call proved nothing. Give it a body in bodies.ts. It must
+ * stay at zero.
+ */
+const UNPROVEN_WRITE_CEILING = 0;
 
 type Known = { leaks: string[]; writes: string[] };
 
@@ -62,6 +74,8 @@ describe("two businesses are isolated", () => {
     // A call whose path couldn't be filled proves nothing. Fill more segments in harness.ts
     // (fill / ID_BY_PARENT) and lower this; it must never rise.
     expect(outcomes.filter((o) => o.verdict === "uncovered").length).toBeLessThanOrEqual(UNCOVERED_CEILING);
+    const unproven = outcomes.filter((o) => o.method !== "GET" && (o.verdict === "rejected" || o.verdict === "error")).map(keyOf);
+    expect(unproven.length, `Writes that proved nothing (give them a body in bodies.ts):\n${unproven.join("\n")}`).toBeLessThanOrEqual(UNPROVEN_WRITE_CEILING);
   }, 1_800_000);
 
   it("leaks nothing beyond the known list, and the list holds nothing already fixed", () => {
@@ -101,7 +115,7 @@ function writeReport(all: Outcome[]) {
     ...verdicts.map((v) => `| ${v} | ${count(v)} |`),
     "",
   ];
-  // Every verdict but `refused` is listed: `rejected` (a 4xx to the suite's `{}` body) and
+  // Every verdict but `refused` is listed: `rejected` (a 4xx on the body the suite sent) and
   // `isolated` (2xx with no marker) prove nothing on their own, so they need to be visible.
   for (const v of ["LEAK", "WROTE", "error", "uncovered", "rejected", "isolated"] as const) {
     const rows = all.filter((o) => o.verdict === v);

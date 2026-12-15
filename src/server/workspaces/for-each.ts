@@ -18,21 +18,29 @@ export type WorkspaceRun<T> =
  * Sequential on purpose. These jobs call Google, Slack and AI providers with each workspace's
  * own credentials, and running every business at once would multiply the load on the box and
  * on the rate limits the jobs already work within.
+ *
+ * A suspended business is skipped (§368): it is read alongside the row and filtered here, so
+ * every cron through this helper honours it without each one remembering to. Gitwork can never
+ * be suspended, so it is never skipped.
  */
 export async function forEachWorkspace<S extends Prisma.WorkspaceSelect, T>(
   args: { where?: Prisma.WorkspaceWhereInput; select: S },
   run: (workspace: Prisma.WorkspaceGetPayload<{ select: S }> & { id: string }) => Promise<T>,
 ): Promise<WorkspaceRun<T>[]> {
   // `id` is always selected: every run is reported against it.
-  const select: Prisma.WorkspaceSelect = { ...args.select, id: true };
+  const select: Prisma.WorkspaceSelect = { ...args.select, id: true, suspendedAt: true };
   const workspaces = (await prisma.workspace.findMany({
     where: args.where,
     select,
     orderBy: { createdAt: "asc" },
-  })) as unknown as (Prisma.WorkspaceGetPayload<{ select: S }> & { id: string })[];
+  })) as unknown as (Prisma.WorkspaceGetPayload<{ select: S }> & { id: string; suspendedAt?: Date | null })[];
 
   const out: WorkspaceRun<T>[] = [];
   for (const workspace of workspaces) {
+    if (workspace.suspendedAt) {
+      log.info("workspace suspended, skipped", { workspaceId: workspace.id });
+      continue;
+    }
     try {
       out.push({ workspaceId: workspace.id, ok: true, result: await run(workspace) });
     } catch (err) {

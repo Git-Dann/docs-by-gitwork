@@ -15,10 +15,12 @@ import {
   docItems,
   foremanItems,
   isValidSnoozeUntil,
+  leadItems,
   monitorItems,
   pulseItems,
   rankItems,
   requestItems,
+  slackItems,
   sourceOfKey,
   type NeedsYouCaps,
   type NeedsYouDTO,
@@ -169,12 +171,24 @@ export function demoNeedsYou(now: Date = new Date()): NeedsYouDTO {
       now,
     ),
     ...pulseItems([{ key: "url:ny-fairway", name: "fairwayclub.co.uk", reasons: ["Score fell 7 points since the last scan"], urgent: 2, href: "/app/pulse" }]),
+    // The Desk's lists, folded in (§365). No Slack link: the demo never leaves the demo.
+    ...slackItems(
+      [{ id: "ny-s-1", author: "Priya", text: "Can you confirm the go-live date before Friday's call?", ts: hoursAgo(now, 2), clientName: "Fairway Nine", link: null }],
+      now,
+    ),
+    ...leadItems(
+      [{ id: "ny-l-1", title: "Send the Cadenza estimate", dueAt: hoursAgo(now, 30), leadName: "Cadenza", leadSlug: "cadenza", stageLabel: "Proposal" }],
+      now,
+    ),
   ].filter((i) => !state.resolved.has(i.id));
-  // The demo links stay inside the demo.
-  const local = items.map((i) => ({ ...i, href: i.href.replace(/^\/app\//, "/demo/") }));
+  // The demo links stay inside the demo. It has no lead page, so a lead opens Portal.
+  const local = items.map((i) => ({
+    ...i,
+    href: i.source === "leads" ? "/demo/portal" : i.href.replace(/^\/app(\/|$)/, "/demo$1"),
+  }));
   return {
     items: rankItems(applyHolds(local, [...state.holds.values()], now)),
-    checked: ["monitors", "foreman", "commitments", "care", "requests", "docs", "pulse"],
+    checked: ["monitors", "foreman", "commitments", "care", "requests", "docs", "pulse", "slack", "leads"],
     failed: [],
     readAt: now.toISOString(),
   };
@@ -235,6 +249,14 @@ export function demoNeedsYouApi(pathname: string, init?: { method?: string; body
       else state.resolved.add(`foreman:${k}`);
     }
     return { updated: keys.length };
+  }
+
+  // Accepting a suggestion puts it in My work (§365).
+  if (pathname === "/api/my-work/items/from-commitment" && method === "POST") {
+    const id = String(bodyOf(init).commitmentId ?? "");
+    if (!id.startsWith("ny-")) return undefined;
+    state.resolved.add(`commitments:${id}`);
+    return { item: { id: `ny-mw-${id}`, title: "Added from a commitment", source: "COMMITMENT" } };
   }
 
   const c = pathname.match(/^\/api\/backstage\/commitments\/(ny-[^/]+)$/);

@@ -12,16 +12,30 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
  * top of the wiki Requests section. In `public` mode the client can reply/provide what's needed;
  * in `internal` mode it's read-only (devs manage the block on the task board itself).
  */
+/**
+ * Launchpad's still-needed items, shown under the blockers (§365). There is one place to see what
+ * we're waiting on from the client: blocked tasks are the asks during delivery, Launchpad is the
+ * setup checklist, and both land here. The items are only listed; they're provided on Launchpad.
+ */
+export type WikiSetupOutstanding = { needed: number; outstanding: string[]; onOpen?: () => void };
+
+/** Only the first few names; the count says how many more. */
+const SETUP_NAMES = 4;
+
 export function WikiBlockersSection({
   blockers,
   mode,
   token,
+  setup,
 }: {
   blockers: WikiBlockerRecord[];
   mode: "internal" | "public";
   token?: string;
+  setup?: WikiSetupOutstanding | null;
 }) {
-  if (blockers.length === 0) return null;
+  const setupNeeded = setup && setup.needed > 0 ? setup : null;
+  if (blockers.length === 0 && !setupNeeded) return null;
+  const waiting = blockers.length + (setupNeeded?.needed ?? 0);
 
   return (
     // A numbered card like everything else on the page — it used to sit above "01 // LOG A
@@ -34,7 +48,7 @@ export function WikiBlockersSection({
           {" // ACTION NEEDED"}
         </span>
         <span className="widget-header__status shrink-0 text-[var(--danger-500)]" style={{ fontFamily: MONO }}>
-          {blockers.length} WAITING ON {mode === "public" ? "YOU" : "THE CLIENT"}
+          {waiting} WAITING ON {mode === "public" ? "YOU" : "THE CLIENT"}
         </span>
       </div>
       <div className="p-5">
@@ -47,6 +61,7 @@ export function WikiBlockersSection({
           {blockers.map((b) => (
             <BlockerCard key={b.taskId} blocker={b} mode={mode} token={token} />
           ))}
+          {setupNeeded ? <SetupCard setup={setupNeeded} mode={mode} /> : null}
         </div>
       </div>
     </section>
@@ -144,6 +159,40 @@ function BlockerCard({
           )}
         </div>
       ) : null}
+    </article>
+  );
+}
+
+function SetupCard({ setup, mode }: { setup: WikiSetupOutstanding; mode: "internal" | "public" }) {
+  const names = setup.outstanding.slice(0, SETUP_NAMES);
+  const more = setup.needed - names.length;
+  return (
+    <article className="rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] p-3.5">
+      <div className="flex items-start justify-between gap-3">
+        <div className="min-w-0">
+          <span className="text-[10px] uppercase tracking-[1px] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+            Launchpad
+          </span>
+          <p className="text-sm font-semibold text-[var(--text-1)]">
+            {setup.needed === 1 ? "1 setup item still needed" : `${setup.needed} setup items still needed`}
+          </p>
+          {names.length ? (
+            <p className="mt-1 text-[13px] text-[var(--text-3)]">
+              {names.join(", ")}
+              {more > 0 ? ` and ${more} more` : ""}
+            </p>
+          ) : null}
+        </div>
+        {setup.onOpen ? (
+          <button
+            type="button"
+            onClick={setup.onOpen}
+            className="shrink-0 rounded-[8px] border border-[var(--border-2)] px-3 py-1.5 text-xs font-semibold text-[var(--text-1)] transition hover:border-[var(--brand-300)]"
+          >
+            {mode === "public" ? "Provide them" : "Open Launchpad"}
+          </button>
+        ) : null}
+      </div>
     </article>
   );
 }

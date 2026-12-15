@@ -39,7 +39,7 @@ import {
 } from "@heroicons/react/24/outline";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
@@ -99,6 +99,7 @@ import { ClientDevelopersCard } from "@/components/clients/client-developers-car
 import { AssignDevelopersPanel } from "@/components/codeclear/assign-developers-dialog";
 import { ClientLifecycleCard } from "@/components/clients/client-lifecycle";
 import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
+import { ClientFactsCard } from "@/components/clients/client-facts-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
 import { ClientIntegrationsCard } from "@/components/integrations/client-integrations-card";
 import { ClientPulseCard } from "@/components/clients/client-portal-cards";
@@ -388,6 +389,7 @@ export function ClientDetail({ slug }: { slug: string }) {
       case "lifecycle":
         return lifecycle.length > 0;
       case "timeline":
+      case "facts":
       case "projects":
         return !isSuggested;
       case "integrations":
@@ -1091,6 +1093,13 @@ export function ClientDetail({ slug }: { slug: string }) {
         </div>
       ) : null}
 
+      {/* ── FACTS AND DECISIONS: what was said and agreed, pulled from meetings and requests (§374) ── */}
+      {!isSuggested ? (
+        <div className="motion-rise" style={rise()}>
+          <ClientFactsCard number={num.facts} slug={slug} />
+        </div>
+      ) : null}
+
       {/* ── PROJECTS + INTEGRATIONS ── side by side from lg (§193.1). Projects SETS the row height and
           that height is bounded (one compact line per project, five a page); Integrations FILLS it
           (lg:h-0 + min-h-full) and scrolls inside, so it can never grow the row (§129.1). Integrations
@@ -1572,6 +1581,29 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
   const [removedItemIds, setRemovedItemIds] = useState<Record<string, boolean>>({});
   const [addingAll, setAddingAll] = useState(false);
   const [viewing, setViewing] = useState<ScribeMeeting | null>(null);
+  // `?meeting=<id>` opens that meeting's notes (§374: a Facts and decisions line links to its
+  // meeting this way). Closing it takes the parameter off again.
+  const router = useRouter();
+  const deepMeetingId = useSearchParams().get("meeting");
+  useEffect(() => {
+    if (!deepMeetingId) return;
+    let cancelled = false;
+    getClientMeeting(slug, deepMeetingId)
+      .then(({ meeting }) => {
+        if (!cancelled) setViewing(meeting);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, [slug, deepMeetingId]);
+  function closeViewing() {
+    setViewing(null);
+    if (!deepMeetingId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete("meeting");
+    router.replace(`${url.pathname}${url.search}`, { scroll: false });
+  }
   const [pickerOpen, setPickerOpen] = useState(false);
   // Manual "grab a note" picker — pulls EVERY recent Meet call (unfiltered by name/domain) so a
   // call that wasn't auto-matched (different naming, internal-only attendees) can be grabbed by hand.
@@ -2056,7 +2088,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           onSetDone={(item, done) => void setItemDone(viewing, item, done)}
           doneBusyId={actingId}
           onSharedChange={(sharedAt) => setViewing((v) => (v ? { ...v, sharedWithClientAt: sharedAt } : v))}
-          onClose={() => setViewing(null)}
+          onClose={closeViewing}
           onRefetch={viewing.calendarEventId && viewing.meetingCode
             ? () => void fetchNotes({ calendarEventId: viewing.calendarEventId!, meetingCode: viewing.meetingCode, title: viewing.title, start: viewing.startedAt ?? undefined, end: viewing.endedAt ?? undefined, attendees: viewing.attendees })
             : undefined}
@@ -2982,7 +3014,7 @@ function SlackActivityBody({
         {reason === "no_token" ? (
           <p className="text-sm text-[var(--text-3)]">
             No Slack bot token is set up.{" "}
-            <Link href="/app/settings" className="text-[var(--brand-700)] hover:underline">
+            <Link href="/app/settings/integrations" className="text-[var(--brand-700)] hover:underline">
               Add one in Settings
             </Link>
           </p>

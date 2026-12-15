@@ -123,6 +123,16 @@ export async function runTurn(
       `That's ${QUESTIONS_PER_HOUR} questions in the last hour, which is the most I take from one person (it keeps the AI bill sensible). Give it a few minutes and I'm all yours again.`,
     );
   }
+  // The optional hard stop on the AI budget (§357). Every caller (the panel, Slack, the MCP, test
+  // runs) comes through here, so this one check covers them all.
+  const { budgetStopReason } = await import("./budget");
+  const stopped = await budgetStopReason(scope.user.workspaceId);
+  if (stopped) throw new DispatchLimitError(stopped);
+  // The workspace gate (§368), here for the same reason: every caller meets at runTurn. A
+  // suspended business, or one read-only for billing, gets the gate's own words, not an answer.
+  const { workspaceRefusal } = await import("@/server/workspaces/gate");
+  const refused = await workspaceRefusal(scope.user.workspaceId, "write");
+  if (refused) throw new DispatchLimitError(refused);
 
   // ── The conversation ──
   let conversationId: string;
@@ -279,7 +289,7 @@ export async function runTurn(
   const toolCtx = {
     conversationId,
     imagesLeft: MAX_IMAGES_PER_QUESTION - attached.length,
-    // Sources a Super Admin switched off in Settings → Knowledge base (§244).
+    // Sources a Super Admin switched off in Dispatch → Knowledge base (§244).
     disabledSources: disabledSources(stored.disabledSources),
   };
 

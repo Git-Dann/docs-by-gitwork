@@ -1,10 +1,10 @@
 import { apiOk, fromError } from "@/lib/api-response";
 import { requirePlatformAdminOrServerKey } from "@/server/platform/admin";
 import { prisma } from "@/lib/prisma";
-import { ensureBaseRecords } from "@/server/bootstrap";
+import { demoSeedTarget, ensureDemoWorkspace } from "@/server/platform/demo-workspace";
 import { issueCountermark, revokeCountermark } from "@/server/provenance/issue";
 import { SAS_1 } from "@/server/provenance/standard";
-import { DEMO_NAMES, SCENARIOS } from "@/server/provenance/demo-scenarios";
+import { DEMO_NAMES, PROVENANCE_DEMO_ISSUER, PROVENANCE_DEMO_SCAN_VERSION, SCENARIOS } from "@/server/provenance/demo-scenarios";
 
 export const dynamic = "force-dynamic";
 // Six scans, each examined by the real engine, plus a revoke and a supersede.
@@ -33,8 +33,9 @@ export const maxDuration = 120;
 export async function POST(request: Request) {
   try {
     // Platform admins (or the server's own env API key) only, never a workspace's Super Admin (§270).
-    await requirePlatformAdminOrServerKey(request);
-    const { workspace } = await ensureBaseRecords();
+    const actor = await requirePlatformAdminOrServerKey(request);
+    // Into Demo Co (§366), never Gitwork's workspace.
+    const workspace = await ensureDemoWorkspace(actor?.id ?? null);
 
     // Idempotent re-seed. Countermarks are deleted explicitly because `scanId` is a loose
     // id by design (the attestation must survive its scan), so no cascade reaches them.
@@ -57,7 +58,7 @@ export async function POST(request: Request) {
           inputUrl: scenario.url,
           inputGithubRepo: scenario.repo,
           status: "COMPLETED",
-          scanVersion: "demo-2026.07",
+          scanVersion: PROVENANCE_DEMO_SCAN_VERSION,
           healthScore: null,
           completedAt: new Date(),
           checksCompletedAt: new Date(),
@@ -79,7 +80,7 @@ export async function POST(request: Request) {
       let mark = await issueCountermark({
         workspaceId: workspace.id,
         scanId: scan.id,
-        issuerName: "Gitwork (demo)",
+        issuerName: PROVENANCE_DEMO_ISSUER,
       });
 
       // Assert the engine agreed. A demo that quietly shows the wrong grade is worse than
@@ -93,7 +94,7 @@ export async function POST(request: Request) {
         mark = await issueCountermark({
           workspaceId: workspace.id,
           scanId: scan.id,
-          issuerName: "Gitwork (demo)",
+          issuerName: PROVENANCE_DEMO_ISSUER,
         });
       }
 
@@ -102,7 +103,7 @@ export async function POST(request: Request) {
           workspaceId: workspace.id,
           id: mark.id,
           reason: scenario.revokeReason,
-          byName: "Gitwork (demo)",
+          byName: PROVENANCE_DEMO_ISSUER,
         });
       }
 
@@ -118,6 +119,7 @@ export async function POST(request: Request) {
     }
 
     return apiOk({
+      ...demoSeedTarget(workspace.id, actor),
       ok: mismatches.length === 0,
       seeded: issued.length,
       standard: `${SAS_1.id} v${SAS_1.version}`,

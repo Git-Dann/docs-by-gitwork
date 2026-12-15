@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * My work (§282, redrawn in §290): your own to-dos, calm. A rail of places on the left (Inbox,
+ * My work (§282, redrawn in §290): your own to-dos, calm. A rail of places on the left (Unsorted, called Inbox until §372;
  * Today, Upcoming, your lists); on the right a title, one add box and the list. Everything else
  * waits until it's wanted: Board and Calendar sit behind a small switch by the title, list and
  * view options in its ⋯ menu, and an item's day, time, repeat and list are chips that only show
@@ -183,7 +183,7 @@ function Rail({
   const [name, setName] = useState("");
 
   const fixed: { v: MyWorkView; label: string; icon: typeof InboxIcon }[] = [
-    { v: { kind: "inbox" }, label: "Inbox", icon: InboxIcon },
+    { v: { kind: "inbox" }, label: "Unsorted", icon: InboxIcon },
     { v: { kind: "today" }, label: "Today", icon: SunIcon },
     { v: { kind: "upcoming" }, label: "Upcoming", icon: CalendarDaysIcon },
   ];
@@ -274,12 +274,12 @@ function Rail({
 
 function viewTitle(view: MyWorkView, list: MyWorkListDTO | null): string {
   if (view.kind === "list") return list?.name ?? "List";
-  return view.kind === "inbox" ? "Inbox" : view.kind === "today" ? "Today" : "Upcoming";
+  return view.kind === "inbox" ? "Unsorted" : view.kind === "today" ? "Today" : "Upcoming";
 }
 
 function emptyLine(view: MyWorkView): string {
   if (view.kind === "today") return "Nothing left for today.";
-  if (view.kind === "inbox") return "Inbox zero.";
+  if (view.kind === "inbox") return "Nothing unsorted.";
   if (view.kind === "upcoming") return "Nothing planned yet.";
   return "Nothing in this list yet.";
 }
@@ -554,7 +554,7 @@ function PaneMenu({
                 type="button"
                 className={MENU_ITEM_DANGER}
                 onClick={() => {
-                  if (!window.confirm(`Delete “${list.name}”? Its to-dos stay, in your Inbox.`)) return;
+                  if (!window.confirm(`Delete “${list.name}”? Its to-dos stay, in Unsorted.`)) return;
                   remove.mutate(list.id, { onSuccess: onListGone });
                 }}
               >

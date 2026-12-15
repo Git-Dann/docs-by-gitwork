@@ -44,7 +44,7 @@ export async function PATCH(
       if (draft?.type === "REPLY" && conv?.externalId) {
         const conn = await prisma.accountConnection.findFirst({
           where: { clientId: conv.clientId, source: conv.source },
-          include: { channelTokens: true, client: { select: { id: true, name: true, slug: true } } },
+          include: { client: { select: { id: true, name: true, slug: true } } },
         });
 
         const adapter = conn ? getChannelAdapter(conn.source) : null;

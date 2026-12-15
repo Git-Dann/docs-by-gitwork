@@ -15,8 +15,19 @@
  */
 
 import { careHref } from "@/lib/care-links";
+import { dispatchHref } from "@/lib/dispatch/page";
 
-export type NeedsYouSource = "monitors" | "foreman" | "commitments" | "care" | "requests" | "docs" | "pulse" | "dispatch";
+export type NeedsYouSource =
+  | "monitors"
+  | "foreman"
+  | "commitments"
+  | "care"
+  | "requests"
+  | "docs"
+  | "pulse"
+  | "dispatch"
+  | "slack"
+  | "leads";
 
 export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "monitors",
@@ -27,6 +38,9 @@ export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "docs",
   "pulse",
   "dispatch",
+  // The Desk's own lists, folded in (§365): one inbox, not three.
+  "slack",
+  "leads",
 ];
 
 export type NeedsYouSeverity = "critical" | "warn" | "info";
@@ -52,7 +66,7 @@ export const ACTION_LABEL: Record<NeedsYouActionKind, string> = {
   "post-update": "Post update",
   "foreman-dismiss": "Dismiss",
   "foreman-mute": "Mute",
-  "accept-commitment": "Add to my list",
+  "accept-commitment": "Add to My work",
   "dismiss-commitment": "Dismiss",
   "create-task": "Create task",
   "mark-dealt-with": "Mark dealt with",
@@ -114,6 +128,8 @@ export const SOURCE_LABEL: Record<NeedsYouSource, string> = {
   docs: "Docs",
   pulse: "Pulse",
   dispatch: "Dispatch",
+  slack: "Slack",
+  leads: "Leads",
 };
 
 export const SEVERITY_LABEL: Record<NeedsYouSeverity, string> = {
@@ -158,6 +174,10 @@ export function groupHeadline(source: NeedsYouSource, n: number): string {
       return many ? `${n} projects need a look` : "1 project needs a look";
     case "dispatch":
       return many ? `${n} Dispatch reviews` : "1 Dispatch review";
+    case "slack":
+      return many ? `${n} Slack mentions to answer` : "1 Slack mention to answer";
+    case "leads":
+      return many ? `${n} lead follow-ups due` : "1 lead follow-up due";
   }
 }
 
@@ -709,14 +729,45 @@ export interface DispatchReviewInput {
   oldestAt: string | null;
   /** The newest open one, ISO: part of the fingerprint, so a swap (one resolved, one new) still shows. */
   newestAt?: string | null;
+  /** Test questions that failed on the live version in their last run (§364, run nightly). */
+  failingTests?: number;
+  /** When the last of those failures ran, ISO: part of that item's fingerprint. */
+  testsRanAt?: string | null;
 }
 
 /**
- * Super Admins (§305): rated answers waiting in Settings → Dispatch → Tuning. One item, not one
+ * Super Admins (§305): rated answers waiting in Dispatch → Tuning. One item, not one
  * per rating: the audit is where they're worked through. Its fingerprint is the count, so a
  * snoozed item comes back when another arrives.
  */
 export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
+  return [...reviewItems(r), ...testItems(r)];
+}
+
+/** Test questions failing on what's live (§364): the nightly run found Dispatch answering wrong. */
+function testItems(r: DispatchReviewInput): NeedsYouItem[] {
+  const n = r.failingTests ?? 0;
+  if (n <= 0) return [];
+  return [
+    {
+      ...base(),
+      id: "dispatch:tests",
+      source: "dispatch" as const,
+      severity: "warn" as const,
+      title: n === 1 ? "A Dispatch test question is failing" : `${n} Dispatch test questions are failing`,
+      detail: "On the live version, in the nightly run",
+      why: "A question you wrote down with the answer it must give no longer gets that answer",
+      clientName: null,
+      // Opens Tune Dispatch on its Test questions (§371), not the audit.
+      href: `${dispatchHref("tuning")}?view=tests`,
+      action: "Review",
+      since: r.testsRanAt ?? null,
+      fingerprint: `tests:${n}:${r.testsRanAt ?? ""}`,
+    },
+  ];
+}
+
+function reviewItems(r: DispatchReviewInput): NeedsYouItem[] {
   if (r.open <= 0) return [];
   const gaps = [r.noAnswer ? `${r.noAnswer} it couldn't answer` : null, r.lowConfidence ? `${r.lowConfidence} it wasn't sure of` : null].filter(Boolean);
   return [
@@ -729,7 +780,7 @@ export function dispatchItems(r: DispatchReviewInput): NeedsYouItem[] {
       detail: gaps.length ? `Includes ${gaps.join(" and ")}` : "Rated not helpful by the person who asked",
       why: "Someone rated an answer not helpful, or sent in one Dispatch couldn't give",
       clientName: null,
-      href: "/app/settings/tuning",
+      href: dispatchHref("tuning"),
       action: "Review",
       since: r.oldestAt,
       fingerprint: `${r.open}:${r.newestAt ?? ""}`,
@@ -743,4 +794,80 @@ export function allClearLine(checked: NeedsYouSource[]): string {
   const names = checked.map((s) => SOURCE_LABEL[s]);
   const list = names.length === 1 ? names[0] : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`;
   return `Nothing needs you. Checked ${list}.`;
+}
+
+export type SlackMentionInput = {
+  /** `${clientSlug}:${ts}`, as the Desk had it. */
+  id: string;
+  author: string;
+  text: string;
+  /** ISO. */
+  ts: string;
+  clientName: string;
+  link: string | null;
+};
+
+/**
+ * Slack messages from the last day that @mention the person and that they haven't answered (§365).
+ * The Desk had its own "Needs you today" list for these, with dismissals kept in the browser;
+ * here they snooze and dismiss like everything else, on every device.
+ */
+export function slackItems(rows: SlackMentionInput[], now: Date): NeedsYouItem[] {
+  return rows.map((m) => ({
+    ...base(),
+    id: `slack:${m.id}`,
+    source: "slack" as const,
+    severity: "info" as const,
+    title: `${m.author} mentioned you`,
+    detail: m.text.length > 160 ? `${m.text.slice(0, 157)}...` : m.text,
+    why: `An @mention in ${m.clientName}'s channel ${sinceWords(m.ts, now) ?? "just now"} ago, with no reply from you since`,
+    clientName: m.clientName,
+    href: m.link ?? "/app",
+    action: m.link ? "Reply in Slack" : "Open",
+    since: m.ts,
+    fingerprint: "1",
+  }));
+}
+
+export type LeadActionInput = {
+  id: string;
+  title: string;
+  /** ISO. Null means no date, which never makes an item. */
+  dueAt: string | null;
+  leadName: string;
+  leadSlug: string;
+  stageLabel: string | null;
+};
+
+/**
+ * Sales follow-ups the person owns on a lead, once they're due (§365). They were only on the
+ * Desk's Tasks tab, so a follow-up waited for someone to open it.
+ */
+export function leadItems(rows: LeadActionInput[], now: Date): NeedsYouItem[] {
+  const endOfToday = new Date(now);
+  endOfToday.setHours(23, 59, 59, 999);
+  const out: NeedsYouItem[] = [];
+  for (const a of rows) {
+    if (!a.dueAt) continue;
+    const due = Date.parse(a.dueAt);
+    if (!Number.isFinite(due) || due > endOfToday.getTime()) continue;
+    const overdueDays = Math.floor((now.getTime() - due) / 86_400_000);
+    const overdue = overdueDays >= 1;
+    out.push({
+      ...base(),
+      id: `leads:${a.id}`,
+      source: "leads",
+      severity: overdue ? "warn" : "info",
+      title: a.title,
+      detail: [a.leadName, a.stageLabel].filter(Boolean).join(" · "),
+      why: overdue ? `A follow-up you own, ${plural(overdueDays, "day")} overdue` : "A follow-up you own, due today",
+      clientName: a.leadName,
+      href: `/app/portal/${a.leadSlug}`,
+      action: "Open lead",
+      since: a.dueAt,
+      // Another day overdue brings a snoozed one back.
+      fingerprint: String(Math.max(overdueDays, 0)),
+    });
+  }
+  return out;
 }

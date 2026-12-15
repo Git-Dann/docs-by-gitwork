@@ -14,6 +14,7 @@ import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { ForbiddenError } from "@/server/auth/effective-user";
 import { recomputeMember } from "@/server/permissions";
 import { queueSeatSync } from "@/server/billing/workspace-billing";
+import { assertSeatAvailable, seatRefusal } from "@/server/billing/seats";
 import { applyInviteDeveloperFlag } from "@/server/staff";
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
 import { canManageRole, normalizeOverrides, type PermissionOverrides, type RoleId } from "@/types/auth";
@@ -171,6 +172,8 @@ export async function restoreMember(memberId: string, actor: MemberActor) {
       `This person was archived more than ${ARCHIVE_RETENTION_DAYS} days ago and can no longer be restored. Reinstate them instead.`,
     );
   }
+  // Restoring takes a seat back (§368).
+  await assertSeatAvailable(actor.workspaceId);
 
   const restored = await prisma.workspaceMember.update({
     where: { id: memberId },
@@ -213,6 +216,8 @@ export async function reinstateMemberByEmail(email: string, role: RoleId, actor:
   // role chosen now and no old per-person overrides — what a fresh membership would have.
   // Before this, Restore refused ("reinstate instead") and reinstate refused ("use Restore"),
   // so nobody past the window could ever be brought back.
+  // Either way below, they take a seat again (§368).
+  await assertSeatAvailable(workspace.id);
   if (existing) {
     await prisma.workspaceMember.update({
       where: { id: existing.id },
@@ -420,6 +425,9 @@ export async function createInvite(
   if (opts.role && !canManageRole(opts.inviterRole ?? "", opts.role)) {
     throw new ForbiddenError("You can't invite someone with that role.");
   }
+  // No link that can't work: once every seat is taken, inviting waits until one is free (§368).
+  // Accepting checks again, because several invites can be out at once.
+  await assertSeatAvailable(workspaceId);
   const email = opts.email ? normaliseEmail(opts.email) : null;
   if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
     throw Object.assign(new Error("Enter a valid email, or leave it blank."), { status: 400 });
@@ -497,6 +505,8 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
     where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
     select: { id: true },
   });
+  // A new member takes a seat (§368). The invite stays PENDING, so it works once one is free.
+  if (!alreadyMember && (await seatRefusal(invite.workspaceId))) return { ok: false, reason: "seats_full" };
   const member = await prisma.workspaceMember.upsert({
     where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
     update: {},
@@ -552,6 +562,8 @@ export async function acceptInviteWithPassword(input: {
       error: "That email already has a Foundry account. Sign in first, then open this link again.",
     };
   }
+  // A seat first, before any account is made (§368).
+  if (await seatRefusal(invite.workspaceId)) return { ok: false, status: 409, error: INVITE_REFUSAL_MESSAGE.seats_full };
 
   const user = await prisma.user.create({
     data: {

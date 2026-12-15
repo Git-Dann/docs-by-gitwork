@@ -40,7 +40,7 @@ if (!SECRET) {
 }
 
 // The seeded identity (tests/isolation/fixtures.ts, business A, which holds the Gitwork slug).
-const USER = { id: 'iso-a-user', email: 'iso-a@iso-a.test', name: 'ISO-A-user', workspaceId: 'iso-a-ws' }
+const USER = { id: 'cisoauser', email: 'iso-a@iso-a.test', name: 'ISO-A-user', workspaceId: 'cisoaws' } // cuid-shaped since §369
 const CLIENT_SLUG = 'iso-a-client'
 
 export const PAGES = [

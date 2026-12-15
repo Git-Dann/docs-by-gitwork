@@ -54,11 +54,22 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
     // VPS .env, the Gmail account the e-sign emails already send from). Without this,
     // every workspace email was skipped until someone filled in Settings, silently.
     if (!ws?.emailProvider && !ws?.emailApiKey) {
+      const isGitwork = ws?.slug === HOME_WORKSPACE_SLUG;
+      // Another business, or a sign-up with no business yet, goes through Foundry's own
+      // platform sender when one is set (§372), so Gitwork's mailbox only ever sends
+      // Gitwork's mail. Until it is set, the old route below still delivers.
+      const platform = isGitwork ? null : platformSender();
+      if (platform) {
+        const from = ws ? viaFoundryFrom(ws.name ?? "", platform.from) : platform.from;
+        return platform.kind === "resend"
+          ? await sendViaResend(platform.apiKey, { from, replyTo, toList, msg })
+          : await sendViaSmtp(platform, { from, replyTo, toList, msg });
+      }
       const env = envSmtp();
       if (!env) return { ok: false, error: "Email is not configured: set it in Settings → Integrations → Email" };
       // Another business's email goes out as "{its name} via Foundry", from the server's own
       // address (§273). Gitwork's keeps SMTP_FROM exactly.
-      const from = ws?.slug && ws.slug !== HOME_WORKSPACE_SLUG ? viaFoundryFrom(ws.name ?? "", env.from) : env.from;
+      const from = ws?.slug && !isGitwork ? viaFoundryFrom(ws.name ?? "", env.from) : env.from;
       return await sendViaSmtp(env, { from, replyTo, toList, msg });
     }
 
@@ -86,30 +97,7 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
     if (!resendKey) {
       return { ok: false, error: "Workspace email is not configured: no Resend API key" };
     }
-    const res = await fetch("https://api.resend.com/emails", {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${resendKey}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({
-        from,
-        to: toList,
-        subject: msg.subject,
-        html: msg.html,
-        text: msg.text,
-        reply_to: replyTo,
-        ...(msg.attachments?.length
-          ? { attachments: msg.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64") })) }
-          : {}),
-      }),
-    });
-    if (!res.ok) {
-      const body = await res.text();
-      return { ok: false, error: `Resend ${res.status}: ${body.slice(0, 200)}` };
-    }
-    const data = (await res.json()) as { id?: string };
-    return { ok: true, id: data.id ?? "" };
+    return await sendViaResend(resendKey, { from, replyTo, toList, msg });
   } catch (err) {
     return {
       ok: false,
@@ -119,6 +107,57 @@ export async function sendWorkspaceEmail(msg: EmailMessage): Promise<SendResult>
 }
 
 type SmtpServer = { host: string; port: number; user: string; pass: string };
+
+type Envelope = { from: string; replyTo: string | undefined; toList: string[]; msg: EmailMessage };
+
+async function sendViaResend(apiKey: string, { from, replyTo, toList, msg }: Envelope): Promise<SendResult> {
+  const res = await fetch("https://api.resend.com/emails", {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${apiKey}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({
+      from,
+      to: toList,
+      subject: msg.subject,
+      html: msg.html,
+      text: msg.text,
+      reply_to: replyTo,
+      ...(msg.attachments?.length
+        ? { attachments: msg.attachments.map((a) => ({ filename: a.filename, content: Buffer.from(a.content).toString("base64") })) }
+        : {}),
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    return { ok: false, error: `Resend ${res.status}: ${body.slice(0, 200)}` };
+  }
+  const data = (await res.json()) as { id?: string };
+  return { ok: true, id: data.id ?? "" };
+}
+
+export type PlatformSender =
+  | { kind: "resend"; apiKey: string; from: string }
+  | ({ kind: "smtp"; from: string } & SmtpServer);
+
+/**
+ * Foundry's own sending account for businesses that haven't set up their own (§372): a Resend
+ * key (`PLATFORM_EMAIL_RESEND_API_KEY`) or an SMTP account (`PLATFORM_SMTP_HOST`, `_PORT`,
+ * `_USER`, `_PASSWORD`), always with `PLATFORM_EMAIL_FROM` (an address on a domain that account
+ * may send for). Null until both a sender and a from address are set.
+ */
+export function platformSender(env: Record<string, string | undefined> = process.env): PlatformSender | null {
+  const from = env.PLATFORM_EMAIL_FROM?.replace(/\\/g, "").trim();
+  if (!from) return null;
+  const apiKey = env.PLATFORM_EMAIL_RESEND_API_KEY?.trim();
+  if (apiKey) return { kind: "resend", apiKey, from };
+  const user = env.PLATFORM_SMTP_USER?.trim();
+  const pass = env.PLATFORM_SMTP_PASSWORD?.trim();
+  const host = env.PLATFORM_SMTP_HOST?.trim();
+  if (!user || !pass || !host) return null;
+  return { kind: "smtp", host, port: Number(env.PLATFORM_SMTP_PORT) || 587, user, pass, from };
+}
 
 /**
  * `"Acme via Foundry" <the server's address>`: the business's name, Foundry's mailbox. The address
@@ -144,7 +183,7 @@ export function envSmtp(env: Record<string, string | undefined> = process.env): 
 
 async function sendViaSmtp(
   server: SmtpServer,
-  { from, replyTo, toList, msg }: { from: string; replyTo: string | undefined; toList: string[]; msg: EmailMessage },
+  { from, replyTo, toList, msg }: Envelope,
 ): Promise<SendResult> {
   const { host, port, user, pass } = server;
   const transport = nodemailer.createTransport({

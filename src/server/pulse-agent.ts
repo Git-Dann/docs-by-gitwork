@@ -19,6 +19,7 @@ import { collectorCoverage } from "@/server/pulse-checks/collector-health";
 import { evaluateReleaseGate, resolveGatePolicy, withScanIncomplete } from "@/server/pulse-checks/release-decision";
 import { detectStoreTarget, isPlaceholderStoreName, resolveScanPlatform, storeSubjectLabel } from "@/lib/pulse-store-url";
 import type { PulseScanCheckInput, GateEvaluationRecord, ScoreBreakdown } from "@/types/pulse";
+import type { CheckPolicy } from "@/server/check-config";
 
 export interface AgentVerdict {
   url: string;
@@ -291,6 +292,8 @@ export async function runAgentScan(input: {
   platform?: string;
   targetMarkets?: string[];
   gatePolicyId?: string;
+  /** The calling business's own check settings (§368), so its verdict matches its in-app scans. */
+  checkPolicy?: CheckPolicy;
 }): Promise<AgentVerdict> {
   const markets = (input.targetMarkets ?? []).filter(isJurisdictionCode) as JurisdictionCode[];
   const inputType = input.githubRepo ? "GITHUB_REPO" : "URL";
@@ -303,6 +306,7 @@ export async function runAgentScan(input: {
       platform: input.platform,
       includePageSpeed: false, // fast + no PSI quota; agents want a quick verdict
       targetMarkets: markets.length > 0 ? markets : undefined,
+      checkPolicy: input.checkPolicy,
       // skipUrlGuard left false — external agents must pass the SSRF guard.
     });
     const verdict = buildAgentVerdict({

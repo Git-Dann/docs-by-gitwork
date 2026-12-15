@@ -45,6 +45,7 @@ vi.mock("@/lib/prisma", () => {
 
 import { requireAuthedUser } from "@/server/auth/effective-user";
 import { PaymentRequiredError, assertBillingAllowsRequest } from "../enforce";
+import { WorkspaceSuspendedError } from "@/server/workspaces/gate";
 
 const LAPSED = { billingStatus: "TRIALING", trialEndsAt: new Date(Date.now() - 86_400_000), pastDueSince: null };
 const post = (path = "/api/tasks") => new Request(`https://foundry.test${path}`, { method: "POST" });
@@ -105,6 +106,35 @@ describe("a lapsed trial is read-only", () => {
 
   it("is not gated while billing is off, because nobody could pay", async () => {
     vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    await expect(requireAuthedUser(post())).resolves.toMatchObject({ id: "u1" });
+  });
+});
+
+describe("a suspended business is refused everywhere but signing in and out (§368)", () => {
+  beforeEach(() => {
+    state.workspace = { slug: "acme", billingStatus: "ACTIVE", suspendedAt: new Date() };
+  });
+
+  it("refuses reads and writes with a 403, and not as a billing problem", async () => {
+    for (const req of [get(), post(), post("/api/billing/checkout"), get("/api/account/workspaces")]) {
+      const err = await requireAuthedUser(req).catch((e) => e);
+      expect(err).toBeInstanceOf(WorkspaceSuspendedError);
+      expect(err.status).toBe(403);
+      expect(err.message).toContain("This business is suspended");
+    }
+  });
+
+  it("still lets them sign out", async () => {
+    await expect(requireAuthedUser(post("/api/auth/signout"))).resolves.toMatchObject({ id: "u1" });
+  });
+
+  it("is refused even with billing off: a suspension is not a billing decision", async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    await expect(requireAuthedUser(get())).rejects.toBeInstanceOf(WorkspaceSuspendedError);
+  });
+
+  it("never applies to Gitwork, even with the column set", async () => {
+    state.workspace = { slug: "gitwork", suspendedAt: new Date() };
     await expect(requireAuthedUser(post())).resolves.toMatchObject({ id: "u1" });
   });
 });

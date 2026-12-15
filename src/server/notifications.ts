@@ -191,7 +191,17 @@ async function resolveRecipients(input: DispatchInput): Promise<string[]> {
   let applyClientScope = false;
 
   if (target.kind === "users") {
-    userIds = target.userIds;
+    // Named recipients are still members of THIS workspace (§355). An id from another business
+    // (a task assignee taken from a request body, a mention) used to be notified as given.
+    const named = [...new Set(target.userIds.filter(Boolean))];
+    userIds = named.length
+      ? (
+          await prisma.workspaceMember.findMany({
+            where: { workspaceId: input.workspaceId, userId: { in: named }, ...ACTIVE_MEMBER },
+            select: { userId: true },
+          })
+        ).map((m) => m.userId)
+      : [];
   } else {
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: input.workspaceId, ...ACTIVE_MEMBER },

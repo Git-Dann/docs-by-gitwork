@@ -178,8 +178,9 @@ export interface CompleteArgs {
   tier?: "light" | "standard";
   /**
    * Optional attribution context — when provided, the call's token usage/cost is logged
-   * (fire-and-forget) to AiUsageLog for the Super-Admin analytics dashboard. Omit it and the
-   * call is not logged (back-compat for callers that don't have a workspace/user in scope).
+   * (fire-and-forget) to AiUsageLog for the Super-Admin analytics dashboard, and the business's
+   * AI budget hard stop is checked first (§376). Omit it and neither happens: a call with no
+   * workspace in scope is not counted against any budget, so pass it whenever there is one.
    */
   usageContext?: AiUsageContext;
 }
@@ -195,6 +196,20 @@ export interface CompleteArgs {
 export async function completeText({ config, system, user, maxTokens = 1024, tier = "standard", usageContext }: CompleteArgs): Promise<string> {
   if (!config.apiKey) {
     throw new Error("No AI API key configured. Add one in Settings → Integrations.");
+  }
+  // §376: the AI budget's hard stop. Known only when the caller says whose call this is, which
+  // is why every caller passes a usageContext (ai-budget-gate-coverage.test.ts checks).
+  if (usageContext?.workspaceId) {
+    const { assertAiBudget } = await import("@/server/ai-budget-gate");
+    await assertAiBudget(usageContext.workspaceId);
+  }
+  // §353: a LOCAL server is called at whatever URL the business saved. Re-checked here, where
+  // the workspace is known, so an address re-pointed into a private network is refused.
+  if (config.provider === "LOCAL" && usageContext?.workspaceId) {
+    const { safeLocalLlmUrl } = await import("@/server/outbound-url");
+    if (!(await safeLocalLlmUrl(config.baseUrl, usageContext.workspaceId))) {
+      throw new Error("The local AI server must be a public address on the internet. Change it in Settings → Integrations.");
+    }
   }
 
   const model = (tier === "light" && LIGHT_MODELS[config.provider]) ? LIGHT_MODELS[config.provider]! : config.model;

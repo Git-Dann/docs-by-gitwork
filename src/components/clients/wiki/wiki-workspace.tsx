@@ -1725,7 +1725,19 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (activeSection === "intake") {
       return (
         <>
-          <WikiBlockersSection blockers={wiki!.blockers} mode="internal" />
+          <WikiBlockersSection
+            blockers={wiki!.blockers}
+            mode="internal"
+            setup={
+            wiki!.launchpad?.enabled && wiki!.launchpad.assigned
+              ? {
+                  needed: wiki!.launchpad.completeness.needed,
+                  outstanding: wiki!.launchpad.completeness.outstanding,
+                  onOpen: availableSections.includes("launchpad") ? () => setActiveSection("launchpad") : undefined,
+                }
+              : null
+          }
+          />
           {wiki!.intakeEnabled ? (
             <WikiIntakeSection
               slug={slug}

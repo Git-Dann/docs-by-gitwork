@@ -24,10 +24,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { DeskHandle } from "./desk-shared";
 import { DESK_TABS, DESK_TAB_LABELS, type DeskTab } from "@/types/desk";
 import { DeskToday } from "./desk-today";
-import { DeskTasks } from "./desk-tasks";
 import { DeskMeetings } from "./desk-meetings";
-import { DeskInbox } from "./desk-inbox";
-import { DeskAlerts } from "./desk-alerts";
 import { DeskMyWorkLink } from "@/components/my-work/desk-my-work";
 
 const STORAGE_KEY = "gitwork.desk.v1"; // localStorage: remembers the last tab long-term
@@ -141,7 +138,7 @@ export function DeskDrawer({ sidebarCollapsed = false }: { sidebarCollapsed?: bo
   const showPanel = open && isDesktop;
   const showSheet = open && !isDesktop;
   // HQ has its own Desk tab (§275), so the collapsed bar would repeat it there. Only the bar
-  // goes: ⌘J still opens the full drawer on HQ, for Inbox, Meetings and Alerts.
+  // goes: ⌘J still opens the full drawer on HQ, for Mail, Meetings and Alerts.
   const showBar = !open && !isDeskTabPage(pathname);
 
   return (
@@ -198,7 +195,7 @@ export function DeskDrawer({ sidebarCollapsed = false }: { sidebarCollapsed?: bo
             {/* @container: desk rows stack on the panel's own width, not the viewport
                 (the panel is far narrower than the screen — viewport breakpoints misfire). */}
             <div className="@container mx-auto max-w-5xl px-6 py-2">
-              <DeskBody tab={tab} onNavigate={setTab} />
+              <DeskBody tab={tab} />
               <DeskFooter />
             </div>
           </div>
@@ -220,7 +217,7 @@ export function DeskDrawer({ sidebarCollapsed = false }: { sidebarCollapsed?: bo
           titleId="desk-sheet-title"
         />
         <div className="@container min-h-0 flex-1 overflow-auto px-4 py-2">
-          <DeskBody tab={tab} onNavigate={setTab} />
+          <DeskBody tab={tab} />
           <DeskFooter />
         </div>
       </Modal>
@@ -253,7 +250,7 @@ function DeskHeader({
           {WORDMARK}
         </span>
       </span>
-      <div className="flex min-w-0 flex-1 items-center justify-between gap-0.5 sm:justify-start sm:gap-1">
+      <div className="flex min-w-0 flex-1 items-center justify-start gap-1">
         {DESK_TABS.map((t) => (
           <button
             key={t}
@@ -294,24 +291,18 @@ function DeskFooter() {
         className="text-[11px] tracking-[0.3px] text-[var(--text-4)]"
         style={{ fontFamily: "var(--font-mono)" }}
       >
-        {WORDMARK} — your tasks, meetings &amp; mail, in one place.
+        {WORDMARK}: your day and your meetings. Your list is My work; what needs you is Needs you.
       </p>
     </div>
   );
 }
 
-function DeskBody({ tab, onNavigate }: { tab: DeskTab; onNavigate: (t: DeskTab) => void }) {
+function DeskBody({ tab }: { tab: DeskTab }) {
   switch (tab) {
     case "TODAY":
-      return <DeskToday onNavigate={onNavigate} />;
-    case "TASKS":
-      return <DeskTasks />;
+      return <DeskToday />;
     case "MEETINGS":
       return <DeskMeetings />;
-    case "INBOX":
-      return <DeskInbox />;
-    case "ALERTS":
-      return <DeskAlerts />;
     default:
       return null;
   }

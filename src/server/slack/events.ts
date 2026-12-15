@@ -33,6 +33,7 @@ import { stripBotMention } from "@/server/dispatch/resolve";
 import { buildDispatchAnswer, buildDispatchNotice } from "./blocks";
 import { conversationsInfo, openDirectMessage, postMessage } from "./client";
 import { askerProblemMessage, resolveSlackAskerDetailed } from "./asker";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 
 // ─── Envelope types ─────────────────────────────────────────────────────────
 
@@ -177,6 +178,19 @@ export async function handleSlackEvent(args: HandleEventArgs): Promise<void> {
   }
 
   try {
+    // The workspace gate (§368): a suspended business, or one read-only for billing, gets one
+    // plain line saying so, never an answer (an answer costs AI money and may write).
+    const refusal = await workspaceRefusal(workspaceId, "write");
+    if (refusal) {
+      const notice = buildDispatchNotice(refusal);
+      await postMessage(botToken, { channel: event.channel, ...(replyThreadTs ? { thread_ts: replyThreadTs } : {}), text: notice.text, blocks: notice.blocks });
+      await prisma.dispatchExchange.update({
+        where: { id: exchangeId },
+        data: { status: "error", error: "workspace:refused", latencyMs: Date.now() - startedAt, answeredAt: new Date() },
+      });
+      return;
+    }
+
     const isExternal = await isExternalChannel(botToken, event.channel, event.channel_type);
     const resolved = await resolveSlackAskerDetailed(botToken, workspaceId, event.user ?? null);
     const asker = "user" in resolved ? resolved.user : null;

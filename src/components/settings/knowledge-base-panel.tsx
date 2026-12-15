@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Settings → Knowledge base (Super Admins, §244): Dispatch's second brain on one page. Dan, 9 Dec
+ * Dispatch → Knowledge base (Super Admins, §244): Dispatch's second brain on one page. Dan, 9 Dec
  * 2026: "a knowledge base… an ingest diagram, table and structure of how this is all connected
  * and working, and when it was last synced, where its integrations are… add more/less
  * integrations… a data pool".
@@ -38,6 +38,7 @@ import {
 import { PLANNED_SOURCES } from "@/lib/dispatch/sources";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { ConnectionStatus, DISPATCH_SETTINGS_KEY } from "@/components/settings/dispatch-settings-panel";
+import { dispatchHref } from "@/lib/dispatch/page";
 import { Switch } from "@/components/ui/switch";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
@@ -88,14 +89,15 @@ const SOURCE_ICON: Record<string, ComponentType<SVGProps<SVGSVGElement>>> = {
 };
 
 /**
- * The overview: how it fits together, then every source. The Library of uploads is its own Settings
- * tab since 10 Dec 2026 (/app/settings/library); an old ?tab=library link to this page is sent there.
+ * The overview: how it fits together, then every source. The Library of uploads is its own tab since
+ * 10 Dec 2026, on Dispatch's page since §371 (/app/dispatch/library); an old ?tab=library link to
+ * this page is sent there.
  */
 export function KnowledgeBasePanel() {
   const router = useRouter();
   useEffect(() => {
     if (window.location.pathname.startsWith("/app/") && new URLSearchParams(window.location.search).get("tab") === "library") {
-      router.replace("/app/settings/library");
+      router.replace(dispatchHref("library"));
     }
   }, [router]);
   return <KnowledgeOverview />;

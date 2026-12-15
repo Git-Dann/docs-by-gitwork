@@ -10,7 +10,9 @@
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { AppOverview } from "@/components/app-overview";
+import { HqHeader, greetingPart, type HqPlace } from "@/components/dashboard/hq-header";
 import { DemoShell } from "@/components/demo/demo-shell";
+import { DEMO_HQ_PLACES } from "@/components/demo/demo-hq-places";
 
 const DEMO_ADMIN = {
   id: "demo-admin",
@@ -32,10 +34,23 @@ function SeedAdmin({ children }: { children: React.ReactNode }) {
   return ready ? <>{children}</> : null;
 }
 
+/**
+ * HQ's header as the real (hq) layout draws it (§286): date, greeting and the place cards. The
+ * demo used to render AppOverview without it, so its HQ didn't look like the live one (§354).
+ */
+export function DemoHqHeader({ active }: { active: HqPlace }) {
+  return (
+    <div className="mb-5">
+      <HqHeader active={active} places={DEMO_HQ_PLACES} title={`${greetingPart()}, ${DEMO_ADMIN.name.split(" ")[0]}`} />
+    </div>
+  );
+}
+
 export function DemoHq() {
   return (
     <DemoShell active="Foundry HQ" title="Foundry HQ" subtitle="Your workspace at a glance">
       <SeedAdmin>
+        <DemoHqHeader active="dashboard" />
         <AppOverview />
       </SeedAdmin>
     </DemoShell>

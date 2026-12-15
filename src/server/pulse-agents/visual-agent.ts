@@ -15,6 +15,7 @@ import type { VisualAgentInsights } from "@/types/pulse";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { assertScannableUrl, guardBrowserRequests } from "@/server/pulse-lite/url-guard";
 import { UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
+import { aiBudgetStop } from "@/server/ai-budget-gate";
 
 type AiConfig = { provider: "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null };
 
@@ -96,6 +97,7 @@ async function captureScreenshot(url: string): Promise<CaptureResult> {
 
 async function analyseScreenshot(base64Png: string, aiConfig: AiConfig, workspaceId?: string): Promise<VisionResult | null> {
   if (!aiConfig.apiKey) return null;
+  if (workspaceId && (await aiBudgetStop(workspaceId))) return null; // §376: best-effort, so just skip
   try {
     const client = new Anthropic({ apiKey: aiConfig.apiKey, timeout: VISION_TIMEOUT_MS, maxRetries: 1 });
     const messages: Anthropic.MessageParam[] = [

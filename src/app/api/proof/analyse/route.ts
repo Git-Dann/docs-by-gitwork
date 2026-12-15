@@ -8,6 +8,7 @@ import { getEffectiveUserOrNull, canComputeAiFor } from "@/server/auth/effective
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { aiKeyFor } from "@/server/ai-keys";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertAiBudget, isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 export const dynamic = "force-dynamic";
 
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
       inputsHash,
       canCompute: canComputeAiFor(await getEffectiveUserOrNull(request)),
       compute: async () => {
+        await assertAiBudget(workspace.id); // §376: inside compute, so a cached analysis still shows
         const client = new Anthropic({ apiKey });
         const t0 = Date.now();
         const message = await client.messages.create({
@@ -149,6 +151,7 @@ export async function POST(request: Request) {
     }
     return NextResponse.json({ analysis: result.response, cached: result.cached });
   } catch (err) {
+    if (isAiBudgetStopped(err)) return NextResponse.json({ error: err.message }, { status: err.status });
     const message = err instanceof Error ? err.message : "Unknown error";
     return NextResponse.json({ error: `AI request failed: ${message}` }, { status: 502 });
   }

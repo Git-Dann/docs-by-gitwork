@@ -38,6 +38,7 @@
   "exclude": [
     "node_modules",
     "vendor",
+    ".claude",
     "**/* 2.ts",
     "**/* 2.tsx",
     "**/* 2.mts"

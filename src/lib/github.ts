@@ -6,6 +6,28 @@ import {
   type GithubCacheStore,
 } from "./github-cache";
 
+/**
+ * Which GitHub token this call uses (§353). The server's GITHUB_TOKEN is Gitwork's GitHub account,
+ * so work done for another business must not read with it. src/server/github-scope.ts runs that
+ * work inside a scope that names the business's own token (or none); outside a scope the env
+ * token is used, as before. Kept as a registered hook so this file stays importable from the
+ * browser bundle, where node:async_hooks does not exist.
+ */
+type ScopedTokenResolver = () => { token: string | null } | undefined;
+let scopedTokenResolver: ScopedTokenResolver | null = null;
+
+/** Server only: src/server/github-scope.ts registers its scope here. */
+export function registerGithubTokenScope(resolver: ScopedTokenResolver): void {
+  scopedTokenResolver = resolver;
+}
+
+/** The token for this call: the scope's when inside one, else the server's. Never logged. */
+export function githubToken(): string | undefined {
+  const scoped = scopedTokenResolver?.();
+  if (scoped) return scoped.token ?? undefined;
+  return process.env.GITHUB_TOKEN?.trim() || undefined;
+}
+
 const GITHUB_API_BASE = "https://api.github.com";
 const GITHUB_GRAPHQL = "https://api.github.com/graphql";
 
@@ -21,7 +43,7 @@ export class GitHubRequestError extends Error {
 
 /** True when a GitHub token is configured. Never returns the value itself. */
 export function hasGithubToken(): boolean {
-  return Boolean(process.env.GITHUB_TOKEN?.trim());
+  return Boolean(githubToken());
 }
 
 // Warn once per process when GitHub is used with no token. Without this the failure
@@ -31,7 +53,7 @@ export function hasGithubToken(): boolean {
 let warnedNoToken = false;
 
 export function githubHeaders() {
-  const token = process.env.GITHUB_TOKEN?.trim();
+  const token = githubToken();
 
   if (!token && !warnedNoToken) {
     warnedNoToken = true;
@@ -140,7 +162,7 @@ export async function githubRequest<T>(path: string, opts: { token?: string } = 
   const baseHeaders: Record<string, string> = opts.token
     ? { ...githubHeaders(), Authorization: `Bearer ${opts.token}` }
     : githubHeaders();
-  const key = cacheKey(url, baseHeaders.Accept, tokenIdentity(opts.token ?? process.env.GITHUB_TOKEN));
+  const key = cacheKey(url, baseHeaders.Accept, tokenIdentity(opts.token ?? githubToken()));
   // Memory, then the persistent store (bounded by a short timeout, never throws).
   const stored = await conditionalCache.lookup(key);
   const conditional: Record<string, string> = {};
@@ -213,7 +235,7 @@ export async function githubGraphQL<T>(
   query: string,
   variables?: Record<string, unknown>,
 ): Promise<T> {
-  const token = process.env.GITHUB_TOKEN?.trim();
+  const token = githubToken();
   if (!token) throw new GitHubRequestError("GITHUB_NO_TOKEN", "GITHUB_TOKEN is required for GraphQL queries.");
 
   const response = await fetch(GITHUB_GRAPHQL, {

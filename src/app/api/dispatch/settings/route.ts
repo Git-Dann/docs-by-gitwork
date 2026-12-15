@@ -1,9 +1,10 @@
 /**
- * GET / PATCH /api/dispatch/settings — Settings → Dispatch (§156). Super Admins only.
+ * GET / PATCH /api/dispatch/settings — Dispatch → Settings (§156). Super Admins only.
  *
  *   assistantEnabled  the release switch for the assistant (app panel + Slack)
  *   budgetUsd         the AI budget the hourly check alerts against (50/80/95%)
  *   budgetSince       YYYY-MM-DD to count a one-off pot from; null for each calendar month
+ *   budgetHardStop    stop all of the business's AI once spend reaches the budget (§357, §376); off by default
  *   figmaToken        a Figma personal access token; checked with Figma before it is saved,
  *                     stored encrypted, never sent back (only whether one is set)
  *   anthropicAdminKey an Anthropic Admin key (sk-ant-admin…), so the budget uses Anthropic's
@@ -79,11 +80,12 @@ const patchSchema = z
       .regex(/^\d{4}-\d{2}-\d{2}$/)
       .nullable()
       .optional(),
+    budgetHardStop: z.boolean().optional(),
     /** A new token; null removes it. */
     figmaToken: z.string().trim().min(10).max(200).nullable().optional(),
     /** A new Anthropic Admin key; null removes it. */
     anthropicAdminKey: z.string().trim().min(20).max(300).nullable().optional(),
-    /** Knowledge sources switched off (Settings → Knowledge base, §244); unknown ids are dropped. */
+    /** Knowledge sources switched off (Dispatch → Knowledge base, §244); unknown ids are dropped. */
     disabledSources: z.array(z.string().max(40)).max(20).optional(),
   })
   .strict();
@@ -100,6 +102,7 @@ export async function PATCH(req: Request) {
     if (body.assistantEnabled !== undefined) nextConfig.assistantEnabled = body.assistantEnabled;
     if (body.budgetUsd !== undefined) nextConfig.budgetUsd = body.budgetUsd;
     if (body.budgetSince !== undefined) nextConfig.budgetSince = body.budgetSince;
+    if (body.budgetHardStop !== undefined) nextConfig.budgetHardStop = body.budgetHardStop;
     if (body.disabledSources !== undefined) {
       const { disabledSources } = await import("@/lib/dispatch/sources");
       nextConfig.disabledSources = disabledSources(body.disabledSources);
@@ -145,11 +148,14 @@ export async function PATCH(req: Request) {
         ...(body.assistantEnabled !== undefined ? { assistantEnabled: body.assistantEnabled } : {}),
         ...(body.budgetUsd !== undefined ? { budgetUsd: body.budgetUsd } : {}),
         ...(body.budgetSince !== undefined ? { budgetSince: body.budgetSince } : {}),
+        ...(body.budgetHardStop !== undefined ? { budgetHardStop: body.budgetHardStop } : {}),
         ...(body.disabledSources !== undefined ? { disabledSources: nextConfig.disabledSources } : {}),
         ...(body.figmaToken !== undefined ? { figmaToken: body.figmaToken === null ? "removed" : "set" } : {}),
         ...(body.anthropicAdminKey !== undefined ? { anthropicAdminKey: body.anthropicAdminKey === null ? "removed" : "set" } : {}),
       },
     });
+    // §376: the AI budget gate caches its answer a minute; a changed budget or stop applies now.
+    (await import("@/server/ai-budget-gate")).clearAiBudgetCache(user.workspaceId);
     return apiOk(await view(user.workspaceId));
   } catch (err) {
     return fromError(err);

@@ -1,6 +1,6 @@
 // GET /api/desk/slack — recent Slack activity across the caller's client channels.
-// Powers the Slack column of the INBOX tab in On Your Desk. Scoped like the task
-// board; no AI (pure aggregator).
+// Powered the Slack column of the Desk's Mail tab, which §365 removed; kept because older iOS builds
+// and the demo still call it. Scoped like the task board; no AI (pure aggregator).
 
 import { apiOk, fromError } from "@/lib/api-response";
 import { requireAuthedUser } from "@/server/auth/effective-user";

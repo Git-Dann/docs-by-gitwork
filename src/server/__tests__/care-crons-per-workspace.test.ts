@@ -29,12 +29,21 @@ vi.mock("@/server/ai-keys", () => ({
   aiKeyFor: (_p: string, ws: { openaiApiKey: string | null }) => ws.openaiApiKey,
 }));
 vi.mock("@/server/support-notify", () => ({ postCareDigest: digest }));
+// The per-workspace behaviour is tested with Care visible; the pause (§362) with it hidden.
+const care = vi.hoisted(() => ({ visible: true }));
+vi.mock("@/lib/care-links", () => ({
+  CARE_PAUSED_REASON: "Care is hidden (CARE_UI_VISIBLE is false), so this job is paused",
+  get CARE_UI_VISIBLE() {
+    return care.visible;
+  },
+}));
 
 process.env.CRON_SECRET = "cron-test-secret";
 const cronRequest = () =>
   new Request("http://localhost/api/cron/x", { headers: { authorization: "Bearer cron-test-secret" } }) as unknown as import("next/server").NextRequest;
 
 beforeEach(() => {
+  care.visible = true;
   db.workspaces = [];
   db.unembedded = {};
   db.rawCalls = [];
@@ -82,5 +91,30 @@ describe("care-digest", () => {
     const { GET } = await import("@/app/api/cron/care-digest/route");
     await GET(cronRequest());
     expect(digest.mock.calls.map(([id]) => id)).toEqual(["a", "b"]);
+  });
+});
+
+describe("while Care's screens are hidden (§362)", () => {
+  it("care-digest and embed-conversations do nothing and say why", async () => {
+    care.visible = false;
+    db.workspaces = [{ id: "a", openaiApiKey: "sk-a", platformAiKeysAllowed: true }];
+    db.unembedded = { a: ["c1"] };
+
+    const digestRoute = await import("@/app/api/cron/care-digest/route");
+    const digestBody = await (await digestRoute.GET(cronRequest())).json();
+    const embedRoute = await import("@/app/api/cron/embed-conversations/route");
+    const embedBody = await (await embedRoute.GET(cronRequest())).json();
+
+    expect(digest).not.toHaveBeenCalled();
+    expect(embed).not.toHaveBeenCalled();
+    expect(db.rawCalls).toEqual([]);
+    expect(JSON.stringify(digestBody)).toContain("Care is hidden");
+    expect(JSON.stringify(embedBody)).toContain("Care is hidden");
+  });
+
+  it("support-sync is not paused: clients see what it brings in", async () => {
+    const { readFileSync } = await import("node:fs");
+    const src = readFileSync("src/app/api/cron/support-sync/route.ts", "utf8");
+    expect(src).not.toMatch(/CARE_UI_VISIBLE/);
   });
 });

@@ -15,6 +15,15 @@
  */
 export const CARE_UI_VISIBLE = false;
 
+/**
+ * What the paused Care crons answer while the screens are hidden (§362). Only the jobs whose
+ * output nobody can see are paused: `care-digest` (an internal Slack post) and
+ * `embed-conversations` (embeddings used only by Care's own search and reply drafts).
+ * ⚠️ `support-sync` keeps running: the client wiki's Support page and the monthly Care report
+ * emailed to clients are both built from the mail it brings in.
+ */
+export const CARE_PAUSED_REASON = "Care is hidden (CARE_UI_VISIBLE is false), so this job is paused";
+
 /** The sections of one client's Care. `conversations` is the queue (index + record). */
 export const CARE_SECTIONS = ["conversations", "reports", "automation", "settings"] as const;
 export type CareSection = (typeof CARE_SECTIONS)[number];

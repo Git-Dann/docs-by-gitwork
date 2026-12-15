@@ -44,6 +44,18 @@ export type AuditAction =
   | "platform.plan.created"
   | "platform.plan.updated"
   | "platform.plan.archived"
+  // Demo Co (§366): Gitwork's own demo business, made from Platform
+  | "platform.demo.created"
+  // A business suspended, or its suspension lifted (§368)
+  | "platform.workspace.suspended"
+  | "platform.workspace.unsuspended"
+  // Export and delete a business (§369). A deletion is recorded in Gitwork's own log, before it
+  // runs, so the record outlives the business.
+  | "platform.workspace.exported"
+  | "platform.workspace.deleted"
+  | "platform.workspace.delete_failed"
+  // §367: what the old demo seed routes wrote into a real business, removed from Platform
+  | "platform.demo.leftovers_removed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

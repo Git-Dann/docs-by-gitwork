@@ -14,6 +14,7 @@ import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import { google } from "googleapis";
 import { SUMMARY_RETRY_MAX, summaryFailureReason, summaryRetryDue, type SummaryFailureKind } from "@/lib/meeting-summary";
 import { Prisma } from "@prisma/client";
+import { searchTerms } from "@/lib/dispatch/library";
 import { prisma } from "@/lib/prisma";
 import { attributeMeeting, callInvolvesClient, clientDomains, OWN_DOMAINS, type AttributionClient } from "@/lib/meeting-attribution";
 import { ownEmailDomains } from "@/server/workspaces/home";
@@ -22,6 +23,7 @@ import { findGeminiNotesForEvent, extractMeetingCode } from "@/server/google-dri
 import { resolveAiConfig, completeText, parseJsonObject, type WorkspaceAiFields } from "@/server/ai-provider";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import type { DeskActionItemDTO } from "@/types/desk";
+import { isAiBudgetStopped } from "@/server/ai-budget-gate";
 
 type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 
@@ -301,7 +303,8 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
       usageContext: { module: "SCRIBE", workspaceId: meeting.workspaceId, operation: "summariseMeeting" },
     });
   } catch (err) {
-    console.error("[scribe] AI completion failed", meetingId, err);
+    // §376: a budget stop is expected, not an error: the meeting says why and can be retried.
+    if (!isAiBudgetStopped(err)) console.error("[scribe] AI completion failed", meetingId, err);
     await markSummaryFailed(meetingId, "ai_failed", err instanceof Error ? err.message : String(err));
     return;
   }
@@ -391,23 +394,26 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
 
 /**
  * List view — omits the heavy transcript fields (fetched only in the detail endpoint).
- * When `q` is given, filters to meetings whose title, summary, or transcript contains it.
+ *
+ * When `q` is given it is split into words (§357), each matched in the title, summary or
+ * transcript. `match: "all"` (the default, for a search box) wants every word somewhere in the
+ * meeting; `"any"` (Dispatch, which ranks what comes back) wants at least one. It used to match
+ * `q` as one phrase, so "iOS release feedback" found only a meeting with those words in that order.
  */
-export function listClientMeetings(workspaceId: string, clientId: string, q?: string) {
-  const query = q?.trim();
+export function listClientMeetings(workspaceId: string, clientId: string, q?: string, opts: { match?: "all" | "any" } = {}) {
+  const terms = searchTerms(q);
+  const inMeeting = (w: string) => ({
+    OR: [
+      { title: { contains: w, mode: "insensitive" as const } },
+      { summary: { contains: w, mode: "insensitive" as const } },
+      { transcriptText: { contains: w, mode: "insensitive" as const } },
+    ],
+  });
   return prisma.meeting.findMany({
     where: {
       workspaceId,
       clientId,
-      ...(query
-        ? {
-            OR: [
-              { title: { contains: query, mode: "insensitive" as const } },
-              { summary: { contains: query, mode: "insensitive" as const } },
-              { transcriptText: { contains: query, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
+      ...(terms.length ? (opts.match === "any" ? { OR: terms.map(inMeeting) } : { AND: terms.map(inMeeting) }) : {}),
     },
     select: {
       id: true,
@@ -471,6 +477,12 @@ export async function linkActionItemTask(workspaceId: string, itemId: string, ta
     select: { id: true },
   });
   if (!item) return null;
+  // The task must be this business's too (§369): `taskId` is a loose id, so nothing else stops
+  // a Super Admin linking their own note to another business's task.
+  if (taskId !== null) {
+    const task = await prisma.task.findFirst({ where: { id: taskId, workspaceId }, select: { id: true } });
+    if (!task) return null;
+  }
   return prisma.meetingActionItem.update({ where: { id: itemId }, data: { taskId } });
 }
 
@@ -502,6 +514,12 @@ export async function removeMeetingDecision(workspaceId: string, meetingId: stri
 export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null) {
   const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true } });
   if (!meeting) return null;
+  // Only onto a client of the same business (§369). A Super Admin passes `assertClientAccess`
+  // for any id, so without this a meeting could be moved onto another business's client page.
+  if (clientId !== null) {
+    const client = await prisma.workspaceClient.findFirst({ where: { id: clientId, workspaceId }, select: { id: true } });
+    if (!client) return null;
+  }
   return prisma.meeting.update({ where: { id: meetingId }, data: { clientId } });
 }
 

@@ -201,7 +201,20 @@ export function WikiPublicView({
     if (activeSection === "intake") {
       return (
         <>
-          <WikiBlockersSection blockers={wiki.blockers} mode="public" token={token} />
+          <WikiBlockersSection
+            blockers={wiki.blockers}
+            mode="public"
+            token={token}
+            setup={
+            wiki.launchpad?.enabled && wiki.launchpad.assigned
+              ? {
+                  needed: wiki.launchpad.completeness.needed,
+                  outstanding: wiki.launchpad.completeness.outstanding,
+                  onOpen: foldScope.includes("launchpad") ? () => setActiveSection("launchpad") : undefined,
+                }
+              : null
+          }
+          />
           {wiki.intakeEnabled ? (
             <WikiIntakeSection
               slug={wiki.clientSlug}

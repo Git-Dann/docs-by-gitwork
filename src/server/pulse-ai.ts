@@ -5,6 +5,7 @@ import type { PulseAnalysisOutput, PulseScanCheckInput, PulseScanInputType, Disc
 import { resolveAgentPrompt } from "@/server/agent-config";
 import { dedupeGapsAgainstBlockers } from "@/server/pulse-checks/dedupe-findings";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 import { detectStoreTarget, resolveScanPlatform, STORE_NAME, STORE_PLATFORM_LABEL, withArticle } from "@/lib/pulse-store-url";
 
 export type AiConfig = { provider: "ANTHROPIC" | "OPENAI" | "GROQ" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null };
@@ -607,6 +608,9 @@ export async function analyseWithClaude(
       { code: "NO_API_KEY" },
     );
   }
+  // §376: the AI budget's hard stop. The scan catches this and completes without its write-up,
+  // with the stop's message as its aiError (§116's path).
+  if (workspaceId) await assertAiBudget(workspaceId);
 
   // A store link is an APP. Said outright, because the model otherwise reads "URL:"
   // plus a page title and writes about a website — the report then recommends security
@@ -1048,6 +1052,7 @@ export async function generateDiscoveryKit(
   workspaceId?: string,
 ): Promise<DiscoveryKit | null> {
   if (!aiConfig.apiKey) return null;
+  if (workspaceId) await assertAiBudget(workspaceId); // §376
 
   const gapsText = input.criticalGaps
     .slice(0, 8)
@@ -1173,6 +1178,7 @@ export async function generateCompetitorComparison(
   workspaceId?: string,
 ): Promise<CompetitorComparison | null> {
   if (!aiConfig.apiKey || input.competitors.length === 0) return null;
+  if (workspaceId) await assertAiBudget(workspaceId); // §376
 
   const competitorLines = input.competitors
     .map((c, i) => `Competitor ${i + 1}: ${c.url} — score ${c.healthScore}/100, pass ${c.checksPass}/${c.checksPass + c.checksWarn + c.checksFail}, tech: ${c.techStack.join(", ") || "unknown"}`)

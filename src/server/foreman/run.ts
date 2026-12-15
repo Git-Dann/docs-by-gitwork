@@ -26,6 +26,7 @@ import {
   type ForemanStats,
   type Trend,
 } from "./types";
+import { skipForAiBudget } from "@/server/ai-budget-gate";
 
 /** ⚠️ `satisfies`, not `as const`. Extracting a Prisma args object into a named
  *  const DISABLES the excess-property check that would otherwise catch a field
@@ -114,7 +115,8 @@ export async function runForeman(opts: RunForemanOptions): Promise<ForemanRunRes
     let narrative: ForemanNarrative | null = null;
     let aiModel: string | null = null;
     let aiSkipped = true;
-    if (wantLLM && riskFindings.length > 0) {
+    // §376: with the AI budget's hard stop in force, the findings still run; only the write-up waits.
+    if (wantLLM && riskFindings.length > 0 && !(await skipForAiBudget(ws.id, "foreman"))) {
       const res = await runNarrative({ workspaceId: ws.id, aiFields: ws as WorkspaceAiFields, findings: visible });
       narrative = res.narrative;
       aiModel = res.aiModel;

@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { githubToken } from "@/lib/github";
 
 /**
  * A shallow, read-only checkout of a GitHub repository, for the code-health measure.
@@ -150,7 +151,7 @@ export async function withCheckout<T>(
   const root = await mkdtemp(join(tmpdir(), "pulse-code-health-"));
   try {
     const dest = join(root, "repo");
-    const token = process.env.GITHUB_TOKEN?.trim() || null;
+    const token = githubToken() || null;
     let hasHistory = Boolean(opts.historySince);
     try {
       await run("git", cloneArgs(slug, dest, opts.branch ?? null, token, opts.historySince ?? null), { timeout: CLONE_TIMEOUT_MS });

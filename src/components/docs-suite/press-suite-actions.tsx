@@ -6,7 +6,8 @@
  *
  *  · On a suite quote: "Invoice this quote".
  *  · On a suite invoice: a paid / not paid switch, and a "Next step" menu with the next invoice, a
- *    payment reminder, a receipt and a credit note, each written against this invoice.
+ *    payment reminder, a receipt and a credit note, each written against this invoice. A credit
+ *    note on an invoice with priced lines asks which lines it credits first (§370).
  *
  * Every follow-up writes a new document for the same client and opens it.
  */
@@ -17,6 +18,7 @@ import { CheckCircleIcon as CheckCircleSolid } from "@heroicons/react/24/solid";
 import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { menuItem, menuPanel } from "@/components/ui/menu-styles";
+import { CreditNoteDialog } from "@/components/docs-suite/credit-note-dialog";
 import { cn } from "@/lib/format";
 import {
   FOLLOW_UP,
@@ -25,6 +27,7 @@ import {
   paymentState,
   type InvoicePayment,
   type SuiteFollowUp,
+  type SuiteMoney,
 } from "@/lib/press-billing";
 
 const BTN = "app-button app-button-secondary app-button-sm";
@@ -33,28 +36,41 @@ export function PressSuiteActions({
   documentId,
   pressSuite,
   payment: initialPayment,
+  money,
+  label,
 }: {
   documentId: string;
   pressSuite: unknown;
   /** Set for a suite invoice. */
   payment?: InvoicePayment | null;
+  /** The document's priced lines, when it has them: a credit note starts from them (§370). */
+  money?: SuiteMoney | null;
+  /** How the document is named in the credit note dialog ("invoice INV-2026-007"). */
+  label?: string;
 }) {
   const router = useRouter();
   const [busy, setBusy] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [payment, setPayment] = useState(initialPayment ?? null);
+  const [crediting, setCrediting] = useState(false);
   const actions = followUpsFor(pressSuite);
   if (!actions.length && !payment) return null;
 
-  async function run(kind: SuiteFollowUp) {
+  async function run(kind: SuiteFollowUp, items?: SuiteMoney["items"]) {
     if (busy) return;
+    // A credit note against priced lines asks which of them it credits first.
+    if (kind === "credit-from-invoice" && !items && money?.items.length) {
+      setError(null);
+      setCrediting(true);
+      return;
+    }
     setBusy(kind);
     setError(null);
     try {
       const r = await fetch(`/api/documents/${documentId}/suite-follow-up`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ kind }),
+        body: JSON.stringify(items ? { kind, items } : { kind }),
       });
       const j = await r.json().catch(() => null);
       if (!r.ok || !j?.proposal?.id) throw new Error(j?.error ?? "Could not write it.");
@@ -134,10 +150,27 @@ export function PressSuiteActions({
         </Menu>
       ) : null}
 
-      {error ? (
+      {error && !crediting ? (
         <span role="alert" className="text-[12px] text-[var(--danger-500)]">
           {error}
         </span>
+      ) : null}
+
+      {crediting && money ? (
+        <CreditNoteDialog
+          open
+          lines={money.items}
+          vatRate={money.vatRate}
+          invoiceLabel={label ?? "this invoice"}
+          busy={busy !== null}
+          error={error}
+          onClose={() => {
+            if (busy) return;
+            setCrediting(false);
+            setError(null);
+          }}
+          onWrite={(items) => void run("credit-from-invoice", items)}
+        />
       ) : null}
     </>
   );

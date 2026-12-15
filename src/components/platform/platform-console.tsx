@@ -32,7 +32,10 @@ import { SortHeader } from "@/components/ui/sort-header";
 import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
 import { BusinessBilling } from "@/components/platform/business-billing";
+import { BusinessSuspension } from "@/components/platform/business-suspension";
+import { BusinessData } from "@/components/platform/business-data";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
+import { DemoWorkspacePanelBody } from "@/components/platform/demo-workspace-panel";
 
 function Panel({
   number,
@@ -227,6 +230,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate font-medium text-[var(--text-1)]" title={w.name}>{w.name}</span>
                       {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                      {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                     </span>
                     <span className="font-mono text-[11px] text-[var(--text-4)]">
                       {w.slug} · {w.activeMembers} member{w.activeMembers === 1 ? "" : "s"} · {formatDay(w.createdAt)}
@@ -265,6 +269,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                         >
                           <span className="truncate" title={w.name}>{w.name}</span>
                           {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                          {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                         </button>
                         <span className="block truncate font-mono text-[11px] text-[var(--text-4)]" title={w.slug}>{w.slug}</span>
                       </td>
@@ -315,13 +320,14 @@ export function draftProblem(d: Draft): string | null {
   return null;
 }
 
-type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "activity";
+type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "data" | "activity";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "modules", label: "Modules" },
   { id: "ai", label: "AI keys" },
   { id: "signin", label: "Sign-in" },
   { id: "billing", label: "Billing" },
+  { id: "data", label: "Data" },
   { id: "activity", label: "Activity" },
 ];
 
@@ -439,6 +445,7 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                       <span className="flex flex-wrap items-center gap-2">
                         {workspace.name}
                         {workspace.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
+                        {workspace.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                       </span>
                     </Fact>
                     <Fact label="Slug"><span className="font-mono text-[13px]">{workspace.slug}</span></Fact>
@@ -469,6 +476,7 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                       </dl>
                     </section>
                   ) : null}
+                  <BusinessSuspension workspace={workspace} />
                   <p className="text-[12px] text-[var(--text-4)]">Last changed {formatRelative(workspace.updatedAt)}.</p>
                 </div>
               ) : section === "modules" ? (
@@ -560,6 +568,8 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                 <SignInDomains workspace={workspace} />
               ) : section === "billing" ? (
                 <BusinessBilling workspace={workspace} />
+              ) : section === "data" ? (
+                <BusinessData workspace={workspace} onDeleted={onClose} />
               ) : (
                 <div className="space-y-3">
                   {audit.isPending ? (
@@ -646,6 +656,16 @@ export function describePlatformChange(
     if (entry.action === "platform.plan.archived") return `archived the plan ${name}`;
     return `edited the plan ${name}`;
   }
+  if (entry.action === "platform.workspace.suspended") {
+    const reason = (entry.after as { suspendedReason?: string | null } | null)?.suspendedReason;
+    return reason ? `suspended it: ${reason}` : "suspended it";
+  }
+  if (entry.action === "platform.workspace.unsuspended") return "lifted its suspension";
+  if (entry.action === "platform.demo.created") return "made it as the demo business";
+  if (entry.action === "platform.demo.leftovers_removed") {
+    const total = (entry.after as { total?: number } | null)?.total ?? 0;
+    return `removed ${total} record${total === 1 ? "" : "s"} the old demo seeds had left in it`;
+  }
   if (entry.action === "platform.workspace.created") {
     const owner = (entry.after as { ownerEmail?: string } | null)?.ownerEmail;
     return owner ? `created it and invited ${owner} as owner` : "created it";
@@ -726,7 +746,11 @@ export function PlatformConsole() {
         <PlansPanelBody />
       </Panel>
 
-      <Panel number="03" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
+      <Panel number="03" title="Demo workspace">
+        <DemoWorkspacePanelBody />
+      </Panel>
+
+      <Panel number="04" title="Platform activity" status={audit.data ? `${audit.data.total} change${audit.data.total === 1 ? "" : "s"}` : undefined}>
         {audit.isPending ? (
           <p className="text-sm text-[var(--text-3)]">Loading…</p>
         ) : audit.isError ? (

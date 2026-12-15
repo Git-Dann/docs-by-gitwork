@@ -4,7 +4,7 @@ import { ArrowRightIcon } from "@heroicons/react/24/outline";
 import { groupOpenCommitments } from "@/lib/commitments";
 import { useCommitments } from "@/hooks/use-commitments";
 
-/** One line on the Backstage landing: what you've promised, and what's waiting to be accepted. */
+/** One line on the Backstage landing: your to-dos (in My work since §370), and what's waiting to be accepted. */
 export function CommitmentsStrip({ onOpen }: { onOpen: () => void }) {
   const { data } = useCommitments();
   const items = data?.commitments ?? [];
@@ -12,7 +12,7 @@ export function CommitmentsStrip({ onOpen }: { onOpen: () => void }) {
   const overdue = groupOpenCommitments(items, new Date()).find((g) => g.id === "overdue")?.items.length ?? 0;
   const suggested = items.filter((c) => c.state === "suggested").length;
   const parts = data
-    ? [`${open} open`, overdue ? `${overdue} overdue` : null, suggested ? `${suggested} to review` : null].filter(Boolean)
+    ? [`${open} in My work`, overdue ? `${overdue} overdue` : null, suggested ? `${suggested} to review` : null].filter(Boolean)
     : ["…"];
   return (
     <button

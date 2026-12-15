@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { safeLocalLlmUrl } from "@/server/outbound-url";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 import { apiOk, apiError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
@@ -126,8 +127,10 @@ export async function GET(request: NextRequest) {
       if (!key) return apiError("No Gemini API key configured", 400);
       models = await fetchGeminiModels(key);
     } else {
-      const baseUrl = workspace?.localLlmUrl ?? "http://localhost:11434/v1";
-      if (!baseUrl) return apiError("No local LLM URL configured", 400);
+      // §353: checked on every call, not only on save, so a hostname re-pointed inside the
+      // network after it was saved is refused too.
+      const baseUrl = await safeLocalLlmUrl(workspace?.localLlmUrl, await workspaceIdForRequest(request));
+      if (!baseUrl) return apiError("The local AI server must be a public address on the internet.", 400);
       models = await fetchLocalModels(baseUrl, null);
     }
 

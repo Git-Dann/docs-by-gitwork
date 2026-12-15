@@ -383,7 +383,12 @@ function creditNote(ctx: SuiteContext): SuiteDraft {
       `| VAT at ${rate}% | ${sumOr(t?.vat ?? null)} |`,
       `| **Total credited (GBP)** | **${sumOr(t?.total ?? null)}** |`,
       "",
-      ...(t ? [`^ Starts from every line of invoice ${invNo}. Remove the lines that are not being credited, and the totals with them.`, ""] : []),
+      ...(t
+        ? [
+            `^ The lines credited from invoice ${invNo}. Foundry's Billing counts these lines as they were when this note was written, so to credit something different, write a new credit note.`,
+            "",
+          ]
+        : []),
       `This credit is ${ph("deducted from your next invoice / refunded to the account you paid from within 14 days")}. The VAT shown reduces the VAT charged on invoice ${invNo}; keep this note with that invoice for your VAT records.`,
     ),
   };

@@ -170,12 +170,30 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
         ". Admins and Super Admins only.",
       inputSchema: {
         type: "object",
-        properties: { ...docIdSchema, kind: { type: "string", enum: [...SUITE_FOLLOW_UPS] } },
+        properties: {
+          ...docIdSchema,
+          kind: { type: "string", enum: [...SUITE_FOLLOW_UPS] },
+          items: {
+            type: "array",
+            description:
+              "credit-from-invoice only: the lines to credit, before VAT ({ description, quantity, unitPrice } in pounds). " +
+              "Leave out to credit every line of the invoice. Money's Billing takes them off the invoice (§370).",
+            items: {
+              type: "object",
+              properties: { description: { type: "string" }, quantity: { type: "number" }, unitPrice: { type: "number" } },
+              required: ["description", "quantity", "unitPrice"],
+            },
+          },
+        },
         required: ["documentId", "kind"],
         additionalProperties: false,
       },
       handler: async (user, args) => {
-        const p = z.object({ documentId: z.string().min(1), kind: z.enum(SUITE_FOLLOW_UPS) }).strict().parse(args);
+        const p = z
+          .object({ documentId: z.string().min(1), kind: z.enum(SUITE_FOLLOW_UPS), items: SuiteItemsSchema.min(1).optional() })
+          .strict()
+          .parse(args);
+        if (p.items && p.kind !== "credit-from-invoice") throw new Error("Only a credit note takes lines.");
         assertSuite(user, "use the business suite");
         assertCanManage(user, "create a document");
         const source = await reachable(user, p.documentId);
@@ -183,6 +201,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
           workspaceId: source.workspaceId,
           sourceId: source.id,
           kind: p.kind,
+          items: p.items,
           ownerId: user.id,
           author: { name: user.name ?? user.email, email: user.email },
         });

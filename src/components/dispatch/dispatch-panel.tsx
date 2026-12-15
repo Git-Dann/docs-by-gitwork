@@ -19,6 +19,7 @@ import { DispatchIcon, DispatchMark } from "@/components/dispatch/dispatch-icon"
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import Link from "next/link";
 import { useSession } from "next-auth/react";
+import { usePathname } from "next/navigation";
 import {
   ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
@@ -32,6 +33,7 @@ import {
   ChevronUpDownIcon,
   ClipboardDocumentIcon,
   ClockIcon,
+  Cog6ToothIcon,
   HandThumbDownIcon,
   HandThumbUpIcon,
   PaperClipIcon,
@@ -53,6 +55,8 @@ import { Skeleton } from "@/components/ui/motion/skeleton";
 import { SIMPLER_PROMPT, SKILL_GROUP_LABELS, skillsFor, type DispatchSkill, type SkillGroup } from "@/lib/dispatch/skills";
 import { shortDay, type BriefSuggestion, type Tone } from "@/lib/dispatch/brief";
 import { DISPATCH_OPEN_EVENT, openDispatch, type OpenDispatchDetail } from "@/lib/dispatch/open";
+import { DISPATCH_HOME } from "@/lib/dispatch/page";
+import { usePermissions } from "@/hooks/use-permissions";
 import { shrinkPicture } from "@/lib/dispatch/shrink-picture";
 import { MAX_ATTACHMENTS } from "@/lib/dispatch/limits";
 import { RATING_COMMENT_MAX, SHARE_NOTICE, SIGNAL_ASK, answerSignal, type AnswerSignal, type Rating } from "@/lib/dispatch/tuning";
@@ -154,6 +158,11 @@ export function DispatchPanel() {
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { data: session } = useSession();
   const firstName = session?.user?.name?.split(/\s+/)[0] ?? null;
+  // Super Admins get a way from the panel to Dispatch's own page (§371): its settings, knowledge
+  // base, library and tuning. Not in the demo, which has no such page.
+  const pathname = usePathname();
+  const perms = usePermissions();
+  const canManage = perms.isSuperAdmin && perms.hasModule("clients") && Boolean(pathname?.startsWith("/app"));
 
   const clients = useClientList(undefined, { enabled: open });
   const clientList = useMemo(
@@ -493,6 +502,11 @@ export function DispatchPanel() {
               <button type="button" onClick={reset} title="Back to the brief" aria-label="New chat" className={iconButton}>
                 <PencilSquareIcon className="h-[18px] w-[18px]" />
               </button>
+            ) : null}
+            {canManage ? (
+              <Link href={DISPATCH_HOME} onClick={() => setOpen(false)} title="Dispatch settings" aria-label="Dispatch settings" className={iconButton}>
+                <Cog6ToothIcon className="h-[18px] w-[18px]" aria-hidden />
+              </Link>
             ) : null}
             <button type="button" onClick={() => setOpen(false)} title="Close" aria-label="Close" className={iconButton}>
               <XMarkIcon className="h-[18px] w-[18px]" />

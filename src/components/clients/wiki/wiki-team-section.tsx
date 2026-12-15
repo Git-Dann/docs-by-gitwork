@@ -4,7 +4,7 @@
  * Team (§356): who is on a client's project, as an org chart and a card per person.
  *
  *  - The chart is a family tree: each person hangs under who they report to on this project
- *    (src/lib/wiki-team-chart.ts). Drawn like the Dispatch diagram in Settings → Knowledge base:
+ *    (src/lib/wiki-team-chart.ts). Drawn like the Dispatch diagram in Dispatch → Knowledge base:
  *    a dotted canvas, curved brand lines with a packet running down them, the top of the tree in
  *    the brand's solid box.
  *  - Each card is the top of the person's public profile (§139): banner, photo, name, role,

@@ -485,7 +485,7 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
             {awaitingSignoff.slice(0, SIGNOFF_CAP).map((p) => (
               <Link
                 key={p.id}
-                href={`/app/proposals/${p.id}`}
+                href={`/app/docs/${p.id}`}
                 className="flex items-center justify-between gap-2 rounded-[8px] border border-[var(--border-2)] bg-white px-3 py-2 transition hover:bg-[var(--surface-1)]"
               >
                 <div className="min-w-0">

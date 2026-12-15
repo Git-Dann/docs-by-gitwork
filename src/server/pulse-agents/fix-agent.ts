@@ -1,10 +1,11 @@
 import Anthropic from "@anthropic-ai/sdk";
 import type OpenAI from "openai";
 import { prisma } from "@/lib/prisma";
-import { githubRequest, githubHeaders, parseGithubRepo } from "@/lib/github";
+import { githubRequest, githubHeaders, githubToken, parseGithubRepo } from "@/lib/github";
 import type { AiConfig } from "@/server/pulse-ai";
 import { getModelForTask, UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 
 export interface ProposedFix {
   checkKey: string;
@@ -360,7 +361,7 @@ async function createFixPR(
   scanId: string,
   manualActions: ManualAction[] = [],
 ): Promise<string | null> {
-  const token = process.env.GITHUB_TOKEN?.trim();
+  const token = githubToken();
   if (!token) return null;
 
   const headers = { ...githubHeaders(), "Content-Type": "application/json" };
@@ -490,6 +491,7 @@ ${issueChecks}
 Start by listing the root directory, then dive into relevant files.`;
 
   const proposedFixes: ProposedFix[] = [];
+  await assertAiBudget(scan.workspaceId); // §376: the AI budget's hard stop (402)
 
   if (aiConfig.provider === "ANTHROPIC") {
     const client = new Anthropic({ apiKey: aiConfig.apiKey });

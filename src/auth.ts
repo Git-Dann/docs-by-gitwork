@@ -8,7 +8,7 @@ import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { autoAcceptMatchingInvite } from "@/server/team";
 import { KNOWN_SUPER_ADMIN_EMAILS, recomputeMember } from "@/server/permissions";
 import { resolveWorkspaceModules } from "@/lib/workspace-modules";
-import { verifyPassword } from "@/server/auth/password-login";
+import { passwordSignInAllowed, verifyPassword } from "@/server/auth/password-login";
 import { findActiveMembershipIn, findHomeMembership } from "@/server/auth/home-membership";
 import { businessGoogleAllowed, businessGoogleConfigured, provisionBusinessGoogleUser } from "@/server/auth/business-google";
 import { DEFAULT_PROVISIONED_ROLE } from "@/types/auth";
@@ -105,9 +105,11 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       id: "guest-password",
       name: "Email and password",
       credentials: { email: { type: "text" }, password: { type: "password" } },
-      async authorize(raw) {
+      async authorize(raw, request) {
         const email = typeof raw?.email === "string" ? raw.email : "";
         const password = typeof raw?.password === "string" ? raw.password : "";
+        // §353: throttled per IP and per email before the password is checked.
+        if (!(await passwordSignInAllowed(email, request?.headers))) return null;
         const result = await verifyPassword(email, password);
         // `null` for every failure. NextAuth turns it into one generic error, which is
         // what we want: telling "no such account" apart from "wrong password" is an

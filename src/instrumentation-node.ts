@@ -10,9 +10,18 @@
  *    server serves at once, and a request that arrives first awaits the same run. A failure is
  *    logged and the next request retries, exactly as before. Skipped during `next build`.
  */
+import { setCaughtErrorReporter } from "@/lib/api-response";
 import { setGithubCacheStore } from "@/lib/github";
 import { prisma } from "@/lib/prisma";
 import { createGithubCacheStore } from "@/server/github-cache-store";
+
+// 3. Errors a route catches and turns into a 500 with `fromError` go to the same ops alert as
+//    uncaught ones (§353), rate-limited the same way. Before, they reached nobody.
+setCaughtErrorReporter((error) => {
+  void import("@/server/error-alerts").then(({ reportRequestError }) =>
+    reportRequestError(error, { method: "?" }, { routePath: "(caught in a route)" }),
+  );
+});
 
 if (process.env.DATABASE_URL) {
   try {

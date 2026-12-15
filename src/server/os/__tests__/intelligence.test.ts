@@ -9,7 +9,8 @@ const db = vi.hoisted(() => ({ pendingClaims: 0, memoriesDeleted: 0 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     osPendingAction: { updateMany: vi.fn(async () => ({ count: db.pendingClaims })) },
-    osMemory: { deleteMany: vi.fn(async () => ({ count: db.memoriesDeleted })) },
+    // The phone's memory is the person's Dispatch memory (§375).
+    dispatchMemory: { deleteMany: vi.fn(async () => ({ count: db.memoriesDeleted })) },
     osAgentHost: {
       update: vi.fn(async () => ({})),
       findMany: vi.fn(async () => [{ id: "h1", name: "Mac", actions: [], lastSeenAt: new Date(1_700_000_000_000) }]),

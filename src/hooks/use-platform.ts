@@ -7,6 +7,7 @@ import type {
   PlatformAuditPage,
   PlatformBillingUpdate,
   PlatformPlan,
+  PlatformSuspensionUpdate,
   PlatformWorkspace,
   PlatformWorkspacePage,
   PlatformWorkspaceUpdate,
@@ -146,6 +147,24 @@ export function useSetPlatformDomains() {
           method: "PUT",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ domains }),
+        })
+      ).workspace,
+    onSuccess: () => void qc.invalidateQueries({ queryKey: ROOT }),
+  });
+}
+
+// ─── Suspension (§368) ───────────────────────────────────────────────────────
+
+/** Suspend a business, or lift its suspension (Platform admins only). */
+export function useSetPlatformSuspension() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ id, update }: { id: string; update: PlatformSuspensionUpdate }) =>
+      (
+        await apiFetch<{ workspace: PlatformWorkspace }>(`/api/platform/workspaces/${encodeURIComponent(id)}/suspension`, {
+          method: "PUT",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(update),
         })
       ).workspace,
     onSuccess: () => void qc.invalidateQueries({ queryKey: ROOT }),

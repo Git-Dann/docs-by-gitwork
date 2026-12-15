@@ -16,10 +16,11 @@
  */
 
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { asSource } from "@/lib/dispatch/prompt";
+import { scorePassage, searchTerms } from "@/lib/dispatch/library";
 import { CODE_CHAR_CAP, MAX_PROPOSED_TASKS, RESULT_CHAR_CAP } from "@/lib/dispatch/limits";
 import {
   assigneesForNewTask,
@@ -77,7 +78,7 @@ export interface ToolContext {
   conversationId: string;
   /** Pictures this question may still bring in; tools that return one take a slot first. */
   imagesLeft: number;
-  /** Knowledge sources a Super Admin switched off (Settings → Knowledge base, §244). */
+  /** Knowledge sources a Super Admin switched off (Dispatch → Knowledge base, §244). */
   disabledSources?: readonly string[];
 }
 
@@ -755,82 +756,127 @@ const getTaskTool = tool({
   },
 });
 
-const searchProject = tool({
-  name: "search_project",
-  description:
-    "Search everything Foundry holds for this client at once: tasks, meeting notes, wiki pages (including its free-text Pages: FAQs, sources of truth) and documents. Returns short snippets with ids; open one with get_task, get_meeting, get_wiki_page or get_document. For Drive files use search_drive; for Slack, read_slack.",
-  input_schema: obj({ query: { type: "string" } }, ["query"]),
-  schema: z.object({ query: z.string().min(1).max(200) }).strict(),
-  status: "Searching the project",
-  async run(scope, { query }) {
-    const q = query.trim();
-    const contains = { contains: q, mode: "insensitive" as const };
-    const { listClientMeetings } = await import("@/server/meetings");
-    const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
-      prisma.task.findMany({
-        where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [{ title: contains }, { description: contains }] },
-        select: { id: true, title: true, status: true },
-        orderBy: { updatedAt: "desc" },
-        take: 6,
-      }),
-      listClientMeetings(scope.user.workspaceId, scope.client.id, q),
-      prisma.clientWikiPage.findMany({
-        where: { wiki: { clientId: scope.client.id } },
-        select: { id: true, title: true, content: true },
-        take: 60,
-      }),
-      prisma.document.findMany({
-        where: {
-          AND: [
-            {
-              workspaceId: scope.user.workspaceId,
-              clientId: scope.client.id,
-              documentType: { in: scope.documentTypes },
-              title: contains,
-            },
-            // Visibility (§279): the asker's own reach, or only "everyone" docs in a channel.
-            dispatchDocumentWhere(scope.user, scope.inChannel),
-          ],
-        },
-        select: { id: true, title: true, documentType: true },
-        take: 5,
-      }),
-      // Pages (§180): the wiki's free-text pages, written by the team and the client.
-      prisma.wikiTextPage.findMany({
-        where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [{ title: contains }, { content: contains }] },
-        select: { id: true, title: true, content: true, teamOnly: true },
-        orderBy: { updatedAt: "desc" },
-        take: 5,
-      }),
-    ]);
-    const lower = q.toLowerCase();
-    const snippet = (text: string) => {
-      const at = text.toLowerCase().indexOf(lower);
-      const start = Math.max(0, at - 80);
-      return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
-    };
-    const wikiHits = [
-      ...wiki
-        .map((p) => ({ p, text: textOf(p.content).join("\n") }))
-        .filter(({ p, text }) => p.title.toLowerCase().includes(lower) || text.toLowerCase().includes(lower))
-        .slice(0, 5),
-      ...textPages.map((p) => ({ p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` }, text: p.content })),
-    ];
-    const sections = [
-      tasks.length ? `Tasks:\n${tasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
-      meetings.length
-        ? `Meetings:\n${meetings.slice(0, 5).map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
-        : "",
-      wikiHits.length ? `Wiki:\n${wikiHits.map(({ p, text }) => `- [${p.id}] ${p.title}${text ? `: ${snippet(text)}` : ""}`).join("\n")}` : "",
-      docs.length ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})`).join("\n")}` : "",
-    ].filter(Boolean);
-    return { text: sections.length ? asSource("search", q, sections.join("\n\n")) : `Nothing in tasks, meetings, wiki or documents matches "${q}".` };
-  },
-});
+/**
+ * This client's documents that hold the words, best first (§357). Matched on the title, the
+ * summary and the text of every Blocks section, not the title alone as before. Press documents
+ * are a .docx with no stored text, so only their title and summary count. Visibility is the
+ * same as everywhere else in Dispatch (§279); the section text is only read for documents that
+ * passed it.
+ */
+async function searchClientDocuments(scope: DispatchScope, terms: string[]) {
+  if (!terms.length) return [];
+  const visible = await prisma.document.findMany({
+    where: {
+      AND: [
+        { workspaceId: scope.user.workspaceId, clientId: scope.client.id, documentType: { in: scope.documentTypes } },
+        dispatchDocumentWhere(scope.user, scope.inChannel),
+      ],
+    },
+    select: { id: true, title: true, documentType: true, summary: true },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
+  if (!visible.length) return [];
+  // How many of the words each document's sections hold, counted in Postgres so the section
+  // bodies never leave it. strpos, not LIKE: a word may hold "%".
+  const hit = (w: string) => Prisma.sql`(strpos(t.body, ${w}) > 0)::int`;
+  const counted = await prisma.$queryRaw<{ documentId: string; words: number }[]>(Prisma.sql`
+    SELECT t."documentId", (${Prisma.join(terms.map(hit), " + ")})::int AS words FROM (
+      SELECT "documentId", lower(string_agg(coalesce("title", '') || ' ' || coalesce("description", '') || ' ' || "data"::text, ' ')) AS body
+      FROM "DocumentSection" WHERE "documentId" IN (${Prisma.join(visible.map((d) => d.id))}) GROUP BY "documentId"
+    ) t`);
+  const inBody = new Map(counted.map((r) => [r.documentId, Number(r.words)]));
+  return visible
+    .map((d, i) => ({ d, i, s: scorePassage(`${d.title}\n${d.title}\n${d.summary ?? ""}`, terms) + (inBody.get(d.id) ?? 0) * 10 }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, 5)
+    .map((x) => x.d);
+}
+
+/**
+ * What `search_project` did, kept as `search_knowledge`'s fallback (§375). Retired as a tool so the
+ * model has one way to search what Foundry holds; until a business's knowledge index has been
+ * built (§364), search_knowledge answers with this instead, so nothing is lost in the meantime.
+ * One client only (a whole-company chat has none). Matches words, not one phrase (§357).
+ */
+export async function searchProjectByWords(scope: DispatchScope, query: string): Promise<ToolOutcome> {
+  const q = query.trim();
+  // Words, not one phrase (§357): "iOS release date feedback" used to find only text holding
+  // those words in that order. Each source is filtered on ANY word, then ranked by how many it
+  // holds (scorePassage), so the item with every word comes first and one word still counts.
+  const terms = searchTerms(q);
+  const anyWord = (field: string) => terms.map((w) => ({ [field]: { contains: w, mode: "insensitive" as const } }));
+  const score = (...texts: (string | null | undefined)[]) => scorePassage(texts.filter(Boolean).join("\n"), terms);
+  /** Highest score first; ties keep the order the query gave (most recent first). */
+  const best = <T,>(rows: T[], scoreOf: (r: T) => number, n: number) =>
+    rows
+      .map((r, i) => ({ r, i, s: scoreOf(r) }))
+      .filter((x) => x.s > 0)
+      .sort((a, b) => b.s - a.s || a.i - b.i)
+      .slice(0, n)
+      .map((x) => x.r);
+  const { listClientMeetings } = await import("@/server/meetings");
+  const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
+    prisma.task.findMany({
+      where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [...anyWord("title"), ...anyWord("description")] },
+      select: { id: true, title: true, status: true, description: true },
+      orderBy: { updatedAt: "desc" },
+      take: 40,
+    }),
+    listClientMeetings(scope.user.workspaceId, scope.client.id, q, { match: "any" }),
+    // The most recently edited pages first, so a large wiki's live pages are always read.
+    prisma.clientWikiPage.findMany({
+      where: { wiki: { clientId: scope.client.id } },
+      select: { id: true, title: true, content: true },
+      orderBy: { updatedAt: "desc" },
+      take: 150,
+    }),
+    searchClientDocuments(scope, terms),
+    // Pages (§180): the wiki's free-text pages, written by the team and the client.
+    prisma.wikiTextPage.findMany({
+      where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [...anyWord("title"), ...anyWord("content")] },
+      select: { id: true, title: true, content: true, teamOnly: true },
+      orderBy: { updatedAt: "desc" },
+      take: 20,
+    }),
+  ]);
+  const snippet = (text: string) => {
+    const lower = text.toLowerCase();
+    const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
+    const start = Math.max(0, at - 80);
+    return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
+  };
+  const topTasks = best(tasks, (t) => score(t.title, t.title, t.description), 6);
+  // A meeting can match on its transcript alone, which isn't loaded here; it still counts.
+  const topMeetings = best(meetings, (m) => score(m.title, m.title, m.summary) || 1, 5);
+  const wikiHits = [
+    ...best(
+      wiki.map((p) => ({ p, text: textOf(p.content).join("\n") })),
+      ({ p, text }) => score(p.title, p.title, text),
+      5,
+    ),
+    ...best(textPages, (p) => score(p.title, p.title, p.content), 5).map((p) => ({
+      p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` },
+      text: p.content,
+    })),
+  ];
+  const sections = [
+    topTasks.length ? `Tasks:\n${topTasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
+    topMeetings.length
+      ? `Meetings:\n${topMeetings.map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
+      : "",
+    wikiHits.length ? `Wiki:\n${wikiHits.map(({ p, text }) => `- [${p.id}] ${p.title}${text ? `: ${snippet(text)}` : ""}`).join("\n")}` : "",
+    docs.length
+      ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})${d.summary ? `: ${snippet(d.summary)}` : ""}`).join("\n")}`
+      : "",
+  ].filter(Boolean);
+  return { text: sections.length ? asSource("search", q, sections.join("\n\n")) : `Nothing in tasks, meetings, wiki or documents matches "${q}".` };
+}
 
 const getMeetingTool = tool({
   name: "get_meeting",
-  description: "One meeting's notes: summary, decisions, action items, and the notes text. Pass the meeting id from search_project or project_overview.",
+  description: "One meeting's notes: summary, decisions, action items, and the notes text. Pass the meeting id from search_knowledge or project_overview.",
   input_schema: obj({ meetingId: { type: "string" } }, ["meetingId"]),
   schema: z.object({ meetingId: z.string().min(1).max(60) }).strict(),
   status: "Reading meeting notes",
@@ -856,7 +902,7 @@ const getMeetingTool = tool({
 const getWikiPage = tool({
   name: "get_wiki_page",
   description:
-    "One page of this client's wiki: a runbook, architecture, API docs and so on, or one of its free-text Pages (FAQs, sources of truth). Pass its id from search_project.",
+    "One page of this client's wiki: a runbook, architecture, API docs and so on, or one of its free-text Pages (FAQs, sources of truth). Pass its id from search_knowledge.",
   input_schema: obj({ pageId: { type: "string" } }, ["pageId"]),
   schema: z.object({ pageId: z.string().min(1).max(60) }).strict(),
   status: "Reading the wiki",
@@ -1345,12 +1391,187 @@ const proposeSlackPost = tool({
 // ─── Registry ───────────────────────────────────────────────────────────────
 
 /** Fixed order: the tool list is part of the cached prefix, so it must never reorder. */
+/**
+ * The client's timeline (§142) for Dispatch (§357): what happened week by week (tasks finished,
+ * started and blocked, releases, requests, meetings, outages, documents sent and accepted) and
+ * where things stand now. The loader is the Portal card's, so Dispatch and Portal tell one story.
+ *
+ * Its document lines go through the same filter as every other Dispatch read (§279): a document
+ * this person can't open, or a type they can't use, is left out. Contacts' email addresses are
+ * never passed on.
+ */
+const clientTimeline = tool({
+  name: "client_timeline",
+  description:
+    "What happened on this client's work, week by week (tasks done, started and blocked, releases, client requests, meetings, outages, documents sent or accepted), plus where things stand now: waiting on the client, the next release, in progress and up next. Use it for \"what did we do last week\", \"what's happened this month\" and drafting an update. weeks: 1 to 12, default 4.",
+  input_schema: obj({ weeks: { type: "integer", minimum: 1, maximum: 12 } }),
+  schema: z.object({ weeks: z.number().int().min(1).max(12).optional() }).strict(),
+  status: "Reading the client's timeline",
+  async run(scope, { weeks }) {
+    const { loadDeliveryTimeline } = await import("@/server/client-delivery-timeline");
+    const { DELIVERY_KIND_LABEL, foldQuietWeeks } = await import("@/lib/client-delivery-timeline");
+    const t = await loadDeliveryTimeline(scope.user.workspaceId, scope.client.id, { weeks: weeks ?? 4 });
+    if (!t) return { text: "This client's timeline couldn't be found." };
+
+    const docIds = [...new Set(t.weeks.flatMap((w) => w.items.filter((i) => i.kind === "document").map((i) => i.href?.split("/").pop() ?? "")))].filter(Boolean);
+    const visibleDocs = docIds.length
+      ? new Set(
+          (
+            await prisma.document.findMany({
+              where: {
+                AND: [
+                  { id: { in: docIds }, workspaceId: scope.user.workspaceId, documentType: { in: scope.documentTypes } },
+                  dispatchDocumentWhere(scope.user, scope.inChannel),
+                ],
+              },
+              select: { id: true },
+            })
+          ).map((d) => d.id),
+        )
+      : new Set<string>();
+    const shown = t.weeks.map((w) => ({
+      ...w,
+      items: w.items.filter((i) => i.kind !== "document" || visibleDocs.has(i.href?.split("/").pop() ?? "")),
+    }));
+
+    const line = (i: (typeof shown)[number]["items"][number]) =>
+      `- ${DELIVERY_KIND_LABEL[i.kind]}: ${i.title}${i.detail ? ` (${i.detail})` : ""}${i.group ? ` [${i.group}]` : ""}${i.people.length ? ` · ${i.people.join(", ")}` : ""}`;
+    const weekText = foldQuietWeeks(shown).map((row) =>
+      row.kind === "quiet"
+        ? `${row.weeks.length} quiet weeks, ${row.weeks.at(-1)!.label} to ${row.weeks[0].label}`
+        : `${row.week.label}:\n${row.week.items.length ? row.week.items.map(line).join("\n") : "- A quiet week"}`,
+    );
+    const open = (title: string, rows: { title: string; group: string | null; people: string[]; dueDate: string | null }[]) =>
+      rows.length
+        ? `${title}:\n${rows.map((r) => `- ${r.title}${r.group ? ` [${r.group}]` : ""}${r.dueDate ? ` · due ${day(r.dueDate)}` : ""} · ${r.people.join(", ") || "unassigned"}`).join("\n")}`
+        : `${title}: none`;
+    const st = t.state;
+    const now = [
+      st.waitingOnClient.length
+        ? `Waiting on the client:\n${st.waitingOnClient.map((w) => `- ${w.title}: ${w.need}${w.since ? ` (since ${day(w.since)})` : ""}`).join("\n")}`
+        : "Waiting on the client: nothing",
+      st.nextRelease
+        ? `Next release: ${st.nextRelease.label}, ${st.nextRelease.done}/${st.nextRelease.total} done${st.nextRelease.endDate ? `, due ${day(st.nextRelease.endDate)}` : ""}`
+        : "",
+      open("In progress", st.inProgress),
+      open("Up next", st.upNext),
+    ].filter(Boolean);
+    const parts = [
+      `Timeline for ${t.clientName}, from ${day(t.from)} (most recent week first):`,
+      weekText.join("\n\n"),
+      `Now:\n${now.join("\n")}`,
+      t.contacts.length ? `Client contacts: ${t.contacts.map((c) => c.name).join(", ")}` : "",
+      t.failed.length ? `Couldn't read just now: ${t.failed.join(", ")}. Say so rather than treating it as nothing.` : "",
+    ].filter(Boolean);
+    return { text: asSource("timeline", t.clientName, parts.join("\n\n")) };
+  },
+});
+
+/**
+ * The knowledge layer (§364): one search over every meeting, wiki page, Page, task and document
+ * of the clients the asker can see, and (§373) each client's internal Slack channel and the Drive
+ * folder its wiki shows, by words and, when the workspace has embeddings, by meaning. Hits are
+ * re-checked: documents against the asker's document access, prices against canSeeMoney. Slack and
+ * Drive passages are left out while a Super Admin has that source switched off.
+ */
+const KNOWLEDGE_KINDS = ["meeting", "wiki", "page", "task", "document", "slack", "drive"] as const;
+
+const searchKnowledgeTool = tool({
+  name: "search_knowledge",
+  description:
+    "Search everything Foundry knows about this client (or, in a whole-company chat, every client the person can see): meeting notes and transcripts, wiki pages, Pages, tasks, documents, the client's internal Slack channel (a day of messages per passage, threads included) and the files in the client's Drive folder that its wiki shows, by meaning as well as by words. Returns the best passages with their source, date and id. Use it for questions like \"what did we agree about X\", \"why did we decide Y\" or \"have we discussed Z\", and to find anything by its words. Open a source with get_meeting, get_task, get_wiki_page or get_document for the whole thing; read_slack and read_drive_file read Slack and Drive live. types narrows it to some kinds.",
+  input_schema: obj(
+    {
+      query: { type: "string" },
+      types: { type: "array", items: { type: "string", enum: [...KNOWLEDGE_KINDS] } },
+    },
+    ["query"],
+  ),
+  schema: z
+    .object({
+      query: z.string().min(1).max(300),
+      types: z.array(z.enum(KNOWLEDGE_KINDS)).max(KNOWLEDGE_KINDS.length).optional(),
+    })
+    .strict(),
+  status: "Searching what Foundry knows",
+  async run(scope, { query, types }, ctx) {
+    // The same search the MCP and the phone use (§375): findInKnowledge, as this asker.
+    const { clientsVisibleTo, findInKnowledge } = await import("@/server/knowledge/ask");
+    // Which clients: this one, or (a whole-company chat) every client the asker can see.
+    const clients = scope.company ? await clientsVisibleTo(scope.user) : new Map([[scope.client.id, scope.client.name]]);
+    const found = await findInKnowledge(scope, { query, types, clients, limit: 8, disabledSources: ctx?.disabledSources });
+
+    if (found.switchedOff) return { text: "Those kinds are switched off for Dispatch (Dispatch → Knowledge base). Say you can't look there right now." };
+    if (!found.hits.length) {
+      // No index yet for this business (§364): search the old way, word by word, so nothing
+      // regresses before the first knowledge-index run (§375).
+      if (found.indexEmpty && !scope.company) return searchProjectByWords(scope, query);
+      return {
+        text: found.indexEmpty
+          ? "Foundry's knowledge index is still being built for this workspace. Try foundry_find, or choose a client in the picker and ask again."
+          : `Nothing Foundry holds matches "${query}". Try other words, or search_drive, read_slack or the library.`,
+      };
+    }
+
+    const lines = found.hits.map((h) => {
+      const client = scope.company ? ` · ${h.clientName}` : "";
+      return `- ${h.label} [${h.ref}] ${h.title}${client} · ${h.date}${h.teamOnly ? ", team only" : ""}\n  ${h.snippet}`;
+    });
+    const how = found.byMeaning ? "by meaning and by words" : "by words";
+    return { text: asSource("knowledge", query, `Searched ${how}. Best passages first:\n${lines.join("\n")}`) };
+  },
+});
+
+/**
+ * The client's fact sheet and decisions log (§374): short, dated lines pulled from its meetings
+ * and request threads by the client-facts cron, each with its source. Like every tool here it
+ * works on the chat's client only (the permission wall above): another client's facts are one
+ * switch_client away, which checks access. Facts that carry money are left out for anyone who
+ * can't see it, before finaliseToolText's own redaction.
+ */
+const clientFactsTool = tool({
+  name: "client_facts",
+  description:
+    "This client's fact sheet and decisions log: short dated lines pulled from its meetings and request threads, newest first, each with its source (type, title, date and id). Call it FIRST for \"what did we agree\", \"what was decided\" or \"what do we know about\" questions, then open a source with get_meeting for the detail. Lines a later one replaced are listed separately. For another client, switch_client first. kind narrows it to facts or decisions.",
+  input_schema: obj({ kind: { type: "string", enum: ["fact", "decision"] } }),
+  schema: z.object({ kind: z.enum(["fact", "decision"]).optional() }).strict(),
+  status: "Reading the fact sheet",
+  async run(scope, { kind }) {
+    const { listClientFacts } = await import("@/server/client-facts/read");
+    const { FACT_SOURCE_LABEL, factSourceHref, splitFacts } = await import("@/lib/client-facts");
+    const target = scope.client;
+
+    const { facts, pricedHidden } = await listClientFacts(scope.user.workspaceId, target.id, { canSeePrices: scope.canSeeMoney });
+    const shown = kind ? facts.filter((f) => f.kind === kind) : facts;
+    const { live, earlier } = splitFacts(shown);
+    if (!live.length && !earlier.length) {
+      return {
+        text: `No ${kind === "decision" ? "decisions" : kind === "fact" ? "facts" : "facts or decisions"} on ${target.name}'s fact sheet yet. It fills from meeting notes and request threads; try search_knowledge or get_meeting.${pricedHidden ? " Some lines carry prices this person can't see." : ""}`,
+      };
+    }
+    const line = (f: (typeof live)[number]) =>
+      `- ${f.kind === "decision" ? "Decision" : "Fact"} · ${day(f.sourceDate)}: ${f.text} (${FACT_SOURCE_LABEL[f.sourceType as keyof typeof FACT_SOURCE_LABEL] ?? f.sourceType} "${f.sourceTitle}" [${f.sourceId}])`;
+    const parts = [
+      `Fact sheet for ${target.name}, newest first:`,
+      live.slice(0, 60).map(line).join("\n"),
+      earlier.length ? `Earlier, replaced by a later line:\n${earlier.slice(0, 20).map(line).join("\n")}` : "",
+      pricedHidden ? `${pricedHidden} line${pricedHidden === 1 ? "" : "s"} carrying prices left out (not visible to this person).` : "",
+    ].filter(Boolean);
+    const meetings = new Map(live.filter((f) => f.sourceType === "meeting").map((f) => [f.sourceId, f] as const));
+    const sources: ToolSource[] = [...meetings.values()]
+      .slice(0, 5)
+      .map((f) => ({ kind: "meeting", id: f.sourceId, label: `${f.sourceTitle} (${day(f.sourceDate)})`, href: factSourceHref(target.slug, "meeting", f.sourceId) }));
+    return { text: asSource("facts", target.id, parts.join("\n\n")), sources };
+  },
+});
+
 export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   projectOverview,
   myWork,
   findTasks,
   getTaskTool,
-  searchProject,
+  // search_project was here until §375: search_knowledge replaced it, falling back to its
+  // word search (searchProjectByWords) while a business's index is still being built.
   getMeetingTool,
   getWikiPage,
   getDocument,
@@ -1388,9 +1609,25 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   // §245: the files uploaded to the library, and the asker's own Gmail (in WIDE_TOOLS, admins only).
   ...LIBRARY_TOOLS,
   // No my_todos: a person's own My work list never goes to a model (§291).
+  // §357: the client's week-by-week timeline, the one Portal shows.
+  clientTimeline,
+  // §364: the knowledge layer, one search over meetings, wiki, Pages, tasks and documents.
+  searchKnowledgeTool,
+  // §374: the client's fact sheet and decisions log, distilled from meetings and requests.
+  clientFactsTool,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));
+
+/**
+ * Tools no longer offered to the model (§375), with what replaced them. Chats are replayed exactly
+ * as stored (loop.ts), their tool calls included, so a model reading an old chat may ask for an
+ * old name again: it runs the replacement rather than hitting "no such tool". Ratings and reviews
+ * that recorded the old name still read in its own words (toolStatus).
+ */
+export const RETIRED_TOOLS: ReadonlyMap<string, { now: string; status: string }> = new Map([
+  ["search_project", { now: "search_knowledge", status: "Searching the project" }],
+]);
 
 /** The tool definitions sent to the model. Identical for every person and client. */
 export function toolDefinitions() {
@@ -1407,7 +1644,7 @@ export function toolDefinitionsNamed(names: readonly string[]) {
 }
 
 export function toolStatus(name: string): string {
-  return BY_NAME.get(name)?.status ?? "Working";
+  return BY_NAME.get(name)?.status ?? RETIRED_TOOLS.get(name)?.status ?? "Working";
 }
 
 /**
@@ -1419,7 +1656,7 @@ const lastNoted = new Map<string, number>();
 const NOTE_EVERY_MS = 5 * 60 * 1000;
 
 /**
- * Records that Dispatch used a knowledge source, for Settings → Knowledge base's "last used"
+ * Records that Dispatch used a knowledge source, for Dispatch → Knowledge base's "last used"
  * (§244). At most one row every few minutes per source, and never in the way of an answer.
  */
 function noteSourceUse(workspaceId: string, source: string): void {
@@ -1437,10 +1674,12 @@ function noteSourceUse(workspaceId: string, source: string): void {
 
 export async function runTool(
   scope: DispatchScope,
-  name: string,
+  asked: string,
   input: unknown,
   ctx: ToolContext,
 ): Promise<ToolOutcome> {
+  // A retired name runs its replacement (§375); every check below is the replacement's own.
+  const name = RETIRED_TOOLS.get(asked)?.now ?? asked;
   const t = BY_NAME.get(name);
   if (!t) return { text: `There is no tool called ${name}.`, isError: true };
   try {
@@ -1454,7 +1693,7 @@ export async function runTool(
     if (!parsed.success) {
       return { text: `That input wasn't right: ${parsed.error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}`, isError: true };
     }
-    // A source switched off in Settings → Knowledge base (§244): its tools say so instead.
+    // A source switched off in Dispatch → Knowledge base (§244): its tools say so instead.
     const { sourceOfTool, sourceOffMessage } = await import("@/lib/dispatch/sources");
     const source = sourceOfTool(name);
     if (ctx?.disabledSources?.includes(source)) return { text: sourceOffMessage(source), isError: true };

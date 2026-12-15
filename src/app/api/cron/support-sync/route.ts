@@ -77,7 +77,6 @@ async function syncWorkspace(
   const allConnections = await prisma.accountConnection.findMany({
     where: { ...SENDABLE_CONNECTION, client: { workspaceId: workspace.id } },
     include: {
-      channelTokens: true,
       client: { select: { id: true, name: true, slug: true } },
     },
   });

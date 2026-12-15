@@ -60,7 +60,8 @@ describe("stored secrets are only ever read through readSecret", () => {
     "src/server/support-channels/gmail.ts:  if (!workspace.googleServiceAccountJson) {",
     'src/server/support-channels/gmail.ts:  if (!workspace?.googleServiceAccountJson) throw new Error("Google service account not configured");',
     "src/server/email.ts:    if (!ws?.emailProvider && !ws?.emailApiKey) {",
-    'src/server/connections/status.ts:    email: ws?.emailProvider || ws?.emailApiKey ? "own settings" : envSmtp() ? "Foundry\'s server" : "not set up",',
+    // Only whether a key is stored, for the console's Email fact (§372 split it over lines).
+    "src/server/connections/status.ts:    email: ws?.emailProvider || ws?.emailApiKey",
     "src/server/support-reply.ts:  if (!ws?.googleServiceAccountJson) {",
     "src/server/ai-provider.ts:  // Default: ANTHROPIC (Claude 3.5 Sonnet / Claude Sonnet) using workspace.anthropicApiKey",
     'src/app/api/settings/integrations/route.ts:      externalApiKeySource: process.env.API_KEY ? "env" : workspace?.externalApiKey ? "database" : null,',
@@ -71,7 +72,7 @@ describe("stored secrets are only ever read through readSecret", () => {
     'src/app/api/settings/integrations/route.ts:          target: "workspace.externalApiKey",',
     "src/app/api/integrations/meeting-summary/route.ts:    const hasServiceAccount = !!(workspace.googleServiceAccountJson && workspace.googleSubjectEmail);",
     'src/app/api/documents/[id]/ai/chat/route.ts:    if (!ws || (ws.aiProvider ?? "ANTHROPIC") !== "ANTHROPIC" || !ws.anthropicApiKey) {',
-    // Settings → Dispatch clearing a key on Disconnect: a write of null, not a read.
+    // Dispatch → Settings clearing a key on Disconnect: a write of null, not a read.
     "src/app/api/dispatch/settings/route.ts:        data.figmaToken = null;",
     "src/app/api/dispatch/settings/route.ts:        data.anthropicAdminApiKey = null;",
     // Handing the stored (sealed) value to anthropicAdminKey, which reads it through readSecret.

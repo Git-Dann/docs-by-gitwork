@@ -201,6 +201,8 @@ jobs:
           # Billing and public sign-up (CLAUDE.md §272, docs/setup/stripe.md). Unset → no
           # card payments, nobody is ever read-only, and /signup is a 404.
           STRIPE_SECRET_KEY: ${{ secrets.STRIPE_SECRET_KEY }}
+          PLATFORM_EMAIL_RESEND_API_KEY: ${{ secrets.PLATFORM_EMAIL_RESEND_API_KEY }}
+          PLATFORM_EMAIL_FROM: ${{ secrets.PLATFORM_EMAIL_FROM }}
           STRIPE_WEBHOOK_SECRET: ${{ secrets.STRIPE_WEBHOOK_SECRET }}
           SIGNUP_ENABLED: ${{ secrets.SIGNUP_ENABLED }}
         with:
@@ -208,7 +210,7 @@ jobs:
           username: ${{ secrets.VPS_USER }}
           key: ${{ secrets.VPS_SSH_KEY }}
           # Passed over the SSH channel, never interpolated into a logged command line.
-          envs: FOUNDRY_RELEASE_B64,DEPLOY_SHA,FOUNDRY_GITHUB_TOKEN,PROVENANCE_SIGNING_SECRET,ASSAY_SIGNING_SECRET,BIGWEDGE_API_USERNAME,BIGWEDGE_API_PASSWORD,MONITOR_REMOTE_PROBE_URL,MONITOR_PROBE_SECRET,PERPLEXITY_API_KEY,ANTHROPIC_API_KEY,AUTH_GOOGLE_BUSINESS_ID,AUTH_GOOGLE_BUSINESS_SECRET,SLACK_CLIENT_ID,SLACK_CLIENT_SECRET,SLACK_SIGNING_SECRET,GOOGLE_RESTRICTED_SCOPES_APPROVED,BLOB_STORAGE_DRIVER,BLOB_S3_BUCKET,BLOB_S3_REGION,BLOB_S3_ENDPOINT,BLOB_S3_ACCESS_KEY_ID,BLOB_S3_SECRET_ACCESS_KEY,BACKUP_S3_BUCKET,BACKUP_S3_REGION,BACKUP_S3_ENDPOINT,BACKUP_S3_ACCESS_KEY_ID,BACKUP_S3_SECRET_ACCESS_KEY,BACKUP_ENCRYPTION_KEY,SLACK_OPS_WEBHOOK_URL,APPLE_PASS_TYPE_ID,APPLE_TEAM_ID,APPLE_PASS_CERT_P12,APPLE_PASS_CERT_PASSWORD,GOOGLE_WALLET_ISSUER_ID,GOOGLE_WALLET_SERVICE_ACCOUNT,ATLASSIAN_CLIENT_ID,ATLASSIAN_CLIENT_SECRET,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET,SIGNUP_ENABLED
+          envs: FOUNDRY_RELEASE_B64,DEPLOY_SHA,FOUNDRY_GITHUB_TOKEN,PROVENANCE_SIGNING_SECRET,ASSAY_SIGNING_SECRET,BIGWEDGE_API_USERNAME,BIGWEDGE_API_PASSWORD,MONITOR_REMOTE_PROBE_URL,MONITOR_PROBE_SECRET,PERPLEXITY_API_KEY,ANTHROPIC_API_KEY,AUTH_GOOGLE_BUSINESS_ID,AUTH_GOOGLE_BUSINESS_SECRET,SLACK_CLIENT_ID,SLACK_CLIENT_SECRET,SLACK_SIGNING_SECRET,GOOGLE_RESTRICTED_SCOPES_APPROVED,BLOB_STORAGE_DRIVER,BLOB_S3_BUCKET,BLOB_S3_REGION,BLOB_S3_ENDPOINT,BLOB_S3_ACCESS_KEY_ID,BLOB_S3_SECRET_ACCESS_KEY,BACKUP_S3_BUCKET,BACKUP_S3_REGION,BACKUP_S3_ENDPOINT,BACKUP_S3_ACCESS_KEY_ID,BACKUP_S3_SECRET_ACCESS_KEY,BACKUP_ENCRYPTION_KEY,SLACK_OPS_WEBHOOK_URL,APPLE_PASS_TYPE_ID,APPLE_TEAM_ID,APPLE_PASS_CERT_P12,APPLE_PASS_CERT_PASSWORD,GOOGLE_WALLET_ISSUER_ID,GOOGLE_WALLET_SERVICE_ACCOUNT,ATLASSIAN_CLIENT_ID,ATLASSIAN_CLIENT_SECRET,STRIPE_SECRET_KEY,STRIPE_WEBHOOK_SECRET,SIGNUP_ENABLED,PLATFORM_EMAIL_RESEND_API_KEY,PLATFORM_EMAIL_FROM
           script: |
             cd /opt/apps/foundry
 
@@ -308,6 +310,9 @@ jobs:
             upsert_env ATLASSIAN_CLIENT_ID "${ATLASSIAN_CLIENT_ID:-}"
             upsert_env ATLASSIAN_CLIENT_SECRET "${ATLASSIAN_CLIENT_SECRET:-}"
             upsert_env STRIPE_SECRET_KEY "${STRIPE_SECRET_KEY:-}"
+            # Foundry's platform sender for other businesses' email (§372).
+            upsert_env PLATFORM_EMAIL_RESEND_API_KEY "${PLATFORM_EMAIL_RESEND_API_KEY:-}"
+            upsert_env PLATFORM_EMAIL_FROM "${PLATFORM_EMAIL_FROM:-}"
             upsert_env STRIPE_WEBHOOK_SECRET "${STRIPE_WEBHOOK_SECRET:-}"
             upsert_env SIGNUP_ENABLED "${SIGNUP_ENABLED:-}"
 
@@ -348,6 +353,38 @@ jobs:
 
             docker compose pull app
             docker compose up -d db
+
+            # A snapshot of the database before the schema push (§353). `db push` without
+            # --accept-data-loss refuses a destructive change, but until Dec 2026 nothing was kept
+            # from just before a deploy, and the off-site backup is daily at best. Kept on the box
+            # in backups/pre-deploy, newest three only. No snapshot, no schema push: a deploy that
+            # can't take one stops here, with the running app untouched.
+            DB_READY=""
+            for _ in $(seq 1 30); do
+              if docker compose exec -T db pg_isready -U foundry -d foundry >/dev/null 2>&1; then DB_READY=1; break; fi
+              sleep 1
+            done
+            mkdir -p backups/pre-deploy
+            chmod 700 backups/pre-deploy
+            SNAP="backups/pre-deploy/$(date -u +%Y%m%dT%H%M%SZ)-$(printf '%s' "$DEPLOY_SHA" | cut -c1-7).dump"
+            if [ -z "$DB_READY" ] || ! docker compose exec -T db pg_dump -U foundry -d foundry --format=custom > "$SNAP.partial"; then
+              rm -f "$SNAP.partial"
+              echo "::error::Could not snapshot the database before the schema push. Leaving the running app on the previous image."
+              exit 1
+            fi
+            mv "$SNAP.partial" "$SNAP"
+            chmod 600 "$SNAP"
+            echo "Pre-deploy snapshot: $SNAP ($(du -h "$SNAP" | cut -f1))"
+            ls -1t backups/pre-deploy/*.dump 2>/dev/null | tail -n +4 | xargs -r rm -f
+
+            # pgvector must exist before the schema push: KnowledgeChunk.embedding is a vector
+            # column (§364), and `db push` can't create an extension. bootstrap.ts also creates it,
+            # but only after the push, on boot. Idempotent.
+            if ! docker compose exec -T db psql -U foundry -d foundry -qc "CREATE EXTENSION IF NOT EXISTS vector"; then
+              echo "::error::Could not create the pgvector extension. Leaving the running app on the previous image."
+              exit 1
+            fi
+
             # The migration must GATE the restart. ssh-action runs this script
             # without `set -e` and without script_stop, and the step's success is
             # decided by the last command — so a failed `db push` used to fall

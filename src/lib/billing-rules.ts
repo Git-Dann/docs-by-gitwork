@@ -184,6 +184,21 @@ export function overSeatLimit(seatLimit: number | null | undefined, activeMember
   return typeof seatLimit === "number" && activeMembers > seatLimit;
 }
 
+/**
+ * Pure (§368): the refusal when `adding` more active members would take a business past its
+ * plan's seat limit, or null when they fit. `activeMembers` is counted exactly as Settings →
+ * Billing counts it (every active member, guests included), so the figure shown and the figure
+ * enforced can't disagree. Null limit: no limit.
+ */
+export function seatLimitRefusal(seatLimit: number | null | undefined, activeMembers: number, adding = 1): string | null {
+  if (typeof seatLimit !== "number") return null;
+  if (activeMembers + adding <= seatLimit) return null;
+  const seats = `${seatLimit} ${seatLimit === 1 ? "seat" : "seats"}`;
+  return activeMembers >= seatLimit
+    ? `Your plan has ${seats} and all of them are in use. Archive someone first, or ask Foundry support for more seats.`
+    : `Your plan has ${seats}, and this would go past it. Archive someone first, or ask Foundry support for more seats.`;
+}
+
 // ─── Plans ───────────────────────────────────────────────────────────────────
 
 export class BillingInputError extends Error {

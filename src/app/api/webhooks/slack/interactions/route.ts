@@ -25,16 +25,17 @@ import { verifySlackSignature } from "@/server/slack/signature";
 import { slackSigningSecretFor } from "@/server/slack/signing";
 import { handleInteraction, parseInteractionBody } from "@/server/slack/interactions";
 import { isDispatchSlackAction } from "@/lib/dispatch/slack-format";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
 
-async function resolveSigningSecret(teamId: string | undefined): Promise<string | null> {
+async function resolveSigning(teamId: string | undefined): Promise<{ workspaceId: string | null; secret: string | null }> {
   // By Slack team id; the only fallback is Gitwork's own workspace while its team id is
   // unrecorded (src/server/slack/workspace-routing.ts). Its own signing secret, or the
   // shared Foundry app's for a workspace that installed it (src/server/slack/signing.ts, §273).
   const ws = await slackWorkspaceForTeam(teamId, { id: true, slackSigningSecretEncrypted: true });
-  return (await slackSigningSecretFor(ws)).secret;
+  return { workspaceId: ws?.id ?? null, secret: (await slackSigningSecretFor(ws)).secret };
 }
 
 export async function POST(request: NextRequest) {
@@ -48,8 +49,8 @@ export async function POST(request: NextRequest) {
   const peeked = parseInteractionBody(rawBody);
   const teamId = peeked?.team?.id;
 
-  const signingSecret = await resolveSigningSecret(teamId);
-  if (!signingSecret) {
+  const { workspaceId, secret: signingSecret } = await resolveSigning(teamId);
+  if (!signingSecret || !workspaceId) {
     return apiError("Slack integration is not configured.", 503);
   }
 
@@ -65,6 +66,14 @@ export async function POST(request: NextRequest) {
 
   if (!peeked) {
     return apiError("Malformed Slack payload.", 400);
+  }
+
+  // The workspace gate (§368): every interaction here writes (a note, a comment, a confirmed
+  // Dispatch action), so a suspended or read-only business's clicks are acknowledged and dropped.
+  const refusal = await workspaceRefusal(workspaceId, "write");
+  if (refusal) {
+    console.warn("[slack] interaction refused by the workspace gate", { workspaceId });
+    return apiOk({ status: "refused" });
   }
 
   // Dispatch Confirm/Cancel opens no modal, and creating tasks can outlast Slack's 3-second

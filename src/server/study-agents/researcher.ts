@@ -2,9 +2,11 @@ import Anthropic from "@anthropic-ai/sdk";
 import type { ResearchPlanOutput, FollowUpsOutput } from "./types";
 import type { StudyPersonaDef } from "@/config/study-personas";
 import type { AiConfig } from "@/server/pulse-ai";
+import { assertAiBudget } from "@/server/ai-budget-gate";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 
 async function callAI(config: AiConfig, system: string, user: string, workspaceId?: string, operation?: string): Promise<string> {
+  if (workspaceId) await assertAiBudget(workspaceId); // §376: the AI budget's hard stop
   if (config.provider === "ANTHROPIC") {
     const client = new Anthropic({ apiKey: config.apiKey ?? undefined });
     const t0 = Date.now();

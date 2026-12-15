@@ -11,6 +11,7 @@ import type {
   PlatformAuditItem,
   PlatformBillingUpdate,
   PlatformPlan,
+  PlatformSuspensionUpdate,
   PlatformWorkspace,
   PlatformWorkspaceBilling,
   PlatformWorkspaceUpdate,
@@ -29,6 +30,7 @@ import {
   planWorkspaceBillingUpdate,
   type NewBusinessInput,
 } from "@/lib/platform-rules";
+import { SuspensionInputError, planSuspension } from "@/lib/workspace-gate";
 
 const daysAgo = (n: number) => new Date(Date.now() - n * 86_400_000).toISOString();
 
@@ -163,7 +165,9 @@ const refuse = (err: unknown) => {
   // The interceptor answers 200 for anything returned, so surface a refusal the way
   // the hook reads it: an error field plus the status the server would send.
   if (err instanceof PlatformConflictError) return { error: err.message, __status: 409 };
-  if (err instanceof PlatformInputError || err instanceof BillingInputError) return { error: err.message, __status: 400 };
+  if (err instanceof PlatformInputError || err instanceof BillingInputError || err instanceof SuspensionInputError) {
+    return { error: err.message, __status: 400 };
+  }
   throw err;
 };
 
@@ -294,6 +298,35 @@ export function resolveDemoPlatform(
           planName: plans.find((p) => p.id === next.planId)?.name ?? null,
         };
         target.updatedAt = new Date().toISOString();
+      }
+      return { workspace: { ...target } };
+    } catch (err) {
+      return refuse(err);
+    }
+  }
+
+  // Suspension (§368): the server's own rule, so Gitwork is refused here too.
+  const suspensionMatch = pathname.match(/^\/api\/platform\/workspaces\/([^/]+)\/suspension$/);
+  if (suspensionMatch && method === "PUT") {
+    const target = workspaces.find((w) => w.id === decodeURIComponent(suspensionMatch[1]));
+    if (!target) return { error: "Business not found", __status: 404 };
+    try {
+      const input = JSON.parse(String(init?.body ?? "{}")) as PlatformSuspensionUpdate;
+      const plan = planSuspension({ slug: target.slug, isDemo: target.isDemo, suspendedAt: target.suspendedAt ?? null }, input);
+      if (plan.changed) {
+        const now = new Date().toISOString();
+        target.suspendedAt = input.suspend ? now : null;
+        target.suspendedReason = plan.suspendedReason;
+        audit.unshift({
+          id: `pa-${audit.length + 1}`,
+          workspaceId: target.id,
+          action: input.suspend ? "platform.workspace.suspended" : "platform.workspace.unsuspended",
+          workspaceName: target.name,
+          actorName: "Demo user",
+          createdAt: now,
+          before: null,
+          after: { suspendedAt: target.suspendedAt, suspendedReason: plan.suspendedReason },
+        });
       }
       return { workspace: { ...target } };
     } catch (err) {

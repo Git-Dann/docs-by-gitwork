@@ -1,4 +1,4 @@
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { describe, expect, it } from "vitest";
 import robots from "@/app/robots";
 import sitemap from "@/app/sitemap";
@@ -83,10 +83,12 @@ describe("the sitemap", () => {
     expect(paths).not.toContain("/pulse/features");
   });
 
-  it("every listed page that sets robots metadata sets it indexable", () => {
-    // /pulse-overview is noindex (its layout); a noindex page in a sitemap contradicts itself.
-    const overview = readFileSync("src/app/pulse-overview/layout.tsx", "utf8");
-    expect(overview).toMatch(/robots:\s*\{\s*index:\s*false/);
+  it("/pulse-overview is a permanent redirect to /production-ready, and not listed (§370)", () => {
+    // It was a noindex pitch page that said what /production-ready says; now the old address
+    // lands on the page that replaced it, and the page itself is gone.
+    const config = readFileSync("next.config.ts", "utf8");
+    expect(config).toMatch(/source: "\/pulse-overview", destination: "\/production-ready", permanent: true/);
+    expect(existsSync("src/app/pulse-overview")).toBe(false);
     expect(paths).not.toContain("/pulse-overview");
   });
 });

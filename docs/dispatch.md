@@ -140,13 +140,14 @@ Behind `dispatchConfig.assistantEnabled` (default **off**; Super Admins can use 
 With it on, a person with `dispatch.use` gets the assistant both in the app (the right-hand panel)
 and in Slack; everyone else, and anything that isn't about one client, keeps the answer above.
 
-All of this is set in **Settings → Dispatch** (Super Admins), stored in `dispatchConfig`:
+All of this is set in **Dispatch → Settings** (Super Admins), stored in `dispatchConfig`:
 
 | Key | Default | Meaning |
 |---|---|---|
 | `assistantEnabled` | `false` | Only a literal `true` switches it on. |
-| `budgetUsd` | `200` | The AI budget alerts are measured against (every AI feature on the Anthropic key). |
+| `budgetUsd` | `200` | The AI budget alerts are measured against (every AI feature, whichever provider, §376). |
 | `budgetSince` | none | `YYYY-MM-DD` to count a one-off pot from; empty means each calendar month. |
+| `budgetHardStop` | `false` | Stop all of the business's AI once spend reaches the budget (§357, §376). |
 
 The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`).
 
@@ -158,9 +159,9 @@ The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`)
    that key, whatever the workspace's own model setting says: Claude Haiku 5.5 for most chats,
    Claude Sonnet 5.5 for code and design-against-build chats (see Cost below).
 3. For code questions, the server's `GITHUB_TOKEN` must be able to read the clients' repos.
-   For design questions, add a Figma token in Settings → Knowledge base (the Figma row) from an account that can see
+   For design questions, add a Figma token in Dispatch → Knowledge base (the Figma row) from an account that can see
    the clients' files.
-4. Switch it on in Settings → Dispatch.
+4. Switch it on in Dispatch → Settings.
 
 To try it as a particular developer first, use view-as (Super Admins): Dispatch works in the
 preview while the switch is off, with exactly that person's access. Chats made while previewing
@@ -175,15 +176,19 @@ are saved as theirs, so delete test chats afterwards.
 - **What was built:** screenshots of the client's own sites (production or staging), and
   screenshots people attach or paste in the panel (at most four per question).
 
-**Where the spend comes from (§159).** With an Anthropic Admin key (Settings → Dispatch → AI spend,
+**Where the spend comes from (§159).** With an Anthropic Admin key (Dispatch → Settings → AI spend,
 "Use Anthropic's own billing"), Anthropic's own billed spend for the whole organisation, plus Foundry's
 estimate for today, since Anthropic reports a day behind. Without one, Foundry's estimate from
-list prices. The sidebar's AI spend card and the alerts use the same figure. The budget amount is
-always the one set here: Anthropic has no API for the credit balance.
+list prices. Every other provider a business uses (OpenAI, Gemini, Groq) is added from Foundry's
+estimate for the whole period; a self-hosted LOCAL model costs nothing and is left out (§376).
+The sidebar's AI spend card and the alerts use the same figure. The budget amount is always the
+one set here: Anthropic has no API for the credit balance.
 
 **Budget alerts.** Hourly from the `jobs` worker. Super Admins are told once at 50%, 80% and 95%
 of the budget per period, in Foundry and on the ops Slack webhook. Nothing is switched off at
-100%. Spend is estimated from list prices (Analytics → AI usage shows it beside the provider's
+100% unless "Stop all AI at the budget" is on: then every AI call for the business is refused
+until the budget is raised or the next period starts (the gate is `src/server/ai-budget-gate.ts`,
+§376). Spend is estimated from list prices (Analytics → AI usage shows it beside the provider's
 billed figure when an admin key is set).
 
 **Chats are deleted after 90 days unused**, nightly, with any proposal never carried out.
@@ -252,9 +257,11 @@ after Foundry's message, is answered without an @mention (`isUnmentionedReply` i
 ### Calendar, links and memory (§173)
 
 `my_calendar` reads the asker's own Google Calendar (never in a channel). `check_links`, and the Check
-links action on the Figma and GitHub rows of Settings → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
+links action on the Figma and GitHub rows of Dispatch → Knowledge base, say which of a client's Figma designs and GitHub repositories open and
 how to fix the rest. `remember` / `forget` keep the person's own notes across chats
-(`DispatchMemory`), listed under the bookmark in the panel.
+(`DispatchMemory`), listed under the bookmark in the panel. They are the same notes the Foundry OS
+phone assistant remembers and forgets (§375): one memory per person per business, wherever they
+ask.
 
 ### Admins: all of Foundry (§243)
 
@@ -267,12 +274,12 @@ undone, and anything the client will see says so.
 
 Admins also get `drive_search`/`drive_read` (all of Drive they can open) and `slack_search`/
 `slack_channel` (every channel Foundry is in). Sources are listed in `KNOWLEDGE_SOURCES`;
-Settings → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
+Dispatch → Knowledge base (Super Admins) shows each one's state, last use or sync, and a switch.
 A switched-off source's tools refuse.
 
 ### The library and Gmail (§245)
 
-Super Admins upload files in Settings → Knowledge base → Library; Dispatch finds them with
+Super Admins upload files in Dispatch → Library; Dispatch finds them with
 `library_search` / `library_read`. Each file is read for Admins only (the default, never in a
 channel) or for everyone. Admins also get `gmail_search` / `gmail_read` on their own mailbox.
 Never select `LibraryFile.file` or `.text` in a list.
@@ -303,7 +310,7 @@ Each answer in the panel has a thumbs up and down. `POST /api/dispatch/ratings
 rebuilds the turns with `chatTurns` (`src/lib/dispatch/tuning.ts`), finds the one meant
 (`matchTurn`) and stores a `DispatchAnswerRating` holding a copy of that question and answer, the
 tools it ran and the library ids it read. One per person per answer; a thumbs up is resolved from
-the start. Settings → Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
+the start. Dispatch → Tuning (`GET /api/dispatch/tuning?filter=`,
 `GET`/`PATCH /api/dispatch/tuning/[id]`, Super Admins) reviews them: a root cause, a note, the
 weight of each source used, Resolve / Reopen. The audit never reads a chat. Ratings are deleted
 after 365 days by the nightly purge.
@@ -351,6 +358,82 @@ gathers through `openScope`; `src/lib/dispatch/brief.ts` decides, pure and teste
 **no AI call**, so opening the panel is free. Its visibility follows the rules above: "needs
 you" is only the asker's tasks; with nothing of their own, an admin sees open work per person
 and anyone else only how much has nobody assigned.
+
+## The knowledge layer (§364, §373)
+
+`search_knowledge` searches one index of everything Foundry holds on a client: meeting notes and
+transcripts, wiki pages, Pages, tasks and documents (Blocks sections and Press text), and since
+§373 the client's internal Slack channel and the Drive folder its wiki shows. It finds passages by
+their words (Postgres full-text) and, when the workspace has an OpenAI or Gemini key, by their
+meaning (pgvector), and merges the two rankings.
+
+- **Index**: `KnowledgeChunk`, written by `src/server/knowledge/` (`store.ts` writes; `index.ts`
+  runs a workspace), every ten minutes by the `knowledge-index` cron. A source is re-split only
+  when its hash changes; archived or client-less sources lose their passages; a daily sweep
+  removes passages whose source was deleted. My work is never read (§291), nor client-less
+  Foundry OS recordings.
+- **Slack** (`slack.ts`, rules in `slack-rules.ts`): only a client's internal channel
+  (`slackInternalChannelId ?? slackChannelId`), the same one `read_slack` reads, with the
+  workspace's own bot token. Never the shared (Slack Connect) channel, a DM, a channel Slack says
+  is shared with another organisation, or a channel no client is linked to. Private internal
+  channels are indexed: `read_slack` already shows them to anyone who can open the client. One
+  source per channel-day (`<channelId>:<YYYY-MM-DD>`, UTC) with thread replies under their
+  message; bot posts (Foundry's own included), joins and leaves are left out. 90 days on the first
+  run, then the last two days re-read each run; at most 40 Slack calls per workspace a run; a
+  cursor per channel; "ratelimited" stops for the run. Unlinking a channel removes its passages.
+- **Drive** (`drive.ts`, rules in `drive-rules.ts`): a client's folder only while its wiki's Drive
+  section is on, read with that section's reader (the teammate who switched it on), because the
+  section already serves that folder's files to the client and to anyone holding the wiki link.
+  Docs, Sheets (CSV), Slides, plain text and Markdown under 1 MB; a file is read again only when
+  its `modifiedTime` changes; at most 30 files a workspace a run, a folder listed at most hourly.
+  Section off, reader gone, folder changed or unreachable: its passages go.
+- **Switching off**: with Slack or Drive switched off in Dispatch → Knowledge base, search leaves
+  those passages out at once and the next run removes them and stops reading.
+- **Access**: every query is bounded by workspace and by the clients the asker can see (one
+  client, or in a whole-company chat every client they're assigned to or all of them). Documents
+  are re-checked against the asker's document access, and passages that carry prices are left
+  out for anyone who can't see money.
+- **Cost**: embeddings use the workspace's OWN key (`src/server/knowledge/embed.ts`): its chosen AI
+  provider first if it embeds, then OpenAI (`text-embedding-3-small`, about $0.02 per million
+  tokens), then Gemini (`gemini-embedding-001` at 1536 numbers, about $0.15). Anthropic, Groq and a
+  local model have no embeddings: words only, unless the workspace also holds an OpenAI or Gemini
+  key. Each passage records the model that embedded it (`embeddingModel`; empty means OpenAI's,
+  from before §373) and a question is compared only with passages of its own model; when the
+  embedder changes, passages are embedded again, newest first. Logged to `AiUsageLog` as
+  `EMBEDDING` under the provider billed. Embedding pauses while the AI budget's hard stop
+  is in force (§357), which since §376 pauses all of the business's AI, not only Dispatch.
+- **One search everywhere (§375)**: the MCP's `search_knowledge` and the Foundry OS phone's
+  `search_knowledge` call the same function as Dispatch's (`findInKnowledge` in
+  `src/server/knowledge/ask.ts`), with the caller's client access and price rule.
+  `search_project` is retired: it is no longer offered to the model. While a business's index is
+  still empty, Dispatch's `search_knowledge` on one client falls back to the old word search
+  (`searchProjectByWords`), and an old chat that called `search_project` still replays and runs
+  (`RETIRED_TOOLS` in `tools.ts` maps it to `search_knowledge`).
+- **Not in it yet**: the library keeps its own tools; Drive folders whose wiki section is off are
+  read live only, with the asker's own Google account.
+
+The test questions in Tune Dispatch also run nightly on what's live (`dispatch-tests` cron, 02:40),
+and a failure shows in Super Admins' Needs you.
+
+## Facts and decisions (§374)
+
+`client_facts` reads a client's fact sheet: short, dated lines of what was agreed (decisions) and
+what we know (facts), each with the meeting or request thread it came from. The system prompt
+tells Dispatch to try it first for "what did we agree" and "what do we know about", then open the
+meeting with `get_meeting` when the detail matters, and fall back to `search_knowledge`.
+
+- **Where the lines come from**: the `client-facts` cron (every 30 minutes,
+  `src/server/client-facts/extract.ts`) reads each changed meeting with a client and each wiki
+  request thread with replies, and makes one light-tier call per source with the workspace's own
+  AI key, logged as `FACTS`. A source is read again only when it changes. Nothing runs while the
+  budget's hard stop is in force (§357) or the workspace has no AI key.
+- **Access**: the tool takes no client. It reads the client in scope, after the same
+  `assertStillAllowed` re-check as the other client tools; another client is reached through
+  `switch_client`. It isn't offered in the whole-company chat. Lines that name a price are left
+  out for anyone who can't see money, and the answer says how many were.
+- **Replaced and wrong lines**: a line a later source replaced is listed under "Earlier"; a line
+  someone marked wrong on the Portal card is never shown to Dispatch.
+- **Over MCP**: `get_client_facts`, with the same price rule.
 
 ## Over MCP (§345)
 
@@ -430,7 +513,7 @@ whole chat, so Dispatch asks for a new chat rather than letting one grow.
 > (§154) and what came after changed most of it, so each line now says what is true today.
 
 - **It reads Slack as the asker.** The thread it was asked in is read for context (§172), and
-  with the Slack knowledge source on (§244, Settings → Dispatch → Knowledge base) it can search
+  with the Slack knowledge source on (§244, Dispatch → Knowledge base) it can search
   and read channels too (`slack_search`, `read_slack`, `slack_channel`).
 - **There is no mission object yet.** Nothing in Foundry represents "the ElectricFire
   onboarding" as a durable thing with an owner, a completion target and an evidence log —
@@ -442,7 +525,7 @@ whole chat, so Dispatch asks for a new chat rather than letting one grow.
 - **Replies are always in-thread.** The point is to reduce Slack noise, so a bot answering into
   the channel body would be self-defeating.
 - **Chats are private.** A Super Admin sees an answer only when its asker rated it (Settings →
-  Dispatch → Tuning, §304–§305), and Slack only as counts and timing (Settings → Dispatch →
+  Dispatch → Tuning, §304–§305), and Slack only as counts and timing (Dispatch → Settings →
   Assistant, "In Slack this week", §306). Open reviews show in HQ's Needs you for Super Admins.
 - **The older Slack responder's options have no Settings UI.** `enabled`, `recentDays`,
   `maxEvidenceItems` and `perChannelPerHour` (above) only apply to the November pipeline, which

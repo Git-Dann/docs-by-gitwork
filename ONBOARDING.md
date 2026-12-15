@@ -107,8 +107,10 @@ Report what `verify` actually printed. Never call something verified that you di
 broken or lost content. See `docs/build-checklist.md` §4a.
 
 **Touching an API route?** CI's `isolation` job calls every route as one business with another
-business's ids, and fails if anything new crosses. Run it locally with `./scripts/isolation-db.sh`
-then `npm run test:isolation` (§4b).
+business's ids, and fails if anything new crosses. A new write route needs a realistic body in
+`tests/isolation/bodies.ts`, or the job fails (§369). Run it locally with `./scripts/isolation-db.sh`
+then `npm run test:isolation` (§4b). Both local test databases need pgvector installed first
+(`postgresql-16-pgvector`, §364).
 
 **Touching an `/app` page?** CI's `smoke` job signs in as a seeded Super Admin and opens the main
 `/app` pages at 390 and 1440px: each must answer 200, log no console error, render its header and
@@ -183,6 +185,10 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
     or email domains) must ask `isGitworkWorkspace` (`src/server/workspaces/home.ts`) and give
     any other business its own, or nothing. A slug or a global lookup alone hands Gitwork's data
     to whoever has a matching row. `/api/dev/**` needs a platform admin; a sweep test checks.
+    **A new way in that doesn't go through `requireAuthedUser`** (a webhook, an agent route, an
+    MCP or Slack path) must call `assertWorkspaceUsable` itself, or a suspended or unpaid business
+    walks straight past billing (§368); a new path that adds a member calls `assertSeatAvailable`.
+    `workspace-gate-entry-points.test.ts` lists both, so add yours to it.
 
 ## 5. Verifying honestly
 
@@ -192,7 +198,7 @@ Two consequences:
 
 - If a change only got a typecheck and a careful read, **say exactly that.** Then hand over a
   precise capture list: the page, 2–3 viewports, the specific elements to look at.
-- Public pages *can* be driven headlessly — `/`, `/pulse-overview`, `/production-ready`,
+- Public pages *can* be driven headlessly — `/`, `/production-ready`,
   `/api-docs`, `/context`, `/login`, `/embed/*`, and the tokenised `/docs/`, `/timeline/`,
   `/report/` pages. Run `npm run audit:clipping <url>` against them. It needs `npm i --no-save playwright-core` plus a
   Chromium; in a Claude Code web session one is already installed, locally you may need
@@ -203,6 +209,9 @@ Two consequences:
 - **`/demo/**` is your way in to a gated screen.** The 16 sales demos render the *real* components
   on mock data and are public, so `/demo/care`, `/demo/docs`, `/demo/portal` … are drivable. Layout
   work on an `/app` screen should be verified through its demo before you call it done.
+- **Demo Co is the other demo: a real workspace (§366).** Platform → Demo workspace makes it, and
+  the business switcher opens it. Every demo seed route (`/api/dev/seed-*-demo`, the block
+  gallery) writes there, never into Gitwork's workspace, so seeded data won't appear where you are.
 - **A state behind a click needs its own harness.** `audit:clipping <url>` only sees the page as it
   first loads, so anything two clicks deep is unaudited. `scripts/audit-clipping.mjs` exports
   `AUDIT` for exactly this: drive the page with playwright, then
@@ -229,11 +238,19 @@ npm run audit:clipping -- --self-test
   |---|---|---|---|
   | Portal | `/app/portal` | `/app/clients` | `clients` |
   | Care | `/app/care` | `/app/support` | `support` |
-  | Staff (was Code) | `/app/staff` | `/app/code`, `/app/codeclear/**` → redirect stubs (Developers `/app/staff/developers`, Hiring `/app/staff/hiring/**`) | `codeclear` |
-  | Docs | `/app/docs` | `/app/proposals` → redirects | `proposals` |
+  | Staff (was Code) | `/app/staff` | `/app/code`, `/app/codeclear/**` (Developers `/app/staff/developers`, Hiring `/app/staff/hiring/**`) | `codeclear` |
+  | Docs | `/app/docs` | `/app/proposals` | `proposals` |
 
   `MODULE_PATHS` in **`src/server/auth/module-gate.ts`** is the source of truth for which is
-  canonical, and for which permission gates each route.
+  canonical, and for which permission gates each route. **Moving a page? Redirect its old path in
+  `next.config.ts`** (`LEGACY_APP_REDIRECTS`, §371), not with a page that only calls `redirect()`:
+  the config carries the query string across and renders nothing, and
+  `src/__tests__/legacy-app-redirects.test.ts` fails if an old path stops landing. A page stub is
+  only for a redirect config can't express (Care's `/app/support/**` translates its query).
+
+  **Dispatch's settings live at `/app/dispatch`** (§371), not in Settings: its switch and AI
+  spend, knowledge base, library and Tune Dispatch, Super Admins only. Link there with
+  `dispatchHref()` from `src/lib/dispatch/page.ts`.
 
   **Docs holds two editors, not one** (§194): **Blocks** (`/app/docs/[id]`, the section builder)
   and **Press** (`/app/docs/press/[id]`, Word-compatible `.docx`). They share one library and one
@@ -259,7 +276,12 @@ npm run audit:clipping -- --self-test
 **Schema changes:** the deploy runs `prisma db push` *without* `--accept-data-loss`, and Prisma's
 safety check is all-or-nothing per push — so if your diff drops anything, **the whole sync is
 skipped including the additive parts**, and the live DB silently never gets your new column. Read
-`CLAUDE.md` §2 before touching `schema.prisma`.
+`CLAUDE.md` §2 before touching `schema.prisma`. Every deploy snapshots the database into
+`backups/pre-deploy` on the VPS before the push (newest three kept); a deploy that can't take one
+stops with the old release running (§353).
+
+**A 500 from `fromError` is now logged and alerted** (§353), and a Prisma error's text is replaced
+with a generic line. Throw an error with a `status` for anything the person should read.
 
 ## 7. When in doubt
 

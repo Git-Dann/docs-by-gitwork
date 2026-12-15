@@ -23,6 +23,7 @@ import type {
   LeadCrmStatus,
   MyLeadAction,
 } from "@/types/crm";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 /** How long a sync claim is honoured before the panel stops showing "Syncing…". */
 const SYNC_CLAIM_MS = 5 * 60_000;
@@ -536,7 +537,7 @@ export async function convertLeadToClient(
 /** Leads the scheduled sync should visit. */
 export async function listLeadsForScheduledSync(): Promise<string[]> {
   const rows = await prisma.workspaceClient.findMany({
-    where: { crmAutoEnabled: true, status: "LEAD" },
+    where: { crmAutoEnabled: true, status: "LEAD", workspace: ACTIVE_WORKSPACE }, // §368: not for a suspended business
     select: { id: true },
   });
   return rows.map((r) => r.id);

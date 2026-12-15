@@ -175,8 +175,11 @@ function corsHeadersFor(pathname: string): Record<string, string> {
   return isPublicApiPath(pathname) ? CORS_HEADERS : {};
 }
 
+// The server's shared key, or null. Never NEXT_PUBLIC_API_KEY (§353): a NEXT_PUBLIC_ value is
+// built for the browser, so accepting it as the master key would hand it to anyone who read a
+// bundle that referenced it. An empty value is no key.
 function configuredApiKey() {
-  return process.env.API_KEY ?? process.env.NEXT_PUBLIC_API_KEY ?? null;
+  return process.env.API_KEY?.trim() || null;
 }
 
 // Known link-unfurl crawlers (src/lib/unfurl-bots.ts). When one of these hits an /app/** URL, the
@@ -359,43 +362,44 @@ export default auth(async (req) => {
     const isPublic = isPublicApiPath(pathname);
     let mobileClaims: MobileTokenClaims | null = null;
 
+    // Every non-public /api call needs a caller, whether or not API_KEY is set (§353). This used
+    // to sit inside `if (apiKey)`, so a deploy with the key missing let every request through,
+    // and routes read "no caller" as the trusted server key acting in Gitwork's workspace.
     if (!isPublic) {
       const apiKey = configuredApiKey();
-      if (apiKey) {
-        const authHeader = req.headers.get("Authorization");
-        const bearerToken = authHeader?.startsWith("Bearer ")
-          ? authHeader.slice(7).trim()
-          : null;
-        // The shared env API_KEY as a Bearer header only (Gitwork's own integrations and crons).
-        // The old browser cookie copy is not accepted any more.
-        let authorized = bearerToken === apiKey;
-        // A workspace API key (src/lib/api-key-token.ts). Only its signature can be checked here;
-        // the route checks it is live and acts as its creator, inside its own workspace only.
-        if (!authorized && looksLikeApiKey(bearerToken)) {
-          const secret = process.env.AUTH_SECRET;
-          authorized = !!secret && (await hasValidApiKeySignature(bearerToken, secret));
-        }
-        if (!authorized && bearerToken && !looksLikeApiKey(bearerToken)) {
-          try {
-            mobileClaims = await verifyMobileToken(bearerToken);
-            authorized = true;
-          } catch {
-            authorized = false;
-          }
-        }
-
-        // (b) NextAuth web session. A valid session IS sufficient authorization (route
-        // handlers still enforce their own per-permission gates).
-        if (!authorized && req.auth?.user) {
+      const authHeader = req.headers.get("Authorization");
+      const bearerToken = authHeader?.startsWith("Bearer ")
+        ? authHeader.slice(7).trim()
+        : null;
+      // The shared env API_KEY as a Bearer header only (Gitwork's own integrations and crons).
+      // The old browser cookie copy is not accepted any more.
+      let authorized = !!apiKey && bearerToken === apiKey;
+      // A workspace API key (src/lib/api-key-token.ts). Only its signature can be checked here;
+      // the route checks it is live and acts as its creator, inside its own workspace only.
+      if (!authorized && looksLikeApiKey(bearerToken)) {
+        const secret = process.env.AUTH_SECRET;
+        authorized = !!secret && (await hasValidApiKeySignature(bearerToken, secret));
+      }
+      if (!authorized && bearerToken && !looksLikeApiKey(bearerToken)) {
+        try {
+          mobileClaims = await verifyMobileToken(bearerToken);
           authorized = true;
+        } catch {
+          authorized = false;
         }
+      }
 
-        if (!authorized) {
-          return new NextResponse(JSON.stringify({ error: "Unauthorized" }), {
-            status: 401,
-            headers: { ...corsHeadersFor(pathname), "Content-Type": "application/json" },
-          });
-        }
+      // (b) NextAuth web session. A valid session IS sufficient authorization (route
+      // handlers still enforce their own per-permission gates).
+      if (!authorized && req.auth?.user) {
+        authorized = true;
+      }
+
+      if (!authorized) {
+        return new NextResponse(JSON.stringify({ error: "Unauthorized" }), {
+          status: 401,
+          headers: { ...corsHeadersFor(pathname), "Content-Type": "application/json" },
+        });
       }
     }
 

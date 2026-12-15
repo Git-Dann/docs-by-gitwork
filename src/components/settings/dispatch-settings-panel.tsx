@@ -1,10 +1,10 @@
 "use client";
 
 /**
- * Settings → Dispatch (Super Admins, §156): the switch that releases the assistant to the team, and
+ * Dispatch → Settings (Super Admins, §156): the switch that releases the assistant to the team, and
  * AI spend: the meter, the budget the hourly check alerts against, and the Anthropic Admin key that
  * makes those figures Anthropic's own. The Figma token and the link check live with the sources on
- * Settings → Knowledge base (Dec 2026 Settings audit).
+ * Dispatch → Knowledge base (Dec 2026 Settings audit).
  */
 
 import { useState } from "react";
@@ -27,6 +27,9 @@ interface DispatchSettings {
   assistantEnabled: boolean;
   budgetUsd: number;
   budgetSince: string | null;
+  budgetHardStop?: boolean;
+  /** The stop is on and spend has reached the budget: every AI feature is paused (§376). */
+  hardStopInForce?: boolean;
   figmaConnected: boolean;
   anthropicConnected: boolean;
   anthropicKeyFromServer: boolean;
@@ -34,6 +37,8 @@ interface DispatchSettings {
     budgetUsd: number;
     spentUsd: number;
     dispatchUsd: number;
+    /** Providers other than Anthropic, from Foundry's estimate (§376). */
+    otherProvidersUsd?: number;
     source: "anthropic" | "estimate";
     billedThrough: string | null;
     anthropicError: boolean;
@@ -42,12 +47,13 @@ interface DispatchSettings {
   slack?: SlackHealth;
 }
 
-type PendingAction = "switch" | "budget" | "anthropic" | "anthropic-off";
+type PendingAction = "switch" | "budget" | "hard-stop" | "anthropic" | "anthropic-off";
 
 type Patch = Partial<{
   assistantEnabled: boolean;
   budgetUsd: number;
   budgetSince: string | null;
+  budgetHardStop: boolean;
   anthropicAdminKey: string | null;
 }>;
 
@@ -128,7 +134,7 @@ export function DispatchSettingsPanel() {
 
       {data.slack ? <SlackWeek health={data.slack} /> : null}
 
-      <SettingsCard title="AI spend" description="Every AI feature on the Anthropic key counts, not only Dispatch.">
+      <SettingsCard title="AI spend" description="Every AI feature counts, whichever provider it uses, not only Dispatch.">
         <div>
           <div className="flex items-baseline justify-between gap-3 text-sm">
             <span className="text-[var(--text-1)]">
@@ -148,8 +154,14 @@ export function DispatchSettingsPanel() {
               : data.spend.anthropicError
                 ? "Anthropic's billing didn't answer, so this is Foundry's estimate for now."
                 : "Foundry's estimate from list prices."}{" "}
+            {data.spend.otherProvidersUsd ? `Other providers: ${formatBudgetUsd(data.spend.otherProvidersUsd)} (estimated). ` : null}
             Dispatch: {formatBudgetUsd(data.spend.dispatchUsd)} (estimated).
           </p>
+          {data.hardStopInForce ? (
+            <p className="mt-2 text-xs font-medium text-[var(--danger-700)]" role="status">
+              Foundry&apos;s AI is paused for this business: spend has reached the budget. Raise the budget or switch the stop off to turn it back on.
+            </p>
+          ) : null}
         </div>
 
         <form
@@ -199,12 +211,32 @@ export function DispatchSettingsPanel() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[var(--text-4)]">Super Admins are told at 50%, 80% and 95%. Nothing switches off at 100%.</p>
+            <p className="text-xs text-[var(--text-4)]">
+              Super Admins are told at 50%, 80% and 95%. {data.budgetHardStop ? "All of Foundry's AI stops at 100%." : "Nothing switches off at 100%."}
+            </p>
             <Button type="submit" variant="secondary" size="sm" loading={pending === "budget"}>
               Save budget
             </Button>
           </div>
         </form>
+
+        <div className="mt-5 flex items-start justify-between gap-4 border-t border-[var(--border-2)] pt-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--text-1)]">Stop all AI at the budget</p>
+            <p className="mt-0.5 text-xs text-[var(--text-3)]">
+              Once spend reaches the budget, all of Foundry&apos;s AI stops for this business until you raise it or the next period starts: Dispatch,
+              Pulse write-ups, Study, call notes, Docs and the rest. Pulse scans still run, without their write-up.
+            </p>
+          </div>
+          <Switch
+            checked={data.budgetHardStop === true}
+            disabled={pending === "hard-stop"}
+            label="Stop all AI at the budget"
+            onChange={(next) =>
+              void apply({ budgetHardStop: next }, next ? "All AI will stop at the budget" : "AI won't stop at the budget", "hard-stop")
+            }
+          />
+        </div>
 
         <div className="mt-5 border-t border-[var(--border-2)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

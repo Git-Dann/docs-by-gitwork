@@ -1,6 +1,7 @@
 "use client";
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useToast } from "@/components/ui/toast";
 import {
   createDevSignalAssessment,
   createDevSignalChallenge,
@@ -62,9 +63,14 @@ export function useDevSignalCalibration(enabled = true) {
 
 export function useSeedDevSignalDemo() {
   const qc = useQueryClient();
+  const toast = useToast();
   return useMutation({
     mutationFn: seedDevSignalDemo,
-    onSuccess: () => qc.invalidateQueries({ queryKey: [KEY] }),
+    onSuccess: (data) => {
+      // Into Demo Co (§366); `elsewhere` when the caller is in another business.
+      if (data.elsewhere) toast.success("Seeded into Demo Co", "Demo data goes into Demo Co, never your own business. Switch to it from the business switcher to see it.");
+      return qc.invalidateQueries({ queryKey: [KEY] });
+    },
   });
 }
 

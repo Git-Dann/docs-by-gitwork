@@ -86,7 +86,6 @@ It serves two audiences simultaneously:
 | Vercel project ID | `prj_u7FhnIWLk1xj5pHtAaApEnshLZfS` |
 | Vercel project name | `foundry-by-gitwork` |
 | Also aliases | `foundry-by-gitwork.vercel.app`, `docs-by-gitwork.vercel.app` |
-| AI context page | `foundry.gitwork.co.uk/context` (noindex, not in nav) |
 
 ### Branch, merge & deploy workflow
 
@@ -210,7 +209,7 @@ OPENAI_API_KEY=""      # optional
 GEMINI_API_KEY=""      # optional
 
 # API auth — gates all /api/ routes (except /api/health)
-API_KEY=""             # or NEXT_PUBLIC_API_KEY as fallback
+API_KEY=""             # never NEXT_PUBLIC_API_KEY: no longer accepted (§353). Unset = only sessions/workspace keys work
 
 # GitHub — required for Pulse repo scans and fix-agent PR creation
 GITHUB_TOKEN=""        # PAT with repo + metadata read permissions
@@ -239,10 +238,18 @@ The sidebar uses different labels from the URL routes — mapping below.
 >
 > | Canonical | Legacy (still resolves) |
 > |---|---|
-> | `/app/portal` | `/app/clients` → `redirect()` stubs |
-> | `/app/care` | `/app/support` → query-preserving `redirect()` stub (§42.16) |
-> | `/app/staff` | `/app/code` and `/app/codeclear/**` → query-preserving `redirect()` stubs (§87.1) |
-> | `/app/docs` | `/app/proposals` → `redirect()` stubs |
+> | `/app/portal` | `/app/clients(/[slug])` → `next.config.ts` redirect (§371) |
+> | `/app/care` | `/app/support/**` → query-translating `redirect()` page stubs (§42.16) |
+> | `/app/staff` | `/app/code` and `/app/codeclear/**` → `next.config.ts` redirects (§371), except `/app/codeclear/archived`, a page stub (§87.1) |
+> | `/app/docs` | `/app/proposals/**` → `next.config.ts` redirects (§371) |
+>
+> **Legacy /app paths are `next.config.ts` redirects** (`LEGACY_APP_REDIRECTS`, §371): temporary
+> (307), query string carried across, run before the middleware so only the new page is gated.
+> A `redirect()` page stub stays only where config can't do the same thing: `/app/support/**`
+> (translates its query), `/app/codeclear/archived` (its target has its own query),
+> `/app/messages/[id]` (a live notification link, id → `?open=`). `MODULE_PATHS` keeps the legacy
+> prefixes on purpose. `src/__tests__/legacy-app-redirects.test.ts` fails if an old path stops
+> landing on a real page in one hop, or lands somewhere less gated.
 >
 > Note the **server module name is a third thing again** and doesn't match either: Portal →
 > `clients`, Care → `support`, Code → `codeclear`, Docs → `proposals`. The `Server module` column
@@ -253,22 +260,23 @@ The sidebar uses different labels from the URL routes — mapping below.
 | **Foundry HQ** | `/app` | — | Dashboard overview. `/app/projects/[slug]` hangs off it (project detail; `app-shell.tsx` deliberately highlights HQ for it) |
 | **Pulse** | `/app/pulse` | `src/server/pulse*.ts` + `pulse-agents/` | AI project validation — ~600 checks in `checks-registry.ts`, gap analysis, GitHub fix-agent, continuous monitors. Also hosts the optional **Study** research tool (no longer a top-level module — see §26) |
 | **Provenance** (lab) | `/app/provenance` | `src/server/provenance/` | Attestation layer — strikes a **Countermark** from a completed Pulse scan: a frozen, digest-and-seal-verified certificate of what a piece of software was found to be, what could **not** be established, and how long the mark is valid for. Public certificate at `/countermark/[token]` (no auth, noindex). **No sidebar item** — entry point is Settings → Labs (§4a) while it's an experiment. Gated by the **admin-only `provenance` feature perm** (default-off, NOT a module id — see §38); issuing/revoking is the separate high-risk `provenance.issue`. See §38 + `docs/provenance.md` |
-| **Platform** | `/app/platform` | `src/server/platform/` | Gitwork's console of every business on Foundry: add a business, see what each one has (§270–§274). **No sidebar item since §276** — reached from **Settings → Labs**, where the row shows only to platform admins (`User.isPlatformAdmin` or the seed list in `src/server/platform/admin.ts`). The gate is the page itself (`notFound()` on a live `isPlatformAdminUserId` read) and `requirePlatformAdmin` on every `/api/platform` route; a workspace Super Admin is not enough. In `UNGATED_APP_PREFIXES` so no external role reaches it |
+| **Platform** | `/app/platform` | `src/server/platform/` | Gitwork's console of every business on Foundry: add a business, see what each one has (§270–§274). **No sidebar item since §276** — reached from **Settings → Labs**, where the row shows only to platform admins (`User.isPlatformAdmin` or the seed list in `src/server/platform/admin.ts`). The gate is the page itself (`notFound()` on a live `isPlatformAdminUserId` read) and `requirePlatformAdmin` on every `/api/platform` route; a workspace Super Admin is not enough. In `UNGATED_APP_PREFIXES` so no external role reaches it. **Demo Co** (§366): a demo business made, opened and reset from its console (`src/server/platform/demo-workspace.ts`); every demo seed route writes there, never into Gitwork. The same panel finds what the old seeds left in other businesses, by exact seed fingerprints, and removes it after a preview (§367, `demo-cleanup.ts`). **Suspend / Lift** (§368): a business's overview suspends it with a reason (platform admins only see it), audit-logged; `Workspace.suspendedAt` then refuses it everywhere the workspace gate runs and its members see one "This business is suspended" page. Gitwork can never be suspended; Demo Co needs an extra tick. **Export and delete** (§369): a business's Data section downloads everything it holds as a zip and deletes it (typed slug; never Gitwork or Demo Co; only once suspended and after an export from the last 24 hours), with the tables worked out from the schema in `src/server/platform/workspace-scope.ts` |
 | **Staff** (was Code) | `/app/staff` · Developers `/app/staff/developers` · Hiring `/app/staff/hiring/**` (legacy `/app/code`, `/app/codeclear/**` redirect) | `src/server/codeclear*.ts` | People, developers, and Hiring (overview, pipeline, DevSignal). See §87.1 for the path map. ⚠️ `/app/staff/hiring/devsignal` must stay ahead of `/app/staff` in `MODULE_PATHS`, or admin-only DevSignal regates onto the staff-inherited `codeclear` module |
 | **Studio** | `/app/studio` | — (client-side; one route `/api/studio/webfont` serving a client's brand font same-origin for export, §Dec-2026) | Brand asset studio — four modes (`studio-root.tsx`): **Canvas** (`canvas/`), **Social** (`templates/`), **App Screenshots** (`screenshots/`) and **App Icons** (`icons/`), each exported client-side (html-to-image + fflate). **Canvas** is the free-form, Canva-style editor (the default mode): templates to start, then direct on-canvas drag / rotation-aware resize / rotate / inline-text edit of free layers (text · image · shape), undo/redo, snapping; its transform maths is pure + unit-tested in `canvas/geometry.ts`. Pulls a selected client's design system — real fonts (embedded via the webfont route), logos and palette — as the brand baseline (`brand.tsx`, `src/lib/studio-fonts.ts`, `src/lib/contrast.ts`). **Back in the sidebar since Dec 2026** (module permission id `studio`; Admin/Super-Admin by default, grantable). Its extra tools are separate **Settings → Labs** entries: **Demo builder** (`/app/studio/demo`, `demo-builder.tsx`) and **Costing** (`/app/studio/costing`, `costing/`, Super-Admin-gated at the page like Money). The `/app/studio` prefix gate covers all three |
 | **Docs** | `/app/docs` · Press `/app/docs/press(/[id])` | `src/server/proposals.ts` · `documents.ts` · `document-analytics.ts` · `documents-load.ts` · `documents/child-writes.ts` | **Two** editors behind one library — it was three until Grid was parked (§247). **Blocks** — the registry-driven section builder (proposals + SLA/SOW/MSA/NDA/CO/DSA): costing, timeline, markdown rich text, split-screen live preview, tokenised public share (`/docs/[token]`), e-sign, comments, versions, AI authoring, **link tracking + analytics** (`/app/docs/analytics`). **Press** — Word-compatible `.docx`, a `DocumentType` whose content is a file rather than sections, on the `DECK` precedent, saved through `/api/documents/[id]/file`. **Business suite** (§337, Admin and Super Admin only) — 24 Press templates (invoices, quotes, contracts, letters, delivery documents) written from the workspace identity and the client record: `src/lib/press-suite.ts` + `src/server/documents/press-suite/`. A shared Press document opens read-only at `/docs/[token]` with per-page and link-click tracking; the per-page view is Admin+ (§338). **New Document opens the Press gallery (§341)**: a blank Press document or a deck for everyone, the suite for Admin+; **Blocks documents can no longer be created from the UI**, but existing ones still open. Bank details and payment terms for invoices live in Settings → Documents → Bank details, Super Admin, encrypted on `Workspace.billingDetails` (§340). **Insert → Signature** writes DocuSeal text tags into a Press document and the toolbar's **Sign** sends the .docx itself through DocuSeal (`/api/documents/[id]/press-sign`); **Insert → House** blocks and **Check** follow the Gitwork design system (§344). ⚠️ **`GRID` is still a `DocumentType` and `Document.gridDoc` is still a column**, deliberately: the editor, Univer and the wrapper are gone, but the shape stays so Grid can come back without a migration. Nothing reads or writes `gridDoc` today. `/app/proposals/*` are redirect stubs (see §16) |
-| **Portal** | `/app/portal` (legacy `/app/clients`) | `src/server/clients.ts` · `meetings.ts` | Client management + detail pages, incl. **Scribe** AI meeting notes per-client (no sidebar item — see §14). Recordings from the **Foundry OS** phone arrive as private, client-less `FOUNDRY_OS` meetings through `/api/os/v1` (`src/server/os/`, `docs/foundry-os.md`, §230). `/app/clients(/[slug])` are redirect stubs — they were a live, degraded second copy missing the tasks/wiki/design-system children |
-| **Care** | `/app/care` (legacy `/app/support` → redirect stub) | `src/server/support.ts` | Client support ops: one UI since Nov 2026 (§42.16, §149). ⚠️ **Screens hidden since Dec 2026 (§277)**: `CARE_UI_VISIBLE` in `src/lib/care-links.ts` is `false`, so `/app/care` redirects to HQ and every entry point is gone; connectors, crons, API and MCP tools still run. Every `/app/support/**` path is a redirect stub. Conversations · Reports · Automation · Channels & settings per client. Operator runbook: `docs/care.md` |
+| **Portal** | `/app/portal` (legacy `/app/clients`) | `src/server/clients.ts` · `meetings.ts` | Client management + detail pages, incl. **Scribe** AI meeting notes per-client (no sidebar item — see §14). **Facts and decisions** (§374): a card on the client page listing what was agreed and learned, pulled by the `client-facts` cron (`src/server/client-facts/`) from the client's meetings and request threads, one light-tier call per source; read by Dispatch's `client_facts` and the MCP's `get_client_facts`, priced lines only for those who can see money. Recordings from the **Foundry OS** phone arrive as private, client-less `FOUNDRY_OS` meetings through `/api/os/v1` (`src/server/os/`, `docs/foundry-os.md`, §230). `/app/clients(/[slug])` are redirect stubs — they were a live, degraded second copy missing the tasks/wiki/design-system children |
+| **Care** | `/app/care` (legacy `/app/support` → redirect stub) | `src/server/support.ts` | Client support ops: one UI since Nov 2026 (§42.16, §149). ⚠️ **Screens hidden since Dec 2026 (§277)**: `CARE_UI_VISIBLE` in `src/lib/care-links.ts` is `false`, so `/app/care` redirects to HQ and every entry point is gone; connectors, API and MCP tools still run, and so does `support-sync` (the client wiki's Support page and the monthly client report read what it brings in). `care-digest` and `embed-conversations` are paused while it is hidden (§362) and resume when the flag flips back. Every `/app/support/**` path is a redirect stub. Conversations · Reports · Automation · Channels & settings per client. Operator runbook: `docs/care.md` |
 | **Analytics** | `/app/analytics` | `src/server/analytics/` | Delivery, output & AI usage. Super Admin — gated by the page itself (`notFound()` on a live DB role read), not by `MODULE_PATHS`. **No sidebar item since Aug 2026** — a card in HQ's header (§282) |
-| **Money** | `/app/money` | `src/server/money.ts` · `money-deals.ts` | Revenue under contract, still to bill, won, pipeline, recorded deals (§141). **Super Admins + `clients.viewFinancials` only**, checked by the page (404) and `/api/money` (403); in `UNGATED_APP_PREFIXES` because Siân holds the permission without Portal. **No sidebar item** — a card in HQ's header (§282) |
+| **Money** | `/app/money` | `src/server/money.ts` · `money-deals.ts` · `src/lib/money-press.ts` | Revenue under contract, still to bill, won, pipeline, recorded deals (§141). Press quotes are deals and Press invoices are a separate Billing card, never revenue (§363). **Super Admins + `clients.viewFinancials` only**, checked by the page (404) and `/api/money` (403); in `UNGATED_APP_PREFIXES` because Siân holds the permission without Portal. **No sidebar item** — a card in HQ's header (§282) |
 | **Starters** | `/app/starters` | `src/server/starters*.ts` | Prompt→production library. **Everyone inside the business opens, copies and downloads (§289)**; guests never. Adding, editing, duplicating and deleting is the grantable `starters.manage` (Settings → Roles), and always a Super Admin: `canUseStarters` / `canEditStarters` in `effective-user.ts`, with `/app/starters/new` and `/recipes` checked in `middleware.ts`. The Curator stays Super Admin (`canManageStarters`). **No sidebar item since Aug 2026** — a card in HQ's header (§282) |
-| **My work** | `/app/my-work` | `src/server/my-work.ts` | Each person's own to-dos and lists, **private to their owner** (§282): `MyWorkItem` / `MyWorkList`, never a `Task`, so nothing client-facing can carry them. Every query is scoped to `userId` + `workspaceId`; guests and "view as" are refused; a test fails if any other file reads the tables. Inbox · Today · Upcoming · lists, as List, Board or Calendar (behind an icon switch, §290); options as chips on an opened item; quick add (`src/lib/my-work/quick-add.ts`), repeats, "Make it a client task", and the person's assigned client tasks shown alongside (read only). **No AI ever reads it** (§291: Dispatch's `my_todos` is gone, and a test fails if anything but its own routes and Slack `/desk` imports `src/server/my-work.ts`); Slack `/desk` adds to it, and it replaced the Desk clipboard (§283). **No sidebar item**: a card in HQ's header, the Desk drawer and ⌘K. In `INTERNAL_ONLY_PREFIXES` |
+| **My work** | `/app/my-work` | `src/server/my-work.ts` | Each person's own to-dos and lists, **private to their owner** (§282): `MyWorkItem` / `MyWorkList`, never a `Task`, so nothing client-facing can carry them. Every query is scoped to `userId` + `workspaceId`; guests and "view as" are refused; a test fails if any other file reads the tables. Unsorted (was Inbox, §372) · Today · Upcoming · lists, as List, Board or Calendar (behind an icon switch, §290); options as chips on an opened item; quick add (`src/lib/my-work/quick-add.ts`), repeats, "Make it a client task", and the person's assigned client tasks shown alongside (read only). **No AI ever reads it** (§291: Dispatch's `my_todos` is gone, and a test fails if anything but its own routes and Slack `/desk` imports `src/server/my-work.ts`); Slack `/desk` adds to it, and it replaced the Desk clipboard (§283). Commitments accepted from Needs you land here (§365). **Foundry for Mac's to-do list is My work (§370)**: its `/api/backstage/commitments*` routes keep their contract and read and write My work through the Mac functions in `my-work.ts` (`src/lib/my-work/mac-todo.ts` translates; Mac-only fields live on `extras`), and the old Commitments to-dos move in once, on first read. Those routes are the only other importers the privacy test allows. **No sidebar item**: a card in HQ's header, the Desk drawer and ⌘K. In `INTERNAL_ONLY_PREFIXES` |
 | **Handbook** | `/app/handbook` | — | Internal developer knowledgebase. Deliberately readable by every internal user (no module gate); writes are Admin+ (enforced in `/api/handbook`) |
 | **Templates** | `/app/templates` | `src/server/proposals.ts` | Document templates. Linked from the Docs workspace; gated on `proposals` since July 2026 |
 | **Study** (tool) | `/app/study` | `src/server/study*.ts` + `study-agents/` | AI user research — multi-agent persona interviews, synthesis, reports. **No sidebar item** — surfaced as an optional tool inside Pulse (see §26). Routes/API/models unchanged at `/app/study` · `/api/study` |
 | **Monitors** | `/app/monitors` | `src/server/wiki-monitor-board.ts` (`loadMonitorBoard`) | Every client's uptime monitors and open incidents on one page. The monitors themselves still live in each client's wiki. Gated by the `monitors` module perm: Staff + Admin by default, granted per developer. Internal-only (no guests). See §108 |
-| **Backstage** | `/app/backstage` | `src/server/backstage.ts` + `backstage-holidays.ts` | Internal Gitwork ops umbrella — v1 covers staff leave booking + expenses tracking + staffing alerts on HQ. Future tools slot in as `/app/backstage/<slug>` |
-| **Settings** | `/app/settings` | — | AI provider config, rate card, workspace branding |
+| **Backstage** | `/app/backstage` | `src/server/backstage.ts` + `backstage-holidays.ts` | Internal Gitwork ops umbrella — v1 covers staff leave booking + expenses tracking + staffing alerts on HQ. Future tools slot in as `/app/backstage/<slug>`. **Commitments** (`/app/backstage/commitments`, `src/server/commitments.ts`) finds promises and suggests them; since §370 its to-dos are My work, so the page shows a count and Open My work, not a second list |
+| **Settings** | `/app/settings` | — | AI provider config, rate card, workspace branding. `/app/settings` itself redirects to `/app/settings/account` (next.config.ts) |
+| **Dispatch** (feature) | `/app/dispatch` · `/knowledge` · `/library` · `/tuning` | `src/server/dispatch/` · `src/lib/dispatch/page.ts` | Dispatch's own page (§371): **Settings** (the switch, AI spend and budget, Slack health), **Knowledge base** (§244), **Library** (§245), **Tuning** (Tune Dispatch, §304–§325; `?view=tests` opens on Test questions). Was a Settings row (§250); the old `/app/settings/dispatch|knowledge|library|tuning` URLs redirect here with their query. **Super Admins only**, checked by the page on a live DB role read, as the Settings row was; gated on Portal in `MODULE_PATHS` and the workspace-module map (Dispatch reads the client book; `/api/dispatch` is Portal's too, §355). **No sidebar item**: reached from the Settings rail's Dispatch row (now a link out), the AI spend card, a cog in the Dispatch panel's header and ⌘K. The assistant itself is still the panel every page opens; there is no full-page chat. **One brain (§375)**: the Foundry OS phone assistant reads and writes the same `DispatchMemory` rows, and Dispatch, the MCP and the phone share one `search_knowledge` (`src/server/knowledge/ask.ts`); `search_project` is retired |
 | **Proof** | `/app/proof` | `src/server/proof.ts` | Document sign-off workflow — currently **hidden from nav** (commented out in app-shell.tsx) |
 | **Rate Card** | `/app/settings` (tab) | `src/server/rate-card.ts` | People rates used in proposal costing |
 
@@ -285,12 +293,11 @@ The sidebar uses different labels from the URL routes — mapping below.
 | `/` | **307 → `/portal/login`.** A platform landing page briefly lived here to win the ~49 SEO/AEO/Trust checks that parse `/`'s HTML, but the portal login is the intended front door, so it was reverted. Because a scan FOLLOWS the redirect, `/portal/login` is the page that gets graded — which is why it carries a footer, `<main>`, Organization/WebSite JSON-LD and the company/VAT disclosure. Put scan-facing scaffolding THERE, not here |
 | `/legal` · `/privacy` · `/terms` · `/cookies` · `/security` | **308 → the gitwork.co.uk equivalent** (`next.config.ts`). One set of company policies, owned where the rest of the public content is owned — Foundry hosted its own briefly in July 2026 and they were removed pending legal review. The login footer links these relatively and should keep doing so, but **the trap this note used to describe is gone (Aug 2026)**: `privacy_policy`/`terms_of_service` no longer demand a literal `href="/privacy"` with the closing quote. They now match the path segment anywhere inside an href, so a locale prefix (`/gb/privacy`), a trailing slash, an absolute URL, a query/fragment and non-English paths all count. The old exact match falsely accused **every internationalised site** of having no privacy policy — it was Pulse's top finding on stripe.com, which links `href="/gb/privacy"`. The 65-point hard cap also no longer exists: score v3 (`score-breakdown.ts`) caps only on `target_content_accessible`. See `pulse-checks/__tests__/legal-link-detection.test.ts`. |
 | `/production-ready` | **THE public marketing page (§251)** — Gitwork's production-readiness audit, with the free scanner inline. Static, and the only page in the sitemap at priority 1. All copy lives in `src/app/production-ready/content.ts`, which also generates `/production-ready.md` (Markdown twin), the page's JSON-LD, `/llms.txt` and `/llms-full.txt`. Nothing on it may be invented: a test fails on testimonials, ratings or unsourced numbers. `/production-ready/book` 307s to the configured booking URL |
-| `/pulse-overview` | Internal Pulse pitch page, shareable URL. **`noindex, follow` and out of the sitemap since §251**, with a banner to `/production-ready`. Self-embeds `/embed/pulse`, which is why `'self'` is in that route's `frame-ancestors` |
+| `/pulse-overview` | **308 → `/production-ready` since §370** (`next.config.ts`; anything under it too). It was an internal Pulse pitch page, noindex since §251, saying what `/production-ready` says. The page is deleted. `'self'` stays in `/embed/pulse`'s `frame-ancestors` for the other same-origin previews (`/app/pulse/embed`, `/demo/pulse-embed`) |
 | `/embed/pulse` | Embeddable scanner widget. **External contract** — allow-listed for gitwork.co.uk in `next.config.ts` and the only route exempt from the baseline security headers. Do not touch without checking the live embed |
 | `/api-docs` | REST API reference. Linked in-app from Settings → API |
-| `/context` | AI context page — noindex, no inbound links, and self-reports "May 2026". Stale; either refresh or drop it |
 | `/report/[token]` · `/docs/[token]` · `/sign/[token]` · `/onboarding/[token]` · `/timeline/[token]` · `/brand/[token]` · `/wiki/[slug]` · `/vet/[token]` · `/connect/[token]` (a client connecting their Jira, §193) | Client & candidate deliverables — the URL token is the credential. All noindex, all disallowed in `robots.ts` |
-| `/demo/**` | 16 white-labelled sales demos. Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
+| `/demo/**` | The white-labelled sales demo (37 pages; the hub lists the main ones). Public by design, noindex, **fully mock** — no demo page imports Prisma or any server module |
 | `/edge` | Corsair Xeneon kiosk board. Session-gated, chrome-free, dark-forced. Entry point now lives in **Settings → Labs** (§4a) rather than a top-level route, per the rule below |
 | `/guidelines` | The Gitwork brand guidelines as a 16:9 deck (§91). Session-gated like `/deck`, forced light, reached from Settings → Labs |
 | `/deck` | Deck slide editor shell (static, `public/deck/index.html`, rewritten in `next.config.ts`). Session-gated. **Do not move it** — four vendored files test `location.pathname.startsWith('/deck')` and a Next rewrite does not change `location.pathname`; `foundry-doc.ts` uses that test to select DOCUMENT MODE, so `/app/deck?doc=` would boot an empty file-mode deck and stop saving |
@@ -301,6 +308,11 @@ The sidebar uses different labels from the URL routes — mapping below.
 
 `/app/<name>` is for a **main product** — its own sidebar item and module permission.
 Anything else gets an entry point, not a namespace:
+
+- **A feature that needs a whole page** (My work, Money, Dispatch's settings, §371) → its own
+  `/app/<name>` with **no sidebar item**, reached from where people already look for it (an HQ
+  card, a Settings rail row that links out, ⌘K), and a gate decided on purpose in `MODULE_PATHS`
+  or the allow-lists.
 
 - **A feature of a product** → surfaced inside that product. Decks are made in Docs
   (+ New → Deck); Study sits inside Pulse; Scribe is a panel on the client detail page.
@@ -339,15 +351,15 @@ src/
     (app)/app/                    ← All platform app routes (wrapped in AppShell sidebar)
       page.tsx                    ← Foundry HQ dashboard
       pulse/                      ← Pulse pages
-      codeclear/                  ← CodeClear pages
-      proposals/                  ← Docs / Proposal builder pages
+      staff/                      ← Staff pages (was codeclear/: one stub left, the rest are next.config redirects, §371)
+      docs/                       ← Docs pages (proposals/ is gone: next.config redirects, §371)
       docs/press/                 ← Press (.docx) editor (§194; Grid parked, §247)
-      clients/                    ← Portal / Client pages
+      portal/                     ← Portal / Client pages (clients/ is gone: next.config redirects, §371)
       care/                       ← Care pages (support/ is redirect stubs only, §149)
       study/                      ← Study pages
       proof/                      ← Proof pages (built, nav hidden)
-      settings/                   ← Settings page
-      account-settings/           ← Account settings
+      settings/                   ← Settings page (Dispatch's tabs moved to dispatch/, §371)
+      dispatch/                   ← Dispatch's page: settings, knowledge base, library, tuning (§371)
     api/                          ← REST API routes (all gated by middleware)
       pulse/scans/                ← Pulse scan CRUD + run/stream/cancel/fix-agent/share
       pulse/monitors/             ← GitHub monitors CRUD
@@ -363,13 +375,11 @@ src/
       report/[token]/             ← Public shareable report
       badge/pulse/[token]/        ← Public Pulse-score badge SVG (same shareToken; §38)
       webhooks/github/            ← GitHub webhook for Pulse monitors
-      dev/seed-demo/              ← Dev: seed Pulse demo data
-      dev/seed-study-demo/        ← Dev: seed Study demo data
+      dev/seed-demo/              ← Dev: seed Pulse demo data (into Demo Co, §366; bodies in src/server/demo-seeds/)
+      dev/seed-study-demo/        ← Dev: seed Study demo data (into Demo Co, §366)
       health/                     ← GET /api/health (public, no auth)
-    pulse-overview/               ← PUBLIC: standalone Pulse product page
     report/[token]/               ← PUBLIC: shareable scan report
     api-docs/                     ← PUBLIC: REST API reference
-    context/                      ← AI context page (this project, not in nav)
 
   server/                         ← Server-side business logic (imported by API routes)
     bootstrap.ts                  ← ensureBaseRecords() — creates default User/Workspace
@@ -399,7 +409,11 @@ src/
       config.ts / types.ts        ← resolveDispatchConfig + DISPATCH_DEFAULTS
       assistant/                  ← The assistant (§154): loop.ts (tool loop, Haiku 5.5 / Sonnet 5.5 per chat §157, cached prefix), scope.ts (permission wall),
                                      tools.ts (read + propose_* tools), tools-code.ts (GitHub), tools-design.ts (Figma + page
-                                     screenshots), actions.ts (confirm executor), slack.ts, redact.ts, budget.ts, purge.ts (§156)
+                                     screenshots), actions.ts (confirm executor), slack.ts, redact.ts, budget.ts, purge.ts (§156),
+                                     memory.ts (each person's memories, shared with the Foundry OS phone since §375)
+    knowledge/                    ← The knowledge layer (§364): sources.ts (Foundry's records), slack.ts + drive.ts (§373: client Slack channels, wiki-shown Drive folders), store.ts (writes), index.ts (the knowledge-index cron), embed.ts (OpenAI or Gemini, §373), search.ts (words + pgvector),
+                                     ask.ts (findInKnowledge: the one scoped search Dispatch, the MCP and the Foundry OS phone all call, §375)
+    client-facts/                 ← A client's facts and decisions (§374): sources.ts (one loader per source type), extract.ts (the client-facts cron), read.ts
     slack/
       events.ts                   ← Events API handler (loop guard, dedupe, Slack Connect refused, asker → Foundry member)
     support.ts                    ← Care/Support CRUD (clients, tickets, convos, workflow rules)
@@ -474,7 +488,6 @@ public/
 
 prisma/
   schema.prisma                   ← Full schema (70+ models, 40+ enums)
-  seed-demo.ts                    ← Pulse demo seed (called via /api/dev/seed-demo)
 ```
 
 ---
@@ -518,6 +531,8 @@ Core domains:
 - All `/api/` routes except `/api/health` are gated by `API_KEY` env var
 - Browser traffic is authorised by the NextAuth session (the old `gitwork_api_session` cookie carrying `API_KEY` was removed, §88)
 - External API calls use `Authorization: Bearer <key>`: a workspace key from Settings → API, or the env `API_KEY` (Gitwork only)
+- **The workspace gate (§368)**: a suspended business is refused everything, a business read-only for billing is refused writes. `requireAuthedUser` runs it for every route; **any other way in (MCP, Slack, Dispatch, a new webhook or agent route) must call `assertWorkspaceUsable` / `workspaceRefusal` from `src/server/workspaces/gate.ts` itself**, and scheduled work skips a suspended business (`forEachWorkspace`, `ACTIVE_WORKSPACE`). Gitwork is never refused. `workspace-gate-entry-points.test.ts` lists the entry points
+- **Seat limits (§368)**: any path that makes someone an active member calls `assertSeatAvailable` (`src/server/billing/seats.ts`) first, counting with `countActiveSeats`, the same count Settings → Billing shows
 
 **CSS / Tailwind v4**
 - No `tailwind.config.js` — config is CSS-first in `globals.css`
@@ -535,6 +550,10 @@ Core domains:
 - Follow the pattern in existing Pulse/Study route handlers: resolve `aiConfig` from
   `workspace.aiProvider` + `workspace.*ApiKey` + `workspace.*Model`
 - `getModelForTask()` in `src/server/pulse-ai.ts` is the canonical resolver
+- **Every AI call checks the AI budget's hard stop** (§376): `assertAiBudget(workspaceId)` from
+  `src/server/ai-budget-gate.ts` before anything a person asked for (402 via `fromError`),
+  `skipForAiBudget` in scheduled work, and always pass `usageContext` to `completeText` (that is
+  how it knows whose budget to check). `ai-budget-gate-coverage.test.ts` fails on an unchecked call
 
 **Pulse checks & categories — SINGLE SOURCE OF TRUTH (mandatory)**
 - **Categories live in ONE place: `src/server/pulse-checks/categories.ts`** (`CATEGORIES` +
@@ -649,6 +668,14 @@ npm run deck:verify  # Deck's own regression gate (see §30)
 - Add vector embedding column to `SupportConversation` and/or `SupportMessage`
 - Use Anthropic embeddings API or OpenAI text-embedding-3-small
 - Enable semantic search across client conversation history in Care module
+
+### Other LLMs for Dispatch and the phone assistant (next, Dec 2026)
+- A business may sign up with any provider, but Dispatch (`dispatch/assistant/loop.ts`) and the
+  Foundry OS assistant (`os/assistant.ts`) call Anthropic's tool-use API directly, so without an
+  Anthropic key they refuse ("needs an Anthropic key")
+- Put a provider-neutral tool loop behind both (OpenAI and Gemini tool calling first), keeping
+  scope, approvals, the price rule, prompt caching where the provider has it, and the hard stop
+- Embeddings already follow the workspace's provider, and the AI budget counts every provider (Dec 2026)
 
 ### Backstage v2 ideas (post-MVP)
 - Per-leave-type allowances (separate sick allowance, etc.) — single annual pool today
@@ -1108,8 +1135,27 @@ be resolved by reading. Do not renumber either one.
 - **§350** — A client's Slack channels are named for the client, without "client-"
 - **§351** — Edit client in sections, and Slack channels you can search
 - **§352** — DocuSeal refuses to sign, and its webhook refuses events, until production is set up
+- **§353** — Nine fixes from the platform review: backups, fail-closed API, outbound addresses, GitHub per business, stuck jobs, silent 500s, sign-in throttle
+- **§354** — The demo stays in the demo, names no real client, and matches the live app
+- **§355** — One business can't assign, notify or reach past its own boundary
 - **§356** — Team: a client's leads and developers as an org chart and profile cards
+- **§357** — Dispatch finds by words, reads the client timeline, and can stop at the budget
 - **§358** — Assign developers from Portal and Pipeline; deleted records stay deleted; Team as tiles
 - **§359** — Staff → People: group by client, filter by client and login, place people from their card
 - **§360** — Team tiles stay small, and a chart with no lines wraps
 - **§361** — A second lead on the Team chart, developers in Edit client, and an Add list that isn't cut off
+- **§362** — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
+- **§363** — Money reads Press: quotes are deals, invoices are billing
+- **§364** — The knowledge layer: one search over what Foundry holds, by words and by meaning
+- **§365** — One inbox: Needs you takes the Desk's lists, Commitments land in My work, the Desk is Today and Meetings
+- **§366** — Demo Co: a demo business inside the real app, and demo seeds stay out of Gitwork's workspace
+- **§367** — Demo data names nobody real, old demo records can be cleared, and the Docs demo shows Press
+- **§368** — No side doors: one workspace gate for every way in, seat limits enforced, and a business can be suspended
+- **§369** — Isolation tests that prove writes, and a business can be exported and deleted
+- **§370** — Credit notes come off Billing, Care's embedding column is in the schema, /pulse-overview goes, and the Mac's to-dos are My work
+- **§371** — Dispatch gets its own page, and the old /app addresses are config redirects
+- **§372** — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
+- **§373** — The knowledge layer reads client Slack channels and Drive folders, and embeds with OpenAI or Gemini
+- **§374** — Facts and decisions: a client's fact sheet, pulled from meetings and requests
+- **§375** — One assistant brain: the phone shares Dispatch's memory and search, and search_project is retired
+- **§376** — The AI budget's hard stop covers every AI call, and every provider's spend counts

@@ -1,51 +1,40 @@
 "use client";
 
 /**
- * Backstage → Commitments. One person's promises: typed in, or suggested from their sent email,
- * their Slack messages, their meeting notes and their calendar. Suggestions wait in their own
- * card until accepted; nothing is ever sent on the person's behalf.
+ * Backstage → Commitments. Suggestions found in the person's sent email, Slack messages, meeting
+ * notes and calendar, waiting to be accepted; nothing is ever sent on the person's behalf. An
+ * accepted one, or one typed by hand, is a to-do in My work (§365, §370), so this page shows a
+ * count and a way there rather than a second list. Foundry for Mac sees the same to-dos.
  *
  * Rules live in src/lib/commitments.ts; the server in src/server/commitments.ts.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
-import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
+import { useEffect, useMemo, useRef } from "react";
+import Link from "next/link";
 import {
   ArrowPathIcon,
+  ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
   CalendarDaysIcon,
   ChatBubbleLeftRightIcon,
-  ClockIcon,
   DocumentTextIcon,
   EnvelopeIcon,
   PencilSquareIcon,
-  TrashIcon,
   XMarkIcon,
 } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
-import { DatePicker } from "@/components/ui/date-picker";
 import { Switch } from "@/components/ui/switch";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import { SkeletonRows } from "@/components/ui/motion/skeleton";
 import { useToast } from "@/components/ui/toast";
-import { menuItem, menuPanel } from "@/components/ui/menu-styles";
-import {
-  countSnoozed,
-  groupOpenCommitments,
-  snoozeUntil,
-  SOURCE_LABEL,
-  type CommitmentSource,
-} from "@/lib/commitments";
+import { countSnoozed, groupOpenCommitments, SOURCE_LABEL, type CommitmentSource } from "@/lib/commitments";
 import {
   useCommitments,
-  useCreateCommitment,
-  useDeleteCommitment,
   useSyncCommitments,
   useUpdateCommitment,
   useUpdateCommitmentSettings,
 } from "@/hooks/use-commitments";
 import type { CommitmentDTO, CommitmentSettingsDTO } from "@/types/commitments";
-import { Spinner } from "@/components/ui/motion/spinner";
 
 /** The page reads its sources itself when opened and the last read is older than this. */
 const STALE_MS = 30 * 60_000;
@@ -116,9 +105,6 @@ export function CommitmentsWorkspace() {
   const commitments = useMemo(() => data?.commitments ?? [], [data]);
   const groups = useMemo(() => groupOpenCommitments(commitments, new Date()), [commitments]);
   const suggestions = commitments.filter((c) => c.state === "suggested");
-  const finished = commitments
-    .filter((c) => c.state === "done")
-    .sort((a, b) => (b.doneAt ?? "").localeCompare(a.doneAt ?? ""));
   const openCount = commitments.filter((c) => c.state === "open").length;
   const overdue = groups.find((g) => g.id === "overdue")?.items.length ?? 0;
   const snoozed = countSnoozed(commitments, now);
@@ -155,40 +141,26 @@ export function CommitmentsWorkspace() {
               {openCount} OPEN{overdue ? ` · ${overdue} OVERDUE` : ""}
             </span>
           </div>
-          <QuickAdd />
           {isLoading ? (
-            <SkeletonRows count={4} className="p-4" />
-          ) : groups.length === 0 ? (
-            <EmptyList hasSuggestions={suggestions.length > 0} />
+            <SkeletonRows count={2} className="p-4" />
           ) : (
-            <div className="divide-y divide-[var(--border-1)]">
-              {groups.map((g) => (
-                <div key={g.id}>
-                  <p
-                    className={cn(
-                      "px-4 pt-3 pb-1 font-mono text-[10px] uppercase tracking-[1.2px]",
-                      g.id === "overdue" ? "text-[var(--danger-500)]" : "text-[var(--text-3)]",
-                    )}
-                  >
-                    {g.label} · {g.items.length}
-                  </p>
-                  <ul>
-                    {g.items.map((c) => (
-                      <CommitmentRow key={c.id} item={c} now={now} />
-                    ))}
-                  </ul>
-                </div>
-              ))}
+            <div className="flex flex-col gap-3 px-4 py-5 sm:flex-row sm:items-center">
+              <p className="min-w-0 flex-1 text-[14px] leading-5 text-[var(--text-2)]">
+                {openCount === 0
+                  ? suggestions.length > 0
+                    ? "Nothing on your list yet. Accept a suggestion and it goes into My work."
+                    : "Nothing on your list. Your to-dos live in My work, with the ones you add on the Mac."
+                  : `${openCount} to-do${openCount === 1 ? "" : "s"} in My work${overdue ? `, ${overdue} overdue` : ""}${
+                      snoozed ? `, ${snoozed} snoozed` : ""
+                    }. Foundry for Mac shows the same list.`}
+              </p>
+              <Link href="/app/my-work" className="app-button app-button-secondary app-button-sm inline-flex shrink-0 items-center gap-1.5">
+                Open My work
+                <ArrowRightIcon className="h-3.5 w-3.5" aria-hidden />
+              </Link>
             </div>
           )}
-          {snoozed > 0 && (
-            <p className="border-t border-[var(--border-1)] px-4 py-2 text-[12px] text-[var(--text-3)]">
-              {snoozed} snoozed, back when their snooze ends.
-            </p>
-          )}
         </section>
-
-        {finished.length > 0 && <DoneList items={finished} />}
       </div>
 
       <div className="flex min-w-0 flex-col gap-4">
@@ -230,66 +202,6 @@ export function CommitmentsWorkspace() {
   );
 }
 
-function QuickAdd() {
-  const create = useCreateCommitment();
-  const toast = useToast();
-  const [title, setTitle] = useState("");
-  const [due, setDue] = useState("");
-
-  const submit = (e: React.FormEvent) => {
-    e.preventDefault();
-    const t = title.trim();
-    if (!t) return;
-    create.mutate(
-      { title: t, dueAt: due ? `${due}T17:00:00.000Z` : null },
-      {
-        onSuccess: () => {
-          setTitle("");
-          setDue("");
-        },
-        onError: (err) => toast.error("Couldn't add that", (err as Error).message),
-      },
-    );
-  };
-
-  return (
-    <form onSubmit={submit} className="flex flex-wrap items-center gap-2 border-b border-[var(--border-1)] p-3">
-      <input
-        value={title}
-        onChange={(e) => setTitle(e.target.value)}
-        placeholder="I'll…  (press Enter to add)"
-        aria-label="New commitment"
-        maxLength={200}
-        className="app-input min-w-[200px] flex-1 text-[16px] sm:text-[14px]"
-      />
-      <div className="w-[150px]">
-        <DatePicker value={due} onChange={setDue} aria-label="Due date" placeholder="No date" />
-      </div>
-      <button
-        type="submit"
-        disabled={!title.trim() || create.isPending}
-        className="app-button app-button-primary app-button-sm inline-flex items-center gap-1.5"
-      >
-        {create.isPending ? <Spinner size="sm" /> : null}
-        Add
-      </button>
-    </form>
-  );
-}
-
-function EmptyList({ hasSuggestions }: { hasSuggestions: boolean }) {
-  return (
-    <div className="px-4 py-10 text-center">
-      <p className="font-serif text-[22px] text-[var(--text-1)]">Nothing on your plate</p>
-      <p className="mt-1 text-[13px] text-[var(--text-3)]">
-        {hasSuggestions
-          ? "Accept a suggestion to add it here, or type one above."
-          : "Type a promise above, or switch on a source and let Foundry find them."}
-      </p>
-    </div>
-  );
-}
-
 function SourceTag({ item }: { item: CommitmentDTO }) {
   const Icon = SOURCE_ICON[item.source];
   const label = item.evidenceLabel ?? SOURCE_LABEL[item.source];
@@ -319,152 +231,6 @@ function SourceTag({ item }: { item: CommitmentDTO }) {
     <span className={cls} title={`${SOURCE_LABEL[item.source]}: ${label}`}>
       {content}
     </span>
-  );
-}
-
-function CommitmentRow({ item, now }: { item: CommitmentDTO; now: Date }) {
-  const update = useUpdateCommitment();
-  const remove = useDeleteCommitment();
-  const toast = useToast();
-  const [editing, setEditing] = useState(false);
-  const [title, setTitle] = useState(item.title);
-  const [due, setDue] = useState(item.dueAt?.slice(0, 10) ?? "");
-  const label = dueLabel(item.dueAt, now);
-
-  const complete = () =>
-    update.mutate(
-      { id: item.id, input: { state: "done" } },
-      {
-        onSuccess: () =>
-          toast.undo("Marked done", async () => {
-            await update.mutateAsync({ id: item.id, input: { state: "open" } });
-          }),
-        onError: (err) => toast.error("Couldn't update", (err as Error).message),
-      },
-    );
-
-  const snooze = (preset: "later" | "tomorrow" | "next-week") =>
-    update.mutate(
-      { id: item.id, input: { snoozedUntil: snoozeUntil(preset, new Date()).toISOString() } },
-      {
-        onSuccess: () =>
-          toast.undo("Snoozed", async () => {
-            await update.mutateAsync({ id: item.id, input: { snoozedUntil: null } });
-          }),
-      },
-    );
-
-  const save = () => {
-    const t = title.trim();
-    if (!t) return;
-    update.mutate(
-      { id: item.id, input: { title: t, dueAt: due ? `${due}T17:00:00.000Z` : null } },
-      {
-        onSuccess: () => setEditing(false),
-        onError: (err) => toast.error("Couldn't save", (err as Error).message),
-      },
-    );
-  };
-
-  const discard = () => {
-    if (item.source === "manual") {
-      remove.mutate(item.id, { onError: (err) => toast.error("Couldn't delete", (err as Error).message) });
-    } else {
-      update.mutate(
-        { id: item.id, input: { state: "dismissed" } },
-        {
-          onSuccess: () =>
-            toast.undo("Removed", async () => {
-              await update.mutateAsync({ id: item.id, input: { state: "open" } });
-            }),
-        },
-      );
-    }
-  };
-
-  if (editing) {
-    return (
-      <li className="flex flex-wrap items-center gap-2 px-4 py-2">
-        <input
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          onKeyDown={(e) => {
-            if (e.key === "Enter") save();
-            if (e.key === "Escape") setEditing(false);
-          }}
-          aria-label="Commitment"
-          autoFocus
-          className="app-input min-w-[200px] flex-1 text-[16px] sm:text-[14px]"
-        />
-        <div className="w-[150px]">
-          <DatePicker value={due} onChange={setDue} aria-label="Due date" placeholder="No date" />
-        </div>
-        <button type="button" onClick={save} className="app-button app-button-primary app-button-sm">
-          Save
-        </button>
-        <button type="button" onClick={() => setEditing(false)} className="app-button app-button-tertiary app-button-sm">
-          Cancel
-        </button>
-      </li>
-    );
-  }
-
-  return (
-    <li className="group flex items-start gap-3 px-4 py-2.5 hover:bg-[var(--surface-1)]">
-      <input
-        type="checkbox"
-        checked={false}
-        onChange={complete}
-        aria-label={`Mark “${item.title}” done`}
-        className="mt-1 h-4 w-4 shrink-0 cursor-pointer accent-[var(--brand-700)]"
-      />
-      <div className="min-w-0 flex-1">
-        <button
-          type="button"
-          onClick={() => setEditing(true)}
-          className="block w-full text-left text-[14px] leading-5 text-[var(--text-1)]"
-        >
-          {item.title}
-        </button>
-        <div className="mt-0.5 flex flex-wrap items-center gap-x-3 gap-y-0.5">
-          {label && <span className={cn("text-[12px]", TONE_TEXT[label.tone])}>{label.text}</span>}
-          {item.counterpart && <span className="text-[12px] text-[var(--text-3)]">To {item.counterpart}</span>}
-          {item.source !== "manual" && <SourceTag item={item} />}
-        </div>
-      </div>
-      <div className="flex shrink-0 items-center gap-1 opacity-100 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:group-focus-within:opacity-100">
-        <Menu>
-          <MenuButton className="app-button app-button-tertiary app-button-icon-sm" aria-label="Snooze">
-            <ClockIcon className="h-4 w-4" aria-hidden />
-          </MenuButton>
-          <MenuItems anchor="bottom end" className={cn(menuPanel, "w-44")}>
-            <MenuItem>
-              <button type="button" className={menuItem} onClick={() => snooze("later")}>
-                Later today
-              </button>
-            </MenuItem>
-            <MenuItem>
-              <button type="button" className={menuItem} onClick={() => snooze("tomorrow")}>
-                Tomorrow morning
-              </button>
-            </MenuItem>
-            <MenuItem>
-              <button type="button" className={menuItem} onClick={() => snooze("next-week")}>
-                Next Monday
-              </button>
-            </MenuItem>
-          </MenuItems>
-        </Menu>
-        <button
-          type="button"
-          onClick={discard}
-          className="app-button app-button-tertiary app-button-icon-sm"
-          aria-label={item.source === "manual" ? "Delete" : "Remove"}
-        >
-          <TrashIcon className="h-4 w-4" aria-hidden />
-        </button>
-      </div>
-    </li>
   );
 }
 
@@ -503,7 +269,7 @@ function SuggestionRow({ item }: { item: CommitmentDTO }) {
       </div>
       <div className="mt-2.5 flex gap-2">
         <button type="button" onClick={() => act("open")} className="app-button app-button-primary app-button-xs">
-          Add to my list
+          Add to My work
         </button>
         <button type="button" onClick={() => act("dismissed")} className="app-button app-button-secondary app-button-xs">
           <XMarkIcon className="h-3.5 w-3.5" aria-hidden />
@@ -511,34 +277,6 @@ function SuggestionRow({ item }: { item: CommitmentDTO }) {
         </button>
       </div>
     </li>
-  );
-}
-
-function DoneList({ items }: { items: CommitmentDTO[] }) {
-  const update = useUpdateCommitment();
-  return (
-    <details className="widget-card">
-      <summary className="widget-header cursor-pointer list-none">
-        <HeaderLabel n="04" title="DONE · LAST 14 DAYS" />
-        <span className="text-[10px] text-[var(--text-3)]">{items.length}</span>
-      </summary>
-      <ul className="divide-y divide-[var(--border-1)]">
-        {items.map((c) => (
-          <li key={c.id} className="flex items-center gap-3 px-4 py-2">
-            <input
-              type="checkbox"
-              checked
-              onChange={() => update.mutate({ id: c.id, input: { state: "open" } })}
-              aria-label={`Reopen “${c.title}”`}
-              className="h-4 w-4 shrink-0 cursor-pointer accent-[var(--brand-700)]"
-            />
-            <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-3)] line-through" title={c.title}>
-              {c.title}
-            </span>
-          </li>
-        ))}
-      </ul>
-    </details>
   );
 }
 

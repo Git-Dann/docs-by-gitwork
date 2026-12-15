@@ -1,6 +1,6 @@
 /**
  * Dispatch over MCP (§345): ask it, read and tidy your own chats, rate an answer, confirm what it
- * proposed, and, for Super Admins, everything in Settings → Dispatch: the switch and budget, the
+ * proposed, and, for Super Admins, everything on Dispatch's page (/app/dispatch, §371): the switch and budget, the
  * knowledge base, the library, the reviews queue, and Tune Dispatch (vocabulary, answer rules,
  * approved answers, test questions, publish and restore).
  *
@@ -339,11 +339,11 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
       },
     },
 
-    // ── Super Admins: Settings → Dispatch ──────────────────────────────────────────────────
+    // ── Super Admins: Dispatch → Settings ──────────────────────────────────────────────────
     {
       name: "get_dispatch_settings",
       description:
-        "Settings → Dispatch: whether the assistant is switched on for everyone, the AI budget and what's spent, " +
+        "Dispatch → Settings: whether the assistant is switched on for everyone, the AI budget and what's spent, " +
         "whether Figma and Anthropic billing are connected (never the keys), and the last week in Slack. Super Admins only.",
       inputSchema: obj({}),
       handler: async (user) => {
@@ -354,14 +354,20 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
     {
       name: "update_dispatch_settings",
       description:
-        "Change Settings → Dispatch: switch the assistant on or off for everyone (app panel and Slack), the AI " +
-        "budget in US dollars, the date a one-off budget counts from (null for each calendar month), and the " +
+        "Change Dispatch → Settings: switch the assistant on or off for everyone (app panel and Slack), the AI " +
+        "budget in US dollars, the date a one-off budget counts from (null for each calendar month), whether " +
+        "all of Foundry's AI stops for this business once spend reaches the budget (budgetHardStop), and the " +
         "knowledge sources switched off (get_dispatch_knowledge lists them). Keys are connected in Settings, never " +
         "here. Super Admins only; audited.",
       inputSchema: obj({
         assistantEnabled: { type: "boolean" },
         budgetUsd: { type: "number", minimum: 1, maximum: 100000 },
         budgetSince: { type: ["string", "null"], description: "YYYY-MM-DD, or null for each calendar month." },
+        budgetHardStop: {
+          type: "boolean",
+          description:
+            "Stop all of Foundry's AI for this business (Dispatch, Pulse, Study, Scribe, Docs, Press and the rest) once spend reaches the budget, until it is raised or the next period starts.",
+        },
         disabledSources: { type: "array", items: { type: "string" }, description: "Knowledge source ids to switch off; the full list." },
       }),
       handler: async (user, args) => {
@@ -370,6 +376,7 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
             assistantEnabled: z.boolean().optional(),
             budgetUsd: z.number().min(1).max(100_000).optional(),
             budgetSince: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullable().optional(),
+            budgetHardStop: z.boolean().optional(),
             disabledSources: z.array(z.string().max(40)).max(20).optional(),
           })
           .strict()
@@ -382,13 +389,15 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
         if (p.assistantEnabled !== undefined) next.assistantEnabled = after.assistantEnabled = p.assistantEnabled;
         if (p.budgetUsd !== undefined) next.budgetUsd = after.budgetUsd = p.budgetUsd;
         if (p.budgetSince !== undefined) next.budgetSince = after.budgetSince = p.budgetSince;
+        if (p.budgetHardStop !== undefined) next.budgetHardStop = after.budgetHardStop = p.budgetHardStop;
         if (p.disabledSources !== undefined) {
           const { disabledSources } = await import("@/lib/dispatch/sources");
           next.disabledSources = after.disabledSources = disabledSources(p.disabledSources);
         }
-        if (!Object.keys(after).length) throw new Error("Nothing to change: pass assistantEnabled, budgetUsd, budgetSince or disabledSources.");
+        if (!Object.keys(after).length) throw new Error("Nothing to change: pass assistantEnabled, budgetUsd, budgetSince, budgetHardStop or disabledSources.");
         await prisma.workspace.update({ where: { id: user.workspaceId }, data: { dispatchConfig: next as Prisma.InputJsonValue } });
         await audit(user, "settings.dispatch.updated", "dispatch", { after });
+        (await import("@/server/ai-budget-gate")).clearAiBudgetCache(user.workspaceId); // §376
         return textResult(await dispatchSettingsView(user.workspaceId), "Saved Dispatch's settings.");
       },
     },

@@ -23,6 +23,8 @@ import { aiKeyFor, type WorkspaceAiKeys } from "@/server/ai-keys";
 import { AI_ANSWER_MODELS } from "@/server/ai-provider";
 import { recordAiUsage } from "@/server/ai-usage";
 import { ASK, ENGINE_PROVIDER, EngineHttpError, type AskArgs, type EngineAnswer } from "@/server/ai-answers-engines";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { aiBudgetStop, assertAiBudget, skipForAiBudget } from "@/server/ai-budget-gate";
 
 /**
  * Pulse → AI search: buyer questions. Puts each saved question to each AI assistant that has a
@@ -172,6 +174,7 @@ export async function startAnswerRun(
   if (!engines.length) {
     throw new AnswerRunRefused("No AI assistant can be asked: each needs its API key. Add one in Settings → Integrations.");
   }
+  await assertAiBudget(workspaceId); // §376: the AI budget's hard stop (402)
   const row = await prisma.aiAnswerRun.create({
     data: {
       workspaceId,
@@ -208,6 +211,11 @@ export async function askOne(
   const now = input.now ?? (() => new Date());
   const base = { questionId: input.question.id, question: input.question.text, engine: input.engine, model: input.model };
   const started = Date.now();
+  // §376: a run takes minutes, so the budget can run out part way. The rest are not asked.
+  const stopped = await aiBudgetStop(input.workspaceId);
+  if (stopped) {
+    return { ...base, status: "error", named: false, cited: false, ourSources: [], sources: [], excerpt: "", error: stopped, askedAt: now().toISOString() };
+  }
   try {
     const answer = await ask({ question: input.question.text, apiKey: input.apiKey, model: input.model, signal: AbortSignal.timeout(150_000) });
     recordAiUsage({
@@ -326,7 +334,7 @@ export async function executeAnswerRun(runId: string, deps: { ask?: typeof ASK }
  */
 export async function startDueAnswerRuns(now = new Date()): Promise<{ started: number }> {
   const workspaces = await prisma.workspace.findMany({
-    where: { aiAnswersConfig: { not: Prisma.DbNull } },
+    where: { aiAnswersConfig: { not: Prisma.DbNull }, ...ACTIVE_WORKSPACE }, // §368: not for a suspended business
     select: { id: true, aiAnswersConfig: true },
   });
   let started = 0;
@@ -339,6 +347,7 @@ export async function startDueAnswerRuns(now = new Date()): Promise<{ started: n
       select: { startedAt: true },
     });
     if (last && now.getTime() - last.startedAt.getTime() < AUTO_RUN_EVERY_DAYS * 86_400_000) continue;
+    if (await skipForAiBudget(ws.id, "ai-search-weekly", now)) continue; // §376
     try {
       const { run, created } = await startAnswerRun(ws.id, { trigger: "weekly", now });
       if (created) {

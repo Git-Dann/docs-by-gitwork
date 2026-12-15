@@ -30,9 +30,10 @@ import { documentHref } from "@/lib/document-href";
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
+import { buildKnowledgeTools } from "@/server/mcp/knowledge-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
-import { isAtLeast } from "@/types/auth";
+import { isAtLeast, isExternalRole } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { seedAccountUserWhere } from "@/server/seed-accounts";
 import { canReachDocument, documentScopeWhere } from "@/server/mcp/document-scope";
@@ -156,7 +157,8 @@ import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { starterTemplateFor } from "@/server/documents-scope";
-import { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { mcpToolAllowed, mcpToolRefusal, mcpToolUse, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
@@ -822,6 +824,13 @@ const findMeetingsSchema = z.object({
   q: z.string().optional(),
   limit: z.number().int().min(1).max(50).optional(),
 });
+const clientFactsSchema = z
+  .object({
+    client: z.string().min(1),
+    kind: z.enum(["fact", "decision"]).optional(),
+    includeEarlier: z.boolean().optional(),
+  })
+  .strict();
 const moveMeetingSchema = z.object({ meeting: z.string().min(1), client: z.string().min(1) }).strict();
 const teamMemberSchema = z
   .object({ client: z.string().min(1), member: z.string().min(1), productTeam: z.boolean().optional() })
@@ -3105,6 +3114,50 @@ const TOOLS: ToolDef[] = [
     },
   },
   {
+    name: "get_client_facts",
+    description:
+      "A client's fact sheet and decisions log: short dated lines pulled automatically " +
+      "from its meetings and request threads, newest first, each with its source (type, id, title, " +
+      "date). Use it first for 'what have we agreed with X?' or 'what did we decide about Y?', then " +
+      "find_meetings for the detail. Lines a later one replaced are left out unless includeEarlier. " +
+      "Lines that carry prices are left out unless you can see costs, rates or financials. " +
+      "Honors your client scoping; team only, never shown to the client.",
+    inputSchema: {
+      type: "object",
+      properties: {
+        client: { type: "string", description: "Client slug, name, or cuid (required)." },
+        kind: { type: "string", enum: ["fact", "decision"], description: "Only facts, or only decisions." },
+        includeEarlier: { type: "boolean", description: "Also list lines a later one replaced (default false)." },
+      },
+      required: ["client"],
+      additionalProperties: false,
+    },
+    handler: async (user, args) => {
+      const parsed = clientFactsSchema.parse(args);
+      if (isExternalRole(user.role)) throw new Error("Facts and decisions are for the team only.");
+      const c = await resolveClient(user, parsed.client);
+      const { canSeeFactPrices, listClientFacts } = await import("@/server/client-facts/read");
+      const { facts, pricedHidden } = await listClientFacts(user.workspaceId, c.id, {
+        canSeePrices: canSeeFactPrices(user),
+        includeEarlier: parsed.includeEarlier ?? false,
+      });
+      const shown = parsed.kind ? facts.filter((f) => f.kind === parsed.kind) : facts;
+      const projected = shown.map((f) => ({
+        id: f.id,
+        kind: f.kind,
+        text: f.text,
+        date: f.sourceDate.slice(0, 10),
+        source: { type: f.sourceType, id: f.sourceId, title: f.sourceTitle },
+        ...(f.supersededById ? { replacedBy: f.supersededById } : {}),
+      }));
+      return textResult(
+        { facts: projected, pricedHidden },
+        `${projected.length} line${projected.length === 1 ? "" : "s"} on ${c.name}'s fact sheet` +
+          `${pricedHidden ? ` (${pricedHidden} carrying prices left out)` : ""}.`,
+      );
+    },
+  },
+  {
     name: "move_meeting",
     description:
       "File a Scribe meeting under a different client, or under none ('none'), when the automatic " +
@@ -3569,7 +3622,14 @@ const TOOLS: ToolDef[] = [
           `Saved scan ${scan.id} started on ${client.name}. Check it with pulse_scan_result in a few minutes.`,
         );
       }
-      const verdict = await runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets });
+      // §353: a repository is read as this workspace, never with Gitwork's token for another business.
+      const { withWorkspaceGithub } = await import("@/server/github-scope");
+      // §368: the business's own check settings, as /api/agents/pulse-scan reads them.
+      const { loadCheckPolicy } = await import("@/server/check-config");
+      const checkPolicy = await loadCheckPolicy(user.workspaceId);
+      const verdict = await withWorkspaceGithub(user.workspaceId, () =>
+        runAgentScan({ url: parsed.url, githubRepo: parsed.githubRepo, platform: parsed.platform, targetMarkets: parsed.targetMarkets, checkPolicy }),
+      );
       return textResult(verdict, verdict.summary);
     },
   },
@@ -4207,6 +4267,8 @@ const TOOLS: ToolDef[] = [
   // Press beyond writing a body, and Dispatch (§345): own modules, the app's own gates.
   ...buildPressTools({ resolveClient, textResult }),
   ...buildDispatchTools({ resolveClient, textResult }),
+  // One search over what Foundry knows, the one Dispatch uses (§375).
+  ...buildKnowledgeTools({ resolveClient, textResult }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
@@ -4301,6 +4363,14 @@ async function handleToolCall(
   // the module's pages (§270). Gitwork is unrestricted.
   if (!mcpToolAllowed(name, await mcpWorkspaceModules(user.workspaceId))) {
     return rpcResult(id, { isError: true, content: [{ type: "text", text: mcpToolRefusal(name) }] });
+  }
+  // The workspace gate, per call (§368): a suspended business gets nothing, and a read-only one
+  // (a lapsed trial, an unpaid bill) keeps its reads but not its writes, as in the browser.
+  try {
+    await assertWorkspaceUsable(user.workspaceId, { use: mcpToolUse(name) });
+  } catch (err) {
+    if (isWorkspaceGateError(err)) return rpcResult(id, { isError: true, content: [{ type: "text", text: err.message }] });
+    throw err;
   }
   try {
     const args = callParams?.arguments ?? {};

@@ -4,7 +4,7 @@ import { AppShell } from "@/components/app-shell";
 import { PressEditor } from "@/components/docs-suite/press-editor";
 import { PressShareControls } from "@/components/docs-suite/press-share-controls";
 import { PressSuiteActions } from "@/components/docs-suite/press-suite-actions";
-import { invoicePayment } from "@/lib/press-billing";
+import { invoicePayment, readSuiteMoney } from "@/lib/press-billing";
 import { canShareDocs, canUseBusinessSuite, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
@@ -59,6 +59,8 @@ export default async function PressDocumentPage({
                 documentId={id}
                 pressSuite={pressSuite}
                 payment={invoicePayment(document.metadata)}
+                money={readSuiteMoney(document.metadata)}
+                label={document.documentNumber ? `invoice ${document.documentNumber}` : "this invoice"}
               />
             ) : null}
             <PressShareControls

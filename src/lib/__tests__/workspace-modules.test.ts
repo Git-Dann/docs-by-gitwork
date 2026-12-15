@@ -11,6 +11,7 @@ import {
   workspaceModuleForPath,
 } from "@/lib/workspace-modules";
 import { MODULE_PATHS } from "@/server/auth/module-gate";
+import nextConfig from "../../../next.config";
 
 const root = join(__dirname, "../../..");
 
@@ -50,6 +51,21 @@ describe("workspace module switch — rules", () => {
     expect(workspaceModuleForPath("/decks")).toBeNull();
   });
 
+  it("the APIs behind Dispatch, Foreman, Curator, Studio and costing belong to a module (§355)", () => {
+    expect(workspaceModuleForPath("/api/dispatch/chat")).toBe("clients");
+    expect(workspaceModuleForPath("/api/foreman/findings")).toBe("clients");
+    expect(workspaceModuleForPath("/api/curator/runs")).toBe("starters");
+    expect(workspaceModuleForPath("/api/studio/templates")).toBe("labs");
+    expect(workspaceModuleForPath("/api/costing/preview")).toBe("labs");
+    // A default business (no Labs, no Starters) is refused them; Portal keeps Dispatch.
+    const bundle = ["clients", "proposals", "codeclear", "backstage", "handbook", "mcp"];
+    expect(workspaceAllowsPath("/api/studio/webfont", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/costing/config", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/curator/status", bundle)).toBe(false);
+    expect(workspaceAllowsPath("/api/dispatch/brief", bundle)).toBe(true);
+    expect(workspaceAllowsPath("/api/dispatch/brief", ["proposals"])).toBe(false);
+  });
+
   it("the longest prefix wins: Hiring inside Staff's tree belongs to Hiring", () => {
     expect(workspaceModuleForPath("/app/codeclear/devsignal/ds-1")).toBe("devsignal");
     expect(workspaceModuleForPath("/app/codeclear/candidates")).toBe("codeclear");
@@ -85,7 +101,10 @@ describe("workspace module switch — catalogue", () => {
     }
   });
 
-  it("every prefix names a route that exists (a typo would silently gate nothing)", () => {
+  it("every prefix names a route that exists (a typo would silently gate nothing)", async () => {
+    // A legacy prefix whose pages became next.config.ts redirects (§371) has no folder any more,
+    // and is kept on purpose (as MODULE_PATHS keeps it): it names a real address, just not a page.
+    const redirected = new Set(((await nextConfig.redirects?.()) ?? []).map((r) => r.source));
     // A route group, a folder named "(name)", isn't part of the URL: /app/money lives in
     // src/app/(app)/app/(hq)/money (§286). So at each step the next segment may sit inside one.
     const routeExists = (dir: string, segments: string[]): boolean => {
@@ -105,7 +124,7 @@ describe("workspace module switch — catalogue", () => {
         const dir = routeDir(p);
         // /app/settings/<section> is a dynamic [section] route, and /deck, /canvas,
         // /edge are static shells or top-level routes — checked separately below.
-        if (!dir || p.startsWith("/app/settings/")) continue;
+        if (!dir || p.startsWith("/app/settings/") || redirected.has(p)) continue;
         expect(routeExists(dir.base, dir.p.split("/").filter(Boolean)), `${p} (${m.id}) does not exist`).toBe(true);
       }
     }

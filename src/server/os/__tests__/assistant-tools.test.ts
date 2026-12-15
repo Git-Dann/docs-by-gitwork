@@ -9,7 +9,7 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 
-import { READ_TOOLS, WRITE_TOOLS, describeWrite } from "@/server/os/assistant";
+import { READ_TOOLS, WRITE_TOOLS, describeWrite, toolList } from "@/server/os/assistant";
 import { mcpToolByName } from "@/server/mcp/handler";
 
 const WIKI_MODULES = ["request-tools.ts", "resource-update-tools.ts", "wiki-content-tools.ts", "planning-tools.ts", "delivery-kit-tools.ts"];
@@ -41,6 +41,17 @@ describe("the OS assistant's Foundry tools", () => {
   it("names only tools the MCP registry has", () => {
     const missing = [...reads, ...writes].filter((n) => !mcpToolByName(n));
     expect(missing).toEqual([]);
+  });
+
+  it("searches what Foundry knows with Dispatch's search, and remembers and forgets with Dispatch's memory (§375)", () => {
+    expect(reads).toContain("search_knowledge");
+    const chatTools = toolList(true).map((t) => t.name);
+    expect(chatTools).toEqual(expect.arrayContaining(["search_knowledge", "remember", "forget"]));
+    // The morning briefing changes nothing: it may search, but not forget.
+    const briefing = toolList(false).map((t) => t.name);
+    expect(briefing).toContain("search_knowledge");
+    expect(briefing).not.toContain("forget");
+    expect(briefing.filter((n) => writes.includes(n))).toEqual([]);
   });
 
   it("the approval line names the tool, the client and the thing", () => {

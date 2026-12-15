@@ -1,5 +1,5 @@
 /**
- * Dispatch's library (§245): files a Super Admin uploads in Settings → Knowledge base so Dispatch
+ * Dispatch's library (§245): files a Super Admin uploads in Dispatch → Knowledge base so Dispatch
  * can read them. Dan, 9 Dec 2026, from a Figma reference: "a UI similar to this, where we can
  * upload information to be used".
  *
@@ -182,6 +182,17 @@ export function searchWords(query: string): string[] {
     .map((w) => w.replace(/^[.'-]+|[.'-]+$/g, ""))
     .filter((w) => w.length >= 2 && !STOP.has(w));
   return [...new Set(words)].slice(0, 8);
+}
+
+/**
+ * The words a search matches (§357): its search words, or the whole query in lower case when it
+ * is nothing but stop words ("who is it"), so a search never silently matches everything.
+ */
+export function searchTerms(query?: string | null): string[] {
+  const q = query?.trim();
+  if (!q) return [];
+  const words = searchWords(q);
+  return words.length ? words : [q.toLowerCase()];
 }
 
 /**

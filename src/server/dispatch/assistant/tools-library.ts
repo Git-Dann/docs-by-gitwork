@@ -1,5 +1,5 @@
 /**
- * Dispatch reads its library (§245): files Super Admins upload in Settings → Knowledge base, and
+ * Dispatch reads its library (§245): files Super Admins upload in Dispatch → Knowledge base, and
  * links they add as sources of truth (§303).
  * A file marked "Admins" is read only for Admins and Super Admins, and never in a Slack channel;
  * one marked "Everyone at Gitwork" is read for anyone who can use Dispatch. One tied to a client

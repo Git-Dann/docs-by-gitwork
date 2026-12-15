@@ -1107,7 +1107,17 @@ function withTimeout<T>(promise: Promise<T>, ms: number, label: string): Promise
   ]);
 }
 
-export async function runAnalysis(
+/**
+ * Run a scan's analysis reading GitHub as the scan's own workspace (§353): Gitwork's server token
+ * for Gitwork, the business's connected token (or none) for anyone else.
+ */
+export async function runAnalysis(...args: Parameters<typeof runAnalysisAsWorkspace>) {
+  const owner = await prisma.pulseScan.findUnique({ where: { id: args[0] }, select: { workspaceId: true } });
+  const { withWorkspaceGithub } = await import("@/server/github-scope");
+  return withWorkspaceGithub(owner?.workspaceId, () => runAnalysisAsWorkspace(...args));
+}
+
+async function runAnalysisAsWorkspace(
   scanId: string,
   input: {
     inputType: "URL" | "GITHUB_REPO" | "FREE_TEXT";

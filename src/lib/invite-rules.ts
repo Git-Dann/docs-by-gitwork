@@ -12,7 +12,8 @@ export interface InviteFacts {
   role: string | null;
 }
 
-export type InviteRefusal = "not_pending" | "expired" | "wrong_email";
+/** `seats_full` is never returned by `inviteRefusal`: the server adds it when the plan's seats are taken (§368). */
+export type InviteRefusal = "not_pending" | "expired" | "wrong_email" | "seats_full";
 
 export function normaliseEmail(email: string | null | undefined): string {
   return (email ?? "").trim().toLowerCase();
@@ -41,4 +42,5 @@ export const INVITE_REFUSAL_MESSAGE: Record<InviteRefusal, string> = {
   not_pending: "This invite has already been used or was withdrawn.",
   expired: "This invite has expired. Ask whoever sent it for a new one.",
   wrong_email: "This invite was sent to a different email address.",
+  seats_full: "This business has no free seats on its plan right now. Ask whoever sent the invite to make room.",
 };

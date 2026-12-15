@@ -65,7 +65,7 @@ Grep every usage before editing any of these; a change here is never local:
    - Reason through every responsive change at **both** ends (base < 640, and `lg` ≥ 1024) — the
      desktop split is at `lg`, so also sanity-check the 640–1023 tablet band.
    - **Visual confirmation:**
-     - **Public pages** (marketing `/`, `/pulse-overview`, `/embed/*`, `/docs/[token]`,
+     - **Public pages** (marketing `/`, `/production-ready`, `/embed/*`, `/docs/[token]`,
        `/timeline/[token]`, `/report/[token]`) can be driven with **Playwright — Chromium is
        preinstalled at `/opt/pw-browsers/chromium`** — at real mobile viewports (e.g. 390×844,
        768×1024) and screenshotted.

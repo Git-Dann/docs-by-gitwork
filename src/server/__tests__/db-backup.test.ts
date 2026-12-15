@@ -26,10 +26,17 @@ const S3 = {
 };
 
 describe("backupConfig", () => {
-  it("is off, quietly, with nothing set", async () => {
+  it("is off, quietly, with nothing set outside production", async () => {
     expect(backupConfig({})).toHaveProperty("skipped");
     expect(await runDbBackup({})).toHaveProperty("skipped");
     expect(sendOpsAlert).not.toHaveBeenCalled();
+  });
+
+  // §353: production with no off-site backup used to answer `{ skipped }` and tell nobody.
+  it("alerts when off in production", async () => {
+    vi.mocked(sendOpsAlert).mockClear();
+    expect(await runDbBackup({ NODE_ENV: "production" })).toHaveProperty("skipped");
+    expect(sendOpsAlert).toHaveBeenCalledWith(expect.objectContaining({ key: "db-backup-off" }));
   });
 
   it("treats a half-set config as an error, not as off", () => {
