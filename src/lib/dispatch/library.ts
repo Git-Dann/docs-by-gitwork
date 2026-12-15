@@ -185,6 +185,17 @@ export function searchWords(query: string): string[] {
 }
 
 /**
+ * The words a search matches (§357): its search words, or the whole query in lower case when it
+ * is nothing but stop words ("who is it"), so a search never silently matches everything.
+ */
+export function searchTerms(query?: string | null): string[] {
+  const q = query?.trim();
+  if (!q) return [];
+  const words = searchWords(q);
+  return words.length ? words : [q.toLowerCase()];
+}
+
+/**
  * How well a passage answers the words: every word present scores, more hits score a little more,
  * and a passage with all the words beats any with fewer. 0 means none of them.
  */

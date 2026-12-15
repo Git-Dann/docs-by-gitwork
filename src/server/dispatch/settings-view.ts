@@ -19,6 +19,7 @@ export async function dispatchSettingsView(workspaceId: string) {
     assistantEnabled: config.assistantEnabled,
     budgetUsd: config.budgetUsd,
     budgetSince: config.budgetSince,
+    budgetHardStop: config.budgetHardStop,
     figmaConnected: Boolean(readSecret(ws?.figmaToken)),
     anthropicConnected: Boolean(ws && (await anthropicAdminKey({ id: workspaceId, anthropicAdminApiKey: ws.anthropicAdminApiKey }))),
     /** Set on the server (ANTHROPIC_ADMIN_KEY, Gitwork only, §270), so it can't be changed here. */

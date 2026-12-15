@@ -175,6 +175,10 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
   if (!takeSlot(user.id)) {
     throw new DispatchLimitError(`That's ${DRAFTS_PER_HOUR} drafts in the last hour. Give it a few minutes.`);
   }
+  // Drafts call the model directly, not through runTurn, so the hard stop (§357) is checked here too.
+  const { budgetStopReason } = await import("./budget");
+  const stopped = await budgetStopReason(user.workspaceId);
+  if (stopped) throw new DispatchLimitError(stopped);
 
   const ws = await prisma.workspace.findUnique({
     where: { id: user.workspaceId },

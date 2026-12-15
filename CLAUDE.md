@@ -1109,3 +1109,4 @@ be resolved by reading. Do not renumber either one.
 - **§354** — The demo stays in the demo, names no real client, and matches the live app
 - **§355** — One business can't assign, notify or reach past its own boundary
 - **§356** — Two Care crons pause while Care is hidden, and the Desk's mail tab is called Mail
+- **§357** — Dispatch finds by words, reads the client timeline, and can stop at the budget

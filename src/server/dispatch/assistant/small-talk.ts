@@ -39,6 +39,10 @@ export async function chatWithoutClient(input: {
   timeZone?: string | null;
 }): Promise<{ text: string; model: string; ok: boolean }> {
   const model = DISPATCH_MODELS.everyday;
+  // The optional hard stop on the AI budget (§357): small talk is a model call too.
+  const { budgetStopReason } = await import("./budget");
+  const stopped = await budgetStopReason(input.user.workspaceId);
+  if (stopped) return { text: stopped, model, ok: true };
   const ws = await prisma.workspace.findUnique({
     where: { id: input.user.workspaceId },
     select: { anthropicApiKey: true, platformAiKeysAllowed: true },

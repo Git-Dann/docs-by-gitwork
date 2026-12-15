@@ -27,6 +27,7 @@ interface DispatchSettings {
   assistantEnabled: boolean;
   budgetUsd: number;
   budgetSince: string | null;
+  budgetHardStop?: boolean;
   figmaConnected: boolean;
   anthropicConnected: boolean;
   anthropicKeyFromServer: boolean;
@@ -42,12 +43,13 @@ interface DispatchSettings {
   slack?: SlackHealth;
 }
 
-type PendingAction = "switch" | "budget" | "anthropic" | "anthropic-off";
+type PendingAction = "switch" | "budget" | "hard-stop" | "anthropic" | "anthropic-off";
 
 type Patch = Partial<{
   assistantEnabled: boolean;
   budgetUsd: number;
   budgetSince: string | null;
+  budgetHardStop: boolean;
   anthropicAdminKey: string | null;
 }>;
 
@@ -199,12 +201,31 @@ export function DispatchSettingsPanel() {
             </div>
           </div>
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <p className="text-xs text-[var(--text-4)]">Super Admins are told at 50%, 80% and 95%. Nothing switches off at 100%.</p>
+            <p className="text-xs text-[var(--text-4)]">
+              Super Admins are told at 50%, 80% and 95%. {data.budgetHardStop ? "Dispatch stops at 100%." : "Nothing switches off at 100%."}
+            </p>
             <Button type="submit" variant="secondary" size="sm" loading={pending === "budget"}>
               Save budget
             </Button>
           </div>
         </form>
+
+        <div className="mt-5 flex items-start justify-between gap-4 border-t border-[var(--border-2)] pt-4">
+          <div className="min-w-0">
+            <p className="text-sm font-medium text-[var(--text-1)]">Stop Dispatch at the budget</p>
+            <p className="mt-0.5 text-xs text-[var(--text-3)]">
+              Once spend reaches the budget, Dispatch stops answering until you raise it or the next period starts. Other AI features carry on.
+            </p>
+          </div>
+          <Switch
+            checked={data.budgetHardStop === true}
+            disabled={pending === "hard-stop"}
+            label="Stop Dispatch at the budget"
+            onChange={(next) =>
+              void apply({ budgetHardStop: next }, next ? "Dispatch will stop at the budget" : "Dispatch won't stop at the budget", "hard-stop")
+            }
+          />
+        </div>
 
         <div className="mt-5 border-t border-[var(--border-2)] pt-4">
           <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">

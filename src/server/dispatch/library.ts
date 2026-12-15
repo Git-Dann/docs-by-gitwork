@@ -7,7 +7,7 @@
  * Lists select fields by name and never include either (the avatar-blob rule).
  */
 
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import {
   LIBRARY_MAX_BYTES,
@@ -493,11 +493,7 @@ export async function searchLibrary(workspaceId: string, query: string, reader: 
   );
   if (!files.length) return [];
   const byId = new Map(files.map((f) => [f.id, f]));
-  const passages = await prisma.libraryPassage.findMany({
-    where: { workspaceId, fileId: { in: [...byId.keys()] }, OR: words.map((w) => ({ text: { contains: w, mode: "insensitive" as const } })) },
-    select: { fileId: true, position: true, text: true },
-    take: 400,
-  });
+  const passages = await candidatePassages(workspaceId, [...byId.keys()], words);
   // A title that names the words lifts all of that file's passages a little; so does being the
   // chat's own client's source of truth (§303).
   const titleBoost = (fileId: string) => {
@@ -518,6 +514,30 @@ export async function searchLibrary(workspaceId: string, query: string, reader: 
     const f = byId.get(p.fileId)!;
     return { fileId: f.id, title: f.title, fileName: f.fileName, position: p.position, snippet: snippetAround(p.text, words), sourceUrl: f.sourceUrl };
   });
+}
+
+/** How many passages are scored in full. Enough for any question; the cut is by words matched. */
+export const LIBRARY_CANDIDATES = 400;
+
+/**
+ * The passages worth scoring: those holding the most of the words, cut at LIBRARY_CANDIDATES.
+ *
+ * ⚠️ The cut used to come first, with no order (§357), so in a large library a passage holding
+ * every word could be dropped for one holding a single common word, and the same question could
+ * get different answers on different runs. Counting the words in SQL keeps the best passages and
+ * makes the order stable (file, then position, for ties). `strpos` rather than LIKE, because a
+ * search word may hold `%`.
+ */
+async function candidatePassages(workspaceId: string, fileIds: string[], words: string[]) {
+  if (!fileIds.length || !words.length) return [];
+  const hit = (w: string) => Prisma.sql`(strpos(lower("text"), ${w}) > 0)`;
+  const anyWord = Prisma.join(words.map(hit), " OR ");
+  const wordCount = Prisma.join(words.map((w) => Prisma.sql`${hit(w)}::int`), " + ");
+  return prisma.$queryRaw<{ fileId: string; position: number; text: string }[]>(Prisma.sql`
+    SELECT "fileId", "position", "text" FROM "LibraryPassage"
+    WHERE "workspaceId" = ${workspaceId} AND "fileId" IN (${Prisma.join(fileIds)}) AND (${anyWord})
+    ORDER BY (${wordCount}) DESC, "fileId" ASC, "position" ASC
+    LIMIT ${LIBRARY_CANDIDATES}`);
 }
 
 /** Files whose title matches, for "what's in the library about X" when no passage does. */

@@ -25,5 +25,6 @@ export function resolveDispatchConfig(raw: unknown): DispatchConfig {
         ? Math.min(100_000, Math.max(1, c.budgetUsd))
         : DISPATCH_DEFAULTS.budgetUsd,
     budgetSince: typeof c.budgetSince === "string" && /^\d{4}-\d{2}-\d{2}$/.test(c.budgetSince) ? c.budgetSince : null,
+    budgetHardStop: c.budgetHardStop === true,
   };
 }

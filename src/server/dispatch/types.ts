@@ -51,6 +51,12 @@ export interface DispatchConfig {
   budgetUsd: number;
   /** YYYY-MM-DD: count spend since this date (a one-off pot). Null: each calendar month. */
   budgetSince: string | null;
+  /**
+   * Stop Dispatch once spend reaches the budget (§357), until the budget is raised or the next
+   * period starts. Dispatch only: Pulse, Scribe and the client-facing features carry on. Off by
+   * default; only a literal `true` turns it on.
+   */
+  budgetHardStop: boolean;
   // There is deliberately no switch for Slack Connect (externally shared) channels. Those
   // channels contain the client, and Dispatch never answers in them (respond.ts). It used to be
   // an `allowExternalChannels` option; a stored value is now ignored.
@@ -64,6 +70,7 @@ export const DISPATCH_DEFAULTS: DispatchConfig = {
   assistantEnabled: false,
   budgetUsd: 200,
   budgetSince: null,
+  budgetHardStop: false,
 };
 
 // ─── Evidence ───────────────────────────────────────────────────────────────

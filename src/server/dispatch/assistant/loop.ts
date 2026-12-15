@@ -123,6 +123,11 @@ export async function runTurn(
       `That's ${QUESTIONS_PER_HOUR} questions in the last hour, which is the most I take from one person (it keeps the AI bill sensible). Give it a few minutes and I'm all yours again.`,
     );
   }
+  // The optional hard stop on the AI budget (§357). Every caller (the panel, Slack, the MCP, test
+  // runs) comes through here, so this one check covers them all.
+  const { budgetStopReason } = await import("./budget");
+  const stopped = await budgetStopReason(scope.user.workspaceId);
+  if (stopped) throw new DispatchLimitError(stopped);
 
   // ── The conversation ──
   let conversationId: string;

@@ -14,6 +14,7 @@ import { parseWorkspaceBranding } from "@/lib/workspace-branding";
 import { google } from "googleapis";
 import { SUMMARY_RETRY_MAX, summaryFailureReason, summaryRetryDue, type SummaryFailureKind } from "@/lib/meeting-summary";
 import { Prisma } from "@prisma/client";
+import { searchTerms } from "@/lib/dispatch/library";
 import { prisma } from "@/lib/prisma";
 import { attributeMeeting, callInvolvesClient, clientDomains, OWN_DOMAINS, type AttributionClient } from "@/lib/meeting-attribution";
 import { ownEmailDomains } from "@/server/workspaces/home";
@@ -391,23 +392,26 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
 
 /**
  * List view — omits the heavy transcript fields (fetched only in the detail endpoint).
- * When `q` is given, filters to meetings whose title, summary, or transcript contains it.
+ *
+ * When `q` is given it is split into words (§357), each matched in the title, summary or
+ * transcript. `match: "all"` (the default, for a search box) wants every word somewhere in the
+ * meeting; `"any"` (Dispatch, which ranks what comes back) wants at least one. It used to match
+ * `q` as one phrase, so "iOS release feedback" found only a meeting with those words in that order.
  */
-export function listClientMeetings(workspaceId: string, clientId: string, q?: string) {
-  const query = q?.trim();
+export function listClientMeetings(workspaceId: string, clientId: string, q?: string, opts: { match?: "all" | "any" } = {}) {
+  const terms = searchTerms(q);
+  const inMeeting = (w: string) => ({
+    OR: [
+      { title: { contains: w, mode: "insensitive" as const } },
+      { summary: { contains: w, mode: "insensitive" as const } },
+      { transcriptText: { contains: w, mode: "insensitive" as const } },
+    ],
+  });
   return prisma.meeting.findMany({
     where: {
       workspaceId,
       clientId,
-      ...(query
-        ? {
-            OR: [
-              { title: { contains: query, mode: "insensitive" as const } },
-              { summary: { contains: query, mode: "insensitive" as const } },
-              { transcriptText: { contains: query, mode: "insensitive" as const } },
-            ],
-          }
-        : {}),
+      ...(terms.length ? (opts.match === "any" ? { OR: terms.map(inMeeting) } : { AND: terms.map(inMeeting) }) : {}),
     },
     select: {
       id: true,

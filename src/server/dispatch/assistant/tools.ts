@@ -16,10 +16,11 @@
  */
 
 import { z } from "zod";
-import type { Prisma } from "@prisma/client";
+import { Prisma } from "@prisma/client";
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import { asSource } from "@/lib/dispatch/prompt";
+import { scorePassage, searchTerms } from "@/lib/dispatch/library";
 import { CODE_CHAR_CAP, MAX_PROPOSED_TASKS, RESULT_CHAR_CAP } from "@/lib/dispatch/limits";
 import {
   assigneesForNewTask,
@@ -755,6 +756,44 @@ const getTaskTool = tool({
   },
 });
 
+/**
+ * This client's documents that hold the words, best first (§357). Matched on the title, the
+ * summary and the text of every Blocks section, not the title alone as before. Press documents
+ * are a .docx with no stored text, so only their title and summary count. Visibility is the
+ * same as everywhere else in Dispatch (§279); the section text is only read for documents that
+ * passed it.
+ */
+async function searchClientDocuments(scope: DispatchScope, terms: string[]) {
+  if (!terms.length) return [];
+  const visible = await prisma.document.findMany({
+    where: {
+      AND: [
+        { workspaceId: scope.user.workspaceId, clientId: scope.client.id, documentType: { in: scope.documentTypes } },
+        dispatchDocumentWhere(scope.user, scope.inChannel),
+      ],
+    },
+    select: { id: true, title: true, documentType: true, summary: true },
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+  });
+  if (!visible.length) return [];
+  // How many of the words each document's sections hold, counted in Postgres so the section
+  // bodies never leave it. strpos, not LIKE: a word may hold "%".
+  const hit = (w: string) => Prisma.sql`(strpos(t.body, ${w}) > 0)::int`;
+  const counted = await prisma.$queryRaw<{ documentId: string; words: number }[]>(Prisma.sql`
+    SELECT t."documentId", (${Prisma.join(terms.map(hit), " + ")})::int AS words FROM (
+      SELECT "documentId", lower(string_agg(coalesce("title", '') || ' ' || coalesce("description", '') || ' ' || "data"::text, ' ')) AS body
+      FROM "DocumentSection" WHERE "documentId" IN (${Prisma.join(visible.map((d) => d.id))}) GROUP BY "documentId"
+    ) t`);
+  const inBody = new Map(counted.map((r) => [r.documentId, Number(r.words)]));
+  return visible
+    .map((d, i) => ({ d, i, s: scorePassage(`${d.title}\n${d.title}\n${d.summary ?? ""}`, terms) + (inBody.get(d.id) ?? 0) * 10 }))
+    .filter((x) => x.s > 0)
+    .sort((a, b) => b.s - a.s || a.i - b.i)
+    .slice(0, 5)
+    .map((x) => x.d);
+}
+
 const searchProject = tool({
   name: "search_project",
   description:
@@ -764,65 +803,74 @@ const searchProject = tool({
   status: "Searching the project",
   async run(scope, { query }) {
     const q = query.trim();
-    const contains = { contains: q, mode: "insensitive" as const };
+    // Words, not one phrase (§357): "iOS release date feedback" used to find only text holding
+    // those words in that order. Each source is filtered on ANY word, then ranked by how many it
+    // holds (scorePassage), so the item with every word comes first and one word still counts.
+    const terms = searchTerms(q);
+    const anyWord = (field: string) => terms.map((w) => ({ [field]: { contains: w, mode: "insensitive" as const } }));
+    const score = (...texts: (string | null | undefined)[]) => scorePassage(texts.filter(Boolean).join("\n"), terms);
+    /** Highest score first; ties keep the order the query gave (most recent first). */
+    const best = <T,>(rows: T[], scoreOf: (r: T) => number, n: number) =>
+      rows
+        .map((r, i) => ({ r, i, s: scoreOf(r) }))
+        .filter((x) => x.s > 0)
+        .sort((a, b) => b.s - a.s || a.i - b.i)
+        .slice(0, n)
+        .map((x) => x.r);
     const { listClientMeetings } = await import("@/server/meetings");
     const [tasks, meetings, wiki, docs, textPages] = await Promise.all([
       prisma.task.findMany({
-        where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [{ title: contains }, { description: contains }] },
-        select: { id: true, title: true, status: true },
+        where: { workspaceId: scope.user.workspaceId, clientId: scope.client.id, archivedAt: null, OR: [...anyWord("title"), ...anyWord("description")] },
+        select: { id: true, title: true, status: true, description: true },
         orderBy: { updatedAt: "desc" },
-        take: 6,
+        take: 40,
       }),
-      listClientMeetings(scope.user.workspaceId, scope.client.id, q),
+      listClientMeetings(scope.user.workspaceId, scope.client.id, q, { match: "any" }),
+      // The most recently edited pages first, so a large wiki's live pages are always read.
       prisma.clientWikiPage.findMany({
         where: { wiki: { clientId: scope.client.id } },
         select: { id: true, title: true, content: true },
-        take: 60,
+        orderBy: { updatedAt: "desc" },
+        take: 150,
       }),
-      prisma.document.findMany({
-        where: {
-          AND: [
-            {
-              workspaceId: scope.user.workspaceId,
-              clientId: scope.client.id,
-              documentType: { in: scope.documentTypes },
-              title: contains,
-            },
-            // Visibility (§279): the asker's own reach, or only "everyone" docs in a channel.
-            dispatchDocumentWhere(scope.user, scope.inChannel),
-          ],
-        },
-        select: { id: true, title: true, documentType: true },
-        take: 5,
-      }),
+      searchClientDocuments(scope, terms),
       // Pages (§180): the wiki's free-text pages, written by the team and the client.
       prisma.wikiTextPage.findMany({
-        where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [{ title: contains }, { content: contains }] },
+        where: { archivedAt: null, wiki: { clientId: scope.client.id }, OR: [...anyWord("title"), ...anyWord("content")] },
         select: { id: true, title: true, content: true, teamOnly: true },
         orderBy: { updatedAt: "desc" },
-        take: 5,
+        take: 20,
       }),
     ]);
-    const lower = q.toLowerCase();
     const snippet = (text: string) => {
-      const at = text.toLowerCase().indexOf(lower);
+      const lower = text.toLowerCase();
+      const at = terms.map((w) => lower.indexOf(w)).filter((i) => i >= 0).sort((a, b) => a - b)[0] ?? 0;
       const start = Math.max(0, at - 80);
       return (start > 0 ? "…" : "") + text.slice(start, start + 200).replace(/\s+/g, " ") + "…";
     };
+    const topTasks = best(tasks, (t) => score(t.title, t.title, t.description), 6);
+    // A meeting can match on its transcript alone, which isn't loaded here; it still counts.
+    const topMeetings = best(meetings, (m) => score(m.title, m.title, m.summary) || 1, 5);
     const wikiHits = [
-      ...wiki
-        .map((p) => ({ p, text: textOf(p.content).join("\n") }))
-        .filter(({ p, text }) => p.title.toLowerCase().includes(lower) || text.toLowerCase().includes(lower))
-        .slice(0, 5),
-      ...textPages.map((p) => ({ p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` }, text: p.content })),
+      ...best(
+        wiki.map((p) => ({ p, text: textOf(p.content).join("\n") })),
+        ({ p, text }) => score(p.title, p.title, text),
+        5,
+      ),
+      ...best(textPages, (p) => score(p.title, p.title, p.content), 5).map((p) => ({
+        p: { id: p.id, title: `${p.title} (Page${p.teamOnly ? ", team only" : ""})` },
+        text: p.content,
+      })),
     ];
     const sections = [
-      tasks.length ? `Tasks:\n${tasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
-      meetings.length
-        ? `Meetings:\n${meetings.slice(0, 5).map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
+      topTasks.length ? `Tasks:\n${topTasks.map((t) => `- ${t.title} [ref ${taskRef(t.id).replace(/^#/, "")}] (${t.status})`).join("\n")}` : "",
+      topMeetings.length
+        ? `Meetings:\n${topMeetings.map((m) => `- [${m.id}] ${m.title} ${day(m.startedAt)}${m.summary ? `: ${snippet(m.summary)}` : ""}`).join("\n")}`
         : "",
       wikiHits.length ? `Wiki:\n${wikiHits.map(({ p, text }) => `- [${p.id}] ${p.title}${text ? `: ${snippet(text)}` : ""}`).join("\n")}` : "",
-      docs.length ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})`).join("\n")}` : "",
+      docs.length
+        ? `Documents:\n${docs.map((d) => `- [${d.id}] ${d.title} (${d.documentType})${d.summary ? `: ${snippet(d.summary)}` : ""}`).join("\n")}`
+        : "",
     ].filter(Boolean);
     return { text: sections.length ? asSource("search", q, sections.join("\n\n")) : `Nothing in tasks, meetings, wiki or documents matches "${q}".` };
   },
@@ -1345,6 +1393,82 @@ const proposeSlackPost = tool({
 // ─── Registry ───────────────────────────────────────────────────────────────
 
 /** Fixed order: the tool list is part of the cached prefix, so it must never reorder. */
+/**
+ * The client's timeline (§142) for Dispatch (§357): what happened week by week (tasks finished,
+ * started and blocked, releases, requests, meetings, outages, documents sent and accepted) and
+ * where things stand now. The loader is the Portal card's, so Dispatch and Portal tell one story.
+ *
+ * Its document lines go through the same filter as every other Dispatch read (§279): a document
+ * this person can't open, or a type they can't use, is left out. Contacts' email addresses are
+ * never passed on.
+ */
+const clientTimeline = tool({
+  name: "client_timeline",
+  description:
+    "What happened on this client's work, week by week (tasks done, started and blocked, releases, client requests, meetings, outages, documents sent or accepted), plus where things stand now: waiting on the client, the next release, in progress and up next. Use it for \"what did we do last week\", \"what's happened this month\" and drafting an update. weeks: 1 to 12, default 4.",
+  input_schema: obj({ weeks: { type: "integer", minimum: 1, maximum: 12 } }),
+  schema: z.object({ weeks: z.number().int().min(1).max(12).optional() }).strict(),
+  status: "Reading the client's timeline",
+  async run(scope, { weeks }) {
+    const { loadDeliveryTimeline } = await import("@/server/client-delivery-timeline");
+    const { DELIVERY_KIND_LABEL, foldQuietWeeks } = await import("@/lib/client-delivery-timeline");
+    const t = await loadDeliveryTimeline(scope.user.workspaceId, scope.client.id, { weeks: weeks ?? 4 });
+    if (!t) return { text: "This client's timeline couldn't be found." };
+
+    const docIds = [...new Set(t.weeks.flatMap((w) => w.items.filter((i) => i.kind === "document").map((i) => i.href?.split("/").pop() ?? "")))].filter(Boolean);
+    const visibleDocs = docIds.length
+      ? new Set(
+          (
+            await prisma.document.findMany({
+              where: {
+                AND: [
+                  { id: { in: docIds }, workspaceId: scope.user.workspaceId, documentType: { in: scope.documentTypes } },
+                  dispatchDocumentWhere(scope.user, scope.inChannel),
+                ],
+              },
+              select: { id: true },
+            })
+          ).map((d) => d.id),
+        )
+      : new Set<string>();
+    const shown = t.weeks.map((w) => ({
+      ...w,
+      items: w.items.filter((i) => i.kind !== "document" || visibleDocs.has(i.href?.split("/").pop() ?? "")),
+    }));
+
+    const line = (i: (typeof shown)[number]["items"][number]) =>
+      `- ${DELIVERY_KIND_LABEL[i.kind]}: ${i.title}${i.detail ? ` (${i.detail})` : ""}${i.group ? ` [${i.group}]` : ""}${i.people.length ? ` · ${i.people.join(", ")}` : ""}`;
+    const weekText = foldQuietWeeks(shown).map((row) =>
+      row.kind === "quiet"
+        ? `${row.weeks.length} quiet weeks, ${row.weeks.at(-1)!.label} to ${row.weeks[0].label}`
+        : `${row.week.label}:\n${row.week.items.length ? row.week.items.map(line).join("\n") : "- A quiet week"}`,
+    );
+    const open = (title: string, rows: { title: string; group: string | null; people: string[]; dueDate: string | null }[]) =>
+      rows.length
+        ? `${title}:\n${rows.map((r) => `- ${r.title}${r.group ? ` [${r.group}]` : ""}${r.dueDate ? ` · due ${day(r.dueDate)}` : ""} · ${r.people.join(", ") || "unassigned"}`).join("\n")}`
+        : `${title}: none`;
+    const st = t.state;
+    const now = [
+      st.waitingOnClient.length
+        ? `Waiting on the client:\n${st.waitingOnClient.map((w) => `- ${w.title}: ${w.need}${w.since ? ` (since ${day(w.since)})` : ""}`).join("\n")}`
+        : "Waiting on the client: nothing",
+      st.nextRelease
+        ? `Next release: ${st.nextRelease.label}, ${st.nextRelease.done}/${st.nextRelease.total} done${st.nextRelease.endDate ? `, due ${day(st.nextRelease.endDate)}` : ""}`
+        : "",
+      open("In progress", st.inProgress),
+      open("Up next", st.upNext),
+    ].filter(Boolean);
+    const parts = [
+      `Timeline for ${t.clientName}, from ${day(t.from)} (most recent week first):`,
+      weekText.join("\n\n"),
+      `Now:\n${now.join("\n")}`,
+      t.contacts.length ? `Client contacts: ${t.contacts.map((c) => c.name).join(", ")}` : "",
+      t.failed.length ? `Couldn't read just now: ${t.failed.join(", ")}. Say so rather than treating it as nothing.` : "",
+    ].filter(Boolean);
+    return { text: asSource("timeline", t.clientName, parts.join("\n\n")) };
+  },
+});
+
 export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   projectOverview,
   myWork,
@@ -1388,6 +1512,8 @@ export const DISPATCH_TOOLS: readonly DispatchTool[] = [
   // §245: the files uploaded to the library, and the asker's own Gmail (in WIDE_TOOLS, admins only).
   ...LIBRARY_TOOLS,
   // No my_todos: a person's own My work list never goes to a model (§291).
+  // §357: the client's week-by-week timeline, the one Portal shows.
+  clientTimeline,
 ];
 
 const BY_NAME = new Map(DISPATCH_TOOLS.map((t) => [t.name, t]));

@@ -5411,3 +5411,43 @@ read, so they were left alone on purpose.
 
 Tests: two cases in `care-crons-per-workspace.test.ts`, which now mocks the flag so its
 per-workspace cases still run.
+
+## §357 — Dispatch finds by words, reads the client timeline, and can stop at the budget
+
+The AI second-brain quick wins from the §353 review.
+
+- **Library search ranks before it cuts.** `searchLibrary` used to load up to 400 passages that
+  matched any word, in no particular order, and rank only those. With more than 400 matches the
+  best passage could be left out, and the answer changed between runs. `candidatePassages`
+  (`src/server/dispatch/library.ts`) now counts how many of the words each passage holds in SQL,
+  orders by that (then file and position, so ties are stable) and only then takes 400. Checked
+  against a real Postgres with 600 one-word passages and one passage holding every word: the old
+  query missed it, the new one returns it first every time.
+- **`search_project` searches each word, not the whole phrase.** "invoice reminder copy" used to
+  match only text containing that exact phrase. Tasks, meetings, wiki pages and text pages now
+  match any of the words and are ranked by how many they hold (`searchTerms` in
+  `src/lib/dispatch/library.ts`, which falls back to the whole query when every word is a stop
+  word).
+  - **Meetings** are searched in their transcript as well as title and summary.
+    `listClientMeetings` takes `{ match: "any" }` for Dispatch; Portal and the MCP keep `"all"`,
+    so their search still narrows as you type.
+  - **Wiki pages**: the newest 150 are read, most recent first. It was the first 60 in no order.
+  - **Documents** are searched in their section text, not only their title.
+    `searchClientDocuments` counts word hits across a document's sections in SQL, inside the same
+    visibility rule as `list_documents` (`dispatchDocumentWhere`). **Press documents store a
+    .docx, not text, so only their title and summary are searched.**
+- **`client_timeline` is a Dispatch tool.** The week-by-week timeline Portal shows (§142):
+  what shipped, what was decided, who's waiting on whom, the next release. Built on
+  `loadDeliveryTimeline`, with quiet weeks folded. Documents the asker can't open are dropped and
+  contacts are named without their email address. It is last in `DISPATCH_TOOLS`, so the cached
+  prefix of the earlier tools is untouched, and it is listed under Foundry in `sources.ts`.
+- **An optional hard stop on the AI budget.** Settings → Dispatch → AI spend has a "Stop Dispatch
+  at the budget" switch (`budgetHardStop`, off by default; also on `update_dispatch_settings` in
+  the MCP). When it's on and spend reaches the budget, Dispatch says so and stops answering until
+  the budget is raised or the next period starts. Checked in `runTurn` (panel, Slack, MCP and
+  test runs), task drafts and small talk. **It stops Dispatch only**: Pulse, Scribe and anything
+  a client sees carry on, because stopping those would break things clients rely on. If spend
+  can't be read, it fails open.
+
+Tests: `library-candidates`, `search-project-words`, `meetings-search-words`, `client-timeline`
+and `budget-hard-stop`.

@@ -111,6 +111,28 @@ export async function budgetStatus(workspaceId: string, now: Date = new Date()):
   };
 }
 
+/**
+ * With the hard stop on (§357): why Dispatch won't answer, once spend has reached the budget.
+ * Null when it may answer: the stop is off, spend is under the budget, or the spend couldn't be
+ * read (a billing hiccup must not switch Dispatch off; the hourly alerts still run).
+ */
+export async function budgetStopReason(workspaceId: string, now: Date = new Date()): Promise<string | null> {
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { dispatchConfig: true } });
+  if (!resolveDispatchConfig(ws?.dispatchConfig).budgetHardStop) return null;
+  const status = await budgetStatus(workspaceId, now).catch(() => null);
+  return status ? hardStopMessage(status) : null;
+}
+
+/** PURE: the stop message once spend has reached the budget, else null. */
+export function hardStopMessage(status: Pick<BudgetStatus, "spentUsd" | "budgetUsd"> & { period: { label: string } }): string | null {
+  if (!(status.budgetUsd > 0) || status.spentUsd < status.budgetUsd) return null;
+  const usd = (n: number) => `$${n.toFixed(2)}`;
+  return (
+    `The AI budget for ${status.period.label} is used up (${usd(status.spentUsd)} of ${usd(status.budgetUsd)}), ` +
+    "so I've stopped answering until it's raised or the next period starts. A Super Admin can change it in Settings → Dispatch."
+  );
+}
+
 const round2 = (n: number) => Math.round(n * 100) / 100;
 const markerName = (workspaceId: string, period: Pick<BudgetPeriod, "key">, level: number) =>
   `ai-budget:${workspaceId}:${period.key}:${level}`;
