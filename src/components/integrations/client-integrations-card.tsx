@@ -167,8 +167,15 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
     <section className="widget-card @container flex h-full min-h-0 flex-col" data-integrations-card aria-label="Integrations">
       <div className="widget-header">
         <span className="widget-header__label">
-          <span className="widget-header__label--number">{number}</span>
-          {" // INTEGRATIONS"}
+          {/* No number inside Edit client (§394), where it isn't one of the page's cards. */}
+          {number ? (
+            <>
+              <span className="widget-header__label--number">{number}</span>
+              {" // INTEGRATIONS"}
+            </>
+          ) : (
+            "INTEGRATIONS"
+          )}
         </span>
         {!jira && q.data ? (
           <Button type="button" variant="secondary" size="xs" loading={create.isPending} disabled={!q.data.jiraConfigured} onClick={newLink}>

@@ -23,6 +23,12 @@
  * with figures that updated this morning. A three-week-old "all on track" reads as
  * current, and that is the most misleading thing a page like this can do. Every note
  * is stamped, and one past `NOTE_STALE_DAYS` is marked stale rather than shown quietly.
+ *
+ * §394: the mark is quiet now. Every card said "over 14d old — worth a fresh look" in amber,
+ * because notes are written once and rarely again, and a warning on every card is a warning on
+ * none. A stale line is dimmed and keeps its age; the card also shows the client's latest
+ * published weekly update when that is newer than the note, so the line is usually recent
+ * without anyone retyping it.
  */
 
 /** A note older than this is shown as stale. Two weeks: longer than a holiday, shorter
@@ -46,11 +52,22 @@ export interface SummaryClientInput {
   /** The fuller account — detail view only, never on the card. */
   detail: string | null;
   noteAt: string | null;
+  /** The newest weekly update published to the client's wiki (§147), if any. */
+  latestUpdate?: { subject: string; publishedAt: string } | null;
+}
+
+/** The line a card leads with: whichever of the note and the latest weekly update is newer. */
+export interface SummaryHeadline {
+  text: string;
+  source: "note" | "update";
+  ageDays: number | null;
+  stale: boolean;
 }
 
 export interface SummaryCard extends SummaryClientInput {
   noteAgeDays: number | null;
   noteStale: boolean;
+  headline: SummaryHeadline | null;
 }
 
 const DAY = 86_400_000;
@@ -69,7 +86,31 @@ export function assessClient(input: SummaryClientInput, now: Date): SummaryCard 
   // update sits under it, unread, would be the same lie in the other direction.
   const written = input.note !== null || input.detail !== null;
   const noteStale = written && (noteAgeDays === null || noteAgeDays > NOTE_STALE_DAYS);
-  return { ...input, noteAgeDays, noteStale };
+  return { ...input, noteAgeDays, noteStale, headline: pickHeadline(input, noteAgeDays, noteStale, now) };
+}
+
+/**
+ * The note, unless a weekly update was published after it (or there is no note): then the
+ * update's subject, with its own age. An update with an unreadable date never wins.
+ */
+function pickHeadline(
+  input: SummaryClientInput,
+  noteAgeDays: number | null,
+  noteStale: boolean,
+  now: Date,
+): SummaryHeadline | null {
+  const u = input.latestUpdate;
+  const updateAge = u ? ageInDays(u.publishedAt, now) : null;
+  const update: SummaryHeadline | null =
+    u && u.subject.trim() && updateAge !== null
+      ? { text: u.subject.trim(), source: "update", ageDays: updateAge, stale: updateAge > NOTE_STALE_DAYS }
+      : null;
+  const note: SummaryHeadline | null = input.note
+    ? { text: input.note, source: "note", ageDays: noteAgeDays, stale: noteStale }
+    : null;
+  if (!note) return update;
+  if (!update) return note;
+  return noteAgeDays === null || update.ageDays! < noteAgeDays ? update : note;
 }
 
 /**

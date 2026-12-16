@@ -21,6 +21,8 @@ import {
   ClipboardDocumentListIcon,
   CodeBracketIcon,
   ExclamationTriangleIcon,
+  FolderIcon,
+  LinkIcon,
   EyeIcon,
   EyeSlashIcon,
   ArrowRightCircleIcon,
@@ -102,7 +104,9 @@ import { ClientLifecycleCard } from "@/components/clients/client-lifecycle";
 import { ClientDeliveryCard } from "@/components/clients/client-delivery-card";
 import { ClientFactsCard } from "@/components/clients/client-facts-card";
 import { ClientProjectsCard } from "@/components/projects/client-projects-card";
+import { useClientProjects } from "@/hooks/use-projects";
 import { ClientIntegrationsCard } from "@/components/integrations/client-integrations-card";
+import { useClientIntegrations } from "@/hooks/use-integrations";
 import { ClientPulseCard } from "@/components/clients/client-portal-cards";
 import { apiFetch, fetchSlackChannels, getClientMeeting, type SlackAvailableChannel, type ScribeMeeting, type ScribeCandidate, type ScribeActionItem } from "@/lib/api";
 import type { StaffRoster } from "@/lib/staff";
@@ -325,6 +329,11 @@ export function ClientDetail({ slug }: { slug: string }) {
   const [statusError, setStatusError] = useState<string | null>(null);
   // Lead → client conversion dialog.
   const [converting, setConverting] = useState(false);
+  // Whether Projects and Integrations have anything to show (§394). Called before the early
+  // returns below (hooks must run every render); a suggested client asks for neither.
+  const suggestedClient = data?.client.source === "SUGGESTED";
+  const projectsQ = useClientProjects(data && !suggestedClient ? slug : null);
+  const integrationsQ = useClientIntegrations(slug, Boolean(data) && !suggestedClient && canManageIntegrations);
 
   if (isPending) {
     // The page's own shape, so nothing jumps when it arrives (docs/motion.md: a skeleton should
@@ -370,6 +379,16 @@ export function ClientDetail({ slug }: { slug: string }) {
   // labelled, but not in the number (Wedge read "4 devs" on its card and "6" here).
   const activeDevCount = countActiveDevs(placements ?? []);
 
+  // Projects and Integrations sit on the page only once there's something in them (§394): an
+  // empty Projects card and a Jira invite "waiting for the client" were permanent fixtures on
+  // every client. Starting either is in Edit client. React Query shares these with the cards.
+  const hasProjects = (projectsQ.data?.projects.length ?? 0) > 0;
+  const liveIntegrations = (integrationsQ.data?.connections ?? []).some(
+    (c) => c.status === "CONNECTED" || c.status === "NEEDS_RECONNECT",
+  );
+  const showProjects = !isSuggested && hasProjects;
+  const showIntegrations = !isSuggested && canManageIntegrations && liveIntegrations;
+
   // Which optional cards show, so the numbers run in sequence with no gaps.
   const showBilling = Boolean(
     client.legalCompanyName || client.vatNumber || client.companyNumber || client.invoiceEmail || client.billingAddressLine1,
@@ -391,10 +410,11 @@ export function ClientDetail({ slug }: { slug: string }) {
         return lifecycle.length > 0;
       case "timeline":
       case "facts":
-      case "projects":
         return !isSuggested;
+      case "projects":
+        return showProjects;
       case "integrations":
-        return !isSuggested && canManageIntegrations;
+        return showIntegrations;
       default:
         return true;
     }
@@ -1094,27 +1114,22 @@ export function ClientDetail({ slug }: { slug: string }) {
         </div>
       ) : null}
 
-      {/* ── FACTS AND DECISIONS: what was said and agreed, pulled from meetings and requests (§374) ── */}
-      {!isSuggested ? (
-        <div className="motion-rise" style={rise()}>
-          <ClientFactsCard number={num.facts} slug={slug} />
-        </div>
-      ) : null}
-
       {/* ── PROJECTS + INTEGRATIONS ── side by side from lg (§193.1). Projects SETS the row height and
           that height is bounded (one compact line per project, five a page); Integrations FILLS it
           (lg:h-0 + min-h-full) and scrolls inside, so it can never grow the row (§129.1). Integrations
           is Admin+ only; without it Projects keeps the full width. */}
-      {!isSuggested ? (
+      {showProjects || showIntegrations ? (
         <div
-          className={cn("grid grid-cols-1 items-stretch gap-4", canManageIntegrations && "lg:min-h-[220px] lg:grid-cols-2")}
+          className={cn("grid grid-cols-1 items-stretch gap-4", showProjects && showIntegrations && "lg:min-h-[220px] lg:grid-cols-2")}
           data-pair-row
         >
-          <div className="motion-rise h-full" style={rise()} data-pair-card>
-            <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
-          </div>
-          {canManageIntegrations ? (
-            <div className="motion-rise lg:h-0 lg:min-h-full" style={rise()} data-pair-card>
+          {showProjects ? (
+            <div className="motion-rise h-full" style={rise()} data-pair-card>
+              <ClientProjectsCard number={num.projects} slug={slug} clientId={client.id} canManage={canManageClients} />
+            </div>
+          ) : null}
+          {showIntegrations ? (
+            <div className={cn("motion-rise", showProjects && "lg:h-0 lg:min-h-full")} style={rise()} data-pair-card>
               <ClientIntegrationsCard number={num.integrations} slug={slug} />
             </div>
           ) : null}
@@ -1336,6 +1351,14 @@ export function ClientDetail({ slug }: { slug: string }) {
         )}
 
 
+      {/* ── FACTS AND DECISIONS: what was said and agreed, pulled from meetings and requests (§374).
+          Below the documents since §394: a reference to look things up in. ── */}
+      {!isSuggested ? (
+        <div className="motion-rise" style={rise()}>
+          <ClientFactsCard number={num.facts} slug={slug} />
+        </div>
+      ) : null}
+
       {/* ── PULSE · STUDIES · NOTES · LIFECYCLE ── one row of small cards at the bottom (Dan, Nov
           2026: they don't need full-width priority). The columns fit the cards that are shown, so
           a missing one never leaves a gap (§129.1); two-up on a tablet, stacked on a phone. */}
@@ -1460,6 +1483,7 @@ export function ClientDetail({ slug }: { slug: string }) {
           clientId={client.id}
           clientName={client.name}
           slackProvisionError={client.slackProvisionError ?? null}
+          canManageIntegrations={canManageIntegrations}
         />
       )}
 
@@ -3647,6 +3671,9 @@ const EDIT_SECTIONS = [
   { id: "connections", label: "Slack & Drive", hint: "Channels and the folder", icon: ChatBubbleLeftRightIcon },
   { id: "team", label: "Team", hint: "Leads and developers", icon: SparklesIcon },
   { id: "notes", label: "Notes", hint: "Anything else", icon: DocumentTextIcon },
+  // §394: set up here, so the page only shows them once there's something in them.
+  { id: "projects", label: "Projects", hint: "Work tied to a proposal", icon: FolderIcon },
+  { id: "integrations", label: "Integrations", hint: "The client's own Jira", icon: LinkIcon },
 ] as const;
 type EditSectionId = (typeof EDIT_SECTIONS)[number]["id"];
 
@@ -3670,6 +3697,7 @@ function ClientEditModal({
   clientId,
   clientName,
   slackProvisionError,
+  canManageIntegrations = false,
 }: {
   form: EditFormState;
   onChange: (form: EditFormState) => void;
@@ -3681,8 +3709,11 @@ function ClientEditModal({
   clientId: string;
   clientName: string;
   slackProvisionError: string | null;
+  /** Admin+: connecting a client's tools writes to their whole board. */
+  canManageIntegrations?: boolean;
 }) {
   const { canManageCode } = usePermissions();
+  const sections = EDIT_SECTIONS.filter((s) => s.id !== "integrations" || canManageIntegrations);
   const [channels, setChannels] = useState<SlackAvailableChannel[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(false);
   const [section, setSection] = useState<EditSectionId>("client");
@@ -3738,7 +3769,7 @@ function ClientEditModal({
 
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {/* Section rail: a column on a desktop, a row of chips on a phone. */}
-        <SectionRail label="Client details" items={EDIT_SECTIONS} active={section} onSelect={setSection} />
+        <SectionRail label="Client details" items={sections} active={section} onSelect={setSection} />
 
         {/* One section at a time, at one height, so moving between them doesn't resize the dialog. */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:h-[540px] sm:px-7 sm:py-6">
@@ -3983,6 +4014,26 @@ function ClientEditModal({
                 className="app-textarea min-h-[200px] flex-1 text-base sm:text-sm"
                 placeholder="General notes about this client…"
               />
+            </div>
+          ) : null}
+
+          {section === "projects" ? (
+            <div>
+              <EditSectionHeading
+                title="Projects"
+                description="A project ties a piece of work together: the proposal it came from, its dates, releases and tasks. It shows on the client's page once there is one. Saves as you go."
+              />
+              <ClientProjectsCard number="" slug={slug} clientId={clientId} canManage />
+            </div>
+          ) : null}
+
+          {section === "integrations" && canManageIntegrations ? (
+            <div>
+              <EditSectionHeading
+                title="Integrations"
+                description="Connect the client's own tools. A connection shows on the client's page once it's live; an invite waiting for the client stays here. Saves as you go."
+              />
+              <ClientIntegrationsCard number="" slug={slug} />
             </div>
           ) : null}
         </div>

@@ -1176,3 +1176,4 @@ be resolved by reading. Do not renumber either one.
 - **§391** — The Staff org chart follows Settings → Roles
 - **§392** — A dashboard is arranged in two columns
 - **§393** — A wide wiki card keeps its title on top, and uses the width
+- **§394** — Portal, tidied: client cards with Board and Wiki, a toolbar for the list, a quieter client page, and a summary board that isn't all out of date

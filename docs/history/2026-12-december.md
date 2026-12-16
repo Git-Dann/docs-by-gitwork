@@ -7055,3 +7055,20 @@ card's two numbers floating in a wide box.
 - A narrow card is unchanged. Other cards made wide show their usual body under the title.
 
 Checked in the browser on the demo wiki at 1440×900, with Team stretched to two columns.
+
+## §394 — Portal, tidied: client cards with Board and Wiki, a toolbar for the list, a quieter client page, and a summary board that isn't all out of date
+
+Dan's notes on Portal, four of them.
+
+**The client cards** (`ClientCard` in `client-management.tsx`). The header strip that said "CLIENT" and carried faded Google Drive and GitHub icons is gone; so is the Care lifebuoy, which `CARE_UI_VISIBLE` was already hiding (§277), so `client-management.tsx` drops off the list in `care-hidden.test.ts`. A card now leads with the logo and name, a health dot beside the name only when it isn't green, and one line under it: the engagement and its end, or Lead, Paused, Suggested. The Pulse score stays as a small pill on the right, and delete shows on hover. Under that, one tinted row of three figures: devs, a month and retainer days (or working days), with the money ones still behind `canViewClientFinancials`, then the retainer bar. The foot has the faces of whoever is on the client (`client.people`, already in the list response) and two links, **Board** (`/app/portal/<slug>/tasks`) and **Wiki** (`/app/portal/<slug>/wiki`), which don't open the client page as well. The "— no docs yet" line is gone, and so are the GitHub helpers that only that header used.
+
+**The top of the list.** The header now holds the actions: Summary board, Onboarding link, Add lead (Super Admin) and Add client. Under it are a few figures for the whole book (`BookFigures`): active clients, how many need a look (health not green), how many are waiting for review, and what it all comes to a month for those who can see money, when every priced client is in one currency. Then one toolbar row: the views on the left (Active, Suggested, Leads, Inactive, and Pending review, Onboarding links and Deleted only when something is in them) and search plus Select on the right. Tabs are quieter (brand tint for the active one, not a solid block). The "15 TOTAL" block and the "ACTIVE 15" label above the grid only repeated the tab's own count and are gone.
+
+**The client page** (`client-detail.tsx`). Facts and decisions (§374) moves down to just above the bottom row of small cards: it's a reference to look things up in, not what the page is opened for. Projects shows only when the client has a project, and Integrations only when a connection is live (connected, or needing a reconnect), so an empty Projects card and a Jira invite "waiting for the client" no longer sit on every client. Both can be set up from Edit client, which gains **Projects** and **Integrations** (Admin and above, as before) in its rail. The two cards render there unnumbered (`number=""`). The page reads both lists before its early returns, and React Query shares them with the cards. `PORTAL_SECTIONS` moves `facts` after `proof` so the numbers still run in page order.
+
+**The summary board** (`/app/portal/summary`). Every card said "Updated 84d ago · over 14d old — worth a fresh look" in amber. That was true: the notes are written by hand, and none had been touched in 84 days. A warning on every card warns of nothing, though, so two changes:
+
+- A card now leads with the newer of its note and the client's latest published weekly update (§147), labelled "Note" or "Weekly update" with its age (`SummaryCard.headline`, picked in `assessClient`). The server reads each client's newest update in one `distinct` query, subject and date only.
+- A stale line is dimmed and keeps its age in the same grey as a fresh one. The amber sentence is gone from the cards; the detail view still says a note is over 14 days old.
+
+The rule in `client-summary.ts` stands: no derived judgement, and every line carries its age. Figures stay off the cards and in the detail view, as the existing test records.
