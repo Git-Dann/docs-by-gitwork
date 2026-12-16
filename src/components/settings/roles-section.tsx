@@ -10,6 +10,7 @@
 //    built-in columns save to the matrix (/api/roles/permissions); a custom role's column saves
 //    to that role (/api/roles/[key]). Saving recomputes everyone's access server-side.
 //  • Who HR looks after (§380): employees and directors, or everyone.
+//  • Each role's HQ dashboard (§381): the grid icon on its card.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -22,12 +23,14 @@ import {
   MagnifyingGlassIcon,
   PencilSquareIcon,
   PlusIcon,
+  Squares2X2Icon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
 import { HrCoverageCard } from "@/components/settings/hr-coverage-card";
+import { RoleDashboardDialog } from "@/components/settings/role-dashboard-dialog";
 import { isSubRow, needsParent, parentLabel } from "@/components/settings/team/permission-groups";
 import { cn } from "@/lib/format";
 import {
@@ -105,6 +108,8 @@ export function RolesSection() {
   const [error, setError] = useState<string | null>(null);
   const [confirmRestore, setConfirmRestore] = useState(false);
   const [editing, setEditing] = useState<WorkspaceRoleRow | "new" | null>(null);
+  // The role whose HQ dashboard is being arranged (§381).
+  const [dashboardFor, setDashboardFor] = useState<WorkspaceRoleRow | null>(null);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
   // Every product group starts open, so you land on what each role can actually do.
@@ -260,16 +265,28 @@ export function RolesSection() {
                     {locked ? <LockClosedIcon aria-hidden className="h-3 w-3 shrink-0" /> : null}
                     <span className="truncate">{r.label}</span>
                   </p>
-                  <Button
-                    type="button"
-                    variant="tertiary"
-                    size="icon-sm"
-                    onClick={() => setEditing(r)}
-                    aria-label={`Edit ${r.label}`}
-                    title={`Edit ${r.label}`}
-                  >
-                    <PencilSquareIcon aria-hidden className="h-4 w-4" />
-                  </Button>
+                  <div className="flex shrink-0 items-center">
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="icon-sm"
+                      onClick={() => setDashboardFor(r)}
+                      aria-label={`${r.label}'s dashboard`}
+                      title={`${r.label}'s dashboard`}
+                    >
+                      <Squares2X2Icon aria-hidden className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      type="button"
+                      variant="tertiary"
+                      size="icon-sm"
+                      onClick={() => setEditing(r)}
+                      aria-label={`Edit ${r.label}`}
+                      title={`Edit ${r.label}`}
+                    >
+                      <PencilSquareIcon aria-hidden className="h-4 w-4" />
+                    </Button>
+                  </div>
                 </div>
                 <p className="mt-1 font-[family-name:var(--font-display)] text-[28px] leading-none text-[var(--text-1)]">
                   {n}
@@ -283,6 +300,7 @@ export function RolesSection() {
                   {r.members ?? 0} {(r.members ?? 0) === 1 ? "person" : "people"}
                   {!r.builtIn ? ` · ranks like ${labelOf(r.level)}` : ""}
                   {r.defaultLabel ? ` · was ${r.defaultLabel}` : ""}
+                  {rolesQuery.dashboards[r.key] ? " · own dashboard" : ""}
                 </p>
               </div>
             );
@@ -464,6 +482,21 @@ export function RolesSection() {
           onSaved={async (message) => {
             setEditing(null);
             await refreshRoles();
+            toast.success(message);
+          }}
+        />
+      ) : null}
+
+      {dashboardFor ? (
+        <RoleDashboardDialog
+          role={dashboardFor}
+          permissions={permsOf(dashboardFor.key)}
+          current={rolesQuery.dashboards[dashboardFor.key] ?? null}
+          onClose={() => setDashboardFor(null)}
+          onSaved={async (message) => {
+            setDashboardFor(null);
+            // Your own HQ reads its layout through /api/account.
+            await Promise.all([refreshRoles(), queryClient.invalidateQueries({ queryKey: ["account"] })]);
             toast.success(message);
           }}
         />

@@ -2,7 +2,7 @@
  * GET  /api/roles → the business's roles: built-ins under their own names, then its custom
  *                  roles, each with how many people hold it (§379). Anyone inside the business
  *                  may read the names (they appear on every team list); only Admins and up see
- *                  what a custom role grants, and archived roles.
+ *                  what a custom role grants, archived roles and each role's dashboard (§381).
  * POST /api/roles → add a role of the business's own. Super Admins only, audit-logged.
  *
  * ⚠️ The caller's role is read from the DATABASE (requireAuthedUser), never the token.
@@ -12,6 +12,7 @@ import { z } from "zod";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { assertSuperAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 import { createCustomRole, listRolesForWorkspace } from "@/server/roles";
+import { getRoleDashboards } from "@/server/role-dashboards";
 import { recordAuditEntry } from "@/server/audit-log";
 import { ROLE_LEVELS } from "@/lib/roles";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -31,7 +32,11 @@ export async function GET(request: Request) {
     if (isExternalRole(user.role)) return apiError("Forbidden", 403);
     const admin = isAtLeast(user.role, "ADMIN");
     const { roles } = await listRolesForWorkspace(user.workspaceId, { includeArchived: admin });
+    // Each role's HQ dashboard (§381), for Admins: the editor, and a preview drawing HQ as
+    // that role would see it. Null for a role on Foundry's default.
+    const dashboards = admin ? await getRoleDashboards(user.workspaceId) : undefined;
     return apiOk({
+      ...(dashboards ? { dashboards } : {}),
       roles: admin
         ? roles
         : roles.map((r) => ({

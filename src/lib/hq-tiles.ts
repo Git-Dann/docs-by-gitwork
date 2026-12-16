@@ -4,8 +4,8 @@
  * personal layouts later.
  *
  * A tile's `module` is the permission it needs; HQ never draws a tile its viewer can't see,
- * and the server refuses the data anyway. `presets` only decides ORDER and where a tile
- * sits, never whether someone may see it.
+ * and the server refuses the data anyway. Where each tile sits on a dashboard is the layout's
+ * business (src/lib/hq-layout.ts, §381).
  */
 
 import { isAtLeast } from "@/types/auth";
@@ -60,15 +60,6 @@ export const HQ_TILES: Record<HqTileId, HqTileDef> = {
   hr: { id: "hr", label: "HR", band: "summary", module: "hr.manage", tab: "workspace" },
 };
 
-/** The order each dashboard puts its tiles in. A tile not listed comes after, in catalogue order. */
-export const HQ_PRESET_ORDER: Record<Exclude<HqPreset, "team">, readonly HqTileId[]> = {
-  agency: HQ_TILE_IDS,
-  guest: HQ_TILE_IDS,
-  // HR's own work first: what's coming up, leave, expenses. Anything else they were given
-  // (Docs, Pulse) follows.
-  hr: ["hr", "team-leave", "expenses"],
-};
-
 /** The permissions that make someone's day about people rather than clients. */
 export const HR_PERMISSIONS = ["hr.manage", "backstage.approve", "backstage.expenses"] as const;
 
@@ -99,14 +90,4 @@ export function hqPresetFor(input: {
   if (!previewingStaffPreset && clients && !permissions.includes("seeAllClients")) return "team";
   if (!clients && HR_PERMISSIONS.some((p) => permissions.includes(p))) return "hr";
   return "agency";
-}
-
-/** Tile ids in the order a dashboard shows them. Only reorders: the caller filters by access. */
-export function orderTiles<T extends { id: HqTileId }>(tiles: readonly T[], preset: HqPreset): T[] {
-  const order = preset === "team" ? HQ_TILE_IDS : HQ_PRESET_ORDER[preset];
-  const rank = (id: HqTileId) => {
-    const i = order.indexOf(id);
-    return i === -1 ? order.length + HQ_TILE_IDS.indexOf(id) : i;
-  };
-  return [...tiles].sort((a, b) => rank(a.id) - rank(b.id));
 }

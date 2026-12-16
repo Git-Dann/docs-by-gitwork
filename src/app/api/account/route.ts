@@ -7,6 +7,8 @@
  * update. Avatar URL is the one piece of identity the user can override locally.
  */
 
+import { normalizeRoleDashboards } from "@/lib/hq-layout";
+import { dashboardForRole } from "@/server/role-dashboards";
 import { memberRoleLabel, normalizeRoleSettings } from "@/lib/roles";
 import { tidyPersonName } from "@/lib/person-name";
 import { NextRequest } from "next/server";
@@ -80,7 +82,7 @@ export async function GET() {
     const workspace = membership
       ? await prisma.workspace.findUnique({
           where: { id: membership.workspaceId },
-          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true, hrCoversEveryone: true },
+          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true, hrCoversEveryone: true, roleDashboards: true },
         })
       : null;
 
@@ -119,6 +121,12 @@ export async function GET() {
           (membership?.permissions as string[] | null) ?? session.user.permissions ?? [],
         // Who HR looks after (§380): false = employees and directors, true = everyone.
         hrCoversEveryone: workspace?.hrCoversEveryone === true,
+        // Their role's HQ dashboard (§381), or null for Foundry's default for their kind of role.
+        dashboard: dashboardForRole(
+          normalizeRoleDashboards(workspace?.roleDashboards),
+          membership?.role ?? (session.user.role ?? "STAFF"),
+          membership?.customRole ?? null,
+        ),
         showDevRates: workspace?.showDevRates ?? false,
         docsBackupEnabled: workspace?.docsBackupEnabled ?? false,
         // Read live, not from the session, so the sidebar follows a Platform-console

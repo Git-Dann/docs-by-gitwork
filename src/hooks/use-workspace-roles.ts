@@ -58,5 +58,8 @@ export function useWorkspaceRoles(opts: { enabled?: boolean } = {}) {
     [roles],
   );
 
-  return { ...query, roles, labelFor, assignableBy };
+  /** Each role's HQ dashboard (§381), for Admins; empty for everyone else. */
+  const dashboards = useMemo(() => query.data?.dashboards ?? {}, [query.data]);
+
+  return { ...query, roles, labelFor, assignableBy, dashboards };
 }

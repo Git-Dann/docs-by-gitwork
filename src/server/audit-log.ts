@@ -75,6 +75,8 @@ export type AuditAction =
   | "settings.features.updated"
   // §380: a Super Admin changed who HR looks after (Settings → Roles).
   | "settings.hr.coverage.updated"
+  // §381: a Super Admin changed (or reset) a role's HQ dashboard (Settings → Roles).
+  | "roles.dashboard.updated"
   // Staff (people without a login; members go through team.member.*)
   | "staff.record.archived"
   | "staff.record.restored"

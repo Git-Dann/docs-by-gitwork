@@ -39,17 +39,31 @@ import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
 import { NeedsYouCard } from "@/components/dashboard/needs-you-card";
 import { AchievementCelebrator } from "@/components/achievements/celebrate";
-import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, orderTiles, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
+import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
+import {
+  HQ_BLOCKS,
+  HQ_SECTION_IDS,
+  HQ_TAB_LABEL,
+  defaultLayout,
+  groupForRender,
+  normalizeLayout,
+  tabsOf,
+  type HqBlockId,
+  type HqRenderItem,
+  type HqSectionId,
+  type HqTabId,
+} from "@/lib/hq-layout";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
+
+const isHqSection = (b: string): b is HqSectionId => (HQ_SECTION_IDS as readonly string[]).includes(b);
 
 export type WidgetSize = "sm" | "md" | "lg";
 
 type WidgetBand = "feed" | "summary";
 
-type GridEntry = Omit<HqTileDef, "tab"> & {
+type GridEntry = HqTileDef & {
   component: React.ComponentType<{ size: WidgetSize; index: number }>;
   size: WidgetSize;
-  /** Which HQ tab it lives under (§275). */
-  tab: Exclude<HqTab, "desk" | "standups">;
 };
 
 const ROW_HEIGHT = 220;
@@ -263,64 +277,13 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
 }
 
 
-/**
- * Foundry HQ for someone who looks after people rather than clients: HR, leave and expenses
- * (§380). Siân at Gitwork; any business's HR elsewhere. One page, no tabs: her figures, what
- * needs her, the approvals she can act on, then the HR tiles.
- *
- * Every tile was already filtered by permission (`tiles`), and the server scopes each list to
- * the people she looks after: employees and directors, or everyone where the business says
- * so (Settings → Roles, src/server/backstage-people.ts).
- */
-function HrOverview({
-  tiles,
-  canApprove,
-  canSeeSignoff,
-  hasExpenses,
-  hasHr,
-  live,
-}: {
-  tiles: GridEntry[];
-  canApprove: boolean;
-  canSeeSignoff: boolean;
-  hasExpenses: boolean;
-  hasHr: boolean;
-  /** False in a "view as" preview: no tour, no celebrations. */
-  live: boolean;
-}) {
-  const [needsVisible, setNeedsVisible] = useState(true);
-  const desk = needsVisible ? 2 : 1;
-  const summaries = tiles.filter((t) => t.band === "summary").map((t, i) => ({ ...t, number: desk + 1 + i }));
-  const feeds = tiles.filter((t) => t.band === "feed").map((t, i) => ({ ...t, number: desk + 1 + summaries.length + i }));
-  return (
-    <div className="space-y-5" data-hq-preset="hr">
-      <HqTodayBand
-        access={{ tasks: false, rollup: false, care: false, pulse: false, calendar: false, leave: canApprove, expenses: hasExpenses, hr: hasHr }}
-      />
-      {live ? <MemberTourCard /> : null}
-      {live ? <AchievementCelebrator /> : null}
-      <NeedsYouCard index={1} onVisibilityChange={setNeedsVisible} />
-      {/* Leave and expenses to approve, approved or refused here (On your desk). */}
-      <div id="hq-desk" className="scroll-mt-4">
-        <OnYourDeskCard
-          index={desk}
-          canApprove={canApprove}
-          canSeeTasks={false}
-          canSeeSignoff={canSeeSignoff}
-          whenEmpty={<DeskEmpty index={desk} />}
-        />
-      </div>
-      {summaries.length > 0 ? <BentoBand tiles={summaries} band="summary" /> : null}
-      {feeds.length > 0 ? <BentoBand tiles={feeds} band="feed" /> : null}
-    </div>
-  );
-}
-
 export function AppOverview() {
   const account = useAccount();
   const clientList = useClientList();
   const isAdmin = isAtLeast(account.data?.role ?? "", "ADMIN");
   const { viewAs, viewAsUser, effectivePermissions } = useViewAs(isAdmin);
+  // Each role's dashboard (§381), so an Admin's "view as" draws the previewed role's layout.
+  const { dashboards } = useWorkspaceRoles({ enabled: isAdmin });
   // "Needs you" hides when the viewer can read none of its sources; it reports that so the
   // numbering below stays gap-free (declared before any early return, for the rules of hooks).
   const [needsVisible, setNeedsVisible] = useState(true);
@@ -346,9 +309,13 @@ export function AppOverview() {
     const onHash = () => {
       const target = HASH_TAB[window.location.hash];
       if (!target) return;
+      const anchor = window.location.hash.slice(1);
       setTabState(target);
       history.replaceState(null, "", window.location.pathname + window.location.search);
-      requestAnimationFrame(() => document.getElementById("hq-panel")?.scrollIntoView({ behavior: "smooth", block: "start" }));
+      // A tabbed dashboard scrolls to its panel; a one-page one (§381) to the block itself.
+      requestAnimationFrame(() =>
+        (document.getElementById("hq-panel") ?? document.getElementById(anchor))?.scrollIntoView({ behavior: "smooth", block: "start" }),
+      );
     };
     onHash();
     window.addEventListener("hashchange", onHash);
@@ -426,7 +393,7 @@ export function AppOverview() {
   const firstName = (account.data?.name ?? "").trim().split(/\s+/)[0];
   const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
-  // ⚠️ These branches sit HERE, below `widgets`, because the guest and HR views render it.
+  // ⚠️ The guest branch sits HERE, below `widgets`, because the guest view renders it.
   // `hqPresetFor` tests guest first: a guest is "not an admin, not scoped to every client",
   // which would otherwise land them on DevOverview (an internal AM/PM standup, a "My Clients"
   // list and a publish roll-up, none of which applies to someone outside the company).
@@ -434,137 +401,172 @@ export function AppOverview() {
     return <GuestOverview widgets={widgets} firstName={firstName} longDate={longDate} />;
   }
 
-  if (isDeveloper) {
-    return (
-      <>
-        {previewPerms === null ? <AchievementCelebrator /> : null}
-        <DevOverview showHeader={false} />
-      </>
-    );
-  }
+  // ── The layout (§381): the role's own, set on Settings → Roles, else Foundry's default for
+  //    the kind of dashboard this is. While previewing, the previewed role's. A layout only
+  //    orders and hides; every block below is still checked against what the viewer can see.
+  const previewRoleKey =
+    previewPerms === null ? null : viewAs === "USER" ? viewAsUser?.customRole ?? viewAsUser?.role ?? null : viewAs;
+  const roleLayout =
+    previewPerms === null
+      ? normalizeLayout(account.data?.dashboard)
+      : previewRoleKey
+        ? normalizeLayout(dashboards[previewRoleKey] ?? (viewAs === "USER" && viewAsUser?.role ? dashboards[viewAsUser.role] : null))
+        : null;
+  const layout = roleLayout ?? defaultLayout(preset);
+  const live = previewPerms === null;
 
-  if (preset === "hr") {
-    return (
-      <HrOverview
-        tiles={orderTiles(widgets, "hr")}
-        canApprove={canApprove}
-        canSeeSignoff={canSeeSignoff}
-        hasExpenses={showAll || can(acct, "backstage.expenses")}
-        hasHr={showAll || can(acct, "hr.manage")}
-        live={previewPerms === null}
-      />
-    );
-  }
-
-
-  // ── Sequential numbering, computed from what actually renders so there are never
-  //    holes (01, 02, 03 …). Needs you is 01; the open tab's cards follow it. Only one
-  //    tab is drawn at a time, so each tab numbers from the same starting point. ──
-  const base = needsVisible ? 2 : 1;
   const canSeeAgentic = canSeeTasks && canSeeSignoff && canManageClientRecords;
-  const numbered = (t: HqTab) => widgets.filter((w) => w.tab === t).map((w, i) => ({ ...w, number: base + i }));
-  const clientTiles = numbered("clients");
-  const inboxTiles = numbered("inbox");
-  const workspaceTiles = numbered("workspace");
+  const tileById = new Map(widgets.map((w) => [w.id, w] as const));
+  const sectionOk: Record<HqSectionId, boolean> = {
+    today: true,
+    "needs-you": true,
+    desk: true,
+    standups: canPublishRollup || canBroadcast,
+    // The developer view: their own standup, tasks and clients.
+    "my-day": canSeeTasks || isDeveloper,
+    agentic: canSeeAgentic,
+  };
+  const blocks = layout.blocks.filter((b) => (isHqSection(b) ? sectionOk[b] : tileById.has(b)));
+  const has = (b: HqBlockId) => blocks.includes(b);
+  const hasPerm = (p: string) => showAll || can(acct, p);
 
-  // A tab shows only when it has something this viewer may see. Desk always shows: it says
-  // so when nothing is waiting.
-  const available: HqTab[] = HQ_TABS.filter((t) => {
-    if (t === "desk") return true;
-    if (t === "standups") return canPublishRollup || canBroadcast;
-    if (t === "clients") return clientTiles.length > 0;
-    if (t === "inbox") return inboxTiles.length > 0;
-    return workspaceTiles.length > 0 || canSeeAgentic;
-  });
-  const activeTab: HqTab = available.includes(tab) ? tab : "desk";
+  // Today's figures follow the blocks on the page. A tabbed layout keeps the agency row it has
+  // always had (tasks, Care, Pulse, next meeting); a one-page layout also gets leave, expenses
+  // and HR's dates when those tiles are on it.
+  const band = (
+    <HqTodayBand
+      access={{
+        tasks: (canSeeTasks || isDeveloper) && (has("desk") || has("my-day")),
+        tasksHref: has("my-day") && !has("desk") ? "#dev-tasks" : "#hq-desk",
+        myStandup: has("my-day"),
+        rollup: false,
+        care: CARE_UI_VISIBLE && has("care") && hasPerm("support"),
+        pulse: has("pulse") && hasPerm("pulse"),
+        calendar: (canSeeTasks || isDeveloper) && (has("calendar") || has("my-day")),
+        leave: !layout.tabs && has("team-leave"),
+        expenses: !layout.tabs && has("expenses"),
+        hr: !layout.tabs && has("hr"),
+      }}
+    />
+  );
 
-  return (
-    <div className="space-y-5">
-      {/* HQ's header (date, greeting, who's off, the cards) is drawn by the (hq) layout, so it
-          stays put between HQ's places (§286). Under it, what needs me now: four plain figures,
-          each a link to where it's dealt with. The standups figure lives in the Standups tab
-          (§275), so the row is four, not five. */}
-        <HqTodayBand
-          access={{
-            tasks: canSeeTasks,
-            rollup: false,
-            care: CARE_UI_VISIBLE && (showAll || resolvedPermissions.includes("support")),
-            pulse: showAll || resolvedPermissions.includes("pulse"),
-            calendar: canSeeTasks,
-          }}
-        />
-
-      {isEffectiveAdmin ? <GettingStartedCard /> : null}
-      {/* Someone who just joined a new business (§274); never Gitwork. Not in a preview. */}
-      {previewPerms === null ? <MemberTourCard /> : null}
-      {/* A new achievement tier is announced wherever you land; no UI of its own. */}
-      {previewPerms === null ? <AchievementCelebrator /> : null}
-
-      {/* Needs you: one ranked list of what every watcher found, each a link to where it's
-          dealt with (src/lib/needs-you.ts). */}
-      <NeedsYouCard index={1} onVisibilityChange={setNeedsVisible} />
-
-      {/* Everything else, one tab at a time (§275). Dan, Dec 2026: "there is so much it
-          just doesn't become useful". Nothing left HQ; it stopped being on screen at once.
-          Only the open tab is mounted, so a closed tab costs no requests. */}
-      <section id="hq-panel" className="scroll-mt-4 space-y-3" aria-label="More on HQ">
-        {available.length > 1 ? (
-          <HqTabBar tabs={available} active={activeTab} onChange={setTab} />
-        ) : null}
-        <div
-          role={available.length > 1 ? "tabpanel" : undefined}
-          id={`hq-tabpanel-${activeTab}`}
-          aria-labelledby={available.length > 1 ? `hq-tab-${activeTab}` : undefined}
-        >
-          {activeTab === "desk" ? (
+  // ── Sequential numbering, computed from what actually renders so there are never holes
+  //    (01, 02, 03 …). In a tabbed layout only one tab is drawn at a time, so each tab
+  //    numbers from the same starting point.
+  const counter = { n: 1 };
+  const draw = (b: HqBlockId | HqRenderItem, next: { n: number }): React.ReactNode => {
+    const item: HqRenderItem = typeof b === "string" ? (isHqSection(b) ? { kind: "section", id: b } : { kind: "tiles", band: HQ_TILES[b].band, ids: [b] }) : b;
+    if (item.kind === "tiles") {
+      const tiles = item.ids.flatMap((id) => {
+        const t = tileById.get(id);
+        return t ? [{ ...t, number: next.n++ }] : [];
+      });
+      return tiles.length ? <BentoBand key={`tiles-${item.ids.join("-")}`} tiles={tiles} band={item.band} /> : null;
+    }
+    switch (item.id) {
+      case "today":
+        return null; // drawn once, at the top
+      case "needs-you": {
+        const index = next.n;
+        if (needsVisible) next.n++;
+        return <NeedsYouCard key="needs-you" index={index} onVisibilityChange={setNeedsVisible} />;
+      }
+      case "desk": {
+        const index = next.n++;
+        return (
+          <div key="desk" id={layout.tabs ? undefined : "hq-desk"} className="scroll-mt-4">
             <OnYourDeskCard
-              index={base}
+              index={index}
               canApprove={canApprove}
               canSeeTasks={canSeeTasks}
               canSeeSignoff={canSeeSignoff}
-              whenEmpty={<DeskEmpty index={base} />}
+              whenEmpty={<DeskEmpty index={index} />}
             />
-          ) : null}
-          {activeTab === "standups" ? (
-            // Side by side on a wide screen (§282): the roll-up is the work, the broadcast is
-            // one button, and full-width each was a strip of empty space.
-            <div
-              className={cn(
-                "grid grid-cols-1 gap-3",
-                canPublishRollup && canBroadcast && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]",
-              )}
-            >
-              {canPublishRollup ? <DailyRollup index={base} canPublish={canActuallyPublish} /> : null}
-              {canBroadcast ? <BroadcastComposer index={canPublishRollup ? base + 1 : base} enabled side={canPublishRollup} /> : null}
-            </div>
-          ) : null}
-          {activeTab === "clients" ? <BentoBand tiles={clientTiles} band="feed" /> : null}
-          {activeTab === "inbox" ? <BentoBand tiles={inboxTiles} band="feed" /> : null}
-          {activeTab === "workspace" ? (
-            <div className="space-y-3">
-              {workspaceTiles.length > 0 ? <BentoBand tiles={workspaceTiles} band="summary" /> : null}
-              {canSeeAgentic ? <AgenticWorkflowCard index={base + workspaceTiles.length} /> : null}
-            </div>
-          ) : null}
-        </div>
-      </section>
+          </div>
+        );
+      }
+      case "standups": {
+        const rollupIndex = next.n;
+        if (canPublishRollup) next.n++;
+        const broadcastIndex = next.n;
+        if (canBroadcast) next.n++;
+        // Side by side on a wide screen (§282): the roll-up is the work, the broadcast is one
+        // button, and full-width each was a strip of empty space.
+        return (
+          <div
+            key="standups"
+            id={layout.tabs ? undefined : "hq-rollup"}
+            className={cn("grid scroll-mt-4 grid-cols-1 gap-3", canPublishRollup && canBroadcast && "lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]")}
+          >
+            {canPublishRollup ? <DailyRollup index={rollupIndex} canPublish={canActuallyPublish} /> : null}
+            {canBroadcast ? <BroadcastComposer index={broadcastIndex} enabled side={canPublishRollup} /> : null}
+          </div>
+        );
+      }
+      case "my-day":
+        return <DevOverview key="my-day" showHeader={false} showBand={false} />;
+      case "agentic":
+        return <AgenticWorkflowCard key="agentic" index={next.n++} />;
+    }
+  };
+
+  const top = (
+    <>
+      {has("today") ? band : null}
+      {isEffectiveAdmin ? <GettingStartedCard /> : null}
+      {/* Someone who just joined a new business (§274); never Gitwork. Not in a preview. */}
+      {live ? <MemberTourCard /> : null}
+      {/* A new achievement tier is announced wherever you land; no UI of its own. */}
+      {live ? <AchievementCelebrator /> : null}
+    </>
+  );
+
+  if (!layout.tabs) {
+    // One page: every block in the layout's order, consecutive tiles sharing a grid.
+    return (
+      <div className="space-y-5" data-hq-layout="page" data-hq-preset={preset}>
+        {top}
+        {groupForRender(blocks).map((item) => draw(item, counter))}
+      </div>
+    );
+  }
+
+  // Tabbed (§275): Today's figures and Needs you above, everything else one tab at a time.
+  // Only the open tab is mounted, so a closed tab costs no requests.
+  const topBlocks = blocks.filter((b) => HQ_BLOCKS[b].tab === "top");
+  const topNodes = topBlocks.map((b) => draw(b, counter));
+  const base = counter.n;
+  const available = tabsOf(blocks);
+  const activeTab: HqTab | null = available.includes(tab) ? tab : available[0] ?? null;
+  const tabBlocks = activeTab ? blocks.filter((b) => HQ_BLOCKS[b].tab === activeTab) : [];
+
+  return (
+    <div className="space-y-5" data-hq-layout="tabs" data-hq-preset={preset}>
+      {top}
+      {topNodes}
+      {activeTab ? (
+        <section id="hq-panel" className="scroll-mt-4 space-y-3" aria-label="More on HQ">
+          {available.length > 1 ? <HqTabBar tabs={available} active={activeTab} onChange={setTab} /> : null}
+          <div
+            role={available.length > 1 ? "tabpanel" : undefined}
+            id={`hq-tabpanel-${activeTab}`}
+            aria-labelledby={available.length > 1 ? `hq-tab-${activeTab}` : undefined}
+            className="space-y-3"
+          >
+            {groupForRender(tabBlocks).map((item) => draw(item, { n: base }))}
+          </div>
+        </section>
+      ) : null}
     </div>
   );
 }
 
-/** The HQ panel's tabs. Order is fixed; a tab the viewer can't use is left out. */
-const HQ_TABS = ["desk", "standups", "clients", "inbox", "workspace"] as const;
-type HqTab = (typeof HQ_TABS)[number];
-const HQ_TAB_LABEL: Record<HqTab, string> = {
-  desk: "Desk",
-  standups: "Standups",
-  clients: "Clients",
-  inbox: "Mail & calendar",
-  workspace: "Workspace",
-};
+/** The HQ panel's tabs (§275); which show, and in what order, follows the layout (§381). */
+type HqTab = Exclude<HqTabId, "top">;
+const HQ_TABS = Object.keys(HQ_TAB_LABEL) as HqTab[];
 const HQ_TAB_KEY = "foundry.hq.tab.v1";
 /** In-page links that open a tab: the figure row's "My tasks" and older bookmarks. */
-const HASH_TAB: Record<string, HqTab> = { "#hq-desk": "desk", "#hq-rollup": "standups" };
+const HASH_TAB: Record<string, HqTab> = { "#hq-desk": "desk", "#hq-rollup": "standups", "#dev-tasks": "myday" };
 
 /** The settings tab bar's segmented control, as tabs; arrow keys move between them. */
 function HqTabBar({ tabs, active, onChange }: { tabs: HqTab[]; active: HqTab; onChange: (t: HqTab) => void }) {
