@@ -6,8 +6,9 @@
  * Gitwork has no list of who manages whom: the admins are the managers. So the chart lays
  * itself out by role (`orgTiers`):
  *   1. Leadership (Super Admins)
- *   2. Admins
- *   3. Everyone else, under the same headings as the cards (Staff, Developers, Guests, No login).
+ *   2. Each role in rank order, named as on Settings → Roles (§391): a renamed role under its new
+ *      name, a business's own role as a tier of its own after the role it ranks like.
+ *   3. Guests, then anyone with no login.
  * The tiers are joined by a line down the middle. Someone whose manager IS set on their profile
  * hangs under that person as a branch, with lines, so a real reporting line always wins over
  * the default. Nobody has to fill anything in for the chart to make sense.
@@ -22,7 +23,7 @@ import Link from "next/link";
 import { Fragment, useEffect, useRef } from "react";
 import { Avatar } from "@/components/ui/avatar";
 import { cn } from "@/lib/format";
-import { orgTiers, type OrgNode, type StaffPerson } from "@/lib/staff";
+import { orgTiers, type OrgNode, type OrgRoleName, type StaffPerson } from "@/lib/staff";
 
 const MAX_ROW = 4;
 
@@ -89,13 +90,16 @@ export function OrgChart({
   tree,
   basePath,
   subtitle,
+  roles = [],
 }: {
   tree: OrgNode[];
   basePath: string;
   /** The line under a name: the same one the cards use. */
   subtitle: (p: StaffPerson) => string;
+  /** The business's roles, so the tiers are named and ordered as on Settings → Roles (§391). */
+  roles?: readonly OrgRoleName[];
 }) {
-  const tiers = orgTiers(tree);
+  const tiers = orgTiers(tree, roles);
   // Wider than the card (a phone, a long branch): open on the middle, where the chart is
   // centred, rather than its left edge.
   const scroller = useRef<HTMLDivElement>(null);

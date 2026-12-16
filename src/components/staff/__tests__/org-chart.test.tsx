@@ -47,6 +47,32 @@ describe("tiers", () => {
     expect(tiers.flatMap((t) => t.nodes).map((n) => n.person.name)).not.toContain("Kashan");
   });
 
+  it("names and orders the tiers as Settings → Roles does (§391)", () => {
+    const roles = [
+      { key: "ADMIN", label: "Admin", level: "ADMIN", builtIn: true },
+      { key: "STAFF", label: "HR", level: "STAFF", builtIn: true, defaultLabel: "Staff" },
+      { key: "DEVELOPER", label: "Developer", level: "DEVELOPER", builtIn: true },
+      { key: "c_ops", label: "Ops", level: "ADMIN", builtIn: false },
+      { key: "c_old", label: "Old", level: "STAFF", builtIn: false, archived: true },
+    ];
+    const withOwn = [
+      ...team,
+      { ...person("ola", "Ola", "ADMIN"), customRole: "c_ops" },
+      { ...person("pat", "Pat", "STAFF"), customRole: "c_old" },
+    ];
+    const tiers = orgTiers(buildOrgTree(withOwn), roles);
+    // Ops ranks like Admin, so it comes straight after Admins rather than folding into Staff.
+    expect(tiers.map((t) => t.label)).toEqual(["Leadership", "Admins", "Ops", "HR", "Developers", "No login"]);
+    expect(tiers.find((t) => t.label === "Ops")!.nodes.map((n) => n.person.name)).toEqual(["Ola"]);
+    // An archived role's people stay with the role it ranked like.
+    expect(tiers.find((t) => t.label === "HR")!.nodes.map((n) => n.person.name)).toEqual(["Pat", "Sian"]);
+  });
+
+  it("keeps Foundry's headings until the roles load", () => {
+    const tiers = orgTiers(buildOrgTree([...team, { ...person("ola", "Ola", "ADMIN"), customRole: "c_ops" }]));
+    expect(tiers.map((t) => t.label)).toEqual(["Leadership", "Admins", "Staff", "Developers", "No login"]);
+  });
+
   it("leaves out tiers nobody is in", () => {
     expect(orgTiers(buildOrgTree([person("a", "A", "DEVELOPER")])).map((t) => t.id)).toEqual(["developers"]);
     expect(orgTiers([])).toEqual([]);

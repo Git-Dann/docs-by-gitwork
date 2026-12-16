@@ -6937,3 +6937,24 @@ column approach too? like the edit client one... that is nice".
 
 Tests: `roles-page-simplified.test.tsx` (picking a product from the rail, turning a product on or
 off, the role summary and its Access link, Super Admin with none).
+
+## §391 — The Staff org chart follows Settings → Roles
+
+Dan, on Staff → People → Org chart: "could also do with editing this... based on some of our
+updates to roles". The chart still drew Foundry's fixed headings (Leadership, Admins, Staff,
+Developers), though roles can now be renamed and a business can make its own (§379–§383).
+
+- **Tiers are named as on Settings → Roles.** A renamed built-in role heads its tier with its new
+  name; one that hasn't been renamed keeps the plural heading ("Admins", "Developers").
+- **A business's own role is a tier of its own**, straight after the built-in role it ranks like
+  (several at one rank go A–Z), instead of being folded into "Staff". A role that has since been
+  archived puts its people back with the role it ranked like.
+- **The line under a name** (when there's no job title or stack) is their role as the business
+  calls it, on the cards and the chart alike.
+- The roster now carries each member's own role (`customRole`). Until the roles load, or for
+  someone who can't read them, the headings are Foundry's own, as before. Leadership (Super
+  Admins), Guests and No login are unchanged, and a manager set on a profile still wins over the
+  tier.
+
+Tests: `src/components/staff/__tests__/org-chart.test.tsx` (named and ordered as Settings → Roles,
+an archived role's people, Foundry's headings before the roles load).
