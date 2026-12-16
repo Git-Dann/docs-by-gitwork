@@ -38,7 +38,13 @@ vi.mock("@/lib/api", async () => {
     }),
     createWorkspaceRole: vi.fn(),
     updateRoleDashboard: vi.fn(),
-    getHrCoverage: vi.fn(async () => ({ everyone: true })),
+    getHrCoverage: vi.fn(async () => ({
+      everyone: true,
+      employees: [
+        { id: "u1", name: "Dan" },
+        { id: "u2", name: "Siân" },
+      ],
+    })),
     updateHrCoverage: vi.fn(async (everyone: boolean) => {
       api.coverage.push(everyone);
       return { everyone };
@@ -184,5 +190,18 @@ describe("Settings → Roles", () => {
     expect(line.textContent).toContain("Saved");
     expect(line.textContent).toContain("Employees and directors");
     expect(toast.success).not.toHaveBeenCalled();
+  });
+
+  it("names who counts as an employee under Employees, with a way to change it (§387)", async () => {
+    await render();
+    // On Everyone, the names would be beside the point.
+    expect(document.querySelector("[data-hr-employees]")).toBeNull();
+    const line = document.querySelector("[data-hr-coverage]")!;
+    const employees = [...line.querySelectorAll("button")].find((b) => b.textContent === "Employees")!;
+    await act(async () => employees.click());
+    await flush();
+    const list = document.querySelector("[data-hr-employees]")!;
+    expect(list.textContent).toContain("2 employees: Dan, Siân.");
+    expect(list.querySelector("a")!.getAttribute("href")).toBe("/app/staff");
   });
 });

@@ -1169,3 +1169,4 @@ be resolved by reading. Do not renumber either one.
 - **§384** — The Team page is the chart, and a profile opens as a proper card
 - **§385** — `/wiki/<client>` takes the team to that client's wiki
 - **§386** — The Team chart doesn't light up as a whole, and every profile is the same size
+- **§387** — Who HR looks after names the employees

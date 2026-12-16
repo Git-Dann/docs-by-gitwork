@@ -7,8 +7,12 @@
 // It changes what someone with HR or leave-approval access, who isn't an Admin, can see and
 // approve: leave, absences, HR reminders and the HR dashboard. Admins always look after
 // everyone. The server reads it on every request (src/server/backstage-people.ts).
+//
+// Under Employees it names who counts today (§387), so nobody has to work out the rule from the
+// Staff records: whoever is an Employee or Director there, with a link to change it.
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
 import { useQueryClient } from "@tanstack/react-query";
 import { Segmented } from "@/components/ui/segmented";
 import { getHrCoverage, updateHrCoverage } from "@/lib/api";
@@ -32,11 +36,16 @@ export function HrCoverageControl() {
   const [error, setError] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [employees, setEmployees] = useState<Array<{ id: string; name: string }> | null>(null);
 
   useEffect(() => {
     let live = true;
     getHrCoverage()
-      .then((r) => live && setValue(r.everyone ? "everyone" : "employees"))
+      .then((r) => {
+        if (!live) return;
+        setValue(r.everyone ? "everyone" : "employees");
+        setEmployees(r.employees ?? null);
+      })
       .catch((e: unknown) => live && setError(e instanceof Error ? e.message : "Couldn't load this setting."));
     return () => {
       live = false;
@@ -89,6 +98,23 @@ export function HrCoverageControl() {
       ) : value ? (
         <p className="text-[13px] leading-5 text-[var(--text-3)]">
           {EXPLAIN[value]} For anyone with HR or leave approval who isn&rsquo;t an Admin.
+        </p>
+      ) : null}
+      {value === "employees" && employees ? (
+        <p data-hr-employees className="text-[13px] leading-5 text-[var(--text-2)]">
+          {employees.length === 0 ? (
+            <>No one yet: nobody&rsquo;s Staff record says Employee or Director. </>
+          ) : (
+            <>
+              <span className="font-medium text-[var(--text-1)]">
+                {employees.length} {employees.length === 1 ? "employee" : "employees"}:
+              </span>{" "}
+              {employees.map((e) => e.name).join(", ")}.{" "}
+            </>
+          )}
+          <Link href="/app/staff" className="text-[var(--brand-700)] underline underline-offset-2">
+            Change on Staff
+          </Link>
         </p>
       ) : null}
     </div>

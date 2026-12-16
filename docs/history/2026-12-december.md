@@ -6865,3 +6865,21 @@ banner (a scrolling box would clip it); a long Leads list scrolls in its panel. 
 hasn't written anything gets a dashed "hasn't written about themselves yet" in that column, and
 the team (not the client) is told it comes from the About on their profile. A phone keeps one
 column at its natural height, scrolling as a whole.
+
+## §387 — Who HR looks after names the employees
+
+Dan, on the new HR line (§383): "can I see said employees?" The line said who counts in words
+("Employees and directors, by the Employment type on their Staff record") but not who that is.
+
+Under **Employees** it now names them: "3 employees: Dan, Harry, Siân." with **Change on Staff**
+linking to `/app/staff`, or "No one yet" when no Staff record says Employee or Director. Under
+Everyone the names are left out: everyone is the answer.
+
+`GET /api/settings/hr-coverage` returns `employees: [{ id, name }]` beside `everyone`, built from
+`gitworkUserIds` (`src/server/backstage-people.ts`, the same rule leave and HR reminders use) and
+narrowed to active members (`ACTIVE_MEMBER`), in name order, an email standing in for a missing
+name. Still Super Admin only.
+
+Tests: `src/app/api/settings/hr-coverage/__tests__/route.test.ts` (the list, active members,
+no query when there's nobody), `roles-page-simplified.test.tsx` (named under Employees only,
+with the Staff link).

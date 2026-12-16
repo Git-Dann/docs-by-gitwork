@@ -1,5 +1,7 @@
 /**
- * GET /api/settings/hr-coverage → { everyone: boolean }: who HR looks after (§380).
+ * GET /api/settings/hr-coverage → { everyone, employees }: who HR looks after (§380), and the
+ *   people who count as employees today (§387): active members whose Staff record says
+ *   Employee or Director, the same rule backstage-people.ts applies.
  * PUT /api/settings/hr-coverage → { everyone: boolean }.
  *
  * `everyone: false` (the default, Gitwork's rule) is employees and directors on their Staff
@@ -14,7 +16,8 @@ import { z } from "zod";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { assertSuperAdmin, requireAuthedUser } from "@/server/auth/effective-user";
-import { hrCoversEveryone } from "@/server/backstage-people";
+import { gitworkUserIds, hrCoversEveryone } from "@/server/backstage-people";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { recordAuditEntry } from "@/server/audit-log";
 
 export const dynamic = "force-dynamic";
@@ -25,7 +28,17 @@ export async function GET(request: Request) {
   try {
     const user = await requireAuthedUser(request);
     assertSuperAdmin(user);
-    return apiOk({ everyone: await hrCoversEveryone(user.workspaceId) });
+    const [everyone, ids] = await Promise.all([hrCoversEveryone(user.workspaceId), gitworkUserIds(user.workspaceId)]);
+    const members = ids.length
+      ? await prisma.workspaceMember.findMany({
+          where: { workspaceId: user.workspaceId, userId: { in: ids }, ...ACTIVE_MEMBER },
+          select: { userId: true, user: { select: { name: true, email: true } } },
+        })
+      : [];
+    const employees = members
+      .map((m) => ({ id: m.userId, name: m.user.name?.trim() || m.user.email }))
+      .sort((a, b) => a.name.localeCompare(b.name));
+    return apiOk({ everyone, employees });
   } catch (e) {
     return fromError(e);
   }
