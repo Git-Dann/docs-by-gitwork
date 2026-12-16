@@ -6773,20 +6773,6 @@ route's own-membership and preview rules), `src/components/__tests__/app-overvie
 `src/components/dashboard/__tests__/dashboard-editor-dialog.test.tsx` and
 `src/components/settings/__tests__/role-dashboard-dialog.test.tsx` (locking).
 
-## §370 — The Team page is the chart, and a profile opens as a proper card
-
-- **No cards under the chart.** The tiles below the org chart (§356, made small in §360) only
-  repeated the chart's names and titles, so they are gone. Every box on the chart, and every row
-  of the phone's list, opens the person's profile.
-- **The profile pop-up was rebuilt** (`ProfileCard` in `wiki-team-section.tsx`): no "Profile" bar,
-  a taller banner in their card's colour with a round close button on it and "03// 06" for where
-  they sit in the team, a larger photo, their location as a chip, and their one-liner in the
-  display face. A grey panel says where they sit on this project: **Reports to** (first and second
-  lead) and **Leads** (anyone whose first or second lead they are), each a chip that opens that
-  person. A footer steps to the previous and next person in chart order, as do the ← and → keys
-  (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
-  the server, never links or socials.
-
 ## §383 — The Roles page, simplified: one row per role, one row of tabs, HR's setting in a line
 
 Dan, on the Roles page as §379–§382 left it: "there is a lot going on here… the whole thing
@@ -6828,3 +6814,35 @@ Tests: `src/components/settings/__tests__/roles-page-simplified.test.tsx` (rows 
 buttons, the table and rules hidden until asked, saving one role from Access without touching
 the others, a business's own role never offered per-person permissions, the HR line confirming
 without a toast), `settings-rail.test.ts` (Roles is a rail section).
+
+## §384 — The Team page is the chart, and a profile opens as a proper card
+
+*Merged as #1133 under §370, a number another section already had; renumbered here (§385's PR).*
+
+- **No cards under the chart.** The tiles below the org chart (§356, made small in §360) only
+  repeated the chart's names and titles, so they are gone. Every box on the chart, and every row
+  of the phone's list, opens the person's profile.
+- **The profile pop-up was rebuilt** (`ProfileCard` in `wiki-team-section.tsx`): no "Profile" bar,
+  a taller banner in their card's colour with a round close button on it and "03// 06" for where
+  they sit in the team, a larger photo, their location as a chip, and their one-liner in the
+  display face. A grey panel says where they sit on this project: **Reports to** (first and second
+  lead) and **Leads** (anyone whose first or second lead they are), each a chip that opens that
+  person. A footer steps to the previous and next person in chart order, as do the ← and → keys
+  (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
+  the server, never links or socials.
+
+## §385 — `/wiki/<client>` takes the team to that client's wiki
+
+A handover message in Slack listed each client's wiki as `foundry.gitwork.co.uk/wiki/<client>?section=pages`,
+and none of them opened, for anyone. `/wiki/<x>` is the old one-segment share address: Foundry
+reads `<x>` as a share token, found none called "campfire", and returned a 404. Nothing in
+Foundry builds that link; it was written by hand, but it is an obvious guess, like §185's
+`/clients/<slug>`.
+
+`src/app/wiki/[slug]/page.tsx` still tries the share token first, so every real share link works
+as before. When it isn't one, `wikiForwardTarget` (`src/lib/wiki-forward.ts`) sends a **signed-in**
+person to `/app/portal/<slug>/wiki`, with `?section=pages` becoming `#pages`; Portal's own gate
+then decides what they may see, and 404s a client that doesn't exist. Signed out is still a plain
+404, so the address never confirms a client's name to an outsider and an expired share link never
+turns into a sign-in page. Only a lower-case slug is forwarded, and only a plain section name is
+kept. Tests: `src/lib/__tests__/wiki-forward.test.ts`.

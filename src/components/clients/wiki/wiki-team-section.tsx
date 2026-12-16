@@ -2,7 +2,7 @@
 
 /**
  * Team (§356): who is on a client's project, as an org chart; each box opens the person's
- * profile (§370 took away the cards that repeated the chart under it).
+ * profile (§384 took away the cards that repeated the chart under it).
  *
  *  - The chart is a family tree: each person hangs under who they report to on this project
  *    (src/lib/wiki-team-chart.ts). Drawn like the Dispatch diagram in Dispatch → Knowledge base:
@@ -158,7 +158,7 @@ export function WikiTeamSection({
         ) : null}
       </section>
 
-      {/* No cards under the chart (§370): they said again what the chart already shows. Each
+      {/* No cards under the chart (§384): they said again what the chart already shows. Each
           box opens the person's profile over the page. */}
       {open ? (
         <Modal open onClose={() => setOpenKey(null)} labelledById="team-profile-name" panelClassName="flex w-full max-w-lg flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]">
@@ -503,7 +503,7 @@ function PersonChip({ m, onOpen }: { m: Person; onOpen: (key: string) => void })
 }
 
 /**
- * The profile over the page (§370): their banner and photo, then where they sit on this project
+ * The profile over the page (§384): their banner and photo, then where they sit on this project
  * (who they report to, who they lead, each a step to that person), their one-liner and About.
  * Arrows step through the team in chart order, on screen and from the keyboard.
  */
