@@ -1175,3 +1175,4 @@ be resolved by reading. Do not renumber either one.
 - **§390** — Invoices in a client's wiki, from a Drive folder: Admins and HR inside, ticked client users outside
 - **§391** — The Staff org chart follows Settings → Roles
 - **§392** — A dashboard is arranged in two columns
+- **§393** — A wide wiki card keeps its title on top, and uses the width
