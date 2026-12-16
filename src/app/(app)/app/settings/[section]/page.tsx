@@ -9,7 +9,8 @@ import { NotificationsSection } from "@/components/settings/notifications-sectio
 import { AuditLogSection } from "@/components/settings/audit-log-section";
 import { PrivacySection } from "@/components/settings/privacy-section";
 import { LabsPanel } from "@/components/settings/labs-panel";
-import { PeopleAccess } from "@/components/settings/people-shell";
+import { TeamSection } from "@/components/settings/team-section";
+import { RolesSection } from "@/components/settings/roles-section";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { showsBilling } from "@/lib/billing-rules";
 import { BillingPanel } from "@/components/settings/billing-panel";
@@ -88,7 +89,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs", "features"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
-// "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
+// "people" (Members) is admin-or-above; "roles" is its own tab beside it, Super Admin (§383).
 // "connected-apps" is now permission-driven via mcp.connect (see SETTINGS_SECTION_PERMISSION)
 // so Staff/Developers granted it can self-connect Claude.
 const ADMIN_ONLY_SECTIONS = new Set<SettingsSectionId>([
@@ -106,7 +107,6 @@ const ADMIN_ONLY_SECTIONS = new Set<SettingsSectionId>([
 // Old standalone routes now live in different sections — redirect for back-compat.
 const PEOPLE_REDIRECTS: Partial<Record<SettingsSectionId, string>> = {
   team: "/app/settings/people",
-  roles: "/app/settings/people?tab=roles",
   // Old combined "agents-checks" page split into two separate sections in the rail.
   // Land legacy bookmarks on the AI agents page; users wanting checks just click across.
   "agents-checks": "/app/settings/agents",
@@ -188,15 +188,15 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
   },
   people: {
     title: "People & access",
-    subtitle: "Members, invites, and what each role can open.",
+    subtitle: "Everyone in the business, and adding more.",
   },
   team: {
     title: "Team",
     subtitle: "Invite members and manage workspace access.",
   },
   roles: {
-    title: "Roles & permissions",
-    subtitle: "Define what each role can see and do across every product.",
+    title: "People & access",
+    subtitle: "What each role can open, and the dashboard it starts on.",
   },
   integrations: {
     title: "Integrations",
@@ -274,10 +274,14 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
 
 export default async function SettingsSectionPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ section: string }>;
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
 }) {
   const { section } = await params;
+  // Roles was a tab inside Members until §383; a bookmark to the old tab lands on its own page.
+  if (section === "people" && (await searchParams).tab === "roles") redirect("/app/settings/roles");
   if (!VALID_SECTIONS.includes(section as SettingsSectionId)) notFound();
 
   const sectionId = section as SettingsSectionId;
@@ -333,7 +337,7 @@ export default async function SettingsSectionPage({
             <h2 className="text-lg font-semibold text-[var(--text-1)]">No access to this setting</h2>
             <p className="mt-2 text-sm text-[var(--text-3)]">
               Your role doesn&apos;t include this Settings area. A Super Admin can grant it under
-              Settings → People &amp; access → Roles &amp; permissions.
+              Settings → People &amp; access → Roles.
             </p>
           </div>
         </SettingsShell>
@@ -371,7 +375,8 @@ export default async function SettingsSectionPage({
         {sectionId === "onboarding" ? <OnboardingFormsTab /> : null}
         {sectionId === "launchpad" ? <LaunchpadTemplatesTab /> : null}
         {sectionId === "rate-card" ? <RateCardTab /> : null}
-        {sectionId === "people" ? <PeopleAccess /> : null}
+        {sectionId === "people" ? <TeamSection /> : null}
+        {sectionId === "roles" ? <RolesSection /> : null}
         {sectionId === "integrations" ? <IntegrationsTab /> : null}
         {sectionId === "agents" ? <AgentsPanel /> : null}
         {sectionId === "checks" ? <ChecksPanel /> : null}

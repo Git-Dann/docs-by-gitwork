@@ -57,7 +57,7 @@ export function RoleDashboardDialog({
         roleCanSeeBlock(id, permissions, isAdmin)
           ? null
           : shown
-            ? "This role can't see it yet. Give it access in the table below for it to appear."
+            ? "This role can't see it yet. Give it that under Access on the role's row for it to appear."
             : "This role can't see it yet."
       }
       // Saving the default unchanged would only pin it, so later improvements stopped reaching it.

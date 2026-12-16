@@ -83,7 +83,7 @@ describe("a role's dashboard", () => {
   it("keeps Today's figures first, and says when the role can't see a block", () => {
     render({ blocks: ["today", "standups"], tabs: false });
     expect(document.querySelector('[aria-label="Move Today\'s figures up"]')).toBeNull();
-    expect(document.body.textContent).toContain("This role can't see it yet. Give it access in the table below");
+    expect(document.body.textContent).toContain("This role can't see it yet. Give it that under Access on the role");
   });
 
   it("puts a saved role back on Foundry's dashboard", async () => {

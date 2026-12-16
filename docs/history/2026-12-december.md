@@ -6786,3 +6786,45 @@ route's own-membership and preview rules), `src/components/__tests__/app-overvie
   person. A footer steps to the previous and next person in chart order, as do the ← and → keys
   (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
   the server, never links or socials.
+
+## §383 — The Roles page, simplified: one row per role, one row of tabs, HR's setting in a line
+
+Dan, on the Roles page as §379–§382 left it: "there is a lot going on here… the whole thing
+feels very cumbersome", "this HR banner keeps popping up", and "tabs on tabs is gross". It had
+two stacked tab rows (People & access · Features, then Members · Roles & permissions), four tall
+cards with a big "n of 42" and a progress bar, a section for Who HR looks after that toasted on
+every change, then a 42-row table with every group open, then the fixed rules.
+
+**One row of tabs.** People & access's tabs are now Members · Roles · Features (· Billing).
+Roles is its own Settings section again (`/app/settings/roles`, Super Admin, rendered by
+`RolesSection`); `src/components/settings/people-shell.tsx`, the inner tab bar, is gone. The
+old address `/app/settings/people?tab=roles` redirects to it from the section page.
+
+**One row per role.** Name, then "n of 42 on · people · was Staff · own dashboard", its
+description on one line, and three buttons: **Access**, **Dashboard**, **Edit**. Super Admin
+has no Access (it always has everything). Guest still has no row: it's set per person.
+
+- **Access** opens `RoleAccessDialog` (`src/components/settings/role-access-dialog.tsx`): that
+  role's permissions as product groups, closed, each "n of m", with search, sub-permissions
+  indented and blocked until their module is on, and per-person permissions (HR records,
+  expenses) shown as "Given per person, on Members" for a business's own roles. A built-in
+  role offers **Use Foundry's defaults**. Save sends that role only: a built-in role as
+  `{...saved matrix, [role]: list}`, so any unsaved edit to another column in the table
+  stays unsaved; a business's own role to `/api/roles/[key]`.
+- **Dashboard** and **Edit** are the dialogs §381 and §379 built, now labelled.
+
+**Who HR looks after** is one line under the roles: "HR looks after [Employees | Everyone]"
+and the sentence saying what that means. It confirms with "Saved" beside the switch, not a
+toast. The component is `HrCoverageControl` (`hr-coverage-control.tsx`, was
+`hr-coverage-card.tsx`). It isn't on one role's row because no role is "the HR role" by
+default: `hr.manage` is given to a person, and `backstage.approve` to whichever roles a
+business chooses.
+
+**The table and the fixed rules are on request**: **Compare all roles** opens the side-by-side
+table (groups closed: each header already compares the roles, "n/m"; Restore defaults and the
+save bar live with it), and **What roles don't control** opens the fixed rules.
+
+Tests: `src/components/settings/__tests__/roles-page-simplified.test.tsx` (rows and their
+buttons, the table and rules hidden until asked, saving one role from Access without touching
+the others, a business's own role never offered per-person permissions, the HR line confirming
+without a toast), `settings-rail.test.ts` (Roles is a rail section).
