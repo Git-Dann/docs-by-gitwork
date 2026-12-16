@@ -1,21 +1,22 @@
 "use client";
 
 /**
- * Team (§356): who is on a client's project, as an org chart and a card per person.
+ * Team (§356): who is on a client's project, as an org chart; each box opens the person's
+ * profile (§370 took away the cards that repeated the chart under it).
  *
  *  - The chart is a family tree: each person hangs under who they report to on this project
  *    (src/lib/wiki-team-chart.ts). Drawn like the Dispatch diagram in Dispatch → Knowledge base:
  *    a dotted canvas, curved brand lines with a packet running down them, the top of the tree in
  *    the brand's solid box.
- *  - Each card is the top of the person's public profile (§139): banner, photo, name, role,
+ *  - The profile is the top of the person's public profile (§139): banner, photo, name, role,
  *    location, their one-liner and About. Never their links, socials or share panel: this is the
  *    client's wiki, not a contact page. What a card may show is decided on the server
  *    (src/lib/wiki-team-profile.ts); a profile that is switched off shows name, photo and title.
  *
  * The team edits the lines here ("Edit chart"); the client's copy only reads.
  */
-import { useMemo, useState, type CSSProperties } from "react";
-import { MapPinIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
+import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { ChevronLeftIcon, ChevronRightIcon, MapPinIcon, PencilSquareIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { WikiDTO } from "@/lib/api";
 import { useSetWikiTeamChart } from "@/hooks/use-wiki";
 import { Button } from "@/components/ui/button";
@@ -89,6 +90,7 @@ export function WikiTeamSection({
   const roots = useMemo(() => buildTeamTree(people, liveChart), [people, liveChart]);
   // Who also answers to a second lead (§361): a dashed line on the chart, a line in the list.
   const also = useMemo(() => teamAlsoParents(people, liveChart), [people, liveChart]);
+  const parents = useMemo(() => teamParents(people, liveChart), [people, liveChart]);
   const nameOf = useMemo(() => new Map(people.map((p) => [p.key, p.name])), [people]);
   const ordered = useMemo(() => byDepth(roots), [roots]);
   const [openKey, setOpenKey] = useState<string | null>(null);
@@ -156,20 +158,19 @@ export function WikiTeamSection({
         ) : null}
       </section>
 
-      {/* Small tiles in chart order, a fixed size whatever the screen: auto-fill keeps adding
-          columns rather than stretching four across a wide window (they were ~450px tall and
-          mostly empty). The whole profile opens over the page. */}
-      <ul className="grid grid-cols-2 gap-3 sm:grid-cols-[repeat(auto-fill,minmax(176px,1fr))]">
-        {ordered.map((p, i) => (
-          <li key={p.key} id={`team-${p.key}`} className="flex scroll-mt-6">
-            <PersonTile p={p} index={i} onOpen={() => setOpenKey(p.key)} />
-          </li>
-        ))}
-      </ul>
-
+      {/* No cards under the chart (§370): they said again what the chart already shows. Each
+          box opens the person's profile over the page. */}
       {open ? (
-        <Modal open onClose={() => setOpenKey(null)} title="Profile" panelClassName="flex w-full max-w-lg flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]">
-          <ProfileCard p={open} index={ordered.indexOf(open)} />
+        <Modal open onClose={() => setOpenKey(null)} labelledById="team-profile-name" panelClassName="flex w-full max-w-lg flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]">
+          <ProfileCard
+            p={open}
+            index={ordered.indexOf(open)}
+            people={ordered}
+            parents={parents}
+            also={also}
+            onOpen={setOpenKey}
+            onClose={() => setOpenKey(null)}
+          />
         </Modal>
       ) : null}
     </div>
@@ -487,82 +488,158 @@ function ChartEditor({
 
 // ── A person ────────────────────────────────────────────────────────────────────────────────
 
-/** A small, near-square tile: banner, photo, name, role, where they are. Opens the profile. */
-function PersonTile({ p, index, onOpen }: { p: Person; index: number; onOpen: () => void }) {
-  const profile = p.profile ?? EMPTY_TEAM_PROFILE;
-  const banner = profile.banner ? cardColour(profile.banner.colour) : null;
+/** A small face and name that opens that person, for "Reports to" and "Leads". */
+function PersonChip({ m, onOpen }: { m: Person; onOpen: (key: string) => void }) {
   return (
     <button
       type="button"
-      onClick={onOpen}
-      className="motion-rise group flex w-full flex-col overflow-hidden rounded-[14px] border border-[var(--border-1)] bg-[var(--surface-0)] text-left transition hover:border-[var(--brand-400)]"
-      style={rise(index + 2)}
+      onClick={() => onOpen(m.key)}
+      className="inline-flex max-w-full items-center gap-2 rounded-full border border-[var(--border-2)] bg-[var(--surface-0)] py-1 pl-1 pr-3 text-left text-[13px] text-[var(--text-1)] transition hover:border-[var(--brand-400)] hover:bg-[var(--brand-50)]"
     >
-      <span aria-hidden className="relative block h-10 shrink-0 overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
-        {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
-        <span className="absolute right-3 top-2 text-[10px] tracking-[0.12em] opacity-70" style={{ fontFamily: MONO }}>
-          {`${String(index + 1).padStart(2, "0")}//`}
-        </span>
-      </span>
-      <span className="flex min-h-0 flex-1 flex-col px-3 pb-3">
-        <Photo m={p} size={52} className="relative -mt-6 rounded-[12px] ring-[3px] ring-[var(--surface-0)]" />
-        <span className="mt-2 line-clamp-2 text-[16px] leading-[1.15] tracking-[-0.01em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
-          {p.name}
-        </span>
-        <span className="mt-1 line-clamp-2 text-[12.5px] leading-[1.35] text-[var(--text-2)]">{roleOf(p)}</span>
-        {profile.location ? (
-          <span className="mt-auto inline-flex items-center gap-1 pt-1.5 text-[12px] text-[var(--text-3)]">
-            <MapPinIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
-            <span className="truncate">{profile.location}</span>
-          </span>
-        ) : null}
-      </span>
+      <Photo m={m} size={24} className="rounded-full" />
+      <span className="truncate">{m.name}</span>
     </button>
   );
 }
 
-function ProfileCard({ p, index }: { p: Person; index: number }) {
+/**
+ * The profile over the page (§370): their banner and photo, then where they sit on this project
+ * (who they report to, who they lead, each a step to that person), their one-liner and About.
+ * Arrows step through the team in chart order, on screen and from the keyboard.
+ */
+function ProfileCard({
+  p,
+  index,
+  people,
+  parents,
+  also,
+  onOpen,
+  onClose,
+}: {
+  p: Person;
+  index: number;
+  people: Person[];
+  parents: Map<string, string | null>;
+  also: Map<string, string>;
+  onOpen: (key: string) => void;
+  onClose: () => void;
+}) {
   const profile = p.profile ?? EMPTY_TEAM_PROFILE;
   const banner = profile.banner ? cardColour(profile.banner.colour) : null;
   const tagline = profile.tagline ?? p.bio;
+  const byKey = new Map(people.map((m) => [m.key, m]));
+  const lead = byKey.get(parents.get(p.key) ?? "") ?? null;
+  const second = byKey.get(also.get(p.key) ?? "") ?? null;
+  const leads = people.filter((m) => parents.get(m.key) === p.key || also.get(m.key) === p.key);
+  const prev = people[(index - 1 + people.length) % people.length];
+  const next = people[(index + 1) % people.length];
+  const many = people.length > 1;
+
+  useEffect(() => {
+    if (!many) return;
+    function onKey(e: KeyboardEvent) {
+      const t = e.target as HTMLElement | null;
+      if (t && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+      if (e.key === "ArrowLeft") onOpen(prev.key);
+      else if (e.key === "ArrowRight") onOpen(next.key);
+    }
+    document.addEventListener("keydown", onKey);
+    return () => document.removeEventListener("keydown", onKey);
+  }, [many, prev.key, next.key, onOpen]);
+
+  const roundBtn = "flex h-8 w-8 items-center justify-center rounded-full bg-black/25 text-white backdrop-blur-sm transition hover:bg-black/40";
+
   return (
-    <article className="flex min-h-0 w-full flex-col overflow-y-auto bg-[var(--surface-0)]">
-      {/* The banner wears their card's colour and pattern, as on their profile page. */}
-      <div aria-hidden className="relative h-[92px] overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
-        {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
-        <span className="absolute right-4 top-3 text-[10px] tracking-[0.12em] opacity-70" style={{ fontFamily: MONO }}>
-          {`${String(index + 1).padStart(2, "0")}//`}
-        </span>
-      </div>
-      <div className="flex flex-1 flex-col px-5 pb-5 sm:px-6">
-        {/* A rounded square with a ring outside it, as on the profile: a tight crop keeps the head. */}
-        <Photo m={p} size={88} className="relative -mt-11 rounded-[20px] ring-4 ring-[var(--surface-0)]" />
-        <h2 className="mt-3 text-[26px] font-normal leading-[1.1] tracking-[-0.02em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
-          {p.name}
-        </h2>
-        <p className="mt-1 text-[15px] leading-6 text-[var(--text-2)] [overflow-wrap:anywhere]">{roleOf(p)}</p>
-        {profile.location ? (
-          <p className="mt-1.5 inline-flex items-center gap-1.5 text-[13px] text-[var(--text-3)]">
-            <MapPinIcon aria-hidden className="h-4 w-4 text-[var(--text-4)]" />
-            {profile.location}
-          </p>
-        ) : null}
-        {tagline ? <p className="mt-3 text-[15px] leading-6 text-[var(--text-1)] [overflow-wrap:anywhere]">{tagline}</p> : null}
-        {profile.about ? (
-          <div className="mt-4 border-t border-[var(--border-1)] pt-4">
-            <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-              About
+    <article className="flex min-h-0 w-full flex-col bg-[var(--surface-0)]">
+      <div className="min-h-0 flex-1 overflow-y-auto">
+        {/* The banner wears their card's colour and pattern, as on their profile page. */}
+        <div className="relative h-[120px] overflow-hidden" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
+          {profile.banner ? <Pattern id={profile.banner.pattern} /> : null}
+          <span aria-hidden className="absolute left-5 top-4 text-[10px] tracking-[0.14em] opacity-75 sm:left-6" style={{ fontFamily: MONO }}>
+            {`${String(index + 1).padStart(2, "0")}// ${String(people.length).padStart(2, "0")}`}
+          </span>
+          <button type="button" onClick={onClose} aria-label="Close" className={`absolute right-3 top-3 ${roundBtn}`}>
+            <XMarkIcon className="h-4 w-4" />
+          </button>
+        </div>
+
+        <div className="px-5 pb-6 sm:px-6">
+          {/* A rounded square with a ring outside it, as on the profile: a tight crop keeps the head. */}
+          <Photo m={p} size={96} className="relative -mt-12 rounded-[22px] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.45)] ring-4 ring-[var(--surface-0)]" />
+          <h2 id="team-profile-name" className="mt-3 text-[28px] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
+            {p.name}
+          </h2>
+          <p className="mt-1.5 text-[15px] leading-6 text-[var(--text-2)] [overflow-wrap:anywhere]">{roleOf(p)}</p>
+          {profile.location ? (
+            <p className="mt-2 inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-1)] px-2.5 py-1 text-[12.5px] text-[var(--text-2)]">
+              <MapPinIcon aria-hidden className="h-3.5 w-3.5 text-[var(--text-4)]" />
+              {profile.location}
             </p>
-            <div className="mt-2 space-y-3 text-[14px] leading-6 text-[var(--text-2)]">
-              {profile.about.split(/\n{2,}/).map((para, i) => (
-                <p key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
-                  {para}
-                </p>
-              ))}
+          ) : null}
+
+          {tagline ? (
+            <p className="mt-5 text-[17px] leading-[1.5] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
+              {tagline}
+            </p>
+          ) : null}
+
+          {lead || second || leads.length ? (
+            <dl className="mt-5 grid gap-4 rounded-[14px] bg-[var(--surface-1)] p-4">
+              {lead || second ? (
+                <div>
+                  <dt className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+                    Reports to
+                  </dt>
+                  <dd className="mt-2 flex flex-wrap gap-1.5">
+                    {lead ? <PersonChip m={lead} onOpen={onOpen} /> : null}
+                    {second ? <PersonChip m={second} onOpen={onOpen} /> : null}
+                  </dd>
+                </div>
+              ) : null}
+              {leads.length ? (
+                <div>
+                  <dt className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+                    Leads
+                  </dt>
+                  <dd className="mt-2 flex flex-wrap gap-1.5">
+                    {leads.map((m) => (
+                      <PersonChip key={m.key} m={m} onOpen={onOpen} />
+                    ))}
+                  </dd>
+                </div>
+              ) : null}
+            </dl>
+          ) : null}
+
+          {profile.about ? (
+            <div className="mt-5">
+              <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+                About
+              </p>
+              <div className="mt-2 space-y-3 text-[14px] leading-6 text-[var(--text-2)]">
+                {profile.about.split(/\n{2,}/).map((para, i) => (
+                  <p key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
+                    {para}
+                  </p>
+                ))}
+              </div>
             </div>
-          </div>
-        ) : null}
+          ) : null}
+        </div>
       </div>
+
+      {many ? (
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-[var(--border-1)] px-3 py-2">
+          <button type="button" onClick={() => onOpen(prev.key)} className="inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-[10px] px-2 text-[13px] text-[var(--text-2)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">
+            <ChevronLeftIcon aria-hidden className="h-4 w-4 shrink-0" />
+            <span className="truncate">{prev.name}</span>
+          </button>
+          <button type="button" onClick={() => onOpen(next.key)} className="inline-flex min-h-[40px] min-w-0 items-center gap-1.5 rounded-[10px] px-2 text-[13px] text-[var(--text-2)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]">
+            <span className="truncate">{next.name}</span>
+            <ChevronRightIcon aria-hidden className="h-4 w-4 shrink-0" />
+          </button>
+        </footer>
+      ) : null}
     </article>
   );
 }
