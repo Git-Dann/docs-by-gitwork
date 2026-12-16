@@ -21,6 +21,8 @@ export function usePermissions() {
 
   return {
     role,
+    /** The person's effective permission ids, for a rule shared with the server (e.g. `teamSeesInvoices`). */
+    permissions,
     isPending,
     can,
     /**

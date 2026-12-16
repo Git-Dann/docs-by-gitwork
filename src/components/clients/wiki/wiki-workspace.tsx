@@ -1,6 +1,7 @@
 "use client";
 
 import { Modal } from "@/components/ui/modal";
+import { teamSeesInvoices } from "@/lib/wiki-invoices";
 import { useEffect, useRef, useState, type ComponentProps, type ComponentType, type SVGProps } from "react";
 import { LoadingState } from "@/components/ui/motion/loading-state";
 import dynamic from "next/dynamic";
@@ -80,6 +81,7 @@ import {
   useSetWikiTeamEnabled,
   useSetWikiInsightsEnabled,
   useSetWikiCostsEnabled,
+  useSwitchOffWikiInvoices,
   useSetWikiEstimatesEnabled,
   useSetWikiComparisonsEnabled,
   useSetWikiTextPagesEnabled,
@@ -109,6 +111,8 @@ const WikiInsightsSectionView = dynamic(() => import("@/components/clients/insig
 const WikiDeliverySection = dynamic(() => import("@/components/clients/wiki/wiki-delivery-section").then((m) => m.WikiDeliverySection), { loading: SectionLoading });
 const WikiTeamSection = dynamic(() => import("@/components/clients/wiki/wiki-team-section").then((m) => m.WikiTeamSection), { loading: SectionLoading });
 const WikiCostsSection = dynamic(() => import("./wiki-costs-section").then((m) => m.WikiCostsSection), { loading: SectionLoading });
+const WikiInvoicesSection = dynamic(() => import("./wiki-invoices-section").then((m) => m.WikiInvoicesSection), { loading: SectionLoading });
+const WikiInvoicesSettingsDialog = dynamic(() => import("./wiki-invoices-settings").then((m) => m.WikiInvoicesSettingsDialog));
 const WikiEstimatesSection = dynamic(() => import("./wiki-estimates-section").then((m) => m.WikiEstimatesSection), { loading: SectionLoading });
 const WikiTextPagesSection = dynamic(() => import("./wiki-text-pages-section").then((m) => m.WikiTextPagesSection), { loading: SectionLoading });
 const WikiComparisonsSectionView = dynamic(() => import("./wiki-comparisons-section").then((m) => m.WikiComparisonsSectionView), { loading: SectionLoading });
@@ -165,6 +169,7 @@ const SECTION_WIDGET_LABELS: Partial<Record<WikiSection, string>> = {
   launchpad: "LAUNCHPAD",
   insights: "CHARTS",
   costs: "RUNNING COSTS",
+  invoices: "INVOICES",
   estimates: "ESTIMATES",
   comparisons: "COMPARISONS",
   pages: "PAGES",
@@ -872,7 +877,7 @@ const ALL_PLATFORM_OPTIONS = [
 
 /** Every valid section id — used to validate a section restored from the URL hash. */
 const ALL_WIKI_SECTIONS: WikiSection[] = [
-  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "estimates", "comparisons", "pages", "board", "roundup", "updates", "delivery", "team", "support", "metrics", "meetings", "platforms", "code-handover",
+  "dashboard", "timeline", "monitors", "documents", "intake", "launchpad", "insights", "costs", "invoices", "estimates", "comparisons", "pages", "board", "roundup", "updates", "delivery", "team", "support", "metrics", "meetings", "platforms", "code-handover",
   "design-system", "ia", "dev-guide", "api-docs", "architecture", "runbook",
   "data-model", "changelog", "course-requests", "golf-data", "settings",
 ];
@@ -978,7 +983,13 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const setTextPagesEnabled = useSetWikiTextPagesEnabled(slug);
   const setBoardEnabled = useSetWikiBoardEnabled(slug);
   const setDashboardDefault = useSetWikiDashboardDefault(slug);
-  const { canManageClients } = usePermissions();
+  const { canManageClients, role, permissions } = usePermissions();
+  // Invoices (§389): Admins and above, and anyone granted `clients.viewFinancials` (HR). Not the
+  // "Developer rates" switch, which hides rates; invoices are billing. The server refuses
+  // everyone else whatever this says.
+  const seesMoney = teamSeesInvoices(role, permissions);
+  const switchOffInvoices = useSwitchOffWikiInvoices(slug);
+  const [invoicesSetupOpen, setInvoicesSetupOpen] = useState(false);
   const setRoundupEnabled = useSetWikiRoundupEnabled(slug);
   const setUpdatesEnabled = useSetWikiUpdatesEnabled(slug);
   const setDeliveryEnabled = useSetWikiDeliveryEnabled(slug);
@@ -1044,6 +1055,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const launchpadOn = Boolean(wiki.launchpad?.enabled);
   const insightsOn = wiki.insights.enabled;
   const costsOn = wiki.costs.enabled;
+  const invoicesOn = seesMoney && wiki.invoicesEnabled;
   const estimatesOn = wiki.estimates.enabled;
   const comparisonsOn = wiki.comparisons.enabled;
   const pagesOn = wiki.freePages.enabled;
@@ -1070,6 +1082,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(launchpadOn ? (["launchpad"] as const) : []),
     ...(insightsOn ? (["insights"] as const) : []),
     ...(costsOn ? (["costs"] as const) : []),
+    ...(invoicesOn ? (["invoices"] as const) : []),
     ...(estimatesOn ? (["estimates"] as const) : []),
     ...(comparisonsOn ? (["comparisons"] as const) : []),
     ...(pagesOn ? (["pages"] as const) : []),
@@ -1103,6 +1116,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     ...(launchpadOn ? [] : [{ section: "launchpad" as WikiSection, label: "Launchpad" }]),
     ...(insightsOn ? [] : [{ section: "insights" as WikiSection, label: "Charts" }]),
     ...(costsOn ? [] : [{ section: "costs" as WikiSection, label: "Running costs" }]),
+    ...(invoicesOn || !seesMoney ? [] : [{ section: "invoices" as WikiSection, label: "Invoices" }]),
     ...(estimatesOn ? [] : [{ section: "estimates" as WikiSection, label: "Estimates" }]),
     ...(comparisonsOn ? [] : [{ section: "comparisons" as WikiSection, label: "Comparisons" }]),
     ...(pagesOn ? [] : [{ section: "pages" as WikiSection, label: "Pages" }]),
@@ -1127,14 +1141,15 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     wikiShareOn
       ? availableSections
       : (Object.keys(wiki.pageShares ?? {}) as WikiSection[])
-  ).filter((section) => section !== "settings");
+  // Never Invoices: the whole-wiki link doesn't open it (§389), so it isn't marked as shared.
+  ).filter((section) => section !== "settings" && section !== "invoices");
 
   // Switched on, but with nothing in it — so the client's link leaves it out. The same rule
   // the share page uses, so the EMPTY marker can never disagree with what the client sees.
   // Settings and Golf Data are internal by design, not empty, so they are never marked.
   const clientSees = new Set(clientVisibleSections(wiki));
   const emptySections = availableSections.filter(
-    (s) => s !== "settings" && s !== "golf-data" && !clientSees.has(s),
+    (s) => s !== "settings" && s !== "golf-data" && s !== "invoices" && !clientSees.has(s),
   );
   const docTabSections = availableSections.filter(isDocPageSection);
 
@@ -1183,6 +1198,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     if (section === "costs") {
       await setCostsEnabled.mutateAsync(true);
       setActiveSection("costs");
+      return;
+    }
+    if (section === "invoices") {
+      // Switching it on needs a folder, so Add New opens the settings rather than a bare flag.
+      setInvoicesSetupOpen(true);
       return;
     }
     if (section === "estimates") {
@@ -1300,6 +1320,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       setActiveSection(availableSections.find((s) => s !== "costs") ?? "dashboard");
       return;
     }
+    if (section === "invoices") {
+      await switchOffInvoices.mutateAsync();
+      setActiveSection(availableSections.find((s) => s !== "invoices") ?? "dashboard");
+      return;
+    }
     if (section === "estimates") {
       await setEstimatesEnabled.mutateAsync(false);
       setActiveSection(availableSections.find((s) => s !== "estimates") ?? "dashboard");
@@ -1382,6 +1407,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       section !== "launchpad" &&
       section !== "insights" &&
       section !== "costs" &&
+      section !== "invoices" &&
       section !== "estimates" &&
       section !== "comparisons" &&
       section !== "pages" &&
@@ -1406,6 +1432,8 @@ export function WikiWorkspace({ slug, clientName }: Props) {
             ? " The boards are kept, so re-adding it brings every chart back."
             : section === "costs"
               ? " The cost lines are kept, so re-adding it restores the whole model."
+              : section === "invoices"
+              ? " Nobody, the client included, sees invoices until it's added again. The folder and who was ticked are kept."
               : section === "estimates"
                 ? " The estimates are kept, so re-adding it brings every one back."
                 : section === "comparisons"
@@ -1691,6 +1719,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     }
     if (activeSection === "costs") {
       return <WikiCostsSection slug={slug} model={wiki!.costs} mode="internal" />;
+    }
+    if (activeSection === "invoices") {
+      // Gated twice: not in the nav without Money's permission, and the routes 404 anyone else.
+      if (!invoicesOn) return null;
+      return <WikiInvoicesSection target={{ mode: "internal", slug }} />;
     }
     if (activeSection === "estimates") {
       return <WikiEstimatesSection slug={slug} section={wiki!.estimates} mode="internal" />;
@@ -2204,6 +2237,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 s === "launchpad" ||
                 s === "insights" ||
                 s === "costs" ||
+                s === "invoices" ||
                 s === "estimates" ||
                 s === "comparisons" ||
                 s === "pages" ||
@@ -2265,6 +2299,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       {showCourseApi && (
         <CourseApiIntakeModal slug={slug} onClose={() => setShowCourseApi(false)} />
       )}
+
+      {/* Add New → Invoices (§389): switching it on needs a folder, so it opens the settings. */}
+      {invoicesSetupOpen && seesMoney ? (
+        <WikiInvoicesSettingsDialog slug={slug} onClose={() => setInvoicesSetupOpen(false)} />
+      ) : null}
 
       {/* Platform management modal */}
       {showPlatformModal && (

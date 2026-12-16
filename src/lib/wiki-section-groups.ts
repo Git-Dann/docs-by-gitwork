@@ -50,6 +50,7 @@ export const SECTION_GROUP = {
   comparisons: "plans",
   estimates: "plans",
   costs: "plans",
+  invoices: "plans",
 
   platforms: "product",
   monitors: "product",
@@ -104,6 +105,7 @@ export const SECTION_BLURB: Record<GroupedWikiSection, string> = {
   comparisons: "Feature and plan tables",
   estimates: "Timescales by team size",
   costs: "Monthly running costs",
+  invoices: "Invoices, from a Drive folder",
   "golf-data": "Golf data console",
   platforms: "Links to every platform",
   monitors: "Uptime checks",

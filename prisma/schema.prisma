@@ -1811,6 +1811,15 @@ model ClientWiki {
   /// with their own.
   driveEnabled        Boolean                @default(false)
   driveReaderUserId   String?
+  /// Invoices (§389): a Drive folder of the client's invoices, on their wiki. Inside Foundry,
+  /// Admins and above and `clients.viewFinancials` (HR); for the client, only a signed-in wiki
+  /// user ticked `ClientWikiUser.seesInvoices`. Never on a share
+  /// link alone, never in the wiki DTO, never read by Dispatch or the knowledge index. The
+  /// folder is read with `invoicesReaderUserId`'s Google sign-in (the person who set it up),
+  /// for the team and the client alike. src/server/wiki-invoices.ts.
+  invoicesEnabled        Boolean             @default(false)
+  invoicesFolderUrl      String?
+  invoicesReaderUserId   String?
   /// Whether the Comparisons section is enabled — feature/plan comparison tables (Free vs
   /// Pro, the client vs competitors). Client-facing, so off until someone turns it on.
   comparisonsEnabled  Boolean                @default(false)
@@ -2208,6 +2217,9 @@ model ClientWikiUser {
   email        String
   passwordHash String
   name         String?
+  /// May open the wiki's Invoices page (§389). Off by default: a client's developers sign in
+  /// to the same wiki, and the bills are for whoever pays them.
+  seesInvoices Boolean    @default(false)
   createdAt    DateTime   @default(now())
   updatedAt    DateTime   @updatedAt
 

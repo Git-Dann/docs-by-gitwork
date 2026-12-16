@@ -130,6 +130,14 @@ import {
   restoreWikiCodeVersionApi,
 } from "@/lib/api";
 import { apiFetch } from "@/lib/api";
+import {
+  getWikiInvoices,
+  getWikiInvoicesSettings,
+  setUpWikiInvoices,
+  setWikiInvoiceViewer,
+  switchOffWikiInvoices,
+  type InvoicesTarget,
+} from "@/lib/api";
 import type { CourseImportInput, BigWedgeSyncResult, MonitorInput, WikiCodeHandoverSection, WikiIntakeItemPayload } from "@/lib/api";
 
 export function useClientWiki(slug: string) {
@@ -1355,5 +1363,68 @@ export function useSetWikiTextPagesEnabled(slug: string) {
         body: JSON.stringify({ enabled }),
       }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] }),
+  });
+}
+
+/* ── Invoices (§389) ── */
+
+function invoicesKey(target: InvoicesTarget) {
+  return ["wiki-invoices", target.mode, target.mode === "internal" ? target.slug : target.token] as const;
+}
+
+/** The invoice list. Read live from Drive on every look, so a minute of cache is plenty. */
+export function useWikiInvoices(target: InvoicesTarget, enabled = true) {
+  return useQuery({
+    queryKey: invoicesKey(target),
+    queryFn: () => getWikiInvoices(target),
+    enabled,
+    staleTime: 60_000,
+    retry: false,
+  });
+}
+
+/** The team's settings for the page. Admins and HR only, on the server; a 404 for anyone else. */
+export function useWikiInvoicesSettings(slug: string, enabled = true) {
+  return useQuery({
+    queryKey: ["wiki-invoices-settings", slug],
+    queryFn: () => getWikiInvoicesSettings(slug),
+    enabled,
+    retry: false,
+  });
+}
+
+function invalidateInvoices(queryClient: QueryClient, slug: string) {
+  void queryClient.invalidateQueries({ queryKey: ["client-wiki", slug] });
+  void queryClient.invalidateQueries({ queryKey: ["wiki-invoices"] });
+}
+
+export function useSetUpWikiInvoices(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (folderUrl: string) => setUpWikiInvoices(slug, folderUrl),
+    onSuccess: (settings) => {
+      queryClient.setQueryData(["wiki-invoices-settings", slug], settings);
+      invalidateInvoices(queryClient, slug);
+    },
+  });
+}
+
+export function useSetWikiInvoiceViewer(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { userId: string; seesInvoices: boolean }) =>
+      setWikiInvoiceViewer(slug, input.userId, input.seesInvoices),
+    onSuccess: (settings) => queryClient.setQueryData(["wiki-invoices-settings", slug], settings),
+  });
+}
+
+export function useSwitchOffWikiInvoices(slug: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: () => switchOffWikiInvoices(slug),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["wiki-invoices-settings", slug] });
+      invalidateInvoices(queryClient, slug);
+    },
   });
 }

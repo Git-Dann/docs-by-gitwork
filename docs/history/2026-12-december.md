@@ -6913,3 +6913,66 @@ bottom: "if we can help it i don't want scrolling".
 
 Tests: `src/lib/__tests__/wiki-team-about.test.ts` (cuts only after a word, no "…" when nothing
 is left off, no dangling comma or dash) and a centring case in `wiki-team.test.ts`.
+## §389 — Invoices in a client's wiki, from a Drive folder
+
+Wedge asked to see their invoices in their wiki. **Invoices** is a wiki page in the Plans group,
+beside Running costs. It reads one Google Drive folder, and its subfolders, live: PDFs and Google
+Docs (served as PDF). Phase 1 is Drive only. A business uploading its own invoices, and Press
+invoices published to the wiki, are later phases on the same page.
+
+**Who sees it (Dan, 16 Dec 2026).**
+- **Inside Foundry**: Admins and above, as for Press invoices, and anyone granted
+  `clients.viewFinancials` (HR). One rule, `teamSeesInvoices` in `src/lib/wiki-invoices.ts`, used
+  by the routes, the share page and the team's nav. Never a guest. Everyone else gets a 404, not
+  a 403. The "Developer rates" switch does not hide it: that switch hides rates, and invoices are
+  billing.
+- **The client**: only a signed-in wiki user ticked **Sees invoices** in the page's settings
+  (`ClientWikiUser.seesInvoices`, off by default), so a client's developers don't see the bills.
+  The share link alone gets a 401 asking them to sign in, and the page can't be shared on its own
+  (not in `SHAREABLE_SECTIONS`).
+
+**Why it's walled off from the rest of the wiki.** Any signed-in Foundry session opens the whole
+client wiki, and the wiki DTO goes to every client user alike. So nothing about invoices rides in
+the DTO except the team's on/off switch, which `forPublic` always sets to false. The list, the
+folder link and who reads it load only through `/api/clients/[slug]/wiki/invoices/**` (team) and
+`/api/wiki/[token]/invoices/**` (client). The share page works out per viewer whether to show the
+page (`shareViewerSeesInvoices`). Only those routes and the share page import
+`src/server/wiki-invoices.ts`, so Dispatch, the MCP, the knowledge index and the iOS reads can't
+reach invoices. A test fails if anything else imports it.
+
+**Not inside the client's project folder.** That folder is served to every client user by
+Resources and indexed for Dispatch (§373). Setup refuses an invoices folder inside it, and every
+list and file read checks again (state `nested`). If someone later moves the folder in,
+Resources would still show it; the page then says so to the team.
+
+**One reader for both audiences.** The folder is read with the Google sign-in of whoever saved
+it (`ClientWiki.invoicesReaderUserId`), only while they're an active member connected with Drive
+read. So HR sees exactly the list the client sees without needing their own Drive access. If that
+sign-in stops working, the settings say so, and saving the folder again reads it as yourself.
+
+**What a file name gives.** `INV-0042 2026-11-30 £4,500.pdf` shows the number, date and amount.
+Dates in ISO, UK order (`30.11.2026`), `30 Nov 2026` or `November 2026`. Amounts only with a
+currency (£ $ €, GBP USD EUR). The amount is read and removed first, so its digits are never taken
+for a date or a number. A plain name works too: the date falls back to when the file was added to
+the folder (and the dialog says so), and the amount shows as a dash. How Wedge's files are named
+is not known yet (Dan hasn't got the folder link), so the page must read well with plain names.
+
+**The page.** The wiki's own grammar: `01 // INVOICES` (how many, the latest, billed this year
+per currency, with a note on how many have no amount) and `02 // ALL INVOICES` (a table in its own
+scroller, with a year filter). An invoice opens in the two-column dialog the wiki uses: every
+invoice on the left, the picked one on the right with its details and the PDF, and Download.
+Settings (team only, in the page header) is the same two-column dialog: the Drive folder pinned at
+the top of the rail, every wiki user under it with a **Sees invoices** switch. No dashboard card:
+the dashboard's arrangement is shared by everyone who opens the wiki. Add New → Invoices opens the
+settings, since switching it on needs a folder. Deleting the page switches it off and keeps the
+folder and the ticks.
+
+**Audit.** Setting it up, switching it off, and ticking or unticking a client user are recorded
+(`wiki.invoices.setup`, `.off`, `.viewer.added`, `.viewer.removed`).
+
+**Schema (additive).** `ClientWiki.invoicesEnabled` (default false), `invoicesFolderUrl`,
+`invoicesReaderUserId`; `ClientWikiUser.seesInvoices` (default false). No new unique constraint.
+
+Tests: `src/lib/__tests__/wiki-invoices.test.ts` (who sees it, file names, the figures) and
+`src/components/clients/wiki/__tests__/wiki-invoices-wiring.test.ts` (not shareable, not in the
+client's DTO, only the invoice routes import the server module, one rule for the gate).

@@ -36,6 +36,7 @@ const WikiInsightsSectionView = dynamic(() => import("@/components/clients/insig
 const WikiTeamSection = dynamic(() => import("@/components/clients/wiki/wiki-team-section").then((m) => m.WikiTeamSection), { loading: SectionLoading });
 const WikiDeliverySection = dynamic(() => import("@/components/clients/wiki/wiki-delivery-section").then((m) => m.WikiDeliverySection), { loading: SectionLoading });
 const WikiCostsSection = dynamic(() => import("./wiki-costs-section").then((m) => m.WikiCostsSection), { loading: SectionLoading });
+const WikiInvoicesSection = dynamic(() => import("./wiki-invoices-section").then((m) => m.WikiInvoicesSection), { loading: SectionLoading });
 const WikiEstimatesSection = dynamic(() => import("./wiki-estimates-section").then((m) => m.WikiEstimatesSection), { loading: SectionLoading });
 const WikiComparisonsSectionView = dynamic(() => import("./wiki-comparisons-section").then((m) => m.WikiComparisonsSectionView), { loading: SectionLoading });
 const WikiRoundupSection = dynamic(() => import("./wiki-roundup-section").then((m) => m.WikiRoundupSection), { loading: SectionLoading });
@@ -79,6 +80,7 @@ export function WikiPublicView({
   onlySection,
   initialSection,
   token,
+  invoices = false,
 }: {
   wiki: WikiDTO;
   /** When set, render only this one section (per-page share) — no sidebar nav. */
@@ -87,10 +89,23 @@ export function WikiPublicView({
   initialSection?: string | null;
   /** The share token from the URL — used to authenticate mutations on the public view. */
   token: string;
+  /**
+   * Whether THIS viewer sees Invoices (§389), decided by the share page for the person looking:
+   * a signed-in client user ticked for it, or a member who sees money. Never from the DTO, which
+   * every client user of the wiki gets alike. The invoice routes check again on every read.
+   */
+  invoices?: boolean;
 }) {
   // Which sections the client sees — one rule, shared with the internal wiki's
   // "not shown to client" marker (`src/lib/wiki-client-visibility.ts`).
-  const availableSections: WikiSection[] = clientVisibleSections(wiki);
+  // Invoices go in after Running costs (same group), only for a viewer the server cleared.
+  const visible = clientVisibleSections(wiki);
+  const availableSections: WikiSection[] =
+    invoices && !onlySection
+      ? visible.includes("costs")
+        ? visible.flatMap((s) => (s === "costs" ? ["costs", "invoices"] : [s]) as WikiSection[])
+        : [...visible, "invoices"]
+      : visible;
   // Whole-wiki share opens on the Dashboard (the headline overview); per-page
   // shares open on their one section; a ?section= deep-link opens on that section
   // when it exists (else falls back to the Dashboard).
@@ -272,6 +287,10 @@ export function WikiPublicView({
     }
     if (activeSection === "costs") {
       return <WikiCostsSection slug={wiki.clientSlug} model={wiki.costs} mode="public" />;
+    }
+    if (activeSection === "invoices") {
+      if (!availableSections.includes("invoices")) return null;
+      return <WikiInvoicesSection target={{ mode: "public", token }} />;
     }
     if (activeSection === "board") {
       return (

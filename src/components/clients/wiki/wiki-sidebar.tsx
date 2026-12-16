@@ -34,6 +34,7 @@ import {
   CpuChipIcon,
   CubeTransparentIcon,
   DocumentDuplicateIcon,
+  DocumentCurrencyPoundIcon,
   FlagIcon,
   GlobeAltIcon,
   LifebuoyIcon,
@@ -57,6 +58,7 @@ export type WikiSection =
   | "launchpad"
   | "insights"
   | "costs"
+  | "invoices"
   | "estimates"
   | "comparisons"
   | "pages"
@@ -441,6 +443,9 @@ export function WikiSidebar({
           navItem("comparisons", "Comparisons", <TableCellsIcon />),
           navItem("estimates", "Estimates", <CalculatorIcon />),
           navItem("costs", "Running costs", <BanknotesIcon />),
+          // Only ever in `availableSections` for someone who may see money (§389); deliberately
+          // NOT in the default fallback list above, so a caller that passes no list never shows it.
+          navItem("invoices", "Invoices", <DocumentCurrencyPoundIcon />),
         ])}
         {group("product", [
           navItem("platforms", "Platforms", <GlobeAltIcon />),

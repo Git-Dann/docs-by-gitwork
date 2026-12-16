@@ -7,6 +7,7 @@ import {
   ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
   BanknotesIcon,
+  DocumentCurrencyPoundIcon,
   BoltIcon,
   BookOpenIcon,
   CalculatorIcon,
@@ -81,6 +82,7 @@ const SECTION_META: Record<
   launchpad: { label: "Launchpad", icon: RocketLaunchIcon },
   insights: { label: "Charts", icon: ChartPieIcon },
   costs: { label: "Running costs", icon: BanknotesIcon },
+  invoices: { label: "Invoices", icon: DocumentCurrencyPoundIcon },
   estimates: { label: "Estimates", icon: CalculatorIcon },
   comparisons: { label: "Comparisons", icon: TableCellsIcon },
   pages: { label: "Pages", icon: DocumentTextIcon },
@@ -323,7 +325,10 @@ export function WikiDashboard({
     // The status card only appears once at least one system is tracked — no
     // page/content means the button stays hidden.
     .filter((s) => s !== "monitors" || activeMonitors.length > 0)
-    .filter((s) => s !== "documents" || wiki.documents.documents.length > 0);
+    .filter((s) => s !== "documents" || wiki.documents.documents.length > 0)
+    // No Invoices card (§389): the dashboard's arrangement is saved for everyone who opens the
+    // wiki, and invoices are for some of them. Nor is there a figure to show without a Drive read.
+    .filter((s) => s !== "invoices");
 
   /**
    * The Slack panel, when this audience gets one. Declared here rather than

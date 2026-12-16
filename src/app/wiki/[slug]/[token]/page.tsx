@@ -17,6 +17,7 @@ import { auth } from "@/auth";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { WikiPublicView } from "@/components/clients/wiki/wiki-public-view";
+import { shareViewerSeesInvoices } from "@/server/wiki-invoices";
 import { ThemeToggle } from "@/components/theme-toggle";
 import { DashboardEditButton } from "@/components/clients/wiki/dashboard-edit";
 import { WikiBrandCell } from "@/components/clients/wiki/wiki-brand-cell";
@@ -134,6 +135,9 @@ export default async function PublicWikiPage({
   });
   const { identity } = await loadWorkspaceBrand(owner?.client.workspaceId);
   const powered = poweredByLabel(identity);
+  // Invoices are per person (§389), never part of the wiki everyone on this link gets: a client
+  // user ticked for them, or a member who sees money. A one-page share never carries them.
+  const invoices = onlySection ? false : await shareViewerSeesInvoices(resolved.wiki.id, cookieValue);
 
   return (
     <WorkspaceIdentityProvider identity={identity}>
@@ -167,6 +171,7 @@ export default async function PublicWikiPage({
           onlySection={onlySection}
           initialSection={section ?? null}
           token={token}
+          invoices={invoices}
         />
       </main>
 
