@@ -42,11 +42,14 @@ import { AchievementCelebrator } from "@/components/achievements/celebrate";
 import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
 import {
   HQ_BLOCKS,
+  HQ_BLOCK_IDS,
   HQ_SECTION_IDS,
   HQ_TAB_LABEL,
   defaultLayout,
   groupForRender,
   normalizeLayout,
+  resolveLayout,
+  sameLayout,
   tabsOf,
   type HqBlockId,
   type HqRenderItem,
@@ -54,6 +57,12 @@ import {
   type HqTabId,
 } from "@/lib/hq-layout";
 import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
+import { useQueryClient } from "@tanstack/react-query";
+import { Squares2X2Icon } from "@heroicons/react/24/outline";
+import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
+import { DashboardEditorDialog } from "@/components/dashboard/dashboard-editor-dialog";
+import { updateMyDashboard } from "@/lib/api";
 
 const isHqSection = (b: string): b is HqSectionId => (HQ_SECTION_IDS as readonly string[]).includes(b);
 
@@ -284,6 +293,11 @@ export function AppOverview() {
   const { viewAs, viewAsUser, effectivePermissions } = useViewAs(isAdmin);
   // Each role's dashboard (§381), so an Admin's "view as" draws the previewed role's layout.
   const { dashboards } = useWorkspaceRoles({ enabled: isAdmin });
+  // Their own dashboard (§382): the editor, and saving it.
+  const queryClient = useQueryClient();
+  const toast = useToast();
+  const [editing, setEditing] = useState(false);
+  const [savingFresh, setSavingFresh] = useState(false);
   // "Needs you" hides when the viewer can read none of its sources; it reports that so the
   // numbering below stays gap-free (declared before any early return, for the rules of hooks).
   const [needsVisible, setNeedsVisible] = useState(true);
@@ -412,8 +426,14 @@ export function AppOverview() {
       : previewRoleKey
         ? normalizeLayout(dashboards[previewRoleKey] ?? (viewAs === "USER" && viewAsUser?.role ? dashboards[viewAsUser.role] : null))
         : null;
-  const layout = roleLayout ?? defaultLayout(preset);
+  const baseLayout = roleLayout ?? defaultLayout(preset);
   const live = previewPerms === null;
+  // Their own arrangement (§382), with whatever the role locks put back. A preview shows the
+  // role's dashboard as it is, never the previewing Admin's own.
+  const resolved = live
+    ? resolveLayout(baseLayout, account.data?.myDashboard ?? null)
+    : { layout: baseLayout, own: false, fresh: [] as HqBlockId[] };
+  const layout = resolved.layout;
 
   const canSeeAgentic = canSeeTasks && canSeeSignoff && canManageClientRecords;
   const tileById = new Map(widgets.map((w) => [w.id, w] as const));
@@ -426,7 +446,86 @@ export function AppOverview() {
     "my-day": canSeeTasks || isDeveloper,
     agentic: canSeeAgentic,
   };
-  const blocks = layout.blocks.filter((b) => (isHqSection(b) ? sectionOk[b] : tileById.has(b)));
+  const canSee = (b: HqBlockId) => (isHqSection(b) ? sectionOk[b] : tileById.has(b));
+  const blocks = layout.blocks.filter(canSee);
+  // What they could put on their own dashboard, and what their role has gained since they did.
+  const offered = HQ_BLOCK_IDS.filter(canSee);
+  const fresh = resolved.fresh.filter(canSee);
+
+  const saveMine = async (next: { blocks: HqBlockId[]; tabs: boolean } | null) => {
+    await updateMyDashboard(
+      next ? { ...next, seen: Array.from(new Set([...baseLayout.blocks, ...(account.data?.myDashboard?.seen ?? [])])) } : null,
+    );
+    await queryClient.invalidateQueries({ queryKey: ["account"] });
+  };
+  const keepFresh = async (add: boolean) => {
+    setSavingFresh(true);
+    try {
+      await saveMine({ blocks: add ? [...layout.blocks, ...fresh] : layout.blocks, tabs: layout.tabs });
+    } catch (err) {
+      toast.error("Couldn't update your dashboard", err instanceof Error ? err.message : undefined);
+    } finally {
+      setSavingFresh(false);
+    }
+  };
+  const freshNotice =
+    live && fresh.length > 0 ? (
+      <FreshBlocksNotice
+        labels={fresh.map((b) => HQ_BLOCKS[b].label)}
+        busy={savingFresh}
+        onAdd={() => void keepFresh(true)}
+        onDismiss={() => void keepFresh(false)}
+      />
+    ) : null;
+  const editFooter = live ? (
+    <div className="flex flex-wrap items-center justify-end gap-x-3 gap-y-1 pt-1" data-hq-edit>
+      {resolved.own ? <span className="text-[12px] text-[var(--text-4)]">Your own layout</span> : null}
+      <Button type="button" variant="tertiary" size="xs" onClick={() => setEditing(true)}>
+        <Squares2X2Icon aria-hidden className="h-3.5 w-3.5" />
+        Edit dashboard
+      </Button>
+    </div>
+  ) : null;
+  const editor =
+    live && editing ? (
+      <DashboardEditorDialog
+        title="Your dashboard"
+        dataAttr={["my-dashboard", "1"]}
+        intro={
+          <>
+            Arrange HQ the way you work: take off what you don&rsquo;t use, add what you do. Only you see this.
+            {resolved.own ? null : " You're on your role's dashboard; change anything to make it your own."}
+          </>
+        }
+        start={{ blocks: layout.blocks.filter(canSee), tabs: layout.tabs }}
+        offered={offered}
+        lockMode="respect"
+        lockedByRole={(baseLayout.locked ?? []).filter(canSee)}
+        fresh={fresh}
+        isUnchanged={(draft) => sameLayout({ blocks: layout.blocks.filter(canSee), tabs: layout.tabs }, draft)}
+        reset={
+          resolved.own
+            ? {
+                label: "Use my role’s dashboard",
+                run: async () => {
+                  await saveMine(null);
+                  setEditing(false);
+                  toast.success("You're back on your role's dashboard");
+                },
+              }
+            : undefined
+        }
+        onSave={async (draft) => {
+          // Keep any block they can't see right now (a permission taken away for a while) where
+          // it was, so getting it back doesn't lose their place for it.
+          const unseen = layout.blocks.filter((b) => !canSee(b));
+          await saveMine({ blocks: [...draft.blocks, ...unseen], tabs: draft.tabs });
+          setEditing(false);
+          toast.success("Dashboard saved");
+        }}
+        onClose={() => setEditing(false)}
+      />
+    ) : null;
   const has = (b: HqBlockId) => blocks.includes(b);
   const hasPerm = (p: string) => showAll || can(acct, p);
 
@@ -518,6 +617,7 @@ export function AppOverview() {
       {live ? <MemberTourCard /> : null}
       {/* A new achievement tier is announced wherever you land; no UI of its own. */}
       {live ? <AchievementCelebrator /> : null}
+      {freshNotice}
     </>
   );
 
@@ -527,6 +627,8 @@ export function AppOverview() {
       <div className="space-y-5" data-hq-layout="page" data-hq-preset={preset}>
         {top}
         {groupForRender(blocks).map((item) => draw(item, counter))}
+        {editFooter}
+        {editor}
       </div>
     );
   }
@@ -557,6 +659,42 @@ export function AppOverview() {
           </div>
         </section>
       ) : null}
+      {editFooter}
+      {editor}
+    </div>
+  );
+}
+
+/** Their role's dashboard has gained something since they made HQ their own (§382): offered, not forced. */
+function FreshBlocksNotice({
+  labels,
+  busy,
+  onAdd,
+  onDismiss,
+}: {
+  labels: string[];
+  busy: boolean;
+  onAdd: () => void;
+  onDismiss: () => void;
+}) {
+  const list = labels.length > 1 ? `${labels.slice(0, -1).join(", ")} and ${labels[labels.length - 1]}` : labels[0];
+  return (
+    <div
+      role="status"
+      className="flex flex-wrap items-center gap-x-4 gap-y-2 rounded-[10px] border border-[var(--border-2)] px-4 py-3"
+      data-hq-fresh
+    >
+      <p className="min-w-0 flex-1 text-sm text-[var(--text-2)]">
+        Your role&rsquo;s dashboard now has <span className="font-medium text-[var(--text-1)]">{list}</span>.
+      </p>
+      <div className="flex items-center gap-2">
+        <Button type="button" variant="tertiary" size="xs" disabled={busy} onClick={onDismiss}>
+          Not now
+        </Button>
+        <Button type="button" variant="secondary" size="xs" loading={busy} onClick={onAdd}>
+          Add to mine
+        </Button>
+      </div>
     </div>
   );
 }

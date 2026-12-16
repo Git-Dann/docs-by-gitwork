@@ -6732,8 +6732,43 @@ to appear. `PUT /api/roles/[key]/dashboard`, Super Admin, audit `roles.dashboard
 Each person's own layout reaches HQ through `/api/account` (`dashboard`); Admins get every
 role's through `/api/roles` (`dashboards`).
 
-Not yet (phase 3): each person arranging their own dashboard, and a Super Admin locking a
-block on.
+Phase 3 (§382) adds each person's own arrangement and locks.
 
 Tests: `src/lib/__tests__/hq-layout.test.ts`, `src/components/__tests__/app-overview-layout.test.tsx`
 (HQ drawn per role) and `src/components/settings/__tests__/role-dashboard-dialog.test.tsx`.
+
+## §382 — Everyone can arrange their own dashboard, and a Super Admin can lock a block on
+
+Phase 3 of role dashboards (§380, §381). The role's dashboard is where everyone starts; each
+person can then make HQ their own: take anything off, add anything they can see, reorder,
+switch tabs on or off. The one exception is a block their role locks on.
+
+**Storage**: `WorkspaceMember.dashboardLayout` (additive, `Json?`): `{ blocks, tabs, seen }`.
+Null means the role's dashboard as it is. Read by `/api/account` (`myDashboard`), written by
+`PUT /api/account/dashboard` for the caller's own membership only, and refused while "view as"
+is on, so a Super Admin previewing someone can't rearrange that person's HQ. Not audit-logged:
+it changes nothing anyone else sees.
+
+**Locks**: a role layout can carry `locked` (a subset of its blocks). The role editor has a
+lock button on each block ("Lock … on"); taking a block off drops its lock. On HQ,
+`resolveLayout` (`src/lib/hq-layout.ts`) puts every locked block a person took off back where
+the role has it, after the nearest block before it that they kept. Today's figures stay first.
+In their own editor a locked block can be moved but not taken off ("Your role keeps this on").
+
+**What the role gains later is offered, not forced.** `seen` records the role's blocks when
+the person last saved. A block the role gains afterwards shows on HQ as "Your role's dashboard
+now has …" with **Add to mine** and **Not now**, and as New in their editor. A person who has
+never customised simply gets the role's dashboard, new blocks included.
+
+**The editor is one component** (`src/components/dashboard/dashboard-editor-dialog.tsx`), used
+by the role editor (lock mode "edit") and by HQ's **Edit dashboard** button at the foot of the
+page (lock mode "respect"). Their own editor lists only blocks they can see; a block they
+can't see right now (access taken away for a while) keeps its place in their saved layout.
+**Use my role's dashboard** clears theirs. A preview ("view as") always shows the role's
+dashboard and offers no editing.
+
+Tests: `src/lib/__tests__/hq-layout.test.ts` (locks, personal layouts, `resolveLayout`, the
+route's own-membership and preview rules), `src/components/__tests__/app-overview-layout.test.tsx`
+(own arrangement, locks put back, the New notice),
+`src/components/dashboard/__tests__/dashboard-editor-dialog.test.tsx` and
+`src/components/settings/__tests__/role-dashboard-dialog.test.tsx` (locking).

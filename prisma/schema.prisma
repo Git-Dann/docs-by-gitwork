@@ -644,6 +644,9 @@ model WorkspaceMember {
   /// every rank check (isAtLeast, canManageRole) keeps working, and the custom role's own
   /// permissions replace the matrix row as the base. A key that no longer exists grants nothing.
   customRole          String?
+  /// Their own HQ dashboard (§382): { blocks, tabs, seen } (src/lib/hq-layout.ts). Null → their
+  /// role's dashboard. Blocks the role locks are put back on whatever this holds.
+  dashboardLayout     Json?
   /// Per-dev defaults for the per-client "Push to Slack" composer (Tasks page).
   /// Shape: { detail, statusGroups[], excludedCategoryIds[], defaultNote }. Null →
   /// no saved defaults yet (composer falls back to DEFAULT_PUSH_PREFS). Tasks-page

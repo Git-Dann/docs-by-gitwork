@@ -195,7 +195,7 @@ describe("a guest only sees what they were given", () => {
     const src = read("src/components/app-overview.tsx");
     // Since §381 the developer view is a block of the layout, drawn after the guest branch.
     const guestAt = src.indexOf("if (isExternal) {");
-    const layoutAt = src.indexOf("const layout = roleLayout");
+    const layoutAt = src.indexOf("const baseLayout = roleLayout");
     expect(guestAt, "the guest branch is missing").toBeGreaterThan(-1);
     expect(
       guestAt < layoutAt,

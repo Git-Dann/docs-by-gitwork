@@ -2,6 +2,7 @@
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 /**
  * HQ draws a role's layout (§381). Every card is stubbed to a marker, so this checks which
@@ -9,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
  */
 
 const state = vi.hoisted(() => ({
-  account: { role: "SUPER_ADMIN", permissions: [] as string[], name: "Dan", dashboard: null as unknown },
+  account: { role: "SUPER_ADMIN", permissions: [] as string[], name: "Dan", dashboard: null as unknown, myDashboard: null as unknown } as Record<string, unknown>,
   dashboards: {} as Record<string, unknown>,
 }));
 
@@ -55,7 +56,13 @@ let host: HTMLDivElement;
 
 async function render() {
   const { AppOverview } = await import("@/components/app-overview");
-  await act(async () => root.render(<AppOverview />));
+  await act(async () =>
+    root.render(
+      <QueryClientProvider client={new QueryClient()}>
+        <AppOverview />
+      </QueryClientProvider>,
+    ),
+  );
 }
 const blocks = () => [...host.querySelectorAll("[data-block]")].map((e) => e.getAttribute("data-block"));
 const tabs = () => [...host.querySelectorAll('[role="tab"]')].map((e) => e.textContent);
@@ -122,5 +129,50 @@ describe("HQ follows the role's layout (§381)", () => {
     state.account = { role: "DEVELOPER", permissions: ["clients"], name: "Ali", dashboard: { blocks: ["retired-block"], tabs: false } };
     await render();
     expect(blocks()).toEqual(["today", "my-day"]);
+  });
+});
+
+describe("each person's own dashboard (§382)", () => {
+  const agencySeen = ["today", "needs-you", "desk", "standups", "clients", "mail", "calendar", "pulse", "care", "docs", "launchpad", "team-leave", "expenses", "hr", "agentic"];
+
+  it("draws their own arrangement, and offers to edit it", async () => {
+    state.account = {
+      role: "SUPER_ADMIN",
+      permissions: [],
+      name: "Dan",
+      dashboard: null,
+      myDashboard: { blocks: ["pulse", "today", "desk"], tabs: false, seen: agencySeen },
+    };
+    await render();
+    expect(layoutKind()).toBe("page");
+    expect(blocks()).toEqual(["today", "pulse", "desk"]);
+    expect(host.textContent).toContain("Your own layout");
+    expect(host.querySelector("[data-hq-edit] button")?.textContent).toContain("Edit dashboard");
+    expect(host.querySelector("[data-hq-fresh]")).toBeNull();
+  });
+
+  it("puts back what the role locks on, whatever they took off", async () => {
+    state.account = {
+      role: "STAFF",
+      permissions: ["backstage", "backstage.approve", "hr.manage"],
+      name: "Siân",
+      dashboard: { blocks: ["today", "needs-you", "desk", "hr"], tabs: false, locked: ["needs-you"] },
+      myDashboard: { blocks: ["hr", "desk"], tabs: false, seen: ["today", "needs-you", "desk", "hr"] },
+    };
+    await render();
+    expect(blocks()).toEqual(["needs-you", "hr", "desk"]);
+  });
+
+  it("offers what the role gained since, without adding it", async () => {
+    state.account = {
+      role: "STAFF",
+      permissions: ["backstage", "backstage.approve", "backstage.expenses", "hr.manage"],
+      name: "Siân",
+      dashboard: { blocks: ["today", "hr", "expenses"], tabs: false },
+      myDashboard: { blocks: ["today", "hr"], tabs: false, seen: ["today", "hr"] },
+    };
+    await render();
+    expect(blocks()).toEqual(["today", "hr"]);
+    expect(host.querySelector("[data-hq-fresh]")?.textContent).toContain("Your role’s dashboard now has Expenses");
   });
 });

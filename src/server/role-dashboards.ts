@@ -10,7 +10,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isBuiltInRoleId, normalizeRoleSettings } from "@/lib/roles";
-import { normalizeLayout, normalizeRoleDashboards, type HqLayout } from "@/lib/hq-layout";
+import { normalizeLayout, normalizePersonalLayout, normalizeRoleDashboards, type HqLayout, type HqPersonalLayout } from "@/lib/hq-layout";
 
 class DashboardError extends Error {
   status = 400;
@@ -61,6 +61,34 @@ export async function setRoleDashboard(
   await prisma.workspace.update({
     where: { id: workspaceId },
     data: { roleDashboards: Object.keys(all).length ? (all as unknown as Prisma.InputJsonValue) : Prisma.DbNull },
+  });
+  return { before, after };
+}
+
+/**
+ * Set (or with `null`, clear) one person's own dashboard (§382). Their own membership only:
+ * the route passes the caller's, never one from the request. Anything goes, since a layout
+ * never grants access, except an empty one.
+ */
+export async function setMemberDashboard(
+  membershipId: string,
+  layout: unknown,
+): Promise<{ before: HqPersonalLayout | null; after: HqPersonalLayout | null }> {
+  const member = await prisma.workspaceMember.findUnique({ where: { id: membershipId }, select: { dashboardLayout: true } });
+  if (!member) {
+    const e = new DashboardError("Membership not found");
+    e.status = 404;
+    throw e;
+  }
+  const before = normalizePersonalLayout(member.dashboardLayout);
+  let after: HqPersonalLayout | null = null;
+  if (layout !== null) {
+    after = normalizePersonalLayout(layout);
+    if (!after) throw new DashboardError("Put at least one thing on your dashboard.");
+  }
+  await prisma.workspaceMember.update({
+    where: { id: membershipId },
+    data: { dashboardLayout: after ? (after as unknown as Prisma.InputJsonValue) : Prisma.DbNull },
   });
   return { before, after };
 }

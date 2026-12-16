@@ -7,7 +7,7 @@
  * update. Avatar URL is the one piece of identity the user can override locally.
  */
 
-import { normalizeRoleDashboards } from "@/lib/hq-layout";
+import { normalizePersonalLayout, normalizeRoleDashboards } from "@/lib/hq-layout";
 import { dashboardForRole } from "@/server/role-dashboards";
 import { memberRoleLabel, normalizeRoleSettings } from "@/lib/roles";
 import { tidyPersonName } from "@/lib/person-name";
@@ -86,6 +86,12 @@ export async function GET() {
         })
       : null;
 
+    // Their own HQ dashboard (§382). Read here rather than in findHomeMembership, which every
+    // request runs and which has no use for it.
+    const ownDashboard = membership
+      ? await prisma.workspaceMember.findUnique({ where: { id: membership.id }, select: { dashboardLayout: true } })
+      : null;
+
     // Keep DB name in sync with the live Google profile name. We only update when something
     // changed — most reads are no-ops.
     //
@@ -127,6 +133,8 @@ export async function GET() {
           membership?.role ?? (session.user.role ?? "STAFF"),
           membership?.customRole ?? null,
         ),
+        // Their own arrangement of it (§382), or null to use the role's as it is.
+        myDashboard: normalizePersonalLayout(ownDashboard?.dashboardLayout),
         showDevRates: workspace?.showDevRates ?? false,
         docsBackupEnabled: workspace?.docsBackupEnabled ?? false,
         // Read live, not from the session, so the sidebar follows a Platform-console

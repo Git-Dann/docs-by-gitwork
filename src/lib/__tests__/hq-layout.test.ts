@@ -7,9 +7,13 @@ import {
   defaultLayout,
   groupForRender,
   normalizeLayout,
+  normalizePersonalLayout,
   normalizeRoleDashboards,
+  resolveLayout,
   roleCanSeeBlock,
+  sameLayout,
   tabsOf,
+  type HqLayout,
 } from "@/lib/hq-layout";
 
 const read = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
@@ -84,13 +88,16 @@ describe("HQ follows the layout without widening anyone's access", () => {
   const src = read("src/components/app-overview.tsx");
 
   it("draws the role's layout, or Foundry's default, and the previewed role's in a preview", () => {
-    expect(src).toMatch(/const layout = roleLayout \?\? defaultLayout\(preset\)/);
+    expect(src).toMatch(/const baseLayout = roleLayout \?\? defaultLayout\(preset\)/);
     expect(src).toMatch(/normalizeLayout\(account\.data\?\.dashboard\)/);
     expect(src).toMatch(/dashboards\[previewRoleKey\]/);
   });
 
   it("drops a block the viewer can't see before drawing anything", () => {
-    expect(src).toMatch(/const blocks = layout\.blocks\.filter\(\(b\) => \(isHqSection\(b\) \? sectionOk\[b\] : tileById\.has\(b\)\)\)/);
+    expect(src).toMatch(/const canSee = \(b: HqBlockId\) => \(isHqSection\(b\) \? sectionOk\[b\] : tileById\.has\(b\)\)/);
+    expect(src).toMatch(/const blocks = layout\.blocks\.filter\(canSee\)/);
+    // What a person may add to their own dashboard is limited the same way (§382).
+    expect(src).toMatch(/const offered = HQ_BLOCK_IDS\.filter\(canSee\)/);
     // Tiles come from `widgets`, which is filtered by permission.
     expect(src).toMatch(/const tileById = new Map\(widgets\.map/);
   });
@@ -98,7 +105,7 @@ describe("HQ follows the layout without widening anyone's access", () => {
   it("keeps guests on their own view, outside any layout", () => {
     const guest = src.indexOf("return <GuestOverview");
     expect(guest).toBeGreaterThan(-1);
-    expect(guest).toBeLessThan(src.indexOf("const layout = roleLayout"));
+    expect(guest).toBeLessThan(src.indexOf("const baseLayout = roleLayout"));
   });
 });
 
@@ -119,5 +126,76 @@ describe("role dashboards are set by Super Admins only", () => {
 
   it("is an additive column", () => {
     expect(read("prisma/schema.prisma")).toMatch(/roleDashboards\s+Json\?/);
+  });
+});
+
+describe("each person's own dashboard (§382)", () => {
+  const role: HqLayout = { blocks: ["today", "needs-you", "desk", "hr", "team-leave", "expenses"], tabs: false, locked: ["needs-you", "hr"] };
+
+  it("keeps a role's locks, only on blocks it shows", () => {
+    expect(normalizeLayout({ blocks: ["today", "hr"], tabs: false, locked: ["hr", "pulse", "nope", "hr"] })).toEqual({
+      blocks: ["today", "hr"],
+      tabs: false,
+      locked: ["hr"],
+    });
+    expect(normalizeLayout({ blocks: ["today"], tabs: false, locked: [] })).toEqual({ blocks: ["today"], tabs: false });
+    expect(sameLayout({ blocks: ["today"], tabs: false }, { blocks: ["today"], tabs: false, locked: ["today"] })).toBe(false);
+  });
+
+  it("cleans a stored personal layout, and drops one with nothing on it", () => {
+    expect(normalizePersonalLayout({ blocks: ["hr", "x", "hr"], tabs: true, seen: ["desk", "y"] })).toEqual({
+      blocks: ["hr"],
+      tabs: true,
+      seen: ["desk"],
+    });
+    expect(normalizePersonalLayout({ blocks: [], tabs: false, seen: [] })).toBeNull();
+    expect(normalizePersonalLayout(["hr"])).toBeNull();
+    expect(normalizePersonalLayout(null)).toBeNull();
+  });
+
+  it("uses the role's layout until the person makes it their own", () => {
+    const r = resolveLayout(role, null);
+    expect(r).toEqual({ layout: { blocks: role.blocks, tabs: false }, own: false, fresh: [] });
+    // A copy: HQ can't change the role's layout by changing what it draws.
+    expect(r.layout.blocks).not.toBe(role.blocks);
+  });
+
+  it("draws their own order and choices, putting a locked block back where the role has it", () => {
+    const mine = { blocks: ["expenses", "desk", "today"] as HqLayout["blocks"], tabs: true, seen: role.blocks };
+    const r = resolveLayout(role, mine);
+    expect(r.own).toBe(true);
+    expect(r.layout.tabs).toBe(true);
+    // Today first; Needs you (locked) after nothing they kept, so at the start; HR (locked)
+    // after Desk, the nearest block before it in the role's layout that they kept.
+    expect(r.layout.blocks).toEqual(["today", "needs-you", "expenses", "desk", "hr"]);
+    expect(r.fresh).toEqual([]);
+  });
+
+  it("offers a block the role gained after they saved, and never one they'd already seen", () => {
+    const mine = { blocks: ["today", "desk"] as HqLayout["blocks"], tabs: false, seen: ["today", "desk", "hr", "expenses"] as HqLayout["blocks"] };
+    const r = resolveLayout({ blocks: ["today", "desk", "hr", "expenses", "pulse"], tabs: false }, mine);
+    expect(r.fresh).toEqual(["pulse"]);
+    expect(r.layout.blocks).toEqual(["today", "desk"]);
+  });
+});
+
+describe("a person's own dashboard is theirs alone (§382)", () => {
+  it("PUT /api/account/dashboard writes the caller's own membership, never in a preview", () => {
+    const route = read("src/app/api/account/dashboard/route.ts");
+    expect(route).toMatch(/if \(user\.previewedBy\) return apiError/);
+    expect(route).toMatch(/setMemberDashboard\(user\.membershipId, /);
+    // No member id is read from the request.
+    expect(route).not.toMatch(/memberId|membershipId:/);
+  });
+
+  it("is an additive column, read by /api/account", () => {
+    expect(read("prisma/schema.prisma")).toMatch(/dashboardLayout\s+Json\?/);
+    expect(read("src/app/api/account/route.ts")).toMatch(/myDashboard: normalizePersonalLayout\(/);
+  });
+
+  it("HQ shows the previewed role's dashboard in a preview, not the Admin's own", () => {
+    const src = read("src/components/app-overview.tsx");
+    expect(src).toMatch(/const resolved = live\s*\? resolveLayout\(baseLayout, account\.data\?\.myDashboard \?\? null\)/);
+    expect(src).toMatch(/const editFooter = live \?/);
   });
 });
