@@ -1152,6 +1152,7 @@ be resolved by reading. Do not renumber either one.
 - **§367** — Demo data names nobody real, old demo records can be cleared, and the Docs demo shows Press
 - **§368** — No side doors: one workspace gate for every way in, seat limits enforced, and a business can be suspended
 - **§369** — Isolation tests that prove writes, and a business can be exported and deleted
+- **§370** — The Team page is the chart, and a profile opens as a proper card
 - **§370** — Credit notes come off Billing, Care's embedding column is in the schema, /pulse-overview goes, and the Mac's to-dos are My work
 - **§371** — Dispatch gets its own page, and the old /app addresses are config redirects
 - **§372** — Other businesses' email gets its own sender, My work's Inbox is Unsorted, two dead tables go
