@@ -63,6 +63,8 @@ export type SettingsSectionId =
   | "privacy"
   // A billed business's owners only (§272)
   | "billing"
+  // Switch the business's products on and off (§379), Super Admin
+  | "features"
   // Back-compat: the old "workspace" mega-section
   | "workspace";
 
@@ -162,8 +164,11 @@ const GROUPS: SectionGroup[] = [
         icon: UserGroupIcon,
         // Billing sits here rather than in a row of its own: the rail stays at ten rows,
         // and only a billed business's owners ever see the tab (§272).
+        // Features sits here for the same reason (§379): it is about what the business can
+        // reach, the rail is at its cap, and only Super Admins see the tab.
         sections: [
           { id: "people", label: "People & access", adminOnly: true },
+          { id: "features", label: "Features", superAdminOnly: true },
           { id: "billing", label: "Billing", billingOnly: true },
         ],
       },

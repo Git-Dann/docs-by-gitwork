@@ -7,6 +7,7 @@
  * update. Avatar URL is the one piece of identity the user can override locally.
  */
 
+import { memberRoleLabel, normalizeRoleSettings } from "@/lib/roles";
 import { tidyPersonName } from "@/lib/person-name";
 import { NextRequest } from "next/server";
 import { z } from "zod";
@@ -79,7 +80,7 @@ export async function GET() {
     const workspace = membership
       ? await prisma.workspace.findUnique({
           where: { id: membership.workspaceId },
-          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, onboardingRequired: true },
+          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true },
         })
       : null;
 
@@ -107,6 +108,13 @@ export async function GET() {
         avatarUrl: mutableUser.avatarUrl ?? "",
         avatarPosition: mutableUser.avatarPosition ?? "",
         role: membership?.role ?? (session.user.role ?? "STAFF"),
+        // What this person's role is called in their business (§379): their own role's name,
+        // or a built-in role's, renamed or not.
+        roleLabel: memberRoleLabel(
+          normalizeRoleSettings(workspace?.roleSettings),
+          membership?.role ?? (session.user.role ?? "STAFF"),
+          membership?.customRole ?? null,
+        ),
         permissions:
           (membership?.permissions as string[] | null) ?? session.user.permissions ?? [],
         showDevRates: workspace?.showDevRates ?? false,

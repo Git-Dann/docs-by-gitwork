@@ -13,6 +13,7 @@ import { PeopleAccess } from "@/components/settings/people-shell";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { showsBilling } from "@/lib/billing-rules";
 import { BillingPanel } from "@/components/settings/billing-panel";
+import { FeaturesPanel } from "@/components/settings/features-panel";
 
 // Code-split the heavy (~2.3k-line) settings-panel module: each tab ships as its own
 // chunk, loaded only when that section is opened — so the default Account landing no
@@ -75,6 +76,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "dependencies", // what Foundry runs on and what's out of date (§252), Admin+
   "privacy",
   "billing", // a billed business's owners only (§272); 404 for everyone else
+  "features", // switch the business's products on and off (§379), Super Admin
   "workspace", // legacy
 ];
 
@@ -83,7 +85,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
 // workspace-toggle section to Super Admins internally.
 // Dispatch's four sections (settings, knowledge base, library, tuning) left for their own page at
 // /app/dispatch (§371); next.config.ts redirects their old URLs there, query string included.
-const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs"]);
+const SUPER_ADMIN_SECTIONS = new Set<SettingsSectionId>(["bank", "roles", "curator", "labs", "features"]);
 
 // Admin-or-above sections that are NOT per-role toggles (member management + legacy).
 // "people" (Members + the Roles tab) is admin-or-above; the Roles tab self-gates to Super Admin.
@@ -252,6 +254,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     title: "Dependencies",
     subtitle: "What Foundry runs on, and what's out of date.",
   },
+  features: {
+    title: "Features",
+    subtitle: "Switch whole products on or off for everyone in the business.",
+  },
   billing: {
     title: "Billing",
     subtitle: "Your plan, your free trial, and the card that pays for Foundry.",
@@ -378,6 +384,7 @@ export default async function SettingsSectionPage({
         {sectionId === "dependencies" ? <DependenciesPanel /> : null}
         {sectionId === "privacy" ? <PrivacySection /> : null}
         {sectionId === "billing" ? <BillingPanel /> : null}
+        {sectionId === "features" ? <FeaturesPanel /> : null}
         {sectionId === "workspace" ? <LegacyWorkspaceRedirect /> : null}
       </SettingsShell>
     </AppShell>

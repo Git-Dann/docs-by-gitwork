@@ -60,7 +60,7 @@ export function mcpToolModule(name: string): string | null {
 export async function mcpWorkspaceModules(workspaceId: string): Promise<string[] | null> {
   const ws = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { modulesRestricted: true, enabledModules: true },
+    select: { modulesRestricted: true, enabledModules: true, disabledModules: true },
   });
   return resolveWorkspaceModules(ws);
 }

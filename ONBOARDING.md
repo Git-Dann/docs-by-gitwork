@@ -150,7 +150,12 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
    ended up ungated. **If the page belongs to a module, also put its path in that module's entry
    in `src/lib/workspace-modules.ts`** — the switch for which modules a *business* has, checked
    before any role (a business without Pulse is refused Pulse even as its own Super Admin). A test
-   fails if a gated path has no module there.
+   fails if a gated path has no module there. A business can also switch a product off itself, in
+   Settings → People & access → Features (`Workspace.disabledModules`, §379): any `select` that
+   feeds `resolveWorkspaceModules` must read `disabledModules` too, or a switched-off product shows.
+   **Role names belong to the business, too (§379).** `STAFF` may be called "HR" and a business can
+   add roles of its own (`WorkspaceMember.customRole`), so print a role with
+   `useWorkspaceRoles().labelFor(role, customRole)`, never `roleLabel()` or a hard-coded "Staff".
 7. **The renderer is the limit — not the editor — and there are TWO of them.** Text fields store
    Markdown, and anything the renderer can't draw prints **verbatim on the client's document**.
    `renderLines` (`src/lib/markdown.tsx`) draws bold, italic, code, links and bulleted / numbered /

@@ -640,7 +640,7 @@ export function normalizeMatrix(raw: unknown): RoleMatrix {
   };
 }
 
-function expandAliases(ids: string[]): string[] {
+function expandAliases(ids: readonly string[]): string[] {
   const out: string[] = [];
   for (const id of ids) {
     const alias = LEGACY_PERMISSION_ALIASES[id];
@@ -653,7 +653,8 @@ function expandAliases(ids: string[]): string[] {
 /**
  * Resolve a member's effective permission ids.
  *   • SUPER_ADMIN → everything.
- *   • otherwise   → (matrix[role] ∪ grant) \ revoke, expanding legacy aliases,
+ *   • otherwise   → (base ∪ grant) \ revoke, expanding legacy aliases, where base is the
+ *                   member's custom role's permissions if they hold one, else matrix[role];
  *                   filtered to ids that still exist in the catalog, in catalog order.
  * Pure and dependency-free so it can run anywhere (edge included).
  */
@@ -661,9 +662,15 @@ export function resolveEffectivePermissions(
   role: string,
   matrix: RoleMatrix,
   overrides: PermissionOverrides,
+  /**
+   * A custom role's own permissions (§379, `customRoleBase` in src/lib/roles.ts). When given,
+   * they replace the matrix row as the base; undefined means "no custom role". A custom role
+   * can never sit on SUPER_ADMIN, so the bypass above still comes first.
+   */
+  customBase?: readonly string[],
 ): string[] {
   if (isSuperAdmin(role)) return [...ALL_PERMISSION_IDS];
-  const base = matrix[role as ConfigurableRoleId] ?? [];
+  const base = customBase ?? matrix[role as ConfigurableRoleId] ?? [];
   const set = new Set<string>(expandAliases(base));
   for (const g of expandAliases(overrides.grant)) set.add(g);
   for (const r of expandAliases(overrides.revoke)) set.delete(r);

@@ -31,7 +31,10 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
-vi.mock("@/server/permissions", () => ({ recomputeMember: vi.fn(async () => []) }));
+vi.mock("@/server/permissions", () => ({
+  recomputeMember: vi.fn(async () => []),
+  getRoleSettings: vi.fn(async () => ({ labels: {}, custom: [] })),
+}));
 vi.mock("@/server/seed-accounts", () => ({ seedAccountUserWhere: () => ({}), isSeedAccount: () => false }));
 vi.mock("@/server/auth/effective-user", () => ({
   ForbiddenError: class ForbiddenError extends Error {

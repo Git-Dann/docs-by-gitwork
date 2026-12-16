@@ -92,6 +92,7 @@ import type {
   TemplateSummary,
 } from "@/types/proposal";
 import type { RoleId, RoleMatrix } from "@/types/auth";
+import type { CustomRoleDef, RoleLevel, WorkspaceRole } from "@/lib/roles";
 import type {
   RateBillingPeriod,
   RateCardPeopleResponse,
@@ -3438,6 +3439,57 @@ export function updateRolePermissions(matrix: RoleMatrix): Promise<{ matrix: Rol
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify(matrix),
+  });
+}
+
+// ─── A business's own roles (§379) ──────────────────────────────────────────
+export type WorkspaceRoleRow = WorkspaceRole & { members?: number };
+
+export function getWorkspaceRoles(): Promise<{ roles: WorkspaceRoleRow[] }> {
+  return apiFetch("/api/roles");
+}
+
+export function createWorkspaceRole(input: {
+  label: string;
+  description?: string;
+  level: RoleLevel;
+  permissions: string[];
+}): Promise<{ role: CustomRoleDef }> {
+  return apiFetch("/api/roles", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+export function updateWorkspaceRole(
+  key: string,
+  input: { label?: string; description?: string; permissions?: string[]; archived?: boolean },
+): Promise<unknown> {
+  return apiFetch(`/api/roles/${encodeURIComponent(key)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(input),
+  });
+}
+
+// ─── Settings → Features: the business's products, on or off (§379) ─────────
+export interface WorkspaceFeatureRow {
+  id: string;
+  label: string;
+  description: string;
+  on: boolean;
+}
+
+export function getWorkspaceFeatures(): Promise<{ features: WorkspaceFeatureRow[] }> {
+  return apiFetch("/api/settings/features");
+}
+
+export function updateWorkspaceFeatures(disabled: string[]): Promise<{ features: WorkspaceFeatureRow[] }> {
+  return apiFetch("/api/settings/features", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ disabled }),
   });
 }
 

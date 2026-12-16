@@ -23,14 +23,13 @@ import { getRolePermissions, listMemberClients, setMemberClients } from "@/lib/a
 import {
   ALL_PERMISSION_IDS,
   PERMISSION_CATALOG,
-  ROLES,
   canManageRole,
   isSuperAdmin,
-  roleLabel,
   type ConfigurableRoleId,
-  type RoleId,
   type RoleMatrix,
 } from "@/types/auth";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
+import { isBuiltInRoleId, memberRoleKey } from "@/lib/roles";
 
 function sameSet(a: ReadonlySet<string>, b: ReadonlySet<string>): boolean {
   if (a.size !== b.size) return false;
@@ -56,7 +55,10 @@ export function MemberAccessModal({
   const isSelf = member.user.email === session?.user?.email;
   const name = member.user.name ?? member.user.email;
 
-  const [role, setRole] = useState<RoleId>((member.role as RoleId) ?? "STAFF");
+  // A role KEY: a built-in id, or one of the business's own roles (§379).
+  const memberKey = memberRoleKey(member.role, member.customRole);
+  const [role, setRole] = useState<string>(memberKey);
+  const { roles, labelFor, assignableBy } = useWorkspaceRoles();
   // The member's effective (resolved) permission set: what they can actually do.
   const [effective, setEffective] = useState<Set<string>>(() => new Set(member.permissions ?? []));
   const [matrix, setMatrix] = useState<RoleMatrix | null>(null);
@@ -69,7 +71,7 @@ export function MemberAccessModal({
   const isSuper = isSuperAdmin(role);
   // Roles this actor may assign (never above their own). The current role is always
   // listed so the select never shows a value it doesn't contain.
-  const assignableRoles = ROLES.filter((r) => canManageRole(actorRole, r.id));
+  const assignableRoles = assignableBy(actorRole);
   const presets = START_FROM_PRESETS.filter((p) => canManageRole(actorRole, p.role));
 
   useEffect(() => {
@@ -88,9 +90,13 @@ export function MemberAccessModal({
 
   /** The permissions a role grants by default (Super Admin = everything). */
   const roleDefault = useCallback(
-    (r: RoleId): Set<string> =>
-      r === "SUPER_ADMIN" ? new Set(ALL_PERMISSION_IDS) : new Set(matrix ? matrix[r as ConfigurableRoleId] : []),
-    [matrix],
+    (r: string): Set<string> => {
+      if (r === "SUPER_ADMIN") return new Set(ALL_PERMISSION_IDS);
+      if (isBuiltInRoleId(r)) return new Set(matrix ? matrix[r as ConfigurableRoleId] : []);
+      // One of the business's own roles: its own list, not its level's matrix row.
+      return new Set(roles.find((x) => x.key === r)?.permissions ?? []);
+    },
+    [matrix, roles],
   );
 
   // Client assignments: only used when "Every client" is off.
@@ -158,7 +164,7 @@ export function MemberAccessModal({
 
   // Changing the role resets the ticks to that role's defaults (a clean slate); the
   // admin can then change individual permissions as overrides.
-  function changeRole(next: RoleId) {
+  function changeRole(next: string) {
     setRole(next);
     setAppliedPreset(null);
     setEffective(next === "SUPER_ADMIN" ? new Set(ALL_PERMISSION_IDS) : roleDefault(next));
@@ -173,7 +179,7 @@ export function MemberAccessModal({
   }
 
   const dirty =
-    role !== member.role ||
+    role !== memberKey ||
     !sameSet(effective, new Set(member.permissions ?? [])) ||
     (restrictedToClients && !sameSet(clientIds, initialClientIds));
 
@@ -225,9 +231,9 @@ export function MemberAccessModal({
   const base = roleDefault(role);
   const isChanged = (id: string) => !isSuper && effective.has(id) !== base.has(id);
   const changeCount = isSuper ? 0 : ALL_PERMISSION_IDS.filter(isChanged).length;
-  const roleOptions = assignableRoles.some((r) => r.id === role)
+  const roleOptions = assignableRoles.some((r) => r.key === role)
     ? assignableRoles
-    : [...ROLES.filter((r) => r.id === role), ...assignableRoles];
+    : [{ key: role, label: labelFor(member.role, member.customRole), level: member.role, builtIn: !member.customRole }, ...assignableRoles];
 
   return (
     <Modal
@@ -266,17 +272,17 @@ export function MemberAccessModal({
               id="member-access-role"
               className="app-select w-full text-base sm:text-sm"
               value={role}
-              onChange={(e) => changeRole(e.target.value as RoleId)}
+              onChange={(e) => changeRole(e.target.value)}
               disabled={saving}
             >
               {roleOptions.map((r) => (
-                <option key={r.id} value={r.id} disabled={!canManageRole(actorRole, r.id)}>
+                <option key={r.key} value={r.key} disabled={!canManageRole(actorRole, r.level)}>
                   {r.label}
                 </option>
               ))}
             </select>
             <p className="mt-1.5 text-xs text-[var(--text-4)]">
-              {ROLES.find((r) => r.id === role)?.description ?? roleLabel(role)}
+              {roles.find((r) => r.key === role)?.description || labelFor(role, role)}
             </p>
           </div>
           {presets.length > 0 ? (

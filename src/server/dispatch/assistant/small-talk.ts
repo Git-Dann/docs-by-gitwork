@@ -22,7 +22,7 @@ import { DISPATCH_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { describeAiError } from "@/lib/ai-error-words";
-import { ROLES } from "@/types/auth";
+import { roleLabelForMember } from "@/server/roles";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { toolDefinitions } from "./tools";
 
@@ -76,7 +76,7 @@ export async function chatWithoutClient(input: {
               type: "text",
               text: noClientContext({
                 askerName: input.user.name ?? input.user.email,
-                roleLabel: ROLES.find((r) => r.id === input.user.role)?.label ?? input.user.role,
+                roleLabel: await roleLabelForMember(input.user),
                 askerTitle: people.askerTitle,
                 leadership: people.leadership,
                 memories: memories.map((m) => m.text),

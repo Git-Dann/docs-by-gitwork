@@ -38,7 +38,7 @@ import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { describeAiError } from "@/lib/ai-error-words";
 import { taskRef } from "@/lib/format";
-import { ROLES } from "@/types/auth";
+import { roleLabelForMember } from "@/server/roles";
 import type { DispatchScope } from "./scope";
 import { runTool, toolDefinitions, toolStatus, type ProposedActionCard, type ToolOutcome, type ToolImage, type ToolSource } from "./tools";
 
@@ -198,7 +198,7 @@ export async function runTurn(
       type: "text",
       text: chatContext({
         askerName: scope.user.name ?? scope.user.email,
-        roleLabel: ROLES.find((r) => r.id === scope.user.role)?.label ?? scope.user.role,
+        roleLabel: await roleLabelForMember(scope.user),
         askerTitle: people.askerTitle,
         leadership: people.leadership,
         // Not in a channel: an admin's whole-workspace view isn't for everyone reading it.

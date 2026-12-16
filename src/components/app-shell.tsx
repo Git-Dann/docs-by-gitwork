@@ -39,6 +39,7 @@ import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-cont
 import { avatarPosition, resolveAvatar } from "@/lib/avatar";
 import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { useViewAs, type ViewAsRole, type ViewAsUser } from "@/lib/view-as";
 import { listTeamMembers } from "@/lib/api";
@@ -814,6 +815,9 @@ function ProfileMenu({
   collapsed?: boolean;
 }) {
   const { data: session } = useSession();
+  // What this business calls its roles (§379). A guest may not read the list; the built-in
+  // names stand in.
+  const { labelFor } = useWorkspaceRoles({ enabled: !!session?.user && !isExternalRole(session.user.role) });
   const accountQuery = useAccount();
   const account = accountQuery.data;
   const [open, setOpen] = useState(false);
@@ -957,10 +961,10 @@ function ProfileMenu({
                   >
                     {viewAsUser?.name ??
                       (viewAs === "STAFF"
-                        ? "Staff"
+                        ? labelFor("STAFF")
                         : viewAs === "DEVELOPER"
-                          ? "Developer"
-                          : "Super Admin (you)")}
+                          ? labelFor("DEVELOPER")
+                          : `${labelFor("SUPER_ADMIN")} (you)`)}
                   </span>
                 </span>
                 <ChevronUpDownIcon className="h-4 w-4 shrink-0 text-[var(--text-4)]" />
@@ -1040,7 +1044,7 @@ function ProfileMenu({
                       {teammateMembers.map((m) => {
                         const label = m.name ?? m.email;
                         const perms = m.permissions as string[];
-                        const roleTag = m.role === "STAFF" ? "Staff" : "Developer";
+                        const roleTag = labelFor(m.role);
                         const modules = perms.length === 0 ? "no modules" : `${perms.length} module${perms.length !== 1 ? "s" : ""}`;
                         return (
                           <option key={m.memberId} value={label}>
@@ -1059,7 +1063,7 @@ function ProfileMenu({
                   Preset roles
                 </p>
                 {(["STAFF", "DEVELOPER"] as const).map((role) => {
-                  const label = role === "STAFF" ? "Staff" : "Developer";
+                  const label = labelFor(role);
                   const desc = role === "STAFF" ? "All modules, no admin tools" : "Task board + assigned clients only";
                   const active = viewAs === role;
                   return (

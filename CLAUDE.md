@@ -1161,3 +1161,4 @@ be resolved by reading. Do not renumber either one.
 - **§376** — The AI budget's hard stop covers every AI call, and every provider's spend counts
 - **§377** — The pre-deploy snapshot reaches the database by its container name
 - **§378** — The deploy stops using `docker exec`, which doesn't work on the VPS
+- **§379** — Roles are the business's own: rename them, add them, and switch products off

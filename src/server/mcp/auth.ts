@@ -3,6 +3,7 @@
 // already understands — so per-user scoping (ClientAssignment / canManage…)
 // applies automatically.
 
+import { customRoleBase, normalizeRoleSettings } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { validateAccessToken } from "@/server/oauth";
 import { findActiveMembershipIn, findHomeMembership } from "@/server/auth/home-membership";
@@ -87,7 +88,12 @@ export async function resolveEffectiveUserById(
 
   const matrix = normalizeMatrix(membership.workspace?.rolePermissions);
   const overrides = normalizeOverrides(membership.permissionOverrides);
-  const permissions = resolveEffectivePermissions(membership.role, matrix, overrides);
+  const permissions = resolveEffectivePermissions(
+    membership.role,
+    matrix,
+    overrides,
+    customRoleBase(normalizeRoleSettings(membership.workspace?.roleSettings), membership.customRole),
+  );
 
   return {
     id: user.id,

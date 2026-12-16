@@ -314,7 +314,7 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
           ? resolveWorkspaceModules(
               await prisma.workspace.findUnique({
                 where: { id: membership.workspaceId },
-                select: { modulesRestricted: true, enabledModules: true },
+                select: { modulesRestricted: true, enabledModules: true, disabledModules: true },
               }),
             )
           : null;

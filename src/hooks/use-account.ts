@@ -18,6 +18,8 @@ export interface AccountProfile {
   /** CSS object-position for the avatar crop (e.g. "50% 30%"). "" → centred. */
   avatarPosition: string;
   role: string;
+  /** What the role is called in this business (§379). Optional for older caches. */
+  roleLabel?: string;
   permissions: string[];
   showDevRates: boolean;
   /** Workspace master switch for backing up Docs + client archives to Google Drive. */

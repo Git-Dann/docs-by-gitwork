@@ -321,6 +321,10 @@ model Workspace {
   /// only `enabledModules`, refused even to the workspace's own Super Admins.
   modulesRestricted           Boolean                    @default(false)
   enabledModules              String[]                   @default([])
+  /// Products this business's Super Admins have switched OFF in Settings → Features (§379).
+  /// Applies on top of the plan above: effective = (every module, or enabledModules) − this.
+  /// Empty = nothing switched off. Unlike modulesRestricted, the business edits it itself.
+  disabledModules             String[]                   @default([])
   /// May this workspace fall back on the SERVER's AI keys (ANTHROPIC_API_KEY …)?
   /// true for every workspace that existed before the switch (Gitwork). A new business
   /// is created with false, so it only ever spends its own keys. src/server/ai-keys.ts.
@@ -465,6 +469,12 @@ model Workspace {
   /// Edited only by Super Admins via /app/settings/roles. A member's resolved
   /// `WorkspaceMember.permissions` is recomputed from this matrix + their overrides.
   rolePermissions             Json?
+  /// The business's own roles and role names (§379, src/lib/roles.ts). Shape:
+  /// { labels: { [builtInRoleId]: { label?, description? } },
+  ///   custom: [{ key, label, description, level, permissions[], createdAt, archivedAt? }] }.
+  /// `labels` renames a built-in role (the stored id never changes); `custom` are roles a
+  /// Super Admin added, each sitting on a built-in `level` that carries its rank. Null → none.
+  roleSettings                Json?
   // ── MCP / Claude integration (Phase 3) ──────────────────────────────
   /// Workspace-level master switch for the in-app MCP route at /api/mcp.
   /// Off by default — a Super Admin flips this on in Settings → MCP before
@@ -619,6 +629,11 @@ model WorkspaceMember {
   /// Lets a Super Admin make exceptions (e.g. give one developer code.viewRates)
   /// without changing the whole role. Empty object → pure role inheritance.
   permissionOverrides Json      @default("{}")
+  /// A role the business added itself (a key in Workspace.roleSettings.custom, §379). Null →
+  /// the member holds the built-in `role`. When set, `role` holds the custom role's level, so
+  /// every rank check (isAtLeast, canManageRole) keeps working, and the custom role's own
+  /// permissions replace the matrix row as the base. A key that no longer exists grants nothing.
+  customRole          String?
   /// Per-dev defaults for the per-client "Push to Slack" composer (Tasks page).
   /// Shape: { detail, statusGroups[], excludedCategoryIds[], defaultNote }. Null →
   /// no saved defaults yet (composer falls back to DEFAULT_PUSH_PREFS). Tasks-page

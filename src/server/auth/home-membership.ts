@@ -61,9 +61,10 @@ export async function findHomeMembership(userId: string, preferredWorkspaceId?: 
       role: true,
       permissions: true,
       permissionOverrides: true,
+      customRole: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true, ...BILLING_STATE_SELECT } },
+      workspace: { select: { slug: true, rolePermissions: true, roleSettings: true, modulesRestricted: true, enabledModules: true, disabledModules: true, ...BILLING_STATE_SELECT } },
     },
   });
   return chooseMembership(memberships, preferredWorkspaceId);
@@ -97,9 +98,10 @@ export async function findActiveMembershipIn(userId: string, workspaceId: string
       role: true,
       permissions: true,
       permissionOverrides: true,
+      customRole: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, modulesRestricted: true, enabledModules: true, ...BILLING_STATE_SELECT } },
+      workspace: { select: { slug: true, rolePermissions: true, roleSettings: true, modulesRestricted: true, enabledModules: true, disabledModules: true, ...BILLING_STATE_SELECT } },
     },
   });
   return membership && isActiveMember(membership) ? membership : null;

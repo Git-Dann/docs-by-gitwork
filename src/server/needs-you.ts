@@ -79,7 +79,7 @@ export async function loadNeedsYou(
   // module's pages, so its source is never read either.
   const ws = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { modulesRestricted: true, enabledModules: true },
+    select: { modulesRestricted: true, enabledModules: true, disabledModules: true },
   });
   const modules = resolveWorkspaceModules(ws);
   const has = (id: string) => hasPermission(user, id) && workspaceHasModule(id, modules);
