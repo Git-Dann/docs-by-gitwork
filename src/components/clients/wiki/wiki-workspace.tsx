@@ -984,7 +984,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const setBoardEnabled = useSetWikiBoardEnabled(slug);
   const setDashboardDefault = useSetWikiDashboardDefault(slug);
   const { canManageClients, role, permissions } = usePermissions();
-  // Invoices (§389): Admins and above, and anyone granted `clients.viewFinancials` (HR). Not the
+  // Invoices (§390): Admins and above, and anyone granted `clients.viewFinancials` (HR). Not the
   // "Developer rates" switch, which hides rates; invoices are billing. The server refuses
   // everyone else whatever this says.
   const seesMoney = teamSeesInvoices(role, permissions);
@@ -1141,7 +1141,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     wikiShareOn
       ? availableSections
       : (Object.keys(wiki.pageShares ?? {}) as WikiSection[])
-  // Never Invoices: the whole-wiki link doesn't open it (§389), so it isn't marked as shared.
+  // Never Invoices: the whole-wiki link doesn't open it (§390), so it isn't marked as shared.
   ).filter((section) => section !== "settings" && section !== "invoices");
 
   // Switched on, but with nothing in it — so the client's link leaves it out. The same rule
@@ -2300,7 +2300,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
         <CourseApiIntakeModal slug={slug} onClose={() => setShowCourseApi(false)} />
       )}
 
-      {/* Add New → Invoices (§389): switching it on needs a folder, so it opens the settings. */}
+      {/* Add New → Invoices (§390): switching it on needs a folder, so it opens the settings. */}
       {invoicesSetupOpen && seesMoney ? (
         <WikiInvoicesSettingsDialog slug={slug} onClose={() => setInvoicesSetupOpen(false)} />
       ) : null}

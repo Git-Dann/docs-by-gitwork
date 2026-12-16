@@ -1,5 +1,5 @@
 /**
- * Invoices in a client's wiki (§389) — a Drive folder of the client's invoices, read live.
+ * Invoices in a client's wiki (§390) — a Drive folder of the client's invoices, read live.
  *
  * ⚠️ This is money, so it is walled off from the rest of the wiki on purpose:
  *   - **Inside Foundry**: Admins and above, as for Press invoices, and anyone granted

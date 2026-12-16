@@ -90,7 +90,7 @@ export function WikiPublicView({
   /** The share token from the URL — used to authenticate mutations on the public view. */
   token: string;
   /**
-   * Whether THIS viewer sees Invoices (§389), decided by the share page for the person looking:
+   * Whether THIS viewer sees Invoices (§390), decided by the share page for the person looking:
    * a signed-in client user ticked for it, or a member who sees money. Never from the DTO, which
    * every client user of the wiki gets alike. The invoice routes check again on every read.
    */

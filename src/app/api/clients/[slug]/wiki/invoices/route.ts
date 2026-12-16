@@ -1,5 +1,5 @@
 /**
- * GET /api/clients/{slug}/wiki/invoices — the client's invoices, for the team's wiki (§389).
+ * GET /api/clients/{slug}/wiki/invoices — the client's invoices, for the team's wiki (§390).
  *
  * The invoices gate (`teamSeesInvoices`): Admins and above, and `clients.viewFinancials` (HR); anyone else gets a 404
  * (`resolveInternalInvoices`). Read with the same Google sign-in the client's copy uses, so

@@ -1,5 +1,5 @@
 /**
- * GET /api/wiki/{token}/invoices/file/{fileId}[?inline=1] — one invoice for the client (§389).
+ * GET /api/wiki/{token}/invoices/file/{fileId}[?inline=1] — one invoice for the client (§390).
  * The same gate as the list (`resolveTokenInvoicesAccess`), and only a file under the invoices
  * folder. PDFs open inline for the preview; anything else downloads.
  */

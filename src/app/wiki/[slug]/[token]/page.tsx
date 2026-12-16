@@ -135,7 +135,7 @@ export default async function PublicWikiPage({
   });
   const { identity } = await loadWorkspaceBrand(owner?.client.workspaceId);
   const powered = poweredByLabel(identity);
-  // Invoices are per person (§389), never part of the wiki everyone on this link gets: a client
+  // Invoices are per person (§390), never part of the wiki everyone on this link gets: a client
   // user ticked for them, or a member who sees money. A one-page share never carries them.
   const invoices = onlySection ? false : await shareViewerSeesInvoices(resolved.wiki.id, cookieValue);
 

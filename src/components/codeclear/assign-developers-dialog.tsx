@@ -8,11 +8,15 @@
  * Lists developers with a Foundry login only (`signedIn`), the same as Pipeline. Ticking keeps
  * every other client the developer is on: it adds or ends just this one placement, through the
  * same `current-clients` route Pipeline's drag uses (gated by `code.manage`).
+ *
+ * Two columns since §389, like Edit client: a rail (who's on it, everyone, then each stack) and
+ * the list beside it at one height, two to a row, so twenty developers aren't one long scroll.
  */
 
 import { useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { CheckIcon, MagnifyingGlassIcon } from "@heroicons/react/24/outline";
+import { SectionRail, type RailItem } from "@/components/ui/section-rail";
 import { Modal } from "@/components/ui/modal";
 import { Avatar } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
@@ -37,15 +41,54 @@ export function AssignDevelopersDialog({
   clientSlug?: string;
 }) {
   const a = useAssignDevelopers(clientId, clientSlug);
+  const [view, setView] = useState<string>(ALL);
+  const searching = a.q.trim() !== "";
+  const stacks = useMemo(() => {
+    const n = new Map<string, number>();
+    for (const d of a.all) n.set(stackOf(d), (n.get(stackOf(d)) ?? 0) + 1);
+    return [...n.entries()].sort((x, y) => y[1] - x[1] || x[0].localeCompare(y[0]));
+  }, [a.all]);
+  const items: RailItem[] = [
+    { id: ON, label: `On ${clientName}`, badge: a.count },
+    { id: ALL, label: "Everyone", badge: a.all.length },
+    ...stacks.map(([stack, n]) => ({ id: `stack:${stack}`, label: stack, badge: n })),
+  ];
+  // A search looks through everyone; the rail picks a slice otherwise.
+  const rows = searching
+    ? a.shown
+    : view === ON
+      ? a.shown.filter(a.onClient)
+      : view.startsWith("stack:")
+        ? a.shown.filter((d) => stackOf(d) === view.slice(6))
+        : a.shown;
   return (
-    <Modal open={open} onClose={onClose} title={`Developers on ${clientName}`} panelClassName="flex w-full max-w-lg flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-4rem)]">
-      <div className="shrink-0 border-b border-[var(--border-2)] px-4 py-3">
-        <AssignDevelopersSearch a={a} clientName={clientName} />
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={`Developers on ${clientName}`}
+      panelClassName="flex w-full max-w-4xl flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]"
+    >
+      <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
+        <SectionRail
+          label="Developers"
+          items={items}
+          active={searching ? "" : view}
+          onSelect={(id) => {
+            setView(id);
+            a.setQ("");
+          }}
+          footer={<p className="text-[11px] leading-4 text-[var(--text-4)]">Tick to add, untick to end. Other clients they&rsquo;re on stay as they are.</p>}
+        />
+        <div className="flex min-h-0 flex-1 flex-col sm:h-[540px]">
+          <div className="shrink-0 px-5 pb-3 pt-4 sm:px-6">
+            <AssignDevelopersSearch a={a} clientName={clientName} count={false} />
+          </div>
+          <div className="min-h-0 flex-1 overflow-y-auto px-5 pb-5 sm:px-6">
+            <AssignDevelopersRows a={a} clientId={clientId} rows={rows} grid empty={view === ON && !searching ? `Nobody on ${clientName} yet. Pick from Everyone.` : undefined} />
+          </div>
+        </div>
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto">
-        <AssignDevelopersRows a={a} clientId={clientId} />
-      </div>
-      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-2)] px-4 py-3">
+      <div className="flex shrink-0 items-center justify-between gap-3 border-t border-[var(--border-2)] px-5 py-3.5 sm:px-6">
         <p className="min-w-0 text-[12px] text-rose-700" role={a.error ? "alert" : undefined}>
           {a.error ?? ""}
         </p>
@@ -56,6 +99,10 @@ export function AssignDevelopersDialog({
     </Modal>
   );
 }
+
+const ON = "on";
+const ALL = "all";
+const stackOf = (d: CodeClearCandidateListItem) => d.primaryStack?.trim() || "Developer";
 
 /**
  * The same list inside another form, e.g. Portal's Edit client (§361). Each tick saves at once,
@@ -133,10 +180,10 @@ function useAssignDevelopers(clientId: string, clientSlug?: string) {
     }
   }
 
-  return { query, q, setQ, shown, count, onClient, toggle, busy, error, isLoading: query.isLoading };
+  return { query, q, setQ, all: devs, shown, count, onClient, toggle, busy, error, isLoading: query.isLoading };
 }
 
-function AssignDevelopersSearch({ a, clientName }: { a: Assign; clientName: string }) {
+function AssignDevelopersSearch({ a, clientName, count = true }: { a: Assign; clientName: string; /** The dialog's rail says it already. */ count?: boolean }) {
   return (
     <div className="space-y-2">
       <label className="relative block">
@@ -150,25 +197,41 @@ function AssignDevelopersSearch({ a, clientName }: { a: Assign; clientName: stri
           className="app-input w-full pl-9"
         />
       </label>
-      <p className="text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-        {a.count} on {clientName} · tick to add, untick to end
-      </p>
+      {count ? (
+        <p className="text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+          {a.count} on {clientName} · tick to add, untick to end
+        </p>
+      ) : null}
     </div>
   );
 }
 
-function AssignDevelopersRows({ a, clientId }: { a: Assign; clientId: string }) {
+function AssignDevelopersRows({
+  a,
+  clientId,
+  rows = a.shown,
+  grid = false,
+  empty,
+}: {
+  a: Assign;
+  clientId: string;
+  /** A slice of the list (the dialog's rail); the whole list by default. */
+  rows?: CodeClearCandidateListItem[];
+  /** Two to a row, as cards, in the wide dialog. */
+  grid?: boolean;
+  empty?: string;
+}) {
   if (a.isLoading) return <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">Loading developers…</p>;
-  if (a.shown.length === 0) {
+  if (rows.length === 0) {
     return (
       <p className="px-4 py-8 text-center text-sm text-[var(--text-4)]">
-        {a.q ? "Nobody matches that." : "No developers with a Foundry login yet. Add them in Staff."}
+        {a.q ? "Nobody matches that." : (empty ?? "No developers with a Foundry login yet. Add them in Staff.")}
       </p>
     );
   }
   return (
-    <ul className="divide-y divide-[var(--border-3)]">
-      {a.shown.map((d) => {
+    <ul className={grid ? "grid gap-2 sm:grid-cols-2" : "divide-y divide-[var(--border-3)]"}>
+      {rows.map((d) => {
         const on = a.onClient(d);
         const elsewhere = d.currentClients.filter((c) => c.id !== clientId).map((c) => c.name);
         return (
@@ -179,7 +242,9 @@ function AssignDevelopersRows({ a, clientId }: { a: Assign; clientId: string }) 
               aria-checked={on}
               disabled={a.busy === d.id}
               onClick={() => a.toggle(d)}
-              className="flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[var(--surface-1)] disabled:opacity-60"
+              className={`flex min-h-[56px] w-full items-center gap-3 px-4 py-2.5 text-left transition hover:bg-[var(--surface-1)] disabled:opacity-60 ${
+                grid ? `rounded-[12px] border ${on ? "border-[var(--brand-400)] bg-[var(--brand-50)]" : "border-[var(--border-2)]"}` : ""
+              }`}
             >
               <Avatar src={d.photoUrl ?? d.avatarUrl} name={d.name} size={36} />
               <span className="min-w-0 flex-1">

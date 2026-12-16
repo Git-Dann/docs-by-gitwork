@@ -12,7 +12,7 @@ import {
   type WikiInvoice,
 } from "@/lib/wiki-invoices";
 
-/** §389: who opens Invoices, and what a file name tells the page. */
+/** §390: who opens Invoices, and what a file name tells the page. */
 
 describe("teamSeesInvoices — inside the business", () => {
   it("Admins and Super Admins see invoices, as for Press invoices", () => {

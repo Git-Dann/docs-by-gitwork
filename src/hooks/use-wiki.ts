@@ -1366,7 +1366,7 @@ export function useSetWikiTextPagesEnabled(slug: string) {
   });
 }
 
-/* ── Invoices (§389) ── */
+/* ── Invoices (§390) ── */
 
 function invoicesKey(target: InvoicesTarget) {
   return ["wiki-invoices", target.mode, target.mode === "internal" ? target.slug : target.token] as const;

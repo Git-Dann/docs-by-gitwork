@@ -3,7 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
 /**
- * Invoices (§389) are money, so the page is walled off from the rest of the wiki. Each of these
+ * Invoices (§390) are money, so the page is walled off from the rest of the wiki. Each of these
  * walls is a list entry or a line that's easy to "tidy" away, and none is a compile error:
  *
  *   - it can't be shared on its own (not in SHAREABLE_SECTIONS or the share labels);
@@ -38,7 +38,7 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-describe("Invoices stay behind their own gate (§389)", () => {
+describe("Invoices stay behind their own gate (§390)", () => {
   it("can't be shared as a page of its own", () => {
     const wiki = read("server/wiki.ts");
     expect(declBlock(wiki, "const SHAREABLE_SECTIONS = [")).not.toContain('"invoices"');

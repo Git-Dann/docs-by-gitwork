@@ -2681,7 +2681,7 @@ export async function setWikiDriveEnabled(slug: string, enabled: boolean): Promi
   });
 }
 
-/* ── Invoices in a client's wiki (§389) ── */
+/* ── Invoices in a client's wiki (§390) ── */
 
 /** Which side is asking: the team's wiki (by slug) or the client's link (by token). */
 export type InvoicesTarget = { mode: "internal"; slug: string } | { mode: "public"; token: string };

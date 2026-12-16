@@ -536,7 +536,7 @@ export interface WikiDTO {
   /** The files in the client's linked Google Drive folder — see src/server/wiki-drive.ts. */
   drive: WikiDriveSection;
   /**
-   * Whether the Invoices page is switched on (§389). Only the switch: the list, the folder and
+   * Whether the Invoices page is switched on (§390). Only the switch: the list, the folder and
    * who reads it load through the invoices routes, behind their own gate (Admins and HR), and never ride in here.
    * Always false in the client's copy; the share page works out per viewer whether to show it.
    */

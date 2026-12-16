@@ -1,6 +1,6 @@
 /**
  * GET /api/clients/{slug}/wiki/invoices/file/{fileId}[?inline=1] — one invoice, for the team's
- * wiki (§389). The invoices gate (Admins and HR), and only a file under the invoices folder (`readInvoiceFile`).
+ * wiki (§390). The invoices gate (Admins and HR), and only a file under the invoices folder (`readInvoiceFile`).
  */
 import { NextRequest } from "next/server";
 import { apiError, fromError } from "@/lib/api-response";

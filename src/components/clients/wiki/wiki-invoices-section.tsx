@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * Invoices (§389): the client's invoices, from a Drive folder, on their wiki.
+ * Invoices (§390): the client's invoices, from a Drive folder, on their wiki.
  *
  * One component for both views. The team (Admins and above, and `clients.viewFinancials` for HR) gets
  * Settings in the page header; the client (a signed-in wiki user ticked "Sees invoices") gets

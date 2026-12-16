@@ -1,5 +1,5 @@
 /**
- * Invoices in a client's wiki (§389): the rules, pure, for the server and the page alike.
+ * Invoices in a client's wiki (§390): the rules, pure, for the server and the page alike.
  *
  * Two things live here and nowhere else:
  *   1. **Who may see them** (`teamSeesInvoices`, `invoiceAccess`). Inside Foundry, Admins and
@@ -15,7 +15,7 @@ import { isAtLeast, isExternalRole } from "@/types/auth";
 /* ── who may see them ── */
 
 /**
- * Who inside the business opens Invoices (§389, Dan 16 Dec 2026): Admins and above, as for
+ * Who inside the business opens Invoices (§390, Dan 16 Dec 2026): Admins and above, as for
  * Press invoices, plus anyone granted `clients.viewFinancials` (HR holds it). Never an external
  * role, whatever it was granted. Not the "Developer rates" switch: that hides rates, not billing.
  * One rule for the routes, the share page and the team's nav.

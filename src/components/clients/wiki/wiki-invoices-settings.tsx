@@ -1,7 +1,7 @@
 "use client";
 
 /**
- * The Invoices page's settings (§389) — team only: Admins and HR (`teamSeesInvoices`), checked on the server.
+ * The Invoices page's settings (§390) — team only: Admins and HR (`teamSeesInvoices`), checked on the server.
  *
  * The wiki's two-column dialog (the shape the Running costs editor uses): the rail on the left,
  * the thing picked on the right. Pinned at the top, the Drive folder; under it, every person who

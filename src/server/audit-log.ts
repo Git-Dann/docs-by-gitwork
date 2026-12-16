@@ -77,7 +77,7 @@ export type AuditAction =
   | "settings.hr.coverage.updated"
   // §381: a Super Admin changed (or reset) a role's HQ dashboard (Settings → Roles).
   | "roles.dashboard.updated"
-  // §389: a client's wiki Invoices page set up, switched off, or a client user ticked/unticked.
+  // §390: a client's wiki Invoices page set up, switched off, or a client user ticked/unticked.
   | "wiki.invoices.setup"
   | "wiki.invoices.off"
   | "wiki.invoices.viewer.added"

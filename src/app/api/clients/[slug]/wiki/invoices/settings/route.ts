@@ -1,5 +1,5 @@
 /**
- * The Invoices page's settings (§389), for the team only: the invoices gate (`teamSeesInvoices`, Admins and HR) on every method.
+ * The Invoices page's settings (§390), for the team only: the invoices gate (`teamSeesInvoices`, Admins and HR) on every method.
  *
  *   GET    — the folder, whose Google account reads it, and which client users see invoices.
  *   PUT    — { folderUrl }: save the folder and switch the page on, read with the CALLER's

@@ -443,7 +443,7 @@ export function WikiSidebar({
           navItem("comparisons", "Comparisons", <TableCellsIcon />),
           navItem("estimates", "Estimates", <CalculatorIcon />),
           navItem("costs", "Running costs", <BanknotesIcon />),
-          // Only ever in `availableSections` for someone who may see money (§389); deliberately
+          // Only ever in `availableSections` for someone who may see money (§390); deliberately
           // NOT in the default fallback list above, so a caller that passes no list never shows it.
           navItem("invoices", "Invoices", <DocumentCurrencyPoundIcon />),
         ])}

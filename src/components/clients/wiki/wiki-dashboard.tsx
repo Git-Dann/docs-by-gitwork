@@ -326,7 +326,7 @@ export function WikiDashboard({
     // page/content means the button stays hidden.
     .filter((s) => s !== "monitors" || activeMonitors.length > 0)
     .filter((s) => s !== "documents" || wiki.documents.documents.length > 0)
-    // No Invoices card (§389): the dashboard's arrangement is saved for everyone who opens the
+    // No Invoices card (§390): the dashboard's arrangement is saved for everyone who opens the
     // wiki, and invoices are for some of them. Nor is there a figure to show without a Drive read.
     .filter((s) => s !== "invoices");
 

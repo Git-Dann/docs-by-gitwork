@@ -1,5 +1,5 @@
 /**
- * GET /api/wiki/{token}/invoices — the client's invoices, on their wiki (§389).
+ * GET /api/wiki/{token}/invoices — the client's invoices, on their wiki (§390).
  *
  * The whole-wiki link, then a signed-in client user ticked "Sees invoices", or a signed-in
  * member who sees invoices (Admins and HR). The link alone gets a 401 that says to sign in; anyone signed in who

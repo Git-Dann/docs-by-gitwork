@@ -6913,7 +6913,31 @@ bottom: "if we can help it i don't want scrolling".
 
 Tests: `src/lib/__tests__/wiki-team-about.test.ts` (cuts only after a word, no "…" when nothing
 is left off, no dangling comma or dash) and a centring case in `wiki-team.test.ts`.
-## §389 — Invoices in a client's wiki, from a Drive folder
+
+## §389 — A role's access, editing a role, and Developers on a client, in two columns
+
+Dan, on the Roles dialogs and the Developers on Nomos list: "can we turn these into our two
+column approach too? like the edit client one... that is nice".
+
+- **One rail, shared** (`src/components/ui/section-rail.tsx`). Edit client's rail (§351) is now a
+  component: a column of sections with a hint or a count, a row of chips on a phone. Edit client
+  uses it unchanged.
+- **What a role can do.** A rail of products, each with its "n of m", and the chosen product's
+  permissions beside it at one height, with **Turn all on / Turn all off** for that product. The
+  search still reaches across every product: it shows every match, grouped, and fades the
+  products it found nothing in. Per-person permissions on a business's own role still say "Given
+  per person, on Members", and "Turn all on" skips them.
+- **Edit a role.** The role as it stands on the left (its name as you type it, who has it, how
+  much is on, what Foundry calls it), the fields on the right, and links to **Change what it can
+  do** and **Its dashboard**. Super Admin reads "Everything, always" and offers no Access link.
+  Adding a role shows the steps on the left instead.
+- **Developers on a client.** A rail with who's on the client, everyone, then each stack with
+  its count; the list beside it two to a row as cards, the ticked ones tinted. A search still
+  looks through everyone. Edit client's Developers section keeps its single list.
+
+Tests: `roles-page-simplified.test.tsx` (picking a product from the rail, turning a product on or
+off, the role summary and its Access link, Super Admin with none).
+## §390 — Invoices in a client's wiki, from a Drive folder
 
 Wedge asked to see their invoices in their wiki. **Invoices** is a wiki page in the Plans group,
 beside Running costs. It reads one Google Drive folder, and its subfolders, live: PDFs and Google
