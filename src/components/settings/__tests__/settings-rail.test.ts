@@ -13,7 +13,7 @@ const RENDERED_SECTIONS = [
   "account", "notifications",
   "general", "templates", "bank",
   "onboarding", "launchpad",
-  "people",
+  "people", "roles",
   "integrations", "mcp", "developer", "dependencies",
   "agents", "checks", "curator", "foreman",
   "labs",

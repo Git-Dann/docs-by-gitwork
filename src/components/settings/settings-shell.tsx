@@ -166,8 +166,10 @@ const GROUPS: SectionGroup[] = [
         // and only a billed business's owners ever see the tab (§272).
         // Features sits here for the same reason (§379): it is about what the business can
         // reach, the rail is at its cap, and only Super Admins see the tab.
+        // One row of tabs (§383): Roles was a second row of tabs inside the first.
         sections: [
-          { id: "people", label: "People & access", adminOnly: true },
+          { id: "people", label: "Members", adminOnly: true },
+          { id: "roles", label: "Roles", superAdminOnly: true },
           { id: "features", label: "Features", superAdminOnly: true },
           { id: "billing", label: "Billing", billingOnly: true },
         ],
