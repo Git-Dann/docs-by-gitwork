@@ -1354,7 +1354,7 @@ const demoWiki: WikiDTO = {
   ],
   productTeam: [
     { name: "Dan Lindsay", initials: "DL", avatarUrl: null, bio: null, key: "u:demo-dan", managerKey: null, profile: { role: "Project Manager", location: "London", tagline: null, about: null, banner: null } },
-    { name: "Harry Brown", initials: "HB", avatarUrl: null, bio: null, key: "u:demo-harry", managerKey: null, profile: { role: "Managing Director", location: null, tagline: null, about: null, banner: null } },
+    { name: "Harry Brown", initials: "HB", avatarUrl: null, bio: null, key: "u:demo-harry", managerKey: null, profile: { role: "Managing Director", location: "Manchester, UK", tagline: "Building software people can rely on, and the team that keeps it that way.", about: "I started the studio after a decade of building products inside agencies and start-ups, and seeing the same projects stall for the same reasons: unclear ownership, slow feedback and launches nobody had rehearsed.\n\nToday I look after our clients and the shape of each engagement: who is on it, what we promise, and how we know it is going well. Most weeks that means a call with every client, a read of every release note and a lot of questions about what could go wrong next.\n\nBefore this I ran delivery for a fintech team of forty, led two platform rebuilds and spent far too long untangling other people's deployment scripts. Outside work I coach junior football on Saturdays and am slowly learning to bake bread that doesn't look like a brick.", banner: null } },
     { name: "Syed Ali", initials: "SA", avatarUrl: null, bio: null, key: "u:demo-syed", managerKey: null, profile: { role: "CTO", location: null, tagline: null, about: null, banner: null } },
   ],
   teamEnabled: true,

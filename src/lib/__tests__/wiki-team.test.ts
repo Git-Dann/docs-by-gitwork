@@ -83,6 +83,19 @@ describe("Team chart (§356)", () => {
     expect(at["u:p"].x).toBe(60);
     expect(at["u:x"].parentKey).toBe("u:p");
   });
+
+  it("centres a parent over its own children, not over everyone below (§388)", () => {
+    // Harry leads Dan (one report) and Syed (two): Harry sits midway between Dan and Syed.
+    const roots = buildTeamTree(
+      [m("u:harry"), m("u:dan", "u:harry"), m("u:syed", "u:harry"), m("c:shahab", "u:dan"), m("c:waqar", "u:syed"), m("c:fahad", "u:syed")],
+      {},
+    );
+    const { nodes } = layoutTeamTree(roots, { nodeW: 100, nodeH: 40, gapX: 20, gapY: 30 });
+    const x = Object.fromEntries(nodes.map((n) => [n.member.key, n.x]));
+    expect(x["u:harry"]).toBe((x["u:dan"] + x["u:syed"]) / 2);
+    expect(x["u:syed"]).toBe((x["c:waqar"] + x["c:fahad"]) / 2);
+    expect(x["u:dan"]).toBe(x["c:shahab"]);
+  });
 });
 
 const rec = (over: Partial<WikiTeamProfileSource> = {}): WikiTeamProfileSource => ({

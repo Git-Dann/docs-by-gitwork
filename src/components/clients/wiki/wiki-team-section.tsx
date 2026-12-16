@@ -15,7 +15,7 @@
  *
  * The team edits the lines here ("Edit chart"); the client's copy only reads.
  */
-import { useEffect, useMemo, useState, type CSSProperties } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { ChevronLeftIcon, ChevronRightIcon, MapPinIcon, PencilSquareIcon, XMarkIcon } from "@heroicons/react/24/outline";
 import type { WikiDTO } from "@/lib/api";
 import { useSetWikiTeamChart } from "@/hooks/use-wiki";
@@ -23,7 +23,7 @@ import { Button } from "@/components/ui/button";
 import { Pattern } from "@/components/profile/profile-card";
 import { cardColour } from "@/lib/profile-card";
 import { alsoKey, buildTeamTree, dedupeTeam, descendantsOf, layoutTeamTree, teamAlsoParents, teamParents, type TeamTreeNode } from "@/lib/wiki-team-chart";
-import { EMPTY_TEAM_PROFILE } from "@/lib/wiki-team-profile";
+import { EMPTY_TEAM_PROFILE, aboutCutPoints, aboutUpTo } from "@/lib/wiki-team-profile";
 import { Modal } from "@/components/ui/modal";
 import { WikiPageActions } from "./wiki-page-header";
 
@@ -489,6 +489,21 @@ function ChartEditor({
 
 // ── A person ────────────────────────────────────────────────────────────────────────────────
 
+/** Just the face, for someone who leads more than a few: a row of names would run off the box. */
+function PersonFace({ m, onOpen }: { m: Person; onOpen: (key: string) => void }) {
+  return (
+    <button
+      type="button"
+      onClick={() => onOpen(m.key)}
+      title={m.name}
+      aria-label={m.name}
+      className="rounded-full ring-2 ring-[var(--surface-1)] transition hover:ring-[var(--brand-400)]"
+    >
+      <Photo m={m} size={32} className="rounded-full" />
+    </button>
+  );
+}
+
 /** A small face and name that opens that person, for "Reports to" and "Leads". */
 function PersonChip({ m, onOpen }: { m: Person; onOpen: (key: string) => void }) {
   return (
@@ -503,14 +518,93 @@ function PersonChip({ m, onOpen }: { m: Person; onOpen: (key: string) => void })
   );
 }
 
+const ABOUT_TEXT = "space-y-3 text-[14px] leading-6 text-[var(--text-2)]";
+const ABOUT_PARA = "whitespace-pre-line [overflow-wrap:anywhere]";
+const paragraphs = (text: string) => text.split(/\n{2,}/);
+
+/**
+ * The About, as much as fits the box (§388). From a tablet up the pop-up is one fixed size and
+ * never scrolls, so a long About is cut after the last whole word that fits and ends "…". It is
+ * measured, not counted: a wide name, a two-line one-liner or a narrow window all change what
+ * fits. On a phone the whole card scrolls (the box isn't clipped there), so it shows in full.
+ */
+function FittedAbout({ text }: { text: string }) {
+  const box = useRef<HTMLDivElement>(null);
+  const [shown, setShown] = useState(text);
+
+  useLayoutEffect(() => {
+    const el = box.current;
+    if (!el) return;
+    const fit = () => setShown(fitAbout(el, text));
+    fit();
+    const ro = new ResizeObserver(fit);
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [text]);
+
+  return (
+    <div ref={box} className="relative mt-2 sm:min-h-0 sm:flex-1 sm:overflow-hidden">
+      <div className={ABOUT_TEXT}>
+        {paragraphs(shown).map((para, i) => (
+          <p key={i} className={ABOUT_PARA}>
+            {para}
+          </p>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+/** The longest cut of `text` that fits `box`, measured on a hidden copy at the box's width. */
+function fitAbout(box: HTMLElement, text: string): string {
+  if (getComputedStyle(box).overflowY !== "hidden") return text.trimEnd();
+  const room = box.clientHeight;
+  const probe = document.createElement("div");
+  probe.className = ABOUT_TEXT;
+  probe.setAttribute("aria-hidden", "true");
+  probe.style.cssText = "position:absolute;left:0;right:0;top:0;visibility:hidden;pointer-events:none";
+  box.appendChild(probe);
+  const fits = (s: string) => {
+    probe.replaceChildren(
+      ...paragraphs(s).map((para) => {
+        const el = document.createElement("p");
+        el.className = ABOUT_PARA;
+        el.textContent = para;
+        return el;
+      }),
+    );
+    return probe.offsetHeight <= room;
+  };
+  try {
+    const full = text.trimEnd();
+    if (fits(full)) return full;
+    const cuts = aboutCutPoints(text);
+    let lo = 0;
+    let hi = cuts.length - 1;
+    let best = "";
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      const s = aboutUpTo(text, cuts[mid]);
+      if (fits(s)) {
+        best = s;
+        lo = mid + 1;
+      } else hi = mid - 1;
+    }
+    return best;
+  } finally {
+    probe.remove();
+  }
+}
+
 /**
  * The profile over the page (§384): their banner and photo, then where they sit on this project
  * (who they report to, who they lead, each a step to that person), their one-liner and About.
  * Arrows step through the team in chart order, on screen and from the keyboard.
  *
  * Wide, in two columns (who they are and where they sit | what they've written), and one fixed
- * height from a tablet up, so stepping between people never makes the box jump (§386). Someone
- * who hasn't written anything gets a quiet line in that column rather than a shorter box.
+ * height from a tablet up, so stepping between people never makes the box jump (§386). Nothing in
+ * it scrolls (§388): a long About is cut to fit, and someone who leads more than three shows as a
+ * row of faces. Someone who hasn't written anything gets a quiet line rather than a shorter box.
  */
 function ProfileCard({
   p,
@@ -558,8 +652,8 @@ function ProfileCard({
 
   return (
     <article className="flex min-h-0 w-full flex-1 flex-col bg-[var(--surface-0)]">
-      {/* A phone scrolls the whole card. From a tablet up only the writing column scrolls, so the
-          photo can still sit over the banner (a scrolling box would clip it). */}
+      {/* A phone scrolls the whole card. From a tablet up nothing scrolls (§388): the box is one
+          size and the About is cut to fit it. */}
       <div className="min-h-0 flex-1 overflow-y-auto sm:flex sm:flex-col sm:overflow-visible">
         {/* The banner wears their card's colour and pattern, as on their profile page. */}
         <div className="relative h-[120px] shrink-0 overflow-hidden sm:h-[104px]" style={banner ? { background: banner.bg, color: banner.fg } : { background: HOUSE_BAND, color: "#fff" }}>
@@ -573,7 +667,7 @@ function ProfileCard({
         </div>
 
         <div className="grid gap-6 px-5 pb-6 sm:min-h-0 sm:flex-1 sm:grid-cols-[minmax(0,17rem)_minmax(0,1fr)] sm:grid-rows-[minmax(0,1fr)] sm:gap-8 sm:px-7 sm:pb-0">
-          <div className="min-w-0 sm:flex sm:min-h-0 sm:flex-col sm:pb-6">
+          <div className="min-w-0 sm:flex sm:min-h-0 sm:flex-col sm:pb-5">
             {/* A rounded square with a ring outside it, as on the profile: a tight crop keeps the head. */}
             <Photo m={p} size={96} className="relative -mt-12 rounded-[22px] shadow-[0_8px_24px_-12px_rgba(15,23,42,0.45)] ring-4 ring-[var(--surface-0)]" />
             <h2 id="team-profile-name" className="mt-3 text-[28px] font-normal leading-[1.08] tracking-[-0.02em] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
@@ -588,7 +682,7 @@ function ProfileCard({
             ) : null}
 
             {lead || second || leads.length ? (
-              <dl className="mt-5 grid gap-4 rounded-[14px] bg-[var(--surface-1)] p-4 sm:min-h-0 sm:overflow-y-auto">
+              <dl className="mt-4 grid shrink-0 gap-3 rounded-[14px] bg-[var(--surface-1)] p-3.5">
                 {lead || second ? (
                   <div>
                     <dt className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
@@ -603,12 +697,10 @@ function ProfileCard({
                 {leads.length ? (
                   <div>
                     <dt className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
-                      Leads
+                      Leads{leads.length > 3 ? ` · ${leads.length}` : ""}
                     </dt>
                     <dd className="mt-2 flex flex-wrap gap-1.5">
-                      {leads.map((m) => (
-                        <PersonChip key={m.key} m={m} onOpen={onOpen} />
-                      ))}
+                      {leads.map((m) => (leads.length > 3 ? <PersonFace key={m.key} m={m} onOpen={onOpen} /> : <PersonChip key={m.key} m={m} onOpen={onOpen} />))}
                     </dd>
                   </div>
                 ) : null}
@@ -616,24 +708,18 @@ function ProfileCard({
             ) : null}
           </div>
 
-          <div className="min-w-0 sm:-mr-3 sm:min-h-0 sm:overflow-y-auto sm:pb-6 sm:pr-3 sm:pt-6 sm:[mask-image:linear-gradient(to_bottom,#000_calc(100%-1.75rem),transparent)]">
+          <div className="min-w-0 sm:flex sm:min-h-0 sm:flex-col sm:pb-5 sm:pt-6">
             {tagline ? (
-              <p className="text-[19px] leading-[1.45] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
+              <p className="shrink-0 text-[19px] leading-[1.45] text-[var(--text-1)] [overflow-wrap:anywhere]" style={{ fontFamily: "var(--font-display)" }}>
                 {tagline}
               </p>
             ) : null}
             {profile.about ? (
-              <div className={tagline ? "mt-5" : ""}>
-                <p className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+              <div className={`${tagline ? "mt-5" : ""} sm:flex sm:min-h-0 sm:flex-1 sm:flex-col`}>
+                <p className="shrink-0 text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
                   About
                 </p>
-                <div className="mt-2 space-y-3 text-[14px] leading-6 text-[var(--text-2)]">
-                  {profile.about.split(/\n{2,}/).map((para, i) => (
-                    <p key={i} className="whitespace-pre-line [overflow-wrap:anywhere]">
-                      {para}
-                    </p>
-                  ))}
-                </div>
+                <FittedAbout key={p.key} text={profile.about} />
               </div>
             ) : null}
             {!tagline && !profile.about ? (
