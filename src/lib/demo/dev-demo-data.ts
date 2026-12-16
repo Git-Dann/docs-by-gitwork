@@ -4568,6 +4568,12 @@ const demoSummaryClients: SummaryClientInput[] = [
     note: null,
     detail: null,
     noteAt: null,
+    // §395: Dispatch's Friday summary.
+    weekSummary: {
+      text: "This week the team finished the new course search and the booking reminders, and fixed the sign-in loop on Android.",
+      at: atDays(-1),
+      tasks: 6,
+    },
   },
   {
     id: "cl-orrery",

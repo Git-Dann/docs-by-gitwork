@@ -48,6 +48,8 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "absence-cover-reconcile": 26 * HOUR,
   retention: 26 * HOUR,
   curator: 8 * DAY,
+  // §395: Dispatch's Friday summary, Fridays only: the longest gap is a week, plus slack.
+  "client-week-summary": 8 * DAY,
   "db-backup": 26 * HOUR,
   // Monthly, on the 2nd: the longest gap is 31 days, plus a day of slack.
   "db-restore-test": 32 * DAY,

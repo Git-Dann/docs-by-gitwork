@@ -7072,3 +7072,28 @@ Dan's notes on Portal, four of them.
 - A stale line is dimmed and keeps its age in the same grey as a fresh one. The amber sentence is gone from the cards; the detail view still says a note is over 14 days old.
 
 The rule in `client-summary.ts` stands: no derived judgement, and every line carries its age. Figures stay off the cards and in the detail view, as the existing test records.
+
+## §395 — Dispatch writes each client a Friday summary of what was finished, and client cards show only figures that are set
+
+**The Friday summary.** Dan asked for a clean, plain-English summary for every client each Friday, cheap to run, and based only on the tasks the developers finished. His answers to the plan: 4pm UK, top-level cards only (no subtasks), on the summary board only (no Slack).
+
+- `src/lib/client-week-summary.ts` (pure):
+  - `isSummaryTime` is a Friday in the 4pm hour in the UK.
+  - `ukWeek` gives Monday 00:00 UK and the Monday's date as the week's key.
+  - `WEEK_SUMMARY_SYSTEM` asks for two or three sentences, at most 60 words. It allows only what the titles say: no ticket numbers, no jargon, no guesses about impact or what's next.
+  - `weekSummaryPrompt` sends the client's name and at most 40 finished titles, each cut at 120 characters.
+  - `cleanWeekSummary` makes one paragraph and caps it at 420 characters.
+- `src/server/client-week-summary.ts` handles each active client:
+  - Already written this week: nothing.
+  - Nothing finished since Monday: stored as an empty week with no AI call.
+  - Otherwise: one light-tier call, logged as `DISPATCH` / `client-week-summary`.
+  - The tasks are this workspace's, top-level (`parentId: null`), `DONE`, and `completedAt` since Monday. `archivedAt` is deliberately not filtered, because the nightly auto-archive can tidy a done card away mid-week.
+  - Under the AI budget's hard stop (`skipForAiBudget`), or with no AI key, only empty weeks are recorded.
+  - One failed client doesn't stop the rest.
+- `/api/cron/client-week-summary` runs through `forEachWorkspace`, so suspended businesses are skipped. `deploy/crontab` calls it at :00 and :30 past 15 and 16 UTC on Fridays. Only runs in the UK's 4pm hour write anything, so it follows the clocks, and the :30 run retries a failed client. `cron-watch.ts` gives it an 8-day gap.
+- Stored on `WorkspaceClient`: `weekSummary`, `weekSummaryAt`, `weekSummaryWeek` and `weekSummaryTasks`. These are new optional columns, so `db push` applies them.
+- The summary board treats it as a third lead line (`SummaryHeadline.source: "dispatch"`), labelled "Dispatch · Friday summary". The newest line wins, and on a tie a person's own words do. The detail view shows the summary above the note, with "Written from N finished tasks on the board". It is never shown to the client.
+
+Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, on the light model.
+
+**Client cards show only figures that are set.** The Portal card's figure row showed "— a month" and "— days" for clients with no cost or retainer. It now shows only what's set: devs always, a monthly cost when there's a priced figure in one currency, and retainer or working days when there are some. Mixed currencies and unpriced developers no longer show "mixed" or "n/a".

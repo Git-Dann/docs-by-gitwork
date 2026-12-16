@@ -86,6 +86,9 @@ export async function loadClientSummaryBoard(
         summaryDetail: true,
         summaryNoteAt: true,
         summaryHidden: true,
+        weekSummary: true,
+        weekSummaryAt: true,
+        weekSummaryTasks: true,
       },
     }),
     // §394: each client's newest weekly update, in one query (`distinct` keeps the first row
@@ -122,6 +125,10 @@ export async function loadClientSummaryBoard(
             subject: updateByClient.get(c.id)!.subject,
             publishedAt: updateByClient.get(c.id)!.publishedAt.toISOString(),
           }
+        : null,
+      // §395: Dispatch's Friday summary, written by the client-week-summary cron.
+      weekSummary: f?.weekSummaryAt
+        ? { text: f.weekSummary ?? null, at: f.weekSummaryAt.toISOString(), tasks: f.weekSummaryTasks ?? 0 }
         : null,
     };
   });

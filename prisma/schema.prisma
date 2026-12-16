@@ -1380,6 +1380,15 @@ model WorkspaceClient {
   /// Hidden from the summary board. The board still reports how many are hidden, so it
   /// is never silently partial.
   summaryHidden  Boolean   @default(false)
+  /// Dispatch's Friday summary (§395): two or three plain sentences about the top-level tasks
+  /// finished Monday to Friday, written at 4pm UK by the client-week-summary cron. Board only;
+  /// never shown to the client. Null text with a week set = nothing was finished that week.
+  weekSummary      String?   @db.Text
+  weekSummaryAt    DateTime?
+  /// The Monday (yyyy-mm-dd, UK) the summary covers, so a week is written once.
+  weekSummaryWeek  String?
+  /// How many finished tasks it was written from.
+  weekSummaryTasks Int?
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   workspace                Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)

@@ -315,15 +315,10 @@ function ClientCard({
 
   const isLead = client.status === "LEAD";
   const isPaused = client.status === "INACTIVE";
+  // A known figure or nothing: mixed currencies and unpriced devs aren't a monthly cost.
   const monthly =
-    canViewClientFinancials && client.monthlyCost
-      ? client.monthlyCost.mixedCurrency
-        ? "mixed"
-        : client.monthlyCost.pricedDevs > 0
-          ? formatMoney(client.monthlyCost.amount, client.monthlyCost.currency)
-          : client.monthlyCost.unpricedDevs > 0
-            ? "n/a"
-            : null
+    canViewClientFinancials && client.monthlyCost && !client.monthlyCost.mixedCurrency && client.monthlyCost.pricedDevs > 0
+      ? formatMoney(client.monthlyCost.amount, client.monthlyCost.currency)
       : null;
   const days =
     canViewClientFinancials && retainerAllowance > 0
@@ -440,10 +435,12 @@ function ClientCard({
           <InactiveCardBody client={client} />
         ) : (
           <>
-            <dl className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--surface-1)] px-3 py-2.5">
+            {/* Only figures that are set (Dan, §395): a client with no cost or retainer shows
+                devs alone rather than a row of dashes. */}
+            <dl className="flex gap-6 rounded-[10px] bg-[var(--surface-1)] px-3 py-2.5">
               <CardFigure value={String(devCount)} label={devCount === 1 ? "Dev" : "Devs"} />
-              <CardFigure value={monthly} label="A month" />
-              <CardFigure value={days?.value ?? null} label={days?.label ?? "Days"} />
+              {monthly ? <CardFigure value={monthly} label="A month" /> : null}
+              {days ? <CardFigure value={days.value} label={days.label} /> : null}
             </dl>
             {showRetainerBar && (
               <div
@@ -502,15 +499,12 @@ function ClientCard({
   );
 }
 
-/** One figure on a client card: the value, its label under it; an em dash when there's none. */
-function CardFigure({ value, label }: { value: string | null; label: string }) {
+/** One figure on a client card: the value, its label under it. Only figures that are set. */
+function CardFigure({ value, label }: { value: string; label: string }) {
   return (
     <div className="min-w-0">
-      <dd
-        className={cn("truncate text-[17px] leading-tight tabular-nums", value ? "text-[var(--text-1)]" : "text-[var(--text-4)]")}
-        style={{ fontFamily: "var(--font-display)" }}
-      >
-        {value ?? "—"}
+      <dd className="truncate text-[17px] leading-tight tabular-nums text-[var(--text-1)]" style={{ fontFamily: "var(--font-display)" }}>
+        {value}
       </dd>
       <dt className="widget-data-label mt-0.5 truncate">{label}</dt>
     </div>
