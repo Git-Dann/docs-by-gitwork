@@ -131,6 +131,8 @@ export interface ClientListItem extends ClientRecord {
   devCount: number;
   /** The people behind `devCount`, capped for the card. Always present, may be empty. */
   people: ClientPerson[];
+  /** §396: the brand's colour from its design system, for the card's touch of colour. */
+  brandColour?: string | null;
   /** Summed monthly dev cost — present (non-null) only when the viewer may see financials. */
   monthlyCost?: ClientMonthlyCost | null;
   /** Business days since the project's Gantt timeline started (earliest dated feature block).

@@ -7097,3 +7097,13 @@ The rule in `client-summary.ts` stands: no derived judgement, and every line car
 Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, on the light model.
 
 **Client cards show only figures that are set.** The Portal card's figure row showed "— a month" and "— days" for clients with no cost or retainer. It now shows only what's set: devs always, a monthly cost when there's a priced figure in one currency, and retainer or working days when there are some. Mixed currencies and unpriced developers no longer show "mixed" or "n/a".
+
+## §396 — Client cards get a touch of the client's colour, and "need a look" comes off Portal
+
+**"Need a look" is gone.** The figure at the top of Portal counted every client whose health wasn't green, in amber. On the day Dan looked it said 10 of 15, which reads as panic over a book that mostly needed nothing. It's gone from the header (`BookFigures`), and so is the amber dot it put beside a client's name on each card, at Dan's word ("not in the header or cards for right now"). The Pulse score pill stays: it is a number, not a verdict. `client.health` is still computed and returned; nothing on the list shows it now.
+
+**A touch of colour.** Each Portal client card has a soft wash of the client's colour from its top corner (a `linear-gradient` of `color-mix` at 16% fading out by 70%), and a client with no logo gets its initial on a tile in that colour. The colour (`src/lib/client-colour.ts`) is:
+- the brand's own colour from the client's design system: the first primary, then secondary, colour that isn't near-white or near-black;
+- otherwise a steady hue from the client's name, so every card gets one and a client always gets the same one.
+
+`listDerivedClients` reads the design systems' tokens in the same `Promise.all` as the rest of the card's data and returns `brandColour`. It's decoration only: the colour never means anything about the client. Checked in light and dark.
