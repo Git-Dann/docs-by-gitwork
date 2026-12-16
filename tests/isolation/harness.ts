@@ -149,6 +149,11 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       return parent.startsWith("os/") ? victim.osUpload : null;
     case "index":
       return parent.startsWith("os/") ? "0" : null;
+    // A Drive file under a client wiki's Invoices folder (§390). There is no Drive in this suite, so
+    // a well-formed id: the route still has to resolve the slug in the caller's own business (or the
+    // caller's own token) before it would touch Drive, and that is what this proves.
+    case "fileId":
+      return before.includes("invoices") ? "1VictimInvoiceFile00000000" : null;
     case "id":
       return ID_BY_PARENT[stripParams(before)]?.(victim) ?? null;
     default:
