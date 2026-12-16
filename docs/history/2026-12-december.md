@@ -7021,3 +7021,21 @@ Developers), though roles can now be renamed and a business can make its own (§
 
 Tests: `src/components/staff/__tests__/org-chart.test.tsx` (named and ordered as Settings → Roles,
 an archived role's people, Foundry's headings before the roles load).
+
+## §392 — A dashboard is arranged in two columns
+
+Dan, on Settings → Roles → a role's Dashboard: "come on man.... what is this". The role dialogs
+had gone to two columns (§389) but this one was still one tall list, with every block's
+description written out under it, so a full dashboard scrolled.
+
+- The editor (`dashboard/dashboard-editor-dialog.tsx`, shared by a role's dashboard and each
+  person's own "Edit dashboard" on HQ) is two columns at Edit client's width: **On the
+  dashboard** on the left, numbered in order, one line each, with move, lock and take-off; **Not
+  on it** on the right with each block's description and Add, and **Group into tabs** under it.
+- A block's description is on its name's tooltip on the left; what still needs saying stays on the
+  row (this role can't see it yet; your role keeps this on). A count of what's locked on sits
+  beside the heading.
+- The intro is shorter. On a phone the two columns stack and scroll as one.
+
+Checked in the browser: twelve blocks fit at 1440×900 with nothing scrolling; at 375 the columns
+stack without overlapping and nothing runs off the side.
