@@ -23,6 +23,7 @@ import { createPortal } from "react-dom";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
+import { clientColour } from "@/lib/client-colour";
 import { Modal } from "@/components/ui/modal";
 import {
   useBulkDeleteClients,
@@ -327,6 +328,8 @@ function ClientCard({
         ? { value: String(client.workingDays), label: client.workingDays === 1 ? "Day" : "Days" }
         : null;
   const people = client.people ?? [];
+  // §396: a touch of the client's own colour, washed in from the top corner. Decoration only.
+  const colour = clientColour(client.name, client.brandColour);
 
   // §394: no header strip saying "CLIENT" and no row of faded Drive/GitHub icons. The name
   // leads; the figures sit in one row; the foot has who's on it and the two places you go most.
@@ -336,6 +339,9 @@ function ClientCard({
         "widget-card group flex cursor-pointer flex-col transition hover:border-[var(--brand-400)] hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.18)]",
         selected && "ring-2 ring-[var(--brand-700)]",
       )}
+      style={{
+        backgroundImage: `linear-gradient(150deg, color-mix(in srgb, ${colour} 16%, transparent) 0%, color-mix(in srgb, ${colour} 5%, transparent) 38%, transparent 70%)`,
+      }}
       {...(selectable ? { "aria-pressed": selected } : {})}
       onClick={() =>
         selectable ? onToggleSelect?.(client.slug) : router.push(`/app/portal/${client.slug}`)
@@ -362,24 +368,16 @@ function ClientCard({
             className="h-11 w-11 shrink-0 rounded-[10px] border border-[var(--border-1)] object-cover"
           />
         ) : (
-          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-1)]">
-            <span className="text-[15px] font-semibold text-[var(--text-2)]">{client.name.charAt(0).toUpperCase()}</span>
+          <div
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-1)]"
+            style={{ backgroundColor: `color-mix(in srgb, ${colour} 22%, var(--surface-0))` }}
+          >
+            <span className="text-[15px] font-semibold text-[var(--text-1)]">{client.name.charAt(0).toUpperCase()}</span>
           </div>
         )}
         <div className="min-w-0 flex-1">
           <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold leading-snug text-[var(--text-1)]">
             <span className="truncate">{client.name}</span>
-            {client.health && client.health.level !== "green" ? (
-              <span
-                role="img"
-                aria-label={`Client health: ${client.health.level}`}
-                title={`Health: ${client.health.level}${client.health.reasons.length ? ` — ${client.health.reasons.join(", ")}` : ""}`}
-                className={cn(
-                  "inline-block h-2 w-2 shrink-0 rounded-full",
-                  client.health.level === "amber" ? "bg-[var(--warning-500)]" : "bg-[var(--danger-500)]",
-                )}
-              />
-            ) : null}
           </p>
           <p className="mt-0.5 truncate text-[12px] text-[var(--text-3)]">
             {client.source === "SUGGESTED" ? (
@@ -437,7 +435,7 @@ function ClientCard({
           <>
             {/* Only figures that are set (Dan, §395): a client with no cost or retainer shows
                 devs alone rather than a row of dashes. */}
-            <dl className="flex gap-6 rounded-[10px] bg-[var(--surface-1)] px-3 py-2.5">
+            <dl className="flex gap-6 rounded-[10px] bg-[var(--surface-1)]/80 px-3 py-2.5">
               <CardFigure value={String(devCount)} label={devCount === 1 ? "Dev" : "Devs"} />
               {monthly ? <CardFigure value={monthly} label="A month" /> : null}
               {days ? <CardFigure value={days.value} label={days.label} /> : null}
@@ -560,21 +558,20 @@ function TabButton({
 }
 
 /**
- * The book at a glance, over the active clients (§394): how many, how many want a look (amber or
- * red health), what's waiting for review, and what it all comes to a month for those who can see
- * money. Each figure is a fact the cards below add up to, never a judgement of its own.
+ * The book at a glance, over the active clients (§394): how many, what's waiting for review, and
+ * what it all comes to a month for those who can see money. Each figure is a fact the cards below
+ * add up to. A "need a look" count was here and went in §396: an alarm in amber over a page that
+ * mostly needed nothing.
  */
 function BookFigures({ clients, pending }: { clients: ClientListItem[]; pending: number }) {
   const { canViewClientFinancials } = usePermissions();
-  const look = clients.filter((c) => c.health && c.health.level !== "green").length;
   const priced = clients.map((c) => c.monthlyCost).filter((m): m is NonNullable<typeof m> => Boolean(m && m.pricedDevs > 0 && !m.mixedCurrency));
   const currencies = new Set(priced.map((m) => m.currency));
   const monthly = canViewClientFinancials && priced.length && currencies.size === 1
     ? formatMoney(priced.reduce((sum, m) => sum + m.amount, 0), [...currencies][0])
     : null;
-  const figures: { value: string; label: string; tone?: string }[] = [
+  const figures: { value: string; label: string }[] = [
     { value: String(clients.length), label: clients.length === 1 ? "Active client" : "Active clients" },
-    { value: String(look), label: look === 1 ? "Needs a look" : "Need a look", tone: look ? "text-[var(--warning-500)]" : undefined },
     ...(pending ? [{ value: String(pending), label: "Waiting for review" }] : []),
     ...(monthly ? [{ value: monthly, label: "A month" }] : []),
   ];
@@ -582,7 +579,7 @@ function BookFigures({ clients, pending }: { clients: ClientListItem[]; pending:
     <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-10">
       {figures.map((f) => (
         <div key={f.label} className="min-w-0">
-          <dd className={cn("text-[22px] leading-none sm:text-[26px] tracking-tight tabular-nums text-[var(--text-1)]", f.tone)} style={{ fontFamily: "var(--font-display)" }}>
+          <dd className="text-[22px] leading-none tracking-tight tabular-nums text-[var(--text-1)] sm:text-[26px]" style={{ fontFamily: "var(--font-display)" }}>
             {f.value}
           </dd>
           <dt className="widget-data-label mt-1.5">{f.label}</dt>
