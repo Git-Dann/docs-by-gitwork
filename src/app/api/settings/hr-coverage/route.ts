@@ -1,6 +1,6 @@
 /**
  * GET /api/settings/hr-coverage → { everyone, employees }: who HR looks after (§380), and the
- *   people who count as employees today (§384): active members whose Staff record says
+ *   people who count as employees today (§387): active members whose Staff record says
  *   Employee or Director, the same rule backstage-people.ts applies.
  * PUT /api/settings/hr-coverage → { everyone: boolean }.
  *

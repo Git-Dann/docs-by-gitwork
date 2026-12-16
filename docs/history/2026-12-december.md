@@ -6773,20 +6773,6 @@ route's own-membership and preview rules), `src/components/__tests__/app-overvie
 `src/components/dashboard/__tests__/dashboard-editor-dialog.test.tsx` and
 `src/components/settings/__tests__/role-dashboard-dialog.test.tsx` (locking).
 
-## §370 — The Team page is the chart, and a profile opens as a proper card
-
-- **No cards under the chart.** The tiles below the org chart (§356, made small in §360) only
-  repeated the chart's names and titles, so they are gone. Every box on the chart, and every row
-  of the phone's list, opens the person's profile.
-- **The profile pop-up was rebuilt** (`ProfileCard` in `wiki-team-section.tsx`): no "Profile" bar,
-  a taller banner in their card's colour with a round close button on it and "03// 06" for where
-  they sit in the team, a larger photo, their location as a chip, and their one-liner in the
-  display face. A grey panel says where they sit on this project: **Reports to** (first and second
-  lead) and **Leads** (anyone whose first or second lead they are), each a chip that opens that
-  person. A footer steps to the previous and next person in chart order, as do the ← and → keys
-  (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
-  the server, never links or socials.
-
 ## §383 — The Roles page, simplified: one row per role, one row of tabs, HR's setting in a line
 
 Dan, on the Roles page as §379–§382 left it: "there is a lot going on here… the whole thing
@@ -6829,7 +6815,58 @@ buttons, the table and rules hidden until asked, saving one role from Access wit
 the others, a business's own role never offered per-person permissions, the HR line confirming
 without a toast), `settings-rail.test.ts` (Roles is a rail section).
 
-## §384 — Who HR looks after names the employees
+## §384 — The Team page is the chart, and a profile opens as a proper card
+
+*Merged as #1133 under §370, a number another section already had; renumbered here (§385's PR).*
+
+- **No cards under the chart.** The tiles below the org chart (§356, made small in §360) only
+  repeated the chart's names and titles, so they are gone. Every box on the chart, and every row
+  of the phone's list, opens the person's profile.
+- **The profile pop-up was rebuilt** (`ProfileCard` in `wiki-team-section.tsx`): no "Profile" bar,
+  a taller banner in their card's colour with a round close button on it and "03// 06" for where
+  they sit in the team, a larger photo, their location as a chip, and their one-liner in the
+  display face. A grey panel says where they sit on this project: **Reports to** (first and second
+  lead) and **Leads** (anyone whose first or second lead they are), each a chip that opens that
+  person. A footer steps to the previous and next person in chart order, as do the ← and → keys
+  (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
+  the server, never links or socials.
+
+## §385 — `/wiki/<client>` takes the team to that client's wiki
+
+A handover message in Slack listed each client's wiki as `foundry.gitwork.co.uk/wiki/<client>?section=pages`,
+and none of them opened, for anyone. `/wiki/<x>` is the old one-segment share address: Foundry
+reads `<x>` as a share token, found none called "campfire", and returned a 404. Nothing in
+Foundry builds that link; it was written by hand, but it is an obvious guess, like §185's
+`/clients/<slug>`.
+
+`src/app/wiki/[slug]/page.tsx` still tries the share token first, so every real share link works
+as before. When it isn't one, `wikiForwardTarget` (`src/lib/wiki-forward.ts`) sends a **signed-in**
+person to `/app/portal/<slug>/wiki`, with `?section=pages` becoming `#pages`; Portal's own gate
+then decides what they may see, and 404s a client that doesn't exist. Signed out is still a plain
+404, so the address never confirms a client's name to an outsider and an expired share link never
+turns into a sign-in page. Only a lower-case slug is forwarded, and only a plain section name is
+kept. Tests: `src/lib/__tests__/wiki-forward.test.ts`.
+
+## §386 — The Team chart doesn't light up as a whole, and every profile is the same size
+
+Every card on a wiki page answers the pointer with a deeper shadow and border (§137). The Team
+page's org chart is one big card holding the boxes you click, so hovering anywhere on it lit the
+whole thing up, though only the box under the pointer does anything. `widget-card--still` opts a
+card out of that hover (`globals.css`, under the §137 rule); the chart wears it, and each box
+keeps its own hover.
+
+**The profile pop-up (§384) is wider and one height.** It was a narrow column as tall as its
+words, so stepping from someone with three paragraphs to someone with none made the box jump
+from most of the screen to a stub. From a tablet up it is now `max-w-3xl` and a fixed
+`min(540px, window − 2rem)` tall, in two columns: photo, name, role, location and Reports to /
+Leads on the left; the one-liner and About on the right. A long About scrolls inside its own
+column, with a short fade at the foot to say there's more, so the photo can still sit over the
+banner (a scrolling box would clip it); a long Leads list scrolls in its panel. Someone who
+hasn't written anything gets a dashed "hasn't written about themselves yet" in that column, and
+the team (not the client) is told it comes from the About on their profile. A phone keeps one
+column at its natural height, scrolling as a whole.
+
+## §387 — Who HR looks after names the employees
 
 Dan, on the new HR line (§383): "can I see said employees?" The line said who counts in words
 ("Employees and directors, by the Employment type on their Staff record") but not who that is.

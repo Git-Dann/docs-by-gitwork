@@ -192,7 +192,7 @@ describe("Settings → Roles", () => {
     expect(toast.success).not.toHaveBeenCalled();
   });
 
-  it("names who counts as an employee under Employees, with a way to change it (§384)", async () => {
+  it("names who counts as an employee under Employees, with a way to change it (§387)", async () => {
     await render();
     // On Everyone, the names would be beside the point.
     expect(document.querySelector("[data-hr-employees]")).toBeNull();

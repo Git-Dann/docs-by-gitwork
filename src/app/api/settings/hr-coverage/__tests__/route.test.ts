@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
- * GET /api/settings/hr-coverage names who counts as an employee today (§384): active members
+ * GET /api/settings/hr-coverage names who counts as an employee today (§387): active members
  * among the Staff records that say Employee or Director, in name order. Archived members, and
  * anyone without a name, are handled rather than shown as blanks.
  */

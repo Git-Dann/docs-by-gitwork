@@ -8,7 +8,7 @@
 // approve: leave, absences, HR reminders and the HR dashboard. Admins always look after
 // everyone. The server reads it on every request (src/server/backstage-people.ts).
 //
-// Under Employees it names who counts today (§384), so nobody has to work out the rule from the
+// Under Employees it names who counts today (§387), so nobody has to work out the rule from the
 // Staff records: whoever is an Employee or Director there, with a link to change it.
 
 import { useEffect, useState } from "react";
