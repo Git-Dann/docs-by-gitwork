@@ -1170,4 +1170,5 @@ be resolved by reading. Do not renumber either one.
 - **§385** — `/wiki/<client>` takes the team to that client's wiki
 - **§386** — The Team chart doesn't light up as a whole, and every profile is the same size
 - **§387** — Who HR looks after names the employees
+- **§388** — A profile on the Team page never scrolls, the chart sits centred, and Off Bench people show
 - **§389** — A role's access, editing a role, and Developers on a client, in two columns

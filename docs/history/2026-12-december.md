@@ -6884,6 +6884,36 @@ Tests: `src/app/api/settings/hr-coverage/__tests__/route.test.ts` (the list, act
 no query when there's nobody), `roles-page-simplified.test.tsx` (named under Employees only,
 with the Staff link).
 
+## §388 — A profile on the Team page never scrolls, the chart sits centred, and Off Bench people show
+
+Dan, on a profile pop-up whose "Reports to" heading was cut off and whose About faded out at the
+bottom: "if we can help it i don't want scrolling".
+
+- **Nothing in the pop-up scrolls.** It stays one size (§386), so a long About is cut after the
+  last whole word that fits and ends "…". What fits is measured on a hidden copy at the column's
+  width, not counted, so a two-line one-liner or a narrower window leaves less room and the cut
+  moves with it. On a phone the whole card still scrolls and the About shows in full.
+- **The profile form says how much a client sees.** Under About on someone's public profile, a
+  counter reads "N / 500" and turns amber past it: client wikis show about the first 500
+  characters, so the important part goes first. The profile page itself still shows all of it;
+  the limit there is unchanged (2,000).
+- **"Reports to" and "Leads" don't scroll either.** That panel could shrink and scroll when the
+  left column ran short, which is what cut the heading off. It now keeps its height, and someone
+  who leads more than three people shows as a row of faces ("Leads · 5"), each still opening
+  that person.
+- **The chart centres each person over their own reports.** A parent was centred over everything
+  below them, so a lead with one report beside a lead with two pulled the person above off to one
+  side, and the two lines down from them were different lengths. Now each person sits midway
+  between their first and last report (`layoutTeamTree`).
+- **Off Bench people are on the Team page.** Syed Arquam was added to Nomos and didn't appear:
+  the wiki's team skipped Off Bench (pro bono) placements. Portal lists them (§204), so the wiki
+  does too; they still don't count toward Portal's billable dev count.
+- The demo's Managing Director has a one-liner and a long About, so the cut can be seen at
+  `/demo/wiki#team`.
+
+Tests: `src/lib/__tests__/wiki-team-about.test.ts` (cuts only after a word, no "…" when nothing
+is left off, no dangling comma or dash) and a centring case in `wiki-team.test.ts`.
+
 ## §389 — A role's access, editing a role, and Developers on a client, in two columns
 
 Dan, on the Roles dialogs and the Developers on Nomos list: "can we turn these into our two

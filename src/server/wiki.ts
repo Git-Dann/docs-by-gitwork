@@ -737,11 +737,6 @@ function initialsOf(name: string): string {
   return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
 }
 
-/**
- * The client's active delivery team — distinct candidates with an open placement
- * (endDate null), excluding off-billing PRO_BONO devs. Same source as the Portal
- * "DEVS" tile. Shown as a stacked avatar row on the wiki dashboard hero.
- */
 /** The Staff-record fields the Team page's profile card reads; see src/lib/wiki-team-profile.ts. */
 const PROFILE_SELECT = {
   jobTitle: true,
@@ -770,9 +765,17 @@ async function managerKeysFor(managerIds: readonly (string | null)[]): Promise<M
   return new Map(rows.map((r) => [r.id, teamMemberKey(r.member?.userId ?? null, r.id)]));
 }
 
+/**
+ * The client's delivery team: distinct Staff records with an open placement (endDate null), for
+ * the dashboard hero stack and the Team page.
+ *
+ * Off Bench (pro bono) people are included (§388). They are on the project and the person who
+ * placed them expects to see them here, as Portal's developers card lists them (§204); they only
+ * stay out of Portal's billable dev COUNT (`activeDevPlacementWhere`), which this is not.
+ */
 async function loadWikiTeam(clientId: string): Promise<WikiTeamMember[]> {
   const placements = await prisma.placement.findMany({
-    where: { clientId, endDate: null, candidate: { devGroup: { not: "PRO_BONO" } } },
+    where: { clientId, endDate: null },
     orderBy: { startDate: "asc" },
     select: {
       candidate: {
