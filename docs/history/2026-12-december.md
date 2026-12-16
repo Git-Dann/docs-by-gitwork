@@ -6702,3 +6702,38 @@ also has **new starters** now (`start`: a start date still ahead, never a past o
 
 Tests: `src/lib/__tests__/hq-tiles.test.ts` and the §380 cases in
 `src/server/__tests__/people-ops-access.test.ts`.
+
+## §381 — Each role has its own dashboard, set on Settings → Roles
+
+Phase 2 of role dashboards (§380 was phase 1). A Super Admin picks what each role's HQ
+shows, top to bottom, without a code change.
+
+**A dashboard is a layout** (`src/lib/hq-layout.ts`): an ordered list of HQ's blocks and
+whether the ones below the figures are grouped into tabs. Blocks are the ten tiles from §380
+plus six sections: Today's figures, Needs you, On your desk, Standups, My day (the developer
+view: standup, tasks and clients, now a block rather than a separate page) and Agentic
+workflow. Stored per role on `Workspace.roleDashboards` (additive, `Json?`), keyed by a
+built-in role id or a custom role's key. A role with none gets Foundry's default for its kind
+of dashboard (`defaultLayout`, chosen by `hqPresetFor`): agency (HQ exactly as before, tabs
+and all), team (figures and My day), HR (§380's page) or guest. Guests keep their own view
+and aren't offered.
+
+**HQ draws the layout** (`app-overview.tsx`): one renderer for every kind. It drops any
+block the viewer can't see before drawing (tiles by permission, sections by the same checks
+as before), so a layout only ever orders and hides. Neighbouring tiles of one band share a
+bento grid. A tabbed layout keeps the agency figure row; a one-page layout's figures follow
+its tiles (leave, expenses, HR). Today's figures are always first. An Admin's "view as" draws
+the previewed role's layout, a custom role's included (`ViewAsUser.customRole`).
+
+**The editor**: a grid icon on each role card on Settings → Roles opens that role's
+dashboard. Take blocks off, add them back, move them up and down, group into tabs, or "Use
+Foundry's dashboard" to go back. A block the role can't see is marked, so nobody expects it
+to appear. `PUT /api/roles/[key]/dashboard`, Super Admin, audit `roles.dashboard.updated`.
+Each person's own layout reaches HQ through `/api/account` (`dashboard`); Admins get every
+role's through `/api/roles` (`dashboards`).
+
+Not yet (phase 3): each person arranging their own dashboard, and a Super Admin locking a
+block on.
+
+Tests: `src/lib/__tests__/hq-layout.test.ts`, `src/components/__tests__/app-overview-layout.test.tsx`
+(HQ drawn per role) and `src/components/settings/__tests__/role-dashboard-dialog.test.tsx`.

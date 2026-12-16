@@ -93,6 +93,7 @@ import type {
 } from "@/types/proposal";
 import type { RoleId, RoleMatrix } from "@/types/auth";
 import type { CustomRoleDef, RoleLevel, WorkspaceRole } from "@/lib/roles";
+import type { HqLayout } from "@/lib/hq-layout";
 import type {
   RateBillingPeriod,
   RateCardPeopleResponse,
@@ -2390,6 +2391,8 @@ export interface TeamMember {
   name: string | null;
   email: string;
   role: RoleId;
+  /** Their business's own role, if they have one (§379). */
+  customRole?: string | null;
   permissions: string[];
   createdAt?: string;
 }
@@ -3445,8 +3448,18 @@ export function updateRolePermissions(matrix: RoleMatrix): Promise<{ matrix: Rol
 // ─── A business's own roles (§379) ──────────────────────────────────────────
 export type WorkspaceRoleRow = WorkspaceRole & { members?: number };
 
-export function getWorkspaceRoles(): Promise<{ roles: WorkspaceRoleRow[] }> {
+/** `dashboards` comes back for Admins only (§381): role key → HQ layout. */
+export function getWorkspaceRoles(): Promise<{ roles: WorkspaceRoleRow[]; dashboards?: Record<string, HqLayout> }> {
   return apiFetch("/api/roles");
+}
+
+/** Set a role's HQ dashboard, or `null` for Foundry's default (§381). Super Admin. */
+export function updateRoleDashboard(key: string, layout: HqLayout | null): Promise<{ layout: HqLayout | null }> {
+  return apiFetch(`/api/roles/${encodeURIComponent(key)}/dashboard`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ layout }),
+  });
 }
 
 export function createWorkspaceRole(input: {

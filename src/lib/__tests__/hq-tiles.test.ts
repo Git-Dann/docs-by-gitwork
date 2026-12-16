@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, orderTiles } from "@/lib/hq-tiles";
+import { HQ_TILES, HQ_TILE_IDS, hqPresetFor } from "@/lib/hq-tiles";
 import { DEFAULT_ROLE_PERMISSIONS, PEOPLE_OPS_PERMISSIONS } from "@/types/auth";
 
 const preset = (role: string, permissions: readonly string[], extra: Partial<Parameters<typeof hqPresetFor>[0]> = {}) =>
@@ -58,18 +58,10 @@ describe("the tile catalogue", () => {
     expect(HQ_TILES.hr.module).toBe("hr.manage");
   });
 
-  it("puts HR's own tiles first on the HR dashboard, and only reorders", () => {
-    const tiles = (["docs", "expenses", "pulse", "hr", "team-leave"] as const).map((id) => ({ id }));
-    expect(orderTiles(tiles, "hr").map((t) => t.id)).toEqual(["hr", "team-leave", "expenses", "pulse", "docs"]);
-    expect(orderTiles(tiles, "agency").map((t) => t.id)).toEqual(["pulse", "docs", "team-leave", "expenses", "hr"]);
-    expect(orderTiles(tiles, "hr")).toHaveLength(tiles.length);
-  });
-
   it("HQ draws every tile from the catalogue, and filters by permission before any preset", () => {
     const src = readFileSync(join(process.cwd(), "src/components/app-overview.tsx"), "utf8");
     expect(src).toMatch(/const GRID: GridEntry\[\] = HQ_TILE_IDS\.filter/);
     expect(src).toMatch(/!g\.module \|\| resolvedPermissions\.includes\(g\.module\)/);
-    expect(src).toMatch(/tiles=\{orderTiles\(widgets, "hr"\)\}/);
     // The preset is chosen for the role being drawn (the previewed one), not the previewer's.
     expect(src).toMatch(/hqPresetFor\(\{\s+role: viewRole,\s+permissions: resolvedPermissions/);
   });

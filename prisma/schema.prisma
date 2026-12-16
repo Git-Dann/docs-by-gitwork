@@ -480,6 +480,11 @@ model Workspace {
   /// Staff record, not developers; contractors, freelancers and anyone without a record stay
   /// with the Admins. true: everyone in the business, as an Admin sees it.
   hrCoversEveryone            Boolean                    @default(false)
+  /// Each role's HQ dashboard (§381, src/lib/hq-layout.ts), set by a Super Admin on Settings →
+  /// Roles. Shape: { [roleKey]: { blocks: string[], tabs: boolean } }, keyed by a built-in role
+  /// id or a custom role's key. A role with no entry gets Foundry's default for its kind of
+  /// dashboard. A layout only orders and hides: what anyone can see is still their permissions.
+  roleDashboards              Json?
   // ── MCP / Claude integration (Phase 3) ──────────────────────────────
   /// Workspace-level master switch for the in-app MCP route at /api/mcp.
   /// Off by default — a Super Admin flips this on in Settings → MCP before

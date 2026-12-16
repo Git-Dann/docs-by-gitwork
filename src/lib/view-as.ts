@@ -11,7 +11,9 @@ export type ViewAsRole = "USER" | "STAFF" | "DEVELOPER" | null;
 // `id` is the target teammate's USER id — sent to the server as `x-view-as-user`
 // so a Super Admin's preview is scoped to that person's real data (not just a UI
 // permission mask). Optional for backward-compat with older stored previews.
-export type ViewAsUser = { name: string; permissions: string[]; role?: string; id?: string };
+// `customRole` is their business's own role, if they have one (§379), so HQ can draw that
+// role's dashboard in the preview (§381).
+export type ViewAsUser = { name: string; permissions: string[]; role?: string; id?: string; customRole?: string };
 
 const ROLE_KEY = "foundry_view_as_role";
 const USER_KEY = "foundry_view_as_user"; // JSON: { name, permissions }
@@ -45,8 +47,8 @@ export function useViewAs(isAdmin: boolean) {
   }, [isAdmin]);
 
   // Preview as a specific teammate (admin, staff or developer) using their real permissions
-  const setViewAsUser = useCallback((name: string, permissions: string[], role?: string, id?: string) => {
-    const user: ViewAsUser = { name, permissions, role, id };
+  const setViewAsUser = useCallback((name: string, permissions: string[], role?: string, id?: string, customRole?: string) => {
+    const user: ViewAsUser = { name, permissions, role, id, ...(customRole ? { customRole } : {}) };
     setViewAsState("USER");
     setViewAsUserState(user);
     try {

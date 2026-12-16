@@ -100,7 +100,15 @@ function Pager({
  * `showHeader` is off inside the app, where the (hq) layout draws HQ's header once (§286); the
  * no-login demo has no such layout, so it keeps its own.
  */
-export function DevOverview({ places = ["dashboard", "my-work"], showHeader = true }: { places?: HqPlace[]; showHeader?: boolean } = {}) {
+/**
+ * `showBand` is off when HQ draws this as the "My day, tasks and clients" block of a layout
+ * (§381): HQ draws Today's figures itself, once, at the top.
+ */
+export function DevOverview({
+  places = ["dashboard", "my-work"],
+  showHeader = true,
+  showBand = true,
+}: { places?: HqPlace[]; showHeader?: boolean; showBand?: boolean } = {}) {
   const { data: session } = useSession();
   const userId = session?.user?.id;
   const firstName = (session?.user?.name ?? "").trim().split(/\s+/)[0];
@@ -149,9 +157,9 @@ export function DevOverview({ places = ["dashboard", "my-work"], showHeader = tr
       <HqHeader active="dashboard" places={places} title={firstName ? `${greetingPart()}, ${firstName}` : greetingPart()}>
         <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
       </HqHeader>
-    ) : (
+    ) : showBand ? (
       <HqTodayBand access={{ tasks: true, tasksHref: "#dev-tasks", myStandup: true, rollup: false, care: false, pulse: false, calendar: true }} />
-    )}
+    ) : null}
     <div className="grid items-stretch gap-4 grid-cols-1 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
       {/* Left — My Day standup */}
       <FadeIn>

@@ -9,6 +9,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { apiFetch } from "@/lib/api";
+import type { HqLayout } from "@/lib/hq-layout";
 
 export interface AccountProfile {
   id: string;
@@ -22,6 +23,8 @@ export interface AccountProfile {
   roleLabel?: string;
   /** Who HR looks after (§380): false = employees and directors, true = everyone. */
   hrCoversEveryone?: boolean;
+  /** Their role's HQ dashboard (§381); null = Foundry's default for their kind of role. */
+  dashboard?: HqLayout | null;
   permissions: string[];
   showDevRates: boolean;
   /** Workspace master switch for backing up Docs + client archives to Google Drive. */

@@ -193,13 +193,16 @@ describe("a guest only sees what they were given", () => {
 
   it("does not route a guest to the internal standup dashboard", () => {
     const src = read("src/components/app-overview.tsx");
+    // Since §381 the developer view is a block of the layout, drawn after the guest branch.
     const guestAt = src.indexOf("if (isExternal) {");
-    const devAt = src.indexOf("if (isDeveloper) {");
+    const layoutAt = src.indexOf("const layout = roleLayout");
     expect(guestAt, "the guest branch is missing").toBeGreaterThan(-1);
     expect(
-      guestAt < devAt,
+      guestAt < layoutAt,
       "a guest satisfies isDeveloper, so the guest branch must be tested FIRST",
     ).toBe(true);
+    // And the preset picks guest before anything else.
+    expect(read("src/lib/hq-tiles.ts")).toMatch(/if \(isExternal\) return "guest";\s+if \(isAtLeast/);
   });
 
   it("hides the Gmail and Calendar tiles from an account with no Google", () => {
