@@ -1165,5 +1165,6 @@ be resolved by reading. Do not renumber either one.
 - **§380** — HR gets its own dashboard, and a business decides who HR looks after
 - **§381** — Each role has its own dashboard, set on Settings → Roles
 - **§382** — Everyone can arrange their own dashboard, and a Super Admin can lock a block on
-- **§383** — The Team page is the chart, and a profile opens as a proper card
-- **§384** — `/wiki/<client>` takes the team to that client's wiki
+- **§383** — The Roles page, simplified: one row per role, one row of tabs, HR's setting in a line
+- **§384** — The Team page is the chart, and a profile opens as a proper card
+- **§385** — `/wiki/<client>` takes the team to that client's wiki

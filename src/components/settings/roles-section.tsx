@@ -1,16 +1,18 @@
 "use client";
 
-// Roles & permissions — Super Admin only (gated by People & access and by every /api/roles
-// route). Two things live here:
+// Settings → People & access → Roles: Super Admin only (gated by the page and by every /api/roles
+// route). Since §383 each role's row is where it's managed: Access, Dashboard, Edit. The page opens
+// on those rows; the side-by-side table and the fixed rules are there on request.
 //
 //  • The roles themselves (§379): rename any role, describe it, add the business's own roles
 //    and archive them. A built-in role keeps its stored id (STAFF stays STAFF when it's called
 //    "HR"), so renaming never changes anyone's access.
-//  • What each role can do: one column per role. Super Admin is a locked, all-on column. The
-//    built-in columns save to the matrix (/api/roles/permissions); a custom role's column saves
-//    to that role (/api/roles/[key]). Saving recomputes everyone's access server-side.
-//  • Who HR looks after (§380): employees and directors, or everyone.
-//  • Each role's HQ dashboard (§381): the grid icon on its card.
+//  • What each role can do: its Access dialog, or one column per role in the table, where
+//    Super Admin is a locked, all-on column. Built-in roles save to the matrix
+//    (/api/roles/permissions); a custom role saves to itself (/api/roles/[key]). Saving
+//    recomputes everyone's access server-side.
+//  • Who HR looks after (§380): employees and directors, or everyone, one line under the roles.
+//  • Each role's HQ dashboard (§381): Dashboard on its row.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -21,15 +23,14 @@ import {
   ChevronRightIcon,
   LockClosedIcon,
   MagnifyingGlassIcon,
-  PencilSquareIcon,
   PlusIcon,
-  Squares2X2Icon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
-import { HrCoverageCard } from "@/components/settings/hr-coverage-card";
+import { HrCoverageControl } from "@/components/settings/hr-coverage-control";
+import { RoleAccessDialog } from "@/components/settings/role-access-dialog";
 import { RoleDashboardDialog } from "@/components/settings/role-dashboard-dialog";
 import { isSubRow, needsParent, parentLabel } from "@/components/settings/team/permission-groups";
 import { cn } from "@/lib/format";
@@ -110,10 +111,15 @@ export function RolesSection() {
   const [editing, setEditing] = useState<WorkspaceRoleRow | "new" | null>(null);
   // The role whose HQ dashboard is being arranged (§381).
   const [dashboardFor, setDashboardFor] = useState<WorkspaceRoleRow | null>(null);
+  // The role whose access is open in its own dialog (§383).
+  const [accessFor, setAccessFor] = useState<WorkspaceRoleRow | null>(null);
+  // The side-by-side table and the fixed rules open on request (§383).
+  const [showTable, setShowTable] = useState(false);
+  const [showFixed, setShowFixed] = useState(false);
   const [query, setQuery] = useState("");
   const q = query.trim().toLowerCase();
-  // Every product group starts open, so you land on what each role can actually do.
-  const [open, setOpen] = useState<Set<string>>(() => new Set(PERMISSION_CATALOG.map((g) => g.product)));
+  // The table opens with its groups closed: each header already compares the roles, "n/m".
+  const [open, setOpen] = useState<Set<string>>(() => new Set());
   const allOpen = open.size === PERMISSION_CATALOG.length;
   const toggleOpen = (product: string) =>
     setOpen((prev) => {
@@ -230,6 +236,22 @@ export function RolesSection() {
     }
   }
 
+  /** Saves one role from its Access dialog, leaving any other role's unsaved table edits alone. */
+  async function saveAccess(role: WorkspaceRoleRow, permissions: string[]) {
+    if (role.builtIn) {
+      if (!initial) throw new Error("The roles haven't loaded yet");
+      const key = role.key as ConfigurableRoleId;
+      const { matrix: saved } = await updateRolePermissions({ ...initial, [key]: permissions });
+      setInitial(saved);
+      setMatrix((prev) => (prev ? { ...prev, [key]: saved[key] } : saved));
+    } else {
+      await updateWorkspaceRole(role.key, { permissions });
+    }
+    await refreshRoles();
+    setAccessFor(null);
+    toast.success(`${role.label} saved`, "Everyone with it updates within five minutes.");
+  }
+
   const total = ALL_PERMISSION_IDS.length;
   const onCount = (key: string) => permsOf(key).filter((id) => ALL_PERMISSION_IDS.includes(id)).length;
   const groups = PERMISSION_CATALOG.map((g) => ({ ...g, shown: g.permissions.filter((p) => matches(p, g.product, q)) })).filter(
@@ -245,7 +267,7 @@ export function RolesSection() {
     <div className="proposal-form-theme space-y-8">
       <SettingsCard
         title="Roles"
-        description="Rename any role, or add your own. A role's name changes everywhere at once; nobody's access changes with it."
+        description="Each role's access, the dashboard it starts on, and its name."
         right={
           <Button type="button" variant="secondary" size="xs" onClick={() => setEditing("new")}>
             <PlusIcon aria-hidden className="h-3.5 w-3.5" />
@@ -253,64 +275,74 @@ export function RolesSection() {
           </Button>
         }
       >
-        <section aria-label="Roles" className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <ul aria-label="Roles" className="divide-y divide-[var(--border-2)]">
           {cards.map((r) => {
             const locked = r.key === "SUPER_ADMIN";
-            const n = locked ? total : onCount(r.key);
-            const pct = Math.round((n / Math.max(1, total)) * 100);
+            const people = r.members ?? 0;
+            const facts = [
+              locked ? "Everything" : matrix || !r.builtIn ? `${onCount(r.key)} of ${total} on` : null,
+              `${people} ${people === 1 ? "person" : "people"}`,
+              !r.builtIn ? `ranks like ${labelOf(r.level)}` : null,
+              r.defaultLabel ? `was ${r.defaultLabel}` : null,
+              rolesQuery.dashboards[r.key] ? "own dashboard" : null,
+            ]
+              .filter(Boolean)
+              .join(" · ");
             return (
-              <div key={r.key} className="flex flex-col rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)] p-4">
-                <div className="flex items-start justify-between gap-2">
-                  <p className="flex min-w-0 items-center gap-1.5 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-3)]">
-                    {locked ? <LockClosedIcon aria-hidden className="h-3 w-3 shrink-0" /> : null}
-                    <span className="truncate">{r.label}</span>
+              <li
+                key={r.key}
+                data-role-row={r.key}
+                className="flex flex-col gap-2 py-3 first:pt-0 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
+              >
+                <div className="min-w-0">
+                  <p className="flex min-w-0 flex-wrap items-baseline gap-x-2">
+                    <span className="flex min-w-0 items-center gap-1.5 text-sm font-semibold text-[var(--text-1)]">
+                      <span className="truncate">{r.label}</span>
+                      {locked ? <LockClosedIcon aria-label="Always has everything" className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" /> : null}
+                    </span>
+                    <span className="text-xs text-[var(--text-4)]">{facts}</span>
                   </p>
-                  <div className="flex shrink-0 items-center">
+                  {r.description ? (
+                    <p className="mt-0.5 line-clamp-1 text-[13px] leading-5 text-[var(--text-3)]" title={r.description}>
+                      {r.description}
+                    </p>
+                  ) : null}
+                </div>
+                <div className="-ml-2 flex shrink-0 items-center gap-1 sm:ml-0">
+                  {locked ? null : (
                     <Button
                       type="button"
                       variant="tertiary"
-                      size="icon-sm"
-                      onClick={() => setDashboardFor(r)}
-                      aria-label={`${r.label}'s dashboard`}
-                      title={`${r.label}'s dashboard`}
+                      size="xs"
+                      onClick={() => setAccessFor(r)}
+                      disabled={r.builtIn && !matrix}
+                      aria-label={`What ${r.label} can do`}
                     >
-                      <Squares2X2Icon aria-hidden className="h-4 w-4" />
+                      Access
                     </Button>
-                    <Button
-                      type="button"
-                      variant="tertiary"
-                      size="icon-sm"
-                      onClick={() => setEditing(r)}
-                      aria-label={`Edit ${r.label}`}
-                      title={`Edit ${r.label}`}
-                    >
-                      <PencilSquareIcon aria-hidden className="h-4 w-4" />
-                    </Button>
-                  </div>
+                  )}
+                  <Button
+                    type="button"
+                    variant="tertiary"
+                    size="xs"
+                    onClick={() => setDashboardFor(r)}
+                    aria-label={`${r.label}'s dashboard`}
+                  >
+                    Dashboard
+                  </Button>
+                  <Button type="button" variant="tertiary" size="xs" onClick={() => setEditing(r)} aria-label={`Edit ${r.label}`}>
+                    Edit
+                  </Button>
                 </div>
-                <p className="mt-1 font-[family-name:var(--font-display)] text-[28px] leading-none text-[var(--text-1)]">
-                  {n}
-                  <span className="ml-1 text-sm font-normal text-[var(--text-4)]">of {total}</span>
-                </p>
-                <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-[var(--surface-2,var(--border-1))]">
-                  <div className="h-full rounded-full bg-[var(--brand-600)] transition-[width] duration-500" style={{ width: `${pct}%` }} />
-                </div>
-                <p className="mt-2.5 line-clamp-3 text-[12px] leading-[18px] text-[var(--text-3)]">{r.description}</p>
-                <p className="mt-auto pt-2.5 text-[12px] text-[var(--text-4)]">
-                  {r.members ?? 0} {(r.members ?? 0) === 1 ? "person" : "people"}
-                  {!r.builtIn ? ` · ranks like ${labelOf(r.level)}` : ""}
-                  {r.defaultLabel ? ` · was ${r.defaultLabel}` : ""}
-                  {rolesQuery.dashboards[r.key] ? " · own dashboard" : ""}
-                </p>
-              </div>
+              </li>
             );
           })}
-        </section>
+        </ul>
 
         {archivedCustom.length > 0 ? (
-          <div className="mt-5">
-            <p className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">Archived</p>
-            <ul className="mt-2 divide-y divide-[var(--border-2)]">
+          <div className="mt-4 border-t border-[var(--border-2)] pt-3">
+            <p className="text-xs font-medium text-[var(--text-4)]">Archived</p>
+            <ul className="mt-1 divide-y divide-[var(--border-2)]">
               {archivedCustom.map((r) => (
                 <li key={r.key} className="flex items-center justify-between gap-3 py-2">
                   <span className="min-w-0 truncate text-sm text-[var(--text-2)]">{r.label}</span>
@@ -323,110 +355,126 @@ export function RolesSection() {
             </ul>
           </div>
         ) : null}
+
+        {/* Who HR looks after (§380): one line, not a section of its own (§383). */}
+        <div className="mt-4 border-t border-[var(--border-2)] pt-4">
+          <HrCoverageControl />
+        </div>
       </SettingsCard>
 
-      <HrCoverageCard />
+      {/* The side-by-side table and the fixed rules, both on request (§383): each role's row is
+          where you change it, so the page opens on six lines rather than a 42-row grid. */}
+      <div className="space-y-4">
+        <div className="flex flex-wrap items-center gap-1">
+          <Disclosure open={showTable} onToggle={() => setShowTable((v) => !v)} controls="roles-compare">
+            Compare all roles
+          </Disclosure>
+          <Disclosure open={showFixed} onToggle={() => setShowFixed((v) => !v)} controls="roles-fixed">
+            What roles don&rsquo;t control
+          </Disclosure>
+        </div>
 
-      <SettingsCard
-        title="What each role can do"
-        description="The defaults for each role. Change one person from their Access on Members."
-        right={
-          matrix ? (
-            <>
-              <Button type="button" variant="tertiary" size="xs" onClick={toggleAll}>
-                {allOpen ? "Collapse all" : "Expand all"}
-              </Button>
-              <Button type="button" variant="secondary" size="xs" onClick={() => setConfirmRestore(true)}>
-                Restore defaults
-              </Button>
-            </>
-          ) : null
-        }
-      >
-        {loading ? (
-          <p className="text-sm text-[var(--text-3)]">Loading…</p>
-        ) : !matrix ? (
-          <p role="alert" className="text-sm text-[var(--danger-500)]">
-            {error ?? "Couldn't load the roles."}
-          </p>
-        ) : (
-          <div className="space-y-4">
-            <label className="relative block max-w-md">
-              <span className="sr-only">Find a permission</span>
-              <MagnifyingGlassIcon aria-hidden className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-4)]" />
-              <input
-                type="search"
-                value={query}
-                onChange={(e) => setQuery(e.target.value)}
-                placeholder="Find a permission: rates, Slack, delete…"
-                className="app-input pl-9 text-base sm:text-sm"
-              />
-            </label>
-
-            {/* Overflow stays visible on wide screens while the columns fit, so the header can
-                stick to the page; with more roles than that, the table scrolls sideways instead. */}
-            <div
-              className={cn(
-                "overflow-x-auto rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)]",
-                columns.length <= 5 && "lg:overflow-visible",
-              )}
-            >
-              <div style={{ minWidth: tableMinWidth }}>
-                {/* Role columns: one line each, in the house's small caps, and stuck to the top
-                    of the table while it scrolls. Super Admin is locked: a padlock, not a second line. */}
-                <div
-                  className="sticky top-0 z-10 grid items-center gap-x-2 border-b border-[var(--border-1)] bg-[var(--surface-0)] px-4 py-3"
-                  style={gridStyle}
-                >
-                  <span className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">Permission</span>
-                  {columns.map((c) => (
-                    <span
-                      key={c.key}
-                      className="inline-flex min-w-0 items-center justify-center gap-1 font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-2)]"
-                      title={c.locked ? `${c.label} always has everything` : c.label}
-                    >
-                      {c.locked ? <LockClosedIcon aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-4)]" /> : null}
-                      <span className="truncate">{c.label}</span>
-                      {c.locked ? <span className="sr-only"> (always everything)</span> : null}
-                    </span>
-                  ))}
+        {showTable ? (
+          <div id="roles-compare" className="space-y-3">
+            {loading ? (
+              <p className="text-sm text-[var(--text-3)]">Loading…</p>
+            ) : !matrix ? (
+              <p role="alert" className="text-sm text-[var(--danger-500)]">
+                {error ?? "Couldn't load the roles."}
+              </p>
+            ) : (
+              <>
+                <div className="flex flex-wrap items-center gap-2">
+                  <label className="relative block min-w-0 flex-1 sm:max-w-md">
+                    <span className="sr-only">Find a permission</span>
+                    <MagnifyingGlassIcon
+                      aria-hidden
+                      className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[var(--text-4)]"
+                    />
+                    <input
+                      type="search"
+                      value={query}
+                      onChange={(e) => setQuery(e.target.value)}
+                      placeholder="Find a permission: rates, Slack, delete…"
+                      className="app-input pl-9 text-base sm:text-sm"
+                    />
+                  </label>
+                  <div className="ml-auto flex items-center gap-1">
+                    <Button type="button" variant="tertiary" size="xs" onClick={toggleAll}>
+                      {allOpen ? "Collapse all" : "Expand all"}
+                    </Button>
+                    <Button type="button" variant="tertiary" size="xs" onClick={() => setConfirmRestore(true)}>
+                      Restore defaults
+                    </Button>
+                  </div>
                 </div>
 
-                {groups.length === 0 ? (
-                  <p className="px-4 py-6 text-sm text-[var(--text-3)]">Nothing matches &ldquo;{query.trim()}&rdquo;.</p>
-                ) : (
-                  groups.map((group) => (
-                    <ProductGroup
-                      key={group.product}
-                      product={group.product}
-                      permissions={group.permissions}
-                      shown={group.shown}
-                      columns={editable}
-                      permsOf={permsOf}
-                      gridStyle={gridStyle}
-                      onToggle={toggle}
-                      // A search opens every group it found something in.
-                      open={q ? true : open.has(group.product)}
-                      onToggleOpen={() => toggleOpen(group.product)}
-                    />
-                  ))
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </SettingsCard>
+                {/* Overflow stays visible on wide screens while the columns fit, so the header can
+                    stick to the page; with more roles than that, the table scrolls sideways instead. */}
+                <div
+                  className={cn(
+                    "overflow-x-auto rounded-[12px] border border-[var(--border-1)] bg-[var(--surface-0)]",
+                    columns.length <= 5 && "lg:overflow-visible",
+                  )}
+                >
+                  <div style={{ minWidth: tableMinWidth }}>
+                    {/* Role columns: one line each, stuck to the top of the table while it scrolls.
+                        Super Admin is locked: a padlock, not a second line. */}
+                    <div
+                      className="sticky top-0 z-10 grid items-center gap-x-2 border-b border-[var(--border-1)] bg-[var(--surface-0)] px-4 py-3"
+                      style={gridStyle}
+                    >
+                      <span className="text-xs font-medium text-[var(--text-4)]">Permission</span>
+                      {columns.map((c) => (
+                        <span
+                          key={c.key}
+                          className="inline-flex min-w-0 items-center justify-center gap-1 text-xs font-medium text-[var(--text-2)]"
+                          title={c.locked ? `${c.label} always has everything` : c.label}
+                        >
+                          {c.locked ? <LockClosedIcon aria-hidden className="h-3 w-3 shrink-0 text-[var(--text-4)]" /> : null}
+                          <span className="truncate">{c.label}</span>
+                          {c.locked ? <span className="sr-only"> (always everything)</span> : null}
+                        </span>
+                      ))}
+                    </div>
 
-      <SettingsCard title="Not set here" description="Fixed by role, or given to one person at a time, so there's nothing to tick above.">
-        <dl className="divide-y divide-[var(--border-2)]">
-          {FIXED_RULES.map((r) => (
-            <div key={r.what} className="grid gap-1 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
-              <dt className="text-sm text-[var(--text-1)]">{r.what}</dt>
-              <dd className="text-sm text-[var(--text-3)]">{r.who}</dd>
-            </div>
-          ))}
-        </dl>
-      </SettingsCard>
+                    {groups.length === 0 ? (
+                      <p className="px-4 py-6 text-sm text-[var(--text-3)]">Nothing matches &ldquo;{query.trim()}&rdquo;.</p>
+                    ) : (
+                      groups.map((group) => (
+                        <ProductGroup
+                          key={group.product}
+                          product={group.product}
+                          permissions={group.permissions}
+                          shown={group.shown}
+                          columns={editable}
+                          permsOf={permsOf}
+                          gridStyle={gridStyle}
+                          onToggle={toggle}
+                          // A search opens every group it found something in.
+                          open={q ? true : open.has(group.product)}
+                          onToggleOpen={() => toggleOpen(group.product)}
+                        />
+                      ))
+                    )}
+                  </div>
+                </div>
+              </>
+            )}
+          </div>
+        ) : null}
+
+        {showFixed ? (
+          <dl id="roles-fixed" className="divide-y divide-[var(--border-2)]">
+            {FIXED_RULES.map((r) => (
+              <div key={r.what} className="grid gap-1 py-2.5 first:pt-0 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)] sm:gap-4">
+                <dt className="text-sm text-[var(--text-1)]">{r.what}</dt>
+                <dd className="text-sm text-[var(--text-3)]">{r.who}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+      </div>
 
       {/* Save bar: sticks above the Desk dock while there are changes to save. */}
       {dirty ? (
@@ -487,6 +535,21 @@ export function RolesSection() {
         />
       ) : null}
 
+      {accessFor ? (
+        <RoleAccessDialog
+          label={accessFor.label}
+          builtIn={accessFor.builtIn}
+          start={permsOf(accessFor.key)}
+          defaults={
+            (MATRIX_ROLES as string[]).includes(accessFor.key)
+              ? DEFAULT_ROLE_PERMISSIONS[accessFor.key as ConfigurableRoleId]
+              : undefined
+          }
+          onClose={() => setAccessFor(null)}
+          onSave={(permissions) => saveAccess(accessFor, permissions)}
+        />
+      ) : null}
+
       {dashboardFor ? (
         <RoleDashboardDialog
           role={dashboardFor}
@@ -541,7 +604,7 @@ function RoleDialog({
       if (creating) {
         const permissions = startFrom ? permsOf(startFrom).filter((id) => !PER_PERSON_PERMISSION_IDS.includes(id)) : [];
         await createWorkspaceRole({ label, description, level, permissions });
-        await onSaved(`${label.trim()} added. Tick what it can do below, then give it to people on Members.`);
+        await onSaved(`${label.trim()} added. Check its Access, then give it to people on Members.`);
       } else {
         await updateWorkspaceRole(role.key, { label, description });
         await onSaved(`${label.trim() || role.defaultLabel || role.label} saved`);
@@ -810,5 +873,25 @@ function ProductGroup({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/** A quiet show/hide control for a part of the page that's there on request. */
+function Disclosure({
+  open,
+  onToggle,
+  controls,
+  children,
+}: {
+  open: boolean;
+  onToggle: () => void;
+  controls: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <Button type="button" variant="tertiary" size="xs" onClick={onToggle} aria-expanded={open} aria-controls={controls}>
+      <ChevronRightIcon aria-hidden className={cn("h-3.5 w-3.5 transition-transform", open && "rotate-90")} />
+      {children}
+    </Button>
   );
 }

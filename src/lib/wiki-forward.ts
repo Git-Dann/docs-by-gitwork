@@ -1,5 +1,5 @@
 /**
- * `/wiki/<client>` for the team (§384).
+ * `/wiki/<client>` for the team (§385).
  *
  * `/wiki/<x>` is the old one-segment share address: `<x>` is a share token, and a token still
  * wins. But people write `/wiki/campfire?section=pages` by hand, meaning the client's wiki, and

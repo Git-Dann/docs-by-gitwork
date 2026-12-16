@@ -4,7 +4,7 @@
 // two-segment route; here it usually holds the share token.)
 //
 // Not a token? A signed-in person who typed /wiki/<client> goes to that client's wiki in
-// Portal (§384, src/lib/wiki-forward.ts). Everyone else still gets a 404.
+// Portal (§385, src/lib/wiki-forward.ts). Everyone else still gets a 404.
 
 import { notFound, redirect } from "next/navigation";
 import { auth } from "@/auth";
