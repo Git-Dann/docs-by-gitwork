@@ -161,7 +161,8 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
    `src/server/backstage-people.ts`, which also read `Workspace.hrCoversEveryone`.
    **HQ is drawn from a layout (§381).** A new HQ card is a block in `src/lib/hq-layout.ts`
    (or a tile in `src/lib/hq-tiles.ts`) plus a `case` in `app-overview.tsx`'s `draw`, never a
-   branch of its own: a Super Admin arranges each role's dashboard on Settings → Roles.
+   branch of its own: a Super Admin arranges each role's dashboard on Settings → Roles, and
+   each person can rearrange their own (§382, `resolveLayout` keeps the role's locked blocks on).
 7. **The renderer is the limit — not the editor — and there are TWO of them.** Text fields store
    Markdown, and anything the renderer can't draw prints **verbatim on the client's document**.
    `renderLines` (`src/lib/markdown.tsx`) draws bold, italic, code, links and bulleted / numbered /

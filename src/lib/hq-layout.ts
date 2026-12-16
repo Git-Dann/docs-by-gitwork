@@ -7,6 +7,10 @@
  * refuses the data anyway. Each role's layout is the business's choice
  * (`Workspace.roleDashboards`); a role without one gets Foundry's default for the kind of
  * dashboard it is (`defaultLayout`, picked by `hqPresetFor`).
+ *
+ * Each person can then make it their own (§382, `WorkspaceMember.dashboardLayout`): take
+ * anything off, add anything they can see, reorder. A block the role's layout locks stays on
+ * whatever they do (`resolveLayout`).
  */
 
 import { HQ_TILES, HQ_TILE_IDS, type HqPreset, type HqTileId } from "@/lib/hq-tiles";
@@ -125,6 +129,22 @@ export interface HqLayout {
   blocks: HqBlockId[];
   /** Group the blocks below Today's figures and Needs you into tabs (the agency dashboard, §275). */
   tabs: boolean;
+  /**
+   * Role layouts only (§382): blocks a Super Admin locked on, which nobody holding the role can
+   * take off their own dashboard. Always a subset of `blocks`; left out when there are none.
+   */
+  locked?: HqBlockId[];
+}
+
+/** One person's own dashboard (§382). */
+export interface HqPersonalLayout {
+  blocks: HqBlockId[];
+  tabs: boolean;
+  /**
+   * The role's blocks this person had already seen when they last saved. A block their role
+   * gains afterwards isn't in it, so HQ can offer it to them rather than force it on.
+   */
+  seen: HqBlockId[];
 }
 
 export const HQ_LAYOUT_MAX_BLOCKS = HQ_BLOCK_IDS.length;
@@ -182,10 +202,64 @@ export function normalizeLayout(raw: unknown): HqLayout | null {
   if (!raw || typeof raw !== "object") return null;
   const r = raw as { blocks?: unknown; tabs?: unknown };
   if (!Array.isArray(r.blocks)) return null;
-  const blocks: HqBlockId[] = [];
-  for (const b of r.blocks) if (isHqBlockId(b) && !blocks.includes(b)) blocks.push(b);
+  const blocks = cleanBlocks(r.blocks);
   if (blocks.length === 0) return null;
-  return { blocks, tabs: r.tabs === true };
+  const locked = cleanBlocks((r as { locked?: unknown }).locked).filter((b) => blocks.includes(b));
+  return locked.length ? { blocks, tabs: r.tabs === true, locked } : { blocks, tabs: r.tabs === true };
+}
+
+function cleanBlocks(raw: unknown): HqBlockId[] {
+  const out: HqBlockId[] = [];
+  if (Array.isArray(raw)) for (const b of raw) if (isHqBlockId(b) && !out.includes(b)) out.push(b);
+  return out;
+}
+
+/** `WorkspaceMember.dashboardLayout`, cleaned. Null when unusable, so the role's layout applies. */
+export function normalizePersonalLayout(raw: unknown): HqPersonalLayout | null {
+  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
+  const r = raw as { blocks?: unknown; tabs?: unknown; seen?: unknown };
+  if (!Array.isArray(r.blocks)) return null;
+  const blocks = cleanBlocks(r.blocks);
+  if (blocks.length === 0) return null;
+  return { blocks, tabs: r.tabs === true, seen: cleanBlocks(r.seen) };
+}
+
+/** The dashboard a person actually gets (§382), from their role's layout and their own. */
+export interface ResolvedLayout {
+  layout: HqLayout;
+  /** True when it's their own arrangement rather than their role's. */
+  own: boolean;
+  /** Blocks their role has gained since they made it their own: offered, never forced. */
+  fresh: HqBlockId[];
+}
+
+/**
+ * Their own layout if they have one, with every block the role locks put back where the role
+ * has it (after the nearest block before it that they kept). Today's figures stay first.
+ */
+export function resolveLayout(role: HqLayout, personal: HqPersonalLayout | null): ResolvedLayout {
+  if (!personal) return { layout: { blocks: [...role.blocks], tabs: role.tabs }, own: false, fresh: [] };
+  // Today's figures first before anything is put back, so a block the role has after them
+  // lands after them, not wherever Today happened to sit in the stored list.
+  const blocks = personal.blocks.includes("today")
+    ? ["today" as HqBlockId, ...personal.blocks.filter((b) => b !== "today")]
+    : [...personal.blocks];
+  for (const lockedBlock of role.locked ?? []) {
+    if (blocks.includes(lockedBlock)) continue;
+    const at = role.blocks.indexOf(lockedBlock);
+    let insertAt = 0;
+    for (let i = at - 1; i >= 0; i--) {
+      const j = blocks.indexOf(role.blocks[i]);
+      if (j >= 0) {
+        insertAt = j + 1;
+        break;
+      }
+    }
+    blocks.splice(insertAt, 0, lockedBlock);
+  }
+  const ordered = blocks.includes("today") ? ["today" as HqBlockId, ...blocks.filter((b) => b !== "today")] : blocks;
+  const fresh = role.blocks.filter((b) => !ordered.includes(b) && !personal.seen.includes(b));
+  return { layout: { blocks: ordered, tabs: personal.tabs }, own: true, fresh };
 }
 
 /** `Workspace.roleDashboards`, cleaned: role key → layout. Unusable entries are dropped. */
@@ -208,7 +282,8 @@ export function roleCanSeeBlock(block: HqBlockId, permissions: readonly string[]
 
 export function sameLayout(a: HqLayout | null, b: HqLayout | null): boolean {
   if (!a || !b) return a === b;
-  return a.tabs === b.tabs && a.blocks.length === b.blocks.length && a.blocks.every((x, i) => x === b.blocks[i]);
+  const same = (x: readonly HqBlockId[], y: readonly HqBlockId[]) => x.length === y.length && x.every((v, i) => v === y[i]);
+  return a.tabs === b.tabs && same(a.blocks, b.blocks) && same(a.locked ?? [], b.locked ?? []);
 }
 
 /**

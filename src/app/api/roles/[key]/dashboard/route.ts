@@ -1,5 +1,5 @@
 /**
- * PUT /api/roles/[key]/dashboard → { layout: { blocks: string[], tabs: boolean } | null } (§381).
+ * PUT /api/roles/[key]/dashboard → { layout: { blocks: string[], tabs: boolean, locked?: string[] } | null } (§381, locks §382).
  *
  * Sets one role's HQ dashboard; `null` puts it back to Foundry's default. Super Admins only,
  * read from the database (requireAuthedUser), audit-logged. Guests aren't offered: a guest's
@@ -21,6 +21,8 @@ const putSchema = z.object({
     .object({
       blocks: z.array(z.string().max(40)).max(HQ_LAYOUT_MAX_BLOCKS),
       tabs: z.boolean(),
+      // Blocks nobody holding the role can take off their own dashboard (§382).
+      locked: z.array(z.string().max(40)).max(HQ_LAYOUT_MAX_BLOCKS).optional(),
     })
     .nullable(),
 });

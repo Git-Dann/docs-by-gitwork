@@ -93,7 +93,7 @@ import type {
 } from "@/types/proposal";
 import type { RoleId, RoleMatrix } from "@/types/auth";
 import type { CustomRoleDef, RoleLevel, WorkspaceRole } from "@/lib/roles";
-import type { HqLayout } from "@/lib/hq-layout";
+import type { HqLayout, HqPersonalLayout } from "@/lib/hq-layout";
 import type {
   RateBillingPeriod,
   RateCardPeopleResponse,
@@ -3456,6 +3456,15 @@ export function getWorkspaceRoles(): Promise<{ roles: WorkspaceRoleRow[]; dashbo
 /** Set a role's HQ dashboard, or `null` for Foundry's default (§381). Super Admin. */
 export function updateRoleDashboard(key: string, layout: HqLayout | null): Promise<{ layout: HqLayout | null }> {
   return apiFetch(`/api/roles/${encodeURIComponent(key)}/dashboard`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ layout }),
+  });
+}
+
+/** The caller's own HQ dashboard (§382); null puts them back on their role's. */
+export function updateMyDashboard(layout: HqPersonalLayout | null): Promise<{ layout: HqPersonalLayout | null }> {
+  return apiFetch("/api/account/dashboard", {
     method: "PUT",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ layout }),

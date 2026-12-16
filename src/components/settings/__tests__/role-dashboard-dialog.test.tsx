@@ -91,4 +91,19 @@ describe("a role's dashboard", () => {
     await act(async () => button("Use Foundry’s dashboard").click());
     expect(saved.calls[0]).toEqual({ key: "STAFF", layout: null });
   });
+
+  it("locks a block on, and drops the lock when the block comes off (§382)", async () => {
+    render({ blocks: ["today", "needs-you", "hr", "expenses"], tabs: false });
+    click("Lock Needs you on");
+    click("Lock HR on");
+    click("Take HR off");
+    await act(async () => button("Save").click());
+    expect(saved.calls[0].layout).toEqual({ blocks: ["today", "needs-you", "expenses"], tabs: false, locked: ["needs-you"] });
+  });
+
+  it("opens with the role's locks, and can't save a saved layout unchanged", () => {
+    render({ blocks: ["today", "needs-you"], tabs: false, locked: ["needs-you"] });
+    expect(document.querySelector('[aria-label="Unlock Needs you"]')?.getAttribute("aria-pressed")).toBe("true");
+    expect(button("Save").disabled).toBe(true);
+  });
 });
