@@ -17,6 +17,7 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { requireTeamAdmin } from "@/server/auth/team-admin";
 import { recordAuditEntry } from "@/server/audit-log";
 import { ROLE_IDS } from "@/types/auth";
+import { CUSTOM_ROLE_PREFIX } from "@/lib/roles";
 
 export const dynamic = "force-dynamic";
 
@@ -26,7 +27,9 @@ const overridesSchema = z.object({
 });
 
 const patchSchema = z.object({
-  role: z.enum(ROLE_IDS).optional(),
+  // A built-in role, or one of the business's own (§379): `custom-…`, resolved and checked in
+  // updateMember, which refuses a key the business doesn't have.
+  role: z.union([z.enum(ROLE_IDS), z.string().startsWith(CUSTOM_ROLE_PREFIX).max(80)]).optional(),
   permissionOverrides: overridesSchema.optional(),
 });
 
@@ -55,7 +58,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
         actorId: actor.id,
         action: "team.member.role_changed",
         target: `user:${updated.user.id}`,
-        after: { role: parsed.data.role },
+        after: { role: updated.role, customRole: updated.customRole },
         metadata: { memberId: id, email: updated.user.email },
       });
     }

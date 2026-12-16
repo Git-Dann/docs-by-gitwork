@@ -18,6 +18,7 @@
  *   may see.
  */
 
+import { customRoleBase, normalizeRoleSettings } from "@/lib/roles";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -47,7 +48,7 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
   // Only workspaces that haven't had this week's digest. Cheap on every other minute of the day.
   const due = await prisma.workspace.findMany({
     where: { OR: [{ hrDigestWeek: null }, { hrDigestWeek: { not: week } }], ...ACTIVE_WORKSPACE }, // §368
-    select: { id: true, rolePermissions: true, modulesRestricted: true, enabledModules: true },
+    select: { id: true, rolePermissions: true, roleSettings: true, modulesRestricted: true, enabledModules: true, disabledModules: true },
   });
   const today = londonToday(now);
 
@@ -63,11 +64,13 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
     run.workspaces += 1;
 
     const matrix = normalizeMatrix(ws.rolePermissions);
+    const roleSettings = normalizeRoleSettings(ws.roleSettings);
     const members = await prisma.workspaceMember.findMany({
       where: { workspaceId: ws.id, ...ACTIVE_MEMBER },
       select: {
         id: true,
         role: true,
+        customRole: true,
         permissionOverrides: true,
         user: { select: { id: true, email: true, name: true, avatarUrl: true } },
       },
@@ -75,7 +78,7 @@ export async function sendHrDigests(now: Date = new Date()): Promise<HrDigestRun
     const hr = members
       .map((m) => {
         const overrides = normalizeOverrides(m.permissionOverrides);
-        const permissions = resolveEffectivePermissions(m.role, matrix, overrides);
+        const permissions = resolveEffectivePermissions(m.role, matrix, overrides, customRoleBase(roleSettings, m.customRole));
         const recipient = isSuperAdmin(m.role) ? overrides.grant.includes("hr.manage") : permissions.includes("hr.manage");
         return { m, permissions, recipient };
       })

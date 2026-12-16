@@ -34,14 +34,17 @@ import {
   canManageRole,
   isAtLeast,
   normalizeOverrides,
-  roleLabel,
   type RoleId, DEFAULT_PROVISIONED_ROLE } from "@/types/auth";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
+import { memberRoleKey } from "@/lib/roles";
 
 export type MemberStatusValue = "active" | "archived" | "expired";
 
 export interface ManagedMember {
   id: string;
   role: string;
+  /** One of the business's own roles (§379), when they hold one; `role` is then its level. */
+  customRole?: string | null;
   permissions: string[];
   permissionOverrides?: unknown;
   createdAt: string;
@@ -95,9 +98,11 @@ export function UserManagementTable({
   onChanged: () => Promise<void> | void;
 }) {
   const toast = useToast();
+  const { labelFor, assignableBy } = useWorkspaceRoles();
   const [tab, setTab] = useState<"active" | "archived">("active");
   const [archiving, setArchiving] = useState<ManagedMember | null>(null);
-  const [roleChange, setRoleChange] = useState<{ member: ManagedMember; role: RoleId } | null>(null);
+  // `role` is a role KEY: a built-in id, or one of the business's own roles (§379).
+  const [roleChange, setRoleChange] = useState<{ member: ManagedMember; role: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
 
   const active = useMemo(() => members.filter((m) => m.status === "active"), [members]);
@@ -117,9 +122,9 @@ export function UserManagementTable({
 
   // Only the roles this person is allowed to hand out. An Admin cannot make anyone
   // an Admin; nobody can assign a role above their own.
-  const assignable = ROLES.filter((r) => canManageRole(actorRole, r.id));
+  const assignable = assignableBy(actorRole);
 
-  async function applyRole(member: ManagedMember, role: RoleId) {
+  async function applyRole(member: ManagedMember, role: string) {
     setBusyId(member.id);
     const failure = await call(`/api/team/members/${member.id}`, {
       method: "PATCH",
@@ -129,13 +134,13 @@ export function UserManagementTable({
     if (failure) {
       toast.error(`Couldn't change ${displayName(member)}'s role`, failure);
     } else {
-      toast.success(`${displayName(member)} is now ${roleLabel(role)}`);
+      toast.success(`${displayName(member)} is now ${labelFor(role, role)}`);
       await onChanged();
     }
   }
 
-  function onRoleSelected(member: ManagedMember, role: RoleId) {
-    if (role === member.role) return;
+  function onRoleSelected(member: ManagedMember, role: string) {
+    if (role === memberRoleKey(member.role, member.customRole)) return;
     // ⚠️ A role change resets the member's per-person overrides (updateMember in
     // src/server/team.ts). From a dropdown that would be a silent loss of whatever
     // custom access someone was given, so it is confirmed first when there is any.
@@ -167,19 +172,19 @@ export function UserManagementTable({
         <select
           aria-label={`Role for ${displayName(m)}`}
           className={cn("app-select-compact app-select-chevron pr-7", className)}
-          value={m.role}
+          value={memberRoleKey(m.role, m.customRole)}
           disabled={busyId === m.id}
-          onChange={(e) => onRoleSelected(m, e.target.value as RoleId)}
+          onChange={(e) => onRoleSelected(m, e.target.value)}
         >
           {/* The current role is always listed, even when it is one the actor could
               not assign, so the control never shows a value it does not contain. */}
-          {!assignable.some((r) => r.id === m.role) ? (
-            <option value={m.role} disabled>
-              {roleLabel(m.role)}
+          {!assignable.some((r) => r.key === memberRoleKey(m.role, m.customRole)) ? (
+            <option value={memberRoleKey(m.role, m.customRole)} disabled>
+              {labelFor(m.role, m.customRole)}
             </option>
           ) : null}
           {assignable.map((r) => (
-            <option key={r.id} value={r.id}>
+            <option key={r.key} value={r.key}>
               {r.label}
             </option>
           ))}
@@ -196,7 +201,7 @@ export function UserManagementTable({
         )}
         title={self ? "You can't change your own role." : undefined}
       >
-        {roleLabel(m.role)}
+        {labelFor(m.role, m.customRole)}
       </span>
     );
   }
@@ -405,7 +410,7 @@ export function UserManagementTable({
             <div className="space-y-2 px-5 py-4 text-sm text-[var(--text-2)]">
               <p>
                 Make <strong>{displayName(roleChange.member)}</strong> a{" "}
-                <strong>{roleLabel(roleChange.role)}</strong>?
+                <strong>{labelFor(roleChange.role, roleChange.role)}</strong>?
               </p>
               <p className="text-[var(--text-3)]">
                 They have {overrideCount(roleChange.member)} custom permission
@@ -517,6 +522,9 @@ function ArchiveDialog({
 function ReinstatePanel({ actorRole, onDone }: { actorRole: string; onDone: () => Promise<void> | void }) {
   const toast = useToast();
   const [email, setEmail] = useState("");
+  const { labelFor } = useWorkspaceRoles();
+  // Built-in roles only: someone coming back is given a role, then moved to one of the
+  // business's own on the Members list if they need it.
   const assignable = ROLES.filter((r) => canManageRole(actorRole, r.id));
   const [role, setRole] = useState<RoleId>(
     (assignable.find((r) => r.id === DEFAULT_PROVISIONED_ROLE)?.id ?? assignable[assignable.length - 1]?.id ?? "STAFF") as RoleId,
@@ -574,7 +582,7 @@ function ReinstatePanel({ actorRole, onDone }: { actorRole: string; onDone: () =
         >
           {assignable.map((r) => (
             <option key={r.id} value={r.id}>
-              {r.label}
+              {labelFor(r.id)}
             </option>
           ))}
         </select>

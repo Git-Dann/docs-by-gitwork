@@ -38,7 +38,7 @@ export async function globalSearch(user: EffectiveUser, query: string): Promise<
   const terms = searchTerms(query);
   if (terms.length === 0) return { query, hits: [], failed: [] };
   const workspaceId = user.workspaceId;
-  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { modulesRestricted: true, enabledModules: true } });
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { modulesRestricted: true, enabledModules: true, disabledModules: true } });
   const modules = resolveWorkspaceModules(ws);
   const external = isExternalRole(user.role);
   const take = SEARCH_PER_GROUP;

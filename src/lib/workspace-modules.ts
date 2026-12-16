@@ -195,8 +195,30 @@ export function workspaceHasModule(moduleId: string, modules: readonly string[] 
   return modules == null || modules.includes(moduleId);
 }
 
-/** The value carried on the session: null when unrestricted, else the known ids only. */
-export function resolveWorkspaceModules(ws: { modulesRestricted: boolean; enabledModules: string[] } | null | undefined): string[] | null {
+/**
+ * What the business's plan gives it, before its own switches: null = every module. Settings →
+ * Features (§379) offers exactly these to switch off.
+ */
+export function entitledWorkspaceModules(
+  ws: { modulesRestricted: boolean; enabledModules: string[] } | null | undefined,
+): string[] | null {
   if (!ws || !ws.modulesRestricted) return null;
   return ws.enabledModules.filter((id) => WORKSPACE_MODULE_IDS.includes(id));
+}
+
+/**
+ * The value carried on the session: null when nothing is restricted, else the known ids only.
+ *
+ * Two layers (§379): the plan (`modulesRestricted` + `enabledModules`, set from the Platform
+ * console) and what the business has switched off itself (`disabledModules`, Settings →
+ * Features). A business can only narrow its plan, never widen it. `disabledModules` is
+ * optional so a caller that never selected it keeps the old behaviour rather than failing.
+ */
+export function resolveWorkspaceModules(
+  ws: { modulesRestricted: boolean; enabledModules: string[]; disabledModules?: string[] | null } | null | undefined,
+): string[] | null {
+  const entitled = entitledWorkspaceModules(ws);
+  const off = (ws?.disabledModules ?? []).filter((id) => WORKSPACE_MODULE_IDS.includes(id));
+  if (!off.length) return entitled;
+  return (entitled ?? WORKSPACE_MODULE_IDS).filter((id) => !off.includes(id));
 }

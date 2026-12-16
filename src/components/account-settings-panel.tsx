@@ -177,7 +177,7 @@ function AccountProfileBody() {
       <dl className="mt-5 border-t border-[var(--border-3)]">
         <InfoRow label="Name">{ownsOwnName ? <NameField initial={sessionName} /> : sessionName || "—"}</InfoRow>
         <InfoRow label="Email">{sessionEmail || "—"}</InfoRow>
-        {profile ? <InfoRow label="Role">{roleLabel(profile.role)}</InfoRow> : null}
+        {profile ? <InfoRow label="Role">{profile.roleLabel ?? roleLabel(profile.role)}</InfoRow> : null}
       </dl>
 
       <AvatarEditModal

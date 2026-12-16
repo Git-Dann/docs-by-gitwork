@@ -88,6 +88,43 @@ describe("workspace module switch — rules", () => {
     expect(resolveWorkspaceModules({ modulesRestricted: true, enabledModules: [] })).toEqual([]);
     expect(resolveWorkspaceModules({ modulesRestricted: true, enabledModules: ["clients", "nonsense"] })).toEqual(["clients"]);
   });
+
+  it("a business's own switches (Settings → Features, §379) only ever narrow the plan", () => {
+    // Unrestricted plan, nothing off: still null (everything).
+    expect(resolveWorkspaceModules({ modulesRestricted: false, enabledModules: [], disabledModules: [] })).toBeNull();
+    // Unrestricted plan with Pulse off: every module but Pulse.
+    const offPulse = resolveWorkspaceModules({ modulesRestricted: false, enabledModules: [], disabledModules: ["pulse"] });
+    expect(offPulse).toEqual(WORKSPACE_MODULE_IDS.filter((id) => id !== "pulse"));
+    expect(workspaceAllowsPath("/app/pulse", offPulse)).toBe(false);
+    expect(workspaceAllowsPath("/app/settings/features", offPulse)).toBe(true);
+    // Restricted plan: switching off narrows it, and an id outside the plan can't widen it.
+    expect(
+      resolveWorkspaceModules({ modulesRestricted: true, enabledModules: ["clients", "proposals"], disabledModules: ["proposals", "pulse"] }),
+    ).toEqual(["clients"]);
+    // Unknown ids are ignored, not treated as "everything off".
+    expect(resolveWorkspaceModules({ modulesRestricted: false, enabledModules: [], disabledModules: ["nonsense"] })).toBeNull();
+  });
+
+  it("every select that resolves a workspace's modules also reads its switches", () => {
+    // resolveWorkspaceModules treats a missing disabledModules as "nothing off", so a caller
+    // that forgot to select it would quietly show a product the business switched off.
+    const files = [
+      "src/server/auth/home-membership.ts",
+      "src/auth.ts",
+      "src/app/api/account/route.ts",
+      "src/server/global-search.ts",
+      "src/server/mcp/tool-modules.ts",
+      "src/server/needs-you.ts",
+      "src/server/hr/digest.ts",
+      "src/server/welcome.ts",
+    ];
+    for (const f of files) {
+      const src = readFileSync(join(__dirname, "..", "..", "..", f), "utf8");
+      const enabled = (src.match(/enabledModules: true/g) ?? []).length;
+      const disabled = (src.match(/disabledModules: true/g) ?? []).length;
+      expect(disabled, f).toBe(enabled);
+    }
+  });
 });
 
 describe("workspace module switch — catalogue", () => {

@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
+import { roleLabel } from "@/types/auth";
 
 // null = your real Super Admin role (no override)
 // "USER" = previewing as a specific named teammate (admin/staff/dev) with their real permissions
@@ -21,16 +22,6 @@ export const VIEW_AS_PERMISSIONS: Record<"STAFF" | "DEVELOPER", string[]> = {
   DEVELOPER: ["backstage", "clients"],
 };
 
-// Human-friendly label for the previewed teammate's stored role
-function roleLabel(role?: string): string {
-  switch (role) {
-    case "DEVELOPER": return "Developer";
-    case "STAFF": return "Staff";
-    case "SUPER_ADMIN": return "Super Admin";
-    case "ADMIN": return "Admin";
-    default: return "Admin"; // legacy USER previews were admins-only
-  }
-}
 
 export function useViewAs(isAdmin: boolean) {
   const [viewAs, setViewAsState] = useState<ViewAsRole>(null);
@@ -90,9 +81,9 @@ export function useViewAs(isAdmin: boolean) {
 
   const previewLabel =
     viewAs === "USER"
-      ? `${roleLabel(viewAsUser?.role)} (${viewAsUser?.name ?? "?"})`
-      : viewAs === "STAFF" ? "Staff"
-      : viewAs === "DEVELOPER" ? "Developer" : null;
+      ? `${roleLabel(viewAsUser?.role || "ADMIN")} (${viewAsUser?.name ?? "?"})`
+      : viewAs === "STAFF" ? roleLabel("STAFF")
+      : viewAs === "DEVELOPER" ? roleLabel("DEVELOPER") : null;
 
   return { viewAs, viewAsUser, setViewAs, setViewAsUser, effectivePermissions, previewLabel };
 }

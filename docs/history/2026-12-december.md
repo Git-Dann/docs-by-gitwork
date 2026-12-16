@@ -6608,3 +6608,67 @@ step on the VPS: an update of Docker's packages, or of the kernel.
 
 Test: `src/__tests__/deploy-scripts.test.ts` fails if deploy.yml or the dormant-tables script
 execs into a container again.
+
+---
+
+## §379 — Roles are the business's own: rename them, add them, and switch products off
+
+Dan: "we are bottle-necking ourselves for scale… if I need to I can add a new role without asking
+you, and maybe even retitle a role… I need a simpler way to add/remove features too." Until now the
+five roles were fixed in code (`ROLE_IDS`), so a new kind of person meant a code change, and a
+business couldn't switch off a product it didn't use without Gitwork's Platform console.
+
+**What a Super Admin can now do, in Settings → People & access → Roles & permissions:**
+
+- **Rename any role** and say what it's for. Only the name changes: the stored id stays (`STAFF`
+  is still `STAFF` when it's called "HR"), so nobody's access moves and the ~80 rank checks
+  (`isAtLeast`, `canManageRole`) are untouched. An empty name puts Foundry's back.
+- **Add a role of the business's own**: a name, a description, a column of its own in the
+  permission table, and a **rank** ("ranks like Admin / Staff / Developer / Guest"), chosen once.
+  The rank is a built-in role, and it carries everything a rank decides: who may hand the role out,
+  whether it counts as external, which dashboard it gets. `WorkspaceMember.role` stores the rank and
+  `WorkspaceMember.customRole` the key (`custom-…`), so a custom role can never be more powerful
+  than its rank. A new role starts from a copy of another role's permissions, or from nothing.
+- **Archive** a role of its own, once nobody holds it, and restore it later.
+- Give it to people from Members, like any role. Admins can hand out roles ranked below them.
+
+**Rules that keep it safe** (`src/lib/roles.ts`, pure, read by client and server alike):
+
+- A custom role's own list replaces its rank's matrix row as the base; per-person grants and
+  revokes still apply on top. `resolveEffectivePermissions` takes it as a fourth argument, and every
+  caller passes it (`roles-routes.test.ts` counts them).
+- **Fails closed**: a key that has gone or been archived grants nothing, rather than falling back
+  to the rank's (possibly broader) row.
+- HR records and expenses are never on a role, built-in or custom: still given per person.
+- Two live roles can't share a name. Up to 30 roles of the business's own.
+- New catalogue permissions reach custom roles by the same rule as built-ins: when their rank's
+  default has them (`reconcileNewPermissions`).
+- Every change is Super Admin only, read from the database, and audit-logged (`roles.builtin.renamed`,
+  `roles.custom.created|updated|archived`). The list itself is readable by anyone inside the
+  business (names show on every team list); only Admins see what a custom role grants.
+
+Names now come from the business everywhere they're shown: Members, the Access dialog, invites,
+the view-as menu, the account page, the HQ tour card and Dispatch's context
+(`useWorkspaceRoles().labelFor`, `roleLabelForMember` on the server).
+
+**Settings → People & access → Features.** A Super Admin switches whole products off and on.
+`Workspace.disabledModules` sits on top of the plan (`modulesRestricted` + `enabledModules`, still
+Gitwork's, from the Platform console): effective = plan − switched off, so a business can only
+narrow it. Off means off for everyone, Super Admins included: gone from the sidebar, pages and API
+refused by the same gate the plan uses. Nothing is deleted. Labs and MCP aren't offered (Labs holds
+this very page's neighbours and the Platform console; MCP has its own switch). Care's screens stay
+hidden by the `CARE_UI_VISIBLE` code flag regardless (§277).
+
+Schema, additive only: `Workspace.roleSettings Json?`, `Workspace.disabledModules String[]`,
+`WorkspaceMember.customRole String?`.
+
+**Gitwork's own set-up is a few clicks, in this order** (no code): rename Staff to "HR" and set its
+column to the People & office set (Siân is the only Staff today); add a role "Staff" ranked like
+Staff, starting from a copy of today's Staff permissions; give it to Steve; rename Developer to
+"Team". Renaming first matters: "Staff" is taken until the built-in role is called something else.
+
+Not done: an invite link still carries a built-in role (give someone their own role after they
+join), and a custom role's rank can't be changed once made (make a new role instead).
+
+Tests: `src/lib/__tests__/roles.test.ts`, `src/__tests__/roles-routes.test.ts`, and the Features
+cases in `src/lib/__tests__/workspace-modules.test.ts`.

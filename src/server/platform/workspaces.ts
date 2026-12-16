@@ -44,6 +44,7 @@ const WORKSPACE_SELECT = {
   updatedAt: true,
   modulesRestricted: true,
   enabledModules: true,
+  disabledModules: true,
   platformAiKeysAllowed: true,
   allowedEmailDomains: true,
   billingStatus: true,
@@ -157,7 +158,7 @@ export async function updatePlatformWorkspace(
 ): Promise<PlatformWorkspace> {
   const current = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true, slug: true, updatedAt: true, modulesRestricted: true, enabledModules: true, platformAiKeysAllowed: true },
+    select: { id: true, slug: true, updatedAt: true, modulesRestricted: true, enabledModules: true, disabledModules: true, platformAiKeysAllowed: true },
   });
   if (!current) throw Object.assign(new Error("Workspace not found"), { status: 404 });
 

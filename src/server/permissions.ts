@@ -15,6 +15,7 @@ import {
   type RoleMatrix,
 } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { cleanRolePermissions, customRoleBase, normalizeRoleSettings, type RoleSettings } from "@/lib/roles";
 
 // ════════════════════════════════════════════════════════════════════════════
 // Permission resolution + the role matrix.
@@ -47,6 +48,15 @@ export async function getRoleMatrix(workspaceId: string): Promise<RoleMatrix> {
   return normalizeMatrix(ws?.rolePermissions);
 }
 
+/** The business's own role names and custom roles (§379, src/lib/roles.ts). */
+export async function getRoleSettings(workspaceId: string): Promise<RoleSettings> {
+  const ws = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { roleSettings: true },
+  });
+  return normalizeRoleSettings(ws?.roleSettings);
+}
+
 /** Persist a new matrix and recompute every member's cached permissions. */
 export async function setRoleMatrix(workspaceId: string, matrix: RoleMatrix): Promise<RoleMatrix> {
   const normalized = normalizeMatrix(matrix);
@@ -62,7 +72,13 @@ export async function setRoleMatrix(workspaceId: string, matrix: RoleMatrix): Pr
 export async function recomputeMember(memberId: string, matrix?: RoleMatrix): Promise<string[]> {
   const member = await prisma.workspaceMember.findUnique({
     where: { id: memberId },
-    select: { role: true, workspaceId: true, permissionOverrides: true },
+    select: {
+      role: true,
+      customRole: true,
+      workspaceId: true,
+      permissionOverrides: true,
+      workspace: { select: { roleSettings: true } },
+    },
   });
   if (!member) return [];
   const m = matrix ?? (await getRoleMatrix(member.workspaceId));
@@ -70,6 +86,7 @@ export async function recomputeMember(memberId: string, matrix?: RoleMatrix): Pr
     member.role,
     m,
     normalizeOverrides(member.permissionOverrides),
+    customRoleBase(normalizeRoleSettings(member.workspace.roleSettings), member.customRole),
   );
   await prisma.workspaceMember.update({
     where: { id: memberId },
@@ -80,12 +97,13 @@ export async function recomputeMember(memberId: string, matrix?: RoleMatrix): Pr
 
 export async function recomputeAllMembers(workspaceId: string, matrix?: RoleMatrix): Promise<void> {
   const m = matrix ?? (await getRoleMatrix(workspaceId));
+  const roleSettings = await getRoleSettings(workspaceId);
   // includes-archived: this refreshes a CACHE, not a roster. Keeping archived members'
   // cached permissions current means Restore hands back the right set; it grants nothing,
   // because access is refused at the gate, not by this column.
   const members = await prisma.workspaceMember.findMany({
     where: { workspaceId },
-    select: { id: true, role: true, permissionOverrides: true },
+    select: { id: true, role: true, customRole: true, permissionOverrides: true },
   });
   await Promise.all(
     members.map((member) =>
@@ -93,7 +111,12 @@ export async function recomputeAllMembers(workspaceId: string, matrix?: RoleMatr
         where: { id: member.id },
         data: {
           permissions: asJson(
-            resolveEffectivePermissions(member.role, m, normalizeOverrides(member.permissionOverrides)),
+            resolveEffectivePermissions(
+              member.role,
+              m,
+              normalizeOverrides(member.permissionOverrides),
+              customRoleBase(roleSettings, member.customRole),
+            ),
           ),
         },
       }),
@@ -151,9 +174,19 @@ async function reconcileNewPermissions(workspaceId: string, stored: unknown): Pr
       if (DEFAULT_ROLE_PERMISSIONS[role].includes(id)) matrix[role].push(id);
     }
   }
+  // A custom role gets a new id when its level's default has it (§379), by the same rule.
+  const settings = await getRoleSettings(workspaceId);
+  const custom = settings.custom.map((c) => {
+    const add = newIds.filter((id) => DEFAULT_ROLE_PERMISSIONS[c.level].includes(id));
+    return add.length ? { ...c, permissions: cleanRolePermissions([...c.permissions, ...add]) } : c;
+  });
+  const customChanged = custom.some((c, i) => c !== settings.custom[i]);
   await prisma.workspace.update({
     where: { id: workspaceId },
-    data: { rolePermissions: asJson(matrix) },
+    data: {
+      rolePermissions: asJson(matrix),
+      ...(customChanged ? { roleSettings: asJson({ ...settings, custom }) } : {}),
+    },
   });
   await recomputeAllMembers(workspaceId, matrix);
 }

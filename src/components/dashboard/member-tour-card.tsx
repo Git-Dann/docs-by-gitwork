@@ -45,7 +45,7 @@ export function MemberTourCard() {
     permissions: data.permissions,
     workspaceModules: data.workspaceModules ?? null,
   });
-  const roleLabel = ROLES.find((r) => r.id === data.role)?.label ?? data.role;
+  const roleLabel = data.roleLabel ?? ROLES.find((r) => r.id === data.role)?.label ?? data.role;
 
   return (
     <section className="widget-card" aria-label="What you can see">

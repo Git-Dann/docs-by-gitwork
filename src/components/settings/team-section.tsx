@@ -19,6 +19,7 @@ import { MemberAccessModal } from "@/components/settings/team/member-access-moda
 import { MergeAccountsCard } from "@/components/settings/team/merge-accounts";
 import { cn } from "@/lib/format";
 import { PERMISSION_CATALOG, ROLES, canManageRole, isAtLeast, isSuperAdmin } from "@/types/auth";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
 
 interface Invite {
   id: string;
@@ -63,6 +64,7 @@ function MemberAvatar({ user, size = 32 }: { user: Member["user"]; size?: number
 export function TeamSection() {
   const { data: session } = useSession();
   const toast = useToast();
+  const { labelFor } = useWorkspaceRoles();
   const sessionRole = session?.user?.role ?? "";
   const sessionUserId = session?.user?.id ?? null;
   const isAdmin = isAtLeast(sessionRole, "ADMIN");
@@ -312,10 +314,10 @@ export function TeamSection() {
                   onChange={(e) => setInviteRole(e.target.value)}
                   className="app-select w-full text-base sm:text-sm"
                 >
-                  <option value="">Developer</option>
+                  <option value="">{labelFor("DEVELOPER")}</option>
                   {inviteRoles.map((r) => (
                     <option key={r.id} value={r.id}>
-                      {r.label}
+                      {labelFor(r.id)}
                     </option>
                   ))}
                 </select>
@@ -464,7 +466,7 @@ export function TeamSection() {
                   )}
                   <p className="mt-0.5 truncate text-xs text-[var(--text-3)]" title={inv.email ?? undefined}>
                     {inv.email ? `For ${inv.email}` : "Anyone with the link"}
-                    {` · joins as ${inv.role ? (ROLES.find((r) => r.id === inv.role)?.label ?? inv.role) : "Developer"}`}
+                    {` · joins as ${labelFor(inv.role ?? "DEVELOPER")}`}
                     {inv.isDeveloper ? " · listed under Developers" : ""}
                   </p>
                   <p className="mt-0.5 truncate text-xs text-[var(--text-4)]" title={`${baseUrl}/invite/${inv.token}`}>

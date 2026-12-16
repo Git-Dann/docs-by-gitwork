@@ -1,3 +1,4 @@
+import { customRoleBase, normalizeRoleSettings } from "@/lib/roles";
 import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
@@ -191,7 +192,12 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
   // on migration timing.
   const matrix = normalizeMatrix(membership.workspace?.rolePermissions);
   const overrides = normalizeOverrides(membership.permissionOverrides);
-  const permissions = resolveEffectivePermissions(membership.role, matrix, overrides);
+  const permissions = resolveEffectivePermissions(
+    membership.role,
+    matrix,
+    overrides,
+    customRoleBase(normalizeRoleSettings(membership.workspace?.roleSettings), membership.customRole),
+  );
 
   const real: EffectiveUser = {
     id: dbUser.id,
@@ -244,14 +250,19 @@ async function applyViewAs(req: Request, real: EffectiveUser): Promise<Effective
     where: { workspaceId: real.workspaceId, userId: targetUserId, ...ACTIVE_MEMBER },
     include: {
       user: { select: { id: true, email: true, name: true, avatarUrl: true } },
-      workspace: { select: { rolePermissions: true } },
+      workspace: { select: { rolePermissions: true, roleSettings: true } },
     },
   });
   if (!member) return real;
 
   const matrix = normalizeMatrix(member.workspace?.rolePermissions);
   const overrides = normalizeOverrides(member.permissionOverrides);
-  const permissions = resolveEffectivePermissions(member.role, matrix, overrides);
+  const permissions = resolveEffectivePermissions(
+    member.role,
+    matrix,
+    overrides,
+    customRoleBase(normalizeRoleSettings(member.workspace?.roleSettings), member.customRole),
+  );
 
   return {
     id: member.user.id,
@@ -313,13 +324,18 @@ export async function requireAuthedUserOrDefault(req: Request): Promise<Effectiv
   const { workspace, user } = await ensureBaseRecords();
   const membership = await prisma.workspaceMember.findFirst({
     where: { workspaceId: workspace.id, userId: user.id },
-    include: { workspace: { select: { rolePermissions: true } } },
+    include: { workspace: { select: { rolePermissions: true, roleSettings: true } } },
   });
   if (!membership) throw new UnauthorizedError();
 
   const matrix = normalizeMatrix(membership.workspace?.rolePermissions);
   const overrides = normalizeOverrides(membership.permissionOverrides);
-  const permissions = resolveEffectivePermissions(membership.role, matrix, overrides);
+  const permissions = resolveEffectivePermissions(
+    membership.role,
+    matrix,
+    overrides,
+    customRoleBase(normalizeRoleSettings(membership.workspace?.roleSettings), membership.customRole),
+  );
 
   return {
     id: user.id,

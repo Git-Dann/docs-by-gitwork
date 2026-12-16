@@ -66,6 +66,13 @@ export type AuditAction =
   | "team.member.purged"
   | "team.password.reset"
   | "roles.matrix.updated"
+  // §379: a business's own roles. A built-in renamed; a custom role added, changed or archived.
+  | "roles.builtin.renamed"
+  | "roles.custom.created"
+  | "roles.custom.updated"
+  | "roles.custom.archived"
+  // §379: a Super Admin switched one of the business's products off or on (Settings → Features).
+  | "settings.features.updated"
   // Staff (people without a login; members go through team.member.*)
   | "staff.record.archived"
   | "staff.record.restored"

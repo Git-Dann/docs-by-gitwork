@@ -12,7 +12,8 @@ import {
 import { dispatchNotification } from "@/server/notifications";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { ForbiddenError } from "@/server/auth/effective-user";
-import { recomputeMember } from "@/server/permissions";
+import { getRoleSettings, recomputeMember } from "@/server/permissions";
+import { resolveRoleAssignment } from "@/lib/roles";
 import { queueSeatSync } from "@/server/billing/workspace-billing";
 import { assertSeatAvailable, seatRefusal } from "@/server/billing/seats";
 import { applyInviteDeveloperFlag } from "@/server/staff";
@@ -263,7 +264,8 @@ export async function purgeExpiredMembers(now: Date = new Date()) {
 }
 
 export interface UpdateMemberInput {
-  role?: RoleId;
+  /** A built-in role id, or the key of one of the business's own roles (§379). */
+  role?: string;
   permissionOverrides?: PermissionOverrides;
 }
 
@@ -287,7 +289,7 @@ export async function updateMember(
   const actorRole = actor.role;
   const existing = await prisma.workspaceMember.findFirst({
     where: { id: memberId, workspaceId: actor.workspaceId },
-    select: { id: true, workspaceId: true, role: true },
+    select: { id: true, workspaceId: true, role: true, customRole: true },
   });
   if (!existing) throw Object.assign(new Error("Member not found"), { status: 404 });
 
@@ -295,12 +297,23 @@ export async function updateMember(
     throw new ForbiddenError("You can't manage a member at or above your own role.");
   }
 
-  const roleChanged = input.role !== undefined && input.role !== existing.role;
-  if (input.role !== undefined && roleChanged) {
-    if (!canManageRole(actorRole, input.role)) {
+  // A role key is a built-in id or one of the business's own roles (§379). A custom role
+  // stores its LEVEL in `role`, so every rank rule below is checked against the level.
+  let assignment: { role: RoleId; customRole: string | null } | undefined;
+  if (input.role !== undefined) {
+    const resolved = resolveRoleAssignment(await getRoleSettings(existing.workspaceId), input.role);
+    if (!resolved) throw Object.assign(new Error("That role doesn't exist, or has been archived."), { status: 400 });
+    assignment = resolved;
+  }
+
+  const roleChanged =
+    assignment !== undefined &&
+    (assignment.role !== existing.role || assignment.customRole !== (existing.customRole ?? null));
+  if (assignment !== undefined && roleChanged) {
+    if (!canManageRole(actorRole, assignment.role)) {
       throw new ForbiddenError("You can't assign a role at or above your own.");
     }
-    if (existing.role === "SUPER_ADMIN" && input.role !== "SUPER_ADMIN") {
+    if (existing.role === "SUPER_ADMIN" && assignment.role !== "SUPER_ADMIN") {
       await assertNotLastSuperAdmin(existing.workspaceId, memberId);
     }
   }
@@ -315,7 +328,7 @@ export async function updateMember(
   await prisma.workspaceMember.update({
     where: { id: memberId },
     data: {
-      ...(input.role !== undefined ? { role: input.role } : {}),
+      ...(assignment !== undefined ? { role: assignment.role, customRole: assignment.customRole } : {}),
       ...(overrides !== undefined
         ? { permissionOverrides: overrides as unknown as Prisma.InputJsonValue }
         : {}),
@@ -686,6 +699,7 @@ export async function mergeUserAccounts(
           where: { id: keepMembership.id },
           data: {
             role: mergeMembership.role,
+            customRole: mergeMembership.customRole,
             permissions: mergeMembership.permissions as Prisma.InputJsonValue,
             permissionOverrides: mergeMembership.permissionOverrides as Prisma.InputJsonValue,
           },

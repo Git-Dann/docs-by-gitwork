@@ -34,6 +34,7 @@ export const ONBOARDING_SELECT = {
   trialEndsAt: true,
   modulesRestricted: true,
   enabledModules: true,
+  disabledModules: true,
 } as const;
 
 function appUrl(): string {
