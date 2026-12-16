@@ -25,6 +25,7 @@ import { DeskHandle } from "./desk-shared";
 import { DESK_TABS, DESK_TAB_LABELS, type DeskTab } from "@/types/desk";
 import { DeskToday } from "./desk-today";
 import { DeskMeetings } from "./desk-meetings";
+import { DeskTeam } from "./desk-team";
 import { DeskMyWorkLink } from "@/components/my-work/desk-my-work";
 
 const STORAGE_KEY = "gitwork.desk.v1"; // localStorage: remembers the last tab long-term
@@ -303,6 +304,8 @@ function DeskBody({ tab }: { tab: DeskTab }) {
       return <DeskToday />;
     case "MEETINGS":
       return <DeskMeetings />;
+    case "TEAM":
+      return <DeskTeam />;
     default:
       return null;
   }

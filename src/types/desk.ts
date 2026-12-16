@@ -92,14 +92,16 @@ export type NextHoliday = { name: string; date: string; inDays: number } | null;
 export type DeskHolidays = { gb: NextHoliday; pk: NextHoliday };
 
 /**
- * Today and Meetings (§365). Tasks, Mail and Alerts went: your work is in My work, what needs you
- * is in Needs you (Slack @mentions and lead follow-ups included), notifications are in the bell,
- * and mail is in your mail. A remembered tab that's gone opens Today.
+ * Today, Meetings and Team. Today is the focus tray ("the one thing to push + what's waiting on
+ * you"); Meetings is the agenda; Team is who's-off + holidays + the timezone globe (moved off
+ * Today, Dec 2026). Tasks/Mail/Alerts went in §365 — your work is in My work, notifications in the
+ * bell, mail in your mail. A remembered tab that's gone opens Today.
  */
-export const DESK_TABS = ["TODAY", "MEETINGS"] as const;
+export const DESK_TABS = ["TODAY", "MEETINGS", "TEAM"] as const;
 export type DeskTab = (typeof DESK_TABS)[number];
 
 export const DESK_TAB_LABELS: Record<DeskTab, string> = {
   TODAY: "Today",
   MEETINGS: "Meetings",
+  TEAM: "Team",
 };
