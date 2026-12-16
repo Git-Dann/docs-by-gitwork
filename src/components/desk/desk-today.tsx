@@ -8,7 +8,7 @@ import { useMyDay, useTaskAttention } from "@/hooks/use-tasks";
 import { useDeskCalendar } from "@/hooks/use-desk";
 import { cn } from "@/lib/format";
 import type { CalendarEvent } from "@/lib/api";
-import { EditorialRow, Stamp, DeskTaskRow, DeskEmpty, DeskSkeleton } from "./desk-shared";
+import { EditorialRow, DeskTaskRow, DeskEmpty, DeskSkeleton } from "./desk-shared";
 import { WorldClocks, HQ_TZ, TEAM_TZ } from "./desk-time";
 import { DeskNeedsYou } from "./desk-needs-you";
 import { DeskBroadcast } from "./desk-broadcast";
@@ -102,12 +102,10 @@ export function DeskToday() {
       {/* Retention purge review — admins only, shown when there are cold archives past their window. */}
       <PurgeReviewBanner enabled={isAdminOrAbove} />
 
-      {/* ① Push today — the one thing to move forward (in-progress first, else next up). */}
-      <EditorialRow
-        title="Push today"
-        caption="The one thing to move forward."
-        stamp={<Stamp label="My work" href="/app/my-work" />}
-      >
+      {/* ① Push today — the one thing to move forward (in-progress first, else next up).
+          No stamp here: the big blue seal dangled over an empty left column (the void Dan
+          flagged). The numbers strip and the empty state already route to My work. */}
+      <EditorialRow title="Push today" caption="The one thing to move forward.">
         {showStandup ? (
           <div className="mb-4 flex flex-wrap items-center gap-2">
             <StandupPill label="AM standup" done={amPushed} />
