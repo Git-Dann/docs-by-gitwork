@@ -2681,6 +2681,61 @@ export async function setWikiDriveEnabled(slug: string, enabled: boolean): Promi
   });
 }
 
+/* ── Invoices in a client's wiki (§390) ── */
+
+/** Which side is asking: the team's wiki (by slug) or the client's link (by token). */
+export type InvoicesTarget = { mode: "internal"; slug: string } | { mode: "public"; token: string };
+
+export function invoicesBase(target: InvoicesTarget): string {
+  return target.mode === "internal"
+    ? `/api/clients/${encodeURIComponent(target.slug)}/wiki/invoices`
+    : `/api/wiki/${encodeURIComponent(target.token)}/invoices`;
+}
+
+/** One invoice's file: `inline` for the preview, otherwise a download. */
+export function invoiceFileUrl(target: InvoicesTarget, fileId: string, inline = false): string {
+  return `${invoicesBase(target)}/file/${encodeURIComponent(fileId)}${inline ? "?inline=1" : ""}`;
+}
+
+export async function getWikiInvoices(
+  target: InvoicesTarget,
+): Promise<import("@/lib/wiki-invoices").WikiInvoicesResponse> {
+  return apiFetch(invoicesBase(target));
+}
+
+export async function getWikiInvoicesSettings(
+  slug: string,
+): Promise<import("@/lib/wiki-invoices").WikiInvoicesSettings> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/wiki/invoices/settings`);
+}
+
+export async function setUpWikiInvoices(
+  slug: string,
+  folderUrl: string,
+): Promise<import("@/lib/wiki-invoices").WikiInvoicesSettings> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/wiki/invoices/settings`, {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ folderUrl }),
+  });
+}
+
+export async function setWikiInvoiceViewer(
+  slug: string,
+  userId: string,
+  seesInvoices: boolean,
+): Promise<import("@/lib/wiki-invoices").WikiInvoicesSettings> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/wiki/invoices/settings`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId, seesInvoices }),
+  });
+}
+
+export async function switchOffWikiInvoices(slug: string): Promise<{ enabled: false }> {
+  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/wiki/invoices/settings`, { method: "DELETE" });
+}
+
 export async function getClientMeetings(slug: string, q?: string, all?: boolean): Promise<ClientMeetingsResponse> {
   // `all` = the manual "grab a note" picker: every recent Meet call, unfiltered by name/domain.
   const qs = all ? "?all=1" : q && q.trim() ? `?q=${encodeURIComponent(q.trim())}` : "";

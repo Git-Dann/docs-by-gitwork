@@ -1686,6 +1686,7 @@ const demoWiki: WikiDTO = {
   },
   // Drive is on and linked, read as a teammate whose sign-in works.
   drive: { enabled: true, linked: true, reader: { name: "Dan Lindsay", ready: true } },
+  invoicesEnabled: false,
   // Three platforms, deliberately one renewing inside a fortnight (amber on the card) and
   // one with no renewal date at all.
   clientPlatforms: {

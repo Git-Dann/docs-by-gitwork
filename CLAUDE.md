@@ -1172,4 +1172,5 @@ be resolved by reading. Do not renumber either one.
 - **§387** — Who HR looks after names the employees
 - **§388** — A profile on the Team page never scrolls, the chart sits centred, and Off Bench people show
 - **§389** — A role's access, editing a role, and Developers on a client, in two columns
+- **§390** — Invoices in a client's wiki, from a Drive folder: Admins and HR inside, ticked client users outside
 - **§391** — The Staff org chart follows Settings → Roles
