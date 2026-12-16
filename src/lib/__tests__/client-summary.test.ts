@@ -173,3 +173,32 @@ describe("the card's lead line (§394)", () => {
     expect(c.headline?.source).toBe("note");
   });
 });
+
+describe("Dispatch's Friday summary on the card (§395)", () => {
+  it("leads when it is the newest line", () => {
+    const c = assessClient(
+      client({
+        note: "Old note",
+        noteAt: daysAgo(30),
+        latestUpdate: { subject: "Update", publishedAt: daysAgo(10) },
+        weekSummary: { text: "Finished the search filters.", at: daysAgo(0), tasks: 3 },
+      }),
+      NOW,
+    );
+    expect(c.headline).toEqual({ text: "Finished the search filters.", source: "dispatch", ageDays: 0, stale: false });
+  });
+
+  it("says nothing was finished for an empty week", () => {
+    const c = assessClient(client({ weekSummary: { text: null, at: daysAgo(1), tasks: 0 } }), NOW);
+    expect(c.headline?.text).toBe("Nothing finished this week.");
+  });
+
+  it("gives way to a note written after it, and to a note on the same day", () => {
+    expect(
+      assessClient(client({ note: "Mine", noteAt: daysAgo(0), weekSummary: { text: "Auto", at: daysAgo(2), tasks: 1 } }), NOW).headline?.source,
+    ).toBe("note");
+    expect(
+      assessClient(client({ note: "Mine", noteAt: daysAgo(1), weekSummary: { text: "Auto", at: daysAgo(1), tasks: 1 } }), NOW).headline?.source,
+    ).toBe("note");
+  });
+});

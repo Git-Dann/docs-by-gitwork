@@ -49,6 +49,11 @@
 # Dispatch's test questions on what's live (CLAUDE.md §364); a failure reaches Needs you.
 40 2 * * * /opt/apps/foundry/run-cron.sh dispatch-tests >> /tmp/foundry-cron.log 2>&1
 
+# Dispatch's Friday summary for each client (CLAUDE.md §395): at :00 and :30 past 15 and 16 UTC,
+# and the route writes only in the hour that is 4pm in the UK, so it follows the clocks. The :30
+# run retries any client whose call failed. Light tier, finished top-level task titles, board only.
+0,30 15,16 * * 5 /opt/apps/foundry/run-cron.sh client-week-summary >> /tmp/foundry-cron.log 2>&1
+
 # Working day
 0 8,13 * * * /opt/apps/foundry/run-cron.sh support-sync >> /tmp/foundry-cron.log 2>&1
 30 8 * * 1-5 /opt/apps/foundry/run-cron.sh availability-digest >> /tmp/foundry-cron.log 2>&1

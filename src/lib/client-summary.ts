@@ -28,7 +28,7 @@
  * because notes are written once and rarely again, and a warning on every card is a warning on
  * none. A stale line is dimmed and keeps its age; the card also shows the client's latest
  * published weekly update when that is newer than the note, so the line is usually recent
- * without anyone retyping it.
+ * without anyone retyping it. §395 adds Dispatch's Friday summary as a third line.
  */
 
 /** A note older than this is shown as stale. Two weeks: longer than a holiday, shorter
@@ -54,12 +54,17 @@ export interface SummaryClientInput {
   noteAt: string | null;
   /** The newest weekly update published to the client's wiki (§147), if any. */
   latestUpdate?: { subject: string; publishedAt: string } | null;
+  /**
+   * Dispatch's Friday summary (§395): written from the top-level tasks finished that week.
+   * `text` null with a date = nothing was finished that week.
+   */
+  weekSummary?: { text: string | null; at: string; tasks: number } | null;
 }
 
 /** The line a card leads with: whichever of the note and the latest weekly update is newer. */
 export interface SummaryHeadline {
   text: string;
-  source: "note" | "update";
+  source: "note" | "update" | "dispatch";
   ageDays: number | null;
   stale: boolean;
 }
@@ -90,8 +95,9 @@ export function assessClient(input: SummaryClientInput, now: Date): SummaryCard 
 }
 
 /**
- * The note, unless a weekly update was published after it (or there is no note): then the
- * update's subject, with its own age. An update with an unreadable date never wins.
+ * The newest of three lines, each with its own age: the note, the latest weekly update's subject,
+ * and Dispatch's Friday summary (§395). On a tie the person's own words win (note, then update).
+ * A line with an unreadable date never beats one with a known date.
  */
 function pickHeadline(
   input: SummaryClientInput,
@@ -108,9 +114,25 @@ function pickHeadline(
   const note: SummaryHeadline | null = input.note
     ? { text: input.note, source: "note", ageDays: noteAgeDays, stale: noteStale }
     : null;
-  if (!note) return update;
-  if (!update) return note;
-  return noteAgeDays === null || update.ageDays! < noteAgeDays ? update : note;
+  const w = input.weekSummary;
+  const weekAge = w ? ageInDays(w.at, now) : null;
+  const dispatch: SummaryHeadline | null =
+    w && weekAge !== null
+      ? {
+          text: w.text?.trim() || "Nothing finished this week.",
+          source: "dispatch",
+          ageDays: weekAge,
+          stale: weekAge > NOTE_STALE_DAYS,
+        }
+      : null;
+  // Newest first; unknown ages last; the order of this list breaks ties.
+  const ranked = [note, update, dispatch].filter((h): h is SummaryHeadline => h !== null);
+  if (!ranked.length) return null;
+  return ranked.reduce((best, h) => {
+    if (best.ageDays === null) return h.ageDays === null ? best : h;
+    if (h.ageDays === null) return best;
+    return h.ageDays < best.ageDays ? h : best;
+  });
 }
 
 /**

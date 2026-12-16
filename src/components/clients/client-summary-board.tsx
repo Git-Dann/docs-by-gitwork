@@ -56,8 +56,32 @@ function HeadlineAge({ card }: { card: SummaryCard }) {
   if (!h) return null;
   return (
     <span className="block text-[10px] tracking-[0.1em] text-[var(--text-4)] uppercase" style={{ fontFamily: MONO }}>
-      {h.source === "update" ? "Weekly update" : "Note"} · {ageLabel(h.ageDays)}
+      {h.source === "update" ? "Weekly update" : h.source === "dispatch" ? "Dispatch · Friday summary" : "Note"} ·{" "}
+      {ageLabel(h.ageDays)}
     </span>
+  );
+}
+
+/**
+ * Dispatch's Friday summary (§395) in the detail view: the text, and what it was written from.
+ * Written by a light-tier model from finished task titles only, so it says so.
+ */
+function WeekSummaryBlock({ summary }: { summary: NonNullable<SummaryCard["weekSummary"]> }) {
+  const days = Math.floor((Date.now() - Date.parse(summary.at)) / 86_400_000);
+  return (
+    <section className="mt-4 rounded-[10px] bg-[var(--surface-1)] px-4 py-3" aria-label="Dispatch's Friday summary">
+      <p className="text-[10px] tracking-[0.1em] text-[var(--text-4)] uppercase" style={{ fontFamily: MONO }}>
+        Dispatch · Friday summary · {ageLabel(Number.isNaN(days) ? null : days)}
+      </p>
+      <p className="mt-1.5 text-[14px] leading-relaxed text-[var(--text-1)]">
+        {summary.text ?? "Nothing finished this week."}
+      </p>
+      {summary.tasks > 0 ? (
+        <p className="mt-1.5 text-[12px] text-[var(--text-4)]">
+          Written from {summary.tasks} finished {summary.tasks === 1 ? "task" : "tasks"} on the board.
+        </p>
+      ) : null}
+    </section>
   );
 }
 
@@ -254,6 +278,10 @@ function BoardDetailModal({
             <h3 className="truncate text-[18px] text-[var(--text-1)]" style={{ fontFamily: SERIF }}>
               {card.name}
             </h3>
+
+            {/* §395: Dispatch's Friday summary, above the note so the note stays the last
+                thing on the page you write in. */}
+            {card.weekSummary ? <WeekSummaryBlock summary={card.weekSummary} /> : null}
 
             <div className="mt-4">
               <NoteEditor card={card} />
