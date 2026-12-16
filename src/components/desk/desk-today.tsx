@@ -27,7 +27,6 @@ import { DeskGlobe } from "./desk-globe";
 import { DeskNeedsYou } from "./desk-needs-you";
 import { DeskBroadcast } from "./desk-broadcast";
 import { PurgeReviewBanner } from "./desk-purge-review";
-import { DeskForeman } from "./desk-foreman";
 import { BriefPeek } from "@/components/brief/brief-peek";
 
 type Counterpart = { tz: string; label: string };
@@ -113,9 +112,10 @@ export function DeskToday() {
       {/* Retention purge review — admins only, shown when there are cold archives past their window. */}
       <PurgeReviewBanner enabled={isAdminOrAbove} />
 
-      {/* Delivery watch — Foreman's daily overdue/at-risk audit. Admins & super-admins only;
-          developers see their own overdue work in My work. */}
-      {isAdminOrAbove ? <DeskForeman enabled={isAdminOrAbove} /> : null}
+      {/* Foreman's "Delivery watch" was removed from the Desk (Dec 2026): it re-reported standing
+          delivery state every day (noise, not change), and Dispatch now answers "what's at risk"
+          on demand and company-wide. The Foreman agent/cron + Settings panel still run; this
+          surface was retired. Re-add <DeskForeman enabled={isAdminOrAbove} /> here to restore it. */}
 
       {/* Your day — the first-glance hero: focus, standup, numbers and agenda in one place
           (formerly two near-identical "Push your work" + "Your day" rows). */}
