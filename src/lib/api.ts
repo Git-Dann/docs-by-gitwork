@@ -3516,7 +3516,8 @@ export function updateWorkspaceFeatures(disabled: string[]): Promise<{ features:
 }
 
 /** Who HR looks after (§380): false = employees and directors, true = everyone. Super Admin. */
-export function getHrCoverage(): Promise<{ everyone: boolean }> {
+/** Who HR looks after (§380), and who counts as an employee today (§384). */
+export function getHrCoverage(): Promise<{ everyone: boolean; employees?: Array<{ id: string; name: string }> }> {
   return apiFetch("/api/settings/hr-coverage");
 }
 
