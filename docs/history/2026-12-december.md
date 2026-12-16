@@ -7021,3 +7021,19 @@ Developers), though roles can now be renamed and a business can make its own (§
 
 Tests: `src/components/staff/__tests__/org-chart.test.tsx` (named and ordered as Settings → Roles,
 an archived role's people, Foundry's headings before the roles load).
+
+## §393 — A wide wiki card keeps its title on top, and uses the width
+
+Dan, on a client wiki's dashboard: "these cards seem very spaced out?" A card the grid stretches
+across two columns moved its title into a 220px column of its own, with the content beside it:
+an empty strip under the title, the content starting in the middle of the card, and the Team
+card's two numbers floating in a wide box.
+
+- **Every card has its title on top**, wide or not, so the titles in a row line up and nothing sits
+  in a column of its own.
+- **Timeline, wide:** the percentage and progress bar on the left, Now and Next on the right.
+- **Team, wide:** the leads' and developers' faces beside the counts, after a divider (photos
+  where there are, initials where not; names on hover), so the card says who, not only how many.
+- A narrow card is unchanged. Other cards made wide show their usual body under the title.
+
+Checked in the browser on the demo wiki at 1440×900, with Team stretched to two columns.

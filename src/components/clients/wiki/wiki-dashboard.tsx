@@ -60,6 +60,7 @@ import { WikiStandupsCard } from "./wiki-standups-card";
 import { WikiDashboardGrid } from "./wiki-dashboard-grid";
 import { STANDUPS_CARD, type DashboardLayout } from "@/lib/wiki-dashboard-layout";
 import { CountUpText } from "@/components/ui/motion/count-up-text";
+import { Avatar } from "@/components/ui/avatar";
 import { boardSummaryOf } from "@/lib/wiki-board-summary";
 
 // JetBrains Mono stack — consistent with wiki-workspace / wiki-public-view.
@@ -226,9 +227,11 @@ function cardNumber(n: number): string {
  * the row, so a floor (it was 220px) left 71–166px of empty card under short content — the
  * dashboard no-gaps rule. Card bodies are kept to a similar, short shape instead.
  *
- * It is a container: when the grid closes a row by stretching a card across two or three
- * columns, the header moves to the left and the body sits beside it, so a wide card holds
- * its few lines in one band rather than becoming a wide empty slab.
+ * It is a container (`@container`): the title is always on top, as on every card in the row,
+ * and a body that has more to show when the grid stretches its card across two or three
+ * columns says so with `@min-[620px]:` (Team's faces, Timeline's two halves). The title used
+ * to move into its own 220px column on a wide card, which left an empty strip under it and
+ * pushed the content into the middle of the card (§393).
  */
 function Widget({
   section,
@@ -253,8 +256,8 @@ function Widget({
       onClick={() => onSelect(section)}
       className="group @container relative flex h-full flex-col overflow-hidden rounded-[14px] border border-[var(--border-1)] bg-[var(--surface-0)] p-5 text-left transition hover:border-[var(--brand-500)] hover:shadow-[0_10px_28px_-10px_rgba(0,0,0,0.14)]"
     >
-      <div className="flex flex-1 flex-col @min-[620px]:flex-row @min-[620px]:items-start @min-[620px]:gap-8">
-        <div className="relative mb-3 flex min-w-0 items-center gap-2 @min-[620px]:mb-0 @min-[620px]:w-[220px] @min-[620px]:shrink-0">
+      <div className="flex flex-1 flex-col">
+        <div className="relative mb-3 flex min-w-0 items-center gap-2">
           <span className="inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] bg-[var(--brand-50)] text-[var(--brand-700)]">
             <Icon className="h-5 w-5" />
           </span>
@@ -379,7 +382,7 @@ export function WikiDashboard({
     switch (section) {
       case "timeline": {
         return (
-          <div className="space-y-3">
+          <div className="space-y-3 @min-[620px]:grid @min-[620px]:grid-cols-2 @min-[620px]:items-end @min-[620px]:gap-x-10 @min-[620px]:space-y-0">
             {pct !== null && (
               <div>
                 <div className="mb-1 flex items-baseline justify-between">
@@ -399,6 +402,7 @@ export function WikiDashboard({
                 </div>
               </div>
             )}
+            <div className="space-y-3 @min-[620px]:space-y-1.5">
             {phase && (
               <p className="text-[13px] text-[var(--text-2)]">
                 <span className="text-[var(--text-4)]">Now:</span> {phase.name}
@@ -415,6 +419,7 @@ export function WikiDashboard({
                 {milestone.name} · {formatDate(milestone.date)}
               </p>
             )}
+            </div>
             {pct === null && !phase && (
               <p className="text-[13px] text-[var(--text-4)]">Project roadmap & phases.</p>
             )}
@@ -830,6 +835,11 @@ export function WikiDashboard({
           <div className="flex flex-wrap items-end gap-x-6 gap-y-3">
             <Metric value={String(wiki.productTeam.length)} label={wiki.productTeam.length === 1 ? "Lead" : "Leads"} />
             <Metric value={String(wiki.team.length)} label={wiki.team.length === 1 ? "Developer" : "Developers"} />
+            {/* A wide card has room for who they are, not only how many (§393). */}
+            <div className="ml-2 hidden min-w-0 items-end gap-8 border-l border-[var(--border-1)] pl-8 @min-[620px]:flex">
+              <CardFaces label="Leads" members={wiki.productTeam} />
+              <CardFaces label="Developers" members={wiki.team} />
+            </div>
           </div>
         );
       }
@@ -1329,6 +1339,29 @@ function MemberTooltip({
       {bio && <span className="mt-0.5 block text-[10px] italic text-[var(--surface-0)]/70">{bio}</span>}
     </div>,
     document.body,
+  );
+}
+
+/** A row of faces on a light card (the wide Team card): photos, else initials, names on hover. */
+function CardFaces({ label, members }: { label: string; members: WikiDTO["team"] }) {
+  if (!members.length) return null;
+  const shown = members.slice(0, 8);
+  return (
+    <div className="min-w-0">
+      <div className="flex -space-x-2" aria-label={`${label}: ${members.map((m) => m.name).join(", ")}`}>
+        {shown.map((m, i) => (
+          <Avatar key={i} src={m.avatarUrl} name={m.name} size={36} title={m.name} className="ring-2 ring-[var(--surface-0)]" />
+        ))}
+        {members.length > shown.length ? (
+          <span className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-2)] text-[11px] font-semibold text-[var(--text-2)] ring-2 ring-[var(--surface-0)]">
+            +{members.length - shown.length}
+          </span>
+        ) : null}
+      </div>
+      <p className="mt-2 text-[10px] uppercase tracking-[0.1em] text-[var(--text-4)]" style={{ fontFamily: MONO }}>
+        {label}
+      </p>
+    </div>
   );
 }
 
