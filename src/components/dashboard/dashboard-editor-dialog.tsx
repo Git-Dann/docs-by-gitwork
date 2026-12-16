@@ -102,41 +102,68 @@ export function DashboardEditorDialog({
 
   const dataProps = dataAttr ? { [`data-${dataAttr[0]}`]: dataAttr[1] } : {};
 
-  return (
-    <Modal open onClose={() => !busy && onClose()} title={title} panelClassName="w-full max-w-xl">
-      <div className="max-h-[70vh] space-y-5 overflow-y-auto px-5 py-4" {...dataProps}>
-        <p className="text-[13px] leading-5 text-[var(--text-3)]">{intro}</p>
+  const lockedCount = lockMode === "edit" ? locked.length : ordered.filter((b) => lockedByRole.includes(b)).length;
 
-        <section aria-labelledby="dash-shown">
-          <h3 id="dash-shown" className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">
-            On the dashboard
-          </h3>
+  // Two columns, like Edit client (§389, §392): what's on it, in order, on the left; what can be
+  // added, and the tabs switch, on the right. Rows on the left are one line, so a full dashboard
+  // fits without scrolling; a block's description is on its name's tooltip.
+  return (
+    <Modal
+      open
+      onClose={() => !busy && onClose()}
+      title={title}
+      panelClassName="flex w-full max-w-4xl flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]"
+    >
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto sm:flex-row sm:overflow-hidden" {...dataProps}>
+        <section
+          aria-labelledby="dash-shown"
+          className="flex shrink-0 flex-col border-b border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-4 sm:min-h-0 sm:w-[46%] sm:border-b-0 sm:border-r sm:px-5"
+        >
+          <div className="flex items-baseline justify-between gap-3">
+            <h3 id="dash-shown" className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">
+              On the dashboard · {ordered.length}
+            </h3>
+            {lockedCount ? (
+              <span className="inline-flex items-center gap-1 text-[11px] text-[var(--text-4)]">
+                <LockClosedIcon aria-hidden className="h-3 w-3" />
+                {lockedCount} locked on
+              </span>
+            ) : null}
+          </div>
           {ordered.length === 0 ? (
-            <p className="mt-2 text-sm text-[var(--text-3)]">Nothing yet. Add something below.</p>
+            <p className="mt-3 text-sm text-[var(--text-3)]">Nothing yet. Add something from the right.</p>
           ) : (
-            <ol className="mt-2 divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
+            <ol className="mt-3 space-y-1 sm:min-h-0 sm:flex-1 sm:overflow-y-auto">
               {ordered.map((id, i) => {
                 const def = HQ_BLOCKS[id];
                 const hint = hintFor?.(id, true) ?? null;
                 const pinned = id === "today";
                 const fixed = lockMode === "respect" && lockedByRole.includes(id);
                 const isLocked = lockMode === "edit" && locked.includes(id);
+                const note = hint ?? (fixed ? "Your role keeps this on." : null);
                 return (
-                  <li key={id} className="flex items-center gap-3 px-3 py-2.5" data-dash-block={id}>
+                  <li
+                    key={id}
+                    className="flex items-center gap-2 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] py-1.5 pl-2.5 pr-1"
+                    data-dash-block={id}
+                  >
+                    <span className="w-5 shrink-0 text-right font-mono text-[11px] text-[var(--text-4)]">{i + 1}</span>
                     <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-1.5 text-sm font-medium text-[var(--text-1)]">
-                        {def.label}
+                      <p className="flex items-center gap-1.5 text-[13px] font-medium text-[var(--text-1)]" title={def.description}>
+                        <span className="truncate">{def.label}</span>
                         {fixed || isLocked ? (
-                          <LockClosedIcon aria-hidden className="h-3.5 w-3.5 text-[var(--text-4)]" />
+                          <LockClosedIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
                         ) : null}
                       </p>
-                      <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-3)]">
-                        {hint ?? (fixed ? `${def.description} Your role keeps this on.` : def.description)}
-                      </p>
+                      {note ? (
+                        <p className={cn("text-[11px] leading-4", hint ? "text-[var(--warning-500)]" : "text-[var(--text-4)]")}>
+                          {note}
+                        </p>
+                      ) : null}
                     </div>
-                    <div className="flex shrink-0 items-center gap-0.5">
+                    <div className="flex shrink-0 items-center">
                       {pinned ? (
-                        <span className="px-1 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]">
+                        <span className="px-1.5 font-mono text-[10px] uppercase tracking-[0.08em] text-[var(--text-4)]">
                           Always first
                         </span>
                       ) : (
@@ -208,54 +235,59 @@ export function DashboardEditorDialog({
           )}
         </section>
 
-        {hidden.length > 0 ? (
-          <section aria-labelledby="dash-hidden">
+        <div className="flex min-w-0 shrink-0 flex-col px-4 py-4 sm:min-h-0 sm:flex-1 sm:shrink sm:h-[min(600px,calc(100dvh-12rem))] sm:px-6">
+          <p className="text-[13px] leading-5 text-[var(--text-3)]">{intro}</p>
+
+          <section aria-labelledby="dash-hidden" className="mt-5 flex flex-col sm:min-h-0 sm:flex-1">
             <h3 id="dash-hidden" className="font-mono text-[11px] uppercase tracking-[0.08em] text-[var(--text-4)]">
-              Not on it
+              Not on it · {hidden.length}
             </h3>
-            <ul className="mt-2 divide-y divide-[var(--border-2)] rounded-[10px] border border-[var(--border-2)]">
-              {hidden.map((id) => {
-                const def = HQ_BLOCKS[id];
-                const hint = hintFor?.(id, false) ?? null;
-                const isNew = fresh.includes(id);
-                return (
-                  <li key={id} className="flex items-center gap-3 px-3 py-2.5" data-dash-block={id}>
-                    <div className="min-w-0 flex-1">
-                      <p className="flex items-center gap-2 text-sm text-[var(--text-2)]">
-                        {def.label}
-                        {isNew ? (
-                          <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--brand-700)]">New</span>
-                        ) : null}
-                      </p>
-                      <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-4)]">{hint ?? def.description}</p>
-                    </div>
-                    <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => setBlocks((prev) => [...prev, id])}>
-                      <PlusIcon aria-hidden className="h-3.5 w-3.5" />
-                      Add
-                    </Button>
-                  </li>
-                );
-              })}
-            </ul>
+            {hidden.length === 0 ? (
+              <p className="mt-3 text-sm text-[var(--text-4)]">Everything is on the dashboard.</p>
+            ) : (
+              <ul className="mt-3 divide-y sm:min-h-0 sm:flex-1 divide-[var(--border-2)] sm:overflow-y-auto">
+                {hidden.map((id) => {
+                  const def = HQ_BLOCKS[id];
+                  const hint = hintFor?.(id, false) ?? null;
+                  const isNew = fresh.includes(id);
+                  return (
+                    <li key={id} className="flex items-center gap-3 py-2.5" data-dash-block={id}>
+                      <div className="min-w-0 flex-1">
+                        <p className="flex items-center gap-2 text-[13px] font-medium text-[var(--text-1)]">
+                          {def.label}
+                          {isNew ? (
+                            <span className="font-mono text-[10px] uppercase tracking-[0.05em] text-[var(--brand-700)]">New</span>
+                          ) : null}
+                        </p>
+                        <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-4)]">{hint ?? def.description}</p>
+                      </div>
+                      <Button type="button" variant="secondary" size="xs" disabled={busy} onClick={() => setBlocks((prev) => [...prev, id])}>
+                        <PlusIcon aria-hidden className="h-3.5 w-3.5" />
+                        Add
+                      </Button>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
           </section>
-        ) : null}
 
-        <div className="flex items-start justify-between gap-4 rounded-[10px] border border-[var(--border-2)] px-3 py-2.5">
-          <div className="min-w-0">
-            <p className="text-sm font-medium text-[var(--text-1)]">Group into tabs</p>
-            <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-3)]">
-              Keep Today&rsquo;s figures and Needs you on top and put the rest behind tabs, one at a time. Good for a busy
-              dashboard; leave it off for one page.
-            </p>
+          <div className="mt-4 flex shrink-0 items-start justify-between gap-4 border-t border-[var(--border-2)] pt-4">
+            <div className="min-w-0">
+              <p className="text-sm font-medium text-[var(--text-1)]">Group into tabs</p>
+              <p className="mt-0.5 text-[12px] leading-[18px] text-[var(--text-3)]">
+                Today&rsquo;s figures and Needs you stay on top; the rest go behind tabs.
+              </p>
+            </div>
+            <Switch checked={tabs} onChange={setTabs} label={`Group into tabs: ${tabs ? "on" : "off"}`} disabled={busy} />
           </div>
-          <Switch checked={tabs} onChange={setTabs} label={`Group into tabs: ${tabs ? "on" : "off"}`} disabled={busy} />
-        </div>
 
-        {error ? (
-          <p role="alert" className="text-sm text-[var(--danger-500)]">
-            {error}
-          </p>
-        ) : null}
+          {error ? (
+            <p role="alert" className="mt-3 text-sm text-[var(--danger-500)]">
+              {error}
+            </p>
+          ) : null}
+        </div>
       </div>
       <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
         {reset ? (
