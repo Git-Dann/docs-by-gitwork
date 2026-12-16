@@ -172,6 +172,10 @@ export interface PlacedNode<T extends ChartMember> {
 /**
  * A tidy family-tree layout: each parent centred over its children, siblings side by side,
  * separate trees next to each other. Coordinates are the top-left of each box.
+ *
+ * "Centred over its children" means over the middle of its first and last child (§388), not over
+ * the middle of everything below it: a lead with one report and a lead with two used to pull
+ * the person above them off-centre, so the two lines down from them were different lengths.
  */
 export function layoutTeamTree<T extends ChartMember>(
   roots: readonly TeamTreeNode<T>[],
@@ -182,16 +186,21 @@ export function layoutTeamTree<T extends ChartMember>(
     n.children.length === 0 ? nodeW : Math.max(nodeW, n.children.reduce((s, c) => s + widthOf(c), 0) + gapX * (n.children.length - 1));
   const nodes: PlacedNode<T>[] = [];
   let maxDepth = 0;
-  const place = (n: TeamTreeNode<T>, left: number, depth: number, parentKey: string | null) => {
+  /** Places a subtree inside [left, left + its width) and returns where its top box went. */
+  const place = (n: TeamTreeNode<T>, left: number, depth: number, parentKey: string | null): number => {
     const w = widthOf(n);
     maxDepth = Math.max(maxDepth, depth);
-    nodes.push({ member: n.member, x: left + (w - nodeW) / 2, y: depth * (nodeH + gapY), depth, parentKey });
+    const self: PlacedNode<T> = { member: n.member, x: left + (w - nodeW) / 2, y: depth * (nodeH + gapY), depth, parentKey };
+    nodes.push(self);
     const kids = n.children.reduce((s, c) => s + widthOf(c), 0) + gapX * Math.max(0, n.children.length - 1);
     let x = left + (w - kids) / 2;
+    const placed: number[] = [];
     for (const c of n.children) {
-      place(c, x, depth + 1, n.member.key);
+      placed.push(place(c, x, depth + 1, n.member.key));
       x += widthOf(c) + gapX;
     }
+    if (placed.length) self.x = (placed[0] + placed[placed.length - 1]) / 2;
+    return self.x;
   };
   let left = 0;
   for (const r of roots) {
