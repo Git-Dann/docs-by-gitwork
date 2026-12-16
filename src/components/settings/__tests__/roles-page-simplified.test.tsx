@@ -204,4 +204,36 @@ describe("Settings → Roles", () => {
     expect(list.textContent).toContain("2 employees: Dan, Siân.");
     expect(list.querySelector("a")!.getAttribute("href")).toBe("/app/staff");
   });
+
+  it("picks a product from the rail, and turns a whole product on or off (§389)", async () => {
+    await render();
+    act(() => byLabel("What HR can do")!.click());
+    const rail = document.querySelector('nav[aria-label="Products"]')!;
+    const staff = [...rail.querySelectorAll("button")].find((b) => b.textContent!.startsWith("Staff"))!;
+    act(() => staff.click());
+    expect(staff.getAttribute("aria-current")).toBe("true");
+    const pane = document.querySelector("[data-role-access]")!.parentElement!;
+    expect(pane.querySelector("h3")!.textContent).toContain("Staff");
+    const all = (button("Turn all on") ?? button("Turn all off"))!;
+    expect(all).toBeDefined();
+    act(() => all.click());
+    expect(button("Save")!.disabled).toBe(false);
+  });
+
+  it("shows a role as it stands beside its fields, with a way to its Access (§389)", async () => {
+    await render();
+    act(() => byLabel("Edit Admin")!.click());
+    const summary = document.querySelector("aside")!;
+    expect(summary.textContent).toContain("Admin");
+    expect(summary.textContent).toMatch(/\d+ of \d+ on/);
+    act(() => button("Change what it can do")!.click());
+    expect(document.querySelector("[data-role-access]")!.textContent).toContain("What Admin can do");
+  });
+
+  it("never offers Super Admin's access to change (§389)", async () => {
+    await render();
+    act(() => byLabel("Edit Super Admin")!.click());
+    expect(document.querySelector("aside")!.textContent).toContain("Everything, always");
+    expect(button("Change what it can do")).toBeUndefined();
+  });
 });
