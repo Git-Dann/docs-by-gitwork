@@ -53,6 +53,8 @@ export interface StaffPerson {
   avatarUrl: string | null;
   /** Their role in Foundry, or null when they have a record but no account. */
   role: string | null;
+  /** A business's own role they hold (its key), when they have one; `role` is then its rank. */
+  customRole?: string | null;
   jobTitle: string | null;
   department: string | null;
   employmentType: EmploymentType | null;
@@ -304,27 +306,76 @@ export function buildOrgTree(people: StaffPerson[]): OrgNode[] {
 }
 
 export interface OrgTier {
-  id: "leadership" | "admins" | Exclude<StaffGroupId, "admins">;
+  /** "leadership", a built-in group ("admins", "staff", "developers", "guests", "no-login"),
+   *  or "role:<key>" for a business's own role. */
+  id: string;
   label: string;
   nodes: OrgNode[];
 }
 
+/** What the org chart needs to know about the business's roles (Settings → Roles). */
+export interface OrgRoleName {
+  key: string;
+  label: string;
+  /** The built-in role that carries this one's rank. */
+  level: string;
+  builtIn: boolean;
+  archived?: boolean;
+  /** Foundry's own name, for a built-in role the business has renamed. */
+  defaultLabel?: string;
+}
+
+const RANKED: { role: string; group: StaffGroupId }[] = [
+  { role: "ADMIN", group: "admins" },
+  { role: "STAFF", group: "staff" },
+  { role: "DEVELOPER", group: "developers" },
+];
+
 /**
  * The org chart's tiers. Gitwork has no list of who manages whom: the admins are the
  * managers. So anyone without a manager is placed by role: Super Admins as leadership, then
- * Admins, then everyone else under the same headings as the cards. Someone whose manager IS
- * set hangs under that person instead, so a real reporting line always wins over the default.
+ * each role in rank order. Someone whose manager IS set hangs under that person instead, so a
+ * real reporting line always wins over the default.
+ *
+ * The tiers follow Settings → Roles (§391): a renamed role is headed by its new name, and a
+ * business's own role is a tier of its own, straight after the built-in role it ranks like,
+ * rather than folded into "Staff". Without the roles (still loading, or a viewer who can't
+ * read them) the headings are Foundry's own.
  */
-export function orgTiers(tree: OrgNode[]): OrgTier[] {
-  const by = new Map<OrgTier["id"], OrgNode[]>();
+export function orgTiers(tree: OrgNode[], roles: readonly OrgRoleName[] = []): OrgTier[] {
+  const live = new Map(roles.filter((r) => !r.archived).map((r) => [r.key, r]));
+  const tierOf = (p: StaffPerson): string => {
+    if (p.role === "SUPER_ADMIN") return "leadership";
+    const own = p.customRole ? live.get(p.customRole) : undefined;
+    if (own && !own.builtIn) return `role:${own.key}`;
+    if (p.role === "ADMIN") return "admins";
+    return staffGroupOf(p);
+  };
+  const by = new Map<string, OrgNode[]>();
   for (const n of tree) {
-    const id: OrgTier["id"] =
-      n.person.role === "SUPER_ADMIN" ? "leadership" : n.person.role === "ADMIN" ? "admins" : (staffGroupOf(n.person) as Exclude<StaffGroupId, "admins">);
+    const id = tierOf(n.person);
     by.set(id, [...(by.get(id) ?? []), n]);
   }
-  const order: OrgTier["id"][] = ["leadership", "admins", "staff", "developers", "guests", "no-login"];
-  const label = (id: OrgTier["id"]) => (id === "leadership" ? "Leadership" : STAFF_GROUP_LABEL[id]);
-  return order.filter((id) => by.has(id)).map((id) => ({ id, label: label(id), nodes: by.get(id)! }));
+
+  // A built-in role keeps its plural heading until the business renames it.
+  const builtInLabel = (role: string, group: StaffGroupId) => {
+    const r = live.get(role);
+    return r && r.defaultLabel && r.label.trim() && r.label !== r.defaultLabel ? r.label : STAFF_GROUP_LABEL[group];
+  };
+  const own = (level: string) =>
+    [...live.values()]
+      .filter((r) => !r.builtIn && r.level === level)
+      .sort((a, b) => a.label.localeCompare(b.label))
+      .map((r) => ({ id: `role:${r.key}`, label: r.label }));
+
+  const order: { id: string; label: string }[] = [
+    { id: "leadership", label: "Leadership" },
+    ...RANKED.flatMap(({ role, group }) => [{ id: group, label: builtInLabel(role, group) }, ...own(role)]),
+    { id: "guests", label: builtInLabel("GUEST", "guests") },
+    ...own("GUEST"),
+    { id: "no-login", label: STAFF_GROUP_LABEL["no-login"] },
+  ];
+  return order.filter((o) => by.has(o.id)).map((o) => ({ ...o, nodes: by.get(o.id)! }));
 }
 
 /** One CSV cell: quoted when needed, and formula-looking text neutralised for spreadsheets. */

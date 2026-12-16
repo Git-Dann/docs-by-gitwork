@@ -171,6 +171,7 @@ export async function listStaff(workspaceId: string, view: "active" | "archived"
       select: {
         id: true,
         role: true,
+        customRole: true,
         archivedAt: true,
         user: { select: { id: true, name: true, email: true, avatarUrl: true } },
         // Earliest first: memberId is not unique in the database (see the schema), so if a
@@ -215,6 +216,7 @@ export async function listStaff(workspaceId: string, view: "active" | "archived"
         email: m.user.email,
         avatarUrl: m.user.avatarUrl ?? r?.avatarUrl ?? null,
         role: m.role,
+        customRole: m.customRole ?? null,
         managerName: null,
         ...fields,
         currentClients: mergeStaffClients(fields.currentClients, ledBy.get(m.user.id) ?? []),

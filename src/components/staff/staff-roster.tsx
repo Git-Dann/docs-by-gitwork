@@ -11,7 +11,8 @@
  */
 
 import Link from "next/link";
-import { useMemo, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
+import { useWorkspaceRoles } from "@/hooks/use-workspace-roles";
 import { motion, useReducedMotion } from "framer-motion";
 import { AdjustmentsHorizontalIcon, ArrowDownTrayIcon, BriefcaseIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -348,8 +349,12 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
 /** EasyUI's macOS Folder Cards spring (stiffness 350, damping 25): the tabs rise like cards from a folder's pocket. */
 const PEEK_SPRING = { type: "spring" as const, stiffness: 350, damping: 25 };
 
-function subtitleOf(p: StaffPerson): string {
-  return p.jobTitle ?? (p.isDeveloper && p.primaryStack ? `${p.primaryStack} developer` : p.role ? ROLE_LABEL[p.role] ?? p.role : "No login");
+/** The line under a name. Without a job title it falls back to their role, named as on Settings → Roles (§391). */
+function subtitleOf(p: StaffPerson, roleName?: (role: string, customRole?: string | null) => string): string {
+  if (p.jobTitle) return p.jobTitle;
+  if (p.isDeveloper && p.primaryStack) return `${p.primaryStack} developer`;
+  if (!p.role) return "No login";
+  return roleName ? roleName(p.role, p.customRole) : (ROLE_LABEL[p.role] ?? p.role);
 }
 
 function metaOf(p: StaffPerson, archived: boolean): string {
@@ -372,10 +377,13 @@ function PersonCard({
   archived,
   onCreateProfile,
   onClients,
+  subtitle = subtitleOf(person),
 }: {
   person: StaffPerson;
   basePath: string;
   archived: boolean;
+  /** The line under their name (`subtitleOf`, with the business's role names). */
+  subtitle?: string;
   onCreateProfile?: () => void;
   /** Opens the tick-list of clients they're placed on (§359). */
   onClients?: () => void;
@@ -396,8 +404,8 @@ function PersonCard({
           <p className="truncate text-[15px] font-medium text-[var(--text-1)]" title={person.name}>
             {person.preferredName || person.name}
           </p>
-          <p className="truncate text-[13px] text-[var(--text-3)]" title={subtitleOf(person)}>
-            {subtitleOf(person)}
+          <p className="truncate text-[13px] text-[var(--text-3)]" title={subtitle}>
+            {subtitle}
           </p>
         </div>
       </div>
@@ -687,6 +695,9 @@ export function StaffRoster({
   const otherGroups = useMemo(() => (focused ? groupStaffBy(split.others, groupBy) : []), [focused, split, groupBy]);
   const rosterClients = useMemo(() => clientsOfRoster(people), [people]);
   const tree = useMemo(() => buildOrgTree(shown), [shown]);
+  // The business's own names for its roles (§391): tier headings and the line under a name.
+  const { roles: workspaceRoles, labelFor } = useWorkspaceRoles();
+  const subtitle = useCallback((p: StaffPerson) => subtitleOf(p, labelFor), [labelFor]);
   const filtered = Boolean(filter.q || filter.department || filter.employmentType || filter.client || filter.presence);
   const moreSet = Boolean(filter.department || filter.employmentType);
   const archived = view === "archived";
@@ -706,6 +717,7 @@ export function StaffRoster({
               person={p}
               basePath={basePath}
               archived={archived}
+              subtitle={subtitle(p)}
               onCreateProfile={canManageCode && !p.recordId ? () => setEditing(p) : undefined}
               onClients={canManageCode && p.recordId && p.isDeveloper ? () => setPlacing(p) : undefined}
             />
@@ -898,7 +910,7 @@ export function StaffRoster({
               {people.length ? "Nobody matches these filters." : archived ? "Nobody has been archived." : "Nobody on the team yet."}
             </p>
           ) : layout === "org" && !archived ? (
-            <OrgChart tree={tree} basePath={basePath} subtitle={subtitleOf} />
+            <OrgChart tree={tree} basePath={basePath} subtitle={subtitle} roles={workspaceRoles} />
           ) : (
             <>
               {focused ? (
