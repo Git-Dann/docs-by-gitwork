@@ -17,14 +17,17 @@ export const PORTAL_SECTIONS = [
   "platforms",
   "developers",
   "timeline",
-  // §374: the client's fact sheet and decisions log, under the timeline.
-  "facts",
+  // Projects and Integrations show only once there's something in them (§394); setting either up
+  // is in Edit client.
   "projects",
   "integrations",
   "meetings",
   "designs",
   "documents",
   "proof",
+  // §374: the client's fact sheet and decisions log. Below the documents since §394: it's a
+  // reference to look things up in, not what you open the page to see.
+  "facts",
   // The bottom row of small cards, in this order (they don't need full-width priority).
   "pulse",
   "notes",

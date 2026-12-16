@@ -40,24 +40,34 @@ function Figure({ value, label, muted }: { value: number; label: string; muted?:
   );
 }
 
-/** Stamp line under a note — its age, and whether that age has gone stale. */
+/** How old a line is, in words. An unknown age says so, never "today". */
+function ageLabel(days: number | null): string {
+  return days === null ? "date unknown" : days === 0 ? "today" : days === 1 ? "yesterday" : `${days}d ago`;
+}
+
+/**
+ * Stamp line under a card's lead line: where it came from and how old it is. ⚠️ Never just
+ * the text: prose beside live figures reads as current. A stale one is dimmed above and keeps
+ * its age here, in the same quiet grey as a fresh one (§394: amber on every card warned of
+ * nothing).
+ */
+function HeadlineAge({ card }: { card: SummaryCard }) {
+  const h = card.headline;
+  if (!h) return null;
+  return (
+    <span className="block text-[10px] tracking-[0.1em] text-[var(--text-4)] uppercase" style={{ fontFamily: MONO }}>
+      {h.source === "update" ? "Weekly update" : "Note"} · {ageLabel(h.ageDays)}
+    </span>
+  );
+}
+
+/** The note's own age, in the detail view where it is edited. */
 function NoteAge({ card }: { card: SummaryCard }) {
   if (!card.note) return null;
   return (
-    <span
-      className={`block text-[10px] tracking-[0.1em] uppercase ${
-        card.noteStale ? "text-[var(--warning-500)]" : "text-[var(--text-4)]"
-      }`}
-      style={{ fontFamily: MONO }}
-    >
-      {/* ⚠️ Never just the note. Prose beside live figures reads as current, and a
-          month-old "all on track" is the most misleading thing on this page. */}
-      {card.noteAgeDays === null
-        ? "Written — date unknown"
-        : card.noteAgeDays === 0
-          ? "Updated today"
-          : `Updated ${card.noteAgeDays}d ago`}
-      {card.noteStale ? ` · over ${NOTE_STALE_DAYS}d old — worth a fresh look` : ""}
+    <span className="block text-[10px] tracking-[0.1em] text-[var(--text-4)] uppercase" style={{ fontFamily: MONO }}>
+      {card.noteAgeDays === null ? "Written — date unknown" : `Updated ${ageLabel(card.noteAgeDays)}`}
+      {card.noteStale ? ` · over ${NOTE_STALE_DAYS} days old` : ""}
     </span>
   );
 }
@@ -325,16 +335,20 @@ function Card({
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col p-4">
-          {card.note ? (
+          {card.headline ? (
             <>
               {/* ⚠️ Clamped to two lines, and the full text is NOT in a `title` — it
                   would be a tooltip nobody can reach on a phone. The detail view is
                   one click away and is the recoverable path. */}
-              <p className="line-clamp-2 text-[14px] leading-relaxed text-[var(--text-1)]">
-                {card.note}
+              <p
+                className={`line-clamp-2 text-[14px] leading-relaxed ${
+                  card.headline.stale ? "text-[var(--text-3)]" : "text-[var(--text-1)]"
+                }`}
+              >
+                {card.headline.text}
               </p>
               <div className="mt-2">
-                <NoteAge card={card} />
+                <HeadlineAge card={card} />
               </div>
             </>
           ) : (

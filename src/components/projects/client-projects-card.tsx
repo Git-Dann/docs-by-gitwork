@@ -140,8 +140,15 @@ export function ClientProjectsCard({
     <section className="widget-card @container flex h-full flex-col" data-projects-card aria-label="Projects">
       <div className="widget-header">
         <span className="widget-header__label">
-          <span className="widget-header__label--number">{number}</span>
-          {" // PROJECTS"}
+          {/* No number inside Edit client (§394), where it isn't one of the page's cards. */}
+          {number ? (
+            <>
+              <span className="widget-header__label--number">{number}</span>
+              {" // PROJECTS"}
+            </>
+          ) : (
+            "PROJECTS"
+          )}
         </span>
         {canManage ? (
           <button type="button" onClick={() => setCreating(true)} className="app-button app-button-secondary app-button-xs">

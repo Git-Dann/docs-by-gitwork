@@ -76,7 +76,7 @@ export async function loadClientSummaryBoard(
   const ids = clients.map((c) => c.id);
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
 
-  const [movement, flags] = await Promise.all([
+  const [movement, flags, updates] = await Promise.all([
     taskMovement(ids, since),
     prisma.workspaceClient.findMany({
       where: { id: { in: ids } },
@@ -88,7 +88,18 @@ export async function loadClientSummaryBoard(
         summaryHidden: true,
       },
     }),
+    // §394: each client's newest weekly update, in one query (`distinct` keeps the first row
+    // per wiki in publishedAt order). Only the subject and date are read: never the body.
+    ids.length
+      ? prisma.wikiWeeklyUpdate.findMany({
+          where: { archivedAt: null, wiki: { clientId: { in: ids } } },
+          orderBy: [{ wikiId: "asc" }, { publishedAt: "desc" }],
+          distinct: ["wikiId"],
+          select: { subject: true, publishedAt: true, wiki: { select: { clientId: true } } },
+        })
+      : Promise.resolve([]),
   ]);
+  const updateByClient = new Map(updates.map((u) => [u.wiki.clientId, u]));
 
   const flagById = new Map(flags.map((f) => [f.id, f]));
   const inputs: SummaryClientInput[] = clients.map((c) => {
@@ -106,6 +117,12 @@ export async function loadClientSummaryBoard(
       note: f?.summaryNote ?? null,
       detail: f?.summaryDetail ?? null,
       noteAt: f?.summaryNoteAt?.toISOString() ?? null,
+      latestUpdate: updateByClient.has(c.id)
+        ? {
+            subject: updateByClient.get(c.id)!.subject,
+            publishedAt: updateByClient.get(c.id)!.publishedAt.toISOString(),
+          }
+        : null,
     };
   });
 

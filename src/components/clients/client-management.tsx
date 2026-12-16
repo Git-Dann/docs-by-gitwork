@@ -2,7 +2,8 @@
 
 import {
   ArrowRightCircleIcon,
-  LifebuoyIcon,
+  BookOpenIcon,
+  ViewColumnsIcon,
   CheckIcon,
   ClipboardDocumentIcon,
   LinkIcon,
@@ -21,7 +22,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
-import { CARE_UI_VISIBLE } from "@/lib/care-links";
+import { Avatar } from "@/components/ui/avatar";
 import { Modal } from "@/components/ui/modal";
 import {
   useBulkDeleteClients,
@@ -187,138 +188,6 @@ function DeleteButton({ clientSlug }: { clientSlug: string }) {
   );
 }
 
-// ---------------------------------------------------------------------------
-// GitHub helpers
-// ---------------------------------------------------------------------------
-
-function GitHubIcon({ className }: { className?: string }) {
-  return (
-    <svg viewBox="0 0 24 24" fill="currentColor" className={className} aria-hidden="true">
-      <path d="M12 0C5.37 0 0 5.37 0 12c0 5.31 3.435 9.795 8.205 11.385.6.105.825-.255.825-.57 0-.285-.015-1.23-.015-2.235-3.015.555-3.795-.735-4.035-1.41-.135-.345-.72-1.41-1.23-1.695-.42-.225-1.02-.78-.015-.795.945-.015 1.62.87 1.845 1.23 1.08 1.815 2.805 1.305 3.495.99.105-.78.42-1.305.765-1.605-2.67-.3-5.46-1.335-5.46-5.925 0-1.305.465-2.385 1.23-3.225-.12-.3-.54-1.53.12-3.18 0 0 1.005-.315 3.3 1.23.96-.27 1.98-.405 3-.405s2.04.135 3 .405c2.295-1.56 3.3-1.23 3.3-1.23.66 1.65.24 2.88.12 3.18.765.84 1.23 1.905 1.23 3.225 0 4.605-2.805 5.625-5.475 5.925.435.375.81 1.095.81 2.22 0 1.605-.015 2.895-.015 3.3 0 .315.225.69.825.57A12.02 12.02 0 0024 12c0-6.63-5.37-12-12-12z" />
-    </svg>
-  );
-}
-
-function parseRepoName(url: string): string {
-  try {
-    const u = new URL(url.startsWith("http") ? url : `https://${url}`);
-    const parts = u.pathname.split("/").filter(Boolean);
-    if (parts.length >= 2) return `${parts[0]}/${parts[1].replace(/\.git$/, "")}`;
-    return parts[0] ?? url;
-  } catch {
-    return url;
-  }
-}
-
-function GitHubRepoButton({ repoUrls }: { repoUrls: string[] }) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
-  const popoverRef = useRef<HTMLDivElement>(null);
-  const [coords, setCoords] = useState({ top: 0, right: 0 });
-  const close = useCallback(() => setOpen(false), []);
-
-  function handleToggle(e: React.MouseEvent) {
-    e.stopPropagation();
-    if (!open && triggerRef.current) {
-      const rect = triggerRef.current.getBoundingClientRect();
-      setCoords({ top: rect.top, right: window.innerWidth - rect.right });
-    }
-    setOpen((v) => !v);
-  }
-
-  useEffect(() => {
-    if (!open) return;
-    function onMouseDown(e: MouseEvent) {
-      const t = e.target as Node;
-      if (
-        popoverRef.current && !popoverRef.current.contains(t) &&
-        triggerRef.current && !triggerRef.current.contains(t)
-      ) close();
-    }
-    function onKeyDown(e: KeyboardEvent) { if (e.key === "Escape") close(); }
-    document.addEventListener("mousedown", onMouseDown);
-    document.addEventListener("keydown", onKeyDown);
-    window.addEventListener("scroll", close, true);
-    window.addEventListener("resize", close);
-    return () => {
-      document.removeEventListener("mousedown", onMouseDown);
-      document.removeEventListener("keydown", onKeyDown);
-      window.removeEventListener("scroll", close, true);
-      window.removeEventListener("resize", close);
-    };
-  }, [open, close]);
-
-  return (
-    <>
-      <button
-        ref={triggerRef}
-        type="button"
-        onClick={handleToggle}
-        title={`${repoUrls.length} GitHub repositories`}
-        className={cn(
-          "opacity-40 hover:opacity-70 transition-opacity",
-          open && "opacity-90",
-        )}
-      >
-        <GitHubIcon className="h-3.5 w-3.5 text-[var(--text-3)]" />
-      </button>
-
-      {open && typeof document !== "undefined" && createPortal(
-        <div
-          ref={popoverRef}
-          style={{
-            position: "fixed",
-            top: coords.top,
-            right: coords.right,
-            transform: "translateY(calc(-100% - 8px))",
-          }}
-          className="z-[9999] w-64 overflow-hidden rounded-[10px] border border-[rgba(0,0,0,0.08)] bg-white shadow-xl"
-        >
-          {/* Arrow */}
-          <div className="absolute -bottom-1.5 right-3 h-3 w-3 rotate-45 border-b border-r border-[rgba(0,0,0,0.08)] bg-white" />
-          {/* Header */}
-          <div className="border-b border-[rgba(0,0,0,0.06)] px-4 py-2.5">
-            <p
-              className="text-[10px] font-semibold uppercase tracking-[0.1em] text-[var(--text-4)]"
-              style={{ fontFamily: "var(--font-mono)" }}
-            >
-              {repoUrls.length} Repositories
-            </p>
-          </div>
-          {/* Repo list */}
-          <div className="divide-y divide-[rgba(0,0,0,0.05)]">
-            {repoUrls.map((url, i) => (
-              <a
-                key={i}
-                href={url}
-                target="_blank"
-                rel="noreferrer"
-                onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-3 px-4 py-3 hover:bg-[var(--surface-1)] transition-colors"
-              >
-                <GitHubIcon className="h-4 w-4 shrink-0 text-[var(--text-3)]" />
-                <span className="flex-1 truncate text-sm text-[var(--text-1)]">
-                  {parseRepoName(url)}
-                </span>
-                <svg
-                  viewBox="0 0 24 24"
-                  fill="none"
-                  stroke="currentColor"
-                  strokeWidth="2"
-                  className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]"
-                >
-                  <path d="M18 13v6a2 2 0 01-2 2H5a2 2 0 01-2-2V8a2 2 0 012-2h6M15 3h6m0 0v6m0-6L10 14" strokeLinecap="round" strokeLinejoin="round" />
-                </svg>
-              </a>
-            ))}
-          </div>
-        </div>,
-        document.body,
-      )}
-    </>
-  );
-}
-
 const LEAD_STAGE_LABEL = STAGE_LABEL;
 /** Early stages cool, late stages warm toward Won; Lost and On hold muted. */
 const LEAD_STAGE_TONE: Record<LeadStage, string> = {
@@ -444,10 +313,32 @@ function ClientCard({
     : 0;
   const retainerOver = retainerUsed > retainerAllowance;
 
+  const isLead = client.status === "LEAD";
+  const isPaused = client.status === "INACTIVE";
+  const monthly =
+    canViewClientFinancials && client.monthlyCost
+      ? client.monthlyCost.mixedCurrency
+        ? "mixed"
+        : client.monthlyCost.pricedDevs > 0
+          ? formatMoney(client.monthlyCost.amount, client.monthlyCost.currency)
+          : client.monthlyCost.unpricedDevs > 0
+            ? "n/a"
+            : null
+      : null;
+  const days =
+    canViewClientFinancials && retainerAllowance > 0
+      ? { value: `${retainerUsed}/${retainerAllowance}`, label: "Retainer days" }
+      : canViewClientFinancials && typeof client.workingDays === "number" && client.workingDays > 0
+        ? { value: String(client.workingDays), label: client.workingDays === 1 ? "Day" : "Days" }
+        : null;
+  const people = client.people ?? [];
+
+  // §394: no header strip saying "CLIENT" and no row of faded Drive/GitHub icons. The name
+  // leads; the figures sit in one row; the foot has who's on it and the two places you go most.
   return (
     <article
       className={cn(
-        "widget-card group cursor-pointer transition-shadow hover:shadow-[rgba(0,0,0,0.04)_0px_2px_8px]",
+        "widget-card group flex cursor-pointer flex-col transition hover:border-[var(--brand-400)] hover:shadow-[0_8px_24px_-12px_rgba(0,0,0,0.18)]",
         selected && "ring-2 ring-[var(--brand-700)]",
       )}
       {...(selectable ? { "aria-pressed": selected } : {})}
@@ -455,243 +346,174 @@ function ClientCard({
         selectable ? onToggleSelect?.(client.slug) : router.push(`/app/portal/${client.slug}`)
       }
     >
-      {/* Widget header */}
-      <div className="widget-header">
-        <span className="widget-header__label flex items-center">
-          {selectable && (
-            <span
-              className={cn(
-                "mr-2 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
-                selected
-                  ? "border-[var(--brand-700)] bg-[var(--brand-700)] text-white"
-                  : "border-[var(--border-3)] bg-white",
-              )}
-            >
-              {selected ? <CheckIcon className="h-3 w-3" /> : null}
-            </span>
-          )}
-          {client.source === "SUGGESTED" ? (
-            <span className="flex items-center gap-1">
-              <SparklesIcon className="h-3 w-3 text-[var(--brand-700)]" />
-              SUGGESTED
-            </span>
-          ) : (
-            "CLIENT"
-          )}
-        </span>
-        {/* Drive quick-link — right-aligned, no trash here */}
-        <div className="flex items-center gap-2" onClick={(e) => e.stopPropagation()}>
-          {client.health && (
-            <span
-              role="img"
-              aria-label={`Client health: ${client.health.level}`}
-              title={`Health: ${client.health.level}${client.health.reasons.length ? ` — ${client.health.reasons.join(", ")}` : ""}`}
-              className="inline-block h-2 w-2 rounded-full"
-              style={{
-                backgroundColor:
-                  client.health.level === "green"
-                    ? "#10b981"
-                    : client.health.level === "amber"
-                      ? "#f59e0b"
-                      : "#ef4444",
-              }}
-            />
-          )}
+      <div className="flex items-start gap-3 p-4 pb-3">
+        {selectable && (
+          <span
+            className={cn(
+              "mt-3 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded-[4px] border",
+              selected
+                ? "border-[var(--brand-700)] bg-[var(--brand-700)] text-white"
+                : "border-[var(--border-3)] bg-[var(--surface-0)]",
+            )}
+          >
+            {selected ? <CheckIcon className="h-3 w-3" /> : null}
+          </span>
+        )}
+        {client.logoUrl ? (
+          // eslint-disable-next-line @next/next/no-img-element
+          <img
+            src={client.logoUrl}
+            alt=""
+            className="h-11 w-11 shrink-0 rounded-[10px] border border-[var(--border-1)] object-cover"
+          />
+        ) : (
+          <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-[10px] border border-[var(--border-1)] bg-[var(--surface-1)]">
+            <span className="text-[15px] font-semibold text-[var(--text-2)]">{client.name.charAt(0).toUpperCase()}</span>
+          </div>
+        )}
+        <div className="min-w-0 flex-1">
+          <p className="flex items-center gap-1.5 truncate text-[15px] font-semibold leading-snug text-[var(--text-1)]">
+            <span className="truncate">{client.name}</span>
+            {client.health && client.health.level !== "green" ? (
+              <span
+                role="img"
+                aria-label={`Client health: ${client.health.level}`}
+                title={`Health: ${client.health.level}${client.health.reasons.length ? ` — ${client.health.reasons.join(", ")}` : ""}`}
+                className={cn(
+                  "inline-block h-2 w-2 shrink-0 rounded-full",
+                  client.health.level === "amber" ? "bg-[var(--warning-500)]" : "bg-[var(--danger-500)]",
+                )}
+              />
+            ) : null}
+          </p>
+          <p className="mt-0.5 truncate text-[12px] text-[var(--text-3)]">
+            {client.source === "SUGGESTED" ? (
+              <span className="inline-flex items-center gap-1 text-[var(--brand-700)]">
+                <SparklesIcon className="h-3 w-3" />
+                Suggested
+              </span>
+            ) : isLead ? (
+              "Lead"
+            ) : isPaused ? (
+              "Paused"
+            ) : client.engagementType && ENGAGEMENT_LABELS[client.engagementType] ? (
+              `${ENGAGEMENT_LABELS[client.engagementType]} · ${client.endDate ? `ends ${formatShortDate(client.endDate)}` : "ongoing"}`
+            ) : client.createdAt && !Number.isNaN(Date.parse(client.createdAt)) ? (
+              `Client since ${new Date(client.createdAt).toLocaleDateString("en-GB", { month: "short", year: "numeric" })}`
+            ) : (
+              "Client"
+            )}
+          </p>
+        </div>
+        <div className="flex shrink-0 items-center gap-1" onClick={(e) => e.stopPropagation()}>
           {canViewPulse && typeof client.pulseHealthScore === "number" && client.pulseScanId && (
             <Link
               href={`/app/pulse/${client.pulseScanId}`}
-              title={`Pulse health score: ${client.pulseHealthScore}/100`}
-              className="inline-flex items-center gap-1 rounded-full border border-[var(--border-2)] px-1.5 py-0.5 transition-opacity hover:opacity-80"
-              onClick={(e) => e.stopPropagation()}
+              title={`Pulse score ${client.pulseHealthScore}/100`}
+              className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-1)] px-2 py-0.5 text-[11px] font-semibold tabular-nums text-[var(--text-2)] transition hover:bg-[var(--surface-2)]"
             >
               <span
-                className="inline-block h-1.5 w-1.5 rounded-full"
-                style={{
-                  backgroundColor:
-                    client.pulseHealthScore >= 75 ? "#10b981" : client.pulseHealthScore >= 50 ? "#f59e0b" : "#ef4444",
-                }}
+                className={cn(
+                  "inline-block h-1.5 w-1.5 rounded-full",
+                  client.pulseHealthScore >= 75
+                    ? "bg-[var(--success-500)]"
+                    : client.pulseHealthScore >= 50
+                      ? "bg-[var(--warning-500)]"
+                      : "bg-[var(--danger-500)]",
+                )}
               />
-              <span className="text-[10px] font-semibold tabular-nums text-[var(--text-2)]">
-                {client.pulseHealthScore}
-              </span>
+              {client.pulseHealthScore}
             </Link>
           )}
-          {client.googleDriveFolderUrl && (
-            <a
-              href={client.googleDriveFolderUrl}
-              target="_blank"
-              rel="noreferrer"
-              title="Google Drive"
-              className="opacity-40 hover:opacity-70 transition-opacity"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src="https://www.google.com/s2/favicons?domain=drive.google.com&sz=16"
-                alt="Google Drive"
-                className="h-3.5 w-3.5 grayscale"
-              />
-            </a>
-          )}
-          {CARE_UI_VISIBLE && client.hasCareClient && (
-            <Link
-              href="/app/care"
-              title="Connected to Care"
-              className="opacity-40 hover:opacity-70 transition-opacity"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <LifebuoyIcon className="h-3.5 w-3.5 text-[var(--text-3)]" />
-            </Link>
-          )}
-          {client.repoUrls?.length === 1 && (
-            <a
-              href={client.repoUrls[0]}
-              target="_blank"
-              rel="noreferrer"
-              title="GitHub repository"
-              className="opacity-40 hover:opacity-70 transition-opacity"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <GitHubIcon className="h-3.5 w-3.5 text-[var(--text-3)]" />
-            </a>
-          )}
-          {(client.repoUrls?.length ?? 0) > 1 && (
-            <GitHubRepoButton repoUrls={client.repoUrls} />
-          )}
+          {canManageClients ? (
+            <span className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+              <DeleteButton clientSlug={client.slug} />
+            </span>
+          ) : null}
         </div>
       </div>
 
-      {/* Body */}
-      <div className="flex flex-1 flex-col gap-4 p-4">
-        {/* Avatar + name + trash (appears on hover) */}
-        <div className="flex items-center gap-3">
-          {client.logoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={client.logoUrl}
-              alt={`${client.name} logo`}
-              className="h-10 w-10 shrink-0 rounded-[6px] border border-[rgba(0,0,0,0.08)] object-cover"
-            />
-          ) : (
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-[6px] border border-[rgba(0,0,0,0.08)] bg-[var(--surface-1)]">
-              <span className="text-sm font-semibold text-[var(--text-2)]">
-                {client.name.charAt(0).toUpperCase()}
-              </span>
-            </div>
-          )}
-          <p className="flex-1 truncate font-semibold leading-snug text-[var(--text-1)]">
-            {client.name}
-          </p>
-          {canManageClients ? (
-            <div onClick={(e) => e.stopPropagation()}>
-              <DeleteButton clientSlug={client.slug} />
-            </div>
-          ) : null}
-        </div>
-
-        {client.status === "LEAD" ? (
+      <div className="flex flex-1 flex-col gap-3 px-4 pb-4">
+        {isLead ? (
           <LeadCardBody client={client} />
-        ) : client.status === "INACTIVE" ? (
+        ) : isPaused ? (
           <InactiveCardBody client={client} />
         ) : (
           <>
-        {/* Stat + timestamp */}
-        <div className="flex items-end justify-between border-t border-[rgba(0,0,0,0.06)] pt-3">
-          {client.proposalCount > 0 ? (
-            <div>
-              <p
-                className="text-3xl leading-none tracking-tight text-[var(--text-1)]"
-                style={{ fontFamily: "var(--font-display)" }}
+            <dl className="grid grid-cols-3 gap-2 rounded-[10px] bg-[var(--surface-1)] px-3 py-2.5">
+              <CardFigure value={String(devCount)} label={devCount === 1 ? "Dev" : "Devs"} />
+              <CardFigure value={monthly} label="A month" />
+              <CardFigure value={days?.value ?? null} label={days?.label ?? "Days"} />
+            </dl>
+            {showRetainerBar && (
+              <div
+                className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-2)]"
+                title={`Retainer: ${retainerUsed} of ${retainerAllowance} days used this month`}
               >
-                {client.proposalCount}
-              </p>
-              <p className="widget-data-label mt-1">
-                {client.proposalCount === 1 ? "doc" : "docs"}
-              </p>
-            </div>
-          ) : (
-            <div>
-              <p
-                className="text-3xl leading-none tracking-tight text-[var(--text-4)]"
-                style={{ fontFamily: "var(--font-display)" }}
-              >
-                —
-              </p>
-              <p className="widget-data-label mt-1 opacity-50">no docs yet</p>
-            </div>
-          )}
-          <p className="widget-timestamp text-right">
-            {formatDate(client.createdAt)}
-          </p>
-        </div>
-
-        {/* Metrics strip — fixed slots so each metric keeps its place: Devs (left) ·
-            cost/rates (centre) · days (right). The centre auto-sizes between two equal
-            flex columns; a missing metric leaves its slot empty rather than shifting the
-            others. Mono-caps per DESIGN.md — counts/units never render as plain sans. */}
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-x-2">
-          {/* Left — dev count (always shown) */}
-          <span className="widget-data-label justify-self-start whitespace-nowrap text-[var(--text-2)]">
-            {devCount} {devCount === 1 ? "Dev" : "Devs"}
-          </span>
-
-          {/* Centre — monthly cost, "mixed" when devs span currencies, else "rates n/a"
-              (all gated). Empty span still holds the column. */}
-          <span className="widget-data-label justify-self-center whitespace-nowrap">
-            {canViewClientFinancials && client.monthlyCost && client.monthlyCost.mixedCurrency ? (
-              <span className="text-[var(--text-2)]" title="Devs span multiple currencies">
-                mixed
-              </span>
-            ) : canViewClientFinancials && client.monthlyCost && client.monthlyCost.pricedDevs > 0 ? (
-              <span className="text-[var(--text-2)]">
-                {formatMoney(client.monthlyCost.amount, client.monthlyCost.currency)}/mo
-              </span>
-            ) : canViewClientFinancials &&
-              client.monthlyCost &&
-              client.monthlyCost.unpricedDevs > 0 ? (
-              "rates n/a"
-            ) : null}
-          </span>
-
-          {/* Right — retainer "used / allowance", else Gantt working days (gated). */}
-          <span className="widget-data-label justify-self-end whitespace-nowrap text-[var(--text-2)]">
-            {canViewClientFinancials && typeof client.retainerDays === "number" && client.retainerDays > 0
-              ? `${client.retainerDaysUsed ?? 0} / ${client.retainerDays} days`
-              : canViewClientFinancials &&
-                  typeof client.workingDays === "number" &&
-                  client.workingDays > 0
-                ? `${client.workingDays} ${client.workingDays === 1 ? "day" : "days"}`
-                : null}
-          </span>
-        </div>
-
-        {/* Retainer burn-down bar (gated; shown only when a retainer allowance is set) */}
-        {showRetainerBar && (
-          <div
-            className="h-1 w-full overflow-hidden rounded-full bg-[var(--surface-2)]"
-            title={`Retainer: ${retainerUsed} of ${retainerAllowance} days used this month`}
-          >
-            <div
-              className={cn(
-                "h-full rounded-full",
-                retainerOver ? "bg-red-500" : "bg-[var(--brand-700)]",
-              )}
-              style={{ width: `${retainerOver ? 100 : retainerPct}%` }}
-            />
-          </div>
-        )}
-
-        {/* Engagement structure + end date — non-financial, shown for everyone. */}
-        {client.engagementType && (
-          <p className="widget-data-label whitespace-nowrap text-[var(--text-2)]">
-            {ENGAGEMENT_LABELS[client.engagementType]}
-            {" · "}
-            {client.endDate ? `ends ${formatShortDate(client.endDate)}` : "ongoing"}
-          </p>
-        )}
+                <div
+                  className={cn("h-full rounded-full", retainerOver ? "bg-[var(--danger-500)]" : "bg-[var(--brand-600)]")}
+                  style={{ width: `${retainerOver ? 100 : retainerPct}%` }}
+                />
+              </div>
+            )}
           </>
         )}
+
+        {client.status !== "LEAD" ? (
+          <div className="mt-auto flex items-center gap-2 pt-1">
+            {people.length ? (
+              <div className="flex -space-x-1.5" aria-label={`On it: ${people.map((p) => p.name).join(", ")}`}>
+                {people.slice(0, 4).map((p) => (
+                  <Avatar key={p.id} src={p.avatarUrl} name={p.name} size={24} title={p.name} className="ring-2 ring-[var(--surface-0)]" />
+                ))}
+                {people.length > 4 ? (
+                  <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[var(--surface-2)] text-[10px] font-semibold text-[var(--text-3)] ring-2 ring-[var(--surface-0)]">
+                    +{people.length - 4}
+                  </span>
+                ) : null}
+              </div>
+            ) : (
+              <span className="text-[12px] text-[var(--text-4)]">Nobody placed</span>
+            )}
+            {!selectable ? (
+              <div className="ml-auto flex items-center gap-1" onClick={(e) => e.stopPropagation()}>
+                <Link
+                  href={`/app/portal/${client.slug}/tasks`}
+                  className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] hover:text-[var(--brand-700)]"
+                  title={`${client.name}'s task board`}
+                >
+                  <ViewColumnsIcon className="h-3.5 w-3.5" />
+                  Board
+                </Link>
+                <Link
+                  href={`/app/portal/${client.slug}/wiki`}
+                  className="inline-flex items-center gap-1 rounded-[6px] px-2 py-1 text-[12px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] hover:text-[var(--brand-700)]"
+                  title={`${client.name}'s wiki`}
+                >
+                  <BookOpenIcon className="h-3.5 w-3.5" />
+                  Wiki
+                </Link>
+              </div>
+            ) : null}
+          </div>
+        ) : null}
       </div>
     </article>
+  );
+}
+
+/** One figure on a client card: the value, its label under it; an em dash when there's none. */
+function CardFigure({ value, label }: { value: string | null; label: string }) {
+  return (
+    <div className="min-w-0">
+      <dd
+        className={cn("truncate text-[17px] leading-tight tabular-nums", value ? "text-[var(--text-1)]" : "text-[var(--text-4)]")}
+        style={{ fontFamily: "var(--font-display)" }}
+      >
+        {value ?? "—"}
+      </dd>
+      <dt className="widget-data-label mt-0.5 truncate">{label}</dt>
+    </div>
   );
 }
 
@@ -714,30 +536,65 @@ function TabButton({
   return (
     <button
       type="button"
+      role="tab"
+      aria-selected={active}
       onClick={onClick}
       className={cn(
-        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[6px] px-2 py-1.5 text-xs font-semibold transition sm:px-3",
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-[8px] px-2.5 py-1.5 text-[13px] font-medium transition",
         active
-          ? "bg-[var(--brand-700)] text-white"
-          : "text-[var(--text-3)] hover:bg-[var(--surface-1)]",
+          ? "bg-[var(--brand-50)] text-[var(--brand-700)]"
+          : "text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
       )}
     >
       <span>{label}</span>
       {count !== null && (
         <span
           className={cn(
-            "min-w-[18px] rounded-full px-1.5 py-0.5 text-[10px] font-bold",
+            "min-w-[18px] rounded-full px-1.5 text-center text-[11px] tabular-nums",
             active
-              ? "bg-white/20 text-white"
+              ? "text-[var(--brand-700)]"
               : highlight
-                ? "bg-[var(--brand-700)] text-white"
-                : "bg-[var(--surface-1)] text-[var(--text-4)]",
+                ? "bg-[var(--brand-600)] font-semibold text-white"
+                : "text-[var(--text-4)]",
           )}
         >
           {count}
         </span>
       )}
     </button>
+  );
+}
+
+/**
+ * The book at a glance, over the active clients (§394): how many, how many want a look (amber or
+ * red health), what's waiting for review, and what it all comes to a month for those who can see
+ * money. Each figure is a fact the cards below add up to, never a judgement of its own.
+ */
+function BookFigures({ clients, pending }: { clients: ClientListItem[]; pending: number }) {
+  const { canViewClientFinancials } = usePermissions();
+  const look = clients.filter((c) => c.health && c.health.level !== "green").length;
+  const priced = clients.map((c) => c.monthlyCost).filter((m): m is NonNullable<typeof m> => Boolean(m && m.pricedDevs > 0 && !m.mixedCurrency));
+  const currencies = new Set(priced.map((m) => m.currency));
+  const monthly = canViewClientFinancials && priced.length && currencies.size === 1
+    ? formatMoney(priced.reduce((sum, m) => sum + m.amount, 0), [...currencies][0])
+    : null;
+  const figures: { value: string; label: string; tone?: string }[] = [
+    { value: String(clients.length), label: clients.length === 1 ? "Active client" : "Active clients" },
+    { value: String(look), label: look === 1 ? "Needs a look" : "Need a look", tone: look ? "text-[var(--warning-500)]" : undefined },
+    ...(pending ? [{ value: String(pending), label: "Waiting for review" }] : []),
+    ...(monthly ? [{ value: monthly, label: "A month" }] : []),
+  ];
+  return (
+    <dl className="grid grid-cols-3 gap-x-4 gap-y-3 sm:flex sm:flex-wrap sm:gap-x-10">
+      {figures.map((f) => (
+        <div key={f.label} className="min-w-0">
+          <dd className={cn("text-[22px] leading-none sm:text-[26px] tracking-tight tabular-nums text-[var(--text-1)]", f.tone)} style={{ fontFamily: "var(--font-display)" }}>
+            {f.value}
+          </dd>
+          <dt className="widget-data-label mt-1.5">{f.label}</dt>
+        </div>
+      ))}
+    </dl>
   );
 }
 
@@ -1256,7 +1113,10 @@ export function ClientManagement() {
     <>
       <div className="space-y-5">
 
-        {/* ── 01 // PORTAL — search + stats ── */}
+        {/* ── 01 // PORTAL (§394): the actions in the header, a few figures for the whole book,
+            then one toolbar row: the views on the left, search and Select on the right. The
+            "15 TOTAL" block and the "ACTIVE 15" label under the card only repeated the tab's own
+            count, so they're gone. ── */}
         <section className="widget-card">
           <div className="widget-header">
             <span className="widget-header__label">
@@ -1264,9 +1124,29 @@ export function ClientManagement() {
               {" // PORTAL"}
             </span>
             {canManageClients ? (
-              // Icon-only below sm: three labelled buttons plus the label don't fit a phone's
-              // header, and the card clips what doesn't fit.
+              // Icon-only below sm: four labelled buttons plus the label don't fit a phone's header.
               <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
+                {/* The portfolio board: a view of the client list, so it lives here (§4a). */}
+                <Link
+                  href="/app/portal/summary"
+                  className="app-button app-button-tertiary app-button-xs"
+                  aria-label="Summary board"
+                  title="Summary board"
+                >
+                  <Squares2X2Icon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Summary board</span>
+                </Link>
+                <Button
+                  type="button"
+                  variant="tertiary"
+                  size="xs"
+                  onClick={() => setShowNewLink(true)}
+                  aria-label="Onboarding link"
+                  title="Send a new client an onboarding link"
+                >
+                  <LinkIcon className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Onboarding link</span>
+                </Button>
                 {isSuperAdmin ? (
                   <Button
                     type="button"
@@ -1280,18 +1160,6 @@ export function ClientManagement() {
                     <span className="hidden sm:inline">Add lead</span>
                   </Button>
                 ) : null}
-                {/* The portfolio board — every client on one page. Lives under Portal
-                    rather than as its own sidebar item, per §4a: it is a view of the
-                    client list, not a separate product. */}
-                <Link
-                  href="/app/portal/summary"
-                  className="app-button app-button-secondary app-button-xs"
-                  aria-label="Summary board"
-                  title="Summary board"
-                >
-                  <Squares2X2Icon className="h-3.5 w-3.5 sm:hidden" />
-                  <span className="hidden sm:inline">Summary board</span>
-                </Link>
                 <Button
                   type="button"
                   variant="primary"
@@ -1308,110 +1176,67 @@ export function ClientManagement() {
           </div>
 
           <div className="widget-body--compact">
-            <div className="flex items-center gap-4">
-              {/* Search — fixed width so it doesn't shift when the stats
-                  block (active-tab only) appears/disappears between tabs. */}
-              <label className="relative min-w-0 flex-1 sm:w-80 sm:flex-none">
-                <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-3)]" />
-                <input
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Search clients"
-                  className="app-input pl-9"
-                  disabled={tab === "onboarding"}
-                />
-              </label>
+            <BookFigures clients={activeSplit.active} pending={pendingCount} />
 
-              {/* Stats — shown on all client-list tabs (not onboarding) so the header keeps a
-                  constant height when toggling between tabs. The "suggested" figure that used
-                  to sit here is now the Suggested tab's own badge. */}
-              {!isPending && !error && tab !== "onboarding" && (
-                <div className="ml-auto flex shrink-0 items-center gap-5">
-                  <div className="text-center">
-                    <p
-                      className="text-2xl leading-none tracking-tight text-[var(--text-1)]"
-                      style={{ fontFamily: "var(--font-display)" }}
-                    >
-                      {clients.length}
-                    </p>
-                    <p className="widget-data-label mt-1">total</p>
-                  </div>
-
-                </div>
-              )}
-            </div>
-
-            {/* Tab strip */}
-            {/* The divider sits outside the scroller so the phone's edge fade doesn't fade it too. */}
-            <div className="mt-4 border-t border-[var(--border-3)] pt-3">
-              <div className="-mx-1 flex items-center gap-1 overflow-x-auto px-1 [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)]">
-                <TabButton
-                  active={tab === "active"}
-                  onClick={() => setTab("active")}
-                  label="Active"
-                  count={activeCount}
-                />
+            <div className="mt-4 flex flex-col gap-3 border-t border-[var(--border-2)] pt-3 lg:flex-row lg:items-center">
+              {/* The divider sits outside the scroller so the phone's edge fade doesn't fade it too. */}
+              <div
+                role="tablist"
+                aria-label="Clients"
+                className="-mx-1 flex min-w-0 items-center gap-0.5 overflow-x-auto px-1 [scrollbar-width:none] max-sm:pr-6 max-sm:[mask-image:linear-gradient(to_right,#000_calc(100%-20px),transparent)]"
+              >
+                <TabButton active={tab === "active"} onClick={() => setTab("active")} label="Active" count={activeCount} />
                 {/* Suggested sits beside Active because it is the same fetch, split by source. */}
                 {suggestedCount > 0 || tab === "suggested" ? (
-                  <TabButton
-                    active={tab === "suggested"}
-                    onClick={() => setTab("suggested")}
-                    label="Suggested"
-                    count={suggestedCount}
-                  />
+                  <TabButton active={tab === "suggested"} onClick={() => setTab("suggested")} label="Suggested" count={suggestedCount} />
                 ) : null}
                 {isSuperAdmin ? (
+                  <TabButton active={tab === "leads"} onClick={() => setTab("leads")} label="Leads" count={leadsCount} />
+                ) : null}
+                <TabButton active={tab === "inactive"} onClick={() => setTab("inactive")} label="Inactive" count={inactiveCount} />
+                {pendingCount > 0 || tab === "pending" ? (
                   <TabButton
-                    active={tab === "leads"}
-                    onClick={() => setTab("leads")}
-                    label="Leads"
-                    count={leadsCount}
+                    active={tab === "pending"}
+                    onClick={() => setTab("pending")}
+                    label="Pending review"
+                    count={pendingCount}
+                    highlight={pendingCount > 0}
                   />
                 ) : null}
-                <TabButton
-                  active={tab === "inactive"}
-                  onClick={() => setTab("inactive")}
-                  label="Inactive"
-                  count={inactiveCount}
-                />
-                <TabButton
-                  active={tab === "pending"}
-                  onClick={() => setTab("pending")}
-                  label="Pending review"
-                  count={pendingCount}
-                  highlight={pendingCount > 0}
-                />
-                {/* Onboarding (mint links + review submissions) is a client-management
-                    action — hidden from restricted developers. */}
-                {canManageClients ? (
-                  <>
-                    {/* Deleted — shown only when there is something in it (or you're on it),
-                        so an empty bin doesn't take a slot in the strip. */}
-                    {deletedCount > 0 || tab === "deleted" ? (
-                      <TabButton
-                        active={tab === "deleted"}
-                        onClick={() => setTab("deleted")}
-                        label="Deleted"
-                        count={deletedCount}
-                      />
-                    ) : null}
-                    <TabButton
-                      active={tab === "onboarding"}
-                      onClick={() => setTab("onboarding")}
-                      label="Onboarding links"
-                      count={openOnboardingCount}
-                    />
-                    <Button
-                      type="button"
-                      variant="secondary"
-                      size="xs"
-                      className="ml-auto shrink-0"
-                      onClick={() => setShowNewLink(true)}
-                    >
-                      <LinkIcon className="h-3.5 w-3.5" />
-                      Onboarding
-                    </Button>
-                  </>
+                {/* Onboarding links and the bin are client-management views, hidden from
+                    restricted developers; each shows only when there's something in it. */}
+                {canManageClients && (openOnboardingCount > 0 || tab === "onboarding") ? (
+                  <TabButton active={tab === "onboarding"} onClick={() => setTab("onboarding")} label="Onboarding links" count={openOnboardingCount} />
+                ) : null}
+                {canManageClients && (deletedCount > 0 || tab === "deleted") ? (
+                  <TabButton active={tab === "deleted"} onClick={() => setTab("deleted")} label="Deleted" count={deletedCount} />
+                ) : null}
+              </div>
+
+              <div className="flex shrink-0 items-center gap-2 lg:ml-auto">
+                <label className="relative min-w-0 flex-1 lg:w-64 lg:flex-none">
+                  <MagnifyingGlassIcon className="pointer-events-none absolute top-1/2 left-3 h-4 w-4 -translate-y-1/2 text-[var(--text-3)]" />
+                  <input
+                    value={search}
+                    onChange={(e) => setSearch(e.target.value)}
+                    placeholder="Search clients"
+                    aria-label="Search clients"
+                    className="app-input pl-9"
+                    disabled={tab === "onboarding"}
+                  />
+                </label>
+                {canManageClients && tab !== "onboarding" && tab !== "deleted" ? (
+                  <Button
+                    type="button"
+                    variant={selectMode ? "primary" : "secondary"}
+                    size="xs"
+                    onClick={() => {
+                      setSelectMode((m) => !m);
+                      setSelectedSlugs(new Set());
+                    }}
+                  >
+                    {selectMode ? `Done${selectedSlugs.size ? ` · ${selectedSlugs.size}` : ""}` : "Select"}
+                  </Button>
                 ) : null}
               </div>
             </div>
@@ -1437,39 +1262,6 @@ export function ClientManagement() {
           <DeletedClientsList search={search} canPurge={isSuperAdmin} />
         ) : clients.length ? (
           <section className="space-y-3">
-            <div className="flex items-center gap-2">
-              <span className="widget-data-label">
-                {tab === "leads"
-                  ? "Leads"
-                  : tab === "suggested"
-                    ? "Suggested"
-                    : tab === "inactive"
-                      ? "Inactive"
-                      : tab === "pending"
-                        ? "Pending review"
-                        : "Active"}
-              </span>
-              <span className="inline-flex h-5 min-w-[20px] items-center justify-center rounded-full bg-[var(--surface-2)] px-1.5 text-[11px] font-semibold text-[var(--text-3)]">
-                {clients.length}
-              </span>
-              {canManageClients && (
-                <div className="ml-auto flex items-center gap-2">
-                  {selectMode && (
-                    <span className="widget-data-label">{selectedSlugs.size} selected</span>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setSelectMode((m) => !m);
-                      setSelectedSlugs(new Set());
-                    }}
-                    className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] bg-white px-2.5 py-1 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
-                  >
-                    {selectMode ? "Done" : "Select"}
-                  </button>
-                </div>
-              )}
-            </div>
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4">
               {clients.map((client) => (
                 <ClientCard
