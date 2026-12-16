@@ -4,6 +4,7 @@ import { foldedChildren, foldedSections } from "@/lib/wiki-section-folds";
 import { useEffect, useRef, useState, type ComponentType, type SVGProps } from "react";
 import {
   BanknotesIcon,
+  DocumentCurrencyPoundIcon,
   BoltIcon,
   BookOpenIcon,
   CalculatorIcon,
@@ -59,6 +60,7 @@ const SECTION_ICON: Record<WikiSection, IconType> = {
   launchpad: RocketLaunchIcon,
   insights: ChartPieIcon,
   costs: BanknotesIcon,
+  invoices: DocumentCurrencyPoundIcon,
   estimates: CalculatorIcon,
   comparisons: TableCellsIcon,
   pages: DocumentTextIcon,

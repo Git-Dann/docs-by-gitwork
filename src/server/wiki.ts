@@ -536,6 +536,12 @@ export interface WikiDTO {
   /** The files in the client's linked Google Drive folder — see src/server/wiki-drive.ts. */
   drive: WikiDriveSection;
   /**
+   * Whether the Invoices page is switched on (§390). Only the switch: the list, the folder and
+   * who reads it load through the invoices routes, behind their own gate (Admins and HR), and never ride in here.
+   * Always false in the client's copy; the share page works out per viewer whether to show it.
+   */
+  invoicesEnabled: boolean;
+  /**
    * Pushed AM/PM developer standups for this client — today, plus the days
    * in the last two weeks that had one. See src/server/wiki-standups.ts. Only
    * devs who actually pushed appear.
@@ -1198,6 +1204,7 @@ async function buildDTO(
   teamEnabled?: boolean;
   teamChart?: unknown;
   roundupEnabled?: boolean;
+  invoicesEnabled?: boolean;
   updatesEnabled?: boolean;
   intakeCategories?: unknown;
   platforms: unknown;
@@ -1456,6 +1463,7 @@ async function buildDTO(
     meetings,
     clientPlatforms,
     drive,
+    invoicesEnabled: wiki.invoicesEnabled ?? false,
     users: opts?.includeUsers
       ? (wiki.wikiUsers ?? [])
           .slice()
@@ -3742,6 +3750,9 @@ function forPublic(dto: WikiDTO): WikiDTO {
     board: forPublicBoard(dto.board),
     // Whose Google account reads the folder for the client is ours, not theirs.
     drive: forPublicDrive(dto.drive),
+    // Invoices are per viewer, not per wiki: the share page decides for the person looking
+    // (`shareViewerSeesInvoices`), so the copy every client user gets never says either way.
+    invoicesEnabled: false,
     // Only PRODUCTION monitors, and their incidents, leave: a staging box being redeployed is
     // not the client's outage (src/lib/monitor-environment.ts). Removed here, not flagged.
     // A heartbeat's ping URL is its credential — anyone holding it can mark the job healthy.

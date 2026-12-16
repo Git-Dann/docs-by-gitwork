@@ -27,6 +27,7 @@ const SCOPED_BY = [
   "resolveInternalBoardWriter(", // src/server/wiki-board-access.ts (slug looked up in user.workspaceId)
   "resolveInternalTextPagesWriter(", // src/server/wiki-text-pages-access.ts (slug looked up in user.workspaceId)
   "resolveInternalLaunchpadTarget(", // src/server/launchpad-access.ts (takes the request)
+  "resolveInternalInvoices(", // src/server/wiki-invoices.ts (slug looked up in user.workspaceId, §390)
   "WikiLink(user,", // src/server/wiki-links.ts (scopes to user.workspaceId)
   "WikiLinks(user,",
   "resolveClientId(req, slug)", // wiki/users: a local helper on requireAuthedUser's workspace
