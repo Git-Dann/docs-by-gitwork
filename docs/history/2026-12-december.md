@@ -6772,3 +6772,19 @@ route's own-membership and preview rules), `src/components/__tests__/app-overvie
 (own arrangement, locks put back, the New notice),
 `src/components/dashboard/__tests__/dashboard-editor-dialog.test.tsx` and
 `src/components/settings/__tests__/role-dashboard-dialog.test.tsx` (locking).
+
+## §371 — `/wiki/<client>` takes the team to that client's wiki
+
+A handover message in Slack listed each client's wiki as `foundry.gitwork.co.uk/wiki/<client>?section=pages`,
+and none of them opened, for anyone. `/wiki/<x>` is the old one-segment share address: Foundry
+reads `<x>` as a share token, found none called "campfire", and returned a 404. Nothing in
+Foundry builds that link; it was written by hand, but it is an obvious guess, like §185's
+`/clients/<slug>`.
+
+`src/app/wiki/[slug]/page.tsx` still tries the share token first, so every real share link works
+as before. When it isn't one, `wikiForwardTarget` (`src/lib/wiki-forward.ts`) sends a **signed-in**
+person to `/app/portal/<slug>/wiki`, with `?section=pages` becoming `#pages`; Portal's own gate
+then decides what they may see, and 404s a client that doesn't exist. Signed out is still a plain
+404, so the address never confirms a client's name to an outsider and an expired share link never
+turns into a sign-in page. Only a lower-case slug is forwarded, and only a plain section name is
+kept. Tests: `src/lib/__tests__/wiki-forward.test.ts`.
