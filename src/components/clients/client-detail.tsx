@@ -52,6 +52,7 @@ import { useCountUp } from "@/components/ui/motion/use-count-up";
 import { buttonStyles } from "@/components/ui/button-styles";
 import { LogoImagePicker } from "@/components/ui/logo-image-picker";
 import { Modal } from "@/components/ui/modal";
+import { SectionRail } from "@/components/ui/section-rail";
 import { Switch } from "@/components/ui/switch";
 import { SlackChannelPicker } from "@/components/clients/slack-channel-picker";
 import { CountrySelect, PhoneInput, WebsiteInput } from "@/components/ui/contact-fields";
@@ -3737,41 +3738,7 @@ function ClientEditModal({
 
       <div className="flex min-h-0 flex-1 flex-col sm:flex-row">
         {/* Section rail: a column on a desktop, a row of chips on a phone. */}
-        <nav
-          aria-label="Client details"
-          className="flex shrink-0 gap-1 overflow-x-auto border-b border-[var(--border-2)] px-3 py-2 sm:w-56 sm:flex-col sm:overflow-visible sm:border-b-0 sm:border-r sm:px-3 sm:py-4"
-        >
-          {EDIT_SECTIONS.map((s) => {
-            const active = s.id === section;
-            const Icon = s.icon;
-            return (
-              <button
-                key={s.id}
-                type="button"
-                onClick={(e) => {
-                  setSection(s.id);
-                  // On a phone the rail is a row that scrolls: bring the chosen tab fully into view.
-                  e.currentTarget.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "smooth" });
-                }}
-                aria-current={active ? "true" : undefined}
-                className={cn(
-                  "flex shrink-0 items-center gap-2.5 rounded-[8px] px-3 py-2 text-left transition",
-                  active
-                    ? "bg-[var(--brand-50)] text-[var(--brand-700)]"
-                    : "text-[var(--text-2)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
-                )}
-              >
-                <Icon aria-hidden className="h-4 w-4 shrink-0" />
-                <span className="min-w-0">
-                  <span className="block whitespace-nowrap text-[13px] font-medium">{s.label}</span>
-                  <span className={cn("hidden text-[11px] sm:block", active ? "text-[var(--brand-600)]" : "text-[var(--text-4)]")}>
-                    {s.hint}
-                  </span>
-                </span>
-              </button>
-            );
-          })}
-        </nav>
+        <SectionRail label="Client details" items={EDIT_SECTIONS} active={section} onSelect={setSection} />
 
         {/* One section at a time, at one height, so moving between them doesn't resize the dialog. */}
         <div className="min-h-0 flex-1 overflow-y-auto px-5 py-5 sm:h-[540px] sm:px-7 sm:py-6">

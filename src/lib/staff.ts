@@ -337,7 +337,7 @@ const RANKED: { role: string; group: StaffGroupId }[] = [
  * each role in rank order. Someone whose manager IS set hangs under that person instead, so a
  * real reporting line always wins over the default.
  *
- * The tiers follow Settings → Roles (§390): a renamed role is headed by its new name, and a
+ * The tiers follow Settings → Roles (§391): a renamed role is headed by its new name, and a
  * business's own role is a tier of its own, straight after the built-in role it ranks like,
  * rather than folded into "Staff". Without the roles (still loading, or a viewer who can't
  * read them) the headings are Foundry's own.

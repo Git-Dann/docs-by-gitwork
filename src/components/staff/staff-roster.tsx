@@ -349,7 +349,7 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
 /** EasyUI's macOS Folder Cards spring (stiffness 350, damping 25): the tabs rise like cards from a folder's pocket. */
 const PEEK_SPRING = { type: "spring" as const, stiffness: 350, damping: 25 };
 
-/** The line under a name. Without a job title it falls back to their role, named as on Settings → Roles (§390). */
+/** The line under a name. Without a job title it falls back to their role, named as on Settings → Roles (§391). */
 function subtitleOf(p: StaffPerson, roleName?: (role: string, customRole?: string | null) => string): string {
   if (p.jobTitle) return p.jobTitle;
   if (p.isDeveloper && p.primaryStack) return `${p.primaryStack} developer`;
@@ -695,7 +695,7 @@ export function StaffRoster({
   const otherGroups = useMemo(() => (focused ? groupStaffBy(split.others, groupBy) : []), [focused, split, groupBy]);
   const rosterClients = useMemo(() => clientsOfRoster(people), [people]);
   const tree = useMemo(() => buildOrgTree(shown), [shown]);
-  // The business's own names for its roles (§390): tier headings and the line under a name.
+  // The business's own names for its roles (§391): tier headings and the line under a name.
   const { roles: workspaceRoles, labelFor } = useWorkspaceRoles();
   const subtitle = useCallback((p: StaffPerson) => subtitleOf(p, labelFor), [labelFor]);
   const filtered = Boolean(filter.q || filter.department || filter.employmentType || filter.client || filter.presence);

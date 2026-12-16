@@ -18,6 +18,7 @@ import { useToast } from "@/components/ui/toast";
 import { useSavePublicProfile } from "@/hooks/use-staff";
 import { ACHIEVEMENT_KINDS, EXTRAS_LIMITS, PROFILE_LIMITS, slugProblem, type ProfileAchievement, type ProfileFeatured, type ProfileHighlight, type ProfileLink, type ProfileTestimonial } from "@/lib/public-profile";
 import type { MyPublicProfile } from "@/server/public-profile";
+import { WIKI_ABOUT_FITS } from "@/lib/wiki-team-profile";
 
 const label = "block text-[12px] font-medium text-[var(--text-2)]";
 /** 16px on a phone, so iOS doesn't zoom the page when a field takes focus. */
@@ -167,6 +168,13 @@ export function PublicProfileEditor({
               <div>
                 <label className={label} htmlFor="pp-summary">About</label>
                 <textarea id="pp-summary" className={`${input} min-h-[160px] py-2`} placeholder="Your story: what you do, what you're good at, what you care about." value={draft.summary} maxLength={PROFILE_LIMITS.summary} onChange={(e) => set("summary", e.target.value)} />
+                {/* The client wiki's Team pop-up is one size and doesn't scroll, so a long About is cut there (§388). */}
+                <p className="mt-1 flex items-start justify-between gap-3 text-[12px] text-[var(--text-4)]">
+                  <span>Client wikis show about the first {WIKI_ABOUT_FITS} characters, so put what matters most first.</span>
+                  <span className={cn("shrink-0 tabular-nums", draft.summary.trim().length > WIKI_ABOUT_FITS && "text-[var(--warning-500)]")}>
+                    {draft.summary.trim().length} / {WIKI_ABOUT_FITS}
+                  </span>
+                </p>
               </div>
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>

@@ -47,7 +47,7 @@ describe("tiers", () => {
     expect(tiers.flatMap((t) => t.nodes).map((n) => n.person.name)).not.toContain("Kashan");
   });
 
-  it("names and orders the tiers as Settings → Roles does (§390)", () => {
+  it("names and orders the tiers as Settings → Roles does (§391)", () => {
     const roles = [
       { key: "ADMIN", label: "Admin", level: "ADMIN", builtIn: true },
       { key: "STAFF", label: "HR", level: "STAFF", builtIn: true, defaultLabel: "Staff" },

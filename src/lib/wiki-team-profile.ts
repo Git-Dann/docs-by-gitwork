@@ -58,3 +58,24 @@ export function wikiTeamProfileOf(c: WikiTeamProfileSource | null | undefined): 
 export function pickProfileRecord<T extends WikiTeamProfileSource>(rows: readonly T[]): T | null {
   return rows.find((r) => r.profilePublic && !r.archivedAt) ?? rows.find((r) => !r.archivedAt) ?? null;
 }
+
+/**
+ * Roughly how much of an About fits the wiki's profile pop-up, which is one fixed size and never
+ * scrolls (§388). A guide for the profile form's counter: the pop-up itself measures what fits.
+ */
+export const WIKI_ABOUT_FITS = 500;
+
+/** Where an About may be cut: after each word, so a cut never splits one. Ascending, unique. */
+export function aboutCutPoints(text: string): number[] {
+  const out: number[] = [];
+  const re = /\S(?=\s|$)/g;
+  for (let m = re.exec(text); m; m = re.exec(text)) out.push(m.index + 1);
+  return out;
+}
+
+/** The About up to `end`, ending "…" when anything was left off, without a dangling comma or dash. */
+export function aboutUpTo(text: string, end: number): string {
+  if (end >= text.trimEnd().length) return text.trimEnd();
+  const head = text.slice(0, end).replace(/[\s,;:.\-–—(]+$/u, "");
+  return head ? `${head}…` : "…";
+}

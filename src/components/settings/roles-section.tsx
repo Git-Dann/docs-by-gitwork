@@ -18,6 +18,7 @@ import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import {
   ArchiveBoxIcon,
+  ArrowRightIcon,
   ArrowUturnLeftIcon,
   CheckIcon,
   ChevronRightIcon,
@@ -532,6 +533,24 @@ export function RolesSection() {
             await refreshRoles();
             toast.success(message);
           }}
+          onOpenAccess={
+            editing !== "new" && editing.key !== "SUPER_ADMIN" && !(editing.builtIn && !matrix)
+              ? () => {
+                  const r = editing;
+                  setEditing(null);
+                  setAccessFor(r);
+                }
+              : undefined
+          }
+          onOpenDashboard={
+            editing !== "new"
+              ? () => {
+                  const r = editing;
+                  setEditing(null);
+                  setDashboardFor(r);
+                }
+              : undefined
+          }
         />
       ) : null}
 
@@ -571,6 +590,10 @@ export function RolesSection() {
 /**
  * Add a role, or rename / describe / archive one. A built-in role can be renamed but not
  * archived, and an empty name puts Foundry's back. A role's rank is chosen when it's made.
+ *
+ * Two columns since §389, like Edit client: the role as it stands on the left (its name as you
+ * type it, who has it, how much it can do, and a way to its Access and Dashboard), the fields on
+ * the right.
  */
 function RoleDialog({
   role,
@@ -578,12 +601,17 @@ function RoleDialog({
   permsOf,
   onClose,
   onSaved,
+  onOpenAccess,
+  onOpenDashboard,
 }: {
   role: WorkspaceRoleRow | null;
   roles: WorkspaceRoleRow[];
   permsOf: (key: string) => string[];
   onClose: () => void;
   onSaved: (message: string) => Promise<void>;
+  /** Closes this and opens the role's Access; absent where Access can't be changed. */
+  onOpenAccess?: () => void;
+  onOpenDashboard?: () => void;
 }) {
   const creating = role === null;
   const [label, setLabel] = useState(role?.label ?? "");
@@ -629,96 +657,112 @@ function RoleDialog({
   }
 
   return (
-    <Modal open onClose={() => !busy && onClose()} title={creating ? "Add a role" : `Edit ${role.label}`} panelClassName="w-full max-w-lg">
+    <Modal
+      open
+      onClose={() => !busy && onClose()}
+      title={creating ? "Add a role" : `Edit ${role.label}`}
+      panelClassName="flex w-full max-w-3xl flex-col max-h-[calc(100dvh-5rem)] sm:max-h-[calc(100dvh-2rem)]"
+    >
       <form
+        className="flex min-h-0 flex-1 flex-col"
         onSubmit={(e) => {
           e.preventDefault();
           void submit();
         }}
       >
-        <div className="space-y-4 px-5 py-4">
-          <div>
-            <label htmlFor="role-name" className="app-field-label mb-1.5">
-              Name
-            </label>
-            <input
-              id="role-name"
-              className="app-input text-base sm:text-sm"
-              value={label}
-              maxLength={ROLE_LABEL_MAX}
-              onChange={(e) => setLabel(e.target.value)}
-              placeholder={role?.builtIn ? (role.defaultLabel ?? role.label) : "Staff, Contractor, Client viewer…"}
-              autoFocus
-            />
-            {role?.builtIn ? (
-              <p className="mt-1.5 text-xs text-[var(--text-4)]">
-                Leave it empty to go back to &ldquo;{role.defaultLabel ?? role.label}&rdquo;. Renaming changes what it&rsquo;s
-                called, never what anyone can do.
+        <div className="flex min-h-0 flex-1 flex-col overflow-y-auto sm:flex-row sm:overflow-visible">
+          <RoleSummary
+            role={role}
+            name={label.trim() || role?.defaultLabel || role?.label || "New role"}
+            onCount={role ? permsOf(role.key).filter((id) => ALL_PERMISSION_IDS.includes(id)).length : null}
+            levelLabel={labelOf(creating ? level : (role?.level ?? "STAFF"))}
+            onOpenAccess={onOpenAccess}
+            onOpenDashboard={onOpenDashboard}
+          />
+          <div className="min-w-0 flex-1 space-y-4 px-5 py-5 sm:min-h-[340px] sm:px-7 sm:py-6">
+            <div>
+              <label htmlFor="role-name" className="app-field-label mb-1.5">
+                Name
+              </label>
+              <input
+                id="role-name"
+                className="app-input text-base sm:text-sm"
+                value={label}
+                maxLength={ROLE_LABEL_MAX}
+                onChange={(e) => setLabel(e.target.value)}
+                placeholder={role?.builtIn ? (role.defaultLabel ?? role.label) : "Staff, Contractor, Client viewer…"}
+                autoFocus
+              />
+              {role?.builtIn ? (
+                <p className="mt-1.5 text-xs text-[var(--text-4)]">
+                  Leave it empty to go back to &ldquo;{role.defaultLabel ?? role.label}&rdquo;. Renaming changes what it&rsquo;s
+                  called, never what anyone can do.
+                </p>
+              ) : null}
+            </div>
+            <div>
+              <label htmlFor="role-description" className="app-field-label mb-1.5">
+                What it&rsquo;s for
+              </label>
+              <textarea
+                id="role-description"
+                className="app-input min-h-[72px] text-base sm:text-sm"
+                value={description}
+                maxLength={ROLE_DESCRIPTION_MAX}
+                onChange={(e) => setDescription(e.target.value)}
+                placeholder="One line people will see when they pick it"
+              />
+            </div>
+            {creating ? (
+              <>
+                <div>
+                  <label htmlFor="role-level" className="app-field-label mb-1.5">
+                    Ranks like
+                  </label>
+                  <select
+                    id="role-level"
+                    className="app-select w-full text-base sm:text-sm"
+                    value={level}
+                    onChange={(e) => setLevel(e.target.value as RoleLevel)}
+                  >
+                    {ROLE_LEVELS.map((l) => (
+                      <option key={l} value={l}>
+                        {labelOf(l)}
+                      </option>
+                    ))}
+                  </select>
+                  <p className="mt-1.5 text-xs text-[var(--text-4)]">
+                    {LEVEL_HINT[level]} Fixed once the role is made.
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="role-start" className="app-field-label mb-1.5">
+                    Start with what this role can do
+                  </label>
+                  <select
+                    id="role-start"
+                    className="app-select w-full text-base sm:text-sm"
+                    value={startFrom}
+                    onChange={(e) => setStartFrom(e.target.value)}
+                  >
+                    {startOptions.map((r) => (
+                      <option key={r.key} value={r.key}>
+                        {r.label}
+                      </option>
+                    ))}
+                    <option value="">Nothing: I&rsquo;ll tick it myself</option>
+                  </select>
+                </div>
+              </>
+            ) : null}
+            {error ? (
+              <p role="alert" className="text-sm text-[var(--danger-500)]">
+                {error}
               </p>
             ) : null}
           </div>
-          <div>
-            <label htmlFor="role-description" className="app-field-label mb-1.5">
-              What it&rsquo;s for
-            </label>
-            <textarea
-              id="role-description"
-              className="app-input min-h-[72px] text-base sm:text-sm"
-              value={description}
-              maxLength={ROLE_DESCRIPTION_MAX}
-              onChange={(e) => setDescription(e.target.value)}
-              placeholder="One line people will see when they pick it"
-            />
-          </div>
-          {creating ? (
-            <>
-              <div>
-                <label htmlFor="role-level" className="app-field-label mb-1.5">
-                  Ranks like
-                </label>
-                <select
-                  id="role-level"
-                  className="app-select w-full text-base sm:text-sm"
-                  value={level}
-                  onChange={(e) => setLevel(e.target.value as RoleLevel)}
-                >
-                  {ROLE_LEVELS.map((l) => (
-                    <option key={l} value={l}>
-                      {labelOf(l)}
-                    </option>
-                  ))}
-                </select>
-                <p className="mt-1.5 text-xs text-[var(--text-4)]">
-                  {LEVEL_HINT[level]} Fixed once the role is made.
-                </p>
-              </div>
-              <div>
-                <label htmlFor="role-start" className="app-field-label mb-1.5">
-                  Start with what this role can do
-                </label>
-                <select
-                  id="role-start"
-                  className="app-select w-full text-base sm:text-sm"
-                  value={startFrom}
-                  onChange={(e) => setStartFrom(e.target.value)}
-                >
-                  {startOptions.map((r) => (
-                    <option key={r.key} value={r.key}>
-                      {r.label}
-                    </option>
-                  ))}
-                  <option value="">Nothing: I&rsquo;ll tick it myself</option>
-                </select>
-              </div>
-            </>
-          ) : null}
-          {error ? (
-            <p role="alert" className="text-sm text-[var(--danger-500)]">
-              {error}
-            </p>
-          ) : null}
         </div>
-        <div className="flex flex-wrap items-center justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
+        <div className="flex shrink-0 flex-wrap items-center justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3.5 sm:px-6">
           {role && !role.builtIn ? (
             <Button
               type="button"
@@ -741,6 +785,74 @@ function RoleDialog({
         </div>
       </form>
     </Modal>
+  );
+}
+
+/** The left column of the role dialog: the role as it stands, and where to change the rest. */
+function RoleSummary({
+  role,
+  name,
+  onCount,
+  levelLabel,
+  onOpenAccess,
+  onOpenDashboard,
+}: {
+  role: WorkspaceRoleRow | null;
+  name: string;
+  onCount: number | null;
+  levelLabel: string;
+  onOpenAccess?: () => void;
+  onOpenDashboard?: () => void;
+}) {
+  const locked = role?.key === "SUPER_ADMIN";
+  const people = role?.members ?? 0;
+  const facts: { k: string; v: string }[] = role
+    ? [
+        { k: "People", v: `${people} ${people === 1 ? "person has" : "people have"} it` },
+        { k: "Access", v: locked ? "Everything, always" : onCount === null ? "–" : `${onCount} of ${ALL_PERMISSION_IDS.length} on` },
+        ...(!role.builtIn ? [{ k: "Ranks like", v: levelLabel }] : []),
+        ...(role.defaultLabel ? [{ k: "Foundry calls it", v: role.defaultLabel }] : []),
+      ]
+    : [
+        { k: "1", v: "Name it, and say what it's for" },
+        { k: "2", v: "Choose how it ranks" },
+        { k: "3", v: "Start from another role's access" },
+        { k: "Then", v: "Check its Access, and give it to people on Members" },
+      ];
+  const link = "inline-flex items-center gap-1 text-[13px] font-medium text-[var(--brand-700)] hover:underline";
+  return (
+    <aside className="shrink-0 border-b border-[var(--border-2)] bg-[var(--surface-1)] px-5 py-5 sm:w-64 sm:border-b-0 sm:border-r sm:px-6 sm:py-6">
+      <p className="flex min-w-0 items-center gap-1.5 text-[19px] font-semibold tracking-[-0.02em] text-[var(--text-1)]">
+        <span className="truncate">{name}</span>
+        {locked ? <LockClosedIcon aria-label="Always has everything" className="h-4 w-4 shrink-0 text-[var(--text-4)]" /> : null}
+      </p>
+      <dl className="mt-4 space-y-3">
+        {facts.map((f) => (
+          <div key={f.k}>
+            <dt className="text-[10px] uppercase tracking-[0.12em] text-[var(--text-4)]" style={{ fontFamily: "var(--font-mono)" }}>
+              {f.k}
+            </dt>
+            <dd className="mt-0.5 text-[13px] leading-5 text-[var(--text-2)]">{f.v}</dd>
+          </div>
+        ))}
+      </dl>
+      {onOpenAccess || onOpenDashboard ? (
+        <div className="mt-5 flex flex-col items-start gap-2 border-t border-[var(--border-2)] pt-4">
+          {onOpenAccess ? (
+            <button type="button" className={link} onClick={onOpenAccess}>
+              Change what it can do
+              <ArrowRightIcon aria-hidden className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+          {onOpenDashboard ? (
+            <button type="button" className={link} onClick={onOpenDashboard}>
+              Its dashboard
+              <ArrowRightIcon aria-hidden className="h-3.5 w-3.5" />
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </aside>
   );
 }
 

@@ -6,7 +6,7 @@
  * Gitwork has no list of who manages whom: the admins are the managers. So the chart lays
  * itself out by role (`orgTiers`):
  *   1. Leadership (Super Admins)
- *   2. Each role in rank order, named as on Settings → Roles (§390): a renamed role under its new
+ *   2. Each role in rank order, named as on Settings → Roles (§391): a renamed role under its new
  *      name, a business's own role as a tier of its own after the role it ranks like.
  *   3. Guests, then anyone with no login.
  * The tiers are joined by a line down the middle. Someone whose manager IS set on their profile
@@ -96,7 +96,7 @@ export function OrgChart({
   basePath: string;
   /** The line under a name: the same one the cards use. */
   subtitle: (p: StaffPerson) => string;
-  /** The business's roles, so the tiers are named and ordered as on Settings → Roles (§390). */
+  /** The business's roles, so the tiers are named and ordered as on Settings → Roles (§391). */
   roles?: readonly OrgRoleName[];
 }) {
   const tiers = orgTiers(tree, roles);
