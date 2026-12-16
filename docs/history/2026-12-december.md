@@ -6846,3 +6846,22 @@ then decides what they may see, and 404s a client that doesn't exist. Signed out
 404, so the address never confirms a client's name to an outsider and an expired share link never
 turns into a sign-in page. Only a lower-case slug is forwarded, and only a plain section name is
 kept. Tests: `src/lib/__tests__/wiki-forward.test.ts`.
+
+## §386 — The Team chart doesn't light up as a whole, and every profile is the same size
+
+Every card on a wiki page answers the pointer with a deeper shadow and border (§137). The Team
+page's org chart is one big card holding the boxes you click, so hovering anywhere on it lit the
+whole thing up, though only the box under the pointer does anything. `widget-card--still` opts a
+card out of that hover (`globals.css`, under the §137 rule); the chart wears it, and each box
+keeps its own hover.
+
+**The profile pop-up (§384) is wider and one height.** It was a narrow column as tall as its
+words, so stepping from someone with three paragraphs to someone with none made the box jump
+from most of the screen to a stub. From a tablet up it is now `max-w-3xl` and a fixed
+`min(540px, window − 2rem)` tall, in two columns: photo, name, role, location and Reports to /
+Leads on the left; the one-liner and About on the right. A long About scrolls inside its own
+column, with a short fade at the foot to say there's more, so the photo can still sit over the
+banner (a scrolling box would clip it); a long Leads list scrolls in its panel. Someone who
+hasn't written anything gets a dashed "hasn't written about themselves yet" in that column, and
+the team (not the client) is told it comes from the About on their profile. A phone keeps one
+column at its natural height, scrolling as a whole.

@@ -2262,7 +2262,9 @@ h2, h3, h4, h5 {
   .wiki-motion .widget-card { animation-delay: 0ms !important; }
 }
 @media (hover: hover) {
-  .wiki-motion .widget-card:hover {
+  /* `widget-card--still` opts out (§386): a card that is a canvas of its own clickable boxes, like
+     the Team chart, shouldn't light up as a whole when only the box under the pointer does anything. */
+  .wiki-motion .widget-card:not(.widget-card--still):hover {
     border-color: var(--border-2);
     box-shadow: 0 10px 28px -12px rgba(0, 0, 0, 0.18);
   }
