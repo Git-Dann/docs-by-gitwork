@@ -1162,3 +1162,4 @@ be resolved by reading. Do not renumber either one.
 - **§377** — The pre-deploy snapshot reaches the database by its container name
 - **§378** — The deploy stops using `docker exec`, which doesn't work on the VPS
 - **§379** — Roles are the business's own: rename them, add them, and switch products off
+- **§380** — HR gets its own dashboard, and a business decides who HR looks after

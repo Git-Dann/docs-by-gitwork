@@ -9,6 +9,7 @@
 //  • What each role can do: one column per role. Super Admin is a locked, all-on column. The
 //    built-in columns save to the matrix (/api/roles/permissions); a custom role's column saves
 //    to that role (/api/roles/[key]). Saving recomputes everyone's access server-side.
+//  • Who HR looks after (§380): employees and directors, or everyone.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -26,6 +27,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { SettingsCard } from "@/components/settings/settings-card";
+import { HrCoverageCard } from "@/components/settings/hr-coverage-card";
 import { isSubRow, needsParent, parentLabel } from "@/components/settings/team/permission-groups";
 import { cn } from "@/lib/format";
 import {
@@ -304,6 +306,8 @@ export function RolesSection() {
           </div>
         ) : null}
       </SettingsCard>
+
+      <HrCoverageCard />
 
       <SettingsCard
         title="What each role can do"

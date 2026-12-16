@@ -156,6 +156,9 @@ not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next buil
    **Role names belong to the business, too (§379).** `STAFF` may be called "HR" and a business can
    add roles of its own (`WorkspaceMember.customRole`), so print a role with
    `useWorkspaceRoles().labelFor(role, customRole)`, never `roleLabel()` or a hard-coded "Staff".
+   **Who HR looks after is a setting (§380).** Never test `isAtLeast(role, "ADMIN")` to decide
+   whose leave or HR records someone sees: use `looksAfterEveryone` / `staffOnlyView` in
+   `src/server/backstage-people.ts`, which also read `Workspace.hrCoversEveryone`.
 7. **The renderer is the limit — not the editor — and there are TWO of them.** Text fields store
    Markdown, and anything the renderer can't draw prints **verbatim on the client's document**.
    `renderLines` (`src/lib/markdown.tsx`) draws bold, italic, code, links and bulleted / numbered /

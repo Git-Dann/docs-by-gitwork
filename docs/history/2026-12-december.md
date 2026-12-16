@@ -6672,3 +6672,33 @@ join), and a custom role's rank can't be changed once made (make a new role inst
 
 Tests: `src/lib/__tests__/roles.test.ts`, `src/__tests__/roles-routes.test.ts`, and the Features
 cases in `src/lib/__tests__/workspace-modules.test.ts`.
+
+## §380 — HR gets its own dashboard, and a business decides who HR looks after
+
+Dan: "each dashboard needs to be catered to the role". Phase 1 of three: role dashboards next,
+then each person arranging their own.
+
+**Who HR looks after is a setting now** (`Workspace.hrCoversEveryone`, additive, default
+`false`). Off is Gitwork's rule since §118: HR who isn't an Admin looks after employees and
+directors on their Staff record, not developers, contractors, freelancers or anyone without a
+record. On, HR looks after everyone, as an Admin does. It's on Settings → Roles ("Who HR looks
+after", Super Admin, `/api/settings/hr-coverage`, audit `settings.hr.coverage.updated`) and read
+on every request in `src/server/backstage-people.ts`: `looksAfterEveryone(user)` is an Admin, or
+HR where the business says so. `staffOnlyView` is async now; leave lists, absences, the leave
+approval checks, who is told about a request, HR reminders and Staff → People's folding all
+follow it. ⚠️ At Gitwork an employee still needs an Employment type (Employee or Director) on
+their Staff record to be HR's.
+
+**HQ's tiles are one catalogue** (`src/lib/hq-tiles.ts`): id, name, the permission each needs,
+band and tab. `app-overview.tsx` maps ids to components; nothing else moved. `hqPresetFor`
+picks the dashboard from what someone can do, not what their role is called: guest, team (the
+developer view: some clients, not all), **hr** (HR, leave or expenses, and no Portal), or the
+agency dashboard (Admins always). The tile filter by permission runs first; a preset only orders.
+
+**The HR dashboard** (`HrOverview`): one page, no tabs. HR's figures in the top band (leave to
+approve, expenses to review, coming up with records missing details), Needs you, On your desk
+with the approvals she acts on, then the HR, Team leave and Expenses tiles. HR's coming-up list
+also has **new starters** now (`start`: a start date still ahead, never a past one).
+
+Tests: `src/lib/__tests__/hq-tiles.test.ts` and the §380 cases in
+`src/server/__tests__/people-ops-access.test.ts`.

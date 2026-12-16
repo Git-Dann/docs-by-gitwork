@@ -3493,6 +3493,19 @@ export function updateWorkspaceFeatures(disabled: string[]): Promise<{ features:
   });
 }
 
+/** Who HR looks after (§380): false = employees and directors, true = everyone. Super Admin. */
+export function getHrCoverage(): Promise<{ everyone: boolean }> {
+  return apiFetch("/api/settings/hr-coverage");
+}
+
+export function updateHrCoverage(everyone: boolean): Promise<{ everyone: boolean }> {
+  return apiFetch("/api/settings/hr-coverage", {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ everyone }),
+  });
+}
+
 // ─── Feature blocks ("lists") + timeline share ─────────────────────────────
 
 export function getBoardColumns(clientId: string): Promise<BoardColumnDef[]> {

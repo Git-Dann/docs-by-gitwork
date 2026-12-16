@@ -515,9 +515,11 @@ export interface StaffActivity {
   developer: { githubHandle: string; primaryStack: string | null; techStacks: string[] } | null;
 }
 
-export type ComingUpKind = "contract-end" | "probation-end" | "supplier-renewal" | "right-to-work" | "document-expiry";
+export type ComingUpKind = "start" | "contract-end" | "probation-end" | "supplier-renewal" | "right-to-work" | "document-expiry";
 
 export const COMING_UP_LABEL: Record<ComingUpKind, string> = {
+  // A new starter (§380): only a start date still ahead, never every past one.
+  start: "Starts",
   "contract-end": "Contract ends",
   "probation-end": "Probation ends",
   "supplier-renewal": "Agreement renews",

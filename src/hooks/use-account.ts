@@ -20,6 +20,8 @@ export interface AccountProfile {
   role: string;
   /** What the role is called in this business (§379). Optional for older caches. */
   roleLabel?: string;
+  /** Who HR looks after (§380): false = employees and directors, true = everyone. */
+  hrCoversEveryone?: boolean;
   permissions: string[];
   showDevRates: boolean;
   /** Workspace master switch for backing up Docs + client archives to Google Drive. */

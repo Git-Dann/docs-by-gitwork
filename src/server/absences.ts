@@ -86,7 +86,7 @@ function dayUtc(iso?: string): Date {
 export async function listTodayAbsences(user: EffectiveUser): Promise<AbsenceDTO[]> {
   const today = dayUtc();
   // Team today for a staff-only approver (People & office) is Gitwork staff, not developers.
-  const notDevelopers = staffOnlyView(user) ? await gitworkUserFilter(user) : {};
+  const notDevelopers = (await staffOnlyView(user)) ? await gitworkUserFilter(user) : {};
   const rows = await prisma.absence.findMany({
     where: {
       workspaceId: user.workspaceId,
