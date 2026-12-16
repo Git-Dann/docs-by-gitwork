@@ -39,31 +39,37 @@ import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
 import { NeedsYouCard } from "@/components/dashboard/needs-you-card";
 import { AchievementCelebrator } from "@/components/achievements/celebrate";
+import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, orderTiles, type HqTileDef, type HqTileId } from "@/lib/hq-tiles";
 
 export type WidgetSize = "sm" | "md" | "lg";
 
 type WidgetBand = "feed" | "summary";
 
-type GridEntry = {
+type GridEntry = Omit<HqTileDef, "tab"> & {
   component: React.ComponentType<{ size: WidgetSize; index: number }>;
-  /** "feed" tiles are tall (list/inbox content); "summary" tiles are short. */
-  band: WidgetBand;
-  /**
-   * A tile that only earns its place when the workspace actually uses the feature.
-   * The GRID decides, not the widget: `BentoBand` renders an unconditional bordered
-   * wrapper per entry, so a widget returning null would leave a 220px empty card
-   * where the tile should be.
-   */
-  requires?: "launchpad" | "google";
   size: WidgetSize;
-  /** Module permission required to see this widget (undefined = always shown). */
-  module?: string;
   /** Which HQ tab it lives under (§275). */
   tab: Exclude<HqTab, "desk" | "standups">;
 };
 
 const ROW_HEIGHT = 220;
 const TILE_GAP = 12;
+
+/** Each catalogue tile's component (src/lib/hq-tiles.ts holds the rest: label, access, tab). */
+const TILE_COMPONENT: Record<HqTileId, React.ComponentType<{ size: WidgetSize; index: number }>> = {
+  clients: ClientsWidget,
+  mail: GmailWidget,
+  calendar: CalendarWidget,
+  pulse: PulseWidget,
+  care: CareWidget,
+  docs: ProposalsWidget,
+  // Gated on `clients` (it reads the Portal client list), and only for a business with a
+  // Launchpad, so it's absent rather than reporting a healthy-looking 0.
+  launchpad: LaunchpadWidget,
+  "team-leave": TeamLeaveWidget,
+  expenses: ExpensesWidget,
+  hr: HrWidget,
+};
 
 // The bento renders in two bands so it always tiles cleanly, whatever the
 // viewer's permissions filter out:
@@ -73,26 +79,12 @@ const TILE_GAP = 12;
 // Each band lays its tiles on a 6-column grid and the final row stretches to
 // fill the full width (3→2-span, 2→3-span, 1→6-span), so there is never a
 // blank cell — and numbering stays sequential because the parent assigns it.
-const GRID: GridEntry[] = [
-  { component: ClientsWidget,   band: "feed",    size: "md", module: "clients", tab: "clients" },
-  // Gmail and Calendar are client-work feeds, so they come with Portal. Someone who runs
-  // the team rather than client work (People & office) doesn't get them (Nov 2026).
-  { component: GmailWidget,     band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
-  { component: CalendarWidget,  band: "feed",    size: "md", module: "clients", requires: "google", tab: "inbox" },
-  { component: PulseWidget,     band: "summary", size: "sm", module: "pulse", tab: "workspace" },
-  // Care is hidden while it's rethought (§277); `CARE_UI_VISIBLE` brings the card back.
-  ...(CARE_UI_VISIBLE ? [{ component: CareWidget, band: "summary", size: "sm", module: "support", tab: "workspace" } as GridEntry] : []),
-  { component: ProposalsWidget, band: "summary", size: "sm", module: "proposals", tab: "workspace" },
-  // Gated on `clients` (it reads the Portal client list), and the component itself
-  // returns null when no client has a Launchpad — so the tile is absent rather than
-  // reporting a healthy-looking 0 for a workspace that has never used the feature.
-  { component: LaunchpadWidget, band: "summary", size: "sm", module: "clients", requires: "launchpad", tab: "workspace" },
-  // For leave approvers and HR. The server scopes both to Gitwork staff for an approver
-  // who isn't an Admin.
-  { component: TeamLeaveWidget, band: "summary", size: "sm", module: "backstage.approve", tab: "workspace" },
-  { component: ExpensesWidget,  band: "summary", size: "sm", module: "backstage.expenses", tab: "workspace" },
-  { component: HrWidget,        band: "summary", size: "sm", module: "hr.manage", tab: "workspace" },
-];
+// Care is hidden while it's rethought (§277); `CARE_UI_VISIBLE` brings the card back.
+const GRID: GridEntry[] = HQ_TILE_IDS.filter((id) => id !== "care" || CARE_UI_VISIBLE).map((id) => ({
+  ...HQ_TILES[id],
+  component: TILE_COMPONENT[id],
+  size: HQ_TILES[id].band === "feed" ? "md" : "sm",
+}));
 
 type NumberedTile = GridEntry & { number: number };
 
@@ -271,6 +263,59 @@ function BentoBand({ tiles, band }: { tiles: NumberedTile[]; band: WidgetBand })
 }
 
 
+/**
+ * Foundry HQ for someone who looks after people rather than clients: HR, leave and expenses
+ * (§380). Siân at Gitwork; any business's HR elsewhere. One page, no tabs: her figures, what
+ * needs her, the approvals she can act on, then the HR tiles.
+ *
+ * Every tile was already filtered by permission (`tiles`), and the server scopes each list to
+ * the people she looks after: employees and directors, or everyone where the business says
+ * so (Settings → Roles, src/server/backstage-people.ts).
+ */
+function HrOverview({
+  tiles,
+  canApprove,
+  canSeeSignoff,
+  hasExpenses,
+  hasHr,
+  live,
+}: {
+  tiles: GridEntry[];
+  canApprove: boolean;
+  canSeeSignoff: boolean;
+  hasExpenses: boolean;
+  hasHr: boolean;
+  /** False in a "view as" preview: no tour, no celebrations. */
+  live: boolean;
+}) {
+  const [needsVisible, setNeedsVisible] = useState(true);
+  const desk = needsVisible ? 2 : 1;
+  const summaries = tiles.filter((t) => t.band === "summary").map((t, i) => ({ ...t, number: desk + 1 + i }));
+  const feeds = tiles.filter((t) => t.band === "feed").map((t, i) => ({ ...t, number: desk + 1 + summaries.length + i }));
+  return (
+    <div className="space-y-5" data-hq-preset="hr">
+      <HqTodayBand
+        access={{ tasks: false, rollup: false, care: false, pulse: false, calendar: false, leave: canApprove, expenses: hasExpenses, hr: hasHr }}
+      />
+      {live ? <MemberTourCard /> : null}
+      {live ? <AchievementCelebrator /> : null}
+      <NeedsYouCard index={1} onVisibilityChange={setNeedsVisible} />
+      {/* Leave and expenses to approve, approved or refused here (On your desk). */}
+      <div id="hq-desk" className="scroll-mt-4">
+        <OnYourDeskCard
+          index={desk}
+          canApprove={canApprove}
+          canSeeTasks={false}
+          canSeeSignoff={canSeeSignoff}
+          whenEmpty={<DeskEmpty index={desk} />}
+        />
+      </div>
+      {summaries.length > 0 ? <BentoBand tiles={summaries} band="summary" /> : null}
+      {feeds.length > 0 ? <BentoBand tiles={feeds} band="feed" /> : null}
+    </div>
+  );
+}
+
 export function AppOverview() {
   const account = useAccount();
   const clientList = useClientList();
@@ -333,17 +378,16 @@ export function AppOverview() {
   // a Super Admin switched on for them.
   const isExternal = isExternalRole(viewRole);
 
-  // Show developer view when previewing as Developer, or when actually a restricted dev.
-  // "Not scoped to every client" only means a developer when they work on clients at all:
-  // someone with no Portal (People & office) is not a developer and gets this grid.
-  // The "view as Staff" preset has Portal without seeAllClients and has always been the
-  // agency grid, so it's excluded.
-  const isDeveloper =
-    viewRole === "DEVELOPER" ||
-    (viewAs !== "STAFF" &&
-      !isAtLeast(viewRole, "ADMIN") &&
-      resolvedPermissions.includes("clients") &&
-      !resolvedPermissions.includes("seeAllClients"));
+  // Which dashboard this person gets (§380, src/lib/hq-tiles.ts), from what they can do:
+  // guest, team (the developer view: some clients, not all), HR (people, not clients) or the
+  // agency dashboard. "View as Staff" keeps the agency grid it has always shown.
+  const preset = hqPresetFor({
+    role: viewRole,
+    permissions: resolvedPermissions,
+    isExternal,
+    previewingStaffPreset: viewAs === "STAFF",
+  });
+  const isDeveloper = preset === "team";
 
   // Full unrestricted view: real Super Admin (isAdmin, no preview, empty permissions array).
   const showAll = isAdmin && previewPerms === null && realPermissions.length === 0;
@@ -382,11 +426,10 @@ export function AppOverview() {
   const firstName = (account.data?.name ?? "").trim().split(/\s+/)[0];
   const longDate = new Intl.DateTimeFormat("en-GB", { weekday: "long", day: "numeric", month: "long" }).format(new Date());
 
-  // ⚠️ Both branches sit HERE, below `widgets`, because that is what the guest view
-  // renders. A guest also satisfies `isDeveloper` ("not an admin, not scoped to every
-  // client"), so the guest test must come first — otherwise they land on DevOverview:
-  // an internal AM/PM standup, a "My Clients" list and a publish roll-up, none of which
-  // applies to someone outside the company.
+  // ⚠️ These branches sit HERE, below `widgets`, because the guest and HR views render it.
+  // `hqPresetFor` tests guest first: a guest is "not an admin, not scoped to every client",
+  // which would otherwise land them on DevOverview (an internal AM/PM standup, a "My Clients"
+  // list and a publish roll-up, none of which applies to someone outside the company).
   if (isExternal) {
     return <GuestOverview widgets={widgets} firstName={firstName} longDate={longDate} />;
   }
@@ -397,6 +440,19 @@ export function AppOverview() {
         {previewPerms === null ? <AchievementCelebrator /> : null}
         <DevOverview showHeader={false} />
       </>
+    );
+  }
+
+  if (preset === "hr") {
+    return (
+      <HrOverview
+        tiles={orderTiles(widgets, "hr")}
+        canApprove={canApprove}
+        canSeeSignoff={canSeeSignoff}
+        hasExpenses={showAll || can(acct, "backstage.expenses")}
+        hasHr={showAll || can(acct, "hr.manage")}
+        live={previewPerms === null}
+      />
     );
   }
 

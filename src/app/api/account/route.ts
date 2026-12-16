@@ -80,7 +80,7 @@ export async function GET() {
     const workspace = membership
       ? await prisma.workspace.findUnique({
           where: { id: membership.workspaceId },
-          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true },
+          select: { showDevRates: true, docsBackupEnabled: true, modulesRestricted: true, enabledModules: true, disabledModules: true, onboardingRequired: true, roleSettings: true, hrCoversEveryone: true },
         })
       : null;
 
@@ -117,6 +117,8 @@ export async function GET() {
         ),
         permissions:
           (membership?.permissions as string[] | null) ?? session.user.permissions ?? [],
+        // Who HR looks after (§380): false = employees and directors, true = everyone.
+        hrCoversEveryone: workspace?.hrCoversEveryone === true,
         showDevRates: workspace?.showDevRates ?? false,
         docsBackupEnabled: workspace?.docsBackupEnabled ?? false,
         // Read live, not from the session, so the sidebar follows a Platform-console

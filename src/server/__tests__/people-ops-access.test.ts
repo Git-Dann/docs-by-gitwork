@@ -4,7 +4,7 @@
  * src/types/auth.ts (preset, expense permission), src/server/auth/effective-user.ts
  * (expense gates) and src/server/backstage-people.ts (whose leave).
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -17,11 +17,14 @@ type Record_ = {
   employmentType: string | null;
   startDate: Date | null;
 };
-const db = vi.hoisted(() => ({ members: [] as Member[], records: [] as Record_[] }));
+const db = vi.hoisted(() => ({ members: [] as Member[], records: [] as Record_[], hrCoversEveryone: false }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    workspace: {
+      findUnique: vi.fn(async () => ({ hrCoversEveryone: db.hrCoversEveryone })),
+    },
     workspaceMember: {
       findMany: vi.fn(async ({ where }: { where: Record<string, unknown> }) => {
         let rows = db.members;
@@ -53,7 +56,13 @@ import {
   resolveEffectivePermissions,
 } from "@/types/auth";
 import { canManageExpenses, canReviewExpenses, type EffectiveUser } from "@/server/auth/effective-user";
-import { assertLooksAfterLeaveOf, leaveApproverUserIds, looksAfterDevelopers, staffOnlyView } from "@/server/backstage-people";
+import {
+  assertLooksAfterLeaveOf,
+  leaveApproverUserIds,
+  looksAfterDevelopers,
+  looksAfterEveryone,
+  staffOnlyView,
+} from "@/server/backstage-people";
 import { listExpenseReviewerEmails } from "@/server/email";
 
 const user = (over: Partial<EffectiveUser> = {}): EffectiveUser => ({
@@ -125,14 +134,14 @@ describe("expenses are granted per person", () => {
 });
 
 describe("a leave approver who isn't an Admin looks after Gitwork staff, not developers", () => {
-  it("knows who looks after developers", () => {
+  it("knows who looks after developers", async () => {
     expect(looksAfterDevelopers({ role: "ADMIN" })).toBe(true);
     expect(looksAfterDevelopers({ role: "SUPER_ADMIN" })).toBe(true);
     expect(looksAfterDevelopers({ role: "STAFF" })).toBe(false);
-    expect(staffOnlyView(user())).toBe(true);
-    expect(staffOnlyView(user({ role: "ADMIN" }))).toBe(false);
+    expect(await staffOnlyView(user())).toBe(true);
+    expect(await staffOnlyView(user({ role: "ADMIN" }))).toBe(false);
     // Not an approver at all: their own views are untouched.
-    expect(staffOnlyView(user({ permissions: ["backstage"] }))).toBe(false);
+    expect(await staffOnlyView(user({ permissions: ["backstage"] }))).toBe(false);
   });
 
   it("refuses a developer's leave and allows staff, herself and Admins", async () => {
@@ -154,21 +163,55 @@ describe("a leave approver who isn't an Admin looks after Gitwork staff, not dev
   });
 });
 
+describe("a business can have HR look after everyone (§380)", () => {
+  beforeEach(() => {
+    db.hrCoversEveryone = true;
+  });
+  afterEach(() => {
+    db.hrCoversEveryone = false;
+  });
+
+  it("widens HR's view to everyone, and leaves Admins as they were", async () => {
+    expect(await looksAfterEveryone(user())).toBe(true);
+    expect(await staffOnlyView(user())).toBe(false);
+    expect(await looksAfterEveryone(user({ role: "ADMIN" }))).toBe(true);
+  });
+
+  it("lets her act on a developer's and a contractor's leave, and tells her about it", async () => {
+    await expect(assertLooksAfterLeaveOf(user(), "u-dev")).resolves.toBeUndefined();
+    await expect(assertLooksAfterLeaveOf(user(), "u-hassaan")).resolves.toBeUndefined();
+    expect(await leaveApproverUserIds("w1", "u-dev")).toContain("u-sian");
+  });
+
+  it("is off by default, so Gitwork's rule holds without anyone setting it", async () => {
+    db.hrCoversEveryone = false;
+    expect(await looksAfterEveryone(user())).toBe(false);
+    const schema = readFileSync(join(process.cwd(), "prisma/schema.prisma"), "utf8");
+    expect(schema).toMatch(/hrCoversEveryone\s+Boolean\s+@default\(false\)/);
+  });
+
+  it("is changed by Super Admins only, audit-logged", () => {
+    const src = readFileSync(join(process.cwd(), "src/app/api/settings/hr-coverage/route.ts"), "utf8");
+    expect(src.match(/assertSuperAdmin\(/g)?.length).toBe(2);
+    expect(src).toMatch(/action: "settings\.hr\.coverage\.updated"/);
+  });
+});
+
 describe("HQ and the shell for someone with no Portal", () => {
   const read = (f: string) => readFileSync(join(process.cwd(), f), "utf8");
 
-  it("puts client-work feeds behind Portal and gives approvers and HR their own tiles", () => {
-    const src = read("src/components/app-overview.tsx");
-    expect(src).toMatch(/GmailWidget,\s+band: "feed",\s+size: "md", module: "clients"/);
-    expect(src).toMatch(/CalendarWidget,\s+band: "feed",\s+size: "md", module: "clients"/);
-    expect(src).toMatch(/TeamLeaveWidget, band: "summary", size: "sm", module: "backstage.approve"/);
-    expect(src).toMatch(/HrWidget,\s+band: "summary", size: "sm", module: "hr.manage"/);
-    expect(src).toMatch(/ExpensesWidget,\s+band: "summary", size: "sm", module: "backstage.expenses"/);
+  it("puts client-work feeds behind Portal and gives approvers and HR their own tiles", async () => {
+    const { HQ_TILES } = await import("@/lib/hq-tiles");
+    expect(HQ_TILES.mail.module).toBe("clients");
+    expect(HQ_TILES.calendar.module).toBe("clients");
+    expect(HQ_TILES["team-leave"].module).toBe("backstage.approve");
+    expect(HQ_TILES.hr.module).toBe("hr.manage");
+    expect(HQ_TILES.expenses.module).toBe("backstage.expenses");
   });
 
   it("only treats someone as a developer on HQ when they work on clients", () => {
-    expect(read("src/components/app-overview.tsx")).toMatch(
-      /resolvedPermissions\.includes\("clients"\) &&\s+!resolvedPermissions\.includes\("seeAllClients"\)/,
+    expect(read("src/lib/hq-tiles.ts")).toMatch(
+      /clients && !permissions\.includes\("seeAllClients"\)\) return "team"/,
     );
   });
 
@@ -202,7 +245,7 @@ describe("Staff → People for someone who looks after Gitwork's own staff", () 
 
   it("folds the rest only for someone who isn't an Admin, and follows view-as", () => {
     const src = readFileSync(join(process.cwd(), "src/components/staff/staff-roster.tsx"), "utf8");
-    expect(src).toMatch(/const \{ isAdmin: looksAfterEveryone \} = useBackstageAccess\(\)/);
+    expect(src).toMatch(/const looksAfterEveryone = isAdmin \|\| account\.data\?\.hrCoversEveryone === true/);
     expect(src).toMatch(/const focused = !looksAfterEveryone &&/);
     expect(src).toMatch(/<details[^>]*data-staff-others/);
   });

@@ -73,6 +73,8 @@ export type AuditAction =
   | "roles.custom.archived"
   // §379: a Super Admin switched one of the business's products off or on (Settings → Features).
   | "settings.features.updated"
+  // §380: a Super Admin changed who HR looks after (Settings → Roles).
+  | "settings.hr.coverage.updated"
   // Staff (people without a login; members go through team.member.*)
   | "staff.record.archived"
   | "staff.record.restored"

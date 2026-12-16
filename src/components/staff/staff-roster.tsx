@@ -40,6 +40,7 @@ import { Modal } from "@/components/ui/modal";
 import { Segmented } from "@/components/ui/segmented";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useBackstageAccess } from "@/components/backstage/access";
+import { useAccount } from "@/hooks/use-account";
 import { useCreateStaffRecord, useStaffRoster, useUpdateStaffDetails } from "@/hooks/use-staff";
 import { useDocumentSettings, useHrOverview, useSetArchived, useUpdateDocumentSettings } from "@/hooks/use-hr";
 import { STAFF_DOCUMENT_LABEL, STAFF_DOCUMENT_TYPES, type HrDocumentSettings } from "@/lib/hr-documents";
@@ -676,7 +677,10 @@ export function StaffRoster({
   const shown = useMemo(() => sortStaffBy(filterStaff(people, filter), sort, sort === "startDate" ? "desc" : "asc"), [people, filter, sort]);
   // Someone who isn't an Admin (People & office) looks after Gitwork's own people: those
   // come first, and developers and everyone else fold away underneath. Follows "view as".
-  const { isAdmin: looksAfterEveryone } = useBackstageAccess();
+  const { isAdmin } = useBackstageAccess();
+  const account = useAccount();
+  // Admins look after everyone; so does HR where the business says so (§380, Settings → Roles).
+  const looksAfterEveryone = isAdmin || account.data?.hrCoversEveryone === true;
   const split = useMemo(() => splitGitworkStaff(shown), [shown]);
   const focused = !looksAfterEveryone && split.gitwork.length > 0 && split.others.length > 0;
   const groups = useMemo(() => groupStaffBy(focused ? split.gitwork : shown, groupBy), [focused, split, shown, groupBy]);

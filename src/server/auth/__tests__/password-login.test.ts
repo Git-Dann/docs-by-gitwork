@@ -203,9 +203,13 @@ describe("a guest only sees what they were given", () => {
   });
 
   it("hides the Gmail and Calendar tiles from an account with no Google", () => {
+    // The tiles live in the HQ catalogue since §380; HQ filters on `requires` for a guest.
+    const tiles = read("src/lib/hq-tiles.ts");
+    expect(tiles).toMatch(/mail: \{[^\n]*requires: "google"/);
+    expect(tiles).toMatch(/calendar: \{[^\n]*requires: "google"/);
     const src = read("src/components/app-overview.tsx");
-    expect(src).toMatch(/GmailWidget[^\n]*requires: "google"/);
-    expect(src).toMatch(/CalendarWidget[^\n]*requires: "google"/);
+    expect(src).toMatch(/mail: GmailWidget/);
+    expect(src).toMatch(/calendar: CalendarWidget/);
     expect(src).toMatch(/g\.requires !== "google" \|\| !isExternal/);
   });
 

@@ -215,7 +215,7 @@ export async function listLeaveRequests(
   const where: Prisma.LeaveRequestWhereInput = { workspaceId: user.workspaceId };
   if (scope === "me") where.userId = user.id;
   // A staff-only approver (People & office) sees Gitwork staff's leave, not developers'.
-  else if (staffOnlyView(user)) Object.assign(where, await gitworkUserFilter(user));
+  else if (await staffOnlyView(user)) Object.assign(where, await gitworkUserFilter(user));
   if (opts.status) where.status = opts.status;
 
   const rows = await prisma.leaveRequest.findMany({
@@ -1066,7 +1066,7 @@ export async function getStaffingAlerts(
   toDate.setUTCDate(toDate.getUTCDate() + windowDays);
 
   // A staff-only approver (People & office) is shown Gitwork staff, not developers.
-  const onlyGitwork = staffOnlyView(user) ? await gitworkUserFilter(user) : {};
+  const onlyGitwork = (await staffOnlyView(user)) ? await gitworkUserFilter(user) : {};
   const [members, approvedLeave] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: {

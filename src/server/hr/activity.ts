@@ -29,7 +29,7 @@ import {
   type StaffActivity,
 } from "@/lib/hr";
 import { canSetLeaveAllowance, getLeaveAllowance } from "@/server/backstage";
-import { looksAfterDevelopers } from "@/server/backstage-people";
+import { looksAfterEveryone } from "@/server/backstage-people";
 import { DEVELOPER_RECORD } from "@/server/codeclear-archived";
 import { GITWORK_EMPLOYMENT_TYPES } from "@/lib/staff";
 import { outstandingRequired, STAFF_DOCUMENT_LABEL, type StaffDocumentType } from "@/lib/hr-documents";
@@ -168,8 +168,9 @@ export async function getHrOverview(
   if (!canManageHr(user)) throw new ForbiddenError("You don't have permission to see HR reminders");
   const today = day(now);
   // HR who isn't an Admin looks after Gitwork's own staff: no developers, and no supplier
-  // renewals (suppliers are where developers come from). Dan, Nov 2026.
-  const staffOnly = !looksAfterDevelopers(user);
+  // renewals (suppliers are where developers come from). Dan, Nov 2026. A business can have
+  // HR look after everyone instead (§380, Settings → Roles).
+  const staffOnly = !(await looksAfterEveryone(user));
 
   const [records, suppliers, sensitive, documents] = await Promise.all([
     prisma.candidate.findMany({
@@ -210,6 +211,8 @@ export async function getHrOverview(
   const nameOf = (r: (typeof records)[number]) => r.member?.user.name?.trim() || r.name;
   const items: ComingUpItem[] = [];
   for (const r of records) {
+    // New starters (§380): a start date still ahead. A past one is history, not something to do.
+    if (r.startDate && day(r.startDate) >= today) items.push({ kind: "start", date: day(r.startDate), name: nameOf(r), href: `/app/staff/${r.id}` });
     if (r.endDate) items.push({ kind: "contract-end", date: day(r.endDate), name: nameOf(r), href: `/app/staff/${r.id}` });
     if (r.probationEndsOn) items.push({ kind: "probation-end", date: day(r.probationEndsOn), name: nameOf(r), href: `/app/staff/${r.id}` });
   }

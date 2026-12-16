@@ -20,12 +20,16 @@ import {
   ClipboardDocumentCheckIcon,
   LifebuoyIcon,
   MegaphoneIcon,
+  IdentificationIcon,
+  ReceiptPercentIcon,
   SignalIcon,
   SunIcon,
 } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
 import { useTaskAttention, useRollupRoster, useMyDay } from "@/hooks/use-tasks";
 import { useClientQueueSummaries } from "@/hooks/use-support";
+import { useExpenses, useLeaveRequests } from "@/hooks/use-backstage";
+import { useHrOverview } from "@/hooks/use-hr";
 import { usePulseStats } from "@/hooks/use-pulse";
 import { getCalendarEvents } from "@/lib/api";
 import { nowOrNext, startsIn } from "@/lib/hq-calendar";
@@ -45,6 +49,10 @@ export type TodayBandAccess = {
   care: boolean;
   pulse: boolean;
   calendar: boolean;
+  /** HR's figures (§380): leave to approve, expenses to review, what's coming up. */
+  leave?: boolean;
+  expenses?: boolean;
+  hr?: boolean;
 };
 
 export function HqTodayBand({ access }: { access: TodayBandAccess }) {
@@ -55,6 +63,9 @@ export function HqTodayBand({ access }: { access: TodayBandAccess }) {
   if (access.care) tiles.push(<CareTile key="care" />);
   if (access.pulse) tiles.push(<PulseTile key="pulse" />);
   if (access.calendar) tiles.push(<NextMeetingTile key="meeting" />);
+  if (access.leave) tiles.push(<LeaveTile key="leave" />);
+  if (access.expenses) tiles.push(<ExpensesTile key="expenses" />);
+  if (access.hr) tiles.push(<HrTile key="hr" />);
   if (tiles.length === 0) return null;
   // Every count fills its rows at every width, so no row ends in an empty cell (§275).
   return (
@@ -316,6 +327,50 @@ function MyStandupTile() {
           PM {pm ? time(pm) : "—"}
         </span>
       </p>
+    </Tile>
+  );
+}
+
+// ── HR's figures (§380). Each reads the query the tile below it makes (same key), so the
+//    band costs no extra requests. The server scopes all three to the people the viewer
+//    looks after (src/server/backstage-people.ts).
+
+function LeaveTile() {
+  const q = useLeaveRequests("team", "PENDING");
+  if (q.isPending) return <TileSkeleton />;
+  const waiting = Array.isArray(q.data) ? q.data.length : 0;
+  return (
+    <Tile href="/app/backstage?area=approvals" icon={SunIcon} label="Leave to approve" tone={waiting > 0 ? "warning" : "neutral"}>
+      <BigFigure value={waiting} unit={waiting === 1 ? "request" : "requests"} />
+    </Tile>
+  );
+}
+
+function ExpensesTile() {
+  const q = useExpenses("team", "SUBMITTED");
+  if (q.isPending) return <TileSkeleton />;
+  const waiting = Array.isArray(q.data) ? q.data.length : 0;
+  return (
+    <Tile href="/app/backstage?area=expenses" icon={ReceiptPercentIcon} label="Expenses to review" tone={waiting > 0 ? "warning" : "neutral"}>
+      <BigFigure value={waiting} unit={waiting === 1 ? "claim" : "claims"} />
+    </Tile>
+  );
+}
+
+function HrTile() {
+  const q = useHrOverview(true);
+  if (q.isPending) return <TileSkeleton />;
+  const comingUp = Array.isArray(q.data?.comingUp) ? q.data.comingUp.length : 0;
+  const missing = Array.isArray(q.data?.missing) ? q.data.missing.length : 0;
+  return (
+    <Tile href="/app/staff" icon={IdentificationIcon} label="Coming up" tone={missing > 0 ? "warning" : "neutral"}>
+      <BigFigure value={comingUp} unit="to act on" />
+      <SplitBar
+        parts={[
+          { label: "coming up", n: comingUp, colour: "var(--brand-500)" },
+          { label: missing === 1 ? "record missing details" : "records missing details", n: missing, colour: "var(--warning-500)" },
+        ]}
+      />
     </Tile>
   );
 }

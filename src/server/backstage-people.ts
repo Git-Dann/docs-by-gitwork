@@ -21,14 +21,29 @@ import { GITWORK_EMPLOYMENT_TYPES, isGitworkStaff } from "@/lib/staff";
 import { isAtLeast } from "@/types/auth";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 
-/** Admins and up approve everyone's leave; any other approver approves Gitwork staff only. */
+/** Admins and up approve everyone's leave, whatever the business's HR setting. */
 export function looksAfterDevelopers(user: { role: string }): boolean {
   return isAtLeast(user.role, "ADMIN");
 }
 
+/**
+ * Whether the business has HR look after everyone, not only employees and directors (§380,
+ * `Workspace.hrCoversEveryone`, set by a Super Admin in Settings → Roles). Off by default,
+ * which is Gitwork's rule: Siân looks after Gitwork's own staff, not the developers.
+ */
+export async function hrCoversEveryone(workspaceId: string): Promise<boolean> {
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { hrCoversEveryone: true } });
+  return ws?.hrCoversEveryone === true;
+}
+
+/** Whether this viewer looks after everyone's leave and HR: an Admin, or HR where the business says so. */
+export async function looksAfterEveryone(user: { role: string; workspaceId: string }): Promise<boolean> {
+  return looksAfterDevelopers(user) || (await hrCoversEveryone(user.workspaceId));
+}
+
 /** Whether this viewer's Backstage team views are limited to Gitwork staff. */
-export function staffOnlyView(user: EffectiveUser): boolean {
-  return canApproveBackstage(user) && !looksAfterDevelopers(user);
+export async function staffOnlyView(user: EffectiveUser): Promise<boolean> {
+  return canApproveBackstage(user) && !(await looksAfterEveryone(user));
 }
 
 type StaffFacts = { isGitwork: boolean; startDate: Date | null };
@@ -127,30 +142,31 @@ export async function isGitworkUser(workspaceId: string, targetUserId: string): 
  * approval rights first; this only narrows WHOSE leave.
  */
 export async function assertLooksAfterLeaveOf(user: EffectiveUser, targetUserId: string): Promise<void> {
-  if (targetUserId === user.id || looksAfterDevelopers(user)) return;
+  if (targetUserId === user.id || (await looksAfterEveryone(user))) return;
   if (!(await isGitworkUser(user.workspaceId, targetUserId))) {
     throw new ForbiddenError("This person's leave is handled by Admins");
   }
 }
 
 /**
- * Who to tell about a leave request: Admins and Super Admins always; staff-only approvers
- * only when the person asking is Gitwork staff. Returns user ids, the requester excluded.
+ * Who to tell about a leave request: Admins and Super Admins always; other approvers when the
+ * person asking is Gitwork staff, or always where HR looks after everyone (§380). Returns user ids, the requester excluded.
  */
 export async function leaveApproverUserIds(workspaceId: string, requesterId: string): Promise<string[]> {
-  const [members, requesterIsGitwork] = await Promise.all([
+  const [members, requesterIsGitwork, everyone] = await Promise.all([
     prisma.workspaceMember.findMany({
       where: { workspaceId, ...ACTIVE_MEMBER },
       select: { userId: true, role: true, permissions: true },
     }),
     isGitworkUser(workspaceId, requesterId),
+    hrCoversEveryone(workspaceId),
   ]);
   return members
     .filter((m) => m.userId !== requesterId)
     .filter((m) => {
       if (isAtLeast(m.role, "ADMIN")) return true;
       const perms = Array.isArray(m.permissions) ? (m.permissions as string[]) : [];
-      return perms.includes("backstage.approve") && requesterIsGitwork;
+      return perms.includes("backstage.approve") && (requesterIsGitwork || everyone);
     })
     .map((m) => m.userId);
 }

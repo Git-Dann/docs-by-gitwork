@@ -475,6 +475,11 @@ model Workspace {
   /// `labels` renames a built-in role (the stored id never changes); `custom` are roles a
   /// Super Admin added, each sitting on a built-in `level` that carries its rank. Null → none.
   roleSettings                Json?
+  /// Who HR looks after when they aren't an Admin (§380, src/server/backstage-people.ts).
+  /// false (the default, and Gitwork's rule since Nov 2026): employees and directors on their
+  /// Staff record, not developers; contractors, freelancers and anyone without a record stay
+  /// with the Admins. true: everyone in the business, as an Admin sees it.
+  hrCoversEveryone            Boolean                    @default(false)
   // ── MCP / Claude integration (Phase 3) ──────────────────────────────
   /// Workspace-level master switch for the in-app MCP route at /api/mcp.
   /// Off by default — a Super Admin flips this on in Settings → MCP before
