@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { wikiForwardTarget } from "@/lib/wiki-forward";
 
-describe("/wiki/<client> forwards the team to Portal (§371)", () => {
+describe("/wiki/<client> forwards the team to Portal (§384)", () => {
   it("sends a signed-in person to the client's wiki, on the section asked for", () => {
     expect(wikiForwardTarget("campfire", "pages", true)).toBe("/app/portal/campfire/wiki#pages");
     expect(wikiForwardTarget("pollen-iq", null, true)).toBe("/app/portal/pollen-iq/wiki");

@@ -6773,7 +6773,23 @@ route's own-membership and preview rules), `src/components/__tests__/app-overvie
 `src/components/dashboard/__tests__/dashboard-editor-dialog.test.tsx` and
 `src/components/settings/__tests__/role-dashboard-dialog.test.tsx` (locking).
 
-## §371 — `/wiki/<client>` takes the team to that client's wiki
+## §383 — The Team page is the chart, and a profile opens as a proper card
+
+*Merged as #1133 under §370, a number another section already had; renumbered here (§384's PR).*
+
+- **No cards under the chart.** The tiles below the org chart (§356, made small in §360) only
+  repeated the chart's names and titles, so they are gone. Every box on the chart, and every row
+  of the phone's list, opens the person's profile.
+- **The profile pop-up was rebuilt** (`ProfileCard` in `wiki-team-section.tsx`): no "Profile" bar,
+  a taller banner in their card's colour with a round close button on it and "03// 06" for where
+  they sit in the team, a larger photo, their location as a chip, and their one-liner in the
+  display face. A grey panel says where they sit on this project: **Reports to** (first and second
+  lead) and **Leads** (anyone whose first or second lead they are), each a chip that opens that
+  person. A footer steps to the previous and next person in chart order, as do the ← and → keys
+  (ignored while typing in a field). What a profile may show is unchanged (§356): still decided on
+  the server, never links or socials.
+
+## §384 — `/wiki/<client>` takes the team to that client's wiki
 
 A handover message in Slack listed each client's wiki as `foundry.gitwork.co.uk/wiki/<client>?section=pages`,
 and none of them opened, for anyone. `/wiki/<x>` is the old one-segment share address: Foundry
