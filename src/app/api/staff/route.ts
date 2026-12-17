@@ -3,12 +3,13 @@
  *      account behind them (src/server/staff.ts). `?view=archived` lists who has left.
  *      Needs the Staff module permission.
  * POST /api/staff — create a Staff record, for a member ({ memberId }) or for someone who
- *      doesn't sign in ({ name, email? }). Needs `code.manage`.
+ *      doesn't sign in ({ name, email? }). `code.manage` or HR (`hr.manage`, §402); only
+ *      `code.manage` can mark the new record a developer.
  */
 
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
-import { assertCan, canManageCode, canViewStaff, requireAuthedUser } from "@/server/auth/effective-user";
+import { ForbiddenError, assertCan, canEditStaffDirectory, canManageCode, canViewStaff, requireAuthedUser } from "@/server/auth/effective-user";
 import { createStaffRecord, listStaff } from "@/server/staff";
 import { EMPLOYMENT_TYPES } from "@/lib/staff";
 
@@ -45,8 +46,11 @@ const createSchema = z
 export async function POST(request: Request) {
   try {
     const user = await requireAuthedUser(request);
-    assertCan(user, canManageCode, "manage Staff");
+    assertCan(user, canEditStaffDirectory, "add people to Staff");
     const input = createSchema.parse(await request.json());
+    if (input.isDeveloper && !canManageCode(user)) {
+      throw new ForbiddenError("Marking someone a developer needs Edit staff records");
+    }
     return apiOk(await createStaffRecord(user.workspaceId, input), { status: 201 });
   } catch (error) {
     return fromError(error);

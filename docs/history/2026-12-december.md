@@ -7287,3 +7287,28 @@ delivery work (stand-ups, tasks on the plan, tasks done), which isn't what those
 there to do. Activity carried Placements, which go with it on those profiles.
 
 Tests: `src/server/__tests__/staff-facts-oldest-record.test.ts`.
+
+## §402 — HR runs employee records without the developer-hiring permission
+
+Siân runs Gitwork's own staff records. Adding someone to Staff and editing their details (job
+title, department, type, start date, manager, preferred name, pronouns) needed `code.manage`.
+That is the roster-and-developer-analysis permission, granted to her only because the People &
+office preset (§116) carries it. Setting someone's holiday days needed `backstage.approve`. HR
+work hung on two permissions that aren't HR's.
+
+- **`hr.manage` is enough for all three.**
+  - A new gate, `canEditStaffDirectory` (`code.manage` or `hr.manage`), guards
+    `PATCH /api/staff/[id]` and `POST /api/staff`.
+  - The profile's Edit on Overview follows it (`profileAccess.editDirectory`), and so do the
+    roster's Add someone and Create profile.
+  - `canSetLeaveAllowance` and reading someone else's allowance (`getLeaveAllowance`) accept HR
+    as well as approvers, still only for people HR looks after and never their own unless an
+    Admin.
+- **The developer side stays `code.manage`.**
+  - Without it, the developer switch isn't shown in the details or Add someone dialogs, and
+    isn't sent.
+  - The route drops it if it arrives anyway, refuses removing a GitHub handle, and refuses
+    adding someone marked as a developer.
+
+Tests: `src/server/__tests__/hr-runs-records.test.ts`; `src/lib/__tests__/hr.test.ts`
+(`editDirectory`).

@@ -47,7 +47,8 @@ export function profileAccess(input: {
     directory,
     employment,
     sensitive,
-    editDirectory: input.canManageStaff,
+    // HR edits a person's details too (§402), not only whoever manages the roster.
+    editDirectory: input.canManageStaff || input.canManageHr,
     editEmployment: input.canManageHr,
     editSensitive: self || (input.canManageHr && input.canViewSensitive),
     accessLog: input.canManageHr,

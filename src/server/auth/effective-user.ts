@@ -525,6 +525,15 @@ export function canViewStaff(user: EffectiveUser): boolean {
 export function canManageHr(user: EffectiveUser): boolean {
   return can(user, "hr.manage");
 }
+/**
+ * Add someone to Staff and edit their details (job title, department, type, start date,
+ * manager, preferred name, pronouns): whoever edits staff records, or HR (§402). HR runs
+ * employee records, so it mustn't depend on a developer-hiring permission. Marking someone a
+ * developer and removing a GitHub handle stay `code.manage` (canManageCode).
+ */
+export function canEditStaffDirectory(user: EffectiveUser): boolean {
+  return canManageCode(user) || canManageHr(user);
+}
 /** HR: the sensitive tier of a person record (date of birth, address, NI, ID, emergency contacts). */
 export function canViewHrSensitive(user: EffectiveUser): boolean {
   return can(user, "hr.viewSensitive");

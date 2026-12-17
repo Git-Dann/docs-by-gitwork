@@ -47,6 +47,13 @@ describe("profileAccess", () => {
     expect(profileAccess({ ...none, relation: "other", canManageHr: true, canViewSensitive: true }).editSensitive).toBe(true);
   });
 
+  it("lets HR edit a person's details, not only whoever manages the roster (§402)", () => {
+    expect(profileAccess({ ...none, relation: "other", canViewStaff: true, canManageHr: true }).editDirectory).toBe(true);
+    expect(profileAccess({ ...none, relation: "other", canViewStaff: true, canManageStaff: true }).editDirectory).toBe(true);
+    expect(profileAccess({ ...none, relation: "other", canViewStaff: true }).editDirectory).toBe(false);
+    expect(profileAccess({ ...none, relation: "self" }).editDirectory).toBe(false);
+  });
+
   it("lets sensitive-view alone read personal details without editing them", () => {
     const a = profileAccess({ ...none, relation: "other", canViewSensitive: true });
     expect(a.sensitive).toBe(true);
