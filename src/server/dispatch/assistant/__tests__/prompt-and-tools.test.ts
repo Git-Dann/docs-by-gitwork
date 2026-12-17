@@ -92,7 +92,8 @@ describe("talking with no client to go on (§167)", () => {
 
   it("a no-client chat can't look anything up, and the context tells it not to name clients in a channel", () => {
     const src = readFileSync(join(process.cwd(), "src/server/dispatch/assistant/small-talk.ts"), "utf8");
-    expect(src).toContain('tool_choice: { type: "none" }');
+    // tool_choice none, whichever provider answers (§397).
+    expect(src).toContain("toolChoiceNone: true");
     expect(src).not.toMatch(/listTasks|ownClients|loadCandidates|runTool/);
     const ctx = noClientContext({ askerName: "Dan", roleLabel: "Super Admin", today: "2026-11-26", where: "channel" });
     expect(ctx).toContain("Don't name any clients.");

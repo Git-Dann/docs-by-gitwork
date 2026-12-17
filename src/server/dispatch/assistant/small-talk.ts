@@ -13,14 +13,12 @@
  * so a reply in the thread still follows on (§172).
  */
 
-import Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { DISPATCH_SYSTEM_PROMPT, noClientContext } from "@/lib/dispatch/prompt";
 import { nowLine } from "@/lib/dispatch/time";
 import { MAX_QUESTION_CHARS } from "@/lib/dispatch/limits";
-import { DISPATCH_MODELS } from "@/server/ai-provider";
-import { aiKeyFor } from "@/server/ai-keys";
-import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+import { ASSISTANT_MODELS, ASSISTANT_PROVIDER_NAMES, assistantModel, chooseAssistantProvider, type ModelTool } from "@/server/assistant-model";
+import { recordAiUsage } from "@/server/ai-usage";
 import { describeAiError } from "@/lib/ai-error-words";
 import { roleLabelForMember } from "@/server/roles";
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -38,36 +36,41 @@ export async function chatWithoutClient(input: {
   /** The asker's timezone as Slack reports it (§174). */
   timeZone?: string | null;
 }): Promise<{ text: string; model: string; ok: boolean }> {
-  const model = DISPATCH_MODELS.everyday;
   // The optional hard stop on the AI budget (§357): small talk is a model call too.
   const { budgetStopReason } = await import("./budget");
   const stopped = await budgetStopReason(input.user.workspaceId);
-  if (stopped) return { text: stopped, model, ok: true };
+  if (stopped) return { text: stopped, model: ASSISTANT_MODELS.ANTHROPIC.everyday, ok: true };
   const ws = await prisma.workspace.findUnique({
     where: { id: input.user.workspaceId },
-    select: { anthropicApiKey: true, platformAiKeysAllowed: true },
+    select: { anthropicApiKey: true, openaiApiKey: true, geminiApiKey: true, aiProvider: true, platformAiKeysAllowed: true },
   });
-  const apiKey = aiKeyFor("ANTHROPIC", ws, "workspace");
-  if (!apiKey) {
-    return { text: "I'd love to chat, but nobody's given me an Anthropic key yet. It goes in Foundry under Settings → Integrations.", model, ok: false };
+  // Anthropic if there's a key, else OpenAI or Gemini (§397).
+  const chosen = chooseAssistantProvider(ws);
+  if (!chosen) {
+    return {
+      text: "I'd love to chat, but nobody's given me an AI key yet. An Anthropic, OpenAI or Gemini key goes in Foundry under Settings → Integrations.",
+      model: ASSISTANT_MODELS.ANTHROPIC.everyday,
+      ok: false,
+    };
   }
-  const client = new Anthropic({ apiKey, maxRetries: 2 });
+  const ai = assistantModel(chosen);
+  const model = ASSISTANT_MODELS[chosen.provider].everyday;
   const { peopleContext } = await import("./people-context");
   const { listMemories } = await import("./memory");
   const { askerTimeZone } = await import("./time-zone");
   const [people, memories, timeZone] = await Promise.all([peopleContext(input.user), listMemories(input.user), askerTimeZone(input.user, input.timeZone)]);
   const started = Date.now();
   try {
-    const res = await client.beta.messages.create({
+    const res = await ai.step({
       model,
-      max_tokens: SMALL_TALK_MAX_TOKENS,
+      maxTokens: SMALL_TALK_MAX_TOKENS,
       // The same cached prefix as every question (system prompt, then tools); with
-      // tool_choice none the tools are there for the cache, never called.
+      // toolChoiceNone (tool_choice: none) the tools are there for the cache, never called.
       system: [{ type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
-      tools: toolDefinitions() as Anthropic.Beta.BetaToolUnion[],
-      tool_choice: { type: "none" },
-      thinking: { type: "disabled" },
-      output_config: { effort: "low" },
+      tools: toolDefinitions() as ModelTool[],
+      toolChoiceNone: true,
+      thinking: false,
+      effort: "low",
       messages: [
         {
           role: "user",
@@ -95,15 +98,14 @@ export async function chatWithoutClient(input: {
       workspaceId: input.user.workspaceId,
       userId: input.user.id,
       operation: "slack",
-      provider: "anthropic",
+      provider: res.provider,
       model: res.model || model,
-      usage: usageFromAnthropic(res.usage),
+      usage: res.usage,
       latencyMs: Date.now() - started,
-      success: res.stop_reason !== "refusal",
+      success: res.stop !== "refusal",
     });
     const text = res.content
-      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-      .map((b) => b.text)
+      .map((b) => (b.type === "text" ? b.text : ""))
       .join("")
       .trim();
     return { text: text || "I'm here, but I came up blank on that one. Try me again?", model, ok: Boolean(text) };
@@ -114,13 +116,14 @@ export async function chatWithoutClient(input: {
       workspaceId: input.user.workspaceId,
       userId: input.user.id,
       operation: "slack",
-      provider: "anthropic",
+      provider: chosen.provider.toLowerCase(),
       model,
       usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
       latencyMs: Date.now() - started,
       success: false,
       errorKind: raw.slice(0, 120),
     });
-    return { text: describeAiError(raw), model, ok: false };
+    const words = describeAiError(raw);
+    return { text: chosen.provider === "ANTHROPIC" ? words : `${ASSISTANT_PROVIDER_NAMES[chosen.provider]}: ${words}`, model, ok: false };
   }
 }
