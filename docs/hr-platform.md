@@ -192,6 +192,18 @@ the developer's `Candidate` row), so nothing moved in the data.
 - **Delete changes for team members:** it follows Staff's rules now (no login, no placements, no
   analysis; otherwise archive), where the old page deleted any developer outright.
 
+## Over MCP (§405)
+
+HR's work can be done from Claude through the MCP (`src/server/mcp/people-tools.ts`):
+`list_staff`, `get_staff_record`, `update_staff_record`, `update_employment`,
+`list_staff_documents`, `request_staff_document` and `get_hr_overview`, plus the leave tools
+(`list_leave`, `request_leave`, `decide_leave`, `set_leave_allowance`, `get_team_calendar` and the
+rest). Each runs as the person through the same functions as the page, so the tiers above and the
+"who HR looks after" rule (§380) hold unchanged, and employment changes are logged the same way.
+
+**The sensitive tier is not on the MCP at all.** No tool reads or writes it, and
+`people-tools.test.ts` fails if one does. It stays on the Staff page, behind Show and the log.
+
 ## Next
 
 1. E-signature for contracts and NDAs, and policies to sign from Me.

@@ -31,6 +31,7 @@ import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "
 import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
 import { buildKnowledgeTools } from "@/server/mcp/knowledge-tools";
+import { buildPeopleTools } from "@/server/mcp/people-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -4269,6 +4270,8 @@ const TOOLS: ToolDef[] = [
   ...buildDispatchTools({ resolveClient, textResult }),
   // One search over what Foundry knows, the one Dispatch uses (§375).
   ...buildKnowledgeTools({ resolveClient, textResult }),
+  // Leave, the team calendar and HR's employee records (§405), the Backstage and Staff gates.
+  ...buildPeopleTools({ textResult }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

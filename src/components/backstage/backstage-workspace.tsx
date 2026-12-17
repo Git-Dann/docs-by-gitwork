@@ -6,7 +6,6 @@ import { BackstageOverview, type BackstageArea } from "@/components/backstage/ba
 import { LeaveTab } from "@/components/backstage/leave-tab";
 import { ExpensesTab } from "@/components/backstage/expenses-tab";
 import { ApprovalsTab } from "@/components/backstage/approvals-tab";
-import { HandoverTab } from "@/components/backstage/handover-tab";
 import { MeTab } from "@/components/backstage/me-tab";
 import { CommitmentsWorkspace } from "@/components/backstage/commitments-workspace";
 import { usePermissions } from "@/hooks/use-permissions";
@@ -17,14 +16,13 @@ const AREA_LABEL: Record<BackstageArea, string> = {
   leave: "Leave",
   expenses: "Expenses",
   approvals: "Approvals",
-  handover: "Handover",
   commitments: "Commitments",
 };
 
-const AREAS = new Set<BackstageArea>(["me", "leave", "expenses", "approvals", "handover", "commitments"]);
+const AREAS = new Set<BackstageArea>(["me", "leave", "expenses", "approvals", "commitments"]);
 
 export function BackstageWorkspace() {
-  const { canManageExpenses, canApprove, isAdmin } = useBackstageAccess();
+  const { canManageExpenses, canApprove } = useBackstageAccess();
   const { hasModule, isPending: permsPending } = usePermissions();
   const [area, setArea] = useState<BackstageArea | null>(null);
 
@@ -54,14 +52,10 @@ export function BackstageWorkspace() {
   }
 
   // Guard: if a non-permitted area is somehow selected, fall back to overview.
-  // ⚠️ Handover gates on `isAdmin`, NOT `canApprove`. The server is
-  // `assertAtLeastAdmin`, and `canApprove` also lets `backstage.approve` holders
-  // through — so gating on it here would offer a non-admin a screen every one of
-  // whose requests the API then refuses.
+  // (An old `?area=handover` link isn't in AREAS any more, §405, so it lands on the overview.)
   if (
     (area === "expenses" && !canManageExpenses) ||
     (area === "approvals" && !canApprove) ||
-    (area === "handover" && !isAdmin) ||
     // Me is your Staff record, so it needs the business to have Staff.
     (area === "me" && !permsPending && !hasModule("codeclear"))
   ) {
@@ -85,7 +79,6 @@ export function BackstageWorkspace() {
       {area === "leave" ? <LeaveTab /> : null}
       {area === "expenses" ? <ExpensesTab /> : null}
       {area === "approvals" ? <ApprovalsTab /> : null}
-      {area === "handover" ? <HandoverTab /> : null}
       {area === "commitments" ? <CommitmentsWorkspace /> : null}
     </div>
   );

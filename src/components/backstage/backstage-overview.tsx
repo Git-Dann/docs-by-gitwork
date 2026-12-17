@@ -3,7 +3,6 @@
 import type { ReactNode } from "react";
 import { ArrowRightIcon, BanknotesIcon, ClockIcon, UserCircleIcon } from "@heroicons/react/24/outline";
 import { useExpenses, useLeaveAllowance } from "@/hooks/use-backstage";
-import { useHandovers } from "@/hooks/use-handover";
 import { CalendarTab } from "@/components/backstage/calendar-tab";
 import { TeamCard } from "@/components/backstage/team-card";
 import { useBackstageAccess } from "@/components/backstage/access";
@@ -34,13 +33,15 @@ const ROW: Record<number, { cols: string; teamSpan: string; fillOdd: string }> =
   },
 };
 
-export type BackstageArea = "me" | "leave" | "expenses" | "approvals" | "handover" | "commitments";
+// Handover was an area here until §405: it no longer belongs on Backstage. Its saved handovers
+// and /api/backstage/handover stay, so nothing written is lost.
+export type BackstageArea = "me" | "leave" | "expenses" | "approvals" | "commitments";
 
 // Backstage landing — a bento grid of navigational cards (HQ dashboard pattern,
 // see app-overview.tsx + DESIGN.md) over the full team calendar. Cards show a
 // headline figure and open their area on click; the calendar stays visible. No tabs.
 export function BackstageOverview({ onOpen }: { onOpen: (area: BackstageArea) => void }) {
-  const { canManageExpenses, canApprove, isAdmin } = useBackstageAccess();
+  const { canManageExpenses, canApprove } = useBackstageAccess();
   // Me is the person's Staff record, so it shows only where the business has Staff.
   const { hasModule } = usePermissions();
   const showMe = hasModule("codeclear");
@@ -50,17 +51,17 @@ export function BackstageOverview({ onOpen }: { onOpen: (area: BackstageArea) =>
 
   /**
    * How many COLUMN UNITS the single row takes, so it is exactly as wide as the cards that
-   * render. Expenses (Super Admin or `backstage.expenses`) and Handover (Admin) are
-   * permission-gated; Team counts as two because it spans two in the row.
+   * render. Expenses (Super Admin or `backstage.expenses`) is permission-gated; Team counts
+   * as two because it spans two in the row.
    */
-  const units = (showMe ? 1 : 0) + 1 + 2 + (canManageExpenses ? 1 : 0) + (isAdmin ? 1 : 0);
+  const units = (showMe ? 1 : 0) + 1 + 2 + (canManageExpenses ? 1 : 0);
   const row = ROW[units] ?? ROW[6];
 
   /**
    * In two columns every card is one unit, so an odd number of cards would leave a hole
    * beside the last one: it takes the whole row instead. Only below the single-row width.
    */
-  const cardCount = (showMe ? 1 : 0) + 2 + (canManageExpenses ? 1 : 0) + (isAdmin ? 1 : 0);
+  const cardCount = (showMe ? 1 : 0) + 2 + (canManageExpenses ? 1 : 0);
   const fillOddRow = cardCount % 2 === 1 ? row.fillOdd : "";
 
   return (
@@ -72,7 +73,6 @@ export function BackstageOverview({ onOpen }: { onOpen: (area: BackstageArea) =>
         {showMe ? <MeCard number={num()} onOpen={onOpen} /> : null}
         <LeaveCard number={num()} onOpen={onOpen} />
         {canManageExpenses ? <ExpensesCard number={num()} onOpen={onOpen} /> : null}
-        {isAdmin ? <HandoverCard number={num()} onOpen={onOpen} /> : null}
         {/* Approvals + absences share one card: both are single-figure "state of
             the team today" readouts, so two boxes was noise. The approvals half
             is the entry point to the ApprovalsTab, which was built but
@@ -186,31 +186,6 @@ function ExpensesCard({ number, onOpen }: { number: string; onOpen: (a: Backstag
       <p className="flex items-center gap-1 text-xs text-[var(--text-3)]">
         <BanknotesIcon className="h-3.5 w-3.5" />
         Receipts &amp; reimbursements
-      </p>
-    </Card>
-  );
-}
-
-
-/**
- * Handover — the count that matters is how much is still WAITING on somebody.
- * Total items would grow as a handover gets more thorough, which is backwards:
- * a well-written one should read as quiet.
- */
-function HandoverCard({ number, onOpen }: { number: string; onOpen: (a: BackstageArea) => void }) {
-  const list = useHandovers();
-  const rows = Array.isArray(list.data) ? list.data : [];
-  const live = rows.filter((h) => h.status !== "ENDED");
-  // Clients still to write up — the gap, not the total. A handover is "done"
-  // when every client on it says something.
-  const waiting = live.reduce((t, h) => t + Math.max(0, h.clientCount - h.writtenCount), 0);
-  return (
-    <Card number={number} title="HANDOVER" area="handover" onOpen={onOpen}>
-      <Figure value={list.isLoading ? "—" : waiting} unit="to write up" />
-      <p className="text-xs text-[var(--text-3)]">
-        {live.length === 0
-          ? "Nothing handed over"
-          : `${live.length} live · clients still to write up`}
       </p>
     </Card>
   );

@@ -42,6 +42,26 @@ const TOOLS_BY_MODULE: Record<string, readonly string[]> = {
     "update_document",
   ],
   support: ["list_conversations"],
+  // §405: leave and the team calendar are Backstage's; employee records are Staff's (`codeclear`).
+  backstage: [
+    "list_leave",
+    "get_leave_allowance",
+    "request_leave",
+    "update_leave",
+    "cancel_leave",
+    "decide_leave",
+    "set_leave_allowance",
+    "get_team_calendar",
+  ],
+  codeclear: [
+    "list_staff",
+    "get_staff_record",
+    "update_staff_record",
+    "update_employment",
+    "list_staff_documents",
+    "request_staff_document",
+    "get_hr_overview",
+  ],
 };
 
 /** Shared ground: who you are, and who's in your workspace. */

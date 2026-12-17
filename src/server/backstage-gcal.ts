@@ -7,6 +7,7 @@ import type { CalendarConnectionMember, TeamCalendarEvent } from "@/types/backst
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
 import { dedupeAbsences } from "@/lib/backstage/dedupe-absences";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { staffFactsByUser } from "@/server/backstage-people";
 
 function displayName(u: { name: string | null; email: string }): string {
   return u.name?.trim() ? u.name : u.email;
@@ -45,6 +46,9 @@ export async function listCalendarConnections(
     orderBy: { user: { name: "asc" } },
   });
   const members = found.filter((m) => googleConnectionUsable(m.user, { gitwork, needs: ["calendar"] }));
+  // Employees first in the picker, contractors and developers apart (§405): the same rule as
+  // Staff → People and HR's leave (isGitworkStaff, through their Staff record).
+  const facts = members.length ? await staffFactsByUser(user.workspaceId, members.map((m) => m.user.id)) : new Map();
 
   return {
     selfConnected: members.some((m) => m.user.id === user.id),
@@ -54,6 +58,7 @@ export async function listCalendarConnections(
         id: m.user.id,
         name: displayName(m.user),
         isSelf: m.user.id === user.id,
+        isEmployee: facts.get(m.user.id)?.isGitwork === true,
       })),
   };
 }

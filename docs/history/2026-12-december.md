@@ -7358,3 +7358,40 @@ column squeezed every day cell, so meeting names were cut short.
 `floating`); DESIGN.md "Day details". Checked on `/demo/backstage` at 1440, 1024 and 375 wide,
 in light and dark mode. At 1024 every column's panel stays inside the calendar. There, the
 middle column has no room either side, so its panel overlaps the day a little.
+
+## §405 — Leave, the team calendar and HR's records over MCP; Handover comes off Backstage
+
+**MCP tools for people (`src/server/mcp/people-tools.ts`).** Fifteen tools, each running as the
+person calling it through the same functions the Backstage and Staff pages use, so they can do
+exactly what those pages let them and nothing more.
+
+- **Leave and the calendar** (the `backstage` module): `list_leave`, `get_leave_allowance`,
+  `request_leave` (an approver can book it for someone and approve it in one step),
+  `update_leave`, `cancel_leave`, `decide_leave`, `set_leave_allowance`, and `get_team_calendar`
+  (who's off and the public holidays, for a month or one day).
+- **Employee records** (the `codeclear` module, Staff): `list_staff` (all, employees only, or
+  contractors and developers), `get_staff_record`, `update_staff_record`, `update_employment`,
+  `list_staff_documents`, `request_staff_document`, `get_hr_overview`.
+- **A name means one person or it's a question.** `pickOne` takes an id, an email or a name
+  (exact, then a unique partial match). Two possible people is an error naming both, never a
+  guess.
+- **The personal tier stays off the MCP.** Date of birth, address, NI and ID numbers and
+  emergency contacts are encrypted and logged on every read, and don't go to an AI. No tool
+  reads them, and a test fails if one does. Guests are refused every tool.
+- Settings → MCP lists them under "People, leave and calendar". Staff documents are People's,
+  not Docs'.
+
+**Handover comes off Backstage.** Its card, its area and its `?area=handover` link are gone, and
+so are `handover-tab.tsx`, `handover-detail.tsx`, `use-handover.ts` and the client fetchers.
+`src/server/handover.ts`, `/api/backstage/handover` and the tables stay, so nothing anyone wrote
+is lost. Backstage's cards now come to five column units at most.
+
+**The Calendars picker groups people.** Employees first (an Employee or Director on their Staff
+record who isn't a developer, `isGitworkStaff`). Contractors, developers and anyone without a
+record go under "Contractors and others", folded away unless one of them is already shown. You
+are always in the main list. A business with nobody marked an employee keeps one plain list.
+`listCalendarConnections` sends `isEmployee`; the split is `src/lib/backstage/calendar-picker.ts`.
+
+Tests: `src/server/mcp/__tests__/people-tools.test.ts`,
+`src/lib/backstage/__tests__/calendar-picker.test.ts`, and
+`src/server/__tests__/handover-wiring.test.ts` (Handover is off Backstage and its data is kept).

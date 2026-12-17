@@ -6,8 +6,8 @@ import { stripComments } from "@/testing/source";
 /**
  * The Backstage bento rows must be exactly full at EVERY permission level, at every width.
  *
- * Three of its cards are gated (Me needs the business to have Staff, Expenses is Super Admin,
- * Handover is Admin), so a hard-coded column count leaves a hole for everybody else, which is
+ * Two of its cards are gated (Me needs the business to have Staff, Expenses is Super Admin;
+ * Handover was a third until it came off Backstage, §405), so a hard-coded column count leaves a hole for everybody else, which is
  * the gap the house card-grid rule exists to prevent. Since §401 the breakpoints are container
  * queries on the grid's own width: the grid sits beside the sidebar, and window breakpoints
  * gave six ~160px cards at a 1440px window. The layouts were measured at 480–1200px for every
@@ -22,16 +22,15 @@ const overview = stripComments(read("src/components/backstage/backstage-overview
 const team = stripComments(read("src/components/backstage/team-card.tsx"));
 
 /** The units formula, mirrored from the component so the arithmetic is testable. */
-function units(opts: { showMe: boolean; canManageExpenses: boolean; isAdmin: boolean }): number {
-  return (opts.showMe ? 1 : 0) + 1 + 2 + (opts.canManageExpenses ? 1 : 0) + (opts.isAdmin ? 1 : 0);
+function units(opts: { showMe: boolean; canManageExpenses: boolean }): number {
+  return (opts.showMe ? 1 : 0) + 1 + 2 + (opts.canManageExpenses ? 1 : 0);
 }
 
 describe("backstage bento — the rows are exactly full", () => {
   it("every permission level has a single-row class for its units, written out in full", () => {
     const levels = [true, false].flatMap((showMe) => [
-      { name: `super admin${showMe ? " + Me" : ""}`, showMe, canManageExpenses: true, isAdmin: true, expected: 5 + (showMe ? 1 : 0) },
-      { name: `admin${showMe ? " + Me" : ""}`, showMe, canManageExpenses: false, isAdmin: true, expected: 4 + (showMe ? 1 : 0) },
-      { name: `staff${showMe ? " + Me" : ""}`, showMe, canManageExpenses: false, isAdmin: false, expected: 3 + (showMe ? 1 : 0) },
+      { name: `with Expenses${showMe ? " + Me" : ""}`, showMe, canManageExpenses: true, expected: 4 + (showMe ? 1 : 0) },
+      { name: `without Expenses${showMe ? " + Me" : ""}`, showMe, canManageExpenses: false, expected: 3 + (showMe ? 1 : 0) },
     ]);
     // ⚠️ Tailwind only emits classes it can find as LITERAL TEXT: a computed class compiles
     // fine and produces no CSS, invisible to tsc and lint.
@@ -45,7 +44,7 @@ describe("backstage bento — the rows are exactly full", () => {
 
   it("the component computes units the same way this test does", () => {
     expect(overview).toMatch(
-      /const units = \(showMe \? 1 : 0\) \+ 1 \+ 2 \+ \(canManageExpenses \? 1 : 0\) \+ \(isAdmin \? 1 : 0\);/,
+      /const units = \(showMe \? 1 : 0\) \+ 1 \+ 2 \+ \(canManageExpenses \? 1 : 0\);/,
     );
   });
 
@@ -61,13 +60,12 @@ describe("backstage bento — the rows are exactly full", () => {
     expect(team).not.toMatch(/(?<![@\w-])(sm|md|lg|xl):col-span-2/);
     // Last in the grid, so in two columns an odd card count gives it the whole last row.
     const grid = overview.slice(overview.indexOf("${row.cols}"));
-    expect(grid.indexOf("<TeamCard")).toBeGreaterThan(grid.indexOf("<HandoverCard"));
     expect(grid.indexOf("<TeamCard")).toBeGreaterThan(grid.indexOf("<ExpensesCard"));
   });
 
   it("an odd number of cards fills its row, only below the single-row width", () => {
     expect(overview).toMatch(
-      /const cardCount = \(showMe \? 1 : 0\) \+ 2 \+ \(canManageExpenses \? 1 : 0\) \+ \(isAdmin \? 1 : 0\);/,
+      /const cardCount = \(showMe \? 1 : 0\) \+ 2 \+ \(canManageExpenses \? 1 : 0\);/,
     );
     // col-span-full, not col-span-2: on a one-column phone a span of two adds a column.
     for (const n of ["3xl", "4xl", "5xl"]) expect(overview).toContain(`@max-${n}:[&>*:last-child]:col-span-full`);
