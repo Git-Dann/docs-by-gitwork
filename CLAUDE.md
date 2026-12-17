@@ -1184,4 +1184,5 @@ be resolved by reading. Do not renumber either one.
 - **§395** — Dispatch writes each client a Friday summary of what was finished, and client cards show only figures that are set
 - **§396** — Client cards get a touch of the client's colour, and "need a look" comes off Portal
 - **§397** — Dispatch and the phone assistant answer on OpenAI or Gemini when there's no Anthropic key
+- **§398** — A cached Anthropic call is priced in full, and cached tokens are counted once
 - **§399** — Every wiki page has a link that opens on it, for the team and the client alike

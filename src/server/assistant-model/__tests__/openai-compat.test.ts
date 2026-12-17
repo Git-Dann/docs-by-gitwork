@@ -188,7 +188,8 @@ describe("a streamed step", () => {
       { type: "text", text: "Let me look." },
       { type: "tool_use", id: "fc_1", name: "list_tasks", input: { status: "open" }, provider_extra: { google: { thought_signature: "sig" } } },
     ]);
-    expect(out.usage).toEqual({ inputTokens: 120, outputTokens: 30, cachedInputTokens: 100, cacheWriteTokens: 0 });
+    // prompt_tokens includes the 100 cached; TokenUsage holds fresh input alone (§398).
+    expect(out.usage).toEqual({ inputTokens: 20, outputTokens: 30, cachedInputTokens: 100, cacheWriteTokens: 0 });
     // Gemini takes max_tokens, with room to think; the last round offers no lookups.
     expect(created[0]).toMatchObject({ model: M.GEMINI.everyday, max_tokens: 5500, reasoning_effort: "low", tool_choice: "none", stream: true });
     expect(created[0]).not.toHaveProperty("max_completion_tokens");

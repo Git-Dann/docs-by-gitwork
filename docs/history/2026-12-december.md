@@ -7168,6 +7168,28 @@ Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, o
 
 **Not done yet.** It hasn't been tried against the live OpenAI and Gemini APIs: no key was to hand. Do that first, one question each that uses a tool. Dispatch's library still needs an Anthropic key to read scans and pictures.
 
+## §398 — A cached Anthropic call is priced in full, and cached tokens are counted once
+
+**The bug.** `estimateCostUsd` (`src/server/ai-pricing.ts`) worked out fresh input as `inputTokens − cachedInputTokens` for every provider. That is right for OpenAI, whose `prompt_tokens` includes cached tokens. It is wrong for Anthropic: `input_tokens` already leaves cache reads and writes out, so the cache reads came off a second time and fresh input usually clamped to 0. Every cached Anthropic call was under-priced, which is most of Dispatch (it caches its system prompt and tools). `AiUsageLog.costUsd` feeds Analytics → AI usage and the AI budget, hard stop included (§357, §376), and it is the only figure a business without an Anthropic Admin key has.
+
+A second, smaller fault came from the same mismatch: `writeUsage` adds input, output, cache read and cache write into `totalTokens`, so an OpenAI row counted its cached tokens twice.
+
+**The fix: one meaning for `TokenUsage.inputTokens`.** It is now the fresh, uncached input alone, for every provider, and the four counts are disjoint.
+- `usageFromAnthropic` is unchanged: `input_tokens` already means that.
+- `usageFromOpenAI` takes the cached tokens off `prompt_tokens` (never more than the prompt held). So does the ChatGPT engine in `ai-answers-engines.ts`, whose Responses API `input_tokens` also includes them.
+- `estimateCostUsd` no longer subtracts anything.
+- `totalTokensOf` in `ai-pricing.ts` sums the four counts; `writeUsage` uses it.
+
+This direction was chosen over making Anthropic's `inputTokens` include the cache: that would have billed cache writes twice unless the pricing subtracted them too, doubled Anthropic's `totalTokens`, and broken the readers that already assume fresh input (Dispatch's usage page adds input + cache read + cache write to get prompt tokens; `loop.ts` stores the counts on each message).
+
+It matters more since §397: Dispatch and the phone can now answer on OpenAI or Gemini, and `assistant-model/openai-compat.ts` reads both through `usageFromOpenAI`. Before this change those rows would have counted cached tokens twice on Dispatch's usage page.
+
+`src/server/__tests__/ai-pricing-cache.test.ts` prices one Anthropic call (input 100, cache read 10,000, output 50 on `claude-haiku-5-5`: $0.000135, where the bug gave $0.000125) and one OpenAI call (prompt 10,100 with 10,000 cached, output 50 on `gpt-4.1`: $0.0056), both worked by hand, and checks both totals are 10,150. The `MODEL-LITERAL` rule in `audit:ui` already let the rate card (`ai-pricing.ts`) name models; it now lets the rate card's own tests (`ai-pricing-*.test.ts`) do so too, since pricing a named model is the point of them.
+
+**Also in this change: vite 8.4.4 (dev only).** `audit:dependencies` had started failing on `main` at critical: GHSA-p4f5-76q4-ffq7 covers vite 8.3.0–8.3.6, which vitest pulled in. Lockfile only; vite 8.4 brings newer rolldown and oxc with it. It is never in the runtime image.
+
+**Rows already written are not recomputed.** `costUsd` is stored at write time, so Anthropic rows before this change stay under-priced, and OpenAI rows before it keep `inputTokens` including cached tokens and a `totalTokens` that counts them twice. Where an Anthropic Admin key is set, the billed figure from Anthropic's own Cost API is unaffected (§159).
+
 ## §399 — Every wiki page has a link that opens on it, for the team and the client alike
 
 *Numbered §399 because main already had a §397 and an open PR (#1152) also claimed §397.*

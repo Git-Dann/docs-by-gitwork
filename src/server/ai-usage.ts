@@ -16,7 +16,7 @@
 
 import type { AiModule, Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { estimateCostUsd, type TokenUsage } from "@/server/ai-pricing";
+import { estimateCostUsd, totalTokensOf, type TokenUsage } from "@/server/ai-pricing";
 import { computeDelta, type Delta } from "@/server/analytics/portal-analytics-helpers";
 
 export type { AiModule } from "@prisma/client";
@@ -70,7 +70,7 @@ async function isLoggingEnabled(workspaceId: string): Promise<boolean> {
 async function writeUsage(input: RecordAiUsageInput): Promise<void> {
   if (!(await isLoggingEnabled(input.workspaceId))) return;
   const u = input.usage;
-  const totalTokens = u.inputTokens + u.outputTokens + u.cachedInputTokens + (u.cacheWriteTokens ?? 0);
+  const totalTokens = totalTokensOf(u);
   const costUsd = input.cached ? 0 : estimateCostUsd(input.model, u);
   await prisma.aiUsageLog.create({
     data: {
@@ -109,7 +109,7 @@ type OpenAIUsage = {
   prompt_tokens_details?: { cached_tokens?: number | null } | null;
 };
 
-/** Anthropic Message.usage → TokenUsage. input_tokens already EXCLUDES cache reads/writes. */
+/** Anthropic Message.usage → TokenUsage. input_tokens already EXCLUDES cache reads/writes, so it is used as is. */
 export function usageFromAnthropic(usage: AnthropicUsage | null | undefined): TokenUsage {
   return {
     inputTokens: usage?.input_tokens ?? 0,
@@ -119,12 +119,17 @@ export function usageFromAnthropic(usage: AnthropicUsage | null | undefined): To
   };
 }
 
-/** OpenAI completion.usage → TokenUsage. prompt_tokens INCLUDES cached (estimateCostUsd subtracts). */
+/**
+ * OpenAI completion.usage → TokenUsage. prompt_tokens INCLUDES cached tokens, so they come off here
+ * and `inputTokens` is the fresh input alone, as it is for Anthropic (§398).
+ */
 export function usageFromOpenAI(usage: OpenAIUsage | null | undefined): TokenUsage {
+  const prompt = usage?.prompt_tokens ?? 0;
+  const cached = Math.min(prompt, usage?.prompt_tokens_details?.cached_tokens ?? 0);
   return {
-    inputTokens: usage?.prompt_tokens ?? 0,
+    inputTokens: prompt - cached,
     outputTokens: usage?.completion_tokens ?? 0,
-    cachedInputTokens: usage?.prompt_tokens_details?.cached_tokens ?? 0,
+    cachedInputTokens: cached,
     cacheWriteTokens: 0,
   };
 }
