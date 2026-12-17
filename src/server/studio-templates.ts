@@ -160,3 +160,101 @@ export async function deleteStudioTemplate(user: EffectiveUser, id: string): Pro
   await ownTemplate(user, id);
   await prisma.studioTemplate.delete({ where: { id } });
 }
+
+// ── One design, read and replaced (§407: the MCP's Studio tools) ─────────────────────────────────
+// The page only ever lists, creates, renames and deletes; an assistant also opens one design and
+// saves a changed one back, so these two exist for it. Same rules as the rest: Studio permission,
+// the caller's workspace, and access to the design's client.
+
+export interface StudioDesignDTO extends StudioTemplateDTO {
+  kind: StudioKind;
+  clientId: string | null;
+  clientSlug: string | null;
+  clientName: string | null;
+  updatedAt: string;
+}
+
+async function toDesignDTO(row: {
+  id: string;
+  name: string;
+  kind: string;
+  doc: unknown;
+  clientId: string | null;
+  createdById: string | null;
+  createdAt: Date;
+  updatedAt: Date;
+}): Promise<StudioDesignDTO> {
+  const [client, author] = await Promise.all([
+    row.clientId ? prisma.workspaceClient.findUnique({ where: { id: row.clientId }, select: { slug: true, name: true } }) : null,
+    row.createdById ? prisma.user.findUnique({ where: { id: row.createdById }, select: { name: true, email: true } }) : null,
+  ]);
+  return {
+    id: row.id,
+    name: row.name,
+    kind: parseKind(row.kind),
+    doc: row.doc,
+    clientId: row.clientId,
+    clientSlug: client?.slug ?? null,
+    clientName: client?.name ?? null,
+    createdAt: row.createdAt.toISOString(),
+    updatedAt: row.updatedAt.toISOString(),
+    createdByName: author ? author.name?.trim() || author.email : null,
+  };
+}
+
+export async function getStudioTemplate(user: EffectiveUser, id: string): Promise<StudioDesignDTO> {
+  assertStudio(user);
+  await ownTemplate(user, id);
+  const row = await prisma.studioTemplate.findUniqueOrThrow({ where: { id } });
+  return toDesignDTO(row);
+}
+
+/** Rename a design and/or replace what it holds. The new doc passes the same checks as a new save. */
+export async function updateStudioTemplate(user: EffectiveUser, id: string, input: { name?: unknown; doc?: unknown }): Promise<StudioDesignDTO> {
+  assertStudio(user);
+  await ownTemplate(user, id);
+  const current = await prisma.studioTemplate.findUniqueOrThrow({ where: { id }, select: { kind: true } });
+  const data: Prisma.StudioTemplateUpdateInput = {};
+  if (input.name !== undefined) data.name = cleanTemplateName(input.name);
+  if (input.doc !== undefined) {
+    const problem = validateTemplateDoc(input.doc, parseKind(current.kind));
+    if (problem) throw Object.assign(new Error(problem), { status: 400 });
+    data.doc = input.doc as Prisma.InputJsonValue;
+  }
+  const row = await prisma.studioTemplate.update({ where: { id }, data });
+  return toDesignDTO(row);
+}
+
+/** Every design of every kind for one client (or the house brand), newest first, without their docs. */
+export async function listStudioDesigns(
+  user: EffectiveUser,
+  opts: { clientSlug: string | null; kind?: StudioKind; allClients?: boolean },
+): Promise<Omit<StudioDesignDTO, "doc">[]> {
+  assertStudio(user);
+  const where: Prisma.StudioTemplateWhereInput = { workspaceId: user.workspaceId, ...(opts.kind ? { kind: opts.kind } : {}) };
+  if (!opts.allClients) where.clientId = await resolveClientId(user, opts.clientSlug);
+  const rows = await prisma.studioTemplate.findMany({
+    where,
+    orderBy: { updatedAt: "desc" },
+    take: 200,
+    select: { id: true, name: true, kind: true, clientId: true, createdById: true, createdAt: true, updatedAt: true },
+  });
+  // Across every client, only the ones this person can work on.
+  const visible: typeof rows = [];
+  for (const r of rows) {
+    if (!r.clientId) visible.push(r);
+    else
+      try {
+        await assertClientAccess(user, r.clientId);
+        visible.push(r);
+      } catch {
+        /* someone else's client: left out */
+      }
+  }
+  const out = await Promise.all(visible.map((r) => toDesignDTO({ ...r, doc: null })));
+  return out.map((d) => {
+    const { doc, ...rest } = d;
+    void doc;
+    return rest;
+  });
+}

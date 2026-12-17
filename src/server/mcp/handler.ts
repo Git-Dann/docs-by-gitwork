@@ -34,6 +34,7 @@ import { buildKnowledgeTools } from "@/server/mcp/knowledge-tools";
 import { buildPeopleTools } from "@/server/mcp/people-tools";
 import { buildBackstageTools } from "@/server/mcp/backstage-tools";
 import { buildHrTools } from "@/server/mcp/hr-tools";
+import { buildStudioTools } from "@/server/mcp/studio-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -4276,6 +4277,7 @@ const TOOLS: ToolDef[] = [
   ...buildPeopleTools({ textResult }),
   ...buildBackstageTools({ textResult, resolveClient }),
   ...buildHrTools({ textResult }),
+  ...buildStudioTools({ textResult, resolveClient }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

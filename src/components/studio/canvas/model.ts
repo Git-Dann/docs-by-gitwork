@@ -7,7 +7,7 @@
 // (brand, w, h) → Layer[] that seeds an on-brand arrangement. Once seeded, nothing is special about
 // a template's layers — they're ordinary editable layers.
 
-import type { StudioBrand } from "../brand";
+import type { StudioBrand } from "../brand-core";
 import { AA_NORMAL, contrastRatio, ensureContrast } from "@/lib/contrast";
 import { fontStack } from "../screenshots/config";
 import type { Fill } from "../screenshots/config";

@@ -707,6 +707,116 @@ const TOOLS: Tool[] = [
     examples: ["Set my timezone to Europe/London"],
   },
   {
+    name: "list_studio_options",
+    blurb: "What Studio can make: Canvas sizes and templates, fonts, App Screenshots store sizes, devices, layouts, backgrounds and languages, and App Icons shapes and platforms.",
+    examples: ["What sizes can Studio make?", "Which Canvas templates are there?"],
+  },
+  {
+    name: "list_studio_brands",
+    blurb: "The brands Studio can draw in: your house brand and every client with a design system.",
+    examples: ["Which clients can I make Studio designs for?"],
+  },
+  {
+    name: "get_studio_brand",
+    blurb: "A client's Studio brand: colours, fonts and weights, logos and background swatches.",
+    examples: ["What fonts and colours does Studio use for Wedge?"],
+  },
+  {
+    name: "list_studio_designs",
+    blurb: "Saved Studio designs for a client or the house brand: Canvas templates, App Screenshots and App Icons sets.",
+    examples: ["What Studio designs do we have for Wedge?", "List every App Icons set"],
+  },
+  {
+    name: "get_studio_design",
+    blurb: "One saved Studio design, layer by layer or scene by scene, and the whole design if you ask.",
+    examples: ["Show me the layers in the launch post"],
+  },
+  {
+    name: "create_studio_canvas",
+    blurb: "Make a Canvas design from a template, in a client's brand and at a size, with your own words. Download it from Studio.",
+    examples: ["Make an Instagram post for Wedge announcing the new course finder"],
+  },
+  {
+    name: "add_studio_layer",
+    blurb: "Add text, a shape or a picture to a Canvas design.",
+    examples: ["Add a 'Download now' line under the headline"],
+  },
+  {
+    name: "update_studio_layer",
+    blurb: "Change one layer of a Canvas design: words, font, colour, size, position, picture or order.",
+    examples: ["Make the headline bigger and accent-coloured"],
+  },
+  {
+    name: "remove_studio_layer",
+    blurb: "Take a layer out of a Canvas design.",
+    examples: ["Remove the logo from the quote card"],
+  },
+  {
+    name: "set_studio_background",
+    blurb: "Set a Canvas design's background, or an App Screenshots set's (or one scene's).",
+    examples: ["Put the launch post on the brand's dark gradient"],
+  },
+  {
+    name: "resize_studio_canvas",
+    blurb: "Re-lay a Canvas design at another size, in place or as a copy.",
+    examples: ["Make a LinkedIn banner version of the launch post"],
+  },
+  {
+    name: "rebrand_studio_canvas",
+    blurb: "Carry a Canvas design onto another client's brand, keeping your words and layout.",
+    examples: ["Make a copy of our hiring post in Wedge's brand"],
+  },
+  {
+    name: "check_studio_design",
+    blurb: "Studio's checks on a design: brand checks for Canvas, store checks for App Screenshots, artwork and platforms for App Icons.",
+    examples: ["Is the launch post on brand?", "Will the App Store accept these screenshots?"],
+  },
+  {
+    name: "create_studio_screenshots",
+    blurb: "Make an App Screenshots set: one scene per headline, in the brand, for the store sizes you choose.",
+    examples: ["Make App Store screenshots for Wedge with these five headlines"],
+  },
+  {
+    name: "update_studio_screenshots",
+    blurb: "Change an App Screenshots set: sizes, device, layout, background, headlines, scenes and the app's own screenshots.",
+    examples: ["Switch the set to the Pixel and add a Google Play feature graphic"],
+  },
+  {
+    name: "set_studio_translations",
+    blurb: "Write an App Screenshots set's headlines in another store language.",
+    examples: ["Add German headlines to the launch screenshots"],
+  },
+  {
+    name: "create_studio_icons",
+    blurb: "Make an App Icons set: name, backgrounds, artwork, dark mode and platforms.",
+    examples: ["Make an icon set for Wedge from this logo link, iOS and Android"],
+  },
+  {
+    name: "update_studio_icons",
+    blurb: "Change an App Icons set's name, backgrounds, artwork, dark mode or platforms.",
+    examples: ["Add the web favicons to the Wedge icon set"],
+  },
+  {
+    name: "save_studio_design",
+    blurb: "Save a whole Studio design you have written yourself, for any of the three kinds.",
+    examples: ["Save this Canvas doc as a template for Wedge"],
+  },
+  {
+    name: "update_studio_design",
+    blurb: "Rename a Studio design, or replace what it holds; pictures you leave as [image] are kept.",
+    examples: ["Rename the launch post to 'v2 launch'"],
+  },
+  {
+    name: "duplicate_studio_design",
+    blurb: "Copy a Studio design, under the same client or another one.",
+    examples: ["Copy the icon set to the house brand"],
+  },
+  {
+    name: "delete_studio_design",
+    blurb: "Delete a saved Studio design.",
+    examples: ["Delete the old v1 screenshots"],
+  },
+  {
     name: "search_knowledge",
     blurb:
       "Search everything Foundry knows about a client, or every client you can see: meetings, wiki pages, Pages, tasks and documents, by meaning as well as by words. The same search Dispatch uses; prices stay hidden unless you can see costs.",

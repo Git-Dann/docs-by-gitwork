@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 252 tools", tools.length === 252, `got ${tools.length}`);
+    check("returns 274 tools", tools.length === 274, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -238,6 +238,28 @@ console.log("tools/list");
       "unpublish_public_profile",
       "get_my_developer_details",
       "update_my_developer_details",
+      "list_studio_options",
+      "list_studio_brands",
+      "get_studio_brand",
+      "list_studio_designs",
+      "get_studio_design",
+      "create_studio_canvas",
+      "add_studio_layer",
+      "update_studio_layer",
+      "remove_studio_layer",
+      "set_studio_background",
+      "resize_studio_canvas",
+      "rebrand_studio_canvas",
+      "check_studio_design",
+      "create_studio_screenshots",
+      "update_studio_screenshots",
+      "set_studio_translations",
+      "create_studio_icons",
+      "update_studio_icons",
+      "save_studio_design",
+      "update_studio_design",
+      "duplicate_studio_design",
+      "delete_studio_design",
       "pulse_scan",
       "pulse_scan_result",
       "whoami",
