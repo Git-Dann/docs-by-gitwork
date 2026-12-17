@@ -59,6 +59,8 @@ interface BrandCtx {
   setSelectedSlug: (slug: string | null) => void;
   loadingDs: boolean;
   hasDesignSystem: boolean;
+  /** The client to Save to Drive for, when a client is picked and has a Drive folder linked (§408); else null. */
+  driveSlug: string | null;
 }
 const StudioBrandContext = createContext<BrandCtx | null>(null);
 const CLIENT_KEY = "gitwork.studio.client.v1";
@@ -106,6 +108,7 @@ export function StudioBrandProvider({ children }: { children: ReactNode }) {
     setSelectedSlug,
     loadingDs: ds.isFetching,
     hasDesignSystem: Boolean(tokens),
+    driveSlug: brand.source === "client" && selectedSlug && clients.find((c) => c.slug === selectedSlug)?.driveLinked ? selectedSlug : null,
   };
   return <StudioBrandContext.Provider value={value}>{children}</StudioBrandContext.Provider>;
 }

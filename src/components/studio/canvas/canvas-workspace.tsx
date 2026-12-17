@@ -5,13 +5,14 @@
 // toolbar to add text / image / shape and export. One artboard at a time; same brand baseline, same
 // html-to-image export pipeline as the other Studio modes. All state client-side, autosaved.
 
-import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, CommandLineIcon, PhotoIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, ArrowUpTrayIcon, ChevronDownIcon, CloudArrowUpIcon, ArrowUturnLeftIcon, ArrowUturnRightIcon, CommandLineIcon, PhotoIcon, PlusIcon, RectangleStackIcon } from "@heroicons/react/24/outline";
 import { Menu, MenuButton, MenuItem, MenuItems } from "@headlessui/react";
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { menuItem, menuPanel } from "../../ui/menu-styles";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
 import { btnPrimary, btnSecondary, Segmented } from "../studio-ui";
-import { exportAllZip, exportOne } from "../export";
+import { exportAllZip, exportOne, rasterizeAll, rasterizeOne } from "../export";
+import { uploadType, uploadsFrom, useDriveSave } from "../drive-save";
 import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
@@ -405,7 +406,11 @@ export function CanvasWorkspace() {
     [brand.fontLoadSpecs],
   );
 
-  const download = useCallback(async () => {
+  // Download, or (§408) Save to Drive: the same files either way.
+  const drive = useDriveSave();
+  type To = "download" | "drive";
+
+  const download = useCallback(async (to: To = "download") => {
     const node = exportRef.current;
     if (!node) return;
     api.setEditing(null);
@@ -413,15 +418,19 @@ export function CanvasWorkspace() {
     setBusy(true);
     try {
       await settle([node]);
-      await exportOne({ filename: `${baseName()}__${size.w}x${size.h}`, node, background: fillBase(api.doc.background) }, format, scale);
+      const target = { filename: `${baseName()}__${size.w}x${size.h}`, node, background: fillBase(api.doc.background) };
+      if (to === "drive") {
+        const file = await rasterizeOne(target, format, scale);
+        await drive.save([{ ...file, type: uploadType(file.name) }]);
+      } else await exportOne(target, format, scale);
     } finally {
       setBusy(false);
     }
-  }, [api, baseName, settle, size.w, size.h, format, scale]);
+  }, [api, baseName, settle, size.w, size.h, format, scale, drive]);
 
   // Several artboards in one zip, drawn off-screen at true size.
   const exportBatch = useCallback(
-    async (docs: CanvasDoc[], names: string[], zipName: string) => {
+    async (docs: CanvasDoc[], names: string[], zipName: string, to: To = "download") => {
       api.setEditing(null);
       api.select(null);
       setBusy(true);
@@ -435,40 +444,40 @@ export function CanvasWorkspace() {
         const nodes = batchRefs.current.slice(0, docs.length).filter((n): n is HTMLDivElement => !!n);
         if (nodes.length !== docs.length) throw new Error("The designs could not be drawn for export.");
         await settle(nodes);
-        await exportAllZip(
-          docs.map((d, i) => ({ filename: names[i], node: nodes[i], background: fillBase(d.background) })),
-          format,
-          scale,
-          zipName,
-          (done, total) => setProgress(`${done}/${total}`),
-        );
+        const targets = docs.map((d, i) => ({ filename: names[i], node: nodes[i], background: fillBase(d.background) }));
+        if (to === "drive") {
+          // Drive gets the images themselves, not a zip, so they can be opened and shared there.
+          await drive.save(uploadsFrom(await rasterizeAll(targets, format, scale, (done) => setProgress(`${done}/${targets.length}`))));
+        } else await exportAllZip(targets, format, scale, zipName, (done, total) => setProgress(`${done}/${total}`));
       } finally {
         setBatch(null);
         setProgress(null);
         setBusy(false);
       }
     },
-    [api, settle, format, scale],
+    [api, settle, format, scale, drive],
   );
 
-  const downloadAll = useCallback(() => {
+  const downloadAll = useCallback((to: To = "download") => {
     const docs = CANVAS_SIZES.map((s) => adaptDoc(api.doc, s.id));
     const base = baseName();
     return exportBatch(
       docs,
       docs.map((d) => `${base}__${sizeById(d.sizeId).w}x${sizeById(d.sizeId).h}`),
       `${base}__all-sizes.zip`,
+      to,
     );
   }, [api.doc, baseName, exportBatch]);
 
   // A carousel: every slide, numbered in order, at this size.
-  const downloadSlides = useCallback(() => {
+  const downloadSlides = useCallback((to: To = "download") => {
     const base = baseName();
     const pad = String(api.slides.length).length < 2 ? 2 : String(api.slides.length).length;
     return exportBatch(
       api.slides,
       api.slides.map((_, i) => `${base}__${String(i + 1).padStart(pad, "0")}__${size.w}x${size.h}`),
       `${base}__carousel.zip`,
+      to,
     );
   }, [api.slides, baseName, exportBatch, size.w, size.h]);
 
@@ -504,6 +513,39 @@ export function CanvasWorkspace() {
           </span>
           <Segmented value={format} options={[{ value: "png", label: "PNG" }, { value: "jpeg", label: "JPEG" }]} onChange={setFormat} />
           <Segmented value={scale} options={[{ value: 1, label: "1×" }, { value: 2, label: "2×" }]} onChange={setScale} />
+          {drive.available ? (
+            <Menu>
+              <MenuButton className={btnSecondary} disabled={busy} title={`Save to ${brand.name}'s Drive, in Creatives / Social`}>
+                <CloudArrowUpIcon className="h-4 w-4" />
+                {drive.progress ? `Saving ${drive.progress}` : "Save to Drive"}
+                <ChevronDownIcon className="h-3.5 w-3.5 opacity-80" />
+              </MenuButton>
+              <MenuItems anchor="bottom end" className={menuPanel + " mt-1.5 w-[260px]"}>
+                <MenuItem>
+                  <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void download("drive")}>
+                    <span>{api.slides.length > 1 ? "This slide" : "This size"}</span>
+                    <span className="text-[11px] text-[var(--text-4)]">
+                      {size.label} · {size.w} × {size.h}
+                    </span>
+                  </button>
+                </MenuItem>
+                {api.slides.length > 1 ? (
+                  <MenuItem>
+                    <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void downloadSlides("drive")}>
+                      <span>All slides</span>
+                      <span className="text-[11px] text-[var(--text-4)]">{api.slides.length} images, numbered in order</span>
+                    </button>
+                  </MenuItem>
+                ) : null}
+                <MenuItem>
+                  <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void downloadAll("drive")}>
+                    <span>All sizes</span>
+                    <span className="text-[11px] text-[var(--text-4)]">{CANVAS_SIZES.length} images, each re-laid to fit</span>
+                  </button>
+                </MenuItem>
+              </MenuItems>
+            </Menu>
+          ) : null}
           <Menu>
             <MenuButton className={btnPrimary} disabled={busy}>
               {busy ? <ArrowUpTrayIcon className="h-4 w-4 animate-pulse" /> : <ArrowDownTrayIcon className="h-4 w-4" />}
@@ -512,7 +554,7 @@ export function CanvasWorkspace() {
             </MenuButton>
             <MenuItems anchor="bottom end" className={menuPanel + " mt-1.5 w-[260px]"}>
               <MenuItem>
-                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={download}>
+                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void download()}>
                   <span>{api.slides.length > 1 ? "This slide" : "This size"}</span>
                   <span className="text-[11px] text-[var(--text-4)]">
                     {size.label} · {size.w} × {size.h}
@@ -521,14 +563,14 @@ export function CanvasWorkspace() {
               </MenuItem>
               {api.slides.length > 1 ? (
                 <MenuItem>
-                  <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={downloadSlides}>
+                  <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void downloadSlides()}>
                     <span>All slides (.zip)</span>
                     <span className="text-[11px] text-[var(--text-4)]">{api.slides.length} slides, numbered in order</span>
                   </button>
                 </MenuItem>
               ) : null}
               <MenuItem>
-                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={downloadAll}>
+                <button type="button" className={menuItem + " flex-col items-start gap-0.5"} onClick={() => void downloadAll()}>
                   <span>All sizes (.zip)</span>
                   <span className="text-[11px] text-[var(--text-4)]">
                     {api.slides.length > 1 ? "This slide, " : ""}

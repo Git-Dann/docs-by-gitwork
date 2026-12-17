@@ -51,10 +51,15 @@ function downloadBytes(bytes: Uint8Array, filename: string, type: string): void 
 
 const tick = () => new Promise((r) => setTimeout(r, 0));
 
+/** One artboard as a named file, without downloading it (Save to Drive sends this instead, §408). */
+export async function rasterizeOne(target: ExportTarget, format: ExportFormat, scale: ExportScale): Promise<{ name: string; bytes: Uint8Array }> {
+  return { name: `${target.filename}__${scale}x.${ext(format)}`, bytes: await rasterize(target.node, format, scale, target.background) };
+}
+
 /** Export a single artboard. */
 export async function exportOne(target: ExportTarget, format: ExportFormat, scale: ExportScale): Promise<void> {
-  const bytes = await rasterize(target.node, format, scale, target.background);
-  downloadBytes(bytes, `${target.filename}__${scale}x.${ext(format)}`, mime(format));
+  const { name, bytes } = await rasterizeOne(target, format, scale);
+  downloadBytes(bytes, name, mime(format));
 }
 
 /**
@@ -88,7 +93,11 @@ export async function rasterizeAll(
   return files;
 }
 
+/** A zip of the files, stored not deflated: PNG/JPEG are already compressed, so deflate wastes time for no gain. */
+export function zipBytes(files: Record<string, Uint8Array>): Uint8Array {
+  return zipSync(files, { level: 0 });
+}
+
 export function downloadZip(files: Record<string, Uint8Array>, zipName: string): void {
-  // level 0 (store) — PNG/JPEG are already compressed, so deflate wastes time for no gain.
-  downloadBytes(zipSync(files, { level: 0 }), zipName, "application/zip");
+  downloadBytes(zipBytes(files), zipName, "application/zip");
 }

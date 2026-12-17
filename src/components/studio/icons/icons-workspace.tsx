@@ -6,14 +6,15 @@
 // tinted appearances. Download builds drop-in iOS + Android asset catalogs (see export-icons.ts).
 // Hidden 1024px master nodes are the rasterization source. Client-side + autosaved to localStorage.
 
-import { ArrowDownTrayIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, CloudArrowUpIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { BackgroundEditor, Slider } from "../controls";
 import { brandBackgroundSwatches, useStudioBrand } from "../brand";
 import { clientKeyOf } from "../canvas/templates-store";
 import { SavedDesignsButton } from "../saved-designs";
 import { btnPrimary, btnSecondary, Field, RailTabs, Segmented, Toggle } from "../studio-ui";
-import { exportIcons } from "./export-icons";
+import { buildIconZip, exportIcons } from "./export-icons";
+import { useDriveSave } from "../drive-save";
 import { IconArt } from "./icon-art";
 import { ShapePreview } from "./shape-preview";
 import { HomeScreenPreview, SafeZoneOverlay, SmallSizes, type IconLook } from "./icon-previews";
@@ -156,7 +157,9 @@ export function IconsWorkspace() {
     return rows;
   }, [state.light.fill, state.dark.fill, state.tinted, state.foreground, darkImage, darkFilter]);
 
-  const doDownload = useCallback(async () => {
+  // Download, or (§408) Save to Drive: the same catalog zip either way.
+  const drive = useDriveSave();
+  const doDownload = useCallback(async (to: "download" | "drive" = "download") => {
     if (!state.foreground) return;
     const nodes: Record<string, HTMLElement> = {};
     for (const [k, el] of nodeRefs.current.entries()) nodes[k] = el;
@@ -165,12 +168,17 @@ export function IconsWorkspace() {
     try {
       await document.fonts.ready;
       const base = fillBase(state.light.fill);
-      await exportIcons(nodes, { tinted: state.tinted, platforms: state.platforms, web: { appName: state.appName, themeColor: base, backgroundColor: base } }, (done, total) => setProgress({ done, total }));
+      const opts = { tinted: state.tinted, platforms: state.platforms, web: { appName: state.appName, themeColor: base, backgroundColor: base } };
+      const onProgress = (done: number, total: number) => setProgress({ done, total });
+      if (to === "drive") {
+        const name = `${(state.appName || "app").trim().replace(/[^\w .-]+/g, "").slice(0, 60) || "app"} icons.zip`;
+        await drive.save([{ name, bytes: await buildIconZip(nodes, opts, onProgress), type: "application/zip" }]);
+      } else await exportIcons(nodes, opts, onProgress);
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [state.foreground, state.tinted, state.platforms, state.appName, state.light.fill]);
+  }, [state.foreground, state.tinted, state.platforms, state.appName, state.light.fill, drive]);
 
   const anyPlatform = Object.values(state.platforms).some(Boolean);
   const lookOf = (st: IconState, which: "light" | "dark"): IconLook => {
@@ -284,7 +292,19 @@ export function IconsWorkspace() {
               current={state}
               onOpen={(d) => setState(normalizeIconState(d))}
             />
-            <button type="button" className={btnPrimary} disabled={busy || !state.foreground || !anyPlatform} onClick={doDownload}>
+            {drive.available ? (
+              <button
+                type="button"
+                className={btnSecondary}
+                disabled={busy || !state.foreground || !anyPlatform}
+                onClick={() => void doDownload("drive")}
+                title={`Save the catalogs to ${brand.name}'s Drive, in Creatives / Social`}
+              >
+                <CloudArrowUpIcon className="h-4 w-4" />
+                {drive.progress ? `Saving ${drive.progress}` : "Save to Drive"}
+              </button>
+            ) : null}
+            <button type="button" className={btnPrimary} disabled={busy || !state.foreground || !anyPlatform} onClick={() => void doDownload()}>
               <ArrowDownTrayIcon className="h-4 w-4" />
               {busy && progress ? `${progress.done}/${progress.total}…` : "Download catalogs"}
             </button>
