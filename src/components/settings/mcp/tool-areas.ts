@@ -17,11 +17,20 @@ export const TOOL_AREAS: ToolArea[] = [
   },
   // §375: one search over what Foundry knows, the one Dispatch uses; §374: a client's facts and decisions.
   { id: "search", label: "Search and facts", match: /^(search_knowledge|get_client_facts)$/ },
-  // §405: leave, the team calendar and HR's employee records.
-  { id: "people", label: "People, leave and calendar", match: /leave|staff|team_calendar|employment|hr_overview/ },
+  // §405–§406: Backstage (leave, absences and cover, expenses, the team calendar) and HR's records.
+  {
+    id: "backstage",
+    label: "Backstage: leave, absences, expenses and calendar",
+    match: /leave|absence|cover_options|client_covers|expense|team_calendar|calendar_|staffing_alerts|availability_digest|delivery_timeline|public_holidays/,
+  },
+  {
+    id: "people",
+    label: "People and HR",
+    match: /^(?!.*staffing_alerts).*(staff|employment|hr_overview|supplier|public_profile|developer_details)/,
+  },
   // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
   { id: "dispatch", label: "Dispatch", match: /dispatch/ },
-  { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*dispatch).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
+  { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*(dispatch|delivery_timeline)).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
   {
     id: "requests",
     label: "Requests",
@@ -90,6 +99,30 @@ const TITLE_OVERRIDES: Record<string, string> = {
   get_staff_record: "Read a Staff record",
   update_staff_record: "Edit a Staff record",
   request_staff_document: "Ask for an HR document",
+  get_leave_request: "Read a leave request",
+  mark_absence: "Mark someone out",
+  end_absence_cover: "End a cover",
+  list_cover_options: "List cover options",
+  list_client_covers: "List a client's covers",
+  submit_expense: "Claim an expense",
+  review_expense: "Review an expense",
+  get_staffing_alerts: "Read staffing alerts",
+  set_leave_approver: "Choose who approves leave",
+  get_availability_digest: "Read the who's-off post channel",
+  set_availability_digest: "Set the who's-off post channel",
+  get_delivery_timeline: "Read the delivery timeline",
+  list_calendar_connections: "List connected calendars",
+  get_calendar_events: "Read calendar events",
+  get_staff_activity: "Read someone's activity",
+  get_staff_access_log: "Read an HR access log",
+  add_staff_document_link: "Add an HR document link",
+  update_staff_document: "Edit or review an HR document",
+  delete_staff_document: "Delete an HR document",
+  retry_staff_document_drive_copy: "Retry an HR document's Drive copy",
+  get_staff_document_settings: "Read HR document settings",
+  update_staff_document_settings: "Edit HR document settings",
+  get_my_developer_details: "Read your developer details",
+  update_my_developer_details: "Edit your developer details",
 };
 
 /** The verb a person would use, for the API verbs that aren't one. */

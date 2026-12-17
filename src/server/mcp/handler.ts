@@ -32,6 +32,8 @@ import { DOCUMENT_TOOLS } from "@/server/mcp/document-tools";
 import { buildDispatchTools } from "@/server/mcp/dispatch-tools";
 import { buildKnowledgeTools } from "@/server/mcp/knowledge-tools";
 import { buildPeopleTools } from "@/server/mcp/people-tools";
+import { buildBackstageTools } from "@/server/mcp/backstage-tools";
+import { buildHrTools } from "@/server/mcp/hr-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -4272,6 +4274,8 @@ const TOOLS: ToolDef[] = [
   ...buildKnowledgeTools({ resolveClient, textResult }),
   // Leave, the team calendar and HR's employee records (§405), the Backstage and Staff gates.
   ...buildPeopleTools({ textResult }),
+  ...buildBackstageTools({ textResult, resolveClient }),
+  ...buildHrTools({ textResult }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

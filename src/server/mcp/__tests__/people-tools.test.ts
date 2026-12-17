@@ -178,7 +178,7 @@ describe("wiring", () => {
       const mod = mcpToolModule(t.name);
       expect(["backstage", "codeclear"], t.name).toContain(mod);
       expect(mcpToolUse(t.name), t.name).toBe(/^(list|get)_/.test(t.name) ? "read" : "write");
-      expect(areaOf(t.name).id, t.name).toBe("people");
+      expect(areaOf(t.name).id, t.name).toBe(mcpToolModule(t.name) === "backstage" ? "backstage" : "people");
     }
     expect(mcpToolModule("get_team_calendar")).toBe("backstage");
     expect(mcpToolModule("list_staff_documents")).toBe("codeclear");

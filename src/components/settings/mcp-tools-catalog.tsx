@@ -502,6 +502,211 @@ const TOOLS: Tool[] = [
     examples: ["What does HR need to deal with this month?", "Which records are missing details?"],
   },
   {
+    name: "get_leave_request",
+    blurb: "One leave request in full: dates, working days, status, reason and who decided it.",
+    examples: ["Show me the details of Harry's December leave request"],
+  },
+  {
+    name: "list_absences",
+    blurb: "Who's out today, or across a month: away, ill, working from home or at an appointment, with any cover arranged.",
+    examples: ["Who's out today?", "Who was off ill in November?"],
+  },
+  {
+    name: "mark_absence",
+    blurb: "Mark someone away, ill, working from home or at an appointment, for a day or a run of days, and arrange a developer to cover a client.",
+    examples: ["Mark me WFH tomorrow", "Hamza is ill today, Waqar covers Big Wedge"],
+  },
+  {
+    name: "end_absence_cover",
+    blurb: "End a cover early, so the work goes back to the person who was out.",
+    examples: ["Hamza's back, end his cover"],
+  },
+  {
+    name: "delete_absence",
+    blurb: "Remove an absence marked by mistake, undoing any cover.",
+    examples: ["Delete the absence I marked for Harry today"],
+  },
+  {
+    name: "list_cover_options",
+    blurb: "The clients someone has open work on, to arrange cover while they're out.",
+    examples: ["Which clients would need cover if Waqar is off?"],
+  },
+  {
+    name: "list_client_covers",
+    blurb: "The covers running on a client right now.",
+    examples: ["Is anyone covering on Pollen this week?"],
+  },
+  {
+    name: "list_expenses",
+    blurb: "Expense claims, your own or everyone's if you review them, by status, with totals.",
+    examples: ["What expenses are waiting for review?", "How much has Siân claimed this year?"],
+  },
+  {
+    name: "get_expense",
+    blurb: "One expense claim in full.",
+    examples: ["Show me that train fare claim"],
+  },
+  {
+    name: "submit_expense",
+    blurb: "Claim an expense: amount, currency, category, date, vendor and notes. The receipt goes on in Backstage.",
+    examples: ["Claim £42.50 for the train to London today, travel"],
+  },
+  {
+    name: "update_expense",
+    blurb: "Change an expense claim before it's reviewed.",
+    examples: ["Change my last claim to £45"],
+  },
+  {
+    name: "delete_expense",
+    blurb: "Withdraw an expense claim before it's reviewed.",
+    examples: ["Withdraw my duplicate software claim"],
+  },
+  {
+    name: "review_expense",
+    blurb: "Approve, reject or mark an expense claim as reimbursed, with a note.",
+    examples: ["Approve Siân's train fare", "Mark Dan's laptop claim as reimbursed"],
+  },
+  {
+    name: "get_staffing_alerts",
+    blurb: "Leave coming up, public holidays and who they affect, and days when several people are off at once.",
+    examples: ["Any staffing clashes in the next month?"],
+  },
+  {
+    name: "set_leave_approver",
+    blurb: "Let someone approve leave, or take it away. Admins only.",
+    examples: ["Let Siân approve leave"],
+  },
+  {
+    name: "get_availability_digest",
+    blurb: "Which Slack channel gets the morning post of who's off today.",
+    examples: ["Where does the who's-off post go?"],
+  },
+  {
+    name: "set_availability_digest",
+    blurb: "Choose the Slack channel for the morning who's-off post, or turn it off. Admins only.",
+    examples: ["Send the who's-off post to #general"],
+  },
+  {
+    name: "get_delivery_timeline",
+    blurb: "What each client is working on across a month: feature blocks with progress, and milestones. Admins only.",
+    examples: ["What's every client delivering in January?"],
+  },
+  {
+    name: "list_calendar_connections",
+    blurb: "Whose Google Calendar can be overlaid on the team calendar.",
+    examples: ["Whose calendars can I see?"],
+  },
+  {
+    name: "get_calendar_events",
+    blurb: "Events from connected Google Calendars for a month, by person.",
+    examples: ["What's on Harry's calendar this month?"],
+  },
+  {
+    name: "get_public_holidays",
+    blurb: "Public holidays for a country, or the team's countries, over a year or dates.",
+    examples: ["What are the UK bank holidays next year?", "Any holidays in Pakistan in March?"],
+  },
+  {
+    name: "create_staff_record",
+    blurb: "Add someone to Staff, link a record to a login, or make your own.",
+    examples: ["Add Jo Smith to Staff as a contractor starting 5 January"],
+  },
+  {
+    name: "archive_staff_record",
+    blurb: "Archive the record of someone who has left, or bring it back.",
+    examples: ["Archive the old record for the summer intern"],
+  },
+  {
+    name: "merge_staff_records",
+    blurb: "Merge two Staff records for the same person into one.",
+    examples: ["Merge the two Shahab records"],
+  },
+  {
+    name: "delete_staff_record",
+    blurb: "Delete a Staff record made by mistake (refused for anyone with history).",
+    examples: ["Delete the duplicate record for Waqar with no login"],
+  },
+  {
+    name: "get_staff_activity",
+    blurb: "What someone has been doing: tasks completed, placements, upcoming leave and allowance.",
+    examples: ["What has Hassaan worked on this quarter?"],
+  },
+  {
+    name: "get_staff_access_log",
+    blurb: "Who looked at someone's personal details and what changed, by field. HR only.",
+    examples: ["Who has looked at Dan's personal details?"],
+  },
+  {
+    name: "add_staff_document_link",
+    blurb: "Put a Google Drive document on someone's record, with expiry and visibility. HR only.",
+    examples: ["Add Dan's contract from this Drive link"],
+  },
+  {
+    name: "update_staff_document",
+    blurb: "Accept or send back an upload, or change a document's title, expiry or visibility. HR only.",
+    examples: ["Accept Harry's right to work upload"],
+  },
+  {
+    name: "delete_staff_document",
+    blurb: "Delete a document from someone's record. HR only.",
+    examples: ["Delete the old NDA on Waqar's record"],
+  },
+  {
+    name: "retry_staff_document_drive_copy",
+    blurb: "Retry copying a document to Google Drive. HR only.",
+    examples: ["Retry the Drive copy that failed"],
+  },
+  {
+    name: "get_staff_document_settings",
+    blurb: "Which document types people upload themselves, and whether files copy to Drive. HR only.",
+    examples: ["Can people upload their own fit notes?"],
+  },
+  {
+    name: "update_staff_document_settings",
+    blurb: "Change which document types people upload themselves, and the Drive copy. HR only.",
+    examples: ["Let people upload their own certificates"],
+  },
+  {
+    name: "list_suppliers",
+    blurb: "The companies people are supplied through, with renewals and headcount. HR only.",
+    examples: ["When does our supplier agreement renew?"],
+  },
+  {
+    name: "create_supplier",
+    blurb: "Add a supplier company. HR only.",
+    examples: ["Add Acme Dev Ltd as a supplier in Pakistan"],
+  },
+  {
+    name: "update_supplier",
+    blurb: "Change a supplier's details, or archive it. HR only.",
+    examples: ["Set the supplier agreement renewal to 1 April"],
+  },
+  {
+    name: "get_public_profile",
+    blurb: "Someone's public profile page: what it says, whether it's live, and what's missing.",
+    examples: ["What's missing from my public profile?"],
+  },
+  {
+    name: "update_public_profile",
+    blurb: "Edit a public profile page: headline, bio, links, achievements, testimonials.",
+    examples: ["Update my profile headline to Head of Product"],
+  },
+  {
+    name: "unpublish_public_profile",
+    blurb: "Take someone's public profile page down.",
+    examples: ["Take down the old profile page for the intern"],
+  },
+  {
+    name: "get_my_developer_details",
+    blurb: "Your GitHub handle, stacks, location and timezone on Staff.",
+    examples: ["What's my GitHub handle on Foundry?"],
+  },
+  {
+    name: "update_my_developer_details",
+    blurb: "Fill in your own GitHub handle, stacks, location and timezone.",
+    examples: ["Set my timezone to Europe/London"],
+  },
+  {
     name: "search_knowledge",
     blurb:
       "Search everything Foundry knows about a client, or every client you can see: meetings, wiki pages, Pages, tasks and documents, by meaning as well as by words. The same search Dispatch uses; prices stay hidden unless you can see costs.",
