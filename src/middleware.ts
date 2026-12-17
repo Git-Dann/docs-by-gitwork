@@ -280,7 +280,7 @@ export default auth(async (req) => {
     }
     if (!req.auth) {
       const loginUrl = new URL("/login", req.url);
-      loginUrl.searchParams.set("callbackUrl", pathname);
+      loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
       return NextResponse.redirect(loginUrl);
     }
 
@@ -293,7 +293,7 @@ export default auth(async (req) => {
     const tokenVersion = (req.auth.user as any)?.sessionVersion;
     if (tokenVersion !== SESSION_VERSION) {
       const loginUrl = new URL("/login", req.url);
-      loginUrl.searchParams.set("callbackUrl", pathname);
+      loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);
       // Hint to the login page why we bounced — useful for debug and for showing a one-time
       // notice ("Please sign in again to keep your account secure").
       loginUrl.searchParams.set("reason", "session_expired");

@@ -1,6 +1,7 @@
 import { notFound, redirect } from "next/navigation";
 import { cookies, headers } from "next/headers";
 import { isUnfurlBot } from "@/lib/unfurl-bots";
+import { cleanDeepLink, deepLinkQuery } from "@/lib/wiki-forward";
 import { SIZE } from "@/lib/og/constants";
 import {
   WIKI_SHARE_SECTION_LABELS,
@@ -78,10 +79,14 @@ export default async function PublicWikiPage({
   searchParams,
 }: {
   params: Promise<{ slug: string; token: string }>;
-  searchParams: Promise<{ section?: string }>;
+  searchParams: Promise<{ section?: string; page?: string; at?: string }>;
 }) {
   const { slug, token } = await params;
-  const { section } = await searchParams;
+  const sp = await searchParams;
+  const { section } = sp;
+  // Where in the wiki the link points (§399): the section, a page in Pages and a heading on it.
+  // Carried through every redirect below, so signing in never drops it.
+  const deep = cleanDeepLink({ section: sp.section ?? null, page: sp.page ?? null, at: sp.at ?? null });
   // Course requests, the Board's cards and the code's file contents load on their own once the
   // page is open (§140).
   const resolved = await resolvePublicWiki(token, { courseRequests: false, board: false, code: false });
@@ -90,7 +95,7 @@ export default async function PublicWikiPage({
   // The token is the source of truth; canonicalise the readable slug in the URL
   // (forgiving of a stale or wrong slug — e.g. after a client rename).
   if (resolved.wiki.clientSlug !== slug) {
-    redirect(`/wiki/${resolved.wiki.clientSlug}/${token}${section ? `?section=${encodeURIComponent(section)}` : ""}`);
+    redirect(`/wiki/${resolved.wiki.clientSlug}/${token}${deepLinkQuery(deep)}`);
   }
 
   const { onlySection } = resolved;
@@ -116,7 +121,7 @@ export default async function PublicWikiPage({
           </main>
         );
       }
-      const next = `/wiki/${slug}/${token}${section ? `?section=${encodeURIComponent(section)}` : ""}`;
+      const next = `/wiki/${slug}/${token}${deepLinkQuery(deep)}`;
       redirect(`/portal/login?next=${encodeURIComponent(next)}`);
     }
   }
@@ -170,6 +175,8 @@ export default async function PublicWikiPage({
           wiki={wiki}
           onlySection={onlySection}
           initialSection={section ?? null}
+          initialPage={deep.page}
+          initialAt={deep.at}
           token={token}
           invoices={invoices}
         />
