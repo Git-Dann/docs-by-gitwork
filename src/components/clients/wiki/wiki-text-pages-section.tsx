@@ -13,9 +13,14 @@
  *
  * Two people on one page: a save carries the version it started from, and the server refuses it
  * (409) if someone saved in between, so nobody's words are silently overwritten.
+ *
+ * Links (§399): the open page goes in the address (`?page=`), each page has "Copy link", and each
+ * heading (an FAQ question too) has a small link of its own (`?at=`). All of them give the
+ * `/wiki/<client>?section=pages&page=…&at=…` link that opens here for the team and the client
+ * alike (src/lib/wiki-forward.ts). A link to a heading scrolls to it, opening a question it names.
  */
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUturnLeftIcon, DocumentTextIcon, LockClosedIcon, PencilSquareIcon, PlusIcon, QuestionMarkCircleIcon, TrashIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn, formatRelative } from "@/lib/format";
@@ -26,6 +31,10 @@ import { WikiPageActions } from "./wiki-page-header";
 import { WikiTextPageEditor } from "./wiki-text-page-editor";
 import { FAQ_TEMPLATE } from "@/lib/wiki-pages/faq-template";
 import { plainQuestion, splitQuestions } from "@/lib/wiki-pages/faq-accordion";
+import { anchorElementId, anchorsInOrder } from "@/lib/wiki-pages/anchors";
+import { wikiHeadingTexts } from "@/lib/wiki-markdown";
+import { wikiPageLink } from "@/lib/wiki-forward";
+import { useCopyWikiLink, WikiCopyLinkButton, WikiHeadingLink } from "./wiki-copy-link";
 import type { WikiTextPage, WikiTextPagesSection } from "@/types/wiki-text-pages";
 
 export type TextPagesTarget = { mode: "public"; token: string } | { mode: "internal"; slug: string };
@@ -48,17 +57,56 @@ export function WikiTextPagesSection({
   section,
   target,
   audience,
+  linkSlug,
+  initialPageId = null,
+  initialAnchor = null,
 }: {
   section: WikiTextPagesSection;
   target: TextPagesTarget;
   audience: "client" | "team";
+  /** The client's slug, for "Copy link" (§399). */
+  linkSlug: string;
+  /** A shared link's page (`?page=`) and heading on it (`?at=`). */
+  initialPageId?: string | null;
+  initialAnchor?: string | null;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
+  const copyLink = useCopyWikiLink();
   const [pages, setPages] = useState<WikiTextPage[]>(section.pages);
   useEffect(() => setPages(section.pages), [section.pages]);
-  const [openId, setOpenId] = useState<string | null>(section.pages[0]?.id ?? null);
+  const [openId, setOpenId] = useState<string | null>(
+    initialPageId && section.pages.some((p) => p.id === initialPageId) ? initialPageId : section.pages[0]?.id ?? null,
+  );
   const open = pages.find((p) => p.id === openId) ?? pages[0] ?? null;
+  // The heading a shared link named, until someone opens another page.
+  const [anchor, setAnchor] = useState<string | null>(initialPageId && openId === initialPageId ? initialAnchor : null);
+  // Where the link landed, scrolled to once. Copying a heading's link later changes `anchor` (the
+  // address follows it) but never scrolls the page out from under the reader.
+  const [landing] = useState(anchor);
+
+  // The open page (and the heading, while it stands) go in the address, so a link copied from the
+  // browser opens here too. Only while Pages is the page on show: this component is.
+  useEffect(() => {
+    if (!open) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("page", open.id);
+    if (anchor) url.searchParams.set("at", anchor);
+    else url.searchParams.delete("at");
+    if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
+  }, [open, anchor]);
+
+  const choosePage = (id: string) => {
+    setOpenId(id);
+    setAnchor(null);
+  };
+  const linkTo = (page: WikiTextPage, at?: string) => wikiPageLink(window.location.origin, linkSlug, page.id, at);
+  const linkNote = (page: WikiTextPage) =>
+    page.teamOnly
+      ? "A team-only page: only the Gitwork team can open it."
+      : audience === "team"
+        ? "It opens here for the Gitwork team and for the client's signed-in users."
+        : "It opens here for anyone who can sign in to this wiki.";
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -73,7 +121,7 @@ export function WikiTextPagesSection({
     try {
       const { page } = await apiFetch<{ page: WikiTextPage }>(baseUrl(target), send("POST", start));
       place(page);
-      setOpenId(page.id);
+      choosePage(page.id);
       setEditing(true);
       touched();
     } catch (err) {
@@ -153,7 +201,7 @@ export function WikiTextPagesSection({
                     type="button"
                     onClick={() => {
                       if (editing && p.id !== open?.id && !window.confirm("Leave without saving your changes?")) return;
-                      setOpenId(p.id);
+                      choosePage(p.id);
                       setEditing(false);
                     }}
                     aria-current={p.id === open?.id ? "page" : undefined}
@@ -175,7 +223,7 @@ export function WikiTextPagesSection({
             value={open?.id ?? ""}
             onChange={(e) => {
               if (editing && !window.confirm("Leave without saving your changes?")) return;
-              setOpenId(e.target.value);
+              choosePage(e.target.value);
               setEditing(false);
             }}
           >
@@ -219,13 +267,24 @@ export function WikiTextPagesSection({
                       {open.updatedByName ? ` by ${open.updatedByName}` : ""}
                     </p>
                   </div>
-                  <button type="button" className="app-button app-button-secondary app-button-sm inline-flex items-center gap-1.5" onClick={() => setEditing(true)} data-text-page-edit>
-                    <PencilSquareIcon className="h-4 w-4" />
-                    Edit
-                  </button>
+                  <div className="flex shrink-0 items-center gap-2">
+                    <WikiCopyLinkButton url={() => linkTo(open)} note={linkNote(open)} title="Copy a link that opens on this page" />
+                    <button type="button" className="app-button app-button-secondary app-button-sm inline-flex items-center gap-1.5" onClick={() => setEditing(true)} data-text-page-edit>
+                      <PencilSquareIcon className="h-4 w-4" />
+                      Edit
+                    </button>
+                  </div>
                 </header>
                 {open.content.trim() ? (
-                  <PageBody content={open.content} />
+                  <PageBody
+                    key={open.id}
+                    content={open.content}
+                    target={open.id === initialPageId ? landing : null}
+                    onCopyHeading={(at) => {
+                      setAnchor(at);
+                      void copyLink(linkTo(open, at), linkNote(open));
+                    }}
+                  />
                 ) : (
                   <p className="py-6 text-[13px] italic text-[var(--text-4)]">This page is empty. Choose Edit to write it.</p>
                 )}
@@ -236,7 +295,7 @@ export function WikiTextPagesSection({
       )}
 
       {audience === "team" && target.mode === "internal" ? (
-        <DeletedPages slug={target.slug} onRestored={(page) => { place(page); setOpenId(page.id); touched(); }} />
+        <DeletedPages slug={target.slug} onRestored={(page) => { place(page); choosePage(page.id); touched(); }} />
       ) : null}
     </div>
   );
@@ -407,19 +466,75 @@ function DeletedPages({ slug, onRestored }: { slug: string; onRestored: (page: W
  * ending in "?") folds open to show its answer. Closed by default, so an FAQ reads as a list of
  * questions; each row is a native <details>, so it works with the keyboard and without script.
  */
-function PageBody({ content }: { content: string }) {
+function PageBody({
+  content,
+  target,
+  onCopyHeading,
+}: {
+  content: string;
+  /** The heading a shared link named: scrolled to, and opened if it is a question. */
+  target: string | null;
+  onCopyHeading: (anchor: string) => void;
+}) {
   const chunks = useMemo(() => splitQuestions(content), [content]);
+  // Every heading's anchor, in reading order across the whole page (§399): a text chunk's H1–H3s,
+  // then a question block's questions, so two headings with the same words never share one.
+  const anchors = useMemo(() => {
+    const texts = chunks.flatMap((c) => (c.kind === "text" ? wikiHeadingTexts(c.markdown) : c.items.map((it) => it.question)));
+    const all = anchorsInOrder(texts);
+    let n = 0;
+    return chunks.map((c) => {
+      const count = c.kind === "text" ? wikiHeadingTexts(c.markdown).length : c.items.length;
+      const ids = all.slice(n, n + count);
+      n += count;
+      return ids;
+    });
+  }, [chunks]);
+
+  // Arriving on a heading: scroll to it once, opening its question, and mark it for a moment.
+  const root = useRef<HTMLDivElement>(null);
+  const landed = useRef<string | null>(null);
+  useEffect(() => {
+    if (!target || landed.current === target) return;
+    const el = root.current?.querySelector<HTMLElement>(`#${CSS.escape(anchorElementId(target))}`);
+    if (!el) return;
+    landed.current = target;
+    const fold = el.closest("details");
+    if (fold) fold.open = true;
+    el.scrollIntoView({ block: "start", behavior: "smooth" });
+    el.setAttribute("data-wiki-landed", "");
+    const t = window.setTimeout(() => el.removeAttribute("data-wiki-landed"), 2400);
+    return () => window.clearTimeout(t);
+  }, [target]);
+
   return (
-    <div className="min-w-0 space-y-4 break-words">
+    <div ref={root} className="min-w-0 space-y-4 break-words">
       {chunks.map((chunk, i) =>
         chunk.kind === "text" ? (
-          <WikiMarkdown key={i} content={chunk.markdown} className="min-w-0 break-words" />
+          <WikiMarkdown
+            key={i}
+            content={chunk.markdown}
+            className="min-w-0 break-words"
+            anchors={{
+              ids: anchors[i],
+              elementId: anchorElementId,
+              link: (id, text) => <WikiHeadingLink label={plainQuestion(text)} onCopy={() => onCopyHeading(id)} />,
+            }}
+          />
         ) : (
           <div key={i} className="divide-y divide-[var(--border-1)] border-y border-[var(--border-1)]" data-text-page-faq>
             {chunk.items.map((item, j) => (
               <details key={j} className="group">
-                <summary className="flex cursor-pointer list-none items-start gap-3 py-3 text-[15px] font-semibold text-[var(--text-1)] hover:text-[var(--accent)] [&::-webkit-details-marker]:hidden">
-                  <span className="min-w-0 flex-1">{plainQuestion(item.question)}</span>
+                <summary
+                  id={anchors[i][j] ? anchorElementId(anchors[i][j]) : undefined}
+                  className="group/h flex scroll-mt-24 cursor-pointer list-none items-start gap-3 py-3 text-[15px] font-semibold text-[var(--text-1)] hover:text-[var(--accent)] [&::-webkit-details-marker]:hidden"
+                >
+                  <span className="min-w-0 flex-1">
+                    {plainQuestion(item.question)}
+                    {anchors[i][j] ? (
+                      <WikiHeadingLink label={plainQuestion(item.question)} onCopy={() => onCopyHeading(anchors[i][j])} />
+                    ) : null}
+                  </span>
                   <ChevronDownIcon aria-hidden className="mt-0.5 h-4 w-4 shrink-0 text-[var(--text-3)] transition-transform group-open:rotate-180" />
                 </summary>
                 <div className="pb-4 pr-7">
