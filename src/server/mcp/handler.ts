@@ -23,8 +23,8 @@ import {
   type Prisma as PrismaTypes,
 } from "@prisma/client";
 import { buildGitworkPressTemplate } from "@/server/documents/press-template";
-import { PRESS_COVERS } from "@/types/proposal";
-import { MCP_CREATABLE_DOCUMENT_TYPES } from "@/server/mcp/creatable-types";
+import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
+import { DOCUMENT_TYPES, PRESS_COVERS } from "@/types/proposal";
 import { documentHref } from "@/lib/document-href";
 
 import { stripHeavyMedia, textResult, type ToolCallResult, type ToolDef } from "@/server/mcp/tool-kit";
@@ -35,6 +35,7 @@ import { buildPeopleTools } from "@/server/mcp/people-tools";
 import { buildBackstageTools } from "@/server/mcp/backstage-tools";
 import { buildHrTools } from "@/server/mcp/hr-tools";
 import { buildStudioTools } from "@/server/mcp/studio-tools";
+import { buildDocsTools } from "@/server/mcp/docs-tools";
 import { buildPressTools } from "@/server/mcp/press-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { isAtLeast, isExternalRole } from "@/types/auth";
@@ -160,30 +161,18 @@ import { PROJECT_LIMITS, PROJECT_STATUSES, PROJECT_STATUS_LABELS, percentText } 
 import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
-import { starterTemplateFor } from "@/server/documents-scope";
 import { mcpToolAllowed, mcpToolRefusal, mcpToolUse, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
 import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { workspaceHasModule } from "@/lib/workspace-modules";
-import { applyClientNameToSections } from "@/lib/apply-client-name";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
-import { resolveDocumentOwnerName, templateOwnerName } from "@/lib/document-owner";
-import { rebrandValue } from "@/lib/workspace-identity";
+import { resolveDocumentOwnerName } from "@/lib/document-owner";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
-import { TEMPLATE_SLUG_BY_TYPE, getTemplateBlueprintsForType } from "@/lib/templates";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { forgeApplyBodySchema, forgePlanBodySchema } from "@/lib/forge-import/schemas";
 import { renderForgePlanMarkdown } from "@/lib/forge-import/report";
 import { applyForgeImport, planForgeImport } from "@/server/forge-import";
 import { activeDevCount } from "@/lib/client-developers";
 import { applySheetsToBoard, planSheetsToBoard } from "@/server/sheets-to-board";
-import {
-  getDefaultAssetPayload,
-  getDefaultCostsPayload,
-  getDefaultCtaPayload,
-  getDefaultLinkPayload,
-  getDefaultSectionPayload,
-  getDefaultTimelinePayload,
-} from "@/server/proposals";
 
 // ── JSON-RPC envelope ──────────────────────────────────────────────────────
 
@@ -221,28 +210,6 @@ const SERVER_INSTRUCTIONS =
   "(reusable prompts/skills/kits) are exposed as MCP prompts — list them with prompts/list and " +
   "pull one in with prompts/get. Prefer resolving a client by slug; use list_members for assignee ids.";
 
-/**
- * What a document's text fields actually support — stated in the tool description because an agent
- * writing over MCP has no other way to find out.
- *
- * ⚠️ This is a REAL constraint, not a style note. Text fields store Markdown and the renderers draw
- * a deliberately small subset; anything outside it is printed verbatim on the client's page. So an
- * agent writing `## Scope of work` does not produce a heading — it ships a literal `##` onto a
- * document a client reads. The document builder's own toolbar cannot write those constructs (the
- * editor's schema is clamped to the same subset — see `src/lib/sections/markdown-doc.ts`), so MCP
- * was the one way into the product that could, silently.
- *
- * Ordered and nested lists moved from the second sentence to the first in August 2026, when the
- * renderers learned to draw them. Keep this in step with `docExtensions` and `renderListTree`:
- * the whole point is that it describes what is TRUE, and a stale allow-list here is worse than
- * none, because an agent will believe it.
- */
-const MARKDOWN_SUBSET =
-  "Text fields store Markdown, and only this subset is rendered: **bold**, *italic*, `code`, " +
-  "[links](url), bulleted lists, numbered lists (a list may start at any number) and nested " +
-  "lists (indent by two spaces). Headings (#), blockquotes (>), code fences, horizontal rules " +
-  "and images are NOT rendered — they appear verbatim on the client's document, so use a " +
-  "section's own `title` for headings rather than `#`.";
 
 // ── tool shapes ────────────────────────────────────────────────────────────
 
@@ -859,15 +826,21 @@ async function resolveMember(user: EffectiveUser, input: string): Promise<{ id: 
   throw new Error(`No current member matches "${input}". See list_members.`);
 }
 
-const DOCUMENT_TYPE = z.enum(
-  MCP_CREATABLE_DOCUMENT_TYPES as unknown as [string, ...string[]],
-);
+// Every type a stored document can have, for filtering a list (Blocks documents still exist).
+const DOCUMENT_TYPE = z.enum(DOCUMENT_TYPES as unknown as [string, ...string[]]);
 
 const createDocumentSchema = z.object({
   title: z.string().min(1).max(200),
   pressCover: z.enum(PRESS_COVERS).optional(),
   client: z.string().optional(),
-  documentType: DOCUMENT_TYPE.optional(),
+  content: z.string().max(400_000).optional(),
+  // Only Press can be made (§341, §409). A caller still sending a Blocks type is told so plainly.
+  documentType: z
+    .string()
+    .optional()
+    .refine((t) => t === undefined || t === "PRESS", {
+      message: "Only Press documents can be made now (Blocks was retired, §341). Leave documentType out, or use create_press_from_template for an invoice, quote, contract or letter.",
+    }),
   productName: z.string().optional(),
 });
 
@@ -883,18 +856,6 @@ const DOCUMENT_STATUS = z.enum([
   "ARCHIVED",
 ]);
 
-// Looser than the editor's own `sectionSchema` (src/server/validators.ts): sortOrder/isVisible
-// are derived here (array order / default-visible) rather than demanded from the caller, since a
-// tool caller shouldn't need to know Foundry's internal ordering/visibility bookkeeping.
-const updateDocumentSectionSchema = z.object({
-  key: z.string().min(1),
-  title: z.string().min(1),
-  description: z.string().optional(),
-  isVisible: z.boolean().optional(),
-  data: z.record(z.string(), z.unknown()).or(z.array(z.unknown())),
-  speakerNotes: z.string().optional(),
-});
-
 const updateDocumentSchema = z.object({
   documentId: z.string().min(1),
   title: z.string().min(1).max(200).optional(),
@@ -902,7 +863,7 @@ const updateDocumentSchema = z.object({
   summary: z.string().optional(),
   productName: z.string().optional(),
   clientName: z.string().optional(),
-  sections: z.array(updateDocumentSectionSchema).min(1).optional(),
+  client: z.string().min(1).optional(),
   labels: z.array(z.string().min(1).max(40)).max(20).optional(),
 });
 
@@ -2856,7 +2817,7 @@ const TOOLS: ToolDef[] = [
     name: "create_project",
     description:
       "Add a project to a client: a name, an ISO start date, optional end date and status (PLANNED, ACTIVE, ON_HOLD, DONE). " +
-      "Link the accepted proposal or SOW it came from with `documentId` (from list_documents) and its cost lines become the budget; " +
+      "Link the accepted document it came from with `documentId` (from list_documents): a won Press quote's priced lines, or an older proposal's cost lines, become the budget; " +
       "without one, a budget can be typed (`budgetAmount` + `budgetCurrency`). Requires 'Manage clients'.",
     inputSchema: {
       type: "object",
@@ -3307,33 +3268,36 @@ const TOOLS: ToolDef[] = [
   {
     name: "create_document",
     description:
-      "Create a new document (proposal / SOW / SLA / NDA / MSA / CO / DSA / OTHER, or a " +
-      "PRESS Word document). Defaults to PROPOSAL — that's what you want unless asked " +
-      "otherwise. The doc is created as DRAFT with default sections, ready to edit in Foundry. " +
-      "PRESS has no sections: it starts as the Gitwork Word template (see `pressCover`) and " +
-      "set_press_content writes its body. Requires the 'Manage documents' permission.",
+      "Create a new Press (Word) document, as Docs → New document → Blank does: the house cover, running " +
+      "header and footer, in the business's own name, as a DRAFT. Pass `content` (markdown) to write its body " +
+      "in the same call, or use set_press_content / append_press_content afterwards. For an invoice, quote, " +
+      "contract, letter or delivery document, use create_press_from_template instead, which starts from the " +
+      "business suite's own wording and figures. Blocks documents (the old section builder) can no longer be " +
+      "made (§341); existing ones still open in Docs. Requires the 'Manage documents' permission.",
     inputSchema: {
       type: "object",
       properties: {
         title: { type: "string", description: "Document title (1–200 chars)." },
         client: { type: "string", description: "Optional client slug, name, or cuid to attach the doc to." },
-        documentType: {
+        content: {
           type: "string",
-          enum: MCP_CREATABLE_DOCUMENT_TYPES,
-          description: "Document type. Defaults to PROPOSAL.",
-        },
-        productName: {
-          type: "string",
-          description: "Optional product / project name shown on the proposal cover.",
+          description:
+            "Optional body, in markdown: `#`/`##`/`###` headings, paragraphs, `-` bullets, `1.` lists, `| … |` " +
+            "tables, `>` callouts, links, **bold** / *italic*. The cover, header and footer stay as they are.",
         },
         pressCover: {
           type: "string",
           enum: [...PRESS_COVERS],
           description:
-            "PRESS only — which front cover the Word file starts with. All three bleed to the " +
-            "page edge. `dark` (default) is the house cover, `light` is the same on cream, and " +
-            "`simple` drops the standfirst for things like an NDA or a change order. Ignored " +
-            "for every other type.",
+            "Which front cover the Word file starts with. All three bleed to the page edge. `dark` (default) is " +
+            "the house cover, `light` is the same on cream, and `simple` drops the standfirst for things like an " +
+            "NDA or a change order.",
+        },
+        productName: { type: "string", description: "Optional product / project name, kept on the document record." },
+        documentType: {
+          type: "string",
+          enum: ["PRESS"],
+          description: "Always PRESS. Kept so older callers that send it still work.",
         },
       },
       required: ["title"],
@@ -3342,9 +3306,7 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       assertCan(user, canManageDocs, "create documents");
       const parsed = createDocumentSchema.parse(args);
-      const documentType: DocumentType = (parsed.documentType as DocumentType) ?? "PROPOSAL";
 
-      // Resolve client (if given) so we capture both id and name correctly.
       let clientId: string | null = null;
       let clientName: string | undefined;
       if (parsed.client) {
@@ -3353,92 +3315,38 @@ const TOOLS: ToolDef[] = [
         clientName = resolved.name;
       }
 
-      // Mirror the route handler logic — pick template, pick sections,
-      // allocate doc number, create. Kept inline rather than extracted because
-      // the route is the only other caller and we want low coupling between
-      // the MCP path and the web path until both demonstrably need the same
-      // helper. If a third caller shows up, extract into src/server/documents.ts.
-      const workspace = { id: user.workspaceId };
-      const { user: defaultUser, template } = await ensureBaseRecords();
-      // Another business never starts from Gitwork's stock row: its own template, or none (§270).
-      const selectedTemplate = await starterTemplateFor(
-        workspace.id,
-        documentType,
-        async () =>
-          (await prisma.documentTemplate.findFirst({
-            where: { slug: TEMPLATE_SLUG_BY_TYPE[documentType] },
-          })) ?? template,
-      );
-
-      const templateSections =
-        selectedTemplate?.sections && Array.isArray(selectedTemplate.sections)
-          ? (selectedTemplate.sections as Array<{
-              key: string;
-              title: string;
-              description?: string | null;
-              sortOrder?: number;
-              isVisible?: boolean;
-              data: unknown;
-            }>)
-          : null;
-
-      let sectionsCreate: PrismaTypes.DocumentSectionCreateWithoutDocumentInput[];
-      if (templateSections && templateSections.length > 0) {
-        sectionsCreate = templateSections.map((section, index) => ({
-          key: section.key,
-          title: section.title,
-          description: section.description ?? null,
-          sortOrder: section.sortOrder ?? index,
-          isVisible: section.isVisible ?? true,
-          data: (section.data ?? {}) as PrismaTypes.InputJsonValue,
-        }));
-      } else if (documentType === "PROPOSAL") {
-        sectionsCreate = getDefaultSectionPayload();
-      } else {
-        const blueprints = getTemplateBlueprintsForType(documentType);
-        sectionsCreate = blueprints.map((blueprint, index) => ({
-          key: blueprint.key,
-          title: blueprint.title,
-          description: blueprint.description,
-          sortOrder: index,
-          isVisible: blueprint.visible ?? true,
-          data: blueprint.data as unknown as PrismaTypes.InputJsonValue,
-        }));
+      const workspaceId = user.workspaceId;
+      const { user: defaultUser } = await ensureBaseRecords();
+      // Another business's document names it, not Gitwork (§271). No-op for Gitwork.
+      const identity = await loadWorkspaceIdentity(workspaceId);
+      const documentNumber = await allocateDocumentNumber(workspaceId, "PRESS");
+      let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
+        title: parsed.title,
+        clientName,
+        documentNumber,
+        cover: parsed.pressCover,
+        identity,
+      }));
+      if (parsed.content?.trim()) {
+        try {
+          bytes = setPressBody(new Uint8Array(bytes), parsed.content);
+        } catch (refusal) {
+          if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
+          throw refusal;
+        }
+        if (bytes.byteLength > MAX_PRESS_BYTES) {
+          throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
+        }
       }
-      sectionsCreate = applyClientNameToSections(sectionsCreate, clientName) as typeof sectionsCreate;
-      // Another business's document names it as the supplier, not Gitwork (§271). No-op for Gitwork.
-      const identity = await loadWorkspaceIdentity(workspace.id);
-      sectionsCreate = rebrandValue(sectionsCreate, identity);
 
-      const isProposal = documentType === "PROPOSAL";
-      const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
-
-      // A file-backed document's content is the file, not sections — the same split the route
-      // makes (§199).
-      if (documentType === "PRESS") sectionsCreate = [];
-      const pressDoc =
-        documentType === "PRESS"
-          ? Buffer.from(
-              await buildGitworkPressTemplate({
-                title: parsed.title,
-                clientName,
-                documentNumber,
-                cover: parsed.pressCover,
-                identity,
-              }),
-            )
-          : undefined;
       const document = await prisma.document.create({
         data: {
-          workspaceId: workspace.id,
-          // Ownership traces to the MCP user — not the default bootstrap user —
-          // so audit trails attribute correctly. Falls back to default only if
-          // the user row vanished mid-flight (defensive; shouldn't happen).
+          workspaceId,
+          // Ownership traces to the MCP user, so audit trails attribute correctly.
           ownerId: user.id ?? defaultUser.id,
-          templateId: selectedTemplate?.id,
-          documentType,
+          documentType: "PRESS",
           documentNumber,
-          pressDoc,
+          pressDoc: Buffer.from(bytes),
           status: "DRAFT",
           title: parsed.title,
           productName: parsed.productName,
@@ -3449,84 +3357,42 @@ const TOOLS: ToolDef[] = [
           metadata: {
             ...DEFAULT_PROPOSAL_METADATA,
             client: clientName ?? DEFAULT_PROPOSAL_METADATA.client,
-            // "Prepared by" = the MCP caller. Falls back to their email local-part, then the
-            // template's own owner, and only then the default workspace owner. Editable after.
-            owner: resolveDocumentOwnerName(
-              user,
-              templateOwnerName(selectedTemplate?.metadata),
-              defaultUser.name,
-            ),
+            owner: resolveDocumentOwnerName(user, null, defaultUser.name),
           },
-          sections: { create: sectionsCreate },
-          costLineItems: isProposal ? { create: getDefaultCostsPayload() } : undefined,
-          timelinePhases: isProposal ? { create: getDefaultTimelinePayload() } : undefined,
-          links: isProposal ? { create: rebrandValue(getDefaultLinkPayload(), identity) } : undefined,
-          ctas: isProposal ? { create: rebrandValue(getDefaultCtaPayload(), identity) } : undefined,
-          assets: isProposal ? { create: getDefaultAssetPayload() } : undefined,
         },
         select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
       });
 
       return textResult(
-        {
-          id: document.id,
-          title: document.title,
-          documentNumber: document.documentNumber,
-          documentType: document.documentType,
-          status: document.status,
-          // Each type's own editor: a PRESS or GRID id sent to `/app/docs/<id>` opens Blocks,
-          // which cannot see a .docx or a workbook (§238).
-          editUrl: documentHref(document),
-        },
-        `Created ${document.documentType} ${document.documentNumber}: "${document.title}"${
-          clientName ? ` for ${clientName}` : ""
-        }. Open it in Foundry to edit.`,
+        { ...document, editUrl: documentHref(document) },
+        `Created Press document ${document.documentNumber}: "${document.title}"${clientName ? ` for ${clientName}` : ""}${
+          parsed.content?.trim() ? ", with its body written" : ""
+        }. Open it in Press to edit.`,
       );
     },
   },
   {
     name: "update_document",
     description:
-      "Update an existing document's content (title, status, summary, sections, labels) by its " +
-      "documentId — e.g. filling in the sections of a HANDOVER/REPORT/PROPOSAL doc created with " +
-      "create_document. `sections`, if provided, REPLACES the document's current sections " +
-      "wholesale (pass the full set you want, not just the ones changing). Each section's `data` " +
-      "shape depends on its `key` (e.g. \"prose\" → {content}, \"checklist\" → {intro, items}, " +
-      "\"data_table\" → {caption, columns, rows}, \"callout\" → {tone, headline, body}) — read the " +
-      "document's existing sections (via Foundry's editor, or ask for them) to match the shapes " +
-      "already in use. Omitted fields are left untouched. " +
-      MARKDOWN_SUBSET +
-      " Requires the 'Manage documents' permission.",
+      "Change a document's details by its documentId: title, status, summary, product name, the client name " +
+      "on it, labels, or which client it belongs to (`client`). Omitted fields are left as they are. Setting " +
+      "status ARCHIVED archives it, as Docs' Archive does. The words inside a Press document are written with " +
+      "set_press_content (the whole body) or append_press_content (added to the end), not here. A document " +
+      "out for signature, or signed, is locked. Requires the 'Manage documents' permission.",
     inputSchema: {
       type: "object",
       properties: {
-        documentId: { type: "string", description: "The document's id (from create_document's response, or the /app/docs/{id} URL)." },
+        documentId: { type: "string", description: "The document's id (from list_documents or create_document)." },
         title: { type: "string", description: "New title (1–200 chars)." },
         status: {
           type: "string",
           enum: ["DRAFT", "PRODUCT_SIGN_OFF", "TECH_SIGN_OFF", "IN_REVIEW", "APPROVED", "SENT", "ACCEPTED", "DECLINED", "ARCHIVED"],
-          description: "New document status.",
+          description: "New document status. ARCHIVED archives it; any other status from ARCHIVED brings it back.",
         },
         summary: { type: "string", description: "Short summary shown in document lists." },
-        productName: { type: "string", description: "Product / project name shown on the cover." },
-        clientName: { type: "string", description: "Display name of the client shown on the cover." },
-        sections: {
-          type: "array",
-          description: "Full replacement list of sections, in order. Omit to leave sections untouched.",
-          items: {
-            type: "object",
-            properties: {
-              key: { type: "string", description: "Section type, e.g. \"prose\", \"checklist\", \"data_table\", \"callout\", \"cover\"." },
-              title: { type: "string", description: "Section heading shown in the editor/preview." },
-              description: { type: "string" },
-              isVisible: { type: "boolean", description: "Defaults to true." },
-              data: { type: "object", description: "Shape depends on `key` — see tool description." },
-              speakerNotes: { type: "string" },
-            },
-            required: ["key", "title", "data"],
-            additionalProperties: false,
-          },
-        },
+        productName: { type: "string", description: "Product / project name." },
+        clientName: { type: "string", description: "The client name shown on the document record." },
+        client: { type: "string", description: "Move it to this client (slug, name or id), or \"none\" to make it client-less." },
         labels: { type: "array", items: { type: "string" }, description: "Up to 20 short tag labels." },
       },
       required: ["documentId"],
@@ -3534,28 +3400,33 @@ const TOOLS: ToolDef[] = [
     },
     handler: async (user, args) => {
       const parsed = updateDocumentSchema.parse(args);
-      const { documentId, sections, ...rest } = parsed;
+      const { documentId, client, ...rest } = parsed;
       // Only documents for the caller's own clients (or their own client-less drafts). Reported
       // as "not found", like the type gate, so ids outside their scope reveal nothing.
       const target = await prisma.document.findUnique({
         where: { id: documentId },
-        select: { id: true, workspaceId: true, clientId: true, ownerId: true, visibility: true },
+        select: { id: true, workspaceId: true, clientId: true, ownerId: true, visibility: true, status: true },
       });
       if (!target || !(await canReachDocument(user, target))) {
         throw new Error("Document not found.");
       }
-      const proposal = await updateDocument(user, documentId, {
-        ...rest,
-        sections: sections?.map((section, index) => ({
-          key: section.key,
-          title: section.title,
-          description: section.description,
-          sortOrder: index,
-          isVisible: section.isVisible ?? true,
-          data: section.data,
-          speakerNotes: section.speakerNotes,
-        })),
-      });
+      let clientId: string | null | undefined;
+      let movedTo: string | null = null;
+      if (client !== undefined) {
+        if (/^none$/i.test(client.trim())) clientId = null;
+        else {
+          const resolved = await resolveClient(user, client);
+          clientId = resolved.id;
+          movedTo = resolved.name;
+        }
+      }
+      const proposal = await updateDocument(user, documentId, { ...rest, ...(clientId !== undefined ? { clientId } : {}) });
+      // Archive as Docs' own Archive does: the status AND the date it was archived (§409).
+      if (rest.status === "ARCHIVED" && target.status !== "ARCHIVED") {
+        await prisma.document.update({ where: { id: documentId }, data: { archivedAt: new Date() } });
+      } else if (rest.status && rest.status !== "ARCHIVED" && target.status === "ARCHIVED") {
+        await prisma.document.update({ where: { id: documentId }, data: { archivedAt: null } });
+      }
       return textResult(
         {
           id: proposal.id,
@@ -3563,9 +3434,9 @@ const TOOLS: ToolDef[] = [
           documentNumber: proposal.documentNumber,
           documentType: proposal.documentType,
           status: proposal.status,
-          editUrl: `/app/docs/${proposal.id}`,
+          editUrl: documentHref(proposal),
         },
-        `Updated ${proposal.documentType} ${proposal.documentNumber}: "${proposal.title}".`,
+        `Updated ${proposal.documentType} ${proposal.documentNumber}: "${proposal.title}"${movedTo ? `, now under ${movedTo}` : clientId === null ? ", now client-less" : ""}.`,
       );
     },
   },
@@ -4047,16 +3918,18 @@ const TOOLS: ToolDef[] = [
   {
     name: "list_documents",
     description:
-      "List documents (proposals / SOW / SLA / NDA / …). Filter by client, documentType, status, " +
-      "or a text `search` (title / client / product). Only shows document types your role may see. " +
-      "Capped at `limit` (default 50). Use create_document to make one, update_document to edit it.",
+      "List documents: Press (Word) documents, decks, and older Blocks documents. Filter by client, " +
+      "documentType (PRESS for Word documents), status, or a text `search` (title / client / product). Only " +
+      "shows document types your role may see. Capped at `limit` (default 50). Use create_document or " +
+      "create_press_from_template to make one, and read_press_text to read a Press document's words.",
     inputSchema: {
       type: "object",
       properties: {
         client: { type: "string", description: "Client slug, name, or cuid to scope to." },
         documentType: {
           type: "string",
-          enum: MCP_CREATABLE_DOCUMENT_TYPES,
+          enum: [...DOCUMENT_TYPES],
+          description: "PRESS for Word documents, DECK for decks; the rest are older Blocks types.",
         },
         status: {
           type: "string",
@@ -4278,6 +4151,7 @@ const TOOLS: ToolDef[] = [
   ...buildBackstageTools({ textResult, resolveClient }),
   ...buildHrTools({ textResult }),
   ...buildStudioTools({ textResult, resolveClient }),
+  ...buildDocsTools({ textResult, resolveClient }),
 ];
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));

@@ -162,13 +162,15 @@ describe("templates", () => {
   it("every caller that picks a starter template goes through starterTemplateFor", () => {
     for (const f of [
       "src/app/api/proposals/route.ts",
-      "src/server/mcp/handler.ts",
       "src/server/foundry-automation.ts",
       "src/server/pulse.ts",
       "src/server/support-report-doc.ts",
     ]) {
       expect(read(f), f).toMatch(/starterTemplateFor\(/);
     }
+    // The MCP makes Press documents only since §409, from the business's own identity, and picks
+    // no stored template at all, so it can't pick Gitwork's.
+    expect(read("src/server/mcp/handler.ts")).not.toMatch(/documentTemplate\.findFirst/);
   });
 });
 

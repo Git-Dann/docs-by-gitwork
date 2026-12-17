@@ -7531,3 +7531,45 @@ and to create a folder and files in them, but it has not been tried against ever
 setup. A refusal is reported, not hidden.
 
 Tests: `src/server/__tests__/studio-drive.test.ts`.
+
+## §409 — Docs over MCP is Press-first
+
+**Why.** Since §341 nobody can start a Blocks (section-builder) document in Docs, but the MCP still
+did: `create_document` defaulted to a PROPOSAL seeded with sections, costs and a timeline. Its
+`update_document` wrote sections, even onto a Press document where nothing shows them. Its
+`get_document` and `export_document` only made sense for Blocks.
+
+**What changed.**
+- **`create_document` makes a Press (Word) document only**, as Docs' New document → Blank does:
+  the house cover, header and footer, in the business's own name. A new `content` field
+  (markdown) writes the body in the same call. A caller still sending a Blocks `documentType`
+  gets a plain refusal pointing at `create_press_from_template`.
+  `MCP_CREATABLE_DOCUMENT_TYPES` is now `["PRESS"]`.
+- **`update_document`** edits details only: title, status, summary, product, client name,
+  labels, and the client it belongs to (`client`, or `"none"`). `sections` is gone; the words
+  are `set_press_content` / `append_press_content`. Status ARCHIVED also sets `archivedAt`, as
+  Docs' Archive does, and leaving ARCHIVED clears it.
+- **`get_document`** returns a Press document's words as plain text. An older Blocks document
+  still comes back as its sections.
+- **`export_document`** defaults to **DOCX** for Press, which returns the address of the Word
+  file (`/api/documents/<id>/file`). PDF and PRINT are refused for Press with "print it from
+  Press".
+- **`list_documents`** filters by every stored type, PRESS and DECK included (it used to offer
+  only the types the MCP could create).
+- **New tools:**
+  - `duplicate_document` copies a Press document: the Word file, labels and priced lines, for
+    the same client or another. It does not copy an invoice's paid or due dates, or the
+    sign-offs (`src/lib/document-copy.ts`).
+  - `archive_document` archives a document, or restores one, on the app's owner-or-admin rule.
+  - `add_document_to_wiki` puts a document in, or takes it out of, a client's wiki Documents
+    (Portal's "Add to wiki").
+- **Stale wording fixed:** `list_signature_requests` points to `send_press_for_signature`.
+  `create_project` says a won Press quote's priced lines become the budget.
+- **A bug in the app's own Duplicate:** `POST /api/proposals/[id]/duplicate` never copied
+  `pressDoc`, so a duplicated Press document arrived with no Word file. It does now.
+
+**Not done, and why.** Press versions, Drive backup and "save as template" still read sections
+only, so a Press document has none of them yet. Insert → House blocks are HTML pasted in the
+browser, with no markdown form for `append_press_content` to use.
+
+Tests: `src/server/mcp/__tests__/docs-press-tools.test.ts`.

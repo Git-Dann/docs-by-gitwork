@@ -182,6 +182,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
         // would helpfully rebuild it FROM THE TEMPLATE on first open. "Duplicate"
         // would silently hand back a blank starter instead of a copy of the work.
         deckDoc: (existing.deckDoc as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
+        // …and a PRESS document's content is its Word file: without this the copy had no file at
+        // all (§409).
+        pressDoc: existing.pressDoc ?? undefined,
         exportSettings:
           (existing.exportSettings as unknown as Prisma.InputJsonValue | null) ?? Prisma.JsonNull,
         sections: {

@@ -19,6 +19,9 @@ const TOOLS_BY_MODULE: Record<string, readonly string[]> = {
   proposals: [
     "create_document",
     "delete_document",
+    "duplicate_document",
+    "archive_document",
+    "add_document_to_wiki",
     "export_document",
     "get_document",
     "get_document_analytics",

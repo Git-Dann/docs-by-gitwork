@@ -38,7 +38,8 @@ export const TOOL_AREAS: ToolArea[] = [
   },
   // A staff member's HR documents are People's, not Docs' (§405).
   { id: "docs", label: "Docs", match: /^(?!.*staff).*(document|signature_requests|press|invoice)/ },
-  { id: "wiki", label: "Wiki pages", match: /wiki|text_page|resource|chart/ },
+  // add_document_to_wiki is a Docs action (§409).
+  { id: "wiki", label: "Wiki pages", match: /^(?!.*document).*(wiki|text_page|resource|chart)/ },
   { id: "changelog", label: "Changelog and updates", match: /changelog|_updates?$/ },
   { id: "meetings", label: "Meetings", match: /meeting/ },
   { id: "monitors", label: "Monitors", match: /monitor/ },
@@ -76,6 +77,9 @@ const TITLE_OVERRIDES: Record<string, string> = {
   forge_import_plan: "Preview a Forge import",
   forge_import_apply: "Run a Forge import",
   set_press_content: "Write a Press document",
+  duplicate_document: "Copy a document",
+  archive_document: "Archive or restore a document",
+  add_document_to_wiki: "Put a document in a client's wiki",
   set_grid_content: "Write a Grid spreadsheet",
   set_running_costs_settings: "Set running-cost settings",
   get_running_costs: "Read running costs",

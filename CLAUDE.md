@@ -1194,3 +1194,4 @@ be resolved by reading. Do not renumber either one.
 - **§406** — Every Backstage and HR action over MCP
 - **§407** — Studio over MCP
 - **§408** — Studio saves to the client's Drive, in Creatives / Social
+- **§409** — Docs over MCP is Press-first

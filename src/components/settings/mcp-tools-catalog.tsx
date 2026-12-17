@@ -866,35 +866,28 @@ const TOOLS: Tool[] = [
   {
     name: "create_document",
     blurb:
-      "Create a new document (proposal, SOW, SLA, NDA, etc.) as DRAFT with default sections. Requires the 'Manage documents' permission.",
+      "Create a Press (Word) document as a DRAFT, with the house cover, header and footer, and its body written from markdown if you give one. Invoices, quotes and contracts start from create_press_from_template. Requires the 'Manage documents' permission.",
     examples: [
-      "Create a new proposal called 'Speakify Phase 2' for Speakify.",
-      "Start an SOW titled 'Big Wedge analytics revamp' for Big Wedge.",
+      "Create a Press document called 'Speakify Phase 2 plan' for Speakify, with this outline.",
+      "Start a blank Press document for Big Wedge's analytics revamp.",
     ],
   },
   {
     name: "update_document",
     blurb:
-      "Fill in or edit a document's content — title, status, summary, and section bodies. Requires the 'Manage documents' permission.",
-    examples: [
-      "Draft the scope and pricing sections of that Speakify proposal.",
-      "Mark the Big Wedge SOW as SENT.",
-    ],
+      "Change a document's title, status, summary, labels or client, or archive it by status. Its words are written with set_press_content. Requires the 'Manage documents' permission.",
+    examples: ["Mark the Speakify plan as approved.", "Move that draft to Big Wedge."],
   },
   {
     name: "list_documents",
     blurb:
-      "List documents (proposals, SOWs, contracts, …). Filter by client, type, status, or search. Only shows the document types your role can see.",
-    examples: [
-      "What proposals are out for Speakify?",
-      "Show me every document in DRAFT.",
-    ],
+      "List documents: Press (Word) documents, decks and older Blocks ones. Filter by client, type, status, or search. Only shows the document types your role can see.",
+    examples: ["What quotes are out for Speakify?", "Show me every document in DRAFT."],
   },
   {
     name: "get_document",
-    blurb:
-      "Read one document in full — its sections and their content, status, client, and whether it has been shared, signed or exported.",
-    examples: ["Read me the scope section of the Speakify proposal.", "What's in the Big Wedge SOW?"],
+    blurb: "Read one document: its details and, for a Press document, its words as plain text.",
+    examples: ["Read me the Speakify plan.", "What does the Big Wedge contract say about payment?"],
   },
   {
     name: "set_press_content",
@@ -914,8 +907,8 @@ const TOOLS: Tool[] = [
   {
     name: "export_document",
     blurb:
-      "Export a document as a PDF or for print, or mint its share link. Requires the 'Manage documents' permission.",
-    examples: ["Export the Big Wedge proposal as a PDF."],
+      "Get a document's Word file (Press), mint its share link, or, for an older Blocks document, its PDF or print view. Requires the 'Manage documents' permission.",
+    examples: ["Give me the Word file of the Big Wedge contract.", "Get the share link for that quote."],
   },
   {
     name: "get_document_analytics",
@@ -925,7 +918,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_signature_requests",
-    blurb: "Who has been asked to sign a document and who has. Read-only — sending for signature is still done in Docs.",
+    blurb: "Who has been asked to sign a document and who has. Read-only: send_press_for_signature sends one.",
     examples: ["Who still needs to sign the Big Wedge MSA?"],
   },
   {
@@ -933,6 +926,22 @@ const TOOLS: Tool[] = [
     blurb:
       "Permanently delete a document and its history. Cannot be undone, and a signed, executed document is refused. Requires the 'Manage documents' permission.",
     examples: ["Delete that duplicate draft proposal."],
+  },
+  {
+    name: "duplicate_document",
+    blurb:
+      "Copy a Press document into a new draft with its own number, for the same client or another. Requires the 'Manage documents' permission.",
+    examples: ["Copy the Speakify quote for Big Wedge.", "Duplicate that contract as a starting point."],
+  },
+  {
+    name: "archive_document",
+    blurb: "Archive a document (it leaves the library, nothing is lost), or bring an archived one back. Requires the 'Manage documents' permission.",
+    examples: ["Archive last year's Big Wedge proposals.", "Bring back the archived Speakify NDA."],
+  },
+  {
+    name: "add_document_to_wiki",
+    blurb: "Put a document in its client's wiki under Documents (it is shared), or take it out again. Needs permission to manage clients.",
+    examples: ["Add the signed contract to Big Wedge's wiki.", "Take the old quote out of Speakify's wiki."],
   },
   {
     name: "pulse_scan",
