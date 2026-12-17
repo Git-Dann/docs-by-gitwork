@@ -3,6 +3,8 @@ import { describe, expect, it } from "vitest";
 import {
   canSeeDocument,
   canUploadType,
+  historyLine,
+  versionAddedAt,
   DEFAULT_HR_DOCUMENT_SETTINGS,
   normaliseDocumentMeta,
   outstandingRequired,
@@ -94,5 +96,30 @@ describe("validation", () => {
   it("reads stored settings defensively", () => {
     expect(parseHrDocumentSettings({ selfUploadTypes: ["NDA", "NOPE", "NDA"], driveEnabled: "yes" })).toEqual({ selfUploadTypes: ["NDA"], driveEnabled: false });
     expect(parseHrDocumentSettings(null)).toEqual(DEFAULT_HR_DOCUMENT_SETTINGS);
+  });
+});
+
+describe("a document's history line (§403)", () => {
+  const date = (d: string) => (d === "2026-12-12" ? "12 Dec" : d);
+  const h = {
+    version: 3,
+    replacedAt: "2026-12-12T10:00:00.000Z",
+    replacedBy: "Siân Woolridge",
+    earlier: [
+      { id: "b", filename: "v2.pdf", size: 1, addedAt: "2026-06-01T00:00:00.000Z", addedBy: null },
+      { id: "a", filename: "v1.pdf", size: 1, addedAt: "2025-01-06T00:00:00.000Z", addedBy: null },
+    ],
+  };
+
+  it("names the version, the day, the first name and how many came before", () => {
+    expect(historyLine(h, date)).toBe("v3 · replaced 12 Dec by Siân · 2 earlier");
+    expect(historyLine({ ...h, replacedBy: null }, date)).toBe("v3 · replaced 12 Dec · 2 earlier");
+  });
+
+  it("dates each version from when it replaced the one before", () => {
+    expect(versionAddedAt("2025-01-06T00:00:00.000Z", ["2026-06-01T00:00:00.000Z", "2026-12-12T10:00:00.000Z"])).toEqual([
+      "2025-01-06T00:00:00.000Z",
+      "2026-06-01T00:00:00.000Z",
+    ]);
   });
 });

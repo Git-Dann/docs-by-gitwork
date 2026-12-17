@@ -8,10 +8,13 @@
  * Everything shown is decided by the server (listDocuments): who sees which document, the
  * required checklist (person and HR only) and which types this viewer may add. Uploads use
  * EasyUI's Animated File Upload; a file already in Drive can be attached by link (HR).
+ *
+ * HR can replace a file (§403). The old one is kept: the row's history line opens the earlier
+ * versions, HR only. The person sees only the current file.
  */
 
-import { useState } from "react";
-import { ArrowTopRightOnSquareIcon, ArrowDownTrayIcon, LinkIcon } from "@heroicons/react/24/outline";
+import { useRef, useState } from "react";
+import { ArrowTopRightOnSquareIcon, ArrowDownTrayIcon, ArrowPathIcon, LinkIcon } from "@heroicons/react/24/outline";
 import { cn } from "@/lib/format";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { DatePicker } from "@/components/ui/date-picker";
@@ -21,12 +24,14 @@ import { LAUNCHPAD_FILE_ACCEPT, LAUNCHPAD_FILE_MAX_BYTES, formatFileSize } from 
 import { dateAttention } from "@/lib/hr";
 import {
   EXPIRING_TYPES,
+  historyLine,
   REQUIREMENT_LABEL,
   STAFF_DOCUMENT_LABEL,
   VISIBILITY_LABEL,
   DOCUMENT_VISIBILITIES,
   type DocumentVisibility,
   type RequirementState,
+  type StaffDocumentHistory,
   type StaffDocumentRecord,
   type StaffDocumentType,
 } from "@/lib/hr-documents";
@@ -51,6 +56,93 @@ const STATE_TONE: Record<RequirementState, string> = {
 };
 
 const chip = "font-mono text-[10px] uppercase tracking-[0.08em]";
+
+/** The file's history line, and the earlier versions under it when opened (§403). HR only. */
+function DocumentHistory({ docId, history }: { docId: string; history: StaffDocumentHistory }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="mt-0.5">
+      <button
+        type="button"
+        className="text-left font-mono text-[11px] text-[var(--text-3)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-1)]"
+        aria-expanded={open}
+        onClick={() => setOpen((v) => !v)}
+      >
+        {historyLine(history, formatDate)}
+      </button>
+      {open ? (
+        <ul className="mt-1.5 space-y-1.5 rounded-md bg-[var(--surface-1)] px-2.5 py-2">
+          {history.earlier.map((v, i) => (
+            <li key={v.id} className="min-w-0 text-[12px]">
+              <a
+                href={`/api/staff/documents/${encodeURIComponent(docId)}/file?version=${encodeURIComponent(v.id)}`}
+                className="inline-flex max-w-full items-center gap-1.5 text-[var(--text-2)] hover:text-[var(--text-1)] hover:underline"
+                title={`Download ${v.filename}`}
+              >
+                <ArrowDownTrayIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+                <span className="font-mono text-[11px] text-[var(--text-4)]">v{history.version - 1 - i}</span>
+                <span className="truncate">{v.filename}</span>
+              </a>
+              <p className="pl-5 font-mono text-[11px] text-[var(--text-4)]">
+                {[v.size ? formatFileSize(v.size) : null, `added ${formatDate(v.addedAt.slice(0, 10))}`, v.addedBy ? `by ${v.addedBy.split(/\s+/)[0]}` : null]
+                  .filter(Boolean)
+                  .join(" · ")}
+              </p>
+            </li>
+          ))}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
+
+/** HR's Replace: picks a file and uploads it over the current one (§403). */
+function ReplaceFile({ doc, recordId }: { doc: StaffDocumentRecord; recordId: string }) {
+  const input = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const refresh = useDocumentsInvalidate(recordId);
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setError(null);
+    if (file.size > LAUNCHPAD_FILE_MAX_BYTES) {
+      setError(`That file is ${formatFileSize(file.size)}. The limit is ${formatFileSize(LAUNCHPAD_FILE_MAX_BYTES)}.`);
+      return;
+    }
+    const form = new FormData();
+    form.append("file", file);
+    setProgress(0);
+    try {
+      await uploadWithProgress(`/api/staff/documents/${encodeURIComponent(doc.id)}/file`, form, setProgress);
+      refresh();
+    } catch (e) {
+      setError(e instanceof Error ? e.message : "The file wasn't replaced");
+    } finally {
+      setProgress(null);
+      if (input.current) input.current.value = "";
+    }
+  };
+  return (
+    <>
+      <input ref={input} type="file" className="sr-only" accept={LAUNCHPAD_FILE_ACCEPT} tabIndex={-1} aria-hidden onChange={(e) => void pick(e.target.files?.[0])} />
+      <button
+        type="button"
+        className="app-button app-button-tertiary app-button-xs"
+        disabled={progress !== null}
+        onClick={() => input.current?.click()}
+        aria-label={`Replace the file for ${doc.title}`}
+      >
+        <ArrowPathIcon aria-hidden className="h-3.5 w-3.5" />
+        {progress !== null ? `Replacing… ${progress}%` : "Replace"}
+      </button>
+      {error ? (
+        <p role="alert" className="basis-full text-[12px] text-[var(--danger-500)]">
+          {error}
+        </p>
+      ) : null}
+    </>
+  );
+}
 
 function DocumentRow({ doc, recordId, canManage }: { doc: StaffDocumentRecord; recordId: string; canManage: boolean }) {
   const [confirmDelete, setConfirmDelete] = useState(false);
@@ -85,6 +177,7 @@ function DocumentRow({ doc, recordId, canManage }: { doc: StaffDocumentRecord; r
               .join(" · ")}
           </p>
           {doc.note ? <p className="mt-0.5 text-[12px] text-[var(--text-3)]">{doc.note}</p> : null}
+          {canManage && doc.history ? <DocumentHistory docId={doc.id} history={doc.history} /> : null}
         </div>
         {/* Not shrink-0: on a phone the actions wrap under the title rather than run off the card. */}
         <div className="flex min-w-0 flex-wrap items-center gap-2">
@@ -113,6 +206,7 @@ function DocumentRow({ doc, recordId, canManage }: { doc: StaffDocumentRecord; r
               Open in Drive
             </a>
           ) : null}
+          {canManage && doc.hasFile ? <ReplaceFile doc={doc} recordId={recordId} /> : null}
           {canManage && doc.status === "TO_CHECK" ? (
             <>
               <button type="button" className="app-button app-button-secondary app-button-xs" disabled={busy} onClick={() => update.mutate({ id: doc.id, review: "accept" })}>

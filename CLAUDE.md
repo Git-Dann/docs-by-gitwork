@@ -1187,3 +1187,5 @@ be resolved by reading. Do not renumber either one.
 - **§399** — Every wiki page has a link that opens on it, for the team and the client alike
 - **§400** — A client switch comes first, so Dispatch never counts the wrong client's board
 - **§401** — Backstage's cards fit the space they have, a person's facts come from their own record, and Admins' profiles drop Achievements and Activity
+- **§402** — HR runs employee records without the developer-hiring permission
+- **§403** — HR documents keep their earlier versions

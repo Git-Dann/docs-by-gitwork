@@ -143,12 +143,13 @@ describe("developer lists stay developers-only", () => {
 });
 
 describe("Staff routes are gated", () => {
-  it("listing needs the Staff permission; creating and editing need code.manage", () => {
+  it("listing needs the Staff permission; creating and editing need code.manage or HR (§402)", () => {
     const list = readFileSync(join(root, "src/app/api/staff/route.ts"), "utf8");
     expect(list).toMatch(/GET[\s\S]*assertCan\(user, canViewStaff/);
-    expect(list).toMatch(/POST[\s\S]*assertCan\(user, canManageCode/);
+    expect(list).toMatch(/POST[\s\S]*assertCan\(user, canEditStaffDirectory/);
     const edit = readFileSync(join(root, "src/app/api/staff/[id]/route.ts"), "utf8");
-    expect(edit).toMatch(/PATCH[\s\S]*assertCan\(user, canManageCode/);
+    expect(edit).toMatch(/PATCH[\s\S]*assertCan\(user, canEditStaffDirectory/);
+    // Behaviour, HR without code.manage included: src/server/__tests__/hr-runs-records.test.ts.
   });
 
   it("/app/code redirects to Staff, so old links land somewhere", () => {

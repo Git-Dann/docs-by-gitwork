@@ -1,7 +1,7 @@
 /**
  * HR documents on the server (src/server/hr/documents.ts) against a mocked database: files
  * are checked by their contents, a person's own upload waits for HR, opens by others are
- * logged, and only HR deletes.
+ * logged, and only HR deletes. HR replaces a file and the old one is kept (§403).
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -9,6 +9,7 @@ const db = vi.hoisted(() => ({
   records: [] as Array<Record<string, unknown>>,
   docs: [] as Array<Record<string, unknown>>,
   logs: [] as Array<Record<string, unknown>>,
+  versions: [] as Array<Record<string, unknown>>,
   settings: { selfUploadTypes: ["PHOTO_ID"], driveEnabled: false } as unknown,
   seq: 0,
 }));
@@ -48,11 +49,24 @@ vi.mock("@/lib/prisma", () => ({
         db.docs = db.docs.filter((d) => d.id !== where.id);
       }),
     },
+    staffDocumentVersion: {
+      findMany: vi.fn(async ({ where }: { where: Record<string, unknown> & { documentId?: unknown } }) => {
+        const ids = typeof where.documentId === "object" && where.documentId ? (where.documentId as { in: string[] }).in : [where.documentId];
+        return db.versions.filter((v) => v.workspaceId === where.workspaceId && ids.includes(v.documentId as string));
+      }),
+      findFirst: vi.fn(async ({ where }: { where: Record<string, unknown> }) => db.versions.find((v) => matches(v, where)) ?? null),
+      create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
+        db.versions.push({ id: `v${++db.seq}`, replacedAt: new Date(Date.UTC(2026, 11, db.versions.length + 1)), ...data });
+      }),
+    },
+    user: { findMany: vi.fn(async () => [{ id: "u-viewer", name: "Siân Woolridge", email: "s@gitwork.co.uk" }]) },
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn((await import("@/lib/prisma")).prisma)),
     hrAccessLog: { create: vi.fn(async ({ data }: { data: Record<string, unknown> }) => db.logs.push(data)) },
   },
 }));
 
-import { addDocumentFile, deleteDocument, listDocuments, openDocument } from "@/server/hr/documents";
+import { addDocumentFile, deleteDocument, listDocuments, openDocument, replaceDocumentFile } from "@/server/hr/documents";
+import { deleteStoredUpload } from "@/server/blob-storage";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 
 const PDF = new TextEncoder().encode("%PDF-1.7 fake but well-formed enough for the sniff");
@@ -74,6 +88,7 @@ beforeEach(() => {
   db.records = [{ id: "r-dev", workspaceId: "w1", memberId: "m-dev", managerId: null, employmentType: "CONTRACTOR" }];
   db.docs = [];
   db.logs = [];
+  db.versions = [];
   db.seq = 0;
   db.settings = { selfUploadTypes: ["PHOTO_ID"], driveEnabled: false };
 });
@@ -146,5 +161,76 @@ describe("openDocument and deleteDocument", () => {
     await expect(deleteDocument(self(), "d1")).rejects.toMatchObject({ status: 403 });
     await deleteDocument(hr(), "d1");
     expect(db.docs).toHaveLength(0);
+  });
+});
+
+describe("replacing a file keeps the old one (§403)", () => {
+  const PDF2 = new TextEncoder().encode("%PDF-1.7 the signed version, also well-formed enough");
+  beforeEach(() => {
+    db.docs.push({
+      id: "c1", workspaceId: "w1", recordId: "r-dev", type: "CONTRACT", title: "Contract", status: "ON_FILE", visibility: "PERSON_HR",
+      createdAt: new Date(Date.UTC(2025, 0, 6)), expiresOn: null, filename: "contract-v1.pdf", mime: "application/pdf", size: PDF.byteLength,
+      bytes: PDF, storageKey: "k1", uploadedById: "u-first", uploadedBySelf: false, link: null, note: null, driveFileId: null, driveError: null,
+    });
+  });
+
+  it("only HR replaces, and only a file", async () => {
+    await expect(replaceDocumentFile(self(), "c1", file(PDF2, "c.pdf"))).rejects.toMatchObject({ status: 403 });
+    db.docs.push({ id: "lnk", workspaceId: "w1", recordId: "r-dev", type: "NDA", title: "NDA", status: "ON_FILE", visibility: "PERSON_HR", createdAt: new Date(), filename: null, link: "https://drive.google.com/x" });
+    await expect(replaceDocumentFile(hr(), "lnk", file(PDF2, "c.pdf"))).rejects.toMatchObject({ status: 400 });
+    expect(db.versions).toHaveLength(0);
+  });
+
+  it("refuses a file whose contents aren't what its name says, and keeps the current one", async () => {
+    await expect(replaceDocumentFile(hr(), "c1", file(new TextEncoder().encode("<html>"), "c.pdf"))).rejects.toMatchObject({ status: 400 });
+    expect(db.docs.find((d) => d.id === "c1")!.filename).toBe("contract-v1.pdf");
+    expect(db.versions).toHaveLength(0);
+  });
+
+  it("keeps the old file as v1, the title and who can see it unchanged, and HR sees the history", async () => {
+    const doc = await replaceDocumentFile(hr(), "c1", file(PDF2, "contract-v2.pdf"));
+    expect(doc).toMatchObject({ title: "Contract", visibility: "PERSON_HR", filename: "contract-v2.pdf", status: "ON_FILE" });
+    expect(db.versions).toEqual([expect.objectContaining({ documentId: "c1", filename: "contract-v1.pdf", storageKey: "k1", uploadedById: "u-first", replacedById: "u-viewer" })]);
+    expect(doc.history).toMatchObject({ version: 2, replacedBy: "Siân Woolridge", earlier: [{ filename: "contract-v1.pdf", addedAt: "2025-01-06T00:00:00.000Z" }] });
+    expect(db.logs).toEqual([expect.objectContaining({ action: "ADD_DOCUMENT", detail: "Contract: replaced (v2)" })]);
+
+    await replaceDocumentFile(hr(), "c1", file(PDF, "contract-v3.pdf"));
+    const listed = (await listDocuments(hr(), "r-dev", "2026-12-17")).documents.find((d) => d.id === "c1")!;
+    expect(listed.history!.version).toBe(3);
+    // Newest first, each added when it replaced the one before.
+    expect(listed.history!.earlier.map((v) => v.filename)).toEqual(["contract-v2.pdf", "contract-v1.pdf"]);
+    expect(listed.history!.earlier[1].addedAt).toBe("2025-01-06T00:00:00.000Z");
+    expect(listed.history!.earlier[0].addedAt).toBe((db.versions[0].replacedAt as Date).toISOString());
+  });
+
+  it("shows the person only the current file, never the history, and they can't open an earlier one", async () => {
+    await replaceDocumentFile(hr(), "c1", file(PDF2, "contract-v2.pdf"));
+    const mine = (await listDocuments(self(), "r-dev", "2026-12-17")).documents.find((d) => d.id === "c1")!;
+    expect(mine.filename).toBe("contract-v2.pdf");
+    expect(mine.history).toBeNull();
+    const versionId = db.versions[0].id as string;
+    await expect(openDocument(self(), "c1", versionId)).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("opens an earlier version for HR, and logs it", async () => {
+    await replaceDocumentFile(hr(), "c1", file(PDF2, "contract-v2.pdf"));
+    db.logs = [];
+    const opened = await openDocument(hr(), "c1", db.versions[0].id as string);
+    expect(opened.filename).toBe("contract-v1.pdf");
+    expect(db.logs).toEqual([expect.objectContaining({ action: "DOWNLOAD_DOCUMENT", detail: "Contract (earlier version)" })]);
+    await expect(openDocument(hr(), "c1", "not-a-version")).rejects.toMatchObject({ status: 404 });
+  });
+
+  it("puts a person's upload that was waiting to be checked on file when HR replaces it", async () => {
+    Object.assign(db.docs.find((d) => d.id === "c1")!, { status: "TO_CHECK", uploadedBySelf: true });
+    const doc = await replaceDocumentFile(hr(), "c1", file(PDF2, "contract-v2.pdf"));
+    expect(doc).toMatchObject({ status: "ON_FILE", uploadedBySelf: false });
+  });
+
+  it("deletes the earlier files with the document", async () => {
+    await replaceDocumentFile(hr(), "c1", file(PDF2, "contract-v2.pdf"));
+    vi.mocked(deleteStoredUpload).mockClear();
+    await deleteDocument(hr(), "c1");
+    expect(vi.mocked(deleteStoredUpload).mock.calls.map((c) => c[0])).toContain("k1");
   });
 });

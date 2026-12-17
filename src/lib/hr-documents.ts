@@ -264,6 +264,34 @@ export interface StaffDocumentRecord {
   createdAt: string;
   /** Whether the Drive copy is done, failed, or not needed. HR only; null for everyone else. */
   drive: { state: "copied" | "failed" | "off"; error: string | null } | null;
+  /**
+   * The file's history (§403), when it has been replaced: HR only, null for everyone else and
+   * for a file never replaced. `version` counts the current file, so 3 means two earlier ones.
+   */
+  history: StaffDocumentHistory | null;
+}
+
+export interface StaffDocumentHistory {
+  version: number;
+  /** When the current file replaced the one before it, and who did it. */
+  replacedAt: string;
+  replacedBy: string | null;
+  /** Newest first. Each opens at `/api/staff/documents/<doc>/file?version=<id>`. */
+  earlier: Array<{ id: string; filename: string; size: number | null; addedAt: string; addedBy: string | null }>;
+}
+
+/** "v3 · replaced 12 Dec by Siân · 2 earlier" (§403). `date` formats the ISO day. */
+export function historyLine(h: StaffDocumentHistory, date: (isoDay: string) => string): string {
+  const by = h.replacedBy ? ` by ${h.replacedBy.split(/\s+/)[0]}` : "";
+  return `v${h.version} · replaced ${date(h.replacedAt.slice(0, 10))}${by} · ${h.earlier.length} earlier`;
+}
+
+/**
+ * When each version was added, oldest first (§403): the first when the document was, every
+ * later one when it replaced the one before. `replacedAt` is oldest first too.
+ */
+export function versionAddedAt(documentCreatedAt: string, replacedAt: string[]): string[] {
+  return replacedAt.map((_, i) => (i === 0 ? documentCreatedAt : replacedAt[i - 1]));
 }
 
 export interface StaffDocumentsView {

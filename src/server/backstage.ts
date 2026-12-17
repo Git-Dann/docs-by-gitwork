@@ -7,6 +7,7 @@ import {
   ForbiddenError,
   canApproveBackstage,
   canManageExpenses,
+  canManageHr,
   canReviewExpenses,
 } from "@/server/auth/effective-user";
 import { isAtLeast, normalizeOverrides } from "@/types/auth";
@@ -550,7 +551,8 @@ export async function getLeaveAllowance(
   targetUserId?: string,
 ): Promise<LeaveAllowanceDTO> {
   const userId = targetUserId ?? user.id;
-  if (userId !== user.id && !canApproveBackstage(user)) {
+  // An approver, or HR (§402), sees someone else's allowance.
+  if (userId !== user.id && !canApproveBackstage(user) && !canManageHr(user)) {
     throw new ForbiddenError("Cannot view another user's allowance");
   }
   await assertLooksAfterLeaveOf(user, userId);
@@ -623,7 +625,8 @@ export async function getLeaveAllowance(
  * leave (an approver who looks after them), never their own unless they're an Admin.
  */
 export async function canSetLeaveAllowance(user: EffectiveUser, targetUserId: string): Promise<boolean> {
-  if (!canApproveBackstage(user)) return false;
+  // HR sets holiday days as well as approvers (§402): it's part of the employee record.
+  if (!canApproveBackstage(user) && !canManageHr(user)) return false;
   if (targetUserId === user.id) return isAtLeast(user.role, "ADMIN");
   try {
     await assertLooksAfterLeaveOf(user, targetUserId);
