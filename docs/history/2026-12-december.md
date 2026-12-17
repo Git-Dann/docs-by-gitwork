@@ -7339,3 +7339,22 @@ and deleting was for good. Now HR can replace a file, and the one it replaces is
 
 Tests: `src/server/__tests__/hr-documents.test.ts` (replacing, the history, who can open an
 earlier file, deleting with the document), `src/lib/__tests__/hr-documents.test.ts` (the line).
+
+## §404 — The team calendar takes the full width, and a day's details fly over it
+
+Backstage's Team calendar kept a fixed 320px column beside the grid for the selected day. That
+column squeezed every day cell, so meeting names were cut short.
+
+- **The grid takes the whole card.**
+- **A day's details open in a flyover.** Click a day and a raised panel (Elevation 3, a close
+  button) opens over the calendar beside it, on whichever side has room. It sits level with the
+  day's row, and is aligned to the row's bottom edge in the lower half so it stays inside the
+  calendar. Escape, a click elsewhere or clicking the day again closes it, and changing month
+  closes it too.
+- **On a phone nothing changes.** Below `lg` the selected day's details sit under the grid as
+  before.
+
+`src/components/backstage/calendar-tab.tsx` (`selectDay`, `FlyoverPlace`, `DayDetail`'s
+`floating`); DESIGN.md "Day details". Checked on `/demo/backstage` at 1440, 1024 and 375 wide,
+in light and dark mode. At 1024 every column's panel stays inside the calendar. There, the
+middle column has no room either side, so its panel overlaps the day a little.

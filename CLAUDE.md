@@ -1189,3 +1189,4 @@ be resolved by reading. Do not renumber either one.
 - **§401** — Backstage's cards fit the space they have, a person's facts come from their own record, and Admins' profiles drop Achievements and Activity
 - **§402** — HR runs employee records without the developer-hiring permission
 - **§403** — HR documents keep their earlier versions
+- **§404** — The team calendar takes the full width, and a day's details fly over it
