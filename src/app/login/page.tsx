@@ -6,6 +6,7 @@ import { Suspense } from "react";
 import { useActionState, useEffect, useState } from "react";
 import { useFormStatus } from "react-dom";
 import { useSession } from "next-auth/react";
+import { carriedHash } from "@/lib/wiki-forward";
 import { businessGoogleAvailable, signInWithBusinessGoogle, signInWithGoogle, signInWithPassword, signupAvailable } from "./actions";
 
 // Match the client portal login (src/components/portal/portal-login-form.tsx):
@@ -95,7 +96,13 @@ function PlatformPanel() {
 
 function LoginForm() {
   const searchParams = useSearchParams();
-  const callbackUrl = searchParams.get("callbackUrl") ?? "/app";
+  // The page a link was for (§399). A wiki link's section rides in its #hash (`/wiki#pages`), which
+  // never reaches the server, so the sign-in redirect dropped it and everyone landed on the
+  // dashboard. The browser keeps the hash across that redirect, so it is here: put it back.
+  const [hash, setHash] = useState("");
+  useEffect(() => setHash(carriedHash(window.location.hash)), []);
+  const baseCallback = searchParams.get("callbackUrl") ?? "/app";
+  const callbackUrl = hash && baseCallback.startsWith("/") && !baseCallback.includes("#") ? `${baseCallback}${hash}` : baseCallback;
   const authError = searchParams.get("error");
   // Already signed in? Don't bounce back through Google — offer a direct way in.
   const { status: authStatus } = useSession();

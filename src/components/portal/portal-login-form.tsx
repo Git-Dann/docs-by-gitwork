@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { useSession } from "next-auth/react";
 import { ArrowRightIcon, ArrowLeftIcon } from "@heroicons/react/24/outline";
+import { nextWikiSlug } from "@/lib/wiki-forward";
 
 // The boss's bespoke design: warm cream, violet accent (NOT the Foundry blue
 // brand token) and DM Serif Display headings. This page is theme-LOCKED to light —
@@ -118,16 +119,13 @@ export function PortalLoginForm({ next }: { next: string | null }) {
   const [submitting, setSubmitting] = useState(false);
   const [choices, setChoices] = useState<PortalWiki[] | null>(null);
 
-  function slugOf(path: string): string | null {
-    const m = /^\/wiki\/([^/]+)\//.exec(path);
-    return m ? m[1] : null;
-  }
 
   function routeTo(wikis: PortalWiki[]) {
     // Honour ?next only when the user actually has access to that workspace
     // (prevents a redirect loop back to the login for a wiki they can't open).
     if (next) {
-      const nextSlug = slugOf(next);
+      // `/wiki/<slug>/<token>` or the link everyone shares, `/wiki/<slug>?…` (§399).
+      const nextSlug = nextWikiSlug(next);
       if (nextSlug && wikis.some((w) => w.slug === nextSlug)) {
         window.location.assign(next);
         return;
@@ -159,8 +157,9 @@ export function PortalLoginForm({ next }: { next: string | null }) {
       const data = (await res.json()) as { wikis: PortalWiki[]; staff?: boolean };
       // A Gitwork address: this is the client form, so send them to the team sign-in
       // (or straight into the app when their session is still live).
+      // A wiki link they were following (§399) goes with them, so they land on it, not on HQ.
       if (data.staff) {
-        window.location.assign(isStaffAuthed ? "/app" : "/login");
+        window.location.assign(isStaffAuthed ? (next ?? "/app") : next ? `/login?callbackUrl=${encodeURIComponent(next)}` : "/login");
         return;
       }
       routeTo(data.wikis ?? []);
@@ -319,13 +318,18 @@ export function PortalLoginForm({ next }: { next: string | null }) {
                 type="button"
                 onClick={() =>
                   isStaffAuthed
-                    ? window.location.assign("/app")
+                    ? next
+                      ? window.location.assign(next)
+                      : window.location.assign("/app")
                     : // ⚠️ Go to /login, do NOT call signIn("google") straight off.
                       // This is the site's front door, and it used to throw whoever
                       // clicked it at Google — which is a dead end for an invited guest,
                       // who has no Gitwork Google account and needs the email/password
                       // form. /login offers both, so it is the honest destination.
-                      window.location.assign("/login")
+                      // A wiki link being followed goes along (§399).
+                      next
+                      ? window.location.assign(`/login?callbackUrl=${encodeURIComponent(next)}`)
+                      : window.location.assign("/login")
                 }
                 className="mt-5 block w-full text-center text-[12px] transition hover:opacity-70"
                 style={{ color: FAINT }}

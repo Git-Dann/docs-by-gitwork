@@ -14,12 +14,27 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import type { WikiSection } from "./wiki-sidebar";
+import { wikiSectionLink } from "@/lib/wiki-forward";
+import { WikiCopyLinkButton } from "./wiki-copy-link";
 import { WIKI_PAGE_DESCRIPTIONS, WIKI_PAGE_TITLES, wikiPageGroupLabel } from "@/lib/wiki-page-meta";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
 const SLOT_ID = "wiki-page-actions";
 
-export function WikiPageHeader({ section, actions }: { section: WikiSection; actions?: ReactNode }) {
+export function WikiPageHeader({
+  section,
+  actions,
+  link,
+}: {
+  section: WikiSection;
+  actions?: ReactNode;
+  /**
+   * "Copy link" (§399): the client's slug and the section actually open (a tab folded into this
+   * page, such as Course requests, links to itself). Pages has its own links, one per page and
+   * one per heading, so it gets none here.
+   */
+  link?: { slug: string; section: WikiSection };
+}) {
   const group = wikiPageGroupLabel(section);
   return (
     <header
@@ -42,8 +57,13 @@ export function WikiPageHeader({ section, actions }: { section: WikiSection; act
         </h1>
         <p className="mt-1.5 max-w-2xl text-[14px] leading-6 text-[var(--text-3)]">{WIKI_PAGE_DESCRIPTIONS[section]}</p>
       </div>
-      <div id={SLOT_ID} className="flex max-w-full flex-wrap items-center justify-end gap-2 empty:hidden">
-        {actions}
+      <div className="flex max-w-full flex-wrap items-center justify-end gap-2">
+        <div id={SLOT_ID} className="flex max-w-full flex-wrap items-center justify-end gap-2 empty:hidden">
+          {actions}
+        </div>
+        {link && link.section !== "pages" ? (
+          <WikiCopyLinkButton url={() => wikiSectionLink(window.location.origin, link.slug, link.section)} />
+        ) : null}
       </div>
     </header>
   );

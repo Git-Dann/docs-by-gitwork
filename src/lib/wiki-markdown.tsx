@@ -142,8 +142,42 @@ function renderTable(rows: string[], key: string): ReactNode {
   );
 }
 
+/**
+ * Anchors for the headings (§399): `ids` are the anchors of this text's H1–H3 headings in reading
+ * order (`wikiHeadingTexts` → `anchorsInOrder`), and `link` draws the "copy a link to here" button
+ * that sits after each one. Used by Pages; every other caller renders headings as before.
+ */
+export interface WikiHeadingAnchors {
+  ids: string[];
+  /** The element id for an anchor. */
+  elementId: (id: string) => string;
+  link: (id: string, text: string) => ReactNode;
+}
+
+/**
+ * The H1–H3 headings `renderWikiMarkdown` draws, as written, in order. It walks the lines by the
+ * same rules (a fence hides everything to its close; a quote line is never a heading), so the
+ * anchors handed back in `WikiHeadingAnchors.ids` line up with the headings it renders.
+ */
+export function wikiHeadingTexts(md: string): string[] {
+  const out: string[] = [];
+  const lines = md.replace(/\r\n?/g, "\n").split("\n");
+  let fenced = false;
+  for (const line of lines) {
+    if (line.trim().startsWith("```")) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced || line.startsWith("> ")) continue;
+    if (line.startsWith("### ")) out.push(line.slice(4));
+    else if (line.startsWith("## ")) out.push(line.slice(3));
+    else if (line.startsWith("# ")) out.push(line.slice(2));
+  }
+  return out;
+}
+
 /** Render a wiki page's Markdown to React elements. */
-export function renderWikiMarkdown(md: string): ReactNode[] {
+export function renderWikiMarkdown(md: string, anchors?: WikiHeadingAnchors): ReactNode[] {
   if (!md.trim()) {
     return [
       <p key="empty" className="text-[var(--text-4)] italic">
@@ -155,6 +189,13 @@ export function renderWikiMarkdown(md: string): ReactNode[] {
   const lines = md.replace(/\r\n?/g, "\n").split("\n");
   const out: ReactNode[] = [];
   let i = 0;
+  // Anchored headings: the next anchor in order, an id on the heading and the link after it.
+  let h = 0;
+  const anchored = (text: string): { id?: string; className: string; link: ReactNode } => {
+    const id = anchors?.ids[h++];
+    if (!anchors || !id) return { className: "", link: null };
+    return { id: anchors.elementId(id), className: " group/h scroll-mt-24", link: anchors.link(id, text) };
+  };
 
   while (i < lines.length) {
     const line = lines[i];
@@ -191,30 +232,37 @@ export function renderWikiMarkdown(md: string): ReactNode[] {
     }
 
     if (line.startsWith("### ")) {
+      const a = anchored(line.slice(4));
       out.push(
-        <h3 key={key} className="mt-5 mb-1.5 text-[15px] font-semibold text-[var(--text-1)]">
+        <h3 key={key} id={a.id} className={`mt-5 mb-1.5 text-[15px] font-semibold text-[var(--text-1)]${a.className}`}>
           {inline(line.slice(4), key)}
+          {a.link}
         </h3>,
       );
       i++;
       continue;
     }
     if (line.startsWith("## ")) {
+      const a = anchored(line.slice(3));
       out.push(
         <h2
           key={key}
-          className="mt-6 mb-2 text-[17px] font-semibold text-[var(--text-1)] border-b border-[rgba(0,0,0,0.07)] pb-1.5"
+          id={a.id}
+          className={`mt-6 mb-2 text-[17px] font-semibold text-[var(--text-1)] border-b border-[rgba(0,0,0,0.07)] pb-1.5${a.className}`}
         >
           {inline(line.slice(3), key)}
+          {a.link}
         </h2>,
       );
       i++;
       continue;
     }
     if (line.startsWith("# ")) {
+      const a = anchored(line.slice(2));
       out.push(
-        <h1 key={key} className="mt-4 mb-3 text-[20px] font-bold text-[var(--text-1)]">
+        <h1 key={key} id={a.id} className={`mt-4 mb-3 text-[20px] font-bold text-[var(--text-1)]${a.className}`}>
           {inline(line.slice(2), key)}
+          {a.link}
         </h1>,
       );
       i++;
@@ -262,6 +310,6 @@ export function renderWikiMarkdown(md: string): ReactNode[] {
 }
 
 /** Convenience wrapper so callers can render it as a component. */
-export function WikiMarkdown({ content, className }: { content: string; className?: string }) {
-  return <div className={className}>{renderWikiMarkdown(content)}</div>;
+export function WikiMarkdown({ content, className, anchors }: { content: string; className?: string; anchors?: WikiHeadingAnchors }) {
+  return <div className={className}>{renderWikiMarkdown(content, anchors)}</div>;
 }

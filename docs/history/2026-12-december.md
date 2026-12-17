@@ -7167,3 +7167,66 @@ Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, o
 - `dispatch/assistant/__tests__/other-provider.test.ts`: a Dispatch question on an OpenAI-only business looks something up with `search_knowledge`, answers, stores blocks and logs OpenAI usage; an Anthropic chat whose key has gone says so; no key at all names the three.
 
 **Not done yet.** It hasn't been tried against the live OpenAI and Gemini APIs: no key was to hand. Do that first, one question each that uses a tool. Dispatch's library still needs an Anthropic key to read scans and pictures.
+
+## §399 — Every wiki page has a link that opens on it, for the team and the client alike
+
+*Numbered §399 because main already had a §397 and an open PR (#1152) also claimed §397.*
+
+A link to a page in a client's wiki opened the dashboard. Developers shared Pages from the team's
+wiki, whose address is `/app/portal/<client>/wiki#pages`, and that went wrong three ways:
+
+- **The `#pages` never reached the server.** A teammate who wasn't signed in was sent to sign
+  in, and the redirect kept only the path, so they arrived on the dashboard.
+- **A client can't open `/app` at all.** The team's address is no use to them.
+- **Nothing pointed inside Pages.** At best a link opened the section on its first page, never
+  the page meant, never a heading on it.
+
+**One link for everyone: `/wiki/<client>?section=…&page=…&at=…`** (`src/lib/wiki-forward.ts`,
+`src/app/wiki/[slug]/page.tsx`). It carries no share token, so it's safe to paste anywhere.
+It opens on that place for whoever follows it:
+
+- **A Gitwork login** goes to the wiki in Portal (as in §385), now with the page and heading.
+- **A client user signed in to that client's wiki** goes to their own copy (`/wiki/<client>/<token>…`).
+  Only a wiki-access cookie that verifies for that wiki gets its token.
+- **Anyone else** is sent to the portal sign-in and comes back to the same link. A Gitwork address
+  entered there now goes on to the team sign-in with the link as its `callbackUrl`, instead of
+  dropping them at HQ.
+
+  This reverses §385's "signed out stays a plain 404". The sign-in page says the same for every
+  slug-shaped address, so it still confirms no client's name. A link-preview bot still gets a
+  404. A share token still wins over a slug, and the legacy token redirect keeps the section,
+  page and heading.
+
+**"Copy link" gives it.**
+
+- **Every page's header** (`WikiPageHeader`, both the team's wiki and the client's) has Copy
+  link for the section that's open: a tab folded into a page, such as Course requests, links to
+  itself. It's icon-only on a phone.
+- **Pages** has one per page, beside Edit, and a small link after every heading and FAQ
+  question.
+  - It shows on hover or focus, and always on a touch screen.
+  - Anchors are the heading's words (`src/lib/wiki-pages/anchors.ts`), so the team's copy and
+    the client's agree.
+  - A link to a heading opens on that page, scrolls to the heading, opens a question it names,
+    and washes it briefly (`[data-wiki-landed]`).
+  - Headings get anchors only on Pages: `renderWikiMarkdown` takes them as an option, and every
+    other caller is unchanged.
+- **The toast says who it opens for.** A team-only page says only Gitwork can open it. When the
+  browser refuses the clipboard there's a fallback, and if that fails too, the toast shows the
+  link to copy by hand.
+
+**The addresses keep up.**
+
+- **The client's wiki** already put `?section=` in its address. Pages adds `?page=` and `?at=`,
+  and leaving Pages drops them.
+- **The team's wiki** keeps its `#section` and adds `?page=`/`?at=`. It also reads a `?section=`
+  and drops it once the hash says the same. A `?page=` alone opens Pages.
+
+**Sign-in keeps the destination.**
+
+- The middleware's `callbackUrl` now keeps the query string.
+- `/login` puts the hash back: the browser keeps it across the redirect, so the page can add it
+  to the `callbackUrl` (`carriedHash`, a section's name only). Every existing `…/wiki#board` and
+  `#monitors` link in notifications, Slack and email now survives a sign-in too.
+
+Tests: `src/lib/__tests__/wiki-forward.test.ts` and `src/lib/__tests__/wiki-page-anchors.test.tsx`.
