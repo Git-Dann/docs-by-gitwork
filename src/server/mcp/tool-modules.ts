@@ -103,6 +103,31 @@ const TOOLS_BY_MODULE: Record<string, readonly string[]> = {
     "get_my_developer_details",
     "update_my_developer_details",
   ],
+  // §407: Studio sits in Labs (/app/studio, /api/studio).
+  labs: [
+    "list_studio_options",
+    "list_studio_brands",
+    "get_studio_brand",
+    "list_studio_designs",
+    "get_studio_design",
+    "create_studio_canvas",
+    "add_studio_layer",
+    "update_studio_layer",
+    "remove_studio_layer",
+    "set_studio_background",
+    "resize_studio_canvas",
+    "rebrand_studio_canvas",
+    "check_studio_design",
+    "create_studio_screenshots",
+    "update_studio_screenshots",
+    "set_studio_translations",
+    "create_studio_icons",
+    "update_studio_icons",
+    "save_studio_design",
+    "update_studio_design",
+    "duplicate_studio_design",
+    "delete_studio_design",
+  ],
 };
 
 /** Shared ground: who you are, and who's in your workspace. */
@@ -154,6 +179,8 @@ const READ_TOOLS = new Set([
   "sheets_to_board_plan",
   // §375: a search, so a business read-only for billing keeps it.
   "search_knowledge",
+  // §407: runs Studio's checks, changes nothing.
+  "check_studio_design",
 ]);
 
 /**

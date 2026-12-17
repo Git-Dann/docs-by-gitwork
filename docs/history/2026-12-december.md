@@ -7450,3 +7450,50 @@ calendar" and "People and HR".
 
 Tests: `src/server/mcp/__tests__/backstage-tools.test.ts`, `hr-tools.test.ts`, and
 `people-tools.test.ts`.
+
+## §407 — Studio over MCP
+
+**What changed.** Studio's saved designs can now be made, read, changed and checked over MCP. That
+covers all three kinds: Canvas templates, App Screenshots sets and App Icons sets. They are 22
+tools in `src/server/mcp/studio-tools.ts`. Each goes through the same store the Studio page saves
+to (`src/server/studio-templates.ts`), so a design made here opens in Studio under its client, and
+one made in Studio can be read and changed here.
+
+- **What there is:** `list_studio_options` (sizes, templates, fonts, store sizes, devices,
+  layouts, backgrounds, languages, icon shapes and platforms), `list_studio_brands`,
+  `get_studio_brand`.
+- **Designs:** `list_studio_designs`, `get_studio_design`, `save_studio_design`,
+  `update_studio_design`, `duplicate_studio_design`, `delete_studio_design`.
+- **Canvas:** `create_studio_canvas` (a template, in the client's brand, at a size, with your
+  words), `add_studio_layer`, `update_studio_layer`, `remove_studio_layer`,
+  `set_studio_background`, `resize_studio_canvas` (Studio's own re-lay rule, `adaptDoc`), and
+  `rebrand_studio_canvas` (Studio's own re-skin, `reskinDoc`).
+- **App Screenshots:** `create_studio_screenshots` (one scene per headline),
+  `update_studio_screenshots`, `set_studio_translations`.
+- **App Icons:** `create_studio_icons`, `update_studio_icons`.
+- **Checks:** `check_studio_design` runs the checks the page runs before a download. That is the
+  brand checks for Canvas, the store checks for App Screenshots, and artwork and platforms for App
+  Icons.
+
+**The brand on the server.** The tokens-to-brand builder moved out of `brand.tsx` (a client
+component) into `src/components/studio/brand-core.ts`, which has no React and no browser code.
+`brand.tsx` re-exports it, so nothing on the page changed. `src/server/studio-brand.ts` builds a
+client's brand from its design system the way the page does, so templates, re-skins and checks
+here match what Studio draws.
+
+**Pictures.** Every MCP reply strips `data:` URIs (`tool-kit.ts`), and an uploaded picture lives
+in a design as one. So a design read here shows `[image]` where each picture is. Writing a design
+back with `[image]` (or a null) in the same place keeps that picture, matched by layer or scene
+id, so reordering doesn't lose one. New pictures are https links served through Studio's image
+proxy, so the browser can draw them into a download.
+
+**What it can't do.** Downloads (PNG, JPEG, the icon sets, the store zip) are drawn in the
+browser, so every tool that makes or changes a design says to open Studio to download it.
+
+**Rules.** The page's own: the `studio` permission, the caller's workspace, and access to the
+design's client. `studio-templates.ts` gains `getStudioTemplate`, `updateStudioTemplate` (name
+and/or doc, with the same checks as a new save) and `listStudioDesigns`, each behind the same
+permission check. In the module map the tools sit in Labs, where `/app/studio` is.
+`check_studio_design` counts as a read. Settings → MCP shows them under a new Studio area.
+
+Tests: `src/server/mcp/__tests__/studio-tools.test.ts`.

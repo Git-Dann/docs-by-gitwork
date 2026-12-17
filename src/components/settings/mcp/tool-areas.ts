@@ -44,7 +44,9 @@ export const TOOL_AREAS: ToolArea[] = [
   { id: "monitors", label: "Monitors", match: /monitor/ },
   { id: "pulse", label: "Pulse", match: /pulse/ },
   { id: "launchpad", label: "Launchpad", match: /launchpad/ },
-  { id: "platforms", label: "Platforms and designs", match: /platform|design/ },
+  { id: "platforms", label: "Platforms and designs", match: /^(?!.*studio).*(platform|design)/ },
+  // §407: Studio's saved designs, brands and checks.
+  { id: "studio", label: "Studio", match: /studio/ },
   { id: "comparisons", label: "Comparisons", match: /comparison/ },
   { id: "estimates", label: "Estimates and running costs", match: /estimate|cost/ },
   { id: "metrics", label: "Metrics", match: /metrics/ },
@@ -123,6 +125,23 @@ const TITLE_OVERRIDES: Record<string, string> = {
   update_staff_document_settings: "Edit HR document settings",
   get_my_developer_details: "Read your developer details",
   update_my_developer_details: "Edit your developer details",
+  // §407: Studio
+  list_studio_options: "What Studio can make",
+  list_studio_brands: "List Studio brands",
+  get_studio_brand: "Read a Studio brand",
+  create_studio_canvas: "Make a Canvas design",
+  add_studio_layer: "Add a Canvas layer",
+  update_studio_layer: "Edit a Canvas layer",
+  remove_studio_layer: "Remove a Canvas layer",
+  set_studio_background: "Set a Studio background",
+  resize_studio_canvas: "Resize a Canvas design",
+  rebrand_studio_canvas: "Rebrand a Canvas design",
+  check_studio_design: "Check a Studio design",
+  create_studio_screenshots: "Make App Screenshots",
+  update_studio_screenshots: "Edit App Screenshots",
+  set_studio_translations: "Translate App Screenshots",
+  create_studio_icons: "Make App Icons",
+  update_studio_icons: "Edit App Icons",
 };
 
 /** The verb a person would use, for the API verbs that aren't one. */
@@ -141,6 +160,7 @@ const PROPER: Record<string, string> = {
   press: "Press",
   dispatch: "Dispatch",
   grid: "Grid",
+  studio: "Studio",
 };
 
 export function toolTitle(name: string): string {
