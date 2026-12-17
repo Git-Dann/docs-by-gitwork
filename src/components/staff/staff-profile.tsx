@@ -868,12 +868,16 @@ export function StaffProfileView({
   const developer = (num: string) => showDeveloper ? <DeveloperCard recordId={p.recordId} number={num} /> : null;
   // In Me, a developer fills in what only they know (handle, stack, links).
   // Your own achievements, on your own page only: they're never shown to anyone else.
-  const achievements = (num: string) => (self ? <AchievementsCard number={num} /> : null);
+  // Neither is shown on an Admin's or Super Admin's profile (§401): achievements and task
+  // activity measure delivery work, which isn't what those roles are there to do.
+  const runsTheBusiness = p.role === "ADMIN" || p.role === "SUPER_ADMIN";
+  const achievements = (num: string) => (self && !runsTheBusiness ? <AchievementsCard number={num} /> : null);
   const myDeveloper = (num: string) => mode === "me" && p.isDeveloper ? <MyDeveloperCard number={num} /> : null;
   const employment = (num: string) => p.employment ? <EmploymentCard key={JSON.stringify(p.employment)} profile={p} number={num} /> : null;
   const timeOff = (num: string) => p.lifecycle.hasLogin ? <TimeOffCard activity={activity.data} number={num} /> : null;
   const notes = (num: string) => showDeveloper ? <DeveloperNotesCard recordId={p.recordId} number={num} /> : null;
-  const activityCard = (num: string) => <ActivityCard activity={activity.data} hasLogin={p.lifecycle.hasLogin} number={num} />;
+  const activityCard = (num: string) =>
+    runsTheBusiness ? null : <ActivityCard activity={activity.data} hasLogin={p.lifecycle.hasLogin} number={num} />;
   // Documents are personal: the person, their manager (only what's shared with them) and HR.
   const documents = (num: string) => p.access.employment ? <DocumentsCard recordId={p.recordId} number={num} /> : null;
   const personal = (num: string) => p.access.sensitive ? <PersonalCard profile={p} number={num} /> : null;
