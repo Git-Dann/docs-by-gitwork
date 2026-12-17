@@ -7230,3 +7230,28 @@ It opens on that place for whoever follows it:
   `#monitors` link in notifications, Slack and email now survives a sign-in too.
 
 Tests: `src/lib/__tests__/wiki-forward.test.ts` and `src/lib/__tests__/wiki-page-anchors.test.tsx`.
+
+## §400 — A client switch comes first, so Dispatch never counts the wrong client's board
+
+Asked "how many open tasks on Wedge?" from the Dispatch panel, which had opened on After Desk
+(the last client used), Dispatch said "The current client is After Desk… I need to switch to it
+first", then "Wedge has 16 open tasks. None are overdue, 7 are in progress". The source under it
+read "After Desk board". The figures were After Desk's: Wedge had 11 tasks in progress alone,
+one of them three months overdue.
+
+The model is told to call `switch_client` on its own, then look things up. This time it called
+the switch and the board count in the same round. Every call in a round ran at once against the
+client the round began on, so the count read After Desk, and the next round's answer called it
+Wedge's.
+
+- **A switch in a round now runs first** (`src/server/dispatch/assistant/round.ts`, used by
+  `runTurn`).
+  - The round's other lookups run on the client it moved to, which is what the model meant.
+  - If the switch didn't happen (no client by that name, or two that match), the other lookups
+    are not run at all and say why. Reading the old client is never the fallback.
+  - A second switch in the same round is refused.
+  - A round without a switch runs as before, all at once.
+- **Dispatch switches without comment.** The prompt now tells it not to say which client the
+  chat was on or that it's switching. The picker already follows the switch.
+
+Tests: `src/server/dispatch/assistant/__tests__/switch-round.test.ts`.

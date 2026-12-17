@@ -53,6 +53,7 @@ import { describeAiError } from "@/lib/ai-error-words";
 import { taskRef } from "@/lib/format";
 import { roleLabelForMember } from "@/server/roles";
 import type { DispatchScope } from "./scope";
+import { runRound } from "./round";
 import { runTool, toolDefinitions, toolStatus, type ProposedActionCard, type ToolOutcome, type ToolImage, type ToolSource } from "./tools";
 
 /** What a test question (§305) may not do: write the asker's memories. */
@@ -387,7 +388,13 @@ export async function runTurn(
     // ── Run every tool the model asked for, together, as the asker ──
     const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use");
     for (const c of calls) emit.status(toolStatus(c.name));
-    const outcomes = await Promise.all(calls.map((c) => (input.dryRun && DRY_RUN_BLOCKED.has(c.name) ? Promise.resolve(DRY_RUN_REFUSAL) : runTool(scope, c.name, c.input, toolCtx))));
+    // A switch_client in the round runs first, and the rest on the client it moved to (§400).
+    const outcomes = await runRound(
+      calls.map((c) => ({ name: c.name, input: c.input })),
+      scope,
+      (on, c) => (input.dryRun && DRY_RUN_BLOCKED.has(c.name) ? Promise.resolve(DRY_RUN_REFUSAL) : runTool(on, c.name, c.input, toolCtx)),
+      (switched) => ({ ...switched, timeZone }),
+    );
     const results: Block[] = outcomes.map((o, i) => ({
       type: "tool_result",
       tool_use_id: calls[i].id,
