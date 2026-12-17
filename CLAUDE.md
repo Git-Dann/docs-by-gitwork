@@ -1179,3 +1179,4 @@ be resolved by reading. Do not renumber either one.
 - **§394** — Portal, tidied: client cards with Board and Wiki, a toolbar for the list, a quieter client page, and a summary board that isn't all out of date
 - **§395** — Dispatch writes each client a Friday summary of what was finished, and client cards show only figures that are set
 - **§396** — Client cards get a touch of the client's colour, and "need a look" comes off Portal
+- **§397** — A cached Anthropic call is priced in full, and cached tokens are counted once

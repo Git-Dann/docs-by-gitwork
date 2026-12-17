@@ -11,17 +11,21 @@
  * Cost APIs via `getAiCostSummary` (ai-cost.ts); the analytics UI shows both and never forces
  * them equal.
  *
- * Cache-token asymmetry (critical): Anthropic `input_tokens` EXCLUDES cache reads/writes (separate
- * counters); OpenAI `prompt_tokens` INCLUDES cached tokens. `estimateCostUsd` subtracts
- * `cachedInputTokens` from `inputTokens`, and the extractors in ai-usage.ts normalise so this is
- * correct for both providers.
+ * Cache tokens (§397): the providers count them differently. Anthropic `input_tokens` EXCLUDES cache
+ * reads and writes (they are separate counters); OpenAI `prompt_tokens` (and the Responses API's
+ * `input_tokens`) INCLUDES cached tokens. A `TokenUsage` is normalised so it means one thing for
+ * every provider: `inputTokens` is the fresh, uncached input only, and the four counts are disjoint.
+ * The OpenAI extractors subtract cached tokens on the way in (`usageFromOpenAI` in ai-usage.ts);
+ * `estimateCostUsd` therefore subtracts nothing, and input + output + cache read + cache write is
+ * the call's true token total. Subtracting here as well charged Anthropic's cache reads twice, and
+ * most of Dispatch's input came out free.
  */
 
 export interface TokenUsage {
-  inputTokens: number; // Anthropic: fresh input (excl. cache). OpenAI: prompt_tokens (incl. cached).
+  inputTokens: number; // fresh, uncached input only, for every provider (billed at the input rate)
   outputTokens: number;
-  cachedInputTokens: number; // billed at the cache-READ rate
-  cacheWriteTokens?: number; // billed at the cache-WRITE rate (Anthropic only)
+  cachedInputTokens: number; // cache READS, billed at the cache-read rate; not included in inputTokens
+  cacheWriteTokens?: number; // cache WRITES, billed at the cache-write rate (Anthropic only); not in inputTokens
 }
 
 interface ModelPrice {
@@ -86,13 +90,17 @@ function resolvePrice(model: string): ModelPrice {
 /** Estimate the USD cost of one call from its normalised token usage. Rounded to 6dp. */
 export function estimateCostUsd(model: string, u: TokenUsage): number {
   const p = resolvePrice(model);
-  // Anthropic input_tokens already excludes cached; OpenAI includes it — subtracting handles both.
-  const freshInput = Math.max(0, u.inputTokens - u.cachedInputTokens);
+  // inputTokens is already the fresh input alone (see TokenUsage): never subtract cached from it.
   const cost =
-    (freshInput * p.input +
+    (Math.max(0, u.inputTokens) * p.input +
       u.cachedInputTokens * p.cachedInput +
       (u.cacheWriteTokens ?? 0) * (p.cacheWrite ?? p.input) +
       u.outputTokens * p.output) /
     1_000_000;
   return Math.round(cost * 1e6) / 1e6;
+}
+
+/** A call's true token total. The four counts are disjoint (see TokenUsage), so this is their sum. */
+export function totalTokensOf(u: TokenUsage): number {
+  return u.inputTokens + u.outputTokens + u.cachedInputTokens + (u.cacheWriteTokens ?? 0);
 }
