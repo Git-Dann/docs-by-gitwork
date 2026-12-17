@@ -12,27 +12,26 @@ import { useMyStaffRecord, useStaffDocuments } from "@/hooks/use-hr";
 import { CommitmentsStrip } from "@/components/backstage/commitments-strip";
 
 /**
- * Written out in full because Tailwind only emits classes it can find as literal
- * text — a computed `xl:grid-cols-${n}` compiles fine and produces no CSS, so the
- * grid would silently fall back to two columns.
+ * The grid answers to its OWN width (a container query), not the window's (§401). It sits
+ * beside the sidebar, so at a 1440px window the six cards had ~160px each and every line of
+ * copy wrapped. Each count of column units has one width at which the cards go into a single
+ * row, about 180px a card or more; below it the grid is two columns (one below 512px).
+ *
+ * Team today is last and two units wide in the row. In two columns it is one unit, or the
+ * whole last row when the card count is odd (it's drawn as two halves, so it reads well
+ * full width). Six units also get a three-column step: three cards, then one card and Team.
+ *
+ * Written out in full because Tailwind only emits classes it can find as literal text.
  */
-const XL_COLS: Record<number, string> = {
-  3: "xl:grid-cols-3",
-  4: "xl:grid-cols-4",
-  5: "xl:grid-cols-5",
-  /**
-   * Six units is a Super Admin with Me. At `xl` (1280px) that's 146px a card and every
-   * line of copy wraps three times, so six columns wait for 1400px (~172px, the width the
-   * five-card row already gets at 1280). Between `xl` and 1400 the grid stays at two
-   * columns, where Team's `xl:col-span-2` makes it a full row: Me + Leave, Team,
-   * Expenses + Handover, with no gaps.
-   *
-   * ⚠️ Tailwind emits arbitrary `min-[…]` variants BEFORE the named breakpoints, so a
-   * plain `sm:grid-cols-2` beside this wins the cascade and six columns never appear
-   * (measured: two columns at 1440). The two-column rule is bounded to below 1400 for
-   * this case, so the two never overlap.
-   */
-  6: "min-[1400px]:grid-cols-6",
+const ROW: Record<number, { cols: string; teamSpan: string; fillOdd: string }> = {
+  3: { cols: "@3xl:grid-cols-3", teamSpan: "@3xl:col-span-2", fillOdd: "@max-3xl:[&>*:last-child]:col-span-full" },
+  4: { cols: "@4xl:grid-cols-4", teamSpan: "@4xl:col-span-2", fillOdd: "@max-4xl:[&>*:last-child]:col-span-full" },
+  5: { cols: "@5xl:grid-cols-5", teamSpan: "@5xl:col-span-2", fillOdd: "@max-5xl:[&>*:last-child]:col-span-full" },
+  6: {
+    cols: "@3xl:grid-cols-3 @6xl:grid-cols-6",
+    teamSpan: "@3xl:col-span-2",
+    fillOdd: "@max-3xl:[&>*:last-child]:col-span-full",
+  },
 };
 
 export type BackstageArea = "me" | "leave" | "expenses" | "approvals" | "handover" | "commitments";
@@ -50,52 +49,39 @@ export function BackstageOverview({ onOpen }: { onOpen: (area: BackstageArea) =>
   const num = () => String(++n).padStart(2, "0");
 
   /**
-   * How many COLUMN UNITS the row actually occupies, so the grid is exactly as
-   * wide as the cards that render.
-   *
-   * ⚠️ Two of these cards are permission-gated — Expenses is Super Admin (or `backstage.expenses`) and
-   * Handover is Admin — so a hard-coded five columns leaves a one- or two-column
-   * hole for everyone else, which is the gap the house card-grid rule exists to
-   * prevent. Team counts as two because it spans two from `xl`.
+   * How many COLUMN UNITS the single row takes, so it is exactly as wide as the cards that
+   * render. Expenses (Super Admin or `backstage.expenses`) and Handover (Admin) are
+   * permission-gated; Team counts as two because it spans two in the row.
    */
   const units = (showMe ? 1 : 0) + 1 + 2 + (canManageExpenses ? 1 : 0) + (isAdmin ? 1 : 0);
+  const row = ROW[units] ?? ROW[6];
 
   /**
-   * Between `sm` and `xl` the grid is two columns and every card is one unit, so
-   * an ODD number of cards leaves a hole beside the last one.
-   *
-   * ⚠️ Measured, not reasoned: an Admin who is not a Super Admin renders three
-   * cards and at 768px the last row came up 374px short. The card count is not
-   * the unit count — Team is two units and one card — so this is its own sum.
-   *
-   * `max-xl` is load-bearing. Without it the span survives into the five-column
-   * row and breaks the exact fit it exists to protect.
+   * In two columns every card is one unit, so an odd number of cards would leave a hole
+   * beside the last one: it takes the whole row instead. Only below the single-row width.
    */
   const cardCount = (showMe ? 1 : 0) + 2 + (canManageExpenses ? 1 : 0) + (isAdmin ? 1 : 0);
-  const fillOddRow =
-    cardCount % 2 === 1 ? "sm:max-xl:[&>*:last-child]:col-span-2" : "";
+  const fillOddRow = cardCount % 2 === 1 ? row.fillOdd : "";
 
   return (
     <div className="space-y-3">
       {/* A strip, not a card: the grid below is sized to an exact card count. */}
       <CommitmentsStrip onOpen={() => onOpen("commitments")} />
-      <div className={`grid grid-cols-1 gap-3 ${units === 6 ? "sm:max-[1399px]:grid-cols-2" : "sm:grid-cols-2"} ${XL_COLS[units]} ${fillOddRow}`}>
+      <div className="@container">
+      <div className={`grid grid-cols-1 gap-3 @lg:grid-cols-2 ${row.cols} ${fillOddRow}`}>
         {showMe ? <MeCard number={num()} onOpen={onOpen} /> : null}
         <LeaveCard number={num()} onOpen={onOpen} />
+        {canManageExpenses ? <ExpensesCard number={num()} onOpen={onOpen} /> : null}
+        {isAdmin ? <HandoverCard number={num()} onOpen={onOpen} /> : null}
         {/* Approvals + absences share one card: both are single-figure "state of
             the team today" readouts, so two boxes was noise. The approvals half
             is the entry point to the ApprovalsTab, which was built but
             previously unreachable.
 
-            It spans TWO columns from `xl`, which is what makes the row come out
-            exact — it is already drawn as two halves, so it reads as a double
-            tile rather than a stretched one. Below `xl` the grid is two columns
-            and every card is one unit, so four cards make a clean 2x2; letting
-            it span there would push it onto a row of its own and leave a hole
-            beside Leave. */}
-        <TeamCard number={num()} canApprove={canApprove} onOpen={onOpen} />
-        {canManageExpenses ? <ExpensesCard number={num()} onOpen={onOpen} /> : null}
-        {isAdmin ? <HandoverCard number={num()} onOpen={onOpen} /> : null}
+            Last, and two columns in the single row: it is already drawn as two
+            halves, and it makes the row come out exact (see ROW). */}
+        <TeamCard number={num()} canApprove={canApprove} onOpen={onOpen} className={row.teamSpan} />
+      </div>
       </div>
       <CalendarTab number={num()} />
     </div>
@@ -129,7 +115,9 @@ function Card({
         </span>
         <ArrowRightIcon className="h-3.5 w-3.5 text-[var(--text-4)] transition group-hover:translate-x-0.5 group-hover:text-[var(--brand-600)]" />
       </div>
-      <div className="flex flex-1 flex-col justify-center gap-1 p-4">{children}</div>
+      {/* From the top, so every card's figure sits on one line across the row, however
+          many lines the copy under it wraps to (§401). */}
+      <div className="flex flex-1 flex-col justify-start gap-1.5 p-4 pt-5">{children}</div>
     </button>
   );
 }
@@ -194,11 +182,11 @@ function ExpensesCard({ number, onOpen }: { number: string; onOpen: (a: Backstag
   const count = mine.data?.length ?? 0;
   return (
     <Card number={number} title="EXPENSES" area="expenses" onOpen={onOpen}>
-      <BanknotesIcon className="h-7 w-7 text-[var(--brand-500)]" />
-      <p className="mt-1 text-sm font-medium text-[var(--text-1)]">
-        {count > 0 ? `${count} awaiting review` : "Submit an expense"}
+      <Figure value={mine.isPending ? "—" : count} unit="awaiting review" />
+      <p className="flex items-center gap-1 text-xs text-[var(--text-3)]">
+        <BanknotesIcon className="h-3.5 w-3.5" />
+        Receipts &amp; reimbursements
       </p>
-      <p className="text-xs text-[var(--text-3)]">Receipts &amp; reimbursements</p>
     </Card>
   );
 }

@@ -21,7 +21,7 @@ export function CommitmentsStrip({ onOpen }: { onOpen: () => void }) {
       className="group flex h-11 w-full items-center gap-3 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-0)] px-4 text-left transition hover:border-[var(--brand-300)]"
     >
       <span className="widget-header__label shrink-0">COMMITMENTS</span>
-      <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-2)]" title={parts.join(" · ")}>
+      <span className="min-w-0 flex-1 truncate text-[13px] text-[var(--text-2)]">
         {parts.join(" · ")}
       </span>
       {overdue > 0 && <span className="widget-status-dot widget-status-dot--danger shrink-0" aria-hidden />}

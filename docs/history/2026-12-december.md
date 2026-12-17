@@ -7255,3 +7255,35 @@ Wedge's.
   chat was on or that it's switching. The picker already follows the switch.
 
 Tests: `src/server/dispatch/assistant/__tests__/switch-round.test.ts`.
+
+## §401 — Backstage's cards fit the space they have, a person's facts come from their own record, and Admins' profiles drop Achievements and Activity
+
+**The Backstage cards fit the space they have.**
+- **Measured against the grid's own width, not the window's.** The cards are `@container`
+  breakpoints in `backstage-overview.tsx`. The grid sits beside the sidebar, so at a 1440px
+  window the six cards were ~160px each and every line of copy wrapped.
+- **One row only when each card gets about 180px or more.** Each count of column units (3–6)
+  has one width for that, kept in the `ROW` table.
+  - Below that width the grid is two columns, and one column below 512px.
+  - Six units also get a three-column step: three cards, then one card beside Team.
+- **Team today moves to the end of the row.** It is two units in the single row and one in two
+  columns. When the card count is odd it takes the whole last row, so no row has a hole.
+  Checked at 480–1200px for every card combination a role can see.
+- **Every card looks the same.**
+  - Expenses shows a figure ("awaiting review") like the others, instead of an icon and a
+    sentence.
+  - Every card's figure sits at the top, so the figures line up across the row however many
+    lines the copy under them wraps to.
+  - The Commitments strip lost a tooltip that only repeated its own text.
+
+**A person's facts come from the record their profile shows.** Someone can have two Staff
+records linked to one login: the Staff profile, Backstage → Me and HR documents open the oldest.
+`staffFactsByUser` used the newest, so the holiday year in Backstage and on the Time off card
+could run from a start date the person's own profile didn't show. It now takes the oldest
+linked record too, and an email-only match never beats a linked one.
+
+**Admins' and Super Admins' profiles don't show Achievements or Activity.** Both measure
+delivery work (stand-ups, tasks on the plan, tasks done), which isn't what those roles are
+there to do. Activity carried Placements, which go with it on those profiles.
+
+Tests: `src/server/__tests__/staff-facts-oldest-record.test.ts`.
