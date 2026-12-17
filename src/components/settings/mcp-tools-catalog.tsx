@@ -422,6 +422,86 @@ const TOOLS: Tool[] = [
     examples: ["Delete the duplicate v2.0.1 release."],
   },
   {
+    name: "list_leave",
+    blurb:
+      "List leave: your own, one person's, or everyone's whose leave you look after. Filter by status and dates. Approvers and HR see other people's.",
+    examples: ["What leave have I booked this year?", "Show me everyone's pending leave.", "Is Harry off any time in January?"],
+  },
+  {
+    name: "get_leave_allowance",
+    blurb:
+      "Someone's holiday allowance for their current holiday year: allocated, used, pending and left. Yours, or anyone's you look after.",
+    examples: ["How many days holiday do I have left?", "What's Siân's allowance this year?"],
+  },
+  {
+    name: "request_leave",
+    blurb:
+      "Book leave (annual, sick, unpaid or other) with half days and a reason. Weekends and public holidays don't count. An approver can book it for someone else and approve it at once.",
+    examples: ["Book me annual leave 29–31 December.", "Book Harry a half day on Friday afternoon and approve it."],
+  },
+  {
+    name: "update_leave",
+    blurb: "Change a leave request's dates, type, half days, reason or whether it counts. Your own while pending; approvers can amend anyone's.",
+    examples: ["Move my leave on the 24th to the 23rd.", "That sick day shouldn't count towards the allowance."],
+  },
+  {
+    name: "cancel_leave",
+    blurb: "Cancel a leave request, pending or approved. The days go back and it comes off the calendar.",
+    examples: ["Cancel my half day on 11 November."],
+  },
+  {
+    name: "decide_leave",
+    blurb: "Approve or reject a pending leave request, with a note. Approvers only; the person is told.",
+    examples: ["Approve Harry's leave for next week.", "Reject that request: we're short that week."],
+  },
+  {
+    name: "set_leave_allowance",
+    blurb: "Set someone's days of holiday a year, or put them back on the business default. Approvers and HR.",
+    examples: ["Siân gets 25 days a year from now on.", "Put Harry back on the default allowance."],
+  },
+  {
+    name: "get_team_calendar",
+    blurb: "Who's off and which public holidays fall when, for a month or a single day.",
+    examples: ["Who's off on Friday?", "Is anyone away the week of the 12th?", "What bank holidays are in December?"],
+  },
+  {
+    name: "list_staff",
+    blurb:
+      "The people roster: job title, department, employment type, start date, manager and clients. Employees only, or contractors and developers. Never personal details.",
+    examples: ["List our employees.", "Who are our contractors?", "Who reports to Harry?"],
+  },
+  {
+    name: "get_staff_record",
+    blurb:
+      "One person's Staff record, and for HR their employment details. Date of birth, address, NI and ID numbers and emergency contacts never leave the Staff page.",
+    examples: ["When did Siân start?", "When does Harry's probation end?"],
+  },
+  {
+    name: "update_staff_record",
+    blurb: "Change someone's job title, department, employment type, start date, manager, preferred name or pronouns. HR or whoever edits staff records.",
+    examples: ["Harry's job title is now Head of Delivery.", "Set Siân's start date to 1 March 2025."],
+  },
+  {
+    name: "update_employment",
+    blurb: "Change someone's contract end, probation end, notice period or days a week. HR only, and written to their HR access log.",
+    examples: ["Harry's probation ends on 31 January.", "Siân works four days a week."],
+  },
+  {
+    name: "list_staff_documents",
+    blurb: "Someone's HR documents: what's on file, asked for, required and missing, with expiry dates. Titles only; files open on the Staff page.",
+    examples: ["What documents are we missing for Harry?", "Whose right to work expires soon?"],
+  },
+  {
+    name: "request_staff_document",
+    blurb: "Ask someone for an HR document, with a note. It shows on their profile and in Backstage until they add it. HR only.",
+    examples: ["Ask Harry for his signed contract.", "Ask Siân for a copy of her right to work."],
+  },
+  {
+    name: "get_hr_overview",
+    blurb: "HR's reminders: contracts, probations, supplier renewals and right to work in the next 60 days, and records missing details. HR only.",
+    examples: ["What does HR need to deal with this month?", "Which records are missing details?"],
+  },
+  {
     name: "search_knowledge",
     blurb:
       "Search everything Foundry knows about a client, or every client you can see: meetings, wiki pages, Pages, tasks and documents, by meaning as well as by words. The same search Dispatch uses; prices stay hidden unless you can see costs.",

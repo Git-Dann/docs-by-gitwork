@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import {
   HANDOVER_ITEM_KINDS,
@@ -10,20 +10,11 @@ import {
 import { stripComments } from "@/testing/source";
 
 /**
- * A feature with several parallel allow-lists breaks by being added to some of
- * them (§43.1). Handover has five that TypeScript cannot check, because they are
- * string sets and object literals rather than exhaustive `Record` maps:
+ * Handover was a Backstage area until §405, wired through five allow-lists TypeScript can't
+ * check (§43.1). It came off Backstage; its data and server stay. These tests pin both halves:
+ * nothing on Backstage still points at it, and what people wrote is still there.
  *
- *   1. `BackstageArea`            the union
- *   2. `AREA_LABEL`               the breadcrumb (this one IS exhaustive)
- *   3. `AREAS`                    the `?area=` deep-link allow-list
- *   4. the render dispatch        `{area === "handover" ? ... }`
- *   5. the overview card          the only way in without a deep link
- *
- * Miss 3 and a deep link silently bounces to the overview. Miss 5 and the area
- * is unreachable. Both are invisible to `tsc`, `lint` and every runtime test.
- *
- * Source-text assertions on purpose: these live in "use client" components whose
+ * Source-text assertions on purpose: the Backstage files are "use client" components whose
  * imports drag a React tree into a node test for no benefit.
  */
 const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
@@ -33,50 +24,30 @@ const read = (p: string) => readFileSync(join(process.cwd(), p), "utf8");
 // happened five times in this codebase; it is the default failure of this
 // style of test, not an edge case.
 
-describe("handover — Backstage wiring", () => {
+describe("handover — off Backstage (§405)", () => {
   const workspace = stripComments(read("src/components/backstage/backstage-workspace.tsx"));
   const overview = stripComments(read("src/components/backstage/backstage-overview.tsx"));
 
-  it("is a member of the BackstageArea union", () => {
-    expect(overview).toMatch(/export type BackstageArea =[^;]*"handover"/);
-  });
-
-  it("has a breadcrumb label", () => {
-    expect(workspace).toMatch(/handover:\s*"Handover"/);
-  });
-
-  it("is in the ?area= deep-link allow-list", () => {
+  it("is no longer an area, a card or a deep link on Backstage", () => {
+    expect(overview).not.toMatch(/export type BackstageArea =[^;]*"handover"/);
+    expect(overview).not.toContain("HandoverCard");
     const set = workspace.match(/new Set<BackstageArea>\(\[[^\]]*\]\)/)?.[0] ?? "";
-    expect(set).toContain('"handover"');
+    expect(set).toBeTruthy();
+    expect(set).not.toContain('"handover"');
+    expect(workspace).not.toContain("HandoverTab");
   });
 
-  it("is actually rendered", () => {
-    expect(workspace).toMatch(/area === "handover" \? <HandoverTab \/>/);
-  });
-
-  it("has a card on the overview, so it is reachable without a deep link", () => {
-    expect(overview).toContain("<HandoverCard");
-    expect(overview).toMatch(/area="handover"/);
-  });
-
-  /**
-   * ⚠️ The gate must be `isAdmin`, matching the server's `assertAtLeastAdmin`.
-   * `canApprove` is wider — it also admits `backstage.approve` holders — so
-   * gating the UI on it would show a non-admin a screen whose every request the
-   * API then refuses, which reads as a broken page rather than a closed door.
-   */
-  it("gates on isAdmin, not canApprove", () => {
-    expect(workspace).toMatch(/area === "handover" && !isAdmin/);
-    expect(workspace).not.toMatch(/area === "handover" && !canApprove/);
-    expect(overview).toMatch(/isAdmin \? <HandoverCard/);
+  it("its saved handovers stay readable: the server and routes are kept", () => {
+    // Taking the screen away must not lose what people wrote. The tables, src/server/handover.ts
+    // and /api/backstage/handover stay until someone decides what happens to the data.
+    expect(existsSync(join(process.cwd(), "src/app/api/backstage/handover/route.ts"))).toBe(true);
+    expect(read("prisma/schema.prisma")).toMatch(/model Handover \{/);
   });
 
   it("the server gate is assertAtLeastAdmin on every exported entry point", () => {
     const server = stripComments(read("src/server/handover.ts"));
     const exported = server.match(/export async function \w+/g) ?? [];
     expect(exported.length).toBeGreaterThanOrEqual(7);
-    // EVERY exported entry point asserts — there is no longer an exception.
-    // `getHandoverClientState` was the one, and it went with the derived half.
     const guarded = server.match(/assertAtLeastAdmin\(user\)/g) ?? [];
     expect(guarded.length).toBe(exported.length);
   });
@@ -149,135 +120,7 @@ describe("handover — the derived half is gone, and stays gone", () => {
   });
 });
 
-describe("handover — the client board", () => {
-  const detail = stripComments(read("src/components/backstage/handover-detail.tsx"));
-  /** ClientPanel alone — several components in this file share state names. */
-  const panel = detail.slice(
-    detail.indexOf("function ClientPanel("),
-    detail.indexOf("function HeaderEditor("),
-  );
-
-  it("the two prose cards and the client grid are all there", () => {
-    expect(detail).toContain('field="notes"');
-    expect(detail).toContain('field="details"');
-    expect(detail).toContain("<ClientCard");
-    expect(detail).toContain("<ClientPanel");
-  });
-
-  it("the four-tab task list is gone", () => {
-    // It read as a backlog. The reader opens ONE client; they do not scan four
-    // lists for the lines that mention it.
-    expect(detail).not.toContain("HANDOVER_SECTION_KINDS");
-    expect(detail).not.toContain("ItemSection");
-    expect(detail).not.toMatch(/aria-label="Handover sections"/);
-  });
-
-  it("renders nothing derived — no task counts, no Care, no status", () => {
-    for (const forbidden of ["awaiting reply", "overdue", "openTasks", "useForeman", "clientState"]) {
-      expect(detail, forbidden).not.toContain(forbidden);
-    }
-  });
-
-  it("a client already on the board cannot be added twice", () => {
-    // Two cards for one client is two places to write, and one gets missed.
-    expect(detail).toMatch(/taken\.has\(c\.id\)/);
-  });
-
-  it("the popup edits all three paragraphs and can remove the client", () => {
-    for (const label of ["Where we're at", "Duties", "Anything else"]) {
-      expect(detail, label).toContain(label);
-    }
-    expect(detail).toMatch(/detail: draft\.summary/);
-    expect(detail).toMatch(/duties: draft\.duties/);
-    expect(detail).toMatch(/other: draft\.other/);
-  });
-
-  it("a failed delete clears the confirm rather than stranding the button", () => {
-    // §50.8: left set, it reads "Remove this client?" for ever.
-    expect(detail).toMatch(/\.catch\(\(\) => \{\s*\n?\s*setConfirmDelete\(false\);/);
-  });
-
-  it("the popups are the Backstage dialog, not a third shape", () => {
-    // `BackstageModal` is what Leave and Expenses use, and it carries
-    // `app-dialog-fixed` — so the popup cannot resize under the cursor between a
-    // two-line client and a two-page one, and it does not have to restate the
-    // clamp. Using the bare primitive here made the handover look like a
-    // different product inside the same one.
-    expect(detail).toContain("<BackstageModal");
-    expect(detail).not.toMatch(/<Modal[\s>]/);
-    const backstageModal = stripComments(read("src/components/backstage/modal.tsx"));
-    expect(backstageModal).toContain("app-dialog-fixed");
-  });
-
-  it("a popup opens READ-first, with editing behind a control", () => {
-    // Somebody covering, mid-week, looking up one client is here to read. Opening
-    // into three textareas makes the common case look like a task and puts every
-    // word one stray keystroke from being changed.
-    //
-    // ⚠️ Scoped to ClientPanel. `ProseCard` has its own `editing` state and its
-    // own `useState(false)`, so an unscoped match passed with this one flipped to
-    // `true` — it was asserting the wrong component. Same for `setDraft(entry)`,
-    // which also appears in the reset effect.
-    expect(panel).toMatch(/const \[editing, setEditing\] = useState\(false\)/);
-    expect(panel).toMatch(/onClick=\{\(\) => setEditing\(true\)\}/);
-    // Cancel restores what is STORED, not what was being typed — and it is the
-    // Cancel branch that must do it, not only the effect that runs on open.
-    const cancel = panel.slice(panel.indexOf("Save"), panel.indexOf("Remove"));
-    expect(cancel).toMatch(/setDraft\(entry\);/);
-  });
-
-  it("the prose cards are a FIXED height, not a document with a border", () => {
-    // They grew with whatever was typed in. A real handover summary ran them to
-    // ~740px each, so the client board — the thing the page is for — started
-    // below the fold, and the two were different heights whenever one had more in
-    // it. `min-h-*` is the bug, not the fix: it still grows.
-    const card = detail.slice(detail.indexOf("function ProseCard"), detail.indexOf("function ProseEditor"));
-    expect(card).toMatch(/h-\[\d+px\]/);
-    expect(card).not.toMatch(/min-h-\[\d+px\]/);
-    // ⚠️ And the overflow SCROLLS. `.widget-card` is `overflow: hidden`, so a
-    // fixed height with no scroller puts the rest of the text out of reach —
-    // `audit:clipping` reported nine such elements. `line-clamp` does not fix it:
-    // it ellipses INLINE content, and `renderLines` emits block children, so the
-    // clamp box hard-cuts them and each one is flagged.
-    expect(card).toContain("overflow-y-auto");
-    expect(card).not.toMatch(/line-clamp-/);
-  });
-
-  it("the card opens a popup and CANNOT edit in place", () => {
-    const card = detail.slice(detail.indexOf("function ProseCard"), detail.indexOf("function ProseEditor"));
-    expect(card).toMatch(/onClick=\{\(\) => setOpen\(true\)\}/);
-    // Editing lives in the popup only — glancing at a summary must never be one
-    // stray click from a textarea.
-    expect(card).not.toContain("setEditing");
-    expect(card).not.toContain("<textarea");
-    expect(card).toContain("<ProseEditor");
-  });
-
-  it("prose is drawn by the house renderer everywhere it appears", () => {
-    // ⚠️ §41: the editor must never accept syntax the renderer cannot draw, or
-    // somebody's `## heading` ships as literal hashes. `renderLines` is that
-    // subset — every typed line survives, `- ` and `1. ` become real lists.
-    expect(detail).toMatch(/import \{ renderLines \} from "@\/lib\/markdown"/);
-    // Card preview, popup body, client popup and client card — all four.
-    expect((detail.match(/renderLines\(/g) ?? []).length).toBeGreaterThanOrEqual(4);
-    // `whitespace-pre-wrap` is what it replaced: it keeps newlines and nothing else.
-    expect(detail).not.toContain("whitespace-pre-wrap");
-  });
-
-  it("the dates and the person can actually be changed", () => {
-    // ⚠️ The handover's own title said "set the dates" while the page had no
-    // control that could. `userId` was missing from the patch shape entirely, so
-    // who was away could never be corrected after creation.
-    expect(detail).toContain("<HeaderEditor");
-    expect(detail).toMatch(/mutateAsync\(\{ title: title\.trim\(\), userId, startsOn, endsOn \}\)/);
-    // ⚠️ `userId: z.string().cuid().optional()` appears FOUR times in validators.ts.
-    // Pin to this schema's own block or the assertion passes on somebody else's.
-    const validators = stripComments(read("src/server/validators.ts"));
-    const from = validators.indexOf("export const handoverPatchSchema");
-    const patch = validators.slice(from, validators.indexOf("});", from));
-    expect(patch).toContain("userId: z.string().cuid().optional()");
-  });
-
+describe("handover — the server", () => {
   it("the date order is checked against the STORED row, not just the request", () => {
     // A PATCH moving only the start date past a stored end date is the case a
     // per-request `.refine()` cannot see.

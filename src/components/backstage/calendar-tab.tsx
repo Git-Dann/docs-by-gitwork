@@ -20,9 +20,11 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { BackstagePanel } from "@/components/backstage/panel";
 import { cn } from "@/lib/format";
+import { splitCalendarPicker } from "@/lib/backstage/calendar-picker";
 import type {
   AbsenceDTO,
   AbsenceKind,
+  CalendarConnectionMember,
   CalendarDay,
   CalendarLeaveBar,
   CalendarTimelineBlock,
@@ -693,23 +695,11 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
                   No connected calendars yet. Teammates appear here once they sign in with Google.
                 </p>
               ) : (
-                connectionMembers.map((m) => (
-                  <label
-                    key={m.id}
-                    className="flex cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-sm text-[var(--text-1)] hover:bg-[var(--surface-1)]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedCalendars.has(m.id)}
-                      onChange={() => toggleCalendar(m.id)}
-                    />
-                    <span className={cn("h-2 w-2 shrink-0 rounded-full", memberDot(m.id))} />
-                    <span className="flex-1 truncate">
-                      {m.name}
-                      {m.isSelf ? " (me)" : ""}
-                    </span>
-                  </label>
-                ))
+                <CalendarPickerList
+                  members={connectionMembers}
+                  selected={selectedCalendars}
+                  onToggle={toggleCalendar}
+                />
               )}
             </div>
           </details>
@@ -1285,5 +1275,58 @@ function DayDetail({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The Calendars picker (§405): employees first, then contractors, developers and anyone with no
+ * Staff record under their own heading, folded away unless one of them is already overlaid. The
+ * groups come from `splitCalendarPicker` (src/lib/backstage/calendar-picker.ts).
+ */
+function CalendarPickerList({
+  members,
+  selected,
+  onToggle,
+}: {
+  members: CalendarConnectionMember[];
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+}) {
+  const { grouped, employees, others } = splitCalendarPicker(members);
+  const row = (m: CalendarConnectionMember) => (
+    <label
+      key={m.id}
+      className="flex cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-sm text-[var(--text-1)] hover:bg-[var(--surface-1)]"
+    >
+      <input type="checkbox" checked={selected.has(m.id)} onChange={() => onToggle(m.id)} />
+      <span className={cn("h-2 w-2 shrink-0 rounded-full", memberDot(m.id))} />
+      <span className="flex-1 truncate">
+        {m.name}
+        {m.isSelf ? " (me)" : ""}
+      </span>
+    </label>
+  );
+  if (!grouped) return <>{members.map(row)}</>;
+  const othersOn = others.filter((m) => selected.has(m.id)).length;
+  return (
+    <>
+      <p className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-4)]">
+        Employees
+      </p>
+      {employees.map(row)}
+      {others.length > 0 ? (
+        <details open={othersOn > 0} className="group mt-1 border-t border-[var(--border-1)] pt-1">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-4)] hover:bg-[var(--surface-1)] [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="h-3 w-3 transition group-open:rotate-90" />
+            <span className="flex-1">Contractors and others</span>
+            <span className="font-medium normal-case tracking-normal">
+              {othersOn > 0 ? `${othersOn} on · ` : ""}
+              {others.length}
+            </span>
+          </summary>
+          {others.map(row)}
+        </details>
+      ) : null}
+    </>
   );
 }

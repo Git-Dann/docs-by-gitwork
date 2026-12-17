@@ -175,6 +175,8 @@ export type CalendarConnectionMember = {
   id: string;
   name: string;
   isSelf: boolean;
+  /** An employee or director on their Staff record, not a developer (isGitworkStaff, §405). */
+  isEmployee: boolean;
 };
 
 /** A single Google Calendar event from a connected member, for the team overlay. */

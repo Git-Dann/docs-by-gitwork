@@ -17,6 +17,8 @@ export const TOOL_AREAS: ToolArea[] = [
   },
   // §375: one search over what Foundry knows, the one Dispatch uses; §374: a client's facts and decisions.
   { id: "search", label: "Search and facts", match: /^(search_knowledge|get_client_facts)$/ },
+  // §405: leave, the team calendar and HR's employee records.
+  { id: "people", label: "People, leave and calendar", match: /leave|staff|team_calendar|employment|hr_overview/ },
   // "draft_task_with_dispatch" and "list_dispatch_conversations" are Dispatch's, so Tasks and Care skip "dispatch" (§345).
   { id: "dispatch", label: "Dispatch", match: /dispatch/ },
   { id: "tasks", label: "Tasks and Timeline", match: /^(?!.*dispatch).*(task|release|project|milestone|timeline|sheets_to_board|forge_import)/ },
@@ -25,7 +27,8 @@ export const TOOL_AREAS: ToolArea[] = [
     label: "Requests",
     match: /^((list|get|create|update|delete|comment|promote)_requests?|list_request_categories)$/,
   },
-  { id: "docs", label: "Docs", match: /document|signature_requests|press|invoice/ },
+  // A staff member's HR documents are People's, not Docs' (§405).
+  { id: "docs", label: "Docs", match: /^(?!.*staff).*(document|signature_requests|press|invoice)/ },
   { id: "wiki", label: "Wiki pages", match: /wiki|text_page|resource|chart/ },
   { id: "changelog", label: "Changelog and updates", match: /changelog|_updates?$/ },
   { id: "meetings", label: "Meetings", match: /meeting/ },
@@ -80,6 +83,13 @@ const TITLE_OVERRIDES: Record<string, string> = {
   set_invoice_paid: "Mark an invoice paid",
   create_press_from_template: "Create Press from a template",
   send_press_for_signature: "Send Press for signature",
+  decide_leave: "Approve or reject leave",
+  get_hr_overview: "Read HR reminders",
+  get_team_calendar: "Read the team calendar",
+  list_staff: "List people",
+  get_staff_record: "Read a Staff record",
+  update_staff_record: "Edit a Staff record",
+  request_staff_document: "Ask for an HR document",
 };
 
 /** The verb a person would use, for the API verbs that aren't one. */

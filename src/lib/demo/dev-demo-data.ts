@@ -6008,7 +6008,17 @@ export function resolveDemoApi(
   const commitments = resolveDemoCommitments(pathname, init);
   if (commitments !== undefined) return commitments;
   if (pathname === "/api/backstage/calendar") return demoCalendarMonth;
-  if (pathname === "/api/backstage/calendar/connections") return { selfConnected: false, members: [] };
+  // Employees first, contractors and developers folded away (§405).
+  if (pathname === "/api/backstage/calendar/connections")
+    return {
+      selfConnected: true,
+      members: [
+        { id: "me", name: "Jordan Hale", isSelf: true, isEmployee: true },
+        { id: "user-alex", name: "Alex Rivera", isSelf: false, isEmployee: true },
+        { id: "user-marco", name: "Marco Bianchi", isSelf: false, isEmployee: false },
+        { id: "user-sam", name: "Sam Okafor", isSelf: false, isEmployee: false },
+      ],
+    };
   if (pathname === "/api/backstage/calendar/team-events") return { events: [] };
   if (pathname === "/api/backstage/calendar/timeline") return { blocks: [], milestones: [] };
   if (pathname === "/api/backstage/absences") return []; // AbsenceDTO[] — iterated in CalendarTab

@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 196 tools", tools.length === 196, `got ${tools.length}`);
+    check("returns 211 tools", tools.length === 211, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -182,6 +182,21 @@ console.log("tools/list");
       "delete_dispatch_test",
       "run_dispatch_test",
       "search_knowledge",
+      "list_leave",
+      "get_leave_allowance",
+      "request_leave",
+      "update_leave",
+      "cancel_leave",
+      "decide_leave",
+      "set_leave_allowance",
+      "get_team_calendar",
+      "list_staff",
+      "get_staff_record",
+      "update_staff_record",
+      "update_employment",
+      "list_staff_documents",
+      "request_staff_document",
+      "get_hr_overview",
       "pulse_scan",
       "pulse_scan_result",
       "whoami",
