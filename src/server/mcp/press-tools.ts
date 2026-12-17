@@ -398,7 +398,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
       name: "replace_press_file",
       description:
         "Replace a Press document's Word file with a .docx you give, base64-encoded, as File → Open does. To open " +
-        "a .docx as a new document: create_document with documentType PRESS, then this. Up to 25MB. Needs " +
+        "a .docx as a new document: create_document, then this. Up to 25MB. Needs " +
         "'Manage documents'.",
       inputSchema: {
         type: "object",

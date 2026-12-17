@@ -71,10 +71,12 @@ describe("the create schema accepts every type", () => {
  * wrong side of the line in EITHER direction. Both are asserted by name.
  */
 describe("MCP creatable document types", () => {
-  it("creates everything except DECK and GRID", () => {
-    expect([...MCP_CREATABLE_DOCUMENT_TYPES].sort()).toEqual(
-      DOCUMENT_TYPES.filter((type) => type !== "DECK" && type !== "GRID").sort(),
-    );
+  it("creates Press only, as Docs' own New document does (§341, §409)", () => {
+    expect([...MCP_CREATABLE_DOCUMENT_TYPES]).toEqual(["PRESS"]);
+    // Every Blocks type stays a real type (older documents still open), but none can be made.
+    for (const type of DOCUMENT_TYPES.filter((t) => t !== "PRESS")) {
+      expect(MCP_CREATABLE_DOCUMENT_TYPES as readonly string[]).not.toContain(type);
+    }
   });
 
   it("excludes the two nobody could then fill", () => {

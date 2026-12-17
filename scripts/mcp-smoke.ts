@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 274 tools", tools.length === 274, `got ${tools.length}`);
+    check("returns 277 tools", tools.length === 277, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -260,6 +260,9 @@ console.log("tools/list");
       "update_studio_design",
       "duplicate_studio_design",
       "delete_studio_design",
+      "duplicate_document",
+      "archive_document",
+      "add_document_to_wiki",
       "pulse_scan",
       "pulse_scan_result",
       "whoami",

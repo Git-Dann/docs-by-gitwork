@@ -13,9 +13,11 @@
  * found" rather than "forbidden", so an id outside the caller's clients reveals nothing.
  */
 
+import { strFromU8, unzipSync } from "fflate";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
-import { isFileBacked } from "@/lib/document-href";
+import { documentHref, isFileBacked } from "@/lib/document-href";
+import { docxText } from "@/lib/press-signature";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
 import { allowedDocTypesForUser, canManageDocs, canUseBusinessSuite, type EffectiveUser } from "@/server/auth/effective-user";
 import { getDocumentAnalytics, withoutPageDetail } from "@/server/document-analytics";
@@ -52,13 +54,24 @@ export function assertCanManage(user: EffectiveUser, what: string) {
 
 const idOnly = z.object({ documentId: z.string().min(1) });
 
+/** A Word file's visible text, one paragraph a line (as read_press_text gives it). */
+function wordText(bytes: Uint8Array): string {
+  try {
+    const part = unzipSync(bytes)["word/document.xml"];
+    return part ? docxText(strFromU8(part)) : "";
+  } catch {
+    return "";
+  }
+}
+
 export const DOCUMENT_TOOLS: ToolDef[] = [
   {
     name: "get_document",
     description:
-      "Read ONE document in full — its sections and their content, status, client, document " +
-      "number, and whether it is shared, signed or exported. `list_documents` gives you the ids. " +
-      "Use this before update_document so you edit from what is actually there.",
+      "Read ONE document: its title, type, status, client, document number, whether it is shared, and its " +
+      "words. For a Press (Word) document the words come back as plain text, one paragraph a line (use " +
+      "read_press_text for its priced lines and signing roles too). An older Blocks document comes back as its " +
+      "sections. `list_documents` gives you the ids.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string", description: "The document's cuid." } },
@@ -72,11 +85,33 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
         where: { id: documentId },
         include: proposalInclude,
       });
-      const serialized = serializeProposal(doc);
-      return textResult(
-        serialized,
-        `${doc.title} — ${doc.documentType}, ${doc.status}${doc.isShared ? ", shared" : ""}.`,
-      );
+      const line = `${doc.title} — ${doc.documentType}, ${doc.status}${doc.isShared ? ", shared" : ""}.`;
+      if (doc.documentType === "PRESS") {
+        const text = doc.pressDoc ? wordText(new Uint8Array(doc.pressDoc)) : "";
+        return textResult(
+          {
+            id: doc.id,
+            title: doc.title,
+            documentType: doc.documentType,
+            documentNumber: doc.documentNumber,
+            status: doc.status,
+            clientId: doc.clientId,
+            clientName: doc.clientName,
+            productName: doc.productName,
+            summary: doc.summary,
+            labels: doc.labels,
+            isShared: doc.isShared,
+            archivedAt: doc.archivedAt,
+            updatedAt: doc.updatedAt,
+            editUrl: documentHref(doc),
+            words: text.split(/\s+/).filter(Boolean).length,
+            text,
+          },
+          line,
+        );
+      }
+      // An older Blocks document (or a deck): its sections, as before. These still open in Docs.
+      return textResult(serializeProposal(doc), line);
     },
   },
   {
@@ -115,18 +150,20 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
   {
     name: "export_document",
     description:
-      "Export a document and return where to get it. PDF renders the document's shared client " +
-      "view with headless Chromium and returns the URL to download it from — the document has to " +
-      "be SHARED first (use share_document), because that shared view is what gets rendered. " +
-      "PRINT returns the printable in-app view. SHARE_LINK is not a file — it mints the tokenised " +
-      "client link, the same as share_document. There is no DOCX export: a Press document " +
-      "already IS a .docx, so download it from the Press editor instead. " +
-      "Every URL returned needs your Foundry session (or, for a share link, the token itself).",
+      "Get a document out of Foundry, and say where. DOCX (the default for a Press document) returns the " +
+      "address of the Word file itself. SHARE_LINK mints the tokenised client link, the same as " +
+      "share_document. PDF and PRINT are for older Blocks documents only: a Press document prints from Press " +
+      "(File → Print, or Save as PDF). Every address needs your Foundry session, except a share link, where the " +
+      "token is the credential.",
     inputSchema: {
       type: "object",
       properties: {
         documentId: { type: "string" },
-        format: { type: "string", enum: ["PDF", "PRINT", "SHARE_LINK"], description: "Default PDF." },
+        format: {
+          type: "string",
+          enum: ["DOCX", "SHARE_LINK", "PDF", "PRINT"],
+          description: "Default DOCX for a Press document, PDF for an older Blocks one.",
+        },
       },
       required: ["documentId"],
       additionalProperties: false,
@@ -135,38 +172,50 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       const parsed = z
         .object({
           documentId: z.string().min(1),
-          format: z.enum(["PDF", "PRINT", "SHARE_LINK"]).optional(),
+          format: z.enum(["DOCX", "SHARE_LINK", "PDF", "PRINT"]).optional(),
         })
         .parse(args);
       const doc = await reachable(user, parsed.documentId);
       assertCanManage(user, "export a document");
-      const format = parsed.format ?? "PDF";
+      const isPress = doc.documentType === "PRESS";
+      const format = parsed.format ?? (isPress ? "DOCX" : "PDF");
 
-      // SHARE_LINK is not really an export — it is the share toggle wearing an export's name, and
-      // the UI route treats it that way too. Route it to the real thing rather than recording a
-      // file that never exists.
+      // SHARE_LINK is not really an export: it is the share toggle wearing an export's name.
       if (format === "SHARE_LINK") {
         const { shareToken, url } = await enableDocumentShare(parsed.documentId);
         return textResult({ format, shareToken, url }, `${doc.title} is shared at a tokenised link.`);
       }
 
-      // PDF used to record a PENDING row and say it would "complete shortly after". Nothing ever
-      // completed it: no job reads `Export`, and the real PDF is rendered on demand by
-      // `/api/proposals/[id]/pdf`. So the tool reported progress that would never happen (§238).
-      // It now either names the URL that produces the file, or says why it cannot.
-      if (format === "PDF") {
-        if (isFileBacked(doc.documentType)) {
-          throw new Error(
-            `${doc.title} is a ${doc.documentType} document — its content is already a file, and the PDF renderer only knows how to draw a sectioned document. Download it from its own editor instead.`,
-          );
+      if (format === "DOCX") {
+        if (!isPress) {
+          throw new Error(`${doc.title} is a ${doc.documentType} document, not a Word file. Use PDF or PRINT for it.`);
         }
+        const stored = await prisma.document.findUniqueOrThrow({ where: { id: parsed.documentId }, select: { pressDoc: true } });
+        if (!stored.pressDoc) throw new Error(`${doc.title} has no Word file yet. Open it in Press once, then try again.`);
+        const url = `/api/documents/${parsed.documentId}/file`;
+        return textResult(
+          { format, url, bytes: stored.pressDoc.byteLength, editUrl: documentHref(doc) },
+          `The Word file of ${doc.title} downloads from ${url} when you are signed in to Foundry.`,
+        );
+      }
+
+      // PDF and PRINT draw a sectioned (Blocks) document. A Press document is already a file, and
+      // prints from its own editor.
+      if (isFileBacked(doc.documentType)) {
+        throw new Error(
+          `${doc.title} is a ${doc.documentType} document, so it prints from its own editor (File → Print, or Save as PDF). Use DOCX for the Word file.`,
+        );
+      }
+
+      // PDF used to record a PENDING row and say it would "complete shortly after". Nothing ever
+      // completed it: the real PDF is rendered on demand by `/api/proposals/[id]/pdf` (§238).
+      if (format === "PDF") {
         const shared = await prisma.document.findUniqueOrThrow({
           where: { id: parsed.documentId },
           select: { isShared: true, shareToken: true },
         });
         // The renderer points Chromium at the PUBLIC `/docs/<token>` view, because /app needs a
-        // session Chromium cannot carry. No share, no page to render — and minting one is a
-        // decision about handing out a credential, so it is asked for rather than assumed.
+        // session Chromium cannot carry. No share, no page to render.
         if (!shared.isShared || !shared.shareToken) {
           throw new Error(
             `${doc.title} has not been shared, and the PDF is rendered from its shared client view. Call share_document first — the link it mints is a credential, so only do that if the document is ready to leave the building.`,
@@ -177,10 +226,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
           data: { documentId: parsed.documentId, format, status: "READY", url, completedAt: new Date() },
           select: { id: true, format: true, status: true, url: true, requestedAt: true, completedAt: true },
         });
-        return textResult(
-          record,
-          `PDF of ${doc.title} is ready at ${url} — open it signed in to Foundry, and it downloads the rendered document.`,
-        );
+        return textResult(record, `PDF of ${doc.title} is ready at ${url} — open it signed in to Foundry.`);
       }
 
       const url = `/app/docs/${parsed.documentId}/print`;
@@ -223,7 +269,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       assertCanManage(user, "write a document's contents");
       if (doc.documentType !== "PRESS") {
         throw new Error(
-          `${doc.title} is a ${doc.documentType} document. set_press_content only writes a PRESS (Word) document; use update_document for a proposal's sections.`,
+          `${doc.title} is a ${doc.documentType} document. set_press_content only writes a PRESS (Word) document; an older Blocks document is edited in Docs.`,
         );
       }
 
@@ -265,8 +311,8 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
     name: "list_signature_requests",
     description:
       "Who has been asked to sign a document, and who has. Returns each signature request with " +
-      "its signers, their status and when they signed. Read-only — sending a document for " +
-      "signature is still done in the Docs UI.",
+      "its signers, their status and when they signed. Read-only: send a Press document for " +
+      "signature with send_press_for_signature, and see one in flight with get_press_signing.",
     inputSchema: {
       type: "object",
       properties: { documentId: { type: "string" } },
@@ -337,7 +383,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
     name: "delete_document",
     description:
       "Permanently delete a document, with its sections, costs, versions and view history. This " +
-      "cannot be undone — prefer archiving (update_document with status ARCHIVED) unless the " +
+      "cannot be undone — prefer archiving (archive_document) unless the " +
       "document is genuinely unwanted. A document that has been signed and executed is refused.",
     inputSchema: {
       type: "object",
