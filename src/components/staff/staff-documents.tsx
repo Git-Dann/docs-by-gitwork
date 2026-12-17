@@ -64,33 +64,30 @@ function DocumentHistory({ docId, history }: { docId: string; history: StaffDocu
     <div className="mt-0.5">
       <button
         type="button"
-        className="font-mono text-[11px] text-[var(--text-3)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-1)]"
+        className="text-left font-mono text-[11px] text-[var(--text-3)] underline decoration-dotted underline-offset-2 hover:text-[var(--text-1)]"
         aria-expanded={open}
         onClick={() => setOpen((v) => !v)}
       >
         {historyLine(history, formatDate)}
       </button>
       {open ? (
-        <ul className="mt-1.5 space-y-1">
+        <ul className="mt-1.5 space-y-1.5 rounded-md bg-[var(--surface-1)] px-2.5 py-2">
           {history.earlier.map((v, i) => (
-            <li key={v.id} className="flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[12px] text-[var(--text-3)]">
-              <span className="font-mono text-[11px] text-[var(--text-4)]">v{history.version - 1 - i}</span>
-              <span className="min-w-0 truncate text-[var(--text-2)]" title={v.filename}>
-                {v.filename}
-              </span>
-              <span className="font-mono text-[11px] text-[var(--text-4)]">
+            <li key={v.id} className="min-w-0 text-[12px]">
+              <a
+                href={`/api/staff/documents/${encodeURIComponent(docId)}/file?version=${encodeURIComponent(v.id)}`}
+                className="inline-flex max-w-full items-center gap-1.5 text-[var(--text-2)] hover:text-[var(--text-1)] hover:underline"
+                title={`Download ${v.filename}`}
+              >
+                <ArrowDownTrayIcon aria-hidden className="h-3.5 w-3.5 shrink-0 text-[var(--text-4)]" />
+                <span className="font-mono text-[11px] text-[var(--text-4)]">v{history.version - 1 - i}</span>
+                <span className="truncate">{v.filename}</span>
+              </a>
+              <p className="pl-5 font-mono text-[11px] text-[var(--text-4)]">
                 {[v.size ? formatFileSize(v.size) : null, `added ${formatDate(v.addedAt.slice(0, 10))}`, v.addedBy ? `by ${v.addedBy.split(/\s+/)[0]}` : null]
                   .filter(Boolean)
                   .join(" · ")}
-              </span>
-              <a
-                href={`/api/staff/documents/${encodeURIComponent(docId)}/file?version=${encodeURIComponent(v.id)}`}
-                className="app-button app-button-tertiary app-button-xs"
-                aria-label={`Download version ${history.version - 1 - i} of this document`}
-              >
-                <ArrowDownTrayIcon aria-hidden className="h-3.5 w-3.5" />
-                Open
-              </a>
+              </p>
             </li>
           ))}
         </ul>
