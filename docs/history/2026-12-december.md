@@ -7107,3 +7107,63 @@ Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, o
 - otherwise a steady hue from the client's name, so every card gets one and a client always gets the same one.
 
 `listDerivedClients` reads the design systems' tokens in the same `Promise.all` as the rest of the card's data and returns `brandColour`. It's decoration only: the colour never means anything about the client. Checked in light and dark.
+
+## §397 — Dispatch and the phone assistant answer on OpenAI or Gemini when there's no Anthropic key
+
+**Why.** A business can sign up with any AI provider, but Dispatch and the Foundry OS phone assistant called Anthropic's tool-use API directly. Without an Anthropic key they refused ("needs an Anthropic key"), even with a working OpenAI or Gemini key in Settings.
+
+**One layer for the assistants: `src/server/assistant-model/`.**
+- `providers.ts` (pure): `chooseAssistantProvider(ws, only?)`.
+  - Anthropic first, whenever the business has an Anthropic key. Every business that works today, Gitwork included, answers exactly as before.
+  - Otherwise the provider chosen in Settings → Integrations if it has a key, then OpenAI, then Gemini.
+  - Keys come through `aiKeyFor(..., "workspace")`, so a business that may not use Gitwork's keys never borrows them.
+  - Groq and a local model are left out on purpose: tool calling has to be reliable when tools change client records.
+- `ASSISTANT_MODELS`:
+  - Anthropic keeps `DISPATCH_MODELS` (Haiku 5.5 / Sonnet 5.5).
+  - OpenAI: `gpt-5-mini` / `gpt-5`.
+  - Gemini: `gemini-flash-latest` / `gemini-pro-latest`. These aliases move to Google's newest models, so they don't retire.
+  - Version-pinned with a review date, like `LIGHT_MODELS`.
+- `anthropic.ts` makes the calls Dispatch and the phone made before, unchanged: thinking off for Haiku, adaptive thinking with the server-side fallback otherwise, streaming when there's somewhere to stream to, and the same cache points.
+- `openai-compat.ts` covers OpenAI and Gemini through the Chat Completions API they both offer (Gemini through its OpenAI-compatible endpoint).
+
+**Chats keep one shape.** Every chat is still stored as Anthropic content blocks (text, image, `tool_use`, `tool_result`), whatever answered. Slack, the purge, Tune Dispatch, the MCP and the old-chat replay read one format. `openai-compat.ts` translates both ways:
+- **On the way out:**
+  - System blocks join into one system message, and Anthropic's thinking blocks are dropped.
+  - A `tool_use` becomes a `tool_calls` entry, and each `tool_result` becomes a `tool` message.
+  - Text that followed the results (the "last lookup" line) becomes a user message after them.
+  - A tool result's pictures, which Chat Completions can't carry in a tool message, follow as a user message.
+  - A failed lookup is prefixed "Error:".
+- **On the way back:**
+  - Tool calls become `tool_use` blocks, streamed pieces reassembled in order.
+  - A missing id is made up, and arguments that aren't valid JSON go to the tool as `_unreadable`, so the tool's own check says what was wrong.
+  - Gemini 3's thought signature is kept on the block as `provider_extra` and sent back as `extra_content`, which Gemini requires.
+  - A reply with tool calls counts as `tool_use` even when Gemini says "stop".
+- **Tool schemas:**
+  - Gemini rejects a whole request over one unknown JSON-schema keyword. `geminiSchema` keeps only the subset it accepts: no `additionalProperties`, `maxLength` or `pattern`; `["x", "null"]` becomes `nullable`; enums only on strings.
+  - A tool with no inputs declares no parameters on Gemini.
+  - OpenAI gets the schema less `$schema`.
+- **Settings:**
+  - `reasoning_effort` goes only to models that take it (the GPT-5 family and o-series; Gemini 2.5 and later), with 3,000 tokens of headroom on the output cap for the thinking.
+  - OpenAI gets `max_completion_tokens`; Gemini's compatibility layer gets `max_tokens`.
+
+**A chat stays on its provider.** `DispatchConversation.model` already fixed a chat's model, and `providerOfModel` reads the provider from it. If that provider's key has gone, Dispatch says so and suggests a new chat. It doesn't replay an Anthropic history (thinking signatures and all) into another provider.
+
+**What moved onto it:**
+- Dispatch's `runTurn`: the panel, Slack, the MCP's `ask_dispatch` and test questions.
+- Small talk (still `toolChoiceNone`: nothing can be looked up).
+- Draft with Dispatch.
+- The phone assistant, including its approval stop and `resolvePending`. On Anthropic the phone keeps the business's own model choice. On OpenAI or Gemini it uses the stronger assistant model, because a model picked for summaries may not handle tools well.
+
+**Cost and the budget.**
+- Every call is logged with its real provider (`openai` / `gemini`), so it counts in the AI budget and its hard stop as other providers' spend (§376).
+- New price rows: `gpt-5`, `gpt-5-mini`, and Gemini's two aliases. The Gemini rows use the higher published rates (Flash at its 2027 list price, Pro from 1 Dec 2026), so the hard stop errs early.
+- The callers check the budget and the workspace gate as before. The two new SDK files are recorded as delegates in `ai-budget-gate-coverage.test.ts`.
+
+**Wording.** "Needs an Anthropic key" now reads "needs an AI key in Settings → Integrations: Anthropic, OpenAI or Gemini", in Dispatch, small talk, drafts, the phone and the MCP. A failure on another provider names it ("OpenAI: …").
+
+**Tests:**
+- `assistant-model/__tests__/providers.test.ts`: the order, no borrowed keys, a pinned chat, and model → provider.
+- `assistant-model/__tests__/openai-compat.test.ts`: translation both ways, pictures, errors, Gemini schemas, made-up ids, stop reasons, reasoning effort, and a streamed Gemini step reassembling a split tool call with its thought signature.
+- `dispatch/assistant/__tests__/other-provider.test.ts`: a Dispatch question on an OpenAI-only business looks something up with `search_knowledge`, answers, stores blocks and logs OpenAI usage; an Anthropic chat whose key has gone says so; no key at all names the three.
+
+**Not done yet.** It hasn't been tried against the live OpenAI and Gemini APIs: no key was to hand. Do that first, one question each that uses a tool. Dispatch's library still needs an Anthropic key to read scans and pictures.

@@ -101,7 +101,8 @@ summariser's retry now skips `FOUNDRY_OS` meetings. Phone reads: `GET meetings`,
 
 `src/server/os/assistant.ts`. `POST assistant` `{messages:[{role,text}]}` runs one turn with the
 workspace's Anthropic key and model (adaptive thinking, server-side fallback), logged as SCRIBE
-`osAssistant`.
+`osAssistant`. With no Anthropic key it runs on OpenAI (GPT-5) or Gemini (Pro), through the same
+`src/server/assistant-model/` as Dispatch (§397), with the same tools and approval rule.
 
 - **Tools:** 14 read-only MCP tools run as the person (their permissions apply): tasks, clients,
   meetings, projects, documents, wiki, members, releases, monitors, and `search_knowledge`, the

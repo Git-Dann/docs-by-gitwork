@@ -29,6 +29,10 @@ const ALLOWED: Record<string, string> = {
   "server/handbook-catalog.ts": "prose",
   "server/handbook-bodies.ts": "prose",
   "server/starters-catalog.ts": "prose",
+  // The assistants' AI on each provider (§397). Only ever called by Dispatch (runTurn, drafts and
+  // small talk, which ask budgetStopReason) and the phone (aiBudgetStop in os/assistant.ts).
+  "server/assistant-model/anthropic.ts": "delegate:server/dispatch/assistant/loop.ts",
+  "server/assistant-model/openai-compat.ts": "delegate:server/os/assistant.ts",
   // Defines completeText, which checks the gate itself (asserted below).
   "server/ai-provider.ts": "self",
 };

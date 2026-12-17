@@ -45,9 +45,9 @@ describe("Draft with Dispatch: what the model may do", () => {
     expect(DRAFT_SYSTEM_PROMPT).not.toContain("Big Wedge");
     const src = readFileSync(join(process.cwd(), "src/server/dispatch/assistant/draft.ts"), "utf8");
     expect(src).toContain('system: [{ type: "text", text: DRAFT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }]');
-    // The cheap model, thinking off.
-    expect(src).toContain("DISPATCH_MODELS.everyday");
-    expect(src).toContain('thinking: { type: "disabled" }');
+    // The cheap model of whichever provider answers (§397), thinking off.
+    expect(src).toContain("ASSISTANT_MODELS[chosen.provider].everyday");
+    expect(src).toContain("thinking: false");
   });
 
   it("tells the model it may say there's nothing to go on", () => {

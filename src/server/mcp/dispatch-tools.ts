@@ -168,7 +168,7 @@ export function buildDispatchTools({ resolveClient, textResult }: DispatchToolDe
           turn.outcome === "answered"
             ? `Dispatch answered${actions.length ? ` and proposes ${actions.length} change${actions.length === 1 ? "" : "s"} (decide_dispatch_action)` : ""}.`
             : turn.outcome === "no_key"
-              ? "Dispatch has no Anthropic key to answer with. A Super Admin adds one in Settings → AI."
+              ? "Dispatch has no AI key to answer with. A Super Admin adds an Anthropic, OpenAI or Gemini key in Settings → Integrations."
               : "Dispatch couldn't answer that time.",
         );
       },
