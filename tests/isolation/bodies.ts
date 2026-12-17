@@ -119,6 +119,7 @@ export const BODIES: Record<string, Make> = {
   "POST /api/staff/[id]/documents": () => png("file", { type: "NDA", title: TITLE }),
   "POST /api/staff/[id]/documents/link": () => json({ type: "NDA", title: TITLE, link: "https://drive.google.com/file/d/iso" }),
   "POST /api/staff/[id]/documents/request": () => json({ type: "NDA", note: TITLE }),
+  "POST /api/staff/documents/[docId]/file": () => png("file"),
   "PATCH /api/rate-card/people/[id]": () => json({ name: TITLE }),
 
   // ── Dispatch's library ────────────────────────────────────────────────────

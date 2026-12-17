@@ -117,8 +117,12 @@ and `/api/staff/document-settings`.
 - **Files** are checked by their contents, not their name (the Launchpad rules, 10 MB), stored like
   every other upload (`placeUpload`), served as attachments with nosniff and a sandboxing CSP. A
   file already in Drive can be attached by link instead (HR only; https Drive/Docs links only).
-- **Logged:** every open by someone other than the person, and every add, check and delete.
-  Names the document type, never its contents.
+- **Replacing a file** (HR only, §403) keeps the old one as an earlier version
+  (`StaffDocumentVersion`), which only HR sees and opens, from the row's history line. Title,
+  type, expiry and who can see it don't change. Earlier versions are deleted with the document.
+- **Logged:** every open by someone other than the person, and every add, replace, check and
+  delete. Names the document type, never its contents. Changing a title, expiry or who can see a
+  document is not logged.
 - **Google Drive copy** (Document settings, off by default): each file is copied after the
   response into a "Foundry HR" folder with one folder per person, in the workspace owner's Drive
   (`resolveWorkspaceGoogleAccount`, now shared with the Docs backup). Best-effort: a failure is

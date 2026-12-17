@@ -7312,3 +7312,30 @@ work hung on two permissions that aren't HR's.
 
 Tests: `src/server/__tests__/hr-runs-records.test.ts`; `src/lib/__tests__/hr.test.ts`
 (`editDirectory`).
+
+## §403 — HR documents keep their earlier versions
+
+A new contract used to be a second upload sitting beside the old one until someone deleted it,
+and deleting was for good. Now HR can replace a file, and the one it replaces is kept.
+
+- **Replace** sits on every document that is a file (not a Drive link or a request), for HR only.
+  It goes through `POST /api/staff/documents/[docId]/file` (`replaceDocumentFile`). The file is
+  checked by its contents like any upload. The title, type, expiry, who can see it and its place
+  on the required checklist stay as they are. A person's upload still waiting to be checked is on
+  file once HR replaces it. With Drive on, the old copy goes to Drive's bin and the new one is
+  copied.
+- **The old file becomes an earlier version** (`StaffDocumentVersion`). It is stored the way
+  every upload is and deleted with the document. Replacing is written to the HR access log like
+  any add (*Contract: replaced (v2)*).
+- **A history line** under a replaced document reads like *v3 · replaced 12 Dec by Siân · 2
+  earlier* (`historyLine`). Clicking it lists the earlier files with their dates and an Open
+  button (`…/file?version=<id>`). Opening one is logged like any other download.
+- **HR only.** The person sees the current file and nothing of its history. An earlier version
+  asked for by anyone but HR is the same 404 as one that doesn't exist.
+- **Not logged, on purpose:** changing a document's title, expiry or who can see it. Dan asked
+  for that to stay out of the log.
+- **Left out:** comparing versions and restoring one. To go back, open the earlier file and
+  replace with it.
+
+Tests: `src/server/__tests__/hr-documents.test.ts` (replacing, the history, who can open an
+earlier file, deleting with the document), `src/lib/__tests__/hr-documents.test.ts` (the line).

@@ -6982,7 +6982,31 @@ model StaffDocument {
   updatedAt      DateTime  @updatedAt
 
   @@index([workspaceId, recordId])
+  /// Earlier files, kept when HR replaces this one (§403). Deleted with the document.
+  versions       StaffDocumentVersion[]
+
   @@index([workspaceId, expiresOn])
+}
+
+/// An earlier file of a StaffDocument, kept when HR replaced it (§403). HR sees and opens these;
+/// the person sees only the current file. Stored the way every upload is (blob-storage.ts).
+model StaffDocumentVersion {
+  id           String        @id @default(cuid())
+  workspaceId  String
+  documentId   String
+  document     StaffDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  filename     String
+  mime         String?
+  size         Int?
+  bytes        Bytes?
+  storageKey   String?
+  /// Who added this file (as StaffDocument.uploadedById was at the time).
+  uploadedById String?
+  /// When it stopped being the current file, and who replaced it.
+  replacedAt   DateTime      @default(now())
+  replacedById String?
+
+  @@index([workspaceId, documentId])
 }
 
 /// Pulse → AI search: the last sync of one workspace's report for one range (7, 28 or 90
