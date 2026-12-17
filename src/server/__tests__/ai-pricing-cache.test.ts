@@ -6,7 +6,7 @@ vi.mock("@/lib/prisma", () => ({ prisma: {} }));
 import { estimateCostUsd, totalTokensOf } from "@/server/ai-pricing";
 import { usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 
-// §397: Anthropic's input_tokens excludes cache reads, OpenAI's prompt_tokens includes them.
+// §398: Anthropic's input_tokens excludes cache reads, OpenAI's prompt_tokens includes them.
 // Both must price the same way once normalised. Expected figures are worked by hand from the
 // list prices in ai-pricing.ts (USD per 1M tokens).
 

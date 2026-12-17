@@ -1,5 +1,6 @@
 // The Foundry OS assistant (§231): chat from the phone, answered by Claude with the workspace's
-// own key, kept server-side. It can look things up in Foundry through a curated set of the MCP
+// own key, kept server-side. A business with no Anthropic key gets OpenAI or Gemini instead (§397,
+// src/server/assistant-model), with the same tools and the same approval rule. It can look things up in Foundry through a curated set of the MCP
 // tools (run as the person, so their own permissions apply), remember things for them, and ask
 // the phone to set a reminder or start a recording.
 //
@@ -11,11 +12,11 @@
 // stops the turn and becomes an OsPendingAction the person approves or declines on the phone;
 // it expires after 10 minutes. Phone actions are returned to the app, which asks before acting.
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
-import { aiKeyFor } from "@/server/ai-keys";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
-import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+import { ASSISTANT_MODELS, NO_ASSISTANT_KEY, assistantModel, chooseAssistantProvider, type ModelTool } from "@/server/assistant-model";
+import { recordAiUsage } from "@/server/ai-usage";
 import { mcpToolByName } from "@/server/mcp/handler";
 import { addMemory as addOwnMemory, deleteMemory as deleteOwnMemory, forgetMemories, listMemories as listOwnMemories } from "@/server/dispatch/assistant/memory";
 import type { OsActor } from "@/server/os/auth";
@@ -119,11 +120,14 @@ export type AssistantReply = {
 async function clientFor(actor: OsActor) {
   const ws = await prisma.workspace.findUnique({
     where: { id: actor.workspaceId },
-    select: { anthropicApiKey: true, platformAiKeysAllowed: true, anthropicModel: true },
+    select: { anthropicApiKey: true, openaiApiKey: true, geminiApiKey: true, aiProvider: true, platformAiKeysAllowed: true, anthropicModel: true },
   });
-  const apiKey = aiKeyFor("ANTHROPIC", ws, "workspace");
-  if (!apiKey) return null;
-  return { client: new Anthropic({ apiKey, maxRetries: 2 }), model: ws?.anthropicModel || DEFAULT_MODELS.ANTHROPIC };
+  const chosen = chooseAssistantProvider(ws);
+  if (!chosen) return null;
+  // On Anthropic the business's own model choice stands, as before. On OpenAI or Gemini it's the
+  // stronger assistant model: a model picked for summaries may not handle tools well.
+  const model = chosen.provider === "ANTHROPIC" ? ws?.anthropicModel || DEFAULT_MODELS.ANTHROPIC : ASSISTANT_MODELS[chosen.provider].deep;
+  return { ai: assistantModel(chosen), model };
 }
 
 export function toolList(allowWrites: boolean): Anthropic.Beta.BetaTool[] {
@@ -231,7 +235,7 @@ export function describeWrite(name: string, input: unknown): string {
 
 async function loop(actor: OsActor, messages: Msg[], opts: { allowWrites: boolean; operation: string }): Promise<AssistantReply> {
   const ai = await clientFor(actor);
-  if (!ai) return { text: "The assistant needs an Anthropic key in Foundry → Settings → Integrations.", pendingAction: null, phoneActions: [], outcome: "no_key" };
+  if (!ai) return { text: `The assistant ${NO_ASSISTANT_KEY}.`, pendingAction: null, phoneActions: [], outcome: "no_key" };
   const stopped = await (await import("@/server/ai-budget-gate")).aiBudgetStop(actor.workspaceId); // §376
   if (stopped) return { text: stopped, pendingAction: null, phoneActions: [], outcome: "failed" };
   const system = await systemFor(actor);
@@ -241,43 +245,41 @@ async function loop(actor: OsActor, messages: Msg[], opts: { allowWrites: boolea
 
   for (let round = 1; round <= MAX_ROUNDS; round++) {
     const started = Date.now();
-    let final: Anthropic.Beta.BetaMessage;
+    let final: Awaited<ReturnType<typeof ai.ai.step>>;
     try {
-      final = await ai.client.beta.messages.create({
+      final = await ai.ai.step({
         model: ai.model,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        maxTokens: MAX_OUTPUT_TOKENS,
         system,
-        tools,
-        ...(round === MAX_ROUNDS ? { tool_choice: { type: "none" as const } } : {}),
+        tools: tools as ModelTool[],
+        toolChoiceNone: round === MAX_ROUNDS,
         messages,
-        thinking: { type: "adaptive" },
-        output_config: { effort: "medium" },
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default",
-      } as Anthropic.Beta.MessageCreateParamsNonStreaming);
+        thinking: true,
+        effort: "medium",
+      });
     } catch (err) {
       recordAiUsage({
         module: "SCRIBE", workspaceId: actor.workspaceId, userId: actor.userId, operation: opts.operation,
-        provider: "anthropic", model: ai.model, usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
+        provider: ai.ai.provider.toLowerCase(), model: ai.model, usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
         latencyMs: Date.now() - started, success: false, errorKind: (err instanceof Error ? err.message : String(err)).slice(0, 120),
       });
       return { text: "I couldn't reach the AI just now. Try again in a moment.", pendingAction: null, phoneActions: phone, outcome: "failed" };
     }
     recordAiUsage({
       module: "SCRIBE", workspaceId: actor.workspaceId, userId: actor.userId, operation: opts.operation,
-      provider: "anthropic", model: final.model || ai.model, usage: usageFromAnthropic(final.usage),
-      latencyMs: Date.now() - started, success: final.stop_reason !== "refusal",
+      provider: final.provider, model: final.model || ai.model, usage: final.usage,
+      latencyMs: Date.now() - started, success: final.stop !== "refusal",
     });
 
     for (const b of final.content) if (b.type === "text" && b.text.trim()) texts.push(b.text.trim());
-    messages.push({ role: "assistant", content: final.content as Block[] });
-    if (final.stop_reason === "refusal") {
+    messages.push({ role: "assistant", content: final.content });
+    if (final.stop === "refusal") {
       texts.push("I can't help with that one.");
       break;
     }
-    if (final.stop_reason !== "tool_use") break;
+    if (final.stop !== "tool_use") break;
 
-    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use");
     const write = opts.allowWrites ? calls.find((c) => (WRITE_TOOLS as readonly string[]).includes(c.name)) : undefined;
     const results: Block[] = [];
     for (const c of calls) {

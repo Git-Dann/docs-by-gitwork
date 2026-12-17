@@ -15,9 +15,13 @@
  *
  * History is append-only and replayed exactly as received (thinking blocks included): Sonnet 5.5
  * checks that earlier turns weren't edited.
+ *
+ * Other providers (§397): a business with no Anthropic key answers on OpenAI or Gemini
+ * (src/server/assistant-model). The chat is still stored in Anthropic's block shape and translated
+ * on the way out; a chat stays on the provider it started on.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { DISPATCH_SYSTEM_PROMPT, chatContext, roomFor } from "@/lib/dispatch/prompt";
 import { nowLine } from "@/lib/dispatch/time";
@@ -32,10 +36,19 @@ import {
   roughTokens,
 } from "@/lib/dispatch/limits";
 import { DISPATCH_MODELS } from "@/server/ai-provider";
+import {
+  ASSISTANT_MODELS,
+  ASSISTANT_PROVIDER_NAMES,
+  NO_ASSISTANT_KEY,
+  assistantModel,
+  chooseAssistantProvider,
+  keyGoneFor,
+  providerOfModel,
+  type ModelTool,
+} from "@/server/assistant-model";
 import { approvedBlock, matchApproved, tuningPromptBlock, type TuningConfig } from "@/lib/dispatch/tuning-config";
 import { chooseDispatchTier } from "@/lib/dispatch/model";
-import { aiKeyFor } from "@/server/ai-keys";
-import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+import { recordAiUsage } from "@/server/ai-usage";
 import { describeAiError } from "@/lib/ai-error-words";
 import { taskRef } from "@/lib/format";
 import { roleLabelForMember } from "@/server/roles";
@@ -101,7 +114,7 @@ export class DispatchLimitError extends Error {
 type Block = Anthropic.Beta.BetaContentBlockParam;
 type Param = Anthropic.Beta.BetaMessageParam;
 
-/** "failed" = the model call failed (the person was told why); "no_key" = no Anthropic key. */
+/** "failed" = the model call failed (the person was told why); "no_key" = no key for any provider. */
 export type TurnOutcome = "answered" | "failed" | "no_key";
 
 export async function runTurn(
@@ -134,6 +147,12 @@ export async function runTurn(
   const refused = await workspaceRefusal(scope.user.workspaceId, "write");
   if (refused) throw new DispatchLimitError(refused);
 
+  // ── Which AI answers (§397): Anthropic if there's a key, else OpenAI or Gemini ──
+  const ws = await prisma.workspace.findUnique({
+    where: { id: scope.user.workspaceId },
+    select: { anthropicApiKey: true, openaiApiKey: true, geminiApiKey: true, aiProvider: true, platformAiKeysAllowed: true, dispatchConfig: true },
+  });
+
   // ── The conversation ──
   let conversationId: string;
   /** Set when this question moves an existing chat to another client. */
@@ -159,7 +178,9 @@ export async function runTurn(
       );
     }
   } else {
-    model = DISPATCH_MODELS[chooseDispatchTier({ question, pictures: input.images?.length ?? 0 })];
+    // No key at all: the chat still starts, so the person sees why (no_key, below).
+    const provider = chooseAssistantProvider(ws)?.provider ?? "ANTHROPIC";
+    model = ASSISTANT_MODELS[provider][chooseDispatchTier({ question, pictures: input.images?.length ?? 0 })];
     const conv = await createConversation(scope.user, {
       clientId: scope.client.id,
       surface: scope.surface,
@@ -258,30 +279,19 @@ export async function runTurn(
   }
   const messages: Param[] = [...(history as Param[]), { role: "user", content }];
 
-  // ── The key: the workspace's own Anthropic key from Settings ──
-  const ws = await prisma.workspace.findUnique({
-    where: { id: scope.user.workspaceId },
-    select: { anthropicApiKey: true, platformAiKeysAllowed: true, dispatchConfig: true },
-  });
-  const apiKey = aiKeyFor("ANTHROPIC", ws, "workspace");
-  if (!apiKey) {
-    emit.notice("Dispatch needs an Anthropic key in Settings → Integrations before it can answer.");
+  // ── The key: the business's own, for the provider this chat is on ──
+  // A chat keeps its model (§157), and so its provider: its history is in that provider's shape.
+  const chatProvider = providerOfModel(model) ?? "ANTHROPIC";
+  const chosen = chooseAssistantProvider(ws, chatProvider);
+  if (!chosen) {
+    emit.notice(chooseAssistantProvider(ws) ? keyGoneFor(chatProvider) : `Dispatch ${NO_ASSISTANT_KEY}.`);
     return { conversationId, outcome: "no_key", model, clientName: scope.client.name };
   }
-  const client = new Anthropic({ apiKey, maxRetries: 2 });
-  // Haiku answers without thinking (cheapest; it isn't needed to look things up). Sonnet thinks
-  // briefly, and a declined request is retried on Anthropic's fallback model in the same call;
-  // Haiku 5.5 has no server-side fallback.
-  const isHaiku = model === DISPATCH_MODELS.everyday;
-  const modelParams = isHaiku
-    ? { thinking: { type: "disabled" as const }, output_config: { effort: "low" as const } }
-    : {
-        thinking: { type: "adaptive" as const },
-        output_config: { effort: "low" as const },
-        betas: ["server-side-fallback-2026-07-01"],
-        fallbacks: "default" as const,
-      };
-  const tools = toolDefinitions().filter((t) => !(input.dryRun && DRY_RUN_BLOCKED.has(t.name))) as Anthropic.Beta.BetaToolUnion[];
+  const ai = assistantModel(chosen);
+  // The everyday model answers without thinking (cheapest; it isn't needed to look things up).
+  // The deeper one thinks briefly.
+  const thinking = model !== ASSISTANT_MODELS[chatProvider].everyday;
+  const tools = toolDefinitions().filter((t) => !(input.dryRun && DRY_RUN_BLOCKED.has(t.name))) as ModelTool[];
 
   // Shared by every tool call in this question: attached pictures already used some slots.
   const { disabledSources } = await import("@/lib/dispatch/sources");
@@ -300,33 +310,34 @@ export async function runTurn(
     const lastRound = round === MAX_TOOL_ROUNDS;
     let roundStarted = false;
     const started = Date.now();
-    let final: Anthropic.Beta.BetaMessage;
+    let final: Awaited<ReturnType<typeof ai.step>>;
     try {
-      const stream = client.beta.messages.stream({
+      final = await ai.step({
         model,
-        max_tokens: MAX_OUTPUT_TOKENS,
+        maxTokens: MAX_OUTPUT_TOKENS,
         // Cached prefix: tools, then this exact text. Never put anything per-person here.
         // The business's tuning (§305) is a second block with its own cache point, so the shared
-        // prompt above stays cached across every business.
+        // prompt above stays cached across every business. (OpenAI and Gemini cache a repeated
+        // prefix on their own.)
         system: [
           { type: "text", text: DISPATCH_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } },
           ...(tuningBlock ? [{ type: "text" as const, text: tuningBlock, cache_control: { type: "ephemeral" as const } }] : []),
         ],
         tools,
         // On the last allowed round the model must answer with what it has.
-        ...(lastRound ? { tool_choice: { type: "none" as const } } : {}),
+        toolChoiceNone: lastRound,
         messages,
-        ...modelParams,
+        thinking,
+        effort: "low",
         // Automatic caching for the growing conversation.
-        cache_control: { type: "ephemeral" },
+        cacheConversation: true,
+        onText: (delta) => {
+          if (!roundStarted && wroteText) emit.text("\n\n");
+          roundStarted = true;
+          wroteText = true;
+          emit.text(delta);
+        },
       });
-      stream.on("text", (delta) => {
-        if (!roundStarted && wroteText) emit.text("\n\n");
-        roundStarted = true;
-        wroteText = true;
-        emit.text(delta);
-      });
-      final = await stream.finalMessage();
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
       recordAiUsage({
@@ -334,28 +345,28 @@ export async function runTurn(
         workspaceId: scope.user.workspaceId,
         userId: scope.user.id,
         operation: scope.surface,
-        provider: "anthropic",
+        provider: ai.provider.toLowerCase(),
         model,
         usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
         latencyMs: Date.now() - started,
         success: false,
         errorKind: raw.slice(0, 120),
       });
-      emit.notice(describeAiError(raw));
+      emit.notice(ai.provider === "ANTHROPIC" ? describeAiError(raw) : `${ASSISTANT_PROVIDER_NAMES[ai.provider]}: ${describeAiError(raw)}`);
       return { conversationId, outcome: "failed", model, clientName: scope.client.name };
     }
 
-    const usage = usageFromAnthropic(final.usage);
+    const usage = final.usage;
     recordAiUsage({
       module: "DISPATCH",
       workspaceId: scope.user.workspaceId,
       userId: scope.user.id,
       operation: scope.surface,
-      provider: "anthropic",
+      provider: final.provider,
       model: final.model || model,
       usage,
       latencyMs: Date.now() - started,
-      success: final.stop_reason !== "refusal",
+      success: final.stop !== "refusal",
     });
 
     // Stored exactly as received, so the history replays unchanged.
@@ -365,16 +376,16 @@ export async function runTurn(
       cacheRead: usage.cachedInputTokens,
       cacheWrite: usage.cacheWriteTokens ?? 0,
     });
-    messages.push({ role: "assistant", content: final.content as Block[] });
+    messages.push({ role: "assistant", content: final.content });
 
-    if (final.stop_reason === "refusal") {
+    if (final.stop === "refusal") {
       emit.text("\n\nI can't answer that one: the AI I run on turned it down. Try asking it another way, or tell me more about what you're after.");
       break;
     }
-    if (final.stop_reason !== "tool_use") break;
+    if (final.stop !== "tool_use") break;
 
     // ── Run every tool the model asked for, together, as the asker ──
-    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use");
     for (const c of calls) emit.status(toolStatus(c.name));
     const outcomes = await Promise.all(calls.map((c) => (input.dryRun && DRY_RUN_BLOCKED.has(c.name) ? Promise.resolve(DRY_RUN_REFUSAL) : runTool(scope, c.name, c.input, toolCtx))));
     const results: Block[] = outcomes.map((o, i) => ({

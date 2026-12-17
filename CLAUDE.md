@@ -550,6 +550,10 @@ Core domains:
 - Follow the pattern in existing Pulse/Study route handlers: resolve `aiConfig` from
   `workspace.aiProvider` + `workspace.*ApiKey` + `workspace.*Model`
 - `getModelForTask()` in `src/server/pulse-ai.ts` is the canonical resolver
+- **The assistants go through `src/server/assistant-model/`** (§397): Dispatch and the phone
+  assistant call `assistantModel(chooseAssistantProvider(ws)).step(...)`, never an SDK directly.
+  Chats are stored in Anthropic's block shape whichever provider answers; OpenAI and Gemini are
+  translated on the way out and back. Anthropic always wins when the business has its key
 - **Every AI call checks the AI budget's hard stop** (§376): `assertAiBudget(workspaceId)` from
   `src/server/ai-budget-gate.ts` before anything a person asked for (402 via `fromError`),
   `skipForAiBudget` in scheduled work, and always pass `usageContext` to `completeText` (that is
@@ -669,13 +673,13 @@ npm run deck:verify  # Deck's own regression gate (see §30)
 - Use Anthropic embeddings API or OpenAI text-embedding-3-small
 - Enable semantic search across client conversation history in Care module
 
-### Other LLMs for Dispatch and the phone assistant (next, Dec 2026)
-- A business may sign up with any provider, but Dispatch (`dispatch/assistant/loop.ts`) and the
-  Foundry OS assistant (`os/assistant.ts`) call Anthropic's tool-use API directly, so without an
-  Anthropic key they refuse ("needs an Anthropic key")
-- Put a provider-neutral tool loop behind both (OpenAI and Gemini tool calling first), keeping
-  scope, approvals, the price rule, prompt caching where the provider has it, and the hard stop
-- Embeddings already follow the workspace's provider, and the AI budget counts every provider (Dec 2026)
+### Other LLMs for Dispatch and the phone assistant (built Dec 2026, §397)
+- Done: Dispatch (chat, small talk, drafts) and the Foundry OS assistant answer on OpenAI or Gemini
+  when a business has no Anthropic key (`src/server/assistant-model/`). Still to do:
+- Try it live with a real OpenAI key and a real Gemini key, one question each that uses a tool,
+  before telling a business it works (no key was to hand when it was built)
+- Dispatch's library still reads scans and pictures only with an Anthropic key (`library-read.ts`)
+- Groq and a local model are left out on purpose; revisit if a business asks
 
 ### Backstage v2 ideas (post-MVP)
 - Per-leave-type allowances (separate sick allowance, etc.) — single annual pool today
@@ -1179,4 +1183,5 @@ be resolved by reading. Do not renumber either one.
 - **§394** — Portal, tidied: client cards with Board and Wiki, a toolbar for the list, a quieter client page, and a summary board that isn't all out of date
 - **§395** — Dispatch writes each client a Friday summary of what was finished, and client cards show only figures that are set
 - **§396** — Client cards get a touch of the client's colour, and "need a look" comes off Portal
-- **§397** — A cached Anthropic call is priced in full, and cached tokens are counted once
+- **§397** — Dispatch and the phone assistant answer on OpenAI or Gemini when there's no Anthropic key
+- **§398** — A cached Anthropic call is priced in full, and cached tokens are counted once

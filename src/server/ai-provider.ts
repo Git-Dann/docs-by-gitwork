@@ -77,6 +77,18 @@ export const DISPATCH_MODELS = {
   deep: "claude-sonnet-5-5",
 } as const;
 
+/**
+ * Dispatch and the phone assistant on a business with no Anthropic key (§397,
+ * src/server/assistant-model/providers.ts): the cheap model and the stronger one, per provider.
+ * Version-pinned like DISPATCH_MODELS. OpenAI's are its current aliases; Gemini's are Google's
+ * "-latest" aliases, which move to the newest Flash and Pro, so they don't retire but can change
+ * price (ai-pricing.ts errs high for them). Reviewed 17 Dec 2026.
+ */
+export const ASSISTANT_OTHER_MODELS = {
+  OPENAI: { everyday: "gpt-5-mini", deep: "gpt-5" },
+  GEMINI: { everyday: "gemini-flash-latest", deep: "gemini-pro-latest" },
+} as const;
+
 export const AI_ANSWER_MODELS = {
   chatgpt: "gpt-5",
   claude: "claude-opus-5-5",

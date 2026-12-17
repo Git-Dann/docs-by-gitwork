@@ -409,7 +409,7 @@ const RULES = [
       "`DEFAULT_MODELS` instead.",
     // Server + API only, and skipping the places a model-shaped string is data
     // rather than a call target: `ai-provider.ts` owns the table, `ai-pricing.ts`
-    // is a per-model rate card (and its tests price named models by hand, §397), `settings/models` enumerates each provider's
+    // is a per-model rate card (and its tests price named models by hand, §398), `settings/models` enumerates each provider's
     // catalogue (its `gpt-4` is a prefix filter), Pulse's checks sniff for these
     // names in scanned HTML, and the starters catalog uses `claude-*` slugs as
     // tags and build refs.

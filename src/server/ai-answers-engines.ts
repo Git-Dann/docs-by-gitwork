@@ -135,7 +135,7 @@ async function askChatGpt({ question, apiKey, model, signal }: AskArgs): Promise
       }
     }
   }
-  // The Responses API's input_tokens includes cached tokens; TokenUsage wants fresh input only (§397).
+  // The Responses API's input_tokens includes cached tokens; TokenUsage wants fresh input only (§398).
   const promptTokens = res.usage?.input_tokens ?? 0;
   const cachedTokens = Math.min(promptTokens, res.usage?.input_tokens_details?.cached_tokens ?? 0);
   const usage: TokenUsage = {

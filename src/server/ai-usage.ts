@@ -121,7 +121,7 @@ export function usageFromAnthropic(usage: AnthropicUsage | null | undefined): To
 
 /**
  * OpenAI completion.usage → TokenUsage. prompt_tokens INCLUDES cached tokens, so they come off here
- * and `inputTokens` is the fresh input alone, as it is for Anthropic (§397).
+ * and `inputTokens` is the fresh input alone, as it is for Anthropic (§398).
  */
 export function usageFromOpenAI(usage: OpenAIUsage | null | undefined): TokenUsage {
   const prompt = usage?.prompt_tokens ?? 0;
