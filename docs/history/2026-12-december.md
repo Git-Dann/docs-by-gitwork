@@ -7395,3 +7395,58 @@ are always in the main list. A business with nobody marked an employee keeps one
 Tests: `src/server/mcp/__tests__/people-tools.test.ts`,
 `src/lib/backstage/__tests__/calendar-picker.test.ts`, and
 `src/server/__tests__/handover-wiring.test.ts` (Handover is off Backstage and its data is kept).
+
+## §406 — Every Backstage and HR action over MCP
+
+§405 put leave, the team calendar and the core of a Staff record on the MCP. This puts the rest
+of Backstage and HR there, so nothing on those pages is out of Claude's reach except what is
+kept off on purpose. 41 more tools, 56 in all. The MCP has 252.
+
+**Backstage** (`src/server/mcp/backstage-tools.ts`, the `backstage` module):
+
+- **Absences and cover:** `list_absences` (today, or a month), `mark_absence` (AWAY, ILL, WFH
+  or APPOINTMENT, a day or a run of days, with a developer covering one client),
+  `end_absence_cover`, `delete_absence`, `list_cover_options`, `list_client_covers`.
+- **Expenses:** `list_expenses` (with totals by currency), `get_expense`, `submit_expense`,
+  `update_expense`, `delete_expense`, `review_expense` (approve, reject, reimbursed).
+- **Running it:** `get_leave_request`, `get_staffing_alerts`, `set_leave_approver`,
+  `get_availability_digest` and `set_availability_digest` (the morning who's-off post),
+  `get_delivery_timeline` (each client's feature blocks and milestones for a month).
+- **Calendars:** `list_calendar_connections`, `get_calendar_events` (connected Google
+  Calendars), `get_public_holidays` (by country, or the team's countries).
+
+**HR** (`src/server/mcp/hr-tools.ts`, the `codeclear` module, Staff):
+
+- **Records:** `create_staff_record` (a person without a login, a login's record, or your own),
+  `archive_staff_record`, `merge_staff_records`, `delete_staff_record`. Archive, merge and
+  delete write the same audit entries as the Staff routes.
+- **What a record shows:** `get_staff_activity` (tasks by week, placements, upcoming leave,
+  allowance), `get_staff_access_log` (who looked and what changed, never the values).
+- **Documents:** `add_staff_document_link` (a Drive link), `update_staff_document` (accept or
+  send back an upload, or change its title, expiry or visibility), `delete_staff_document`,
+  `retry_staff_document_drive_copy`, `get_staff_document_settings`,
+  `update_staff_document_settings`.
+- **Suppliers:** `list_suppliers`, `create_supplier`, `update_supplier` (archive too).
+  `update_employment` now takes the supplier a person comes through.
+- **Public pages:** `get_public_profile`, `update_public_profile` (through the page's own
+  schema; only the person can publish their own), `unpublish_public_profile`.
+- **Your own developer details:** `get_my_developer_details`, `update_my_developer_details`.
+- `update_staff_record` now takes the developer switch and removing a GitHub handle, for whoever
+  edits staff records (not HR alone), as on the page.
+
+**The rules the page keeps, kept here.** Each tool calls the server function the page calls and
+adds the checks the page's route adds on top: Admin for the delivery timeline, the morning post
+channel and approvers; HR for suppliers; Edit staff records to hide someone's page. Guests are
+refused every tool. A name means one person or it's a question (`pickOne`, now in
+`src/server/mcp/people-shared.ts` with the other shared helpers).
+
+**Kept off on purpose.** The personal tier (date of birth, address, NI and ID numbers, emergency
+contacts) and document files: titles, dates and status only. Commitments, whose to-dos are My
+work and never go to an AI (§291). The Desk's mail. Receipt images. Tests fail if any of the
+first three becomes reachable.
+
+Settings → MCP lists them under two areas now: "Backstage: leave, absences, expenses and
+calendar" and "People and HR".
+
+Tests: `src/server/mcp/__tests__/backstage-tools.test.ts`, `hr-tools.test.ts`, and
+`people-tools.test.ts`.

@@ -17,17 +17,15 @@
  */
 
 import { z } from "zod";
-import { prisma } from "@/lib/prisma";
-import { isExternalRole } from "@/types/auth";
 import {
   ForbiddenError,
   assertCan,
   canApproveBackstage,
   canEditStaffDirectory,
+  canManageCode,
+  canManageHr,
   canViewStaff,
-  type EffectiveUser,
 } from "@/server/auth/effective-user";
-import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import {
   approveLeaveRequest,
   cancelLeaveRequest,
@@ -39,86 +37,28 @@ import {
   setLeaveAllowanceDays,
   updateLeaveRequest,
 } from "@/server/backstage";
-import { getOwnStaffRecordId, listStaff, updateStaffDetails } from "@/server/staff";
+import { listStaff, updateStaffDetails } from "@/server/staff";
 import { getStaffProfile, updateEmployment } from "@/server/hr/profile";
 import { listDocuments, requestDocument } from "@/server/hr/documents";
 import { getHrOverview } from "@/server/hr/activity";
+import { listSuppliers } from "@/server/hr/suppliers";
 import { EMPLOYMENT_TYPES } from "@/lib/staff";
 import { STAFF_DOCUMENT_LABEL, STAFF_DOCUMENT_TYPES } from "@/lib/hr-documents";
 import type { LeaveRequestDTO } from "@/types/backstage";
 import type { ToolDef } from "@/server/mcp/tool-kit";
+import {
+  assertInternal,
+  isoDay,
+  pickOne,
+  resolveMemberUserId,
+  resolveStaffRecordId,
+  type PeopleToolDeps,
+} from "@/server/mcp/people-shared";
 
-type Result = Awaited<ReturnType<ToolDef["handler"]>>;
-
-export interface PeopleToolDeps {
-  textResult: (payload: unknown, summary?: string) => Result;
-}
+export { pickOne };
 
 const LEAVE_TYPES = ["ANNUAL", "SICK", "UNPAID", "OTHER"] as const;
 const LEAVE_STATUSES = ["PENDING", "APPROVED", "REJECTED", "CANCELLED"] as const;
-const isoDay = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD");
-
-/** Guests (client users, candidates) never reach leave or people records. */
-function assertInternal(user: EffectiveUser): void {
-  if (isExternalRole(user.role)) throw new ForbiddenError("Leave and people records are for the team only.");
-}
-
-// ── Who someone means ──────────────────────────────────────────────────────
-
-function norm(s: string | null | undefined): string {
-  return (s ?? "").normalize("NFKD").replace(/[̀-ͯ]/g, "").trim().toLowerCase();
-}
-
-/**
- * Pick one of `items` by what a person typed: an id, an email, or a name (exact first, then a
- * unique partial match). Ambiguity is an error naming the candidates, never a guess: a leave
- * request filed against the wrong person is worse than a question.
- */
-export function pickOne<T>(
-  input: string,
-  items: T[],
-  keys: (t: T) => { id: string; name: string; email?: string | null; alt?: string | null },
-  noun: string,
-): T {
-  const q = norm(input);
-  const exact = items.filter((t) => {
-    const k = keys(t);
-    return k.id === input.trim() || norm(k.email) === q || norm(k.name) === q || (k.alt ? norm(k.alt) === q : false);
-  });
-  if (exact.length === 1) return exact[0];
-  const pool = exact.length > 1 ? exact : items.filter((t) => {
-    const k = keys(t);
-    return norm(k.name).includes(q) || (k.alt ? norm(k.alt).includes(q) : false) || norm(k.email).startsWith(q);
-  });
-  if (pool.length === 1) return pool[0];
-  if (pool.length === 0) throw new ForbiddenError(`No ${noun} matches "${input}".`);
-  const names = pool.slice(0, 8).map((t) => keys(t).name).join(", ");
-  throw new ForbiddenError(`"${input}" could be ${names}. Say which one.`);
-}
-
-/** An active member's user id, from "me", an id, an email or a name. */
-async function resolveMemberUserId(user: EffectiveUser, input: string | undefined): Promise<string> {
-  if (!input || norm(input) === "me") return user.id;
-  const members = await prisma.workspaceMember.findMany({
-    where: { workspaceId: user.workspaceId, ...ACTIVE_MEMBER },
-    select: { user: { select: { id: true, name: true, email: true } } },
-  });
-  return pickOne(input, members, (m) => ({ id: m.user.id, name: m.user.name ?? m.user.email, email: m.user.email }), "team member").user.id;
-}
-
-/** A Staff record's id, from "me", an id, an email or a name, among the records this person can see. */
-async function resolveStaffRecordId(user: EffectiveUser, input: string): Promise<string> {
-  if (norm(input) === "me") {
-    // The oldest linked record, the one Backstage → Me and the Staff profile open (§401).
-    const own = await getOwnStaffRecordId(user.workspaceId, user.membershipId);
-    if (!own) throw new ForbiddenError("You don't have a Staff record yet.");
-    return own;
-  }
-  const [active, archived] = await Promise.all([listStaff(user.workspaceId, "active"), listStaff(user.workspaceId, "archived")]);
-  const people = [...active.people, ...archived.people].filter((p) => p.recordId);
-  const hit = pickOne(input, people, (p) => ({ id: p.recordId!, name: p.name, email: p.email, alt: p.preferredName }), "Staff record");
-  return hit.recordId!;
-}
 
 // ── Shapes Claude reads ────────────────────────────────────────────────────
 
@@ -222,6 +162,8 @@ const updateStaffSchema = z
     employmentType: z.enum(EMPLOYMENT_TYPES).nullable().optional(),
     startDate: isoDay.nullable().optional(),
     manager: z.string().max(200).nullable().optional(),
+    isDeveloper: z.boolean().optional(),
+    removeGithubHandle: z.literal(true).optional(),
   })
   .strict();
 
@@ -232,6 +174,7 @@ const updateEmploymentSchema = z
     probationEndsOn: isoDay.nullable().optional(),
     noticePeriodWeeks: z.number().int().min(0).max(52).nullable().optional(),
     daysPerWeek: z.number().min(0).max(7).nullable().optional(),
+    supplier: z.string().max(400).nullable().optional(),
   })
   .strict();
 
@@ -543,7 +486,8 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
       description:
         "Change someone's directory details on Staff: preferred name, pronouns, job title, department, employment type " +
         "(EMPLOYEE, DIRECTOR, CONTRACTOR, FREELANCER), start date (it sets their holiday year) or manager (a name). " +
-        "Send null to clear a field. HR or whoever edits staff records.",
+        "Send null to clear a field. HR or whoever edits staff records. Only someone who edits staff records (not HR alone) " +
+        "can switch whether they're listed as a developer, or remove a GitHub handle that isn't theirs.",
       inputSchema: {
         type: "object",
         properties: {
@@ -555,6 +499,8 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
           employmentType: { type: ["string", "null"], enum: [...EMPLOYMENT_TYPES, null] },
           startDate: { type: ["string", "null"], description: "YYYY-MM-DD" },
           manager: { type: ["string", "null"], description: "Their manager's name or email, or null for none." },
+          isDeveloper: { type: "boolean", description: "Listed under Staff → Developers." },
+          removeGithubHandle: { type: "boolean", enum: [true], description: "Take off a GitHub handle that names someone else." },
         },
         required: ["person"],
         additionalProperties: false,
@@ -563,6 +509,9 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
         const { person, manager, ...fields } = updateStaffSchema.parse(args);
         assertInternal(user);
         assertCan(user, canEditStaffDirectory, "edit staff details");
+        if ((fields.isDeveloper !== undefined || fields.removeGithubHandle) && !canManageCode(user)) {
+          throw new ForbiddenError("The developer switch and GitHub handles need Edit staff records.");
+        }
         const recordId = await resolveStaffRecordId(user, person);
         const managerRecordId = manager === undefined ? undefined : manager === null ? null : await resolveStaffRecordId(user, manager);
         await updateStaffDetails(user.workspaceId, recordId, { ...fields, ...(managerRecordId !== undefined ? { managerRecordId } : {}) });
@@ -576,8 +525,9 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
     {
       name: "update_employment",
       description:
-        "Change someone's employment details: contract end date, probation end, notice period in weeks, days a week. " +
-        "null clears a field. HR only; the change is written to their HR access log.",
+        "Change someone's employment details: contract end date, probation end, notice period in weeks, days a week, and " +
+        "the supplier company they come through (a name from list_suppliers). null clears a field. HR only; the change is " +
+        "written to their HR access log.",
       inputSchema: {
         type: "object",
         properties: {
@@ -586,15 +536,23 @@ export function buildPeopleTools({ textResult }: PeopleToolDeps): ToolDef[] {
           probationEndsOn: { type: ["string", "null"], description: "YYYY-MM-DD" },
           noticePeriodWeeks: { type: ["integer", "null"] },
           daysPerWeek: { type: ["number", "null"] },
+          supplier: { type: ["string", "null"], description: "The supplier's name or id, or null for none." },
         },
         required: ["person"],
         additionalProperties: false,
       },
       handler: async (user, args) => {
-        const { person, ...fields } = updateEmploymentSchema.parse(args);
+        const { person, supplier, ...fields } = updateEmploymentSchema.parse(args);
         assertInternal(user);
         const recordId = await resolveStaffRecordId(user, person);
-        await updateEmployment(user, recordId, fields);
+        let supplierId: string | null | undefined;
+        if (supplier === null) supplierId = null;
+        else if (supplier !== undefined) {
+          assertCan(user, canManageHr, "choose a supplier");
+          const all = await listSuppliers(user.workspaceId, true);
+          supplierId = pickOne(supplier, all, (x) => ({ id: x.id, name: x.name }), "supplier").id;
+        }
+        await updateEmployment(user, recordId, { ...fields, ...(supplierId !== undefined ? { supplierId } : {}) });
         const r = await getStaffProfile(user, recordId);
         return textResult({ recordId, employment: r.employment }, `Updated ${r.name}'s employment details.`);
       },

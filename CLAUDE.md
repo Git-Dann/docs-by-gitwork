@@ -1191,3 +1191,4 @@ be resolved by reading. Do not renumber either one.
 - **§403** — HR documents keep their earlier versions
 - **§404** — The team calendar takes the full width, and a day's details fly over it
 - **§405** — Leave, the team calendar and HR's records over MCP; Handover comes off Backstage
+- **§406** — Every Backstage and HR action over MCP
