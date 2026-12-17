@@ -3737,6 +3737,8 @@ export interface DesignSystemClient {
   name: string;
   logoUrl: string | null;
   primary: string | null;
+  /** A Drive folder is linked, so Studio can offer Save to Drive (§408). */
+  driveLinked?: boolean;
 }
 
 /** Only clients that HAVE a design system — for the Studio brand picker. */

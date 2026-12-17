@@ -6,9 +6,10 @@
 // autosaved to localStorage; export reuses the shared html-to-image + fflate pipeline. Admin/Super-
 // Admin gated at the route/nav/middleware layer (same `studio` permission as Social mode).
 
-import { ArrowDownTrayIcon, CheckCircleIcon, ChevronDownIcon, ExclamationTriangleIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
+import { ArrowDownTrayIcon, CheckCircleIcon, CloudArrowUpIcon, ChevronDownIcon, ExclamationTriangleIcon, ChevronUpIcon, MinusIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadZip, exportAllZip, exportOne, rasterizeAll } from "../export";
+import { uploadsFrom, useDriveSave } from "../drive-save";
 import { AA_LARGE, ensureContrast, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
@@ -299,6 +300,25 @@ export function ScreenshotsWorkspace() {
     }
   }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs]);
 
+  // §408: every image Download would make, saved to the client's Drive instead (the images, not a zip).
+  const drive = useDriveSave();
+  const doSaveToDrive = useCallback(async () => {
+    const targets = boards
+      .map((b) => ({ filename: fileBase(b), node: nodeRefs.current.get(b.key), background: bgOf(b) }))
+      .filter((t): t is { filename: string; node: HTMLDivElement; background: string } => Boolean(t.node));
+    if (!targets.length) return;
+    setBusy(true);
+    try {
+      await ensureBrandFonts(brand.fontLoadSpecs);
+      await document.fonts.ready;
+      setProgress({ done: 0, total: targets.length });
+      await drive.save(uploadsFrom(await rasterizeAll(targets, state.format, 1, (done) => setProgress({ done, total: targets.length }))));
+    } finally {
+      setBusy(false);
+      setProgress(null);
+    }
+  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs, drive]);
+
   const checks = useMemo(() => storeChecks(view), [view]);
 
   // Every language in one zip, a folder each: show each language in turn and rasterize it.
@@ -573,6 +593,18 @@ export function ScreenshotsWorkspace() {
             {state.languages.length ? (
               <button type="button" className={btnSecondary} disabled={busy || !boards.length} onClick={doDownloadLanguages}>
                 All languages
+              </button>
+            ) : null}
+            {drive.available ? (
+              <button
+                type="button"
+                className={btnSecondary}
+                disabled={busy || !boards.length}
+                onClick={() => void doSaveToDrive()}
+                title={`Save ${boards.length === 1 ? "this image" : `these ${boards.length} images`} to ${brand.name}'s Drive, in Creatives / Social`}
+              >
+                <CloudArrowUpIcon className="h-4 w-4" />
+                {drive.progress ? `Saving ${drive.progress}` : "Save to Drive"}
               </button>
             ) : null}
             <button type="button" className={btnPrimary} disabled={busy || !boards.length} onClick={doDownload}>

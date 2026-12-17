@@ -5,6 +5,7 @@
 // ClientDesignSystem, serves it to the Portal viewer, and powers the public,
 // no-auth /brand/[token] share (mirrors the timeline share in client-timeline.ts).
 
+import { driveFolderIdFromUrl } from "@/lib/client-drive";
 import { randomBytes } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -88,6 +89,8 @@ export interface DesignSystemClient {
   name: string;
   logoUrl: string | null;
   primary: string | null; // first primary colour, for a picker swatch
+  /** A Drive folder is linked, so Studio can offer Save to Drive (§408). */
+  driveLinked: boolean;
 }
 
 /** Clients in the workspace that actually HAVE a design system (tokens present). Used by the
@@ -96,7 +99,7 @@ export interface DesignSystemClient {
 export async function listClientsWithDesignSystem(user: EffectiveUser): Promise<DesignSystemClient[]> {
   const rows = await prisma.clientDesignSystem.findMany({
     where: { client: { workspaceId: user.workspaceId } },
-    select: { tokens: true, client: { select: { name: true, slug: true, logoUrl: true } } },
+    select: { tokens: true, client: { select: { name: true, slug: true, logoUrl: true, googleDriveFolderUrl: true } } },
   });
   return rows
     .filter((r) => Boolean(r.tokens))
@@ -107,6 +110,7 @@ export async function listClientsWithDesignSystem(user: EffectiveUser): Promise<
         name: r.client.name,
         logoUrl: r.client.logoUrl ?? null,
         primary: t?.colours?.primary?.[0]?.hex ?? null,
+        driveLinked: Boolean(driveFolderIdFromUrl(r.client.googleDriveFolderUrl?.trim() || null)),
       };
     })
     .sort((a, b) => a.name.localeCompare(b.name));

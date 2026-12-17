@@ -7497,3 +7497,37 @@ permission check. In the module map the tools sit in Labs, where `/app/studio` i
 `check_studio_design` counts as a read. Settings → MCP shows them under a new Studio area.
 
 Tests: `src/server/mcp/__tests__/studio-tools.test.ts`.
+
+## §408 — Studio saves to the client's Drive, in Creatives / Social
+
+**What changed.** Studio has a **Save to Drive** button next to Download in each mode. It sends
+exactly what Download would make to the client's own Google Drive folder (the link on the client
+record, `WorkspaceClient.googleDriveFolderUrl`). Download is unchanged.
+
+- **Where it goes:** a `Social` folder in the client folder's `Creatives` folder. Creatives is
+  looked for at the top and one level down, and "Creatives", "Creative" and "03 Creative" all
+  count. With no Creatives folder, it goes in a `Social` folder at the top of the client folder.
+  If the Social folder is missing, it is made. The toast says where the files went.
+- **What goes:** Canvas sends this size or slide, all slides, or all sizes, as images rather than
+  a zip, so they can be opened and shared in Drive. App Screenshots sends every image the Download
+  button would make. App Icons sends the catalog zip, named after the app.
+- **When it shows:** only when a client is picked and has a Drive folder linked. It never shows
+  for the house brand, or for a client with no folder. `/api/design-systems` now says
+  `driveLinked` for each client, and the brand context turns that into `driveSlug`.
+
+**How.** The images are drawn in the browser as for a download (`rasterizeOne`, `rasterizeAll`
+and `buildIconZip`, split out of the download functions), then posted to `/api/studio/drive` in
+batches under the server's 25MB upload limit (`src/components/studio/drive-save.ts`).
+`src/server/studio-drive.ts` finds or makes the folder and uploads with the person's **own**
+Google sign-in, as the Drive card reads with it. Drive's own sharing therefore decides whether
+they can add to the folder.
+
+**Rules.** The `studio` permission, the caller's workspace, and access to the client. Only PNG,
+JPEG and zip are accepted, at 20MB a file. If Google refuses, the message says to check edit
+access in Drive or to connect Google, rather than failing quietly.
+
+⚠️ Foundry's Google grant is `drive.readonly` + `drive.file`. That is enough to find the folders
+and to create a folder and files in them, but it has not been tried against every shared-drive
+setup. A refusal is reported, not hidden.
+
+Tests: `src/server/__tests__/studio-drive.test.ts`.
