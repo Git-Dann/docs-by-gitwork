@@ -8,7 +8,7 @@ vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: { user: { findMany: vi.fn(async () => [{ email: "approver@gitwork.co.uk" }]) } },
 }));
-vi.mock("@/server/email", () => ({ sendWorkspaceEmail, listExpenseReviewerEmails: vi.fn(), escapeHtml: (s: string) => s }));
+vi.mock("@/server/email", () => ({ sendWorkspaceEmail, listExpenseReviewerEmails: vi.fn(async () => ["approver@gitwork.co.uk"]), escapeHtml: (s: string) => s }));
 vi.mock("@/server/backstage-people", () => ({
   isGitworkUser,
   leaveApproverUserIds: vi.fn(async () => ["u-approver"]),
@@ -18,7 +18,7 @@ vi.mock("@/server/backstage-people", () => ({
   staffOnlyView: vi.fn(),
 }));
 
-const { notifyLeaveSubmitted } = await import("@/server/backstage");
+const { notifyLeaveSubmitted, notifyExpenseSubmitted } = await import("@/server/backstage");
 
 const lr = {
   user: { name: "Someone" },
@@ -49,5 +49,16 @@ describe("the approvals link", () => {
     await notifyLeaveSubmitted("w1", lr, "u-staff");
     const html = (sendWorkspaceEmail.mock.calls[0] as unknown as [{ html: string }])[0].html;
     expect(html).toMatch(/href="https:\/\/[^"]+\/app\/backstage\?area=approvals"/);
+  });
+});
+
+describe("expense email", () => {
+  const ex = { user: { name: "Someone" }, currency: "GBP", amount: 12, category: "TRAVEL", occurredOn: "2026-12-18", vendor: null, notes: null } as unknown as Parameters<typeof notifyExpenseSubmitted>[1];
+  it("is sent for Gitwork staff and not for a developer", async () => {
+    sendWorkspaceEmail.mockClear();
+    await notifyExpenseSubmitted("w1", ex, "u-dev");
+    expect(sendWorkspaceEmail).not.toHaveBeenCalled();
+    await notifyExpenseSubmitted("w1", ex, "u-staff");
+    expect(sendWorkspaceEmail).toHaveBeenCalledTimes(1);
   });
 });

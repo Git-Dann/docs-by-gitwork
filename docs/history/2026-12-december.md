@@ -7577,3 +7577,12 @@ Tests: `src/server/mcp/__tests__/docs-press-tools.test.ts`.
 ## 410. Leave-request emails only for Gitwork staff, with a link that works
 
 A developer's leave request was emailing every approver, and the email's link was relative (`/app/backstage`), so it went nowhere from a mail client. Both Backstage emails (leave and expenses) now link to the absolute `approvalsUrl()`, on the approvals tab. `notifyLeaveSubmitted` (`src/server/backstage.ts`) now sends the email only when the requester is Gitwork staff by their Staff record (`isGitworkUser`: an Employee or Director who isn't a developer). A developer's request still reaches the approvals queue and the approvers' bell; only the email is dropped. Someone with no Staff record yet counts as not Gitwork, so gets no email either. Test: `src/server/__tests__/leave-email-gitwork-only.test.ts`.
+
+## 411. Expense emails only for Gitwork staff, and overlapping avatars drawn the house way
+
+- **Expenses** follow leave (§410): `notifyExpenseSubmitted` emails approvers only when the claimant is Gitwork staff (`isGitworkUser`). A developer's expense still reaches the approvals queue and the bell.
+- **Avatar stacks** (task assignees, `AssigneeStack`; Staff's current-client stacks) drew a white ring round each disc, which in dark mode was a bright outline, and the ring sat on an inline span taller than the avatar, so it showed as a bigger circle with a gap. The ring is now the card's own surface (`--surface-0`, as HQ's client cards already did) on an `inline-flex` wrapper the avatar's size, so overlapping discs read as cut-outs in both themes.
+
+## 412. A stretch of leave is one bar on the team calendar
+
+Each day of a leave drew its own chip, squared off where it carried on but stopping at the cell's padding, so three days off looked like three broken pieces with the name repeated. `LeavePill` (`src/components/backstage/calendar-tab.tsx`) now reaches over the padding and the 1px grid line on the side where the leave carries on, so the days join into one bar, rounded only where the leave (or the week row) starts and ends. The avatar and name show on the first day, and again at the start of each week row; the other days carry the name for screen readers only.
