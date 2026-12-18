@@ -809,6 +809,7 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
                   markers={markersByDay.get(day.date) ?? []}
                   milestones={milestonesByDay.get(day.date) ?? []}
                   absences={absencesByDay.get(day.date) ?? []}
+                  column={i % 7}
                   isSelected={day.date === selectedDay?.date}
                   onSelect={(cell) => selectDay(day.date, i, cell)}
                 />
@@ -874,10 +875,13 @@ function DayCell({
   markers,
   milestones,
   absences,
+  column,
   isSelected,
   onSelect,
 }: {
   day: CalendarDay;
+  /** 0–6 across the week row, so a leave bar knows where its row starts and ends. */
+  column: number;
   hiddenCountries: Set<string>;
   events: TeamCalendarEvent[];
   markers: CalendarTimelineBlock[];
@@ -1012,9 +1016,9 @@ function DayCell({
       ) : null}
 
       {/* Leave pills */}
-      <div className="mt-1 space-y-0.5">
+      <div className="mt-1 w-full space-y-0.5">
         {day.leave.slice(0, MAX_PILLS).map((bar) => (
-          <LeavePill key={bar.leaveRequestId + bar.userId} bar={bar} />
+          <LeavePill key={bar.leaveRequestId + bar.userId} bar={bar} rowStart={column === 0} rowEnd={column === 6} />
         ))}
         {overflow > 0 ? (
           <p className="px-1 text-[10px] text-[var(--text-4)]">+{overflow} more</p>
@@ -1043,24 +1047,38 @@ function DayCell({
   );
 }
 
-function LeavePill({ bar }: { bar: CalendarLeaveBar }) {
+/**
+ * One day of a leave bar. A stretch of leave reads as one bar across the week: a day that carries on
+ * into the next reaches over the cell's padding and the 1px grid line, and only the first day (or the
+ * first day of a week row) carries the name, so the bar isn't the same chip broken into pieces.
+ */
+function LeavePill({ bar, rowStart, rowEnd }: { bar: CalendarLeaveBar; rowStart: boolean; rowEnd: boolean }) {
   const c = LEAVE_COLOURS[bar.type];
   const initial = bar.userName.charAt(0).toUpperCase();
+  const joinsLeft = !bar.isStartOfLeave && !rowStart;
+  const joinsRight = !bar.isEndOfLeave && !rowEnd;
+  const labelled = !joinsLeft;
   return (
     <div
       className={cn(
-        "flex items-center gap-1 truncate border px-1.5 py-0.5 text-[10px] font-medium",
+        "flex h-[20px] items-center gap-1 truncate border px-1.5 text-[10px] font-medium",
         c.bar,
-        bar.isStartOfLeave ? "rounded-l-full" : "border-l-0",
-        bar.isEndOfLeave ? "rounded-r-full" : "border-r-0",
+        joinsLeft ? "-ml-[7px] rounded-l-none border-l-0" : "rounded-l-full",
+        joinsRight ? "-mr-[7px] rounded-r-none border-r-0" : "rounded-r-full",
         bar.isHalfDayHere && "opacity-70",
       )}
       title={`${bar.userName} · ${c.label.toLowerCase()}${bar.isHalfDayHere ? " (½ day)" : ""}`}
     >
-      <span className={cn("inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white", c.dot)}>
-        {initial}
-      </span>
-      <span className="truncate">{bar.userName.split(" ")[0]}</span>
+      {labelled ? (
+        <>
+          <span className={cn("inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white", c.dot)}>
+            {initial}
+          </span>
+          <span className="truncate">{bar.userName.split(" ")[0]}</span>
+        </>
+      ) : (
+        <span className="sr-only">{bar.userName}</span>
+      )}
       {bar.isHalfDayHere ? <span className="ml-auto">½</span> : null}
     </div>
   );

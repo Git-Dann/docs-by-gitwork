@@ -781,11 +781,14 @@ export async function createExpense(
   return dto;
 }
 
-async function notifyExpenseSubmitted(
+export async function notifyExpenseSubmitted(
   workspaceId: string,
   ex: ExpenseDTO,
   excludeUserId: string,
 ): Promise<void> {
+  // As with leave (§410): email only for Gitwork staff's expenses. A developer's still reaches
+  // the approvals queue and the bell.
+  if (!(await isGitworkUser(workspaceId, excludeUserId))) return;
   const approvers = await listExpenseReviewerEmails(workspaceId, excludeUserId);
   if (approvers.length === 0) return;
   const claimant = escapeHtml(ex.user.name ?? "A teammate");

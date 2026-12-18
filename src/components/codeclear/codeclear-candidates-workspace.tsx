@@ -1049,7 +1049,7 @@ function ClientAvatarStack({
             // neighbour; negative margin produces the overlap (the first
             // avatar stays flush left). zIndex descends so earlier
             // avatars sit on top — natural reading order left-to-right.
-            className="rounded-full ring-2 ring-white"
+            className="inline-flex rounded-full ring-2 ring-[var(--surface-0)]"
             style={{ marginLeft: i === 0 ? 0 : -10, zIndex: MAX_VISIBLE - i }}
             title={entry.name}
           >
