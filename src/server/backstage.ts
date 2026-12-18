@@ -38,6 +38,7 @@ import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import {
   assertLooksAfterLeaveOf,
   gitworkUserFilter,
+  isGitworkUser,
   leaveApproverUserIds,
   staffFactsByUser,
   staffOnlyView,
@@ -339,11 +340,22 @@ export async function createLeaveRequest(
   return dto;
 }
 
-async function notifyLeaveSubmitted(
+/**
+ * Where an approver acts on a request. Absolute, because a relative href in an email goes
+ * nowhere; it opens the approvals tab, and sign-in brings them back to it.
+ */
+export function approvalsUrl(): string {
+  return `${(process.env.NEXT_PUBLIC_APP_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "")}/app/backstage?area=approvals`;
+}
+
+export async function notifyLeaveSubmitted(
   workspaceId: string,
   lr: LeaveRequestDTO,
   excludeUserId: string,
 ): Promise<void> {
+  // Email only for Gitwork staff's leave. A developer's request still reaches the approvals
+  // queue and the bell; it just doesn't fill the approvers' inboxes (§410).
+  if (!(await isGitworkUser(workspaceId, excludeUserId))) return;
   const ids = await leaveApproverUserIds(workspaceId, excludeUserId);
   if (ids.length === 0) return;
   const approvers = (
@@ -360,7 +372,7 @@ async function notifyLeaveSubmitted(
       <p>${requester} requested leave.</p>
       <p><strong>${dates}</strong> · ${lr.workingDays} working ${lr.workingDays === 1 ? "day" : "days"} · ${lr.type.toLowerCase()}</p>
       ${reason}
-      <p><a href="/app/backstage">Open Backstage approvals →</a></p>
+      <p><a href="${approvalsUrl()}">Open Backstage approvals →</a></p>
     `,
   });
 }
@@ -788,7 +800,7 @@ async function notifyExpenseSubmitted(
       <p><strong>${ex.currency} ${ex.amount.toFixed(2)}</strong> · ${ex.category.toLowerCase()}${vendor}</p>
       <p>Date: ${ex.occurredOn.slice(0, 10)}</p>
       ${notes}
-      <p><a href="/app/backstage">Open Backstage approvals →</a></p>
+      <p><a href="${approvalsUrl()}">Open Backstage approvals →</a></p>
     `,
   });
 }
