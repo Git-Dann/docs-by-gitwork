@@ -7573,3 +7573,7 @@ only, so a Press document has none of them yet. Insert → House blocks are HTML
 browser, with no markdown form for `append_press_content` to use.
 
 Tests: `src/server/mcp/__tests__/docs-press-tools.test.ts`.
+
+## 410. Leave-request emails only for Gitwork staff, with a link that works
+
+A developer's leave request was emailing every approver, and the email's link was relative (`/app/backstage`), so it went nowhere from a mail client. Both Backstage emails (leave and expenses) now link to the absolute `approvalsUrl()`, on the approvals tab. `notifyLeaveSubmitted` (`src/server/backstage.ts`) now sends the email only when the requester is Gitwork staff by their Staff record (`isGitworkUser`: an Employee or Director who isn't a developer). A developer's request still reaches the approvals queue and the approvers' bell; only the email is dropped. Someone with no Staff record yet counts as not Gitwork, so gets no email either. Test: `src/server/__tests__/leave-email-gitwork-only.test.ts`.
