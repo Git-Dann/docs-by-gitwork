@@ -111,10 +111,15 @@ use these answers:
 | `commands` | For the `/desk` command |
 
 **Data handling answers:** Foundry stores the bot token encrypted, per customer. It reads only
-channels the bot is in, plus direct messages to it, and keeps message text only as long as
-needed to answer. It never shares data between customers. Data is hosted in the UK.
+channels the bot is in, plus direct messages to it. For a client's internal channel linked to
+that client in Foundry, it indexes the last 90 days of message text so the assistant can search
+it (§373), and removes it when the channel is unlinked or Slack is disconnected. It never shares
+data between customers. Data is hosted in the UK. The full answers for the Marketplace review are
+in [`docs/marketplaces/slack/listing.md`](../marketplaces/slack/listing.md).
 
 ## Later changes
-Change scopes or URLs in `docs/slack-app-manifest.multi.json` in a PR, then paste the new manifest
+Change scopes or URLs in `src/lib/slack-manifest.ts` (each scope with its reason), run
+`npx tsx scripts/slack-manifest.ts --write` to regenerate `docs/slack-app-manifest*.json` (a test
+fails if they differ), merge, then paste the new manifest
 into **App Manifest** in the Slack app settings. ⚠️ New scopes only reach a business after it
 reinstalls (clicks Add to Slack again); Slack never adds scopes to an existing token.

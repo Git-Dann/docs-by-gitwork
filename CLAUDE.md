@@ -1205,3 +1205,4 @@ be resolved by reading. Do not renumber either one.
 - **§425** — Foundry's own legal pages, cookie consent, and people's data rights
 - **§424** — Connecting a business's services in one click, and an easier first week
 - **§422** — Buying Foundry: a pricing page, pay-then-create sign-up, licence codes, and upgrading from inside the app
+- **§426** — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace

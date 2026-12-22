@@ -16,7 +16,7 @@ import { getSlackBotToken } from "@/server/slack/client";
 import { appBase } from "@/server/connections/oauth-state";
 import { liveConnection, markDisconnected, saveConnection } from "@/server/connections/workspace-connections";
 
-/** The bot scopes in docs/slack-app-manifest.multi.json. Keep the two in step. */
+/** The bot scopes in docs/slack-app-manifest.multi.json (src/lib/slack-manifest.ts); slack-manifest.test.ts keeps them in step. */
 export const SLACK_BOT_SCOPES = [
   "app_mentions:read",
   "chat:write",

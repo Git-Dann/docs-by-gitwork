@@ -7986,3 +7986,72 @@ a card purchase. Two things changed when the three met:
 - **The Terms box is required on every form**, including the card form (whose old line pointed at
   Gitwork's agency terms). The version and time travel in each pending row
   (`termsFromPayload`) and are stored on the owner and the business, whichever way they signed up.
+
+## §426 — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace
+
+**Why.** To list Foundry in Claude's connector directory, OpenAI's ChatGPT apps, the Slack Marketplace
+and the Google Workspace Marketplace, each directory wants things the code didn't yet have (MCP tool
+annotations, a rate limit, a clear consent screen, a public support page) and a pile of copy that
+must be true of the code. This puts both in the repo.
+
+**What changed.**
+
+- **MCP tool annotations** (`src/server/mcp/tool-annotations.ts`). Every tool in `tools/list` now
+  carries a `title` and `annotations: { title, readOnlyHint, destructiveHint, idempotentHint,
+  openWorldHint }` (MCP 2025-06-18). They are derived by rule from the tool's name (read vs write
+  comes from `mcpToolUse`, the same rule the scope checks use), with short named lists for the
+  exceptions: additive writes (`create_`, `add_`, `comment_` …, runs such as `pulse_scan`), the
+  tools that are not idempotent, and the 23 that reach outside Foundry. A new write tool with an
+  unknown prefix defaults to **destructive and not idempotent**, the safe way round. Today: 277
+  tools, 101 read-only, 62 additive, 114 destructive, 23 open-world.
+- **A rate limit on `/api/mcp`**: 120 requests a minute per bearer token (`src/server/mcp/rate-limit.ts`,
+  on the existing Postgres limiter). The bucket is a SHA-256 of the token, never the token. It is
+  checked after the token is validated, so a bad token still gets its 401 and makes no bucket.
+  Over the limit: HTTP 429, JSON-RPC error `-32003`, and `Retry-After` in seconds until the oldest
+  hit leaves the window (`RateLimitedError.retryAfterSeconds`, new, `null` for existing callers).
+- **The OAuth consent screen** (`src/app/oauth/consent/page.tsx`) shows the business's own logo and
+  name beside the client's, says in plain words what the app can do and for how long, links to
+  Settings → Claude (MCP) to revoke, and to the terms and privacy notice. Every check before it
+  (session, live membership, Connect Claude permission, client and redirect validation) is
+  unchanged, as are the form's fields.
+- **Public pages** `/foundry/support` and `/foundry/connectors` (how to connect Claude and ChatGPT,
+  what the connection can do, how to revoke). Shared chrome in `src/components/public/foundry-public-page.tsx`;
+  every public URL in `src/lib/foundry-public-links.ts`. The support address is
+  `FOUNDRY_SUPPORT_EMAIL`, falling back to Gitwork's.
+- **Slack manifests are generated** (`src/lib/slack-manifest.ts`, `scripts/slack-manifest.ts`).
+  `SHARED_APP_SCOPES` holds each scope with the reason Slack's review asks for, and a test fails if
+  `docs/slack-app-manifest*.json` drift from the generator or the scopes drift from
+  `SLACK_BOT_SCOPES`. The only change to the files is that `_comment` is gone (Slack rejects
+  unknown keys). Uninstall (`app_uninstalled`, `tokens_revoked`) was already handled (§273).
+- **Google Workspace**: nothing to build. Joining a business by email domain already exists
+  (`workspaceForEmailDomain`, §273); the listing documents admin vs individual install.
+- **Listing packs** in `docs/marketplaces/` (README plus one `listing.md` per platform): every field
+  with its limit, URLs, scope reasons, data handling, security answers from repo facts only,
+  reviewer notes, test-account steps, a demo video script and a checklist. Icons and banners from
+  `scripts/marketplace-icons.ts`; screenshots from `scripts/marketplace-screenshots.ts` (Playwright,
+  loaded at run time since it isn't a dependency, against a throwaway seeded database).
+- **`scripts/oauth-smoke.ts --live <base>`** runs the whole OAuth + MCP flow against a real server
+  (discovery, registration, sign-in in a browser, token, replay refusal, tools/list with
+  annotations, refresh rotation, revoke). Offline checks unchanged and still the default.
+
+**Gitwork.** Gitwork sees the annotations, the rate limit and the new consent screen like every
+business (the brief asked for them everywhere). Gitwork's own Slack manifest is byte-identical
+apart from `_comment`, with a test.
+
+**Tests.** `src/server/mcp/__tests__/tool-annotations.test.ts` (13), `mcp-rate-limit.test.ts` (6),
+`src/lib/__tests__/slack-manifest.test.ts` (9, one of which keeps the Slack listing's descriptions and scopes in step with the generator). Each was proved by breaking the code: flipping the
+destructive rule failed 3, removing the limiter call failed 2.
+
+**Traps.**
+
+- `assertMcpEnabled` and the consent page ask whether **any** business has the MCP switched on,
+  not the caller's. Not changed here; a business that switched it off is not cut off while another
+  has it on.
+- The in-app Slack manifest copy block (`src/components/settings/integrations/slack-manifest.ts`)
+  is older than the generated one and lacks some scopes and events. Left alone; it should be
+  replaced by `slackManifestJson("gitwork")`.
+- The knowledge index stores up to 90 days of a linked client channel's Slack text (§373). Check
+  Slack's current API terms on stored message data before the Marketplace submission; the Slack
+  listing flags it.
+- Playwright must not be imported statically in `scripts/`: `tsconfig` includes every `.ts`, and
+  it isn't installed in the repo.

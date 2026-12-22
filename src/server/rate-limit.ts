@@ -15,9 +15,29 @@ import { prisma } from "@/lib/prisma";
 /** Error carrying a 429 so `fromError` maps it to "Too Many Requests". */
 export class RateLimitedError extends Error {
   status = 429;
-  constructor(message = "Too many requests — please slow down and try again shortly.") {
+  constructor(
+    message = "Too many requests — please slow down and try again shortly.",
+    /** Seconds until the window has room again, for a `Retry-After` header. */
+    public readonly retryAfterSeconds: number | null = null,
+  ) {
     super(message);
     this.name = "RateLimitedError";
+  }
+}
+
+/** Seconds until the oldest hit in the window ages out: when the next call would be let in. */
+async function secondsUntilRoom(bucket: string, since: Date, windowMs: number): Promise<number> {
+  const fallback = Math.ceil(windowMs / 1000);
+  try {
+    const oldest = await prisma.rateLimitHit.findFirst({
+      where: { bucket, createdAt: { gte: since } },
+      orderBy: { createdAt: "asc" },
+      select: { createdAt: true },
+    });
+    if (!oldest) return fallback;
+    return Math.min(fallback, Math.max(1, Math.ceil((oldest.createdAt.getTime() + windowMs - Date.now()) / 1000)));
+  } catch {
+    return fallback;
   }
 }
 
@@ -32,7 +52,9 @@ export async function assertWithinRateLimit(params: {
     const recent = await prisma.rateLimitHit.count({
       where: { bucket: params.bucket, createdAt: { gte: since } },
     });
-    if (recent >= params.max) throw new RateLimitedError(params.message);
+    if (recent >= params.max) {
+      throw new RateLimitedError(params.message, await secondsUntilRoom(params.bucket, since, params.windowMs));
+    }
     await prisma.rateLimitHit.create({ data: { bucket: params.bucket } });
     // Best-effort prune of this bucket's rows that have aged out of the window.
     void prisma.rateLimitHit
