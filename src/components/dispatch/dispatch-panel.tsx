@@ -50,6 +50,7 @@ import { useClientList } from "@/hooks/use-proposals";
 import { briefQuery, useDispatchAvailable, useDispatchBrief, type DispatchBrief } from "@/hooks/use-dispatch";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { LocalPilot } from "./local-pilot";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { SIMPLER_PROMPT, SKILL_GROUP_LABELS, skillsFor, type DispatchSkill, type SkillGroup } from "@/lib/dispatch/skills";
@@ -77,6 +78,7 @@ interface Source {
 
 interface Availability {
   available: boolean;
+  localPilot?: boolean;
   /** Admins and Super Admins can also chat about the whole company (§346). */
   company?: boolean;
   conversations: { id: string; clientId: string; title: string; updatedAt: string }[];
@@ -141,6 +143,7 @@ function greeting(now: Date): string {
 export function DispatchPanel() {
   const [open, setOpen] = useState(false);
   const [available, setAvailable] = useState<boolean | null>(null);
+  const [pilotClient, setPilotClient] = useState<string | null>(null);
   const [canCompany, setCanCompany] = useState<boolean | null>(null);
   const [clientSlug, setClientSlug] = useState<string>("");
   const [focusTaskId, setFocusTaskId] = useState<string | null>(null);
@@ -263,6 +266,7 @@ export function DispatchPanel() {
       .then((r) => {
         if (cancelled) return;
         setAvailable(r.available);
+        setPilotClient(r.localPilot ? clientSlug : null);
         setCanCompany(Boolean(r.company));
         setHistory(r.conversations);
       })
@@ -593,6 +597,9 @@ export function DispatchPanel() {
 
         {/* Body */}
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          {available && !inChat && clientSlug && pilotClient === clientSlug && clientSlug !== COMPANY_SLUG ? (
+            <LocalPilot key={clientSlug} client={clientSlug} />
+          ) : null}
           {available === false ? (
             <p className="px-5 py-6 text-sm text-[var(--text-3)]">Dispatch isn&apos;t switched on for your account yet.</p>
           ) : clients.data && clientOptions.length === 0 && canCompany !== null ? (

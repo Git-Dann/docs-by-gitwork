@@ -392,6 +392,18 @@ export default auth(async (req) => {
       // The shared env API_KEY as a Bearer header only (Gitwork's own integrations and crons).
       // The old browser cookie copy is not accepted any more.
       let authorized = !!apiKey && bearerToken === apiKey;
+      // The outbound pilot worker can only submit to this exact handler. The handler
+      // authenticates the same credential again and checks the current pilot scope.
+      if (!authorized && pathname === "/api/dispatch/local/worker" && req.method === "POST" &&
+          !req.headers.has("origin") && !req.headers.has("cookie") &&
+          bearerToken && /^[a-f0-9]{64}$/.test(bearerToken)) {
+        const expected = process.env.DISPATCH_PILOT_WORKER_SHA256;
+        if (expected && /^[a-f0-9]{64}$/.test(expected)) {
+          const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bearerToken));
+          const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+          authorized = digest === expected;
+        }
+      }
       // A workspace API key (src/lib/api-key-token.ts). Only its signature can be checked here;
       // the route checks it is live and acts as its creator, inside its own workspace only.
       if (!authorized && looksLikeApiKey(bearerToken)) {

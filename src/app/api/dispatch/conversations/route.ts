@@ -5,6 +5,7 @@ import { assistantAvailable } from "@/server/dispatch/assistant/access-gate";
 import { listOwnConversations } from "@/server/dispatch/assistant/store";
 import { COMPANY_CLIENT_ID, COMPANY_SLUG } from "@/lib/dispatch/company";
 import { isAtLeast } from "@/types/auth";
+import { pilotConfig } from "@/server/dispatch/local-pilot";
 
 export const dynamic = "force-dynamic";
 
@@ -24,8 +25,12 @@ export async function GET(req: Request) {
           ? ((await prisma.workspaceClient.findFirst({ where: { slug, workspaceId: user.workspaceId }, select: { id: true } }))?.id ?? undefined)
           : undefined;
     const rows = await listOwnConversations(user, clientId);
+    const pilot = pilotConfig();
+    const showPilot = pilot && !user.previewedBy && user.id === pilot.userId &&
+      user.workspaceId === pilot.workspaceId && clientId === pilot.clientId && slug !== COMPANY_SLUG;
     return apiOk({
       available: true,
+      ...(showPilot ? { localPilot: true } : {}),
       company,
       conversations: rows.map((r) => ({ id: r.id, clientId: r.clientId, title: r.title, updatedAt: r.updatedAt.toISOString() })),
     });
