@@ -310,6 +310,10 @@ const VERDICTS: Record<string, string> = {
     "The same, for the embed's pricing copy. Scoped to the caller's workspace; the PATCH is gated.",
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
+
+  // --- A signed link is the credential. ---
+  "GET workspace-export/[token]/route.ts":
+    "A business waiting to be deleted downloads its own export (§420). The token is HMAC-signed with AUTH_SECRET for this purpose only, names one business and when its deletion was asked for, and stops working when it is restored, asked again, or its day passes. Its people can't sign in, because it is suspended.",
 };
 
 describe("every API handler is accounted for", () => {

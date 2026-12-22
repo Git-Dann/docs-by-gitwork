@@ -5,6 +5,8 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { useAccount, useToggleDevRates, useToggleDocsBackup } from "@/hooks/use-account";
 import { isSuperAdmin } from "@/types/auth";
+import { DeleteBusiness } from "@/components/settings/delete-business";
+import { isHomeWorkspaceSlug } from "@/lib/workspace-gate";
 
 /**
  * What we keep, and for how long — only what actually runs.
@@ -51,6 +53,9 @@ const RETENTION_ROWS: { what: string; howLong: string; detail: string }[] = [
 export function PrivacySection() {
   const account = useAccount();
   const canManage = isSuperAdmin(account.data?.role ?? "");
+  // §420: a business's own Super Admin can ask for it to be deleted. Never Gitwork's.
+  const slug = account.data?.workspaceSlug ?? null;
+  const canDeleteBusiness = canManage && !!slug && !isHomeWorkspaceSlug(slug);
 
   return (
     <div className="space-y-8">
@@ -80,6 +85,8 @@ export function PrivacySection() {
           </div>
         </div>
       </SettingsCard>
+
+      {canDeleteBusiness && slug ? <DeleteBusiness slug={slug} /> : null}
     </div>
   );
 }

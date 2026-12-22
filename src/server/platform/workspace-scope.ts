@@ -67,6 +67,7 @@ export const EXPORT_SKIPPED_MODELS: Record<string, string> = {
   EditorPresence: "who had a document open a moment ago",
   OAuthConnectState: "a half-finished sign-in round trip, minutes old at most",
   BackgroundJob: "Foundry's own job queue",
+  PlatformNote: "platform admins' own notes about the business (§420), never shown to it",
 };
 
 /** A column whose name says it is a credential. Matched on the whole name's ending. */

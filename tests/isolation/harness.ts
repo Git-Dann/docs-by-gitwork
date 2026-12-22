@@ -87,6 +87,8 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       if (["report", "badge/pulse", "public/pulse/report"].includes(parent)) return attacker.scanShareToken;
       if (parent === "public/heartbeat") return attacker.heartbeatToken;
       if (parent === "integration-connect") return attacker.integrationToken;
+      // A deletion export link (§420): signed, so any token we can make up must be refused.
+      if (parent === "workspace-export") return "iso-not-a-real-export-token";
       return null;
     }
     case "scanId":

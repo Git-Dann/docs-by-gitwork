@@ -10,6 +10,7 @@ import { isAtLeast } from "@/types/auth";
 // this middleware would pull NextAuth + the edge runtime into a Node test.
 import { hasModuleAccess } from "@/server/auth/module-gate";
 import { workspaceAllowsPath } from "@/lib/workspace-modules";
+import { SUPPORT_COOKIE, SUPPORT_READ_ONLY_MESSAGE, supportViewAllows } from "@/lib/support-access";
 
 const { auth } = NextAuth(authConfig);
 
@@ -139,6 +140,9 @@ const PUBLIC_API_PATHS = [
   // Atlassian's OAuth redirect back to us. The one-use `state` (hashed, 15 minutes) plus the
   // connect-link cookie set when the approval started are its auth (src/server/integrations/).
   "/api/integrations/jira/callback",
+  // A business's data export while it waits to be deleted (§420): the signed token in
+  // /api/workspace-export/[token] is the auth, checked against the business in the handler.
+  "/api/workspace-export",
 ];
 
 function isPublicApiPath(pathname: string): boolean {
@@ -355,6 +359,17 @@ export default auth(async (req) => {
     const forwardHeaders = new Headers(req.headers);
     for (const name of FOUNDRY_USER_HEADERS) {
       forwardHeaders.delete(name);
+    }
+
+    // A support view is read-only (CLAUDE.md §420). Any /api write from a browser holding the
+    // support cookie is refused here, whatever the route and however it finds its caller
+    // (the MCP and the public token routes included). Only the cookie's PRESENCE is read, so a
+    // tampered or stale one refuses too; the server checks the grant itself on every request.
+    if (req.cookies.get(SUPPORT_COOKIE)?.value && !supportViewAllows(req.method, pathname)) {
+      return new NextResponse(JSON.stringify({ error: SUPPORT_READ_ONLY_MESSAGE }), {
+        status: 403,
+        headers: { ...corsHeadersFor(pathname), "Content-Type": "application/json" },
+      });
     }
 
     // Anchor on a path-segment boundary so an entry like "/api/onboarding" can't make a

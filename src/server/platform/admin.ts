@@ -15,12 +15,8 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requireAuthedUser, type EffectiveUser } from "@/server/auth/effective-user";
 
-export const PLATFORM_ADMIN_EMAILS = ["dan@gitwork.co.uk", "harry@gitwork.co.uk"] as const;
-
-export function isPlatformAdminRecord(user: { email: string; isPlatformAdmin: boolean } | null | undefined): boolean {
-  if (!user) return false;
-  return user.isPlatformAdmin || (PLATFORM_ADMIN_EMAILS as readonly string[]).includes(user.email.trim().toLowerCase());
-}
+import { isPlatformAdminRecord } from "@/server/platform/admin-record";
+export { PLATFORM_ADMIN_EMAILS, isPlatformAdminRecord } from "@/server/platform/admin-record";
 
 /** The caller, if they are a platform admin; otherwise throws (403, or 401 with no identity). */
 export async function requirePlatformAdmin(req: Request): Promise<EffectiveUser> {

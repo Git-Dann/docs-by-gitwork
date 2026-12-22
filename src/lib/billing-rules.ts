@@ -149,7 +149,16 @@ export function readOnlyMessage(access: BillingAccess, forApp: boolean): string 
  * out, change its own account, and take people out of the team. Segment-anchored like the
  * middleware's public list, so "/api/billing" never matches "/api/billingx".
  */
-export const READ_ONLY_ALLOWED_WRITE_PREFIXES = ["/api/billing", "/api/auth", "/api/webhooks", "/api/account"] as const;
+export const READ_ONLY_ALLOWED_WRITE_PREFIXES = [
+  "/api/billing",
+  "/api/auth",
+  "/api/webhooks",
+  "/api/account",
+  // §420: asking Foundry for help, giving support access, and asking for the business to be
+  // deleted are exactly what a business that has stopped paying may need to do.
+  "/api/help",
+  "/api/workspace/deletion",
+] as const;
 
 const WRITE_METHODS = new Set(["POST", "PUT", "PATCH", "DELETE"]);
 

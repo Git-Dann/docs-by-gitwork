@@ -316,7 +316,16 @@ async function suspendedAtOf(workspaceId: string): Promise<Date | null> {
 }
 
 /** What deleting this business would remove, and whether it may be deleted now. */
-export async function deletePreflight(workspaceId: string, now = new Date()): Promise<DeletePreflight> {
+/**
+ * How a deletion was asked for. `scheduled` is the purge cron (§420): the business was told 30
+ * days ago and emailed an export link then, so the "export in the last 24 hours" rule, which
+ * exists for an immediate delete, doesn't apply to it. Every other rule does.
+ */
+export interface DeleteOptions {
+  scheduled?: boolean;
+}
+
+export async function deletePreflight(workspaceId: string, now = new Date(), opts: DeleteOptions = {}): Promise<DeletePreflight> {
   const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { id: true, name: true, slug: true, isDemo: true } });
   if (!ws) throw Object.assign(new Error("Business not found"), { status: 404 });
   const lastExport = await prisma.auditLog.findFirst({
@@ -329,7 +338,7 @@ export async function deletePreflight(workspaceId: string, now = new Date()): Pr
   if (ws.slug === HOME_WORKSPACE_SLUG) blocked = "Gitwork's own workspace can't be deleted.";
   else if (ws.isDemo) blocked = "Demo Co is reset from its own panel, not deleted.";
   else if (SCHEMA_HAS_SUSPENSION && !suspendedAt) blocked = "Suspend the business first.";
-  else if (!lastExport || now.getTime() - lastExport.createdAt.getTime() > EXPORT_FRESH_MS) {
+  else if (!opts.scheduled && (!lastExport || now.getTime() - lastExport.createdAt.getTime() > EXPORT_FRESH_MS)) {
     blocked = "Download an export first. Deleting needs one from the last 24 hours, because nothing else can bring the business back.";
   }
   const rows = await countWorkspaceRows(workspaceId);
@@ -348,11 +357,12 @@ export async function deletePreflight(workspaceId: string, now = new Date()): Pr
  * can belong to several businesses); their membership of this one goes with it.
  */
 export async function deletePlatformWorkspace(
-  actorId: string,
+  actorId: string | null,
   workspaceId: string,
   confirmSlug: string,
+  opts: DeleteOptions = {},
 ): Promise<{ workspace: { id: string; name: string; slug: string }; deleted: Record<string, number> }> {
-  const pre = await deletePreflight(workspaceId);
+  const pre = await deletePreflight(workspaceId, new Date(), opts);
   if (pre.blocked) throw new PlatformConflictError(pre.blocked);
   if (confirmSlug.trim() !== pre.workspace.slug) throw new PlatformInputError(`Type ${pre.workspace.slug} to confirm.`);
 
@@ -365,10 +375,10 @@ export async function deletePlatformWorkspace(
     data: {
       workspaceId: home.id,
       actorId,
-      action: "platform.workspace.deleted",
+      action: opts.scheduled ? "platform.workspace.purged" : "platform.workspace.deleted",
       target: `workspace.${pre.workspace.slug}`,
       before: { ...pre.workspace, lastExportAt: pre.lastExportAt, totalRows: pre.totalRows, rows: pre.rows },
-      metadata: { stage: "started" },
+      metadata: { stage: "started", ...(opts.scheduled ? { scheduled: true } : {}) },
     },
     select: { id: true },
   });
@@ -397,7 +407,7 @@ export async function deletePlatformWorkspace(
     await recordAuditEntry({
       workspaceId: home.id,
       actorId,
-      action: "platform.workspace.delete_failed",
+      action: opts.scheduled ? "platform.workspace.purge_failed" : "platform.workspace.delete_failed",
       target: `workspace.${pre.workspace.slug}`,
       metadata: { error: error instanceof Error ? error.message : String(error) },
     });

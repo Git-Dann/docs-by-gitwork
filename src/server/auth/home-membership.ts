@@ -18,12 +18,9 @@
 import { prisma } from "@/lib/prisma";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { isActiveMember } from "@/server/auth/member-status";
+import { MEMBERSHIP_WORKSPACE_SELECT } from "@/server/auth/membership-select";
+import { supportMembershipForPage } from "@/server/support-access/session";
 
-/**
- * The workspace's billing and suspension state, read with the membership so the workspace gate
- * costs no extra query (§272, §368). `slug` is already in the select below.
- */
-const BILLING_STATE_SELECT = { billingStatus: true, trialEndsAt: true, pastDueSince: true, suspendedAt: true } as const;
 
 export interface MembershipCandidate {
   workspaceId: string;
@@ -64,7 +61,7 @@ export async function findHomeMembership(userId: string, preferredWorkspaceId?: 
       customRole: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, roleSettings: true, modulesRestricted: true, enabledModules: true, disabledModules: true, ...BILLING_STATE_SELECT } },
+      workspace: { select: MEMBERSHIP_WORKSPACE_SELECT },
     },
   });
   return chooseMembership(memberships, preferredWorkspaceId);
@@ -81,6 +78,10 @@ export async function findSessionMembership(
       ? (await prisma.user.findUnique({ where: { email: sessionUser.email }, select: { id: true } }))?.id
       : undefined);
   if (!userId) return null;
+  // A platform admin with a support view open (§420) is shown that business, read-only. Null for
+  // everyone else, at the cost of one cookie read.
+  const support = await supportMembershipForPage(userId);
+  if (support) return support;
   return findHomeMembership(userId, sessionUser.workspaceId ?? null);
 }
 
@@ -101,7 +102,7 @@ export async function findActiveMembershipIn(userId: string, workspaceId: string
       customRole: true,
       archivedAt: true,
       createdAt: true,
-      workspace: { select: { slug: true, rolePermissions: true, roleSettings: true, modulesRestricted: true, enabledModules: true, disabledModules: true, ...BILLING_STATE_SELECT } },
+      workspace: { select: MEMBERSHIP_WORKSPACE_SELECT },
     },
   });
   return membership && isActiveMember(membership) ? membership : null;

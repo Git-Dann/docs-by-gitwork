@@ -37,6 +37,9 @@ export { PlatformConflictError, PlatformInputError, planWorkspaceUpdate } from "
 /** Every platform action is recorded under this prefix, in the target workspace's audit log. */
 export const PLATFORM_AUDIT_PREFIX = "platform.";
 
+/** What else a single business's Activity tab shows (§420): support visits and help requests. */
+export const BUSINESS_ACTIVITY_PREFIXES = ["support.access.", "help.request.", "workspace.export."] as const;
+
 const WORKSPACE_SELECT = {
   id: true,
   name: true,
@@ -58,6 +61,8 @@ const WORKSPACE_SELECT = {
   isDemo: true,
   suspendedAt: true,
   suspendedReason: true,
+  deletionRequestedAt: true,
+  deletionScheduledFor: true,
   _count: { select: { members: { where: { ...ACTIVE_MEMBER } } } },
 } as const satisfies Prisma.WorkspaceSelect;
 
@@ -90,6 +95,8 @@ function toPlatformWorkspace(w: WorkspaceRow, planNames: Map<string, string> = n
     isDemo: w.isDemo,
     suspendedAt: w.suspendedAt?.toISOString() ?? null,
     suspendedReason: w.suspendedReason,
+    deletionRequestedAt: w.deletionRequestedAt?.toISOString() ?? null,
+    deletionScheduledFor: w.deletionScheduledFor?.toISOString() ?? null,
   };
 }
 
@@ -179,10 +186,14 @@ export async function updatePlatformWorkspace(
 }
 
 export async function listPlatformAudit(q: { page: number; pageSize: number; workspaceId: string | null }): Promise<PlatformAuditPage> {
-  const where: Prisma.AuditLogWhereInput = {
-    action: { startsWith: PLATFORM_AUDIT_PREFIX },
-    ...(q.workspaceId ? { workspaceId: q.workspaceId } : {}),
-  };
+  // One business's activity (its page in Platform, §420) also shows the support visits it
+  // allowed and the help it asked for; the platform-wide feed stays platform actions only.
+  const where: Prisma.AuditLogWhereInput = q.workspaceId
+    ? {
+        workspaceId: q.workspaceId,
+        OR: [PLATFORM_AUDIT_PREFIX, ...BUSINESS_ACTIVITY_PREFIXES].map((p) => ({ action: { startsWith: p } })),
+      }
+    : { action: { startsWith: PLATFORM_AUDIT_PREFIX } };
   const total = await prisma.auditLog.count({ where });
   const pages = Math.max(1, Math.ceil(total / q.pageSize));
   const page = Math.min(q.page, pages - 1);
@@ -229,7 +240,7 @@ export interface NewBusinessResult {
   emailError: string | null;
 }
 
-function appUrl(): string {
+export function appUrl(): string {
   return (process.env.NEXT_PUBLIC_APP_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");
 }
 

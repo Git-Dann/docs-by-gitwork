@@ -25,6 +25,7 @@ import {
 import { cn } from "@/lib/format";
 import { segmentedTabClass, segmentedTabsClass } from "@/components/ui/segmented-tabs";
 import { workspaceHasModule } from "@/lib/workspace-modules";
+import { isHomeWorkspaceSlug } from "@/lib/workspace-gate";
 import { useAccount } from "@/hooks/use-account";
 import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { DISPATCH_HOME } from "@/lib/dispatch/page";
@@ -61,6 +62,8 @@ export type SettingsSectionId =
   | "developer"
   | "dependencies"
   | "privacy"
+  // Help requests and support access (§420): any business but Gitwork
+  | "support"
   // A billed business's owners only (§272)
   | "billing"
   // Switch the business's products on and off (§379), Super Admin
@@ -85,6 +88,11 @@ interface SectionGate {
    * complimentary workspace. Read from /api/account's canManageBilling.
    */
   billingOnly?: boolean;
+  /**
+   * Only inside a business that isn't Gitwork (§420): Foundry's support for its customers.
+   * Gitwork's own rail never shows it. Read from /api/account's workspaceSlug.
+   */
+  businessOnly?: boolean;
 }
 
 interface SectionDef extends SectionGate {
@@ -256,7 +264,11 @@ const GROUPS: SectionGroup[] = [
         id: "privacy",
         label: "Privacy & data",
         icon: ShieldCheckIcon,
-        sections: [{ id: "privacy", label: "Privacy & data", permission: "settings.privacy" }],
+        sections: [
+          { id: "privacy", label: "Privacy & data", permission: "settings.privacy" },
+          // §420: everyone in a business can ask for help here; a tab, so the rail stays at 15.
+          { id: "support", label: "Support", businessOnly: true },
+        ],
       },
       // What Foundry runs on and what's out of date (§252). Admins and Super Admins.
       {
@@ -301,6 +313,7 @@ export function SettingsShell({
   const canSee = (section: SectionGate) => {
     if (section.module && !workspaceHasModule(section.module, workspaceModules)) return false;
     if (section.billingOnly) return !!account?.canManageBilling;
+    if (section.businessOnly) return !!account?.workspaceSlug && !isHomeWorkspaceSlug(account.workspaceSlug);
     if (section.superAdminOnly) return isSuper;
     if (section.permission) return isSuper || permissions.includes(section.permission);
     if (section.adminOnly) return isAdmin;
