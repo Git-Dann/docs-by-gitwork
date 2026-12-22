@@ -103,12 +103,13 @@ export async function GET(request: NextRequest) {
   }
 }
 
+// `&amp;` is decoded last, so `&amp;lt;` reads as the text `&lt;`, not as `<` (§434).
 function decode(str: string): string {
   return str
-    .replace(/&amp;/g, "&")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')
     .replace(/&#039;/g, "'")
-    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)));
+    .replace(/&#(\d+);/g, (_, n) => String.fromCharCode(Number(n)))
+    .replace(/&amp;/g, "&");
 }

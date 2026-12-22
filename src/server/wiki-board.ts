@@ -394,6 +394,87 @@ export async function loadWikiBoard(clientId: string): Promise<WikiBoardSection>
 }
 
 /**
+ * The Board as a SKELETON, for a wiki load that sends only the Board's summary (`board: false`,
+ * then `liteBoard`) (§434). Same lanes, same totals, same Done-column cap and the same card
+ * status and sign-off as `loadWikiBoard`, so `summariseBoard` (directly, or after
+ * `forPublicBoard` / `scopeBoardToSection`) gives exactly what it gives on the full board. What
+ * the summary never reads is left out: descriptions, images, subtasks, people, releases, progress,
+ * key dates, requests and the deleted list, and the Changelog release sync (the Board page's own
+ * `loadWikiBoard` still runs that). ⚠️ Its cards are stubs: it must only ever reach a caller
+ * through `liteBoard`, never as a Board.
+ */
+export async function loadWikiBoardSkeleton(clientId: string): Promise<WikiBoardSection> {
+  const wiki = await prisma.clientWiki.findUnique({
+    where: { clientId },
+    select: { boardEnabled: true, boardShowAllTasks: true, client: { select: { taskBoardColumns: true } } },
+  });
+  if (!wiki?.boardEnabled) return EMPTY_BOARD;
+  const columns = parseBoardColumns(wiki.client.taskBoardColumns);
+  const rows = await prisma.task.findMany({
+    where: { clientId, parentId: null, archivedAt: null },
+    select: { id: true, status: true, boardColumnId: true, itemType: true, updatedAt: true, completedAt: true },
+  });
+  const cardIds = rows.filter((r) => isProductCard(r)).map((r) => r.id);
+  // Sign-off is only read for product cards, so only their feedback is fetched.
+  const feedbackRows = cardIds.length
+    ? await prisma.taskClientFeedback.findMany({
+        where: { taskId: { in: cardIds }, kind: { in: [...FEEDBACK_KINDS] } },
+        select: { taskId: true, kind: true, createdAt: true },
+      })
+    : [];
+  const feedback = new Map<string, Array<{ kind: string; createdAt: Date }>>();
+  for (const f of feedbackRows) feedback.set(f.taskId, [...(feedback.get(f.taskId) ?? []), f]);
+  const cards = rows.map((r): WikiBoardCard => {
+    const status = r.status as TaskStatus;
+    const isCard = isProductCard(r);
+    return {
+      ...SKELETON_CARD,
+      id: r.id,
+      status,
+      laneKey: laneKeyFor({ status, boardColumnId: r.boardColumnId }, columns),
+      signOff: isCard ? deriveSignOff(feedback.get(r.id) ?? [], { status: r.status }) : null,
+      isCard,
+      updatedAt: r.updatedAt.toISOString(),
+    };
+  });
+  const laid = layoutBoard({
+    cards,
+    columns,
+    releases: [],
+    completedAt: new Map(rows.map((r) => [r.id, r.completedAt?.toISOString() ?? null])),
+  });
+  return { ...laid, showAllTasks: wiki.boardShowAllTasks };
+}
+
+/** The fields of a skeleton card the summary never reads. */
+const SKELETON_CARD: Omit<WikiBoardCard, "id" | "status" | "laneKey" | "signOff" | "isCard" | "updatedAt"> = {
+  title: "",
+  itemType: null,
+  tier: null,
+  area: null,
+  list: null,
+  priority: "MEDIUM" as TaskPriority,
+  estimateHours: null,
+  orderKey: 0,
+  release: null,
+  progress: null,
+  dueDate: null,
+  people: [],
+  feedbackCount: 0,
+  description: null,
+  acceptanceCriteria: null,
+  subtasks: [],
+  images: [],
+  removedImages: [],
+  stageHistory: [],
+  doneAt: null,
+  dependsOn: [],
+  addedByClient: false,
+  fromRequest: null,
+  hidden: false,
+};
+
+/**
  * Requests planned into a release (§239), for the Timeline. Only while Requests is on, only those
  * not dealt with, each with its live stage (the same derivation as the Requests page).
  */

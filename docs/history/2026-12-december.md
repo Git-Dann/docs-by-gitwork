@@ -8725,3 +8725,81 @@ Tests: `src/components/clients/wiki/__tests__/wiki-board-timeline-peek.test.tsx`
 facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the viewer can't open.
 `src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
 task's included, without its notes.
+
+## §434 — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
+
+The follow-up to §430: the items from its "Not done" list that could be finished from the repo.
+
+**Deploys wait for CI.** `.github/workflows/deploy.yml` ran on every push to `main`, in parallel
+with Checks, so a commit whose tests failed was already live by the time they did. It now runs on
+`workflow_run` once Checks completes, and ships only a successful run from a push to `main`. It
+builds and tags the commit Checks passed (`workflow_run.head_sha`, as `RELEASE_SHA`), not whatever
+`main` had become by then. Run it by hand from Actions to deploy without waiting (a rotated
+secret, an emergency). `main` also refuses force-pushes and deletion (a repository ruleset).
+
+**The route guard checks what it trusts.** `route-authorization.test.ts` used to accept any
+handler that resolved the caller and passed it to some server function, without asking whether
+that function checked anything: §430 found about twenty routes that slipped through that way. Now
+such a handler passes only by calling a function on `GATED_CALLEES`, imported from the file that
+entry names, and a second test reads each listed function and fails unless it really asserts a
+permission, a role read from the database, or calls another listed function. 154 functions are
+listed (136 handlers); 82 handlers that read or change only the caller's own data have a verdict
+saying so. It found one more gap: `GET /api/audit-log` checked the role in the session token, so a
+demoted Admin kept reading the audit log until their token was re-minted. It now reads the role
+from the database (`requireAuthedUser` + `assertAtLeastAdmin`).
+
+**The production container reports its own health.** `docker-compose.yml` gives the app a
+healthcheck on `/api/health` (Node's own fetch; the image has no curl), so `docker ps` shows
+"unhealthy" for a wedged process rather than "Up". The file's hash is in
+`deploy/compose-history.sha256`, so the deploy replaces the box's copy.
+
+**A content security policy, report-only.** `next.config.ts` sends
+`Content-Security-Policy-Report-Only` with every page: broad for now (inline scripts and `https:`
+sources), with `object-src 'none'`, `base-uri 'self'` and `form-action` already tight. It blocks
+nothing; watch the browser console across the app, narrow the sources, then enforce it.
+
+**The cron log rotates.** Every crontab line appends to `/tmp/foundry-cron.log` and nothing
+trimmed it. `deploy/run-cron.sh` moves it to `.1` past 20 MB, so the two never hold more than
+about 40 MB. Tested in `src/__tests__/deploy-scripts.test.ts`.
+
+**One monitor scan per push.** A GitHub redelivery, a burst of pushes or the hourly cron at the
+same moment each started a full Pulse scan of one monitor. `triggerMonitorScan` now claims the run
+with a conditional stamp on `lastRunAt`, so one caller per two minutes gets in
+(`src/server/pulse-agents/__tests__/monitor-run-claim.test.ts`).
+
+**Dispatch's web search decodes entities once.** `htmlToText` in `src/lib/dispatch/wide-search.ts`
+decoded `&amp;` first, so `&amp;lt;` became `<`. It now uses `stripTags` and the single-pass
+`decodeEntities`.
+
+**The wiki's light load no longer builds the whole board.** A wiki opened without its board
+(`board: false`) still ran the full board build to work out the summary. `loadWikiBoardSkeleton`
+in `src/server/wiki-board.ts` reads only what the summary uses and lays it out the same way;
+`wiki-board-skeleton.test.ts` proves the summary equals the full board's.
+
+**CodeQL's first full scan of `main`.** 104 alerts were open, from before the workflow existed.
+14 were real and are fixed:
+- three regexes that backtracked on input a scan or Slack controls: the Dockerfile tag check in
+  `containers.ts` (exponential), the "use client" comment pattern in `web-repo-source.ts`
+  (exponential), and the Slack mention label in `dispatch/resolve.ts` (quadratic);
+- the DocuSeal route treated any address containing "example.com" as a placeholder, so a real
+  signatory at `myexample.com` had their address swapped or the send refused (`isExampleEmail`);
+- DevSignal's access cookie was a bare sha256 of the shared password, which anyone holding the
+  cookie could test guesses against offline. It is now an HMAC keyed by `AUTH_SECRET`; existing
+  cookies ask for the password once;
+- eight places decoded `&amp;` before the other entities, so a typed `&lt;` came out as `<`.
+
+37 more were rewritten to say the same thing in a form CodeQL can follow: one-pass trims and email
+shapes in `src/lib/linear-text.ts`, host checks by `isHostOrSubdomain` rather than a substring,
+`stripTags` in place of one-shot tag regexes, a sturdier image-proxy SVG clean-up (its CSP sandbox
+is still the real control), and crypto for fallback ids. Tests in
+`src/lib/__tests__/codeql-linear-rewrites.test.ts` and `devsignal/__tests__/apply-cookie.test.ts`.
+53 were left: Pulse's own detectors (patterns it looks for in scanned code, not sanitisers),
+browser navigation already behind `assertScannableUrl`, non-secrets in localStorage, and two
+quadratic mention patterns whose fix would change which names parse. The two "system prompt
+injection" alerts on `completeText` in `ai-provider.ts` were dismissed as by design: it is the
+shared helper that passes on each feature's own prompt.
+
+**Still Dan's:** requiring CI before a merge to `main` (it would refuse the direct pushes §2 allows
+for small fixes), the Prisma migrate stage, the knowledge-search GIN/HNSW indexes and the hashed
+Care webhook token (both need SQL applied by hand), the Stripe
+`checkout.session.async_payment_succeeded` webhook event, and the decisions listed in §430.

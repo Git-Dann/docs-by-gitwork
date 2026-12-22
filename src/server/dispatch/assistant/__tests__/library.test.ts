@@ -207,6 +207,12 @@ describe("Gmail is the asker's own, for full access only", () => {
     expect(htmlToText("a<br>b")).toBe("a\nb");
   });
 
+  it("decodes entities once, so an escaped entity stays text (§434)", () => {
+    expect(htmlToText("<p>Use &amp;lt;b&amp;gt; for bold</p>")).toBe("Use &lt;b&gt; for bold");
+    expect(htmlToText("Tom &amp; Jerry &lt;3 &quot;hi&quot; it&#39;s")).toBe("Tom & Jerry <3 \"hi\" it's");
+    expect(htmlToText("<scr<b>ipt>x")).toBe("x");
+  });
+
   it("cuts the quoted reply so a thread isn't read twice", () => {
     expect(withoutQuotedReply("Thanks, sounds good.\n\nOn Tue, 8 Dec 2026 at 10:00, Harry <h@x.co> wrote:\n> earlier")).toBe("Thanks, sounds good.");
   });

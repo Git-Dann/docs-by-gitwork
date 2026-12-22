@@ -144,9 +144,10 @@ export function cleanSlackText(text: string): string {
     .replace(/<!(here|channel|everyone)>/g, "@$1")
     .replace(/<([^|>]+)\|([^>]+)>/g, "$2")
     .replace(/<([^>]+)>/g, "$1")
-    .replace(/&amp;/g, "&")
+    // `&amp;` last, so a typed `&lt;` (sent as `&amp;lt;`) stays `&lt;` (§434).
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
+    .replace(/&amp;/g, "&")
     .replace(/\s+/g, " ")
     .trim();
 }

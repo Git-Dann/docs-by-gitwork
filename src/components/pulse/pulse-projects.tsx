@@ -455,7 +455,7 @@ export function PulseProjectPage({ slug }: { slug: string }) {
                 </select>
               </label>
               {fromId && toId && fromId !== toId ? (
-                <Link href={`/app/pulse/compare?from=${fromId}&to=${toId}`} className={buttonStyles({ variant: "primary" })}>
+                <Link href={`/app/pulse/compare?from=${encodeURIComponent(fromId)}&to=${encodeURIComponent(toId)}`} className={buttonStyles({ variant: "primary" })}>
                   Compare
                 </Link>
               ) : (

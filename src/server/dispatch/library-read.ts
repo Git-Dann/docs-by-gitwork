@@ -23,6 +23,7 @@ import { DISPATCH_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
 import { aiBudgetStop } from "@/server/ai-budget-gate";
+import { stripTags } from "@/lib/strip-tags";
 
 export interface ReadResult {
   text: string;
@@ -63,7 +64,7 @@ export function wordText(buf: Buffer): string {
         .replace(/<w:br[^>]*\/>/g, "\n")
         .replace(/<\/w:tc>/g, " | ")
         .match(/<w:t[^>]*>[^<]*<\/w:t>|\t|\n| \| /g)
-        ?.map((m) => m.replace(/<[^>]+>/g, ""))
+        ?.map((m) => stripTags(m))
         .join("") ?? "",
     ).trim(),
   );
@@ -79,7 +80,7 @@ function cellRef(ref: string): number {
 export function excelText(buf: Buffer, maxRows = 20_000): string {
   const files = unzip(buf, (n) => n === "xl/workbook.xml" || n === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
   const shared = (files["xl/sharedStrings.xml"] ?? "").split(/<\/si>/).map((si) =>
-    decodeXml((si.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("")),
+    decodeXml((si.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => stripTags(t)).join("")),
   );
   const names = [...(files["xl/workbook.xml"] ?? "").matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => decodeXml(m[1]));
   const sheets = Object.keys(files)
@@ -100,7 +101,7 @@ export function excelText(buf: Buffer, maxRows = 20_000): string {
         const v = body.match(/<v>([^<]*)<\/v>/)?.[1];
         let value = "";
         if (type === "s" && v !== undefined) value = shared[Number(v)] ?? "";
-        else if (type === "inlineStr") value = decodeXml((body.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join(""));
+        else if (type === "inlineStr") value = decodeXml((body.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => stripTags(t)).join(""));
         else if (v !== undefined) value = decodeXml(v);
         if (ref) {
           const col = cellRef(ref);
@@ -129,11 +130,11 @@ export function slidesText(buf: Buffer): string {
     .map((name) => {
       const paras = files[name]
         .split(/<\/a:p>/)
-        .map((p) => decodeXml((p.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => t.replace(/<[^>]+>/g, "")).join("")).trim())
+        .map((p) => decodeXml((p.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => stripTags(t)).join("")).trim())
         .filter(Boolean);
       const notes = files[`ppt/notesSlides/notesSlide${num(name)}.xml`];
       const noteText = notes
-        ? (notes.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => decodeXml(t.replace(/<[^>]+>/g, ""))).join(" ").replace(/^\s*\d+\s*$/, "").trim()
+        ? (notes.match(/<a:t>[^<]*<\/a:t>/g) ?? []).map((t) => decodeXml(stripTags(t))).join(" ").replace(/^\s*\d+\s*$/, "").trim()
         : "";
       return [`## Slide ${num(name)}`, ...paras, noteText ? `Notes: ${noteText}` : ""].filter(Boolean).join("\n");
     })

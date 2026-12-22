@@ -221,7 +221,7 @@ export function useEditorPresence(documentId: string | undefined): ActivePresenc
   const sessionIdRef = useRef<string>(
     typeof crypto !== "undefined" && "randomUUID" in crypto
       ? crypto.randomUUID()
-      : Math.random().toString(36).slice(2, 14),
+      : Array.from(globalThis.crypto.getRandomValues(new Uint8Array(8)), (b: number) => b.toString(16).padStart(2, "0")).join(""), // §434
   );
   const qc = useQueryClient();
   const query = useSnapshotSlice(documentId, (snap) => snap.presence);

@@ -2966,12 +2966,12 @@ function formatSlackText(text: string): string {
       .replace(/<!channel>/g, "@channel")
       .replace(/<!here>/g, "@here")
       .replace(/<!everyone>/g, "@everyone")
-      // HTML entities
-      .replace(/&amp;/g, "&")
+      // HTML entities, `&amp;` last so `&amp;lt;` stays the text `&lt;` (§434)
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, '"')
       .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, "&")
       // Slack bold *text* → keep readable as-is (strip asterisks)
       .replace(/\*([^*\n]+)\*/g, "$1")
       // Slack italic _text_

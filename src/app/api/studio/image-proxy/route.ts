@@ -42,12 +42,22 @@ async function readCapped(res: Response): Promise<Buffer> {
   return Buffer.concat(chunks);
 }
 
+// Repeated until nothing changes, so a removal can't splice a new `<script>` together, and end
+// tags are matched as browsers read them (`</script >`, `</script foo>`) (§434). Still defence in
+// depth only: the CSP above is what stops script.
 function sanitizeSvg(svg: string): string {
-  return svg
-    .replace(/<script[\s\S]*?<\/script>/gi, "")
-    .replace(/<foreignObject[\s\S]*?<\/foreignObject>/gi, "")
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") // onload, onclick, …
-    .replace(/(href|xlink:href)\s*=\s*("javascript:[^"]*"|'javascript:[^']*')/gi, "");
+  let out = svg;
+  let prev: string;
+  do {
+    prev = out;
+    out = out
+      .replace(/<(?:script|foreignObject)\b[^>]*\/>/gi, "")
+      .replace(/<script\b[\s\S]*?<\/script\b[^>]*>/gi, "")
+      .replace(/<foreignObject\b[\s\S]*?<\/foreignObject\b[^>]*>/gi, "")
+      .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, "") // onload, onclick, …
+      .replace(/(href|xlink:href)\s*=\s*("\s*javascript:[^"]*"|'\s*javascript:[^']*')/gi, "");
+  } while (out !== prev);
+  return out;
 }
 
 export async function GET(req: Request) {

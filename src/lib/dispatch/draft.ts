@@ -103,7 +103,13 @@ export interface DraftTaskContext {
 }
 
 const clip = (s: string | null | undefined, n: number) => {
-  const t = (s ?? "").replace(/\s+\n/g, "\n").trim();
+  // White space ending in a line break becomes that line break: `/\s+\n/g`, in one pass (§434).
+  const t = (s ?? "")
+    .replace(/\s+/g, (run) => {
+      const nl = run.lastIndexOf("\n");
+      return nl >= 1 ? `\n${run.slice(nl + 1)}` : run;
+    })
+    .trim();
   return t.length > n ? `${t.slice(0, n)}…` : t;
 };
 

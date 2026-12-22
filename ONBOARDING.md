@@ -50,7 +50,8 @@ monitors work across the team, so an untagged chat is effectively invisible. Ful
 ## 3. The loop for every change
 
 **`main` is production.** Anything that lands on `main` — merged *or* committed directly —
-auto-deploys to the Fasthosts VPS in about 6 minutes. There are **no per-PR preview URLs**
+deploys to the Fasthosts VPS once CI (**Checks**) passes on it: about 12 minutes of checks, then
+about 6 to deploy. A commit whose checks fail is never deployed (§434). There are **no per-PR preview URLs**
 (Vercel built some until it was retired in Nov 2026). Check a branch locally: the dev server and
 the `/demo/**` pages. When a change needs real infrastructure, Actions → **Deploy to staging** puts
 any branch on its own staging copy (`docs/staging.md`); it only runs when you ask.
@@ -93,10 +94,11 @@ git commit -m "fix: …" && git push
 feature branch is unaffected and stays instant, because CI reports on the PR before you merge. If
 the gate fails, the push is refused.
 
-⚠️ Why that hook exists: on a push to `main`, CI runs *in parallel* with the deploy, so a failing
-check does **not** stop your change reaching production — it only tells you afterwards. The hook is
-the only thing that reports *before*. `git push --no-verify` bypasses it; on `main`, don't, unless
-you've just run `verify` yourself.
+Why the hook still matters: since §434 a failing check stops the deploy, but the commit is
+already on `main`, so everyone pulls it and the next push has to fix it first. The hook catches
+it before it lands. `git push --no-verify` bypasses it; on `main`, don't, unless you've just run
+`verify` yourself. To deploy without waiting for CI (a rotated secret, an emergency), run
+**Build, Push & Deploy** by hand from Actions.
 
 Run `npm install` on a fresh clone or the hook can't run and will refuse the push.
 

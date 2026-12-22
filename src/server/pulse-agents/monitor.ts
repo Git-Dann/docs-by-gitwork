@@ -164,6 +164,10 @@ export function verifyGithubSignature(body: string, secret: string, signature: s
 }
 
 // Triggered by a webhook event — runs a new scan and checks for score regression.
+/** Shortest gap between two scans of one monitor: a redelivery or a burst of pushes inside it is
+ *  one scan. Exported for tests. */
+export const MONITOR_RUN_GAP_MS = 2 * 60_000;
+
 export async function triggerMonitorScan(monitorId: string): Promise<void> {
   const monitor = await prisma.pulseMonitor.findUnique({ where: { id: monitorId } });
   if (!monitor || !monitor.isActive) return;
@@ -174,6 +178,18 @@ export async function triggerMonitorScan(monitorId: string): Promise<void> {
     select: { id: true },
   });
   if (!live) return;
+  // Claim the run (§434). GitHub redelivers a webhook it thinks failed, a burst of pushes sends
+  // one each, and the hourly cron can land at the same moment: each started a full scan, with its
+  // AI spend and alert evaluation, on the same commit. A conditional stamp lets one caller in per
+  // window, so two at once can't both pass. A later push after the window scans as before.
+  const claimed = await prisma.pulseMonitor.updateMany({
+    where: {
+      id: monitorId,
+      OR: [{ lastRunAt: null }, { lastRunAt: { lt: new Date(Date.now() - MONITOR_RUN_GAP_MS) } }],
+    },
+    data: { lastRunAt: new Date() },
+  });
+  if (claimed.count !== 1) return;
   // Every GitHub read and the alert issue run as the monitor's business, never on Gitwork's
   // server token for someone else (§353).
   const { withWorkspaceGithub } = await import("@/server/github-scope");

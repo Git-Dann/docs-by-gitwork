@@ -78,7 +78,8 @@ export function stripBotMention(text: string, botUserId: string | null): string 
     out = out.replace(new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`, "g"), " ");
   }
   // <@U123|label> → label; <@U123> → dropped (no label to match on).
-  out = out.replace(/<@[A-Z0-9]+\|([^>]*)>/g, " $1 ");
+  // A label never holds a raw `<` (Slack sends it as &lt;), so `[^<>]` keeps this linear (§434).
+  out = out.replace(/<@[A-Z0-9]+\|([^<>]*)>/g, " $1 ");
   out = out.replace(/<@[A-Z0-9]+>/g, " ");
   // <#C123|general> → general
   out = out.replace(/<#[A-Z0-9]+\|([^>]*)>/g, " $1 ");

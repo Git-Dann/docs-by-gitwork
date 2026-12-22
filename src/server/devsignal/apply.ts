@@ -1,4 +1,4 @@
-import { createHash } from "node:crypto";
+import { createHmac } from "node:crypto";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { sendWorkspaceEmail } from "@/server/email";
 import { createAssessment } from "./assessment";
@@ -18,9 +18,15 @@ export function accessPassword(): string {
   return process.env.DEVSIGNAL_ACCESS_PASSWORD || "gitwork-devsignal";
 }
 
-/** Opaque cookie value derived from the password — can't be forged without it. */
+/**
+ * Opaque cookie value derived from the password — can't be forged without it. An HMAC keyed by the
+ * server's AUTH_SECRET (§434): a bare sha256 of the password let anyone holding the cookie test
+ * password guesses offline at hash speed. Changing it signs earlier cookies out once; the
+ * password still lets them straight back in.
+ */
 export function accessCookieValue(): string {
-  return createHash("sha256").update(`devsignal:${accessPassword()}`).digest("hex").slice(0, 40);
+  const key = process.env.AUTH_SECRET?.trim() || "devsignal-dev-only";
+  return createHmac("sha256", key).update(`devsignal:${accessPassword()}`).digest("hex").slice(0, 40);
 }
 
 export function isPasswordCorrect(input: unknown): boolean {

@@ -13,6 +13,7 @@
 
 import MarkdownIt from "markdown-it";
 import { PLACEHOLDER_RE, fillLegalTokens } from "@/lib/legal";
+import { stripTags } from "@/lib/strip-tags";
 
 const md = new MarkdownIt({ html: false, linkify: false, typographer: false });
 
@@ -24,9 +25,7 @@ export interface RenderedLegal {
 }
 
 export function slugifyHeading(text: string): string {
-  return text
-    .toLowerCase()
-    .replace(/<[^>]*>/g, "")
+  return stripTags(text.toLowerCase())
     .replace(/&[a-z]+;/g, "")
     .replace(/[^a-z0-9\s-]/g, "")
     .trim()
@@ -47,7 +46,7 @@ export function renderLegalMarkdown(source: string): RenderedLegal {
   const headings: { id: string; text: string }[] = [];
   const used = new Set<string>();
   html = html.replace(/<h2>([\s\S]*?)<\/h2>/g, (_whole, inner: string) => {
-    const plain = inner.replace(/<[^>]*>/g, "");
+    const plain = stripTags(inner);
     let id = slugifyHeading(plain) || "section";
     for (let n = 2; used.has(id); n++) id = `${slugifyHeading(plain)}-${n}`;
     used.add(id);

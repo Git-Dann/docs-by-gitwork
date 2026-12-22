@@ -1,3 +1,5 @@
+import { trimCharsEnd } from "@/lib/linear-text";
+
 /**
  * The developer details a person can fill in for themselves, from Backstage → Me: the things
  * they know better than anyone (their GitHub handle, their stack, where they are). Rates,
@@ -39,13 +41,14 @@ const GITHUB_USERNAME = /^[A-Za-z0-9](?:[A-Za-z0-9]|-(?=[A-Za-z0-9])){0,38}$/;
 
 /** "@name", "github.com/name" and "https://github.com/name/" all mean "name". */
 export function cleanGithubHandle(raw: string): string {
-  return raw
-    .trim()
-    .replace(/^https?:\/\//i, "")
-    .replace(/^(www\.)?github\.com\//i, "")
-    .replace(/^@+/, "")
-    .replace(/\/+$/, "")
-    .split(/[/?#]/)[0];
+  return trimCharsEnd(
+    raw
+      .trim()
+      .replace(/^https?:\/\//i, "")
+      .replace(/^(www\.)?github\.com\//i, "")
+      .replace(/^@+/, ""),
+    "/",
+  ).split(/[/?#]/)[0];
 }
 
 function cleanUrl(raw: string | null | undefined, label: string): { value: string | null } | { error: string } {

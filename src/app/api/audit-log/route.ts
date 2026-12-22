@@ -8,21 +8,19 @@
  */
 
 import { NextRequest } from "next/server";
-import { auth } from "@/auth";
-import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { apiOk, fromError } from "@/lib/api-response";
 import { listAuditLog, listAuditActions } from "@/server/audit-log";
-import { isAtLeast } from "@/types/auth";
+import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: NextRequest) {
   try {
-    const session = await auth();
-    if (!session?.user?.id) return apiError("Not authenticated", 401);
-    if (!isAtLeast(session.user.role, "ADMIN")) {
-      return apiError("Admin access required", 403);
-    }
+    // The role is read from the database, not the session token (§434): a demoted Admin's
+    // token still says ADMIN until it is re-minted, which is §88's defect.
+    const user = await requireAuthedUser(request);
+    assertAtLeastAdmin(user);
 
     const workspaceId = await workspaceIdForRequest(request);
 
