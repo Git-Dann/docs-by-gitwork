@@ -1,0 +1,26 @@
+{
+  "id": "evt_1QinvFail0000001",
+  "object": "event",
+  "type": "invoice.payment_failed",
+  "created": 1768478500,
+  "data": {
+    "object": {
+      "id": "in_1QinvAcme0000002",
+      "object": "invoice",
+      "number": "ACME-0002",
+      "status": "open",
+      "currency": "gbp",
+      "customer": "cus_AcmeLtd000001",
+      "parent": { "type": "subscription_details", "subscription_details": { "subscription": "sub_AcmeLtd000001", "metadata": {} } },
+      "subtotal": 4500,
+      "total_discount_amounts": [],
+      "total_taxes": [{ "amount": 900, "tax_behavior": "exclusive" }],
+      "total": 5400,
+      "amount_paid": 0,
+      "amount_due": 5400,
+      "hosted_invoice_url": "https://invoice.stripe.com/i/acct_test/test_inv_acme2",
+      "invoice_pdf": null,
+      "created": 1768478400
+    }
+  }
+}

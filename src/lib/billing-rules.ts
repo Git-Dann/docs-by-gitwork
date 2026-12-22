@@ -222,7 +222,13 @@ export interface PlanInput {
   modules: string[];
   trialDays?: number;
   isDefault?: boolean;
+  /** Monthly price in minor units, for Platform → Payments' MRR (§421). Null: not set. */
+  priceMonthly?: number | null;
+  currency?: string | null;
 }
+
+/** Currencies a plan's monthly price can be in. */
+export const PLAN_CURRENCIES = ["gbp", "usd", "eur"] as const;
 
 export interface CheckedPlan {
   name: string;
@@ -232,6 +238,8 @@ export interface CheckedPlan {
   modules: string[];
   trialDays: number;
   isDefault: boolean;
+  priceMonthly: number | null;
+  currency: string;
 }
 
 /**
@@ -260,6 +268,12 @@ export function planPlanInput(input: PlanInput, moduleCatalogue: readonly string
   if (!Number.isInteger(trialDays) || trialDays < 0 || trialDays > MAX_TRIAL_DAYS) {
     throw new BillingInputError(`The trial is 0 to ${MAX_TRIAL_DAYS} days.`);
   }
+  const priceMonthly = input.priceMonthly ?? null;
+  if (priceMonthly !== null && (!Number.isInteger(priceMonthly) || priceMonthly < 0 || priceMonthly > 100_000_000)) {
+    throw new BillingInputError("The monthly price is an amount from 0, or blank for none.");
+  }
+  const currency = (input.currency || "gbp").toLowerCase();
+  if (!(PLAN_CURRENCIES as readonly string[]).includes(currency)) throw new BillingInputError("Choose GBP, USD or EUR.");
   return {
     name,
     priceModel: input.priceModel as PlanPriceModel,
@@ -268,6 +282,8 @@ export function planPlanInput(input: PlanInput, moduleCatalogue: readonly string
     modules,
     trialDays,
     isDefault: !!input.isDefault,
+    priceMonthly,
+    currency,
   };
 }
 

@@ -1200,3 +1200,4 @@ be resolved by reading. Do not renumber either one.
 - **§412** — A stretch of leave is one bar on the team calendar
 - **§423** — Documents carry the business's brand all the way through
 - **§420** — Businesses: a page each, support with consent, help requests, and delete with 30 days to change your mind
+- **§421** — Payments: every invoice and payment in one place, and the controls to change them

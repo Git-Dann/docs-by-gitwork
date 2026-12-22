@@ -27,6 +27,8 @@ export const planInputSchema = z
     modules: z.array(z.string().max(64)).max(64),
     trialDays: z.number().int().optional(),
     isDefault: z.boolean().optional(),
+    priceMonthly: z.number().int().nullable().optional(),
+    currency: z.string().max(3).nullable().optional(),
   })
   .strict();
 
@@ -47,6 +49,8 @@ function toPlatformPlan(p: PlanRow, workspaces: number): PlatformPlan {
     modules: p.modules,
     trialDays: p.trialDays,
     isDefault: p.isDefault,
+    priceMonthly: p.priceMonthly,
+    currency: p.currency,
     archivedAt: p.archivedAt?.toISOString() ?? null,
     updatedAt: p.updatedAt.toISOString(),
     workspaces,
@@ -117,6 +121,8 @@ export async function updatePlan(
       modules: input.modules ?? current.modules,
       trialDays: input.trialDays ?? current.trialDays,
       isDefault: input.isDefault ?? current.isDefault,
+      priceMonthly: input.priceMonthly === undefined ? current.priceMonthly : input.priceMonthly,
+      currency: input.currency ?? current.currency,
     },
     WORKSPACE_MODULE_IDS,
   );
@@ -136,6 +142,8 @@ export async function updatePlan(
     modules: current.modules,
     trialDays: current.trialDays,
     isDefault: current.isDefault,
+    priceMonthly: current.priceMonthly,
+    currency: current.currency,
     archived: !!current.archivedAt,
   };
   await audit(actorId, archivedAt && !current.archivedAt ? "platform.plan.archived" : "platform.plan.updated", `plan.${id}`, before, {

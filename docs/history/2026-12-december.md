@@ -7681,3 +7681,83 @@ theme passed for Gitwork), `public-links.test.ts`, `documents/__tests__/business
 - Lifting the suspension of a business waiting to be deleted is refused: restore it instead, or the deletion fields would outlive the suspension.
 - The rail is capped at 15 rows, so Support is a tab in the Privacy & data row, not a row of its own.
 - Help requests and deletion stay writable in a read-only (lapsed) business (`READ_ONLY_ALLOWED_WRITE_PREFIXES`).
+
+## §421 — Payments: every invoice and payment in one place, and the controls to change them
+
+**What changed.** Platform admins get **Platform → Payments** at `/app/platform/payments` (a
+Businesses · Payments switch sits at the top of both Platform pages). Eight tiles: MRR, ARR,
+paying businesses, trials ending in 7 days, payment overdue, failed payments (30 days), refunds
+(30 days) and revenue (30 days). Below them, tabs for Invoices, Payments, Refunds, Coupons and
+Events, each with status, date and search filters, paging and a CSV export. A row opens that
+business's billing.
+
+That billing view is one component, `BusinessBillingTab` (takes a `workspaceId`), which also
+replaces the old form in the console popup's **Billing** section. It shows plan, status, seats,
+trial end, next invoice with an estimate, and the card; then every action, each behind a dialog
+that says exactly what will happen, with the amount: extend or end a trial, complimentary on/off,
+change plan, change seats, apply a coupon, a one-off discount, cancel at period end, resume, cancel
+now, sync, refund a payment (whole or part, with a reason and a note), retry or resend an open
+invoice. Then its payments, invoices and a timeline of everything.
+
+- **The ledger.** Five new tables: `BillingInvoice`, `BillingPayment`, `BillingRefund`,
+  `BillingEvent` (all per business) and `BillingCoupon` (platform-wide, listed in
+  `NOT_BUSINESS_DATA`). Stripe stays the source of truth; these are Foundry's copy, filled by the
+  webhook and by **Sync from Stripe**. `Plan` gains `priceMonthly` (minor units) and `currency`,
+  set in **Platform → Plans**, which is where MRR comes from.
+- **The webhook** now also takes 14 more events (`invoice.*`, `charge.*`, `refund.*`, disputes,
+  `trial_will_end`). `trial_will_end` emails the platform owners. A subscription change is written
+  in words ("Seats changed from 3 to 5"). `docs/setup/stripe.md` lists all 20 and has a test-mode
+  checklist for refunds, coupons, cancelling and retrying.
+- **Stripe calls** (`src/server/billing/stripe.ts`): update/cancel a subscription, refund, pay and
+  send an invoice, create a coupon and promotion code, switch a code off, list a customer's
+  invoices and charges. Every write sends an `Idempotency-Key` built from the action, the business
+  and a request id the dialog makes once, so a double click or a retry can't refund twice.
+- **Admin actions** (`src/server/billing/admin-actions.ts`, `POST
+  /api/platform/billing/workspaces/[id]/actions`) each write a `BillingEvent` and an audit entry
+  `platform.billing.<what>` with the summary and amount.
+
+**Why.** Dan wanted to see and change payments before Stripe is switched on: monitor them, edit
+them, give trials and refunds. Nothing here needs Stripe to show: without it the page says "Stripe
+isn't connected yet. Payments will appear here as soon as it is." with a link to the setup guide,
+the tiles that don't need Stripe are real, and the Stripe actions are disabled with the reason
+shown (and refused with a 409 by the API).
+
+**Gitwork sees no change.** Every action refuses the Gitwork workspace ("Gitwork is never
+billed."), a webhook naming a COMPLIMENTARY business writes nothing to the ledger, and the overview
+leaves Gitwork out. `updatePlatformWorkspaceBilling` gained an optional audit override; called as
+before it writes the same `platform.workspace.billing_changed` entry.
+
+**Files.** `prisma/schema.prisma`; `src/lib/payments-rules.ts` (pure: money, MRR, refunds,
+coupons, trial maths, CSV), `src/lib/payments-types.ts`; `src/server/billing/{ledger,notify,
+admin-actions,payments,stripe,workspace-billing,plans}.ts`; routes under
+`src/app/api/platform/billing/**`; `src/hooks/use-payments.ts`;
+`src/components/platform/payments/*`, `platform-nav.tsx`, `plans-panel.tsx`,
+`platform-console.tsx`; `src/app/(app)/app/platform/payments/page.tsx`. `business-billing.tsx` is
+deleted (its route and hook stay, unused by the console).
+
+**How it was tested.** Stripe's own payload shapes as JSON fixtures in
+`src/server/billing/__tests__/fixtures/` drive `ledger-webhooks.test.ts` against an in-memory
+database (`fake-db.ts`): invoices and payments land and link, replays change nothing, a refund
+made in Stripe lands once with one timeline line whichever event comes first, our own refund gets
+no second line, disputes, subscription changes in words, the trial email, and Gitwork untouched for
+every event. `stripe-admin.test.ts` checks every request body as Stripe decodes it, and the
+idempotency key, against a fake fetch. `admin-actions.test.ts` covers Gitwork refused for every
+action, every Stripe action a 409 without Stripe, the local ones working without it, refund
+limits, and the audit names. `payments-rules.test.ts` and `payments-ledger.test.ts` cover the pure
+rules. Each key rule was broken in the code and its test seen to fail: the Gitwork refusal, the 409,
+the refund limit, the COMPLIMENTARY webhook guard, the CSV formula guard and the idempotency
+header.
+
+**Traps.**
+- A webhook echo of an admin's own change is dropped if the same words were written by an admin
+  for that business in the last 10 minutes (`recordWebhookEvent`). Keep the wording of a summary
+  the same on both sides (`seatsSummary`, `CANCEL_AT_END_SUMMARY`, `RESUME_SUMMARY`) or the
+  timeline shows each change twice.
+- Refunds and disputes name no customer: the business is found through the `BillingPayment` with
+  that charge id. A refund for a charge Foundry never copied is `no_workspace` until a sync.
+- Promotion codes are created with the `coupon` parameter, which the account's API version
+  accepts; newer versions want `promotion: { coupon }`. Change `createPromotionCode` if the
+  account is upgraded.
+- **Cancel now** never refunds. That is deliberate and the dialog says so.
+- The isolation suite was not run for this change. The new `[id]` GET is mapped in
+  `tests/isolation/harness.ts`, and every route calls `requirePlatformAdmin` first.

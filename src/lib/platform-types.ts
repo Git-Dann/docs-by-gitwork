@@ -84,6 +84,9 @@ export interface PlatformPlan {
   modules: string[];
   trialDays: number;
   isDefault: boolean;
+  /** Monthly price in minor units (§421), per seat or flat. Null: not set. */
+  priceMonthly: number | null;
+  currency: string;
   archivedAt: string | null;
   updatedAt: string;
   /** Businesses on it now. */

@@ -201,6 +201,7 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "clients/*/integrations": (v) => v.integrationConnection,
   "clients/*/wiki/updates": (v) => v.weeklyUpdate,
   "platform/workspaces": (v) => v.workspace,
+  "platform/billing/workspaces": (v) => v.workspace,
   templates: (v) => v.template,
   "dispatch/conversations": (v) => v.dispatchConversation,
   "dispatch/actions": (v) => v.dispatchAction,

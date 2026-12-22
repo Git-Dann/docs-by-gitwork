@@ -1,0 +1,17 @@
+{
+  "id": "evt_1QsubTrial000001",
+  "object": "event",
+  "type": "customer.subscription.trial_will_end",
+  "created": 1766500000,
+  "data": {
+    "object": {
+      "id": "sub_AcmeLtd000001",
+      "object": "subscription",
+      "customer": "cus_AcmeLtd000001",
+      "status": "trialing",
+      "trial_end": 1766759200,
+      "items": { "object": "list", "data": [{ "id": "si_Acme0001", "quantity": 5 }] },
+      "metadata": { "workspaceId": "w-acme" }
+    }
+  }
+}

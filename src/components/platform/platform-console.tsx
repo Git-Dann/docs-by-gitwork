@@ -33,7 +33,8 @@ import { Pager } from "@/components/ui/pager";
 import { SortHeader } from "@/components/ui/sort-header";
 import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
-import { BusinessBilling } from "@/components/platform/business-billing";
+import { BusinessBillingTab } from "@/components/platform/payments/business-billing-tab";
+import { PlatformNav } from "@/components/platform/platform-nav";
 import { BusinessSuspension } from "@/components/platform/business-suspension";
 import { BusinessData } from "@/components/platform/business-data";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
@@ -588,7 +589,7 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
               ) : section === "signin" ? (
                 <SignInDomains workspace={workspace} />
               ) : section === "billing" ? (
-                <BusinessBilling workspace={workspace} />
+                <BusinessBillingTab workspaceId={workspace.id} />
               ) : section === "data" ? (
                 <BusinessData workspace={workspace} onDeleted={onClose} />
               ) : (
@@ -670,6 +671,13 @@ export function describePlatformChange(
     if (b.billingStatus && b.billingStatus !== was.billingStatus) return `set its billing to ${billingLabel(b.billingStatus).toLowerCase()}`;
     if (b.trialEndsAt) return `set its trial to end on ${formatDay(b.trialEndsAt)}`;
     return "changed its plan";
+  }
+  if (entry.action?.startsWith("platform.billing.")) {
+    // Platform → Payments (§421) writes what changed in words, in `after.summary`.
+    const summary = (entry.after as { summary?: string } | null)?.summary;
+    if (!summary) return "changed its billing";
+    // A coupon's line is already a phrase ("created the coupon …"); a business's is a sentence.
+    return /^[a-z]/.test(summary) ? summary : `changed its billing: ${summary.charAt(0).toLowerCase()}${summary.slice(1)}`;
   }
   if (entry.action?.startsWith("platform.plan.")) {
     const name = (entry.after as { name?: string } | null)?.name ?? "a plan";
@@ -777,6 +785,7 @@ export function PlatformConsole({ businessView = "page" }: { businessView?: "pag
 
   return (
     <div className="space-y-5">
+      <PlatformNav />
       <BusinessesPanel onOpen={open} showInbox={asPage} />
 
       <Panel number="02" title="Plans">
