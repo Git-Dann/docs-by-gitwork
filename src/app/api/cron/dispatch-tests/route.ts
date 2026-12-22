@@ -4,6 +4,7 @@ import { assertCron } from "@/server/auth/cron";
 import { prisma } from "@/lib/prisma";
 import { forEachWorkspace } from "@/server/workspaces/for-each";
 import { runNightlyTests } from "@/server/dispatch/tuning-config";
+import { runOnce } from "@/server/cron-single-run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 900;
@@ -16,10 +17,17 @@ export async function GET(request: NextRequest) {
   try {
     assertCron(request);
     const withTests = await prisma.dispatchTestQuestion.findMany({ distinct: ["workspaceId"], select: { workspaceId: true } });
-    const runs = await forEachWorkspace(
-      { where: { id: { in: withTests.map((t) => t.workspaceId) } }, select: { id: true } },
-      (ws) => runNightlyTests(ws.id),
+    // One run at a time (§430): see purge-businesses for why a second can start mid-run.
+    const runs = await runOnce(
+      "dispatch-tests",
+      () =>
+        forEachWorkspace(
+          { where: { id: { in: withTests.map((t) => t.workspaceId) } }, select: { id: true } },
+          (ws) => runNightlyTests(ws.id),
+        ),
+      900_000,
     );
+    if (!runs) return apiOk({ skipped: "already running" });
     const errors: string[] = [];
     const done: Array<{ workspaceId: string; ran: number; passed: number; failed: number; skipped: string | null }> = [];
     for (const r of runs) {

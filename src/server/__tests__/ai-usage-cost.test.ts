@@ -55,4 +55,17 @@ describe("AI cost with prompt caching", () => {
     expect(data.totalTokens).toBe(10_700);
     expect(data.costUsd).toBeCloseTo(0.010575, 6);
   });
+
+  it("a local model's call costs nothing, whatever its model is named (§430)", async () => {
+    create.mockClear();
+    recordAiUsage({
+      module: "DISPATCH",
+      workspaceId: "ws1",
+      provider: "local",
+      model: "llama3.1:8b",
+      usage: { inputTokens: 100_000, outputTokens: 10_000, cachedInputTokens: 0 },
+    });
+    await vi.waitFor(() => expect(create).toHaveBeenCalled());
+    expect(create.mock.calls[0][0].data.costUsd).toBe(0);
+  });
 });

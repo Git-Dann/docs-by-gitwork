@@ -76,7 +76,8 @@ export async function provisionCheckoutSignup(event: StripeEventLike, now: Date 
       now,
     );
   } catch (error) {
-    // No business was made: give the claim back so Stripe's retry can make it.
+    // No business was made: createSignupBusiness makes the workspace and its owner in one
+    // transaction (§430), so a throw means neither exists. Give the claim back for Stripe's retry.
     await prisma.signupVerification.updateMany({ where: { id: row.id }, data: { usedAt: null } });
     throw error;
   }

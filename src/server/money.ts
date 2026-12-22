@@ -91,12 +91,15 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
     now,
     fx,
     clients: clients.map((c) => {
-      const cost = team.get(c.id)?.monthlyCost ?? null;
+      const fin = team.get(c.id);
+      const cost = fin?.monthlyCost ?? null;
       return {
         id: c.id,
         name: c.name,
         slug: c.slug,
-        team: cost ? { amount: cost.amount, currency: cost.currency, unpricedDevs: cost.unpricedDevs } : null,
+        team: cost
+          ? { amount: cost.amount, currency: cost.currency, unpricedDevs: cost.unpricedDevs, byCurrency: fin?.costByCurrency }
+          : null,
         retainerDays: c.retainerDays,
         retainerDaysUsed: c.retainerDaysUsed,
       };

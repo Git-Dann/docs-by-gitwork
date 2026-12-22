@@ -43,7 +43,16 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
-vi.mock("@/server/permissions", () => ({ recomputeMember: vi.fn(async () => []) }));
+vi.mock("@/server/permissions", () => ({
+  recomputeMember: vi.fn(async () => []),
+  getRoleSettings: vi.fn(async () => ({
+    labels: {},
+    custom: [
+      { key: "c_live", label: "Live", level: "STAFF", permissions: [], archivedAt: null },
+      { key: "c_gone", label: "Gone", level: "STAFF", permissions: [], archivedAt: "2026-12-01T00:00:00Z" },
+    ],
+  })),
+}));
 // Seat limits are tested in src/server/billing/__tests__/seats.test.ts and against a real
 // database in tests/isolation/workspace-gate.test.ts (§368); here every seat is free.
 vi.mock("@/server/billing/seats", () => ({ assertSeatAvailable: vi.fn(async () => undefined), seatRefusal: vi.fn(async () => null) }));
@@ -101,6 +110,8 @@ describe("archiveMember", () => {
     db.member = { ...db.member!, role: "SUPER_ADMIN", userId: "other-sa" };
     db.activeSuperAdminsOther = 0;
     await expect(archiveMember("m1", SA)).rejects.toThrow("last active Super Admin");
+    // A 400 for every route's fromError, not a 500 (§430).
+    await expect(archiveMember("m1", SA)).rejects.toMatchObject({ status: 400 });
   });
 
   it("is idempotent — archiving twice does not move the clock", async () => {
@@ -113,6 +124,18 @@ describe("archiveMember", () => {
 describe("restoreMember", () => {
   it("clears the archive stamp within the window", async () => {
     db.member = { ...db.member!, archivedAt: new Date(Date.now() - 3 * DAY) };
+    await restoreMember("m1", SA);
+    expect(db.updates[0]).toEqual({ archivedAt: null, archivedById: null });
+  });
+
+  it("drops a custom role that was archived while they were away (§430)", async () => {
+    db.member = { ...db.member!, customRole: "c_gone", archivedAt: new Date(Date.now() - 3 * DAY) };
+    await restoreMember("m1", SA);
+    expect(db.updates[0]).toEqual({ archivedAt: null, archivedById: null, customRole: null });
+  });
+
+  it("keeps a custom role that is still live", async () => {
+    db.member = { ...db.member!, customRole: "c_live", archivedAt: new Date(Date.now() - 3 * DAY) };
     await restoreMember("m1", SA);
     expect(db.updates[0]).toEqual({ archivedAt: null, archivedById: null });
   });
@@ -170,6 +193,7 @@ describe("reinstateMemberByEmail", () => {
     expect(db.updates.at(-1)).toMatchObject({
       archivedAt: null,
       role: "DEVELOPER",
+      customRole: null, // §430: an old custom role would override the role chosen now
       permissionOverrides: { grant: [], revoke: [] },
     });
   });

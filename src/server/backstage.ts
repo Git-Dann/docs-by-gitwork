@@ -88,10 +88,8 @@ function computeWorkingDays(
   countryCode: string,
 ): number {
   const days = eachDay(startDate, endDate);
-  let count = 0;
-  for (const d of days) {
-    if (!isNonWorkingDay(d, countryCode)) count += 1;
-  }
+  const working = days.map((d) => !isNonWorkingDay(d, countryCode));
+  let count = working.filter(Boolean).length;
   if (count === 0) return 0;
   if (days.length === 1) {
     // One day: either half flag makes it a half day. Both flags on one day still means half a
@@ -99,8 +97,10 @@ function computeWorkingDays(
     if (halfDayStart || halfDayEnd) count -= 0.5;
     return Math.max(0, count);
   }
-  if (halfDayStart) count -= 0.5;
-  if (halfDayEnd) count -= 0.5;
+  // A half day only comes off a day that was counted (§430): a "half day" on a Saturday start
+  // or a bank-holiday end used to take half a day from the next working day's allowance.
+  if (halfDayStart && working[0]) count -= 0.5;
+  if (halfDayEnd && working[working.length - 1]) count -= 0.5;
   return Math.max(0, count);
 }
 

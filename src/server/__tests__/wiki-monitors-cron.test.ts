@@ -99,3 +99,16 @@ describe("runDueMonitors claims a monitor before checking it", () => {
     expect(release.where.lastCheckedAt).toBeInstanceOf(Date);
   });
 });
+
+describe("pruning old checks (§430)", () => {
+  it("prunes at most once an hour, not on every minute's run", async () => {
+    const { resetPruneClockForTest, pruneDue } = await import("@/server/wiki-monitors");
+    resetPruneClockForTest();
+    db.wikiMonitor.findMany.mockResolvedValue([]);
+    db.wikiMonitorCheck.deleteMany.mockResolvedValue({ count: 3 });
+    expect((await runDueMonitors()).pruned).toBe(3);
+    expect((await runDueMonitors()).pruned).toBe(0);
+    expect(db.wikiMonitorCheck.deleteMany).toHaveBeenCalledTimes(1);
+    expect(pruneDue(Date.now() + 61 * 60 * 1000)).toBe(true);
+  });
+});

@@ -154,6 +154,13 @@ describe("money figures", () => {
     expect(p.money?.budgetProblem).toMatch(/hasn't been accepted/);
     expect(p.money?.verdict.kind).toBe("no_budget");
   });
+
+  it("a declined document gives no budget, even with an acceptedAt left from before (§430)", async () => {
+    store.documents = [acceptedDoc({ status: "DECLINED", declinedAt: new Date("2026-10-25") })];
+    const [p] = await listClientProjects("w1", "c1", { financials: true, now });
+    expect(p.money?.budget).toBeNull();
+    expect(p.money?.budgetProblem).toMatch(/hasn't been accepted/);
+  });
 });
 
 describe("scoping", () => {

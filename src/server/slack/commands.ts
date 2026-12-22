@@ -141,7 +141,8 @@ export async function handleDeskCommand(args: {
   const target = await prisma.user.findFirst({
     where: {
       email: { equals: targetEmail, mode: "insensitive" },
-      memberships: { some: { workspaceId: args.workspaceId } },
+      // §430: an archived member (a leaver) gets nothing added to their My work.
+      memberships: { some: { workspaceId: args.workspaceId, ...ACTIVE_MEMBER } },
     },
     select: { id: true, name: true, email: true },
   });

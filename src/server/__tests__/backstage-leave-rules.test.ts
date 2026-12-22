@@ -58,6 +58,23 @@ describe("working days", () => {
     // Mon-Tue with both halves is one day.
     expect(backstage.computeWorkingDaysForTest(d("2026-12-14"), d("2026-12-15"), true, true, "GB")).toBe(1);
   });
+
+  it("a half day on a day that isn't counted takes nothing off (§430)", () => {
+    // Sat 12 Dec - Tue 15 Dec 2026: Mon + Tue count; the Saturday "half" start is not a working day.
+    expect(backstage.computeWorkingDaysForTest(d("2026-12-12"), d("2026-12-15"), true, false, "GB")).toBe(2);
+    // Thu 24 - Fri 25 Dec: Christmas Day is the end, so its half flag takes nothing off.
+    expect(backstage.computeWorkingDaysForTest(d("2026-12-24"), d("2026-12-25"), false, true, "GB")).toBe(1);
+  });
+
+  it("GB includes England's August bank holiday (§430)", () => {
+    // Mon 31 Aug 2026 is the Summer bank holiday in England & Wales.
+    expect(backstage.computeWorkingDaysForTest(d("2026-08-31"), d("2026-09-01"), false, false, "GB")).toBe(1);
+  });
+
+  it("every day of a multi-day holiday is off, not only the first (§430)", () => {
+    // Pakistan's Eid al-Adha 2026 runs Wed 27 - Fri 29 May.
+    expect(backstage.computeWorkingDaysForTest(d("2026-05-25"), d("2026-05-29"), false, false, "PK")).toBe(2);
+  });
 });
 
 describe("editing leave", () => {

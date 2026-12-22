@@ -318,6 +318,8 @@ export async function mergeRecords(
     // Deleted before the kept record takes its GitHub handle: (workspaceId, githubHandle) is unique.
     prisma.candidate.delete({ where: { id: drop.id } }),
     prisma.candidate.update({ where: { id: keep.id }, data: fields }),
+    // Belt and braces for mergedFields' rule (§430): the kept record never manages itself.
+    prisma.candidate.updateMany({ where: { id: keep.id, managerId: keep.id }, data: { managerId: null } }),
   ]);
   return { keptId: keep.id, name: typeof fields.name === "string" ? fields.name : keep.name };
 }

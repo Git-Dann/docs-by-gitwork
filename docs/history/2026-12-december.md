@@ -8329,6 +8329,46 @@ public token pages, CRM, Staff and Care's connectors, the app's own screens, and
     - Two more CSV writers neutralise formulas.
     - `//host` is no longer taken as a site-relative link.
 
+**A third round** covered integrations, people and roles, Money and the platform console, and
+the infrastructure.
+
+14. **Integrations.**
+    - A Jira issue that failed to sync once was never retried. The cursor now stops at the
+      earliest failure.
+    - The Scribe cron put a manually moved meeting back on its old client.
+    - Fetching a call's notes again wiped its action items, including ticks and task links, and
+      paid for the summary twice.
+    - Dispatch read the start of a long Slack thread, not the latest messages.
+    - The meeting-summary cache was keyed per viewer, so teammates never shared a summary.
+    - A revoked Google sign-in shows Reconnect, not an error.
+    - `/desk` can't add an item for an archived member.
+15. **People and roles.**
+    - A Google sign-in could use up an invite addressed to someone else, if the first name
+      loosely matched.
+    - An invite could be accepted twice, or after it was withdrawn.
+    - Accepting as an archived member used the invite up and did nothing.
+    - Reinstating or restoring someone left them on an old or archived custom role.
+    - UK staff were charged leave on the August bank holiday (`GB` now uses England's
+      calendar).
+    - Only the first day of a multi-day holiday counted.
+    - A half day came off a day that wasn't a working day.
+    - Merging two Staff records could make someone their own manager.
+    - Demoting the last Super Admin answers 400, not 500.
+16. **Money and the platform.**
+    - A developer paid in a second currency dropped out of Money's team cost and margin. Each
+      currency is now converted, or listed as unconverted.
+    - Resetting Demo Co left rows in the 48 tables with a bare `workspaceId`. It now uses the
+      same delete planner as deleting a business.
+    - A sign-up that failed after its business was made could make a second one on retry:
+      the business and its owner are now made in one transaction. Two Google sign-up callbacks
+      with the same state can't both proceed.
+    - Self-hosted (LOCAL) model calls were priced at Sonnet's rate on the AI usage page.
+    - A declined document no longer gives a project its budget.
+17. **Infrastructure.**
+    - The uptime cron pruned 30 days of checks every minute with no usable index. It now
+      prunes hourly, with `@@index([checkedAt])`, which is additive.
+    - The two 15-minute crons (`purge-businesses`, `dispatch-tests`) run one at a time.
+
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.
 
@@ -8360,5 +8400,19 @@ public token pages, CRM, Staff and Care's connectors, the app's own screens, and
 - **Very busy mailboxes.** A Gmail or CRM read that hits its cap now keeps its sync time, so
   nothing is skipped. But a mailbox that always has more than the cap never moves forward. It
   needs pagination if that happens.
+- **Deploys don't wait for CI.** `deploy.yml` runs on every push to `main` alongside Checks, so
+  a red run never stops a deploy. A direct push with `--no-verify`, or a squash commit, reaches
+  production untested. Start the deploy from `workflow_run` on a green Checks run.
+- **The schema push in the deploy** runs `npx --yes prisma@…` as root with every production
+  secret loaded, fetching Prisma fresh from npm. Build a `migrate` stage from the lockfile
+  instead.
+- **No healthcheck on the app container**, so a hung Node process stays down until someone
+  notices. It needs a compose `healthcheck` and something on the box that restarts an unhealthy
+  container.
+- **The Content-Security-Policy** only sets `frame-ancestors`. Start a `script-src` policy in
+  Report-Only.
+- **`/tmp/foundry-cron.log`** grows for ever; it needs a logrotate rule on the box.
+- **Licence codes**: one business can redeem a multi-use code more than once and stack the
+  months. Decide whether that is intended.
 - **Subscription event order.** Stripe events can arrive out of order. Ordering them needs a
   stored "last applied" time on the workspace (a schema change).

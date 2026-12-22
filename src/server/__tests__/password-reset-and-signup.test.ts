@@ -25,8 +25,11 @@ const match = (row: Row, where: Row) =>
     return row[k] === v;
   });
 
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
+vi.mock("@/lib/prisma", () => {
+  const prisma: Record<string, unknown> = {
+    // The invite claim and the account are written in one transaction (§430); this fake runs
+    // the callback against itself.
+    $transaction: vi.fn(async (fn: (tx: unknown) => unknown) => fn(prisma)),
     user: {
       findUnique: vi.fn(async ({ where }: { where: Row }) => state.users.find((u) => match(u, where)) ?? null),
       update: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
@@ -68,6 +71,11 @@ vi.mock("@/lib/prisma", () => ({
         Object.assign(inv, data);
         return inv;
       }),
+      updateMany: vi.fn(async ({ where, data }: { where: Row; data: Row }) => {
+        const rows = state.invites.filter((i) => match(i, where));
+        rows.forEach((i) => Object.assign(i, data));
+        return { count: rows.length };
+      }),
       create: vi.fn(async ({ data }: { data: Row }) => {
         const row = { id: `i${state.invites.length + 1}`, token: `tok${state.invites.length + 1}`, ...data };
         state.invites.push(row);
@@ -98,8 +106,9 @@ vi.mock("@/lib/prisma", () => ({
           })),
       ),
     },
-  },
-}));
+  };
+  return { prisma };
+});
 vi.mock("@/server/email", () => ({
   escapeHtml: (s: string) => s,
   sendWorkspaceEmail: vi.fn(async (msg: { to: string; text?: string; workspaceId: string }) => {

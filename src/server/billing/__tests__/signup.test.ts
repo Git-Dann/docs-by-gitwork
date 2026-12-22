@@ -36,6 +36,7 @@ vi.mock("@/server/billing/plans", () => ({
   getDefaultPlan: vi.fn(async () => ({ id: "plan-team", modules: ["portal", "docs"], trialDays: 21 })),
 }));
 vi.mock("@/server/platform/workspaces", () => ({
+  seedNewBusinessTemplates: vi.fn(async () => undefined),
   createBusinessWorkspace: vi.fn(async (input: Record<string, unknown>) => {
     db.created.push(input);
     return { id: "w-new", slug: "acme", modules: input.modules };
@@ -43,6 +44,10 @@ vi.mock("@/server/platform/workspaces", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // The workspace and its owner are made in one transaction (§430); the fake runs it in place.
+    async $transaction(this: unknown, fn: (tx: unknown) => unknown) {
+      return fn(this);
+    },
     user: {
       findUnique: vi.fn(async ({ where }: { where: { email: string } }) => db.users.find((u) => u.email === where.email) ?? null),
       create: vi.fn(async ({ data }: { data: { email: string } }) => {

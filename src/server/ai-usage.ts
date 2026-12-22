@@ -73,7 +73,10 @@ async function writeUsage(input: RecordAiUsageInput): Promise<void> {
   // inputTokens already includes cache reads for every provider (the extractors below normalise it),
   // so adding cachedInputTokens again would count those tokens twice.
   const totalTokens = u.inputTokens + u.outputTokens + (u.cacheWriteTokens ?? 0);
-  const costUsd = input.cached ? 0 : estimateCostUsd(input.model, u);
+  // A local model costs nothing (§430): pricing its model name fell back to Sonnet's rate, so a
+  // business running locally was charged against its AI budget for calls it never paid for.
+  const local = String(input.provider ?? "").toUpperCase() === "LOCAL";
+  const costUsd = input.cached || local ? 0 : estimateCostUsd(input.model, u);
   await prisma.aiUsageLog.create({
     data: {
       workspaceId: input.workspaceId,

@@ -706,6 +706,24 @@ export async function checkMonitorsWatchdog(now: Date = new Date()): Promise<{ s
  * Cron entry point: probe every enabled monitor that's due (interval elapsed
  * since its last check), in small concurrent batches, then prune old history.
  */
+/**
+ * Pruning old checks used to run on every call, and the cron calls every minute. The delete
+ * filters on `checkedAt` alone, which the `[monitorId, checkedAt]` index can't serve, so every
+ * minute it read all 30 days of rows (§430; `@@index([checkedAt])` now serves it too). Once an
+ * hour per process is plenty for a 30-day retention.
+ */
+const PRUNE_EVERY_MS = 60 * 60 * 1000;
+let lastPrunedAt = 0;
+
+export function pruneDue(now: number): boolean {
+  return now - lastPrunedAt >= PRUNE_EVERY_MS;
+}
+
+/** Tests only: forget the last prune. */
+export function resetPruneClockForTest(): void {
+  lastPrunedAt = 0;
+}
+
 export async function runDueMonitors(
   opts: { workspaceId?: string; prune?: boolean } = {},
 ): Promise<{ checked: number; pruned: number }> {
@@ -745,7 +763,8 @@ export async function runDueMonitors(
     );
   }
 
-  if (opts.prune === false) return { checked, pruned: 0 };
+  if (opts.prune === false || !pruneDue(now)) return { checked, pruned: 0 };
+  lastPrunedAt = now;
   const pruned = await prisma.wikiMonitorCheck.deleteMany({
     where: { checkedAt: { lt: daysAgo(RETENTION_DAYS) } },
   });
