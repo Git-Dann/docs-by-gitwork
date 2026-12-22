@@ -73,7 +73,24 @@ Click **Save**.
 |---|---|
 | Endpoint URL | `https://foundry.gitwork.co.uk/api/webhooks/stripe` |
 | Description | Foundry billing |
-| Events | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
+| Events | The 20 events below |
+
+Tick each of these under **Select events**. The first six keep each business's status right. The
+rest fill **Platform → Payments**: every invoice, payment, refund and dispute, and a line on the
+business's timeline when its subscription changes.
+
+| Group | Events |
+|---|---|
+| Status | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
+| Invoices | `invoice.created`, `invoice.finalized`, `invoice.updated`, `invoice.voided`, `invoice.marked_uncollectible` |
+| Payments | `charge.succeeded`, `charge.failed`, `charge.refunded`, `charge.updated` |
+| Refunds | `refund.created`, `refund.updated` |
+| Disputes | `charge.dispute.created`, `charge.dispute.closed` |
+| Trials | `customer.subscription.trial_will_end` (Stripe sends it 3 days before a trial ends; Foundry emails the platform owners and adds a line to the timeline) |
+
+If you added the webhook before December 2026 it only has the first six. Open it, click
+**Update details → Select events**, add the rest, and save. Nothing else changes, and **Sync all
+from Stripe** on Payments copies anything that happened before.
 
 After saving, click **Reveal** under **Signing secret** and copy it (starts `whsec_`).
 
@@ -100,19 +117,49 @@ Run **Actions → Build, Push & Deploy → Run workflow** on `main`.
 2. For each Stripe price: give it a name ("Team", "Studio"), choose Per seat or Flat, paste the
    `price_` ID, set the seat limit (blank for none), tick the modules it includes, and set the
    trial to 14 days.
-3. Mark one plan as **Default for sign-ups**.
+3. Fill in **Monthly price (per seat)** and **Currency** with the same figures as the Stripe price.
+   Payments works out MRR and ARR from these, so a plan without one is counted as "no price set".
+4. Mark one plan as **Default for sign-ups**.
 
 ## 7. Test it (test mode)
 1. Open `https://foundry.gitwork.co.uk/signup` in a private window and fill in the form. Open
    the confirmation email, follow the link, enter the same password again, and you are signed in
    to the new business.
-2. In **Platform**, open that business, go to its **Billing** section, set **Trial ends** to
-   yesterday and click **Save billing**. It becomes read-only with a banner.
+2. In **Platform**, open that business, go to its **Billing** section, open **End trial now** and
+   confirm. It becomes read-only with a banner.
 3. As the owner, open **Settings → Billing** (listed under People & access) → **Add card** and pay with Stripe's test card
    `4242 4242 4242 4242`, any future date, any CVC.
 4. Back in Foundry the banner is gone and **Platform** shows the business as Active.
 5. Try `4000 0000 0000 0341` (a card that fails on renewal) to check the past-due banner.
 
+### The Payments controls (test mode)
+Open **Platform → Payments**. The tiles show MRR, trials and so on; the tables fill in as Stripe
+sends events. Then, for the test business, from a row on Payments or its **Billing** section:
+
+- [ ] **Refund.** On its first payment, click **Refund**, take £1.00 off the amount, confirm. The
+      payment shows "Part refunded", the refund is on the **Refunds** tab, and Stripe shows the
+      refund with your note in its metadata. Refund the rest: it shows "Refunded", and the Refund
+      button goes.
+- [ ] **Coupon.** On **Payments → Coupons**, make `TEST20`: 20% off, for 3 months. It appears in
+      Stripe under **Product catalogue → Coupons** with a promotion code. Apply it to the business
+      from **Apply coupon**; Stripe's subscription shows the discount. Archive it: the promotion
+      code is switched off in Stripe and the business keeps its discount.
+- [ ] **One-off discount.** £5.00 off. Stripe's upcoming invoice for the business is £5.00 less.
+- [ ] **Change seats / plan.** Change the seats: Stripe's subscription shows the new quantity and a
+      proration on the upcoming invoice, and the timeline has one line, not two.
+- [ ] **Cancel.** **Cancel at period end**: Stripe shows "Cancels on …", the business carries on.
+      **Resume**: the cancellation goes. **Cancel now**: the subscription ends in Stripe and the
+      business becomes read-only.
+- [ ] **Retry.** Pay with `4000 0000 0000 0341`, wait for a failed renewal (or use Stripe's
+      **Test clocks** to move time on). The open invoice shows **Retry** and **Resend**. Change
+      the card to `4242 4242 4242 4242` in the customer portal, then **Retry**: the invoice is
+      paid and the business is Active again.
+- [ ] **Dispute.** Pay with `4000 0000 0000 0259`. The payment shows "Disputed" with a timeline
+      line.
+- [ ] **Export.** On each tab, **Export CSV** downloads what the filters show.
+
+Every change is written to the platform activity as `platform.billing.<what>`, with the amount.
+
 ## 8. Go live
-Switch Stripe to **live mode**, redo steps 2 to 5 there (live prices, live webhook, `sk_live_`
+Switch Stripe to **live mode**, redo steps 2 to 5 there (with all 20 webhook events) (live prices, live webhook, `sk_live_`
 key, live webhook secret), update the plans' price IDs in **Platform → Plans**, and redeploy.

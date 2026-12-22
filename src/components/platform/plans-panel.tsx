@@ -12,7 +12,8 @@ import { Modal } from "@/components/ui/modal";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/format";
 import { DEFAULT_BUSINESS_MODULES, WORKSPACE_MODULES, WORKSPACE_MODULE_IDS } from "@/lib/workspace-modules";
-import { DEFAULT_TRIAL_DAYS, planPlanInput } from "@/lib/billing-rules";
+import { DEFAULT_TRIAL_DAYS, PLAN_CURRENCIES, planPlanInput } from "@/lib/billing-rules";
+import { formatMinor, minorToDecimal, parseMajor } from "@/lib/payments-rules";
 import type { PlatformPlan } from "@/lib/platform-types";
 import { usePlatformPlans, useSavePlatformPlan, type PlanDraft } from "@/hooks/use-platform";
 
@@ -24,6 +25,8 @@ const EMPTY: PlanDraft = {
   modules: [...DEFAULT_BUSINESS_MODULES],
   trialDays: DEFAULT_TRIAL_DAYS,
   isDefault: false,
+  priceMonthly: null,
+  currency: "gbp",
 };
 
 /** The draft's problem in the server's own words, or null. */
@@ -49,9 +52,16 @@ function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: ()
           modules: plan.modules,
           trialDays: plan.trialDays,
           isDefault: plan.isDefault,
+          priceMonthly: plan.priceMonthly,
+          currency: plan.currency,
         },
   );
-  const problem = draftProblem(draft);
+  // The price as typed ("15" or "15.00"); stored in pence. Blank is no price.
+  const [priceText, setPriceText] = useState(
+    plan !== "new" && plan.priceMonthly != null ? minorToDecimal(plan.priceMonthly, plan.currency) : "",
+  );
+  const priceProblem = priceText.trim() && parseMajor(priceText, draft.currency) === null ? "Type the monthly price as an amount, like 15 or 15.00." : null;
+  const problem = priceProblem ?? draftProblem(draft);
   const field = "app-input w-full text-base sm:text-sm";
   const label = "block text-xs font-semibold uppercase tracking-[0.06em] text-[var(--text-4)]";
   const set = (patch: Partial<PlanDraft>) => setDraft((d) => ({ ...d, ...patch }));
@@ -120,6 +130,41 @@ function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: ()
             autoComplete="off"
           />
         </label>
+        <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_120px]">
+          <label className="block space-y-1.5">
+            <span className={label}>Monthly price {draft.priceModel === "PER_SEAT" ? "per seat" : ""}</span>
+            <input
+              className={field}
+              inputMode="decimal"
+              value={priceText}
+              placeholder="Not set"
+              onChange={(e) => {
+                setPriceText(e.target.value);
+                const minor = parseMajor(e.target.value, draft.currency);
+                set({ priceMonthly: e.target.value.trim() ? minor : null });
+              }}
+            />
+            <span className="block text-[12px] leading-snug text-[var(--text-3)]">
+              For Platform &rarr; Payments&rsquo; monthly revenue. Stripe&rsquo;s price is what actually bills.
+            </span>
+          </label>
+          <label className="block space-y-1.5">
+            <span className={label}>Currency</span>
+            <select
+              className="app-select w-full"
+              value={draft.currency}
+              onChange={(e) => {
+                set({ currency: e.target.value, priceMonthly: priceText.trim() ? parseMajor(priceText, e.target.value) : null });
+              }}
+            >
+              {PLAN_CURRENCIES.map((c) => (
+                <option key={c} value={c}>
+                  {c.toUpperCase()}
+                </option>
+              ))}
+            </select>
+          </label>
+        </div>
         <div className="grid gap-4 sm:grid-cols-2">
           <label className="block space-y-1.5">
             <span className={label}>Seat limit</span>
@@ -170,7 +215,7 @@ function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: ()
           <input type="checkbox" className="app-checkbox mt-0.5 shrink-0" checked={draft.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} />
           <span>Default for sign-ups (a new sign-up starts its trial on this plan)</span>
         </label>
-        {problem && draft.name ? <p className="text-[13px] text-[var(--danger-500)]">{problem}</p> : null}
+        {problem && (draft.name || priceProblem) ? <p className="text-[13px] text-[var(--danger-500)]">{problem}</p> : null}
         {save.error ? (
           <p role="alert" className="text-sm text-[var(--danger-500)]">
             {save.error instanceof Error ? save.error.message : "Couldn't save the plan."}
@@ -245,7 +290,8 @@ export function PlansPanelBody() {
                   ) : null}
                 </span>
                 <span className="font-mono text-[11px] text-[var(--text-4)]">
-                  {p.priceModel === "PER_SEAT" ? "Per seat" : "Flat"} · {p.stripePriceId ?? "no price"} · {p.modules.length} modules ·{" "}
+                  {p.priceModel === "PER_SEAT" ? "Per seat" : "Flat"}
+                  {p.priceMonthly != null ? ` ${formatMinor(p.priceMonthly, p.currency)} a month` : ""} · {p.stripePriceId ?? "no price"} · {p.modules.length} modules ·{" "}
                   {p.trialDays}-day trial{p.seatLimit ? ` · up to ${p.seatLimit} seats` : ""} · {p.workspaces} business
                   {p.workspaces === 1 ? "" : "es"}
                 </span>

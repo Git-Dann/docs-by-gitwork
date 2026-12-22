@@ -7112,6 +7112,11 @@ model Plan {
   /// Workspace module ids (src/lib/workspace-modules.ts) a business on this plan gets.
   modules       String[]       @default([])
   trialDays     Int            @default(14)
+  /// The monthly price in minor units (pence), per seat or flat as `priceModel` says. Only for
+  /// Platform → Payments' MRR, so it works before Stripe is connected; Stripe's price still bills.
+  priceMonthly  Int?
+  /// ISO currency, lower case as Stripe writes it.
+  currency      String         @default("gbp")
   /// The plan a public sign-up starts on. One at most, enforced in code (no unique, §2).
   isDefault     Boolean        @default(false)
   archivedAt    DateTime?
@@ -7125,6 +7130,118 @@ model StripeEvent {
   id          String   @id
   type        String
   processedAt DateTime @default(now())
+}
+
+/// Platform → Payments (CLAUDE.md §421): a business's Stripe invoice, copied from Stripe's
+/// webhooks or a sync. Amounts in minor units. One row per Stripe id, enforced in code (no unique, §2).
+model BillingInvoice {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  stripeInvoiceId String
+  number          String?
+  /// draft | open | paid | uncollectible | void
+  status          String
+  currency        String
+  subtotal        Int       @default(0)
+  discount        Int       @default(0)
+  tax             Int       @default(0)
+  total           Int       @default(0)
+  amountPaid      Int       @default(0)
+  amountDue       Int       @default(0)
+  amountRefunded  Int       @default(0)
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  hostedUrl       String?
+  pdfUrl          String?
+  stripeCreatedAt DateTime
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeInvoiceId])
+  @@index([status, stripeCreatedAt])
+}
+
+/// A charge on a business's card (§421). `invoiceId` is our BillingInvoice id when known.
+model BillingPayment {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  invoiceId             String?
+  stripeChargeId        String
+  stripePaymentIntentId String?
+  amount                Int
+  amountRefunded        Int      @default(0)
+  currency              String
+  /// succeeded | failed | pending | refunded | partially_refunded | disputed
+  status                String
+  failureReason         String?
+  cardBrand             String?
+  cardLast4             String?
+  stripeCreatedAt       DateTime
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeChargeId])
+  @@index([status, stripeCreatedAt])
+}
+
+/// Money given back on a payment (§421). `byUserId` is the platform admin who asked, when it was us.
+model BillingRefund {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  paymentId       String
+  stripeRefundId  String
+  amount          Int
+  reason          String?
+  note            String?
+  byUserId        String?
+  stripeCreatedAt DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeRefundId])
+  @@index([paymentId])
+}
+
+/// A Stripe coupon and its promotion code (§421). Foundry-wide, not one business's.
+model BillingCoupon {
+  id                    String    @id @default(cuid())
+  stripeCouponId        String
+  stripePromotionCodeId String?
+  code                  String
+  name                  String
+  percentOff            Float?
+  amountOff             Int?
+  currency              String?
+  /// once | repeating | forever
+  duration              String
+  durationInMonths      Int?
+  maxRedemptions        Int?
+  timesRedeemed         Int       @default(0)
+  expiresAt             DateTime?
+  archivedAt            DateTime?
+  createdById           String
+  createdAt             DateTime  @default(now())
+
+  @@index([code])
+  @@index([stripeCouponId])
+}
+
+/// A business's billing timeline in words (§421): status changes from Stripe and every action
+/// a platform admin took, with the amount when there is one.
+model BillingEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  kind        String
+  summary     String
+  amount      Int?
+  byUserId    String?
+  data        Json?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([kind, createdAt])
 }
 
 /// A public sign-up waiting for its email to be confirmed (src/server/billing/signup.ts).

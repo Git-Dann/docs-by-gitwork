@@ -15,6 +15,15 @@ const db = vi.hoisted(() => ({
 
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
 vi.mock("@/server/auth/effective-user", () => ({ ForbiddenError: class extends Error {} }));
+// The ledger (§421) has its own test (ledger-webhooks.test.ts); here it is a no-op, so these stay about status.
+vi.mock("@/server/billing/ledger", () => ({
+  recordBillingEvent: vi.fn(async () => {}),
+  recordWebhookEvent: vi.fn(async () => true),
+  upsertInvoice: vi.fn(async () => ({ id: "inv", created: true })),
+  upsertPayment: vi.fn(async () => ({ id: "pay", created: true })),
+  upsertRefund: vi.fn(async () => null),
+}));
+vi.mock("@/server/billing/notify", () => ({ emailTrialEnding: vi.fn(async () => {}) }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
     stripeEvent: {
@@ -111,7 +120,7 @@ describe("handleStripeEvent", () => {
   });
 
   it("records but ignores events it doesn't handle, and says when no workspace matches", async () => {
-    expect(await handleStripeEvent(event("evt_4", "charge.refunded", { customer: "cus_1" }), NOW)).toBe("ignored");
+    expect(await handleStripeEvent(event("evt_4", "product.created", { customer: "cus_1" }), NOW)).toBe("ignored");
     expect(await handleStripeEvent(event("evt_5", "invoice.paid", { customer: "cus_unknown" }), NOW)).toBe("no_workspace");
     expect(db.events.has("evt_4")).toBe(true);
   });

@@ -1,0 +1,20 @@
+{
+  "id": "evt_1QsubSeats000001",
+  "object": "event",
+  "type": "customer.subscription.updated",
+  "created": 1766300000,
+  "data": {
+    "object": {
+      "id": "sub_AcmeLtd000001",
+      "object": "subscription",
+      "customer": "cus_AcmeLtd000001",
+      "status": "active",
+      "cancel_at_period_end": false,
+      "items": { "object": "list", "data": [{ "id": "si_Acme0001", "quantity": 5, "price": { "id": "price_TeamMonthly01", "unit_amount": 1500, "currency": "gbp" }, "current_period_end": 1768478400 }] },
+      "metadata": { "workspaceId": "w-acme" }
+    },
+    "previous_attributes": {
+      "items": { "object": "list", "data": [{ "id": "si_Acme0001", "quantity": 3, "price": { "id": "price_TeamMonthly01", "unit_amount": 1500, "currency": "gbp" } }] }
+    }
+  }
+}

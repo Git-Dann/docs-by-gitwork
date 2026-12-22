@@ -1,0 +1,9 @@
+{
+  "id": "evt_1QdispCrt000001",
+  "object": "event",
+  "type": "charge.dispute.created",
+  "created": 1766200000,
+  "data": {
+    "object": { "id": "dp_1QacmeDispute01", "object": "dispute", "amount": 4800, "charge": "ch_3QacmeCharge0001", "currency": "gbp", "reason": "fraudulent", "status": "needs_response", "created": 1766200000 }
+  }
+}

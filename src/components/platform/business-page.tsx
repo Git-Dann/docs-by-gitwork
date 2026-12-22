@@ -57,7 +57,7 @@ import {
   type Draft,
 } from "@/components/platform/platform-console";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
-import { BusinessBilling } from "@/components/platform/business-billing";
+import { BusinessBillingTab } from "@/components/platform/payments/business-billing-tab";
 import { BusinessSuspension } from "@/components/platform/business-suspension";
 import { BusinessData } from "@/components/platform/business-data";
 import { ScheduledDeletion } from "@/components/platform/scheduled-deletion";
@@ -286,7 +286,7 @@ function EditTab({ data }: { data: BusinessOverview }) {
             <SignInDomains workspace={w} />
           </Panel>
           <Panel number="05" title="Billing">
-            <BusinessBilling workspace={w} />
+            <BusinessBillingTab workspaceId={w.id} />
           </Panel>
         </>
       ) : null}

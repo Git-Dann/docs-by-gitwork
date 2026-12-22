@@ -12,7 +12,7 @@
 import type { Prisma, WorkspaceBillingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { recordAuditEntry } from "@/server/audit-log";
+import { recordAuditEntry, type AuditAction } from "@/server/audit-log";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import type {
   PlatformAuditItem,
@@ -382,6 +382,8 @@ export async function updatePlatformWorkspaceBilling(
   actorId: string,
   workspaceId: string,
   input: PlatformBillingUpdate,
+  /** Platform → Payments (§421) records its own action name and summary; the console's Billing form keeps the default. */
+  audit: { action: AuditAction; after?: Record<string, unknown> } = { action: "platform.workspace.billing_changed" },
 ): Promise<PlatformWorkspace> {
   const current = await prisma.workspace.findUnique({
     where: { id: workspaceId },
@@ -419,10 +421,10 @@ export async function updatePlatformWorkspaceBilling(
     await recordAuditEntry({
       workspaceId,
       actorId,
-      action: "platform.workspace.billing_changed",
+      action: audit.action,
       target: `workspace.${current.slug}`,
       before,
-      after: { ...next, ...(planModules?.length ? { enabledModules: planModules } : {}) },
+      after: { ...next, ...(planModules?.length ? { enabledModules: planModules } : {}), ...(audit.after ?? {}) },
     });
   }
   return (await getPlatformWorkspace(workspaceId))!;

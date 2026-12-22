@@ -1,0 +1,9 @@
+{
+  "id": "evt_1QrefOurs0000001",
+  "object": "event",
+  "type": "refund.created",
+  "created": 1766100001,
+  "data": {
+    "object": { "id": "re_3QacmeRefund002", "object": "refund", "amount": 800, "charge": "ch_3QacmeCharge0001", "currency": "gbp", "reason": "duplicate", "status": "succeeded", "created": 1766100000, "metadata": { "workspaceId": "w-acme", "byUserId": "u-dan", "note": "Charged twice in December" } }
+  }
+}

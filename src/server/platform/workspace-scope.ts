@@ -56,6 +56,7 @@ export const NOT_BUSINESS_DATA: Record<string, string> = {
   GithubResponseCache: "a shared cache of public GitHub responses",
   Plan: "Foundry's own price list",
   StripeEvent: "Stripe's webhook log, for Foundry as a whole",
+  BillingCoupon: "a Stripe coupon Foundry offers, usable by any business (§421)",
   SignupVerification: "the public sign-up, before any business exists",
 };
 

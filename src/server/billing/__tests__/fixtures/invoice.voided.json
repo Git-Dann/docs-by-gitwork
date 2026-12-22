@@ -1,0 +1,22 @@
+{
+  "id": "evt_1QinvVoid0000001",
+  "object": "event",
+  "type": "invoice.voided",
+  "created": 1768478900,
+  "data": {
+    "object": {
+      "id": "in_1QinvAcme0000002",
+      "object": "invoice",
+      "number": "ACME-0002",
+      "status": "void",
+      "currency": "gbp",
+      "customer": "cus_AcmeLtd000001",
+      "subscription": "sub_AcmeLtd000001",
+      "subtotal": 4500,
+      "total": 5400,
+      "amount_paid": 0,
+      "amount_due": 0,
+      "created": 1768478400
+    }
+  }
+}

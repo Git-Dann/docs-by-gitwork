@@ -28,6 +28,9 @@ import {
   createPortalSession,
   updateSubscriptionQuantity,
 } from "@/server/billing/stripe";
+import { recordBillingEvent, recordWebhookEvent, upsertInvoice, upsertPayment, upsertRefund } from "@/server/billing/ledger";
+import { emailTrialEnding } from "@/server/billing/notify";
+import { paymentStatusOf } from "@/lib/payments-rules";
 
 export interface BillingOverview {
   status: BillingStatus;
@@ -164,10 +167,11 @@ export function queueSeatSync(workspaceId: string | null | undefined): void {
 export interface StripeEventLike {
   id: string;
   type: string;
-  data: { object: Record<string, unknown> };
+  data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
 }
 
-export const HANDLED_STRIPE_EVENTS = [
+/** Events that change a business's status (§272). */
+export const STATUS_STRIPE_EVENTS = [
   "checkout.session.completed",
   "customer.subscription.created",
   "customer.subscription.updated",
@@ -175,6 +179,29 @@ export const HANDLED_STRIPE_EVENTS = [
   "invoice.paid",
   "invoice.payment_failed",
 ] as const;
+
+/** Events copied into the payments ledger (§421). Subscribe the webhook to all of these. */
+export const LEDGER_STRIPE_EVENTS = [
+  "invoice.created",
+  "invoice.finalized",
+  "invoice.updated",
+  "invoice.paid",
+  "invoice.payment_failed",
+  "invoice.voided",
+  "invoice.marked_uncollectible",
+  "charge.succeeded",
+  "charge.failed",
+  "charge.refunded",
+  "charge.updated",
+  "charge.dispute.created",
+  "charge.dispute.closed",
+  "refund.created",
+  "refund.updated",
+  "customer.subscription.trial_will_end",
+  "customer.subscription.updated",
+] as const;
+
+export const HANDLED_STRIPE_EVENTS = [...new Set<string>([...STATUS_STRIPE_EVENTS, ...LEDGER_STRIPE_EVENTS])];
 
 interface WorkspaceBillingRow {
   billingStatus: string;
@@ -208,6 +235,60 @@ export function eventRefs(event: StripeEventLike): EventRefs {
     subscriptionId: isSubscription ? str(o.id) : (str(o.subscription) ?? str(subDetails.subscription)),
   };
 }
+
+/** Pure: the charge a refund or dispute event is about (they name no customer). Exported for tests. */
+export function eventChargeId(event: StripeEventLike): string | null {
+  if (event.type.startsWith("refund.") || event.type.startsWith("charge.dispute.")) return str(event.data.object.charge);
+  return null;
+}
+
+const STATUS_WORDS: Record<string, string> = {
+  COMPLIMENTARY: "Complimentary",
+  TRIALING: "Free trial",
+  ACTIVE: "Active",
+  PAST_DUE: "Payment overdue",
+  CANCELED: "Cancelled",
+};
+
+/** Pure: "Status: Free trial → Active". Exported for tests. */
+export function statusChangeSummary(from: string, to: string): string {
+  return `Status: ${STATUS_WORDS[from] ?? from} → ${STATUS_WORDS[to] ?? to}`;
+}
+
+/**
+ * Pure: the timeline lines a subscription update means, from Stripe's previous_attributes: seats,
+ * price, and cancelling at the period end or withdrawing it. The words match what an admin
+ * action writes, so the webhook's echo of an admin's own change is recognised and skipped.
+ */
+export function subscriptionChangeSummaries(
+  object: Record<string, unknown>,
+  previous: Record<string, unknown> | undefined,
+  planNameForPrice: (priceId: string) => string | null = () => null,
+): string[] {
+  if (!previous) return [];
+  const out: string[] = [];
+  type Items = { data?: { quantity?: number; price?: { id?: string } }[] };
+  const now = ((object.items as Items | undefined)?.data ?? [])[0];
+  const was = ((previous.items as Items | undefined)?.data ?? [])[0];
+  if (was && now) {
+    if (typeof was.quantity === "number" && typeof now.quantity === "number" && was.quantity !== now.quantity) {
+      out.push(seatsSummary(was.quantity, now.quantity));
+    }
+    const priceNow = now.price?.id;
+    if (was.price?.id && priceNow && was.price.id !== priceNow) {
+      out.push(planSummary(planNameForPrice(priceNow) ?? priceNow));
+    }
+  }
+  if ("cancel_at_period_end" in previous && previous.cancel_at_period_end !== object.cancel_at_period_end) {
+    out.push(object.cancel_at_period_end ? CANCEL_AT_END_SUMMARY : RESUME_SUMMARY);
+  }
+  return out;
+}
+
+export const CANCEL_AT_END_SUMMARY = "Set to cancel at the end of the billing period";
+export const RESUME_SUMMARY = "Cancellation withdrawn: the subscription carries on";
+export const seatsSummary = (from: number | null, to: number) => (from === null ? `Seats set to ${to}` : `Seats changed from ${from} to ${to}`);
+export const planSummary = (name: string) => `Plan changed to ${name}`;
 
 /**
  * Pure: the update an event makes to a workspace's billing, or null for none. A complimentary
@@ -265,26 +346,116 @@ async function findWorkspaceFor(refs: EventRefs) {
 
 export type WebhookOutcome = "duplicate" | "ignored" | "no_workspace" | "updated" | "unchanged";
 
+/** For a refund or dispute: the business, through the payment we already hold for the charge. */
+async function findWorkspaceByCharge(chargeId: string | null) {
+  if (!chargeId) return null;
+  const payment = await prisma.billingPayment.findFirst({ where: { stripeChargeId: chargeId }, select: { workspaceId: true } });
+  if (!payment) return null;
+  return findWorkspaceFor({ workspaceId: payment.workspaceId, customerId: null, subscriptionId: null });
+}
+
+/**
+ * Copy what the event says into the ledger, and add its timeline lines. Returns whether anything
+ * was written. Never called for a complimentary workspace.
+ */
+async function applyLedgerEvent(event: StripeEventLike, workspaceId: string, now: Date): Promise<boolean> {
+  const o = event.data.object;
+  const type = event.type;
+  if (type.startsWith("invoice.")) {
+    await upsertInvoice(workspaceId, o);
+    if (type === "invoice.voided" || type === "invoice.marked_uncollectible") {
+      const what = type === "invoice.voided" ? "voided" : "marked uncollectible";
+      await recordWebhookEvent({ workspaceId, kind: "invoice", summary: `Invoice ${String(o.number ?? o.id)} ${what}`, amount: Number(o.total ?? 0) || null }, now);
+    }
+    return true;
+  }
+  if (type === "charge.dispute.created" || type === "charge.dispute.closed") {
+    const chargeId = str(o.charge);
+    const payment = chargeId ? await prisma.billingPayment.findFirst({ where: { stripeChargeId: chargeId } }) : null;
+    const amount = Number(o.amount ?? 0) || null;
+    if (type === "charge.dispute.created") {
+      if (payment) await prisma.billingPayment.update({ where: { id: payment.id }, data: { status: "disputed" } });
+      await recordBillingEvent({ workspaceId, kind: "dispute", summary: "A payment was disputed by the card holder", amount, data: { dispute: o.id, reason: o.reason ?? null } });
+    } else {
+      const won = o.status === "won";
+      if (payment && won) {
+        await prisma.billingPayment.update({
+          where: { id: payment.id },
+          data: { status: paymentStatusOf({ status: "succeeded", amount: payment.amount, amount_refunded: payment.amountRefunded }) },
+        });
+      }
+      await recordBillingEvent({ workspaceId, kind: "dispute", summary: won ? "Dispute closed: won" : `Dispute closed: ${String(o.status ?? "lost")}`, amount, data: { dispute: o.id } });
+    }
+    return true;
+  }
+  if (type.startsWith("charge.")) {
+    const payment = await upsertPayment(workspaceId, o);
+    // charge.refunded carries its refunds; record each, so a refund made in Stripe's dashboard lands too.
+    const refunds = ((o.refunds as { data?: Record<string, unknown>[] } | undefined)?.data ?? []);
+    for (const r of refunds) await recordRefundFromStripe(workspaceId, payment.id, r, now);
+    return true;
+  }
+  if (type.startsWith("refund.")) {
+    const payment = await prisma.billingPayment.findFirst({ where: { stripeChargeId: str(o.charge) ?? "" }, select: { id: true } });
+    if (!payment) return false;
+    await recordRefundFromStripe(workspaceId, payment.id, o, now);
+    return true;
+  }
+  if (type === "customer.subscription.trial_will_end") {
+    const endsAt = typeof o.trial_end === "number" ? new Date(o.trial_end * 1000) : null;
+    if (!endsAt) return false;
+    await recordBillingEvent({ workspaceId, kind: "trial", summary: `Trial ends on ${endsAt.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" })}: the owners were emailed` });
+    await emailTrialEnding(workspaceId, endsAt);
+    return true;
+  }
+  if (type === "customer.subscription.updated") {
+    const plans = await prisma.plan.findMany({ where: { stripePriceId: { not: null } }, select: { name: true, stripePriceId: true } });
+    const lines = subscriptionChangeSummaries(o, event.data.previous_attributes, (id) => plans.find((p) => p.stripePriceId === id)?.name ?? null);
+    let wrote = false;
+    for (const summary of lines) wrote = (await recordWebhookEvent({ workspaceId, kind: "subscription", summary }, now)) || wrote;
+    return wrote;
+  }
+  return false;
+}
+
+/** A refund Stripe told us about. A timeline line only the first time, and only if we didn't make it. */
+async function recordRefundFromStripe(workspaceId: string, paymentId: string, refund: Record<string, unknown>, now: Date) {
+  const row = await upsertRefund(workspaceId, paymentId, refund);
+  if (row?.created) {
+    await recordWebhookEvent({ workspaceId, kind: "refund", summary: "Refund made in Stripe", amount: Number(refund.amount ?? 0) || null, data: { refund: refund.id } }, now);
+  }
+}
+
 /**
  * Apply one verified Stripe event. Idempotent: an event id already in StripeEvent is
  * skipped, and the row is written only once the event has been applied, so a failure part
- * way through is retried by Stripe rather than lost.
+ * way through is retried by Stripe rather than lost. A complimentary workspace is never
+ * changed and gets no ledger rows.
  */
 export async function handleStripeEvent(event: StripeEventLike, now: Date = new Date()): Promise<WebhookOutcome> {
   if (await prisma.stripeEvent.findUnique({ where: { id: event.id }, select: { id: true } })) return "duplicate";
   let outcome: WebhookOutcome = "ignored";
-  if ((HANDLED_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
-    const ws = await findWorkspaceFor(eventRefs(event));
+  if (HANDLED_STRIPE_EVENTS.includes(event.type)) {
+    const ws = (await findWorkspaceFor(eventRefs(event))) ?? (await findWorkspaceByCharge(eventChargeId(event)));
     if (!ws) {
       outcome = "no_workspace";
+    } else if (ws.billingStatus === "COMPLIMENTARY") {
+      outcome = "unchanged";
     } else {
-      const data = planEventUpdate(event, ws, now);
-      if (data) {
-        await prisma.workspace.update({ where: { id: ws.id }, data });
-        outcome = "updated";
-      } else {
-        outcome = "unchanged";
+      outcome = "unchanged";
+      if ((STATUS_STRIPE_EVENTS as readonly string[]).includes(event.type)) {
+        const data = planEventUpdate(event, ws, now);
+        if (data) {
+          const was = ws.billingStatus;
+          await prisma.workspace.update({ where: { id: ws.id }, data });
+          outcome = "updated";
+          const next = typeof data.billingStatus === "string" ? data.billingStatus : null;
+          if (next && next !== was) {
+            await recordBillingEvent({ workspaceId: ws.id, kind: "status", summary: statusChangeSummary(was, next), data: { event: event.type } });
+          }
+        }
       }
+      if ((LEDGER_STRIPE_EVENTS as readonly string[]).includes(event.type) && (await applyLedgerEvent(event, ws.id, now))) outcome = "updated";
     }
   }
   try {

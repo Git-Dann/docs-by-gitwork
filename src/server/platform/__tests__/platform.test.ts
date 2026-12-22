@@ -78,6 +78,20 @@ describe("console wording", () => {
       }),
     ).toBe("limited it to chosen modules; added Portal");
   });
+
+  it("a Payments action (§421) reads its summary; anything else is worded as before", () => {
+    expect(describePlatformChange({ action: "platform.billing.refunded", before: null, after: { summary: "Refunded £8.00" } })).toBe("changed its billing: refunded £8.00");
+    expect(describePlatformChange({ action: "platform.billing.coupon_created", before: null, after: { summary: "created the coupon LAUNCH20" } })).toBe("created the coupon LAUNCH20");
+    expect(describePlatformChange({ action: "platform.billing.synced", before: null, after: null })).toBe("changed its billing");
+    // Not a billing action: the summary is ignored and the modules diff is used, exactly as before.
+    expect(
+      describePlatformChange({
+        action: "platform.workspace.modules_changed",
+        before: { modulesRestricted: false, enabledModules: [], platformAiKeysAllowed: true },
+        after: { modulesRestricted: true, enabledModules: ["clients"], platformAiKeysAllowed: true, summary: "x" },
+      }),
+    ).toBe("limited it to chosen modules; added Portal");
+  });
 });
 
 describe("every way into the Platform console is gated on platform admin", () => {

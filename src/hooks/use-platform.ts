@@ -100,7 +100,10 @@ export function usePlatformPlans() {
   });
 }
 
-export type PlanDraft = Pick<PlatformPlan, "name" | "priceModel" | "stripePriceId" | "seatLimit" | "modules" | "trialDays" | "isDefault">;
+export type PlanDraft = Pick<
+  PlatformPlan,
+  "name" | "priceModel" | "stripePriceId" | "seatLimit" | "modules" | "trialDays" | "isDefault" | "priceMonthly" | "currency"
+>;
 
 /** Create a plan (no id) or edit one (with its updatedAt, so a stale edit is refused). */
 export function useSavePlatformPlan() {
