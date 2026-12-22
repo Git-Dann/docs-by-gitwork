@@ -5,6 +5,7 @@ import { requireTeamAdmin } from "@/server/auth/team-admin";
 import { prisma } from "@/lib/prisma";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { canManageRole } from "@/types/auth";
+import { onlyMembershipIn } from "@/server/team";
 
 const ResetPasswordSchema = z.object({
   newPassword: z.string().min(8, "Password must be at least 8 characters"),
@@ -29,6 +30,13 @@ export async function POST(
     // password. Your own is always allowed.
     if (userId !== actor.id && !canManageRole(actor.role, target.role)) {
       return apiError("You can't reset the password of someone at or above your role.", 403);
+    }
+
+    // The password is on the account, not the membership, and it signs in to every business
+    // the person belongs to. An admin of one business never sets it for someone who also
+    // belongs to another: that was a way to take over an account elsewhere.
+    if (userId !== actor.id && !(await onlyMembershipIn(userId, actor.workspaceId))) {
+      return apiError("This person also belongs to another business, so only they can reset their password.", 403);
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 12);

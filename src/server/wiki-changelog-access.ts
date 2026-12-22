@@ -15,12 +15,12 @@
  */
 
 import type { NextRequest } from "next/server";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { assertClientAccessBySlug } from "@/server/client-assignments";
 import { ForbiddenError, getEffectiveUserOrNull, type EffectiveUser } from "@/server/auth/effective-user";
 import { resolvePublicWiki } from "@/server/wiki";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import { isAtLeast } from "@/types/auth";
@@ -77,8 +77,9 @@ export async function resolveChangelogApprover(
   const clientUser = await resolveWikiAccessUser(wiki.id, req.cookies.get(wikiAccessCookieName(wiki.id))?.value);
   if (clientUser) return { ok: true, wikiId: wiki.id, name: clientUser.displayName };
 
-  const staff = await auth();
-  if (staff?.user) return { ok: true, wikiId: wiki.id, name: staff.user.name?.trim() || staff.user.email || "Gitwork" };
+  // This client's team only, not any Foundry sign-in (wikiStaffViewer).
+  const staff = await wikiStaffViewer(wiki.id);
+  if (staff) return { ok: true, wikiId: wiki.id, name: staff.name };
   return { ok: false, reason: "unauthorized" };
 }
 

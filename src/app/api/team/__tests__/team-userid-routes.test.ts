@@ -8,6 +8,7 @@ import { NextRequest } from "next/server";
 const h = vi.hoisted(() => ({
   actor: { id: "admin", role: "ADMIN", workspaceId: "w1" } as { id: string; role: string; workspaceId: string },
   members: {} as Record<string, { id: string; role: string }>,
+  elsewhere: [] as string[],
   userUpdates: [] as string[],
   userDeletes: [] as string[],
   memberDeletes: [] as string[],
@@ -34,6 +35,7 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/server/team", () => ({
   archiveMember: vi.fn(async (memberId: string) => { h.archived.push(memberId); return { id: memberId }; }),
+  onlyMembershipIn: vi.fn(async (userId: string) => !h.elsewhere.includes(userId)),
 }));
 vi.mock("@/server/audit-log", () => ({
   recordAuditEntry: vi.fn(async (e: { action: string }) => { h.audits.push(e.action); }),
@@ -54,6 +56,7 @@ beforeEach(() => {
     peer: { id: "m-peer", role: "ADMIN" },
     staff: { id: "m-staff", role: "STAFF" },
   };
+  h.elsewhere = [];
   h.userUpdates = []; h.userDeletes = []; h.memberDeletes = []; h.archived = []; h.audits = [];
 });
 
@@ -88,6 +91,13 @@ describe("reset-password", () => {
     h.actor = { id: "boss", role: "SUPER_ADMIN", workspaceId: "w1" };
     const res = await resetPassword(req(pw), ctx("peer"));
     expect(res.status).toBe(200);
+  });
+
+  it("refuses a member who also belongs to another business: the password is theirs too", async () => {
+    h.elsewhere = ["staff"];
+    const res = await resetPassword(req(pw), ctx("staff"));
+    expect(res.status).toBe(403);
+    expect(h.userUpdates).toEqual([]);
   });
 
   it("is 404 for someone outside the workspace", async () => {

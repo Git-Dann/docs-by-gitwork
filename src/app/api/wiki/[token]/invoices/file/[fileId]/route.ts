@@ -20,12 +20,13 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ toke
   try {
     const { token, fileId } = await params;
     if (!isDriveId(fileId)) return apiError("Not a Drive file id", 400);
+    // Before anything is looked up, so the limit also slows guessing at tokens.
+    await assertInvoicesRate(req, "file");
     const resolved = await resolveTokenInvoicesAccess(req, token);
     if (!resolved.ok) {
       const { message, status } = invoicesAccessError(resolved.reason);
       return apiError(message, status);
     }
-    await assertInvoicesRate(req, "file");
     return await invoiceFileResponse(req, resolved.access, fileId);
   } catch (err) {
     return fromError(err);

@@ -348,17 +348,47 @@ export async function getDocumentFileByClient(
   };
 }
 
-/** Fetch an uploaded file by public wiki share token (public download). */
+/** Types a browser can show without running anything. Everything else downloads. */
+const INLINE_SAFE_MIME = /^(application\/pdf|image\/(png|jpe?g|gif|webp|avif))$/i;
+
+/**
+ * Headers for an uploaded wiki document. The type is whatever the uploader's browser said, so
+ * HTML or SVG served inline from Foundry's origin would run as a page with the viewer's
+ * session: only a safe type opens inline, and nothing is ever allowed to script.
+ */
+export function wikiDocumentFileHeaders(mime: string, fileName: string): Record<string, string> {
+  const inline = INLINE_SAFE_MIME.test(mime);
+  return {
+    "Content-Type": inline ? mime : "application/octet-stream",
+    "Content-Disposition": `${inline ? "inline" : "attachment"}; filename="${encodeURIComponent(fileName)}"`,
+    "Cache-Control": "private, max-age=60",
+    "X-Content-Type-Options": "nosniff",
+    "Content-Security-Policy": "default-src 'none'; sandbox",
+  };
+}
+
+/**
+ * Fetch an uploaded file through a wiki link. Only a link that is still shared: the whole-wiki
+ * link while sharing is on, or a link shared for the Documents section itself (a link for
+ * another section never reaches the files). Who may use it is the route's check.
+ */
 export async function getDocumentFileByToken(
   token: string,
   docId: string,
-): Promise<{ data: Buffer; mime: string; fileName: string } | null> {
-  const wiki =
-    (await prisma.clientWiki.findFirst({ where: { shareToken: token }, select: { id: true } })) ??
-    (await prisma.clientWiki.findFirst({
+): Promise<{ wikiId: string; data: Buffer; mime: string; fileName: string } | null> {
+  let wiki: { id: string } | null = await prisma.clientWiki.findFirst({
+    where: { shareToken: token, shareEnabled: true },
+    select: { id: true },
+  });
+  if (!wiki) {
+    const bySection = await prisma.clientWiki.findFirst({
       where: { pageShareTokens: { has: token } },
-      select: { id: true },
-    }));
+      select: { id: true, pageShares: true },
+    });
+    const map =
+      bySection?.pageShares && typeof bySection.pageShares === "object" ? (bySection.pageShares as Record<string, string>) : {};
+    wiki = bySection && map.documents === token ? { id: bySection.id } : null;
+  }
   if (!wiki) return null;
   const doc = await prisma.wikiDocument.findFirst({
     where: { id: docId, wikiId: wiki.id, kind: "FILE" },
@@ -366,6 +396,7 @@ export async function getDocumentFileByToken(
   });
   if (!doc?.fileData) return null;
   return {
+    wikiId: wiki.id,
     data: Buffer.from(doc.fileData),
     mime: doc.fileMime ?? "application/octet-stream",
     fileName: doc.fileName ?? "download",

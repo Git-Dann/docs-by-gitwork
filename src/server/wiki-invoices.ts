@@ -36,12 +36,13 @@ import {
 import { attachmentDisposition } from "@/lib/launchpad/files";
 import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow, googleConnectionUsable } from "@/server/google-auth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { getRequestUser } from "@/server/auth/request-user";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import {
   DriveReadError,
   classifyDriveError,
-  crumbsTo,
   folderPath,
   readFileForClient,
   readRoot,
@@ -99,6 +100,8 @@ interface InvoicesWiki {
   folderUrl: string | null;
   projectFolderUrl: string | null;
   readerUserId: string | null;
+  /** Whose sign-in serves the project folder to Resources (`ClientWiki.driveReaderUserId`). */
+  projectReaderUserId: string | null;
 }
 
 export interface InvoicesReadAccess {
@@ -114,6 +117,7 @@ const WIKI_SELECT = {
   invoicesEnabled: true,
   invoicesFolderUrl: true,
   invoicesReaderUserId: true,
+  driveReaderUserId: true,
   client: { select: { workspaceId: true, googleDriveFolderUrl: true } },
 } as const satisfies Prisma.ClientWikiSelect;
 
@@ -123,6 +127,7 @@ function toWiki(row: {
   invoicesEnabled: boolean;
   invoicesFolderUrl: string | null;
   invoicesReaderUserId: string | null;
+  driveReaderUserId: string | null;
   client: { workspaceId: string; googleDriveFolderUrl: string | null };
 }): InvoicesWiki {
   return {
@@ -133,6 +138,7 @@ function toWiki(row: {
     folderUrl: row.invoicesFolderUrl,
     projectFolderUrl: row.client.googleDriveFolderUrl,
     readerUserId: row.invoicesReaderUserId,
+    projectReaderUserId: row.driveReaderUserId,
   };
 }
 
@@ -146,6 +152,9 @@ export async function resolveTokenInvoicesAccess(req: NextRequest, token: string
   const row = await prisma.clientWiki.findFirst({ where: { shareToken: token, shareEnabled: true }, select: WIKI_SELECT });
   if (!row) return { ok: false, reason: "hidden" };
   const wiki = toWiki(row);
+  // This route doesn't come through requireAuthedUser, so it asks the workspace gate itself
+  // (§368): a suspended business's clients don't get its invoices.
+  await assertWorkspaceUsable(wiki.workspaceId, { use: "read" });
   const viewer = await viewerFor(req.cookies.get(wikiAccessCookieName(wiki.wikiId))?.value, wiki);
   const decision = invoiceAccess(wiki.enabled, viewer);
   return decision.ok ? { ok: true, access: { audience: decision.audience, wiki } } : { ok: false, reason: decision.reason };
@@ -197,6 +206,7 @@ export async function invoicesWikiForClient(workspaceId: string, slug: string): 
     folderUrl: null,
     projectFolderUrl: client.googleDriveFolderUrl,
     readerUserId: null,
+    projectReaderUserId: null,
   };
 }
 
@@ -210,6 +220,9 @@ export async function resolveInternalInvoices(
   req: Request,
   slug: string,
 ): Promise<{ user: EffectiveUser; wiki: InvoicesWiki }> {
+  // A browser session only. requireAuthedUser also accepts a workspace API key and the iOS
+  // app's token, so refuse those before it sees the request.
+  if (req.headers.get("authorization") || getRequestUser(req)) throw new NotFoundError();
   const user = await requireAuthedUser(req);
   if (!teamSeesInvoices(user.role, user.permissions)) throw new NotFoundError();
   const wiki = await invoicesWikiForClient(user.workspaceId, slug);
@@ -236,9 +249,15 @@ export function invoicesAccessError(reason: Exclude<InvoiceAccess, { ok: true }>
 /* ── the reader ── */
 
 async function readerDrive(wiki: InvoicesWiki): Promise<{ drive: Drive } | null> {
-  if (!wiki.readerUserId) return null;
+  return memberDrive(wiki.readerUserId, wiki.workspaceId);
+}
+
+/** A Drive client on an active member's Google sign-in, or null. */
+async function memberDrive(userId: string | null, workspaceId: string): Promise<{ drive: Drive } | null> {
+  if (!userId) return null;
+  const wiki = { workspaceId };
   const user = await prisma.user.findUnique({
-    where: { id: wiki.readerUserId },
+    where: { id: userId },
     select: {
       ...GOOGLE_CONNECTION_SELECT,
       memberships: { where: { workspaceId: wiki.workspaceId, ...ACTIVE_MEMBER }, select: { id: true }, take: 1 },
@@ -251,22 +270,57 @@ async function readerDrive(wiki: InvoicesWiki): Promise<{ drive: Drive } | null>
   return { drive: google.drive({ version: "v3", auth: google_.client }) };
 }
 
-/** Is `folderId` the client's project folder, or under it? Then Resources and Dispatch reach it. */
-async function insideProjectFolder(drive: Drive, folderId: string, projectFolderUrl: string | null): Promise<boolean> {
-  const projectId = driveFolderIdFromUrl(projectFolderUrl);
+/** The most folders walked up from the invoices folder looking for the project folder. */
+const ANCESTOR_DEPTH = 25;
+
+/** Does `projectId` sit above `folderId`? Walks up the parents as far as `drive` can see. */
+async function hasAncestor(drive: Drive, folderId: string, projectId: string): Promise<boolean> {
+  let frontier = [folderId];
+  const seen = new Set<string>(frontier);
+  for (let depth = 0; depth < ANCESTOR_DEPTH && frontier.length; depth++) {
+    const next: string[] = [];
+    for (const id of frontier) {
+      let parents: string[] = [];
+      try {
+        const res = await drive.files.get({ fileId: id, fields: "parents", supportsAllDrives: true });
+        parents = res.data.parents ?? [];
+      } catch (err) {
+        const status = Number((err as { code?: unknown })?.code) || 0;
+        if (status === 403 || status === 404) continue; // this account can't see further up here
+        throw new DriveReadError(classifyDriveError(err));
+      }
+      for (const p of parents) {
+        if (p === projectId) return true;
+        if (!seen.has(p)) {
+          seen.add(p);
+          next.push(p);
+        }
+      }
+    }
+    frontier = next;
+  }
+  return false;
+}
+
+/**
+ * Is `folderId` the client's project folder, or under it? Then Resources and Dispatch reach it.
+ *
+ * Checked by walking UP from the invoices folder, with the invoices reader and with the account
+ * that serves the project folder to Resources (`projectReaderUserId`). The second is the one
+ * that matters: it can see everything under the project folder, so if the invoices folder is
+ * there, its walk finds it, whatever the invoices reader can or can't open.
+ */
+async function insideProjectFolder(
+  drive: Drive,
+  folderId: string,
+  wiki: { projectFolderUrl: string | null; projectReaderUserId: string | null; workspaceId: string },
+): Promise<boolean> {
+  const projectId = driveFolderIdFromUrl(wiki.projectFolderUrl);
   if (!projectId) return false;
   if (projectId === folderId) return true;
-  let project: RootFolder | null;
-  try {
-    project = await readRoot(drive, projectId);
-  } catch (err) {
-    // The reader can't open the project folder at all: then nothing under it is theirs to
-    // check, and the invoices folder can't be proven to sit there. Not nested.
-    if (err instanceof DriveReadError && err.state === "no_access") return false;
-    throw err;
-  }
-  if (!project) return false;
-  return (await crumbsTo(drive, project, folderId)) !== null;
+  if (await hasAncestor(drive, folderId, projectId)) return true;
+  const projectReader = await memberDrive(wiki.projectReaderUserId, wiki.workspaceId);
+  return projectReader ? hasAncestor(projectReader.drive, folderId, projectId) : false;
 }
 
 /* ── the list ── */
@@ -278,15 +332,23 @@ function quote(id: string): string {
 const LIST = { supportsAllDrives: true, includeItemsFromAllDrives: true, corpora: "allDrives" } as const;
 const PARENTS_PER_QUERY = 40;
 
-/** Every invoice file under the folder (its subfolders too, to the walk's limits). */
+/** The most files one read looks at before keeping the newest `INVOICES_MAX`. */
+const INVOICES_SCAN_MAX = INVOICES_MAX * 10;
+
+/**
+ * Every invoice file under the folder (its subfolders too, to the walk's limits), newest
+ * `INVOICES_MAX`. All of them are gathered and sorted before the cut, so the ones kept are the
+ * newest by the same date the page shows, not whichever Drive returned first.
+ */
 async function invoiceFiles(drive: Drive, root: RootFolder): Promise<{ invoices: WikiInvoice[]; partial: boolean }> {
+  // The walk stopping at its limit makes the list partial; it must not stop the list itself.
   const { folders, partial: folderLimit } = await walkFolders(drive, root);
   const ids = [...folders.keys()];
   const mimeClause = `(${INVOICE_MIME_TYPES.map((m) => `mimeType = '${m}'`).join(" or ")})`;
   const invoices: WikiInvoice[] = [];
   const seen = new Set<string>();
-  let partial = folderLimit;
-  for (let i = 0; i < ids.length && !partial; i += PARENTS_PER_QUERY) {
+  let scanLimit = false;
+  for (let i = 0; i < ids.length && !scanLimit; i += PARENTS_PER_QUERY) {
     const parents = ids.slice(i, i + PARENTS_PER_QUERY);
     let pageToken: string | undefined;
     do {
@@ -295,6 +357,7 @@ async function invoiceFiles(drive: Drive, root: RootFolder): Promise<{ invoices:
           q: `(${parents.map((id) => `${quote(id)} in parents`).join(" or ")}) and ${mimeClause} and trashed = false`,
           fields: "nextPageToken,files(id,name,mimeType,createdTime,size,parents)",
           pageSize: 200,
+          orderBy: "createdTime desc",
           pageToken,
           ...LIST,
         })
@@ -319,15 +382,19 @@ async function invoiceFiles(drive: Drive, root: RootFolder): Promise<{ invoices:
           mimeType: f.mimeType ?? "application/pdf",
           size: f.size ? Number(f.size) || null : null,
         });
-        if (invoices.length >= INVOICES_MAX) {
-          partial = true;
+        if (invoices.length >= INVOICES_SCAN_MAX) {
+          scanLimit = true;
           break;
         }
       }
-      pageToken = partial ? undefined : (res.nextPageToken ?? undefined);
+      pageToken = scanLimit ? undefined : (res.nextPageToken ?? undefined);
     } while (pageToken);
   }
-  return { invoices: sortInvoices(invoices), partial };
+  const sorted = sortInvoices(invoices);
+  return {
+    invoices: sorted.slice(0, INVOICES_MAX),
+    partial: folderLimit || scanLimit || sorted.length > INVOICES_MAX,
+  };
 }
 
 /**
@@ -350,7 +417,7 @@ export async function readInvoices(access: InvoicesReadAccess): Promise<WikiInvo
   try {
     const root = await readRoot(reader.drive, folderId);
     if (!root) return reply("no_folder");
-    if (await insideProjectFolder(reader.drive, folderId, access.wiki.projectFolderUrl)) return reply("nested");
+    if (await insideProjectFolder(reader.drive, folderId, access.wiki)) return reply("nested");
     const { invoices, partial } = await invoiceFiles(reader.drive, root);
     return reply("ok", { invoices, partial });
   } catch (err) {
@@ -375,7 +442,7 @@ export async function readInvoiceFile(
   try {
     const meta = await reader.drive.files.get({ fileId, fields: "mimeType", supportsAllDrives: true });
     if (!(INVOICE_MIME_TYPES as readonly string[]).includes(meta.data.mimeType ?? "")) return null;
-    if (await insideProjectFolder(reader.drive, folderId, access.wiki.projectFolderUrl)) return "unavailable";
+    if (await insideProjectFolder(reader.drive, folderId, access.wiki)) return "unavailable";
     return await readFileForClient(reader.drive, folderId, fileId);
   } catch (err) {
     if (err instanceof DriveReadError) return "unavailable";
@@ -462,7 +529,10 @@ export async function setUpInvoices(clientId: string, folderUrl: string, userId:
   const folderId = driveFolderIdFromUrl(folderUrl);
   if (!folderId) throw new InvoicesSetupError("That isn't a Google Drive folder link. Copy the link from the folder itself.");
   const [client, user] = await Promise.all([
-    prisma.workspaceClient.findUnique({ where: { id: clientId }, select: { workspaceId: true, googleDriveFolderUrl: true } }),
+    prisma.workspaceClient.findUnique({
+      where: { id: clientId },
+      select: { workspaceId: true, googleDriveFolderUrl: true, wiki: { select: { driveReaderUserId: true } } },
+    }),
     prisma.user.findUnique({ where: { id: userId }, select: GOOGLE_CONNECTION_SELECT }),
   ]);
   if (!client) throw new InvoicesSetupError("Client not found.", 404);
@@ -480,7 +550,12 @@ export async function setUpInvoices(clientId: string, folderUrl: string, userId:
   try {
     const root = await readRoot(drive, folderId);
     if (!root) throw new InvoicesSetupError("That link is a file, not a folder.");
-    if (await insideProjectFolder(drive, folderId, client.googleDriveFolderUrl)) {
+    const nested = await insideProjectFolder(drive, folderId, {
+      projectFolderUrl: client.googleDriveFolderUrl,
+      projectReaderUserId: client.wiki?.driveReaderUserId ?? null,
+      workspaceId: client.workspaceId,
+    });
+    if (nested) {
       throw new InvoicesSetupError(
         "That folder is the client's project folder or sits inside it, where Resources and Dispatch can read it. Use a folder outside it.",
       );

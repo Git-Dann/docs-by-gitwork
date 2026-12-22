@@ -11,7 +11,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { EffectiveUser } from "@/server/auth/effective-user";
-import { ForbiddenError } from "@/server/auth/effective-user";
+import { assertCanApproveBackstage, canApproveBackstage, ForbiddenError } from "@/server/auth/effective-user";
 import { gitworkUserFilter, staffOnlyView } from "@/server/backstage-people";
 import { monthGridRange } from "@/server/backstage-gcal";
 import { getSlackBotToken, postMessage } from "@/server/slack/client";
@@ -277,6 +277,20 @@ export async function markAbsence(
   },
 ): Promise<AbsenceDTO> {
 
+  // Marking yourself out is open to everyone. Marking someone else, or putting a cover dev on a
+  // client (which grants them that client), is an approver's call: otherwise any member could
+  // hand themselves any client's access through a "cover".
+  if (input.userId !== user.id || input.coverUserId || input.coverClientId) assertCanApproveBackstage(user);
+  // The announcement goes only to a channel the business has listed, never any channel id the
+  // caller names (the bot may sit in private channels the caller can't see).
+  if (input.channelId && !canApproveBackstage(user)) {
+    const ws = await prisma.workspace.findUnique({ where: { id: user.workspaceId }, select: { slackChannels: true } });
+    const listed = Array.isArray(ws?.slackChannels) ? (ws.slackChannels as Array<{ id?: unknown }>) : [];
+    if (!listed.some((c) => c && c.id === input.channelId)) {
+      throw new ForbiddenError("Pick one of the business's Slack channels for the announcement.");
+    }
+  }
+
   // Target must be a real member of this workspace (excludes the seed account).
   const member = await prisma.workspaceMember.findFirst({
     where: {
@@ -434,6 +448,7 @@ export async function endAbsenceCover(user: EffectiveUser, id: string): Promise<
     },
   });
   if (!row) throw new ForbiddenError("Absence not found");
+  assertCanApproveBackstage(user); // ending a cover changes a teammate's client access
   if (row.coverActive) {
     await revertCover(row);
     await prisma.absence.update({
@@ -450,6 +465,7 @@ export async function deleteAbsence(user: EffectiveUser, id: string): Promise<vo
     where: { id, workspaceId: user.workspaceId },
     select: {
       id: true,
+      userId: true,
       coverUserId: true,
       coverClientId: true,
       coverTaskIds: true,
@@ -458,6 +474,8 @@ export async function deleteAbsence(user: EffectiveUser, id: string): Promise<vo
     },
   });
   if (!existing) throw new ForbiddenError("Absence not found");
+  // Your own absence is yours to clear; anyone else's, or one with a cover, is an approver's.
+  if (existing.userId !== user.id || existing.coverUserId) assertCanApproveBackstage(user);
   if (existing.coverActive) await revertCover(existing); // don't leave a dev stranded on the tasks
   await prisma.absence.delete({ where: { id } });
 }

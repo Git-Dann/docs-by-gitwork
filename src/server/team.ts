@@ -204,9 +204,15 @@ export async function reinstateMemberByEmail(email: string, role: RoleId, actor:
     select: {
       id: true,
       memberships: { where: { workspaceId: workspace.id }, select: { id: true, archivedAt: true } },
+      _count: { select: { memberships: true } },
     },
   });
   if (!user) return { status: "not-found" as const };
+  // Someone with no row here at all may only be brought back if they belong to no business
+  // now: a purged leaver. Anyone who belongs to another business is that business's person,
+  // and pulling them in without an invite (then resetting their password) was a way to take
+  // over an account elsewhere. They get an invite instead, which they accept themselves.
+  if (user.memberships.length === 0 && user._count.memberships > 0) return { status: "not-found" as const };
   const existing = user.memberships[0];
   if (existing && !existing.archivedAt) return { status: "already-active" as const };
   // Still inside the restore window: Restore brings them back exactly as they were.
@@ -267,6 +273,17 @@ export interface UpdateMemberInput {
   /** A built-in role id, or the key of one of the business's own roles (§379). */
   role?: string;
   permissionOverrides?: PermissionOverrides;
+}
+
+/**
+ * Is `workspaceId` the only business this person belongs to (archived memberships count)?
+ * The account's name and password are shared by every business they belong to, so only then
+ * may an admin of this one change them.
+ */
+export async function onlyMembershipIn(userId: string, workspaceId: string): Promise<boolean> {
+  // includes-archived: an archived membership elsewhere still shares this account's password.
+  const memberships = await prisma.workspaceMember.findMany({ where: { userId }, select: { workspaceId: true } });
+  return memberships.length > 0 && memberships.every((m) => m.workspaceId === workspaceId);
 }
 
 /**

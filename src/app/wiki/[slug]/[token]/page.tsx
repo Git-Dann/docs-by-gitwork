@@ -13,7 +13,7 @@ import { applyCommentViewer, resolvePublicWiki, resolvePublicWikiMeta } from "@/
 import { backfillCommentAuthors } from "@/server/wiki-intake-comment-backfill";
 import { publicCommentViewer } from "@/server/wiki-comment-viewer";
 import { verifyWikiAccessCookie, wikiAccessCookieName } from "@/server/wiki-access";
-import { auth } from "@/auth";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 import type { Metadata } from "next";
 import Link from "next/link";
 import { WikiPublicView } from "@/components/clients/wiki/wiki-public-view";
@@ -99,8 +99,8 @@ export default async function PublicWikiPage({
   // Gitwork/Foundry staff member, or (b) an authenticated client user with a
   // valid access cookie. Anyone else is sent to the central client portal login,
   // which authenticates by email and routes back here (?next).
-  const session = await auth();
-  const isStaff = Boolean(session?.user?.id);
+  // This client's team only, not any Foundry sign-in (wikiStaffViewer).
+  const isStaff = (await wikiStaffViewer(resolved.wiki.id)) !== null;
   const cookieStore = await cookies();
   const cookieValue = cookieStore.get(wikiAccessCookieName(resolved.wiki.id))?.value;
   if (!isStaff) {

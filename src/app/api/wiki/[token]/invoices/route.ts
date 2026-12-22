@@ -22,12 +22,13 @@ export const maxDuration = 30;
 export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await params;
+    // Before anything is looked up, so the limit also slows guessing at tokens.
+    await assertInvoicesRate(req, "list");
     const resolved = await resolveTokenInvoicesAccess(req, token);
     if (!resolved.ok) {
       const { message, status } = invoicesAccessError(resolved.reason);
       return apiError(message, status);
     }
-    await assertInvoicesRate(req, "list");
     return apiOk(await readInvoices(resolved.access));
   } catch (err) {
     return fromError(err);

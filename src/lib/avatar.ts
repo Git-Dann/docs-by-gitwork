@@ -104,6 +104,19 @@ export function isDataUrl(value: string | null | undefined): boolean {
 }
 
 /**
+ * The image types an avatar may be. Anything else served from Foundry's own origin could run
+ * as a page (a `data:text/html` or SVG "avatar" was stored XSS), so it is refused on the way
+ * in and never served on the way out.
+ */
+export const SAFE_AVATAR_MIME = /^image\/(png|jpe?g|webp|gif|avif|heic|heif)$/i;
+
+/** The MIME type a `data:` URL declares, lower-cased, or null. */
+export function dataUrlMime(value: string): string | null {
+  const m = /^data:([^;,]+)/i.exec(value);
+  return m ? m[1].trim().toLowerCase() : null;
+}
+
+/**
  * Normalise an incoming avatar value into what we persist:
  *  - a `data:` URL  → store the blob in `avatarImage`, put a served path
  *    (cache-busted by `version`) in `avatarUrl`
@@ -119,6 +132,9 @@ export function splitAvatarInput(
   const value = raw.trim();
   if (!value) return { avatarUrl: null, avatarImage: null };
   if (isDataUrl(value)) {
+    if (!SAFE_AVATAR_MIME.test(dataUrlMime(value) ?? "")) {
+      throw Object.assign(new Error("A profile photo must be a PNG, JPEG, WebP, GIF, AVIF or HEIC image."), { status: 400 });
+    }
     return { avatarUrl: `${avatarServePath(userId)}?v=${version}`, avatarImage: value };
   }
   return { avatarUrl: value, avatarImage: null };

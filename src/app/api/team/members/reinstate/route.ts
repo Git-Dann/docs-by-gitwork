@@ -30,9 +30,8 @@ export async function POST(request: Request) {
     const result = await reinstateMemberByEmail(parsed.data.email, parsed.data.role, actor);
     switch (result.status) {
       case "not-found":
-        // Not an error a person can act on by retrying: they have never signed in,
-        // so they will be provisioned normally when they do.
-        return apiError("No one with that email has signed in before. They'll be added when they first sign in.", 404);
+        // Never signed in, or belongs to another business: either way, an invite is the way in.
+        return apiError("There's no one to bring back with that email. Send them an invite instead.", 404);
       case "already-active":
         return apiError("That person already has access.", 409);
       case "archived":

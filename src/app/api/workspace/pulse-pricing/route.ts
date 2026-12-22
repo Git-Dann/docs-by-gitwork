@@ -15,6 +15,7 @@ import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
 import { resolvePricingConfig } from "@/server/pulse-pricing";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertSuperAdminOrApiKey, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 const patchSchema = z.object({
   fxFromUsd: z.number().positive().max(10).optional(),
@@ -33,6 +34,9 @@ export async function GET(request: Request) {
 
 export async function PATCH(request: NextRequest) {
   try {
+    // It prices every scan the business runs from now on, as the Costing tool does: Super
+    // Admins only, like Costing.
+    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
     const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: await workspaceIdForRequest(request) } });
     const body = await request.json().catch(() => null);
     if (!body || typeof body !== "object") return apiError("Invalid JSON body", 400);

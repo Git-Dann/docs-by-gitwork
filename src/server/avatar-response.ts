@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { focusPoint, isDataUrl, squareCrop } from "@/lib/avatar";
+import { SAFE_AVATAR_MIME, focusPoint, isDataUrl, squareCrop } from "@/lib/avatar";
 
 /**
  * Avatars are drawn at 24–96px, but they are stored as uploaded — a phone photo is
@@ -86,7 +86,8 @@ export async function avatarResponse(userId: string, req?: Request): Promise<Res
 
   if (user.avatarImage && isDataUrl(user.avatarImage)) {
     const decoded = decodeDataUrl(user.avatarImage);
-    if (decoded) {
+    // Only a real image is served: one stored before uploads were checked could be HTML or SVG.
+    if (decoded && SAFE_AVATAR_MIME.test(decoded.mime)) {
       const served = await shrinkAvatar(decoded.mime, decoded.body, user.avatarPosition);
       const etag = `"${createHash("sha1").update(served.body).digest("hex").slice(0, 20)}"`;
       const headers = {
@@ -97,6 +98,7 @@ export async function avatarResponse(userId: string, req?: Request): Promise<Res
         "Cache-Control": "private, max-age=300",
         ETag: etag,
         "X-Content-Type-Options": "nosniff",
+        "Content-Security-Policy": "default-src 'none'; sandbox",
       };
       if (req?.headers.get("if-none-match") === etag) return new Response(null, { status: 304, headers });
       return new Response(new Uint8Array(served.body), { headers });

@@ -141,10 +141,17 @@ describe("purgeExpiredMembers", () => {
 
 describe("reinstateMemberByEmail", () => {
   it("creates a membership for someone with a User row and no membership", async () => {
-    db.user = { id: "returner", memberships: [] };
+    db.user = { id: "returner", memberships: [], _count: { memberships: 0 } };
     const r = await reinstateMemberByEmail("Returner@Gitwork.co.uk", "STAFF", SA);
     expect(r.status).toBe("reinstated");
     expect(db.created).toMatchObject({ workspaceId: "w1", userId: "returner", role: "STAFF" });
+  });
+
+  it("never pulls in someone who belongs to another business: they get an invite", async () => {
+    db.user = { id: "elsewhere", memberships: [], _count: { memberships: 1 } };
+    const r = await reinstateMemberByEmail("owner@other-business.com", "DEVELOPER", SA);
+    expect(r.status).toBe("not-found");
+    expect(db.created).toBeNull();
   });
 
   it("points at Restore rather than creating a second membership for an archived one", async () => {

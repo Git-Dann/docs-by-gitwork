@@ -291,11 +291,11 @@ export async function fetchScannableUrl(
       approved.addresses,
     );
 
-    if (!REDIRECT_STATUSES.has(response.status)) return response;
+    if (!REDIRECT_STATUSES.has(response.status)) return boundedResponse(response);
     // Hand the redirect back unfollowed when the caller needs to see it.
-    if (options.followRedirects === false) return response;
+    if (options.followRedirects === false) return boundedResponse(response);
     const location = response.headers.get("location");
-    if (!location) return response;
+    if (!location) return boundedResponse(response);
     await response.body?.cancel().catch(() => undefined);
     const next = new URL(location, approved.url).toString();
     if (options.sameOriginRedirectsOnly && startOrigin && new URL(next).origin !== startOrigin) {
@@ -307,6 +307,75 @@ export async function fetchScannableUrl(
   }
 
   throw new UrlNotScannableError("Too many redirects — the target could not be scanned safely.");
+}
+
+/** The most of one response body anything fetched through here may read, and for how long. */
+export const RESPONSE_BODY_MAX_BYTES = 10 * 1024 * 1024;
+export const RESPONSE_BODY_MAX_MS = 30_000;
+
+const NULL_BODY_STATUSES = new Set([101, 103, 204, 205, 304]);
+
+/**
+ * The response with its body capped in size and time. A caller's own timeout usually ends when
+ * the headers arrive, and `response.text()` then waited and buffered for as long as the target
+ * kept sending: one public scan of a site that streams forever (or sends gigabytes) could run
+ * the shared app container out of memory. Past the cap the body simply ends, so a check reads
+ * a truncated page rather than failing.
+ */
+export function boundedResponse(
+  response: Response,
+  maxBytes = RESPONSE_BODY_MAX_BYTES,
+  maxMs = RESPONSE_BODY_MAX_MS,
+): Response {
+  if (!response.body || NULL_BODY_STATUSES.has(response.status)) return response;
+  const source = response.body.getReader();
+  let bytes = 0;
+  const stop = () => {
+    clearTimeout(deadline);
+    void source.cancel().catch(() => undefined);
+  };
+  const deadline = setTimeout(stop, maxMs);
+  const stream = new ReadableStream<Uint8Array>({
+    async pull(controller) {
+      let chunk: ReadableStreamReadResult<Uint8Array>;
+      try {
+        chunk = await source.read();
+      } catch {
+        clearTimeout(deadline);
+        controller.close();
+        return;
+      }
+      if (chunk.done || !chunk.value) {
+        clearTimeout(deadline);
+        controller.close();
+        return;
+      }
+      const room = maxBytes - bytes;
+      if (chunk.value.byteLength >= room) {
+        if (room > 0) controller.enqueue(chunk.value.subarray(0, room));
+        bytes = maxBytes;
+        stop();
+        controller.close();
+        return;
+      }
+      bytes += chunk.value.byteLength;
+      controller.enqueue(chunk.value);
+    },
+    cancel() {
+      stop();
+    },
+  });
+  let bounded: Response;
+  try {
+    bounded = new Response(stream, { status: response.status, statusText: response.statusText, headers: response.headers });
+  } catch {
+    stop();
+    return response;
+  }
+  // A Response built here has no url of its own; callers read it to see where a redirect ended.
+  Object.defineProperty(bounded, "url", { value: response.url });
+  Object.defineProperty(bounded, "redirected", { value: response.redirected });
+  return bounded;
 }
 
 interface InterceptablePage {

@@ -97,6 +97,10 @@ describe("reading a file name", () => {
   it("a plain name gives nothing, and that is fine", () => {
     expect(parseInvoiceName("Wedge retainer.pdf")).toEqual({ number: null, date: null, amount: null });
   });
+  it("a Google Doc's name, which has no extension, keeps its pence and its year", () => {
+    expect(parseInvoiceName("INV-0042 - £1,200.50").amount).toEqual({ minor: 120050, currency: "GBP" });
+    expect(parseInvoiceName("Invoice 17 - 30.11.2026").date).toBe("2026-11-30");
+  });
 });
 
 function invoice(partial: Partial<WikiInvoice> & { id: string }): WikiInvoice {

@@ -64,7 +64,7 @@ describe("stored secrets are only ever read through readSecret", () => {
     "src/server/connections/status.ts:    email: ws?.emailProvider || ws?.emailApiKey",
     "src/server/support-reply.ts:  if (!ws?.googleServiceAccountJson) {",
     "src/server/ai-provider.ts:  // Default: ANTHROPIC (Claude 3.5 Sonnet / Claude Sonnet) using workspace.anthropicApiKey",
-    'src/app/api/settings/integrations/route.ts:      externalApiKeySource: process.env.API_KEY ? "env" : workspace?.externalApiKey ? "database" : null,',
+    'src/app/api/settings/integrations/route.ts:      externalApiKeySource: envKey ? "env" : workspace?.externalApiKey ? "database" : null,',
     "src/app/api/settings/integrations/route.ts:      googleServiceAccountJsonSet: Boolean(workspace?.googleServiceAccountJson),",
     'src/app/api/settings/integrations/route.ts:          target: "workspace.anthropicApiKey",',
     'src/app/api/settings/integrations/route.ts:          target: "workspace.openaiApiKey",',

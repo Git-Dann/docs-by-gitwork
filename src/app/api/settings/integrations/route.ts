@@ -7,7 +7,9 @@ import { decryptNullable, encryptNullable } from "@/lib/encryption";
 import { storeSmtpPassword } from "@/server/smtp-password";
 import { prisma } from "@/lib/prisma";
 import { requestWorkspaceId, workspaceIdForRequest } from "@/server/workspaces/scope";
-import { assertAtLeastAdmin, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertAtLeastAdmin, getEffectiveUserOrNull, type EffectiveUser } from "@/server/auth/effective-user";
+import { isAtLeast } from "@/types/auth";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { recordAuditEntry } from "@/server/audit-log";
 import { authTest, getSlackBotToken } from "@/server/slack/client";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
@@ -19,6 +21,23 @@ export const dynamic = "force-dynamic";
 function maskKey(key: string): string {
   if (key.length <= 8) return "••••••••";
   return `${key.slice(0, 7)}${"•".repeat(Math.min(16, key.length - 11))}${key.slice(-4)}`;
+}
+
+/**
+ * Who may see the credential details. Only Admins and above can change them (PUT), so only
+ * they see the masked keys, the mail server and its user. Everyone else still gets the
+ * connected/not-connected answers the dashboard widgets use.
+ */
+function forViewer<T extends Record<string, unknown>>(viewer: EffectiveUser | null, body: T): T {
+  if (viewer === null || isAtLeast(viewer.role, "ADMIN")) return body;
+  const out: Record<string, unknown> = { ...body };
+  for (const key of Object.keys(out)) {
+    if (key.endsWith("Masked")) out[key] = null;
+  }
+  for (const key of ["emailSmtpHost", "emailSmtpPort", "emailSmtpUser", "localLlmUrl", "googleSubjectEmail", "slackAppId", "slackTeamId", "slackBotUserId"]) {
+    if (key in out) out[key] = null;
+  }
+  return out as T;
 }
 
 export async function GET(request: Request) {
@@ -80,9 +99,12 @@ export async function GET(request: Request) {
     const anthropicKey = aiKeyFor("ANTHROPIC", workspace, "env");
     const openaiKey = aiKeyFor("OPENAI", workspace, "env");
     const geminiKey = aiKeyFor("GEMINI", workspace, "env");
-    const externalKey = process.env.API_KEY ?? readSecret(workspace?.externalApiKey) ?? null;
+    // The env API_KEY is Gitwork's own server key: no other business is ever shown any of it.
+    const gitwork = await isGitworkWorkspace(workspaceId);
+    const envKey = gitwork ? (process.env.API_KEY ?? null) : null;
+    const externalKey = envKey ?? readSecret(workspace?.externalApiKey) ?? null;
 
-    return apiOk({
+    return apiOk(forViewer(await getEffectiveUserOrNull(request), {
       aiProvider: workspace?.aiProvider ?? "ANTHROPIC",
       anthropicKeyMasked: anthropicKey ? maskKey(anthropicKey) : null,
       anthropicKeySource: aiKeySource("ANTHROPIC", workspace, "env"),
@@ -96,7 +118,7 @@ export async function GET(request: Request) {
       localLlmUrl: workspace?.localLlmUrl ?? "",
       localLlmModel: workspace?.localLlmModel ?? DEFAULT_MODELS.LOCAL,
       externalApiKeyMasked: externalKey ? maskKey(externalKey) : null,
-      externalApiKeySource: process.env.API_KEY ? "env" : workspace?.externalApiKey ? "database" : null,
+      externalApiKeySource: envKey ? "env" : workspace?.externalApiKey ? "database" : null,
       googleServiceAccountJsonSet: Boolean(workspace?.googleServiceAccountJson),
       googleSubjectEmail: workspace?.googleSubjectEmail ?? null,
       googleCalendarId: workspace?.googleCalendarId ?? null,
@@ -129,7 +151,7 @@ export async function GET(request: Request) {
       emailSmtpPort: workspace?.emailSmtpPort ?? null,
       emailSmtpUser: workspace?.emailSmtpUser ?? null,
       emailSmtpPasswordSet: Boolean(workspace?.emailSmtpPassword),
-    });
+    }));
   } catch (error) {
     return fromError(error);
   }
