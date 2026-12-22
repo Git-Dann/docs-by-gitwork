@@ -17,6 +17,7 @@
 
 import type { NextRequest } from "next/server";
 import { auth } from "@/auth";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { prisma } from "@/lib/prisma";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { resolvePublicWiki } from "@/server/wiki";
@@ -71,16 +72,17 @@ export async function resolveLaunchpadWriter(
     };
   }
 
-  const staff = await auth();
-  if (staff?.user) {
-    const name = staff.user.name?.trim() || staff.user.email || "Gitwork";
+  // This client's team only, not any Foundry sign-in (wikiStaffViewer).
+  const staff = await wikiStaffViewer(wiki.id);
+  if (staff) {
+    const session = await auth();
     return {
       ok: true,
       writer: {
         wikiId: wiki.id,
         clientSlug: wiki.clientSlug,
-        actorName: name,
-        actorEmail: staff.user.email ?? null,
+        actorName: staff.name,
+        actorEmail: session?.user?.email ?? null,
       },
     };
   }

@@ -17,12 +17,12 @@
 
 import type { NextRequest } from "next/server";
 import { google } from "googleapis";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { GOOGLE_CONNECTION_SELECT, googleAuthFromRow, googleConnectionUsable } from "@/server/google-auth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 import { readRoot, DriveReadError } from "@/server/client-drive";
 import { EMPTY_DRIVE, driveFolderIdFromUrl, type WikiDriveSection } from "@/lib/client-drive";
@@ -189,8 +189,8 @@ export async function resolveWikiDriveAccess(
   const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;
   const clientUser = await resolveWikiAccessUser(wiki.id, cookieValue);
   if (!clientUser) {
-    const staff = await auth();
-    if (!staff?.user?.id) return { ok: false, reason: "unauthorized" };
+    // This client's team only, not any Foundry sign-in (wikiStaffViewer).
+    if (!(await wikiStaffViewer(wiki.id))) return { ok: false, reason: "unauthorized" };
   }
   return {
     ok: true,

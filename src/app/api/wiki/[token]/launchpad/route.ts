@@ -25,6 +25,9 @@ export async function GET(_req: NextRequest, { params }: { params: Promise<{ tok
     const { token } = await params;
     const resolved = await resolvePublicWiki(token);
     if (!resolved) return apiError("Not found", 404);
+    // A link shared for another section never reads the Launchpad: its answers hold account
+    // and credential details.
+    if (resolved.onlySection && resolved.onlySection !== "launchpad") return apiError("Not found", 404);
 
     const launchpad = await getLaunchpadByWikiId(resolved.wiki.id);
     if (!launchpad?.enabled) {

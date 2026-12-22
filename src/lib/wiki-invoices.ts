@@ -213,7 +213,9 @@ export function numberFromName(name: string): string | null {
  * taken for a date or a number; the date is removed before the number for the same reason.
  */
 export function parseInvoiceName(rawName: string): { number: string | null; date: string | null; amount: InvoiceAmount | null } {
-  const name = rawName.replace(/\.[A-Za-z0-9]{1,5}$/, "");
+  // Only a real file extension comes off. A Google Doc's name has none, so a bare "any dot and a
+  // few characters" rule took the pence off "£1,200.50" and the year off "30.11.2026".
+  const name = rawName.replace(/\.(?:pdf|docx?|odt|rtf|txt|html?)$/i, "");
   const amount = amountFromName(name);
   const withoutAmount = amount
     ? name.replace(/([£$€]\s?|\b(?:GBP|USD|EUR)\s?)(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?|(\d{1,3}(?:,\d{3})+|\d+)(?:\.\d{1,2})?\s?(?:GBP|USD|EUR)\b/i, " ")

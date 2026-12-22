@@ -62,6 +62,23 @@ export async function teamWriterFor(
   return { id: user.id, name: user.name?.trim() || user.email || "Gitwork" };
 }
 
+/**
+ * The signed-in Foundry user looking at a client's wiki through its link, when they are really
+ * on that client's team: an active, non-guest member of the business that owns the client, who
+ * can work on it. A bare sign-in is not enough: anyone can make a Foundry account through the
+ * public sign-up, and a member of another business is not this client's staff.
+ */
+export async function wikiStaffViewer(wikiId: string): Promise<{ id: string; name: string } | null> {
+  const session = await auth();
+  if (!session?.user?.id) return null;
+  const wiki = await prisma.clientWiki.findUnique({
+    where: { id: wikiId },
+    select: { clientId: true, client: { select: { workspaceId: true } } },
+  });
+  if (!wiki) return null;
+  return teamWriterFor(session.user.id, wiki.client.workspaceId, wiki.clientId);
+}
+
 /** The wiki a link opens, and the one section it is limited to (null = the whole wiki). */
 export async function wikiForToken(token: string) {
   const whole = await prisma.clientWiki.findFirst({

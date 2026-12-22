@@ -1,11 +1,11 @@
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { resolvePublicWiki } from "@/server/wiki";
-import { auth } from "@/auth";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { verifyWikiAccessCookie, wikiAccessCookieName } from "@/server/wiki-access";
 
 // Public — token in the URL resolves the wiki, but viewing is locked down to
-// either a logged-in Gitwork/Foundry staff member OR an authenticated client
+// either a signed-in member of this client's team (wikiStaffViewer) OR an authenticated client
 // user (valid access cookie). No anonymous token-only access.
 export async function GET(
   req: NextRequest,
@@ -19,8 +19,7 @@ export async function GET(
     if (!resolved) return apiError("Not found", 404);
     const wiki = resolved.wiki;
 
-    const session = await auth();
-    const isStaff = Boolean(session?.user?.id);
+    const isStaff = (await wikiStaffViewer(wiki.id)) !== null;
     if (!isStaff) {
       const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;
       const unlocked = await verifyWikiAccessCookie(wiki.id, cookieValue);

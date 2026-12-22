@@ -41,6 +41,12 @@ const ENTRY_POINTS: { what: string; file: string; fn: string; call: RegExp }[] =
   { what: "Dispatch, drafting a task", file: "src/server/dispatch/assistant/draft.ts", fn: "draftTaskField", call: /workspaceRefusal\(/ },
   { what: "the Pulse agent route", file: "src/app/api/agents/pulse-scan/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
   { what: "the Foundry OS phone", file: "src/server/os/http.ts", fn: "withOsActor", call: /assertRequestUsable\(/ },
+  {
+    what: "a client's invoices, by wiki link",
+    file: "src/server/wiki-invoices.ts",
+    fn: "resolveTokenInvoicesAccess",
+    call: /assertWorkspaceUsable\(/,
+  },
 ];
 
 describe("every entry point calls the workspace gate", () => {

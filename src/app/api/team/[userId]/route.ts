@@ -4,7 +4,8 @@ import { requireTeamAdmin } from "@/server/auth/team-admin";
 import { prisma } from "@/lib/prisma";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { ROLE_IDS } from "@/types/auth";
-import { archiveMember } from "@/server/team";
+import { archiveMember, onlyMembershipIn, updateMember } from "@/server/team";
+import { canManageRole } from "@/types/auth";
 import { recordAuditEntry } from "@/server/audit-log";
 
 const UpdateMemberSchema = z.object({
@@ -22,29 +23,40 @@ export async function PATCH(
     const actor = await requireTeamAdmin(req);
     const { userId } = await params;
     const body = UpdateMemberSchema.parse(await req.json());
-    const workspace = { id: actor.workspaceId };
 
     // Someone in another workspace reads as not found, before anything is written.
     const target = await prisma.workspaceMember.findUnique({
-      where: { workspaceId_userId: { workspaceId: workspace.id, userId } },
-      select: { id: true },
+      where: { workspaceId_userId: { workspaceId: actor.workspaceId, userId } },
+      select: { id: true, role: true },
     });
     if (!target) return apiError("Member not found", 404);
 
+    // The same rank rules as Settings → Team: never someone at or above your own role, never
+    // a role at or above your own, never the last Super Admin. This older route used to write
+    // `role` straight onto the membership, so an Admin could make themselves a Super Admin.
+    if (userId !== actor.id && !canManageRole(actor.role, target.role)) {
+      return apiError("You can't manage a member at or above your own role.", 403);
+    }
+    if (body.permissions !== undefined) {
+      return apiError("Permissions are set on Settings → Roles, not here.", 400);
+    }
+
+    if (body.role !== undefined) {
+      await updateMember(target.id, { role: body.role }, actor);
+    }
     if (body.name) {
+      // The name is on the account, which may belong to other businesses too: only rename it
+      // from the one business it belongs to.
+      if (!(await onlyMembershipIn(userId, actor.workspaceId))) {
+        return apiError("This person also belongs to another business, so only they can change their name.", 403);
+      }
       await prisma.user.update({ where: { id: userId }, data: { name: body.name } });
     }
 
-    const memberUpdate: { role?: string; permissions?: string[] } = {};
-    if (body.role) memberUpdate.role = body.role;
-    if (body.permissions !== undefined) memberUpdate.permissions = body.permissions;
-
-    const member = await prisma.workspaceMember.update({
-      where: { workspaceId_userId: { workspaceId: workspace.id, userId } },
-      data: memberUpdate,
+    const member = await prisma.workspaceMember.findUniqueOrThrow({
+      where: { workspaceId_userId: { workspaceId: actor.workspaceId, userId } },
       include: { user: true },
     });
-
     return apiOk({
       userId: member.userId,
       memberId: member.id,

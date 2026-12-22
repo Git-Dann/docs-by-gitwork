@@ -4,7 +4,7 @@ import { z } from "zod";
 import { requireTeamAdmin } from "@/server/auth/team-admin";
 import { prisma } from "@/lib/prisma";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { ROLE_IDS } from "@/types/auth";
+import { ROLE_IDS, canManageRole } from "@/types/auth";
 import { recomputeMember } from "@/server/permissions";
 import { isSeedAccountEmail } from "@/server/seed-accounts";
 import { assertSeatAvailable } from "@/server/billing/seats";
@@ -67,6 +67,10 @@ export async function POST(req: NextRequest) {
     });
     if (!workspace) return apiError("Workspace not found", 404);
 
+    // Never a role at or above your own: an Admin can't create a Super Admin (or an Admin).
+    if (!canManageRole(actor.role, body.role)) {
+      return apiError("You can't create a member at or above your own role.", 403);
+    }
     const existing = await prisma.user.findUnique({ where: { email: body.email } });
     if (existing) return apiError("A user with that email already exists", 409);
     // A new member takes a seat (§368), checked before the account is made.

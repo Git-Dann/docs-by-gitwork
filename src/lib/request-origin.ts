@@ -14,16 +14,34 @@
 //
 // Any route that needs an absolute URL (OAuth issuer/redirects, resource
 // metadata, etc.) must derive it from this helper instead of
-// `new URL(request.url).origin` / `.host` / `.protocol`. nginx already
-// forwards the real Host header correctly (`proxy_set_header Host $host`),
-// so reading it directly sidesteps the broken request.url path entirely.
+// `new URL(request.url).origin` / `.host` / `.protocol`.
+//
+// ⚠️ Never from X-Forwarded-Host, and not from Host when the canonical origin is known. Both
+// are sent by the caller: nginx passes X-Forwarded-Host through untouched, and answers any Host
+// on the one server block. Signer links, email links and OAuth issuers built from either could
+// point at someone else's domain (a real Foundry email carrying a real signing token). So the
+// configured origin (NEXTAUTH_URL / AUTH_URL, set on the VPS) wins, and Host is only the
+// fallback where none is configured (local development).
 export function originFrom(request: Request): string {
-  const host =
-    request.headers.get("x-forwarded-host") ??
-    request.headers.get("host") ??
-    new URL(request.url).host;
+  const configured = canonicalOrigin();
+  if (configured) return configured;
+  const host = request.headers.get("host") ?? new URL(request.url).host;
   const proto =
     request.headers.get("x-forwarded-proto")?.split(",")[0]?.trim() ??
     new URL(request.url).protocol.replace(":", "");
   return `${proto}://${host}`;
+}
+
+/** Foundry's configured public origin, or null when none is set. */
+function canonicalOrigin(): string | null {
+  for (const raw of [process.env.NEXTAUTH_URL, process.env.AUTH_URL]) {
+    if (!raw) continue;
+    try {
+      const url = new URL(raw);
+      if (url.protocol === "https:" || url.protocol === "http:") return url.origin;
+    } catch {
+      // not a URL: try the next one
+    }
+  }
+  return null;
 }
