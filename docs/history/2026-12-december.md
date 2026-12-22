@@ -7761,3 +7761,35 @@ header.
 - **Cancel now** never refunds. That is deliberate and the dialog says so.
 - The isolation suite was not run for this change. The new `[id]` GET is mapped in
   `tests/isolation/harness.ts`, and every route calls `requirePlatformAdmin` first.
+
+## §425 — Foundry's own legal pages, cookie consent, and people's data rights
+
+Foundry is now sold to other businesses, so it needs its own privacy notice, terms and data processing agreement, and the people in it need a way to see and delete their data. Gitwork the agency keeps its own policies at gitwork.co.uk; `/privacy`, `/terms`, `/cookies`, `/security` and `/legal` still 308 there, untouched. **Gitwork sees no change**: every new in-app behaviour is for other businesses only.
+
+**The documents.** Eleven public documents in `docs/legal/*.md` (privacy notice with a CCPA/CPRA section, terms with California auto-renewal and online cancellation, DPA with Article 28(3) in full and the SCCs / UK Addendum by reference, sub-processors, cookies, acceptable use, security, retention, AI transparency, accessibility, the California notice at collection), seven internal ones in `docs/legal/internal/` (records of processing, AI DPIA, breach procedure, DSAR procedure, LIA, modern slavery, transfer risk assessment), and `docs/legal/README.md` listing each one, the law it serves, every placeholder and the sign-off. They are drafts: nothing in them is invented, and anything only Dan, a lawyer or the accountant can supply is a `[[PLACEHOLDER]]`, highlighted on the page. Company facts are `{{TOKENS}}` filled from `src/lib/gitwork.ts`.
+
+**The pages.** `/foundry/legal/<slug>` renders each document at build time (`src/lib/legal-render.ts`, markdown-it with HTML off; tables scroll on a phone), with a nav, last-updated date, version and a Draft banner while `LEGAL_REVIEWED` in `src/lib/legal.ts` is false. `/foundry/legal/privacy-choices` says we neither sell nor share and shows whether the browser is sending Global Privacy Control. `/foundry/legal/privacy-request` is a public form (Turnstile when configured, a honeypot, 5 an hour per IP) that answers the same whatever the email, so it can't be used to find accounts.
+
+**Cookies: no banner.** Every cookie Foundry sets is strictly necessary (the NextAuth session, CSRF and callback cookies; `wiki_access_<id>`; the 15-minute OAuth state cookies; `foundry_connect`; `devsignal_access`), there are no analytics or advertising scripts, and Turnstile is a security measure. So PECR needs no consent, and the footer says "Cookies: we use only essential cookies" with a link to the table. If a non-essential cookie is ever added, a consent banner comes with it.
+
+**People's rights.**
+- Settings → Profile → **Your data** (not shown in Gitwork's workspace): "Download my data" (`GET /api/account/privacy/export`, a JSON file of the person's own data, no secrets, recorded as a closed Access request) and "Delete my account" (opens a Deletion request). Both refuse while a Super Admin is viewing as the person.
+- `PrivacyRequest` (new model; has `workspaceId`, so it is "direct" scope and goes with a business's export and deletion) is the queue at **`/app/platform/privacy`**, platform admins only, linked from the Platform page: open requests by due date (30 days, inside GDPR's month and the CCPA's 45), overdue in red, status and notes, "Log an emailed request".
+- **Erase this person** (`src/server/privacy/erasure.ts`) on a Deletion request: removes memberships, sign-in tokens, devices, push subscriptions, private My work, notifications and commitments; renames the account "Former user" at an `erased.invalid` address; keeps what they made in each business (the business's data). Refuses Gitwork staff (HR), platform admins and a business's only Super Admin. The admin types the email back to confirm.
+- A signed-in `Sec-GPC: 1` is recorded once on `User.privacyGpcAt`, with a closed Opt-out request (`after()` in the `(app)` layout, other businesses only).
+
+**Terms acceptance.** Sign-up has a required "I agree to the Terms and have read the Privacy notice" box, checked server-side too; the version (`TERMS_VERSION`) is stored on the owner (`User.termsAcceptedVersion/At`) and the business (`Workspace.termsAcceptedVersion/At/ById`). When `TERMS_VERSION` changes, members of other businesses see a small non-blocking banner to review and accept (`POST /api/account/terms`). A blocking gate is possible later and deliberately not built.
+
+**Retention.** `/api/cron/privacy-retention` (03:15 daily, `CRON_MAX_GAP` 26h) deletes sign-up links, password reset links and MCP sign-in codes 7 days after use or expiry, expired OAuth round trips, and rate-limit rows older than 7 days, never a `system:` bucket. The windows match `docs/legal/data-retention-schedule.md`, and a test reads the schedule to keep them so.
+
+**Footers.** The legal layout and `/signup` carry Privacy · Terms · Cookies · Your privacy choices. The portal login keeps its relative `/privacy` `/terms` `/cookies` links (they 308 to the agency's policies) and adds "Your privacy choices".
+
+**Files.** `src/lib/legal.ts`, `src/lib/legal-render.ts`, `src/lib/privacy-requests.ts`, `src/server/legal/*`, `src/server/privacy/*`, `src/app/foundry/legal/**`, `src/app/api/{account/privacy,account/terms,platform/privacy,public/privacy-request,cron/privacy-retention}`, `src/components/legal/*`, `src/components/settings/your-data-card.tsx`, `src/components/platform/privacy-queue.tsx`, `src/hooks/use-platform-privacy.ts`.
+
+**Tests.** `legal.test.ts` (every listed document has a file with the same title and every file is listed; no unknown tokens; no em dashes; README names every document; `.dockerignore` lets the public ones in and not `internal/`; the retention schedule says 7 days; footers), `legal-render.test.ts`, `privacy-requests.test.ts`, `erasure-rules.test.ts` (every refusal), `retention.test.ts` (never a `system:` bucket), `app-legal.test.ts` (no banner, no GPC record and no database read for Gitwork), `privacy-routes.test.ts` (platform-only queue, nothing while viewing as someone, email typed back to erase, honeypot stores nothing), and the sign-up test (the box is required; the version is stored on owner and business; an older pending link still completes).
+
+**Traps.**
+- `.dockerignore` excludes `docs/`. The pages are built from `docs/legal/*.md`, so `!docs/legal/*.md` lets them back in. Without it the image build fails on the first legal page.
+- `/api/public/privacy-request` is listed in `PUBLIC_API_PATHS` individually, as the other `/api/public/*` routes are: the folder is not public as a whole.
+- Never run `prisma format` on this schema: it rewrites the whole file. The additions were made by hand.
+- Erasure is manual on purpose. It is not wired to the account deletion request, because a person can be the only owner of a business, and because "check it's them" is a human step.

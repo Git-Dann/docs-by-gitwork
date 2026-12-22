@@ -13,6 +13,8 @@ const db = vi.hoisted(() => ({
   emails: [] as Array<{ to: string; subject: string; text: string }>,
   created: [] as Array<Record<string, unknown>>,
   welcomed: [] as Array<Record<string, unknown>>,
+  userData: [] as Array<Record<string, unknown>>,
+  workspaceUpdates: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/server/email", () => ({
@@ -44,9 +46,16 @@ vi.mock("@/lib/prisma", () => ({
     user: {
       findUnique: vi.fn(async ({ where }: { where: { email: string } }) => db.users.find((u) => u.email === where.email) ?? null),
       create: vi.fn(async ({ data }: { data: { email: string } }) => {
+        db.userData.push(data);
         const u = { id: `u${db.users.length + 1}`, email: data.email, memberships: [{ id: "m-new" }] };
         db.users.push(u);
         return u;
+      }),
+    },
+    workspace: {
+      update: vi.fn(async (args: Record<string, unknown>) => {
+        db.workspaceUpdates.push(args);
+        return { id: "w-new" };
       }),
     },
     signupVerification: {
@@ -66,8 +75,9 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 import { SignupError, checkSignup, completeSignup, requestSignup } from "../signup";
+import { TERMS_VERSION } from "@/lib/legal";
 
-const FORM = { businessName: "Acme Studio", name: "Ada Owner", email: "Ada@Acme.test", password: "correct horse battery" };
+const FORM = { businessName: "Acme Studio", name: "Ada Owner", email: "Ada@Acme.test", password: "correct horse battery", acceptTerms: true };
 const tokenFromEmail = () => {
   const m = /token=([A-Za-z0-9_-]+)/.exec(db.emails.at(-1)?.text ?? "");
   return m ? decodeURIComponent(m[1]) : "";
@@ -79,6 +89,8 @@ beforeEach(() => {
   db.emails = [];
   db.created = [];
   db.welcomed = [];
+  db.userData = [];
+  db.workspaceUpdates = [];
 });
 
 describe("checkSignup", () => {
@@ -89,6 +101,40 @@ describe("checkSignup", () => {
     expect(() => checkSignup({ ...FORM, password: "short" })).toThrow(SignupError);
     expect(() => checkSignup({ ...FORM, name: "" })).toThrow(SignupError);
     expect(() => checkSignup({ ...FORM, email: "not-an-email" })).toThrow(SignupError);
+  });
+
+  // §425: the Terms box is required, on both sides.
+  it("refuses a sign-up that hasn't agreed to the Terms", () => {
+    expect(() => checkSignup({ ...FORM, acceptTerms: false })).toThrow(/agree to the Terms/);
+    expect(() => checkSignup({ ...FORM, acceptTerms: undefined })).toThrow(SignupError);
+    expect(checkSignup(FORM).email).toBe("ada@acme.test");
+  });
+});
+
+describe("the Terms acceptance is stored (§425)", () => {
+  it("on the owner and on the business, with the version they agreed to", async () => {
+    await requestSignup(FORM);
+    const now = new Date("2026-12-22T12:00:00Z");
+    expect(await completeSignup(tokenFromEmail(), FORM.password, now)).toMatchObject({ ok: true });
+    expect(db.userData[0]).toMatchObject({ termsAcceptedVersion: TERMS_VERSION });
+    expect(db.userData[0].termsAcceptedAt).toBeInstanceOf(Date);
+    expect(db.workspaceUpdates).toHaveLength(1);
+    expect(db.workspaceUpdates[0]).toMatchObject({
+      where: { id: "w-new" },
+      data: { termsAcceptedVersion: TERMS_VERSION, termsAcceptedById: "u1" },
+    });
+  });
+
+  it("a pending link from before the Terms box existed still completes, with nothing recorded", async () => {
+    await requestSignup(FORM);
+    const row = db.rows[0];
+    const older = { ...(row.payload as Record<string, unknown>) };
+    delete older.termsVersion;
+    delete older.termsAcceptedAt;
+    row.payload = older;
+    expect(await completeSignup(tokenFromEmail(), FORM.password)).toMatchObject({ ok: true });
+    expect(db.userData[0].termsAcceptedVersion).toBeUndefined();
+    expect(db.workspaceUpdates).toEqual([]);
   });
 });
 

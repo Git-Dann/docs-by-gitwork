@@ -35,6 +35,7 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "member-purge": 26 * HOUR,
   // §420: businesses past their 30 days' grace, daily.
   "purge-businesses": 26 * HOUR,
+  "privacy-retention": 26 * HOUR,
   // §303: Dispatch's library links, fetched again daily when over a week old.
   "library-refresh": 26 * HOUR,
   "analytics-snapshot": 26 * HOUR,

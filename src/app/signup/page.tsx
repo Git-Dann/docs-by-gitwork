@@ -4,6 +4,7 @@ import { notFound } from "next/navigation";
 import { AuthCard } from "@/components/auth/auth-card";
 import { signupEnabled } from "@/server/billing/config";
 import { SignupForm } from "./signup-form";
+import { EssentialCookiesNote, LegalFooterLinks } from "@/components/legal/legal-footer-links";
 
 export const metadata: Metadata = { title: "Start a free trial", robots: { index: false, follow: false } };
 export const dynamic = "force-dynamic";
@@ -23,6 +24,10 @@ export default function SignupPage() {
           Sign in
         </Link>
       </p>
+      <div className="mt-5 space-y-1.5 border-t border-[var(--border-1)] pt-4 text-center">
+        <LegalFooterLinks />
+        <EssentialCookiesNote />
+      </div>
     </AuthCard>
   );
 }

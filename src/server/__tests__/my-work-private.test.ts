@@ -315,7 +315,9 @@ describe("Foundry for Mac's to-dos are My work (§370)", () => {
 });
 
 describe("nothing else reads My work's tables", () => {
-  const ALLOWED = new Set(["src/server/my-work.ts"]);
+  // §425, on purpose: the owner's own "Download my data" (the right of access has to include their
+  // own list; the route refuses "view as"), and "Erase this person", which deletes it.
+  const ALLOWED = new Set(["src/server/my-work.ts", "src/server/privacy/personal-export.ts", "src/server/privacy/erasure.ts"]);
   const root = join(__dirname, "../../..");
   const walk = (dir: string): string[] =>
     readdirSync(dir).flatMap((f) => {

@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { AuthError, AuthField, authButtonClass } from "@/components/auth/auth-card";
 import { TurnstileBox } from "@/components/pulse/turnstile-box";
+import { legalPath } from "@/lib/legal";
 
 /** The sign-up form (§272). Nothing is created until the emailed link is followed. */
 export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | null }) {
@@ -10,6 +11,7 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [acceptTerms, setAcceptTerms] = useState(false);
   // A honeypot: hidden from people, so only a bot fills it.
   const [website, setWebsite] = useState("");
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -21,13 +23,14 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
     e.preventDefault();
     setError(null);
     if (password.length < 8) return setError("Use at least 8 characters.");
+    if (!acceptTerms) return setError("Tick the box to agree to the Terms and confirm you have read the Privacy notice.");
     if (turnstileSiteKey && !turnstileToken) return setError("Wait a moment for the check that you're human, then try again.");
     setLoading(true);
     try {
       const res = await fetch("/api/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessName, name, email, password, website, turnstileToken: turnstileToken ?? undefined }),
+        body: JSON.stringify({ businessName, name, email, password, acceptTerms, website, turnstileToken: turnstileToken ?? undefined }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -97,22 +100,32 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
           <input tabIndex={-1} autoComplete="off" value={website} onChange={(e) => setWebsite(e.target.value)} />
         </label>
       </div>
+      {/* Required (§425): the owner agrees for the business, and the version is stored on both. */}
+      <label className="flex items-start gap-2.5 text-sm text-[var(--text-2)]">
+        <input
+          type="checkbox"
+          required
+          checked={acceptTerms}
+          onChange={(e) => setAcceptTerms(e.target.checked)}
+          className="mt-0.5 h-4 w-4 shrink-0 accent-[var(--brand-700)]"
+        />
+        <span>
+          I agree to the{" "}
+          <a href={legalPath("terms-of-service")} target="_blank" rel="noopener" className="underline underline-offset-2">
+            Terms
+          </a>{" "}
+          and have read the{" "}
+          <a href={legalPath("privacy-notice")} target="_blank" rel="noopener" className="underline underline-offset-2">
+            Privacy notice
+          </a>
+          . The trial is free and ends on its own; nothing renews unless you choose a paid plan.
+        </span>
+      </label>
       <TurnstileBox siteKey={turnstileSiteKey} onToken={setTurnstileToken} theme="light" />
       {error ? <AuthError>{error}</AuthError> : null}
       <button type="submit" disabled={loading} className={authButtonClass}>
         {loading ? "Sending…" : "Start my free trial"}
       </button>
-      <p className="text-center text-xs text-[var(--text-4)]">
-        By starting a trial you agree to Gitwork&rsquo;s{" "}
-        <a href="/terms" className="underline-offset-2 hover:underline">
-          terms
-        </a>{" "}
-        and{" "}
-        <a href="/privacy" className="underline-offset-2 hover:underline">
-          privacy policy
-        </a>
-        .
-      </p>
     </form>
   );
 }

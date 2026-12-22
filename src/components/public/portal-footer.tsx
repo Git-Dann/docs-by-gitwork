@@ -87,6 +87,10 @@ export function PortalFooter() {
         <Link href="/cookies" className="text-[12.5px] text-[#7c766a] transition-colors hover:text-[#403D38]">
           Cookies
         </Link>
+        {/* §425: Foundry's own privacy choices page (opt out of sale/sharing, GPC). */}
+        <Link href="/foundry/legal/privacy-choices" className="text-[12.5px] text-[#7c766a] transition-colors hover:text-[#403D38]">
+          Your privacy choices
+        </Link>
         {/* Staff sign-in. The client portal and the team sign-in are separate front
             doors, and someone from Gitwork landing here needs the other one. */}
         <Link href="/login" className="text-[12.5px] text-[#7c766a] transition-colors hover:text-[#403D38]">
