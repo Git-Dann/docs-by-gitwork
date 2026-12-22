@@ -37,7 +37,7 @@ export const STATUS_LABELS: Record<PrivacyRequestStatus, string> = {
 
 /**
  * One month, the UK and EU GDPR deadline (Article 12(3)), counted as 30 days to keep it simple and
- * never late. California allows 45 days (Cal. Civ. Code §1798.130(a)(2)); the shorter one is used
+ * never late. California allows 45 days (Cal. Civ. Code section 1798.130(a)(2)); the shorter one is used
  * for everyone.
  */
 export const PRIVACY_REQUEST_DUE_DAYS = 30;

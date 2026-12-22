@@ -107,7 +107,7 @@ export function listPlaceholders(markdown: string): string[] {
 
 /**
  * Global Privacy Control: a browser that sends `Sec-GPC: 1` is asking not to have the person's
- * data sold or shared. California treats it as a valid opt-out (CCPA regs §7025), as do Colorado
+ * data sold or shared. California treats it as a valid opt-out (CCPA regulations, section 7025), as do Colorado
  * and others. Only the exact value "1" counts, per the GPC specification.
  */
 export function gpcRequested(headers: Pick<Headers, "get">): boolean {

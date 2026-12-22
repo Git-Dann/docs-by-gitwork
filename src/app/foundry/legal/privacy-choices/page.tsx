@@ -13,7 +13,7 @@ export const metadata: Metadata = {
 
 /**
  * "Your privacy choices" (CLAUDE.md §425): the opt-out link California's regulations describe
- * (CCPA regs §7013, §7015). Foundry sells and shares nothing, so there is nothing to switch off,
+ * (CCPA regulations, sections 7013 and 7015). Foundry sells and shares nothing, so there is nothing to switch off,
  * but a request is still accepted and recorded. Reads `Sec-GPC` from this very request to tell the
  * visitor whether their browser is already asking.
  */
