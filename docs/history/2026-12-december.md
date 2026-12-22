@@ -7793,3 +7793,74 @@ Foundry is now sold to other businesses, so it needs its own privacy notice, ter
 - `/api/public/privacy-request` is listed in `PUBLIC_API_PATHS` individually, as the other `/api/public/*` routes are: the folder is not public as a whole.
 - Never run `prisma format` on this schema: it rewrites the whole file. The additions were made by hand.
 - Erasure is manual on purpose. It is not wired to the account deletion request, because a person can be the only owner of a business, and because "check it's them" is a human step.
+
+## §424 — Connecting a business's services in one click, and an easier first week
+
+**What changed.** For every business except Gitwork:
+
+- **One Connections page.** Settings → Integrations shows one card per service (Slack, Google,
+  Email sending, GitHub, Jira, AI). Each card has a mark, a plain status ("Connected to Acme's
+  Slack · 3 channels", "Needs reconnecting: access was revoked on 12 Dec", "Not available yet"),
+  what Foundry uses it for, and one button. Disconnect, and replacing a pasted Slack token, ask
+  first in a Modal. GitHub takes a pasted token, with **Create a token** opening GitHub with
+  `repo` and `read:org` ticked. AI says "Using Foundry's AI" when the platform keys are allowed,
+  otherwise takes a key and checks it by listing the provider's models. The older sections
+  (webhooks, Slack channels, own mail server, per-task models, Google Workspace) are under
+  **Advanced**. The URL and the rail row are unchanged. Pure card logic: `src/lib/connection-cards.ts`;
+  extra facts: `src/server/connections/overview.ts`, added to `/api/settings/connected-services`
+  only for a business. The one-line `ConnectedServicesSection` is gone; the cards replace it.
+- **Sign up with Google on `/signup`.** Business name, then Google. Its own OAuth route
+  (`/api/signup/google/start` and `/callback`, `src/server/billing/signup-google.ts`), on the
+  business Google client, never NextAuth. State is hashed, one use, 15 minutes and must match an
+  httpOnly cookie scoped to the callback; a nonce must come back in the ID token, which must be
+  Google's, for our client, unexpired, with a verified email that isn't `@gitwork.co.uk`. An email
+  that already has an account makes nothing and goes back to `/signup` with "You already have an
+  account. Sign in instead." Otherwise `createSignupBusiness` (split out of `completeSignup`,
+  `via: "signup-google"`, no password) makes the business, the owner's calendar and Drive are
+  connected from the same consent, and `/signup/google/finish` signs them in with the ordinary
+  `google-business` provider and opens `/app/welcome`.
+- **Reconnect alerts.** `/api/cron/connection-health` (07:20 daily, `deploy/crontab`, watched by
+  the cron watchdog) checks each business's live Slack (`auth.test`) and GitHub (`GET /user`),
+  marks a definite refusal NEEDS_RECONNECT, and tells the business's Super Admins once, in-app
+  (`integrations.needs_reconnect`) and by email, with a link to Settings. `WorkspaceConnection.alertedAt`
+  latches it; `saveConnection` clears it, so a reconnect then a new break alerts again. A Slack
+  removal (DISCONNECTED with a reason) counts; a person's own Disconnect doesn't. Gitwork is
+  never probed or alerted.
+- **Welcome and HQ.** The welcome page's connect and AI steps are the same cards, and a Slack or
+  Google round trip from there comes back to `/app/welcome` (`from=welcome` in the OAuth state,
+  `connectReturnPath`). HQ's checklist is now **Getting set up**: invite the team, connect Slack,
+  connect Google, first client, first document, branding (a step for a product the business
+  lacks is left out). It hides when done or when an Admin clicks **Hide this**
+  (`Workspace.setupChecklistDismissedAt`, `POST /api/workspace/getting-started`).
+
+**Checked, not changed.** Drive backup, the Backstage calendar and Commitments already use the
+business's own Google connection (§273). The client and document empty states already point to
+the next step. CRM sync and Pulse leads stay Gitwork-only.
+
+**Left out.** No alert for a person's own Google (it is theirs, and their card already says so) or
+a client's Jira (Portal already flags it on the client). The rail row keeps the name
+"Integrations" under the "Connections" group, to keep this change apart from other rail work.
+
+**Schema.** Additive: `Workspace.setupChecklistDismissedAt`, `WorkspaceConnection.alertedAt`.
+
+**Tests.** `src/lib/__tests__/connection-cards.test.ts`, `connection-health.test.ts`,
+`getting-started.test.ts`; `src/server/__tests__/connection-health-alerts.test.ts` (alerts once,
+not again, again after a reconnect, once when two runs overlap, never Gitwork, never for a
+person's own disconnect, a provider's bad minute changes nothing), `signup-google.test.ts`
+(cookie, single use, expiry, nonce, issuer, audience, expiry, verified email, Gitwork domain,
+existing account), `connect-return-path.test.ts`; Gitwork unchanged:
+`src/app/api/settings/connected-services/__tests__/route.test.ts`. Each was broken on purpose
+and seen to fail.
+
+**Traps.**
+- Sign up with Google needs a third redirect URI on the business Google client:
+  `<app>/api/signup/google/callback` (docs/setup/google-oauth.md).
+- The connect step on the welcome page needs `extras`; if they don't load it falls back to a link
+  to Settings, never an empty step.
+- A Slack error other than a dead-token one (`ratelimited`, a network failure) is "unknown" and
+  changes nothing, so a Slack outage can't alert every business.
+
+**Sign up with Google asks for the Terms too (§425).** Merged with §425's terms acceptance: the
+Google form has the same required box, `/api/signup/google/start` refuses without `acceptTerms=1`,
+and the version and time travel in the sign-in state to `createSignupBusiness`, which stores them
+on the owner and the business for both ways of signing up.

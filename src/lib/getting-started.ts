@@ -79,3 +79,50 @@ export function welcomeSteps(f: GettingStartedFacts): WelcomeStep[] {
     { id: "client", title: "Your first client", done: hq.get("client") === true },
   ];
 }
+
+/**
+ * HQ's "Getting set up" checklist (CLAUDE.md §424): what a business does in its first week.
+ * It replaces the four-step checklist above on HQ (that list still feeds the welcome page). Shown
+ * to the business's Admins until every step is done or someone dismisses it; never to Gitwork.
+ * A step for a product the business doesn't have is left out rather than shown undoable.
+ */
+export interface SetupFacts {
+  isHome: boolean;
+  dismissed: boolean;
+  hasLogo: boolean;
+  otherPeople: number;
+  pendingInvites: number;
+  slackConnected: boolean;
+  /** Anyone in the business has connected Google. */
+  googleConnected: boolean;
+  clients: number;
+  documents: number;
+  /** The business has Portal (clients) and Docs (documents). */
+  hasClientsModule: boolean;
+  hasDocsModule: boolean;
+}
+
+export type SetupStepId = "team" | "slack" | "google" | "client" | "document" | "branding";
+
+export interface SetupStep {
+  id: SetupStepId;
+  label: string;
+  href: string;
+  done: boolean;
+}
+
+export function setupSteps(f: SetupFacts): SetupStep[] {
+  const steps: (SetupStep | null)[] = [
+    { id: "team", label: "Invite your team", href: "/app/settings/people", done: f.otherPeople > 0 || f.pendingInvites > 0 },
+    { id: "slack", label: "Connect Slack", href: "/app/settings/integrations#connection-slack", done: f.slackConnected },
+    { id: "google", label: "Connect Google", href: "/app/settings/integrations#connection-google", done: f.googleConnected },
+    f.hasClientsModule ? { id: "client", label: "Add your first client", href: "/app/portal", done: f.clients > 0 } : null,
+    f.hasDocsModule ? { id: "document", label: "Create your first document", href: "/app/docs", done: f.documents > 0 } : null,
+    { id: "branding", label: "Set your branding", href: "/app/settings/general", done: f.hasLogo },
+  ];
+  return steps.filter((s): s is SetupStep => s !== null);
+}
+
+export function showSetupChecklist(f: SetupFacts): boolean {
+  return !f.isHome && !f.dismissed && setupSteps(f).some((s) => !s.done);
+}

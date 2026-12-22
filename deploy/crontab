@@ -72,6 +72,9 @@
 # Dispatch's library (CLAUDE.md §303): fetches again the links saved as sources of truth whose copy is
 # over a week old, at most 25 a run. A link that can't be fetched keeps its last good copy.
 50 4 * * * /opt/apps/foundry/run-cron.sh library-refresh >> /tmp/foundry-cron.log 2>&1
+# A business's own Slack and GitHub (CLAUDE.md §424): checked with the provider, and its Super Admins
+# told once per break when one needs reconnecting. Never Gitwork.
+20 7 * * * /opt/apps/foundry/run-cron.sh connection-health >> /tmp/foundry-cron.log 2>&1
 
 # Off-site, encrypted database backup (src/server/db-backup.ts). Does nothing until the
 # BACKUP_S3_* bucket and BACKUP_ENCRYPTION_KEY are set. Quiet hours, after the other dailies.

@@ -63,8 +63,15 @@ export interface SignupRequest {
   acceptTerms?: boolean;
 }
 
-/** Pure: a checked sign-up, or a SignupError naming what to fix. Exported for tests. */
-export function checkSignup(input: SignupRequest): { businessName: string; ownerName: string; email: string } {
+/**
+ * Pure: the business name, owner's name and email checked, or a SignupError naming what to fix.
+ * The password sign-up and Sign up with Google (§424) both go through it.
+ */
+export function checkSignupIdentity(input: { businessName: string; name: string; email: string }): {
+  businessName: string;
+  ownerName: string;
+  email: string;
+} {
   let plan: ReturnType<typeof planNewBusiness>;
   try {
     plan = planNewBusiness({ name: input.businessName, ownerName: input.name, ownerEmail: input.email });
@@ -77,10 +84,16 @@ export function checkSignup(input: SignupRequest): { businessName: string; owner
   if (businessSlug(plan.name) === HOME_WORKSPACE_SLUG || plan.name.trim().toLowerCase() === HOME_WORKSPACE_SLUG) {
     throw new SignupError("Choose a different business name.");
   }
+  return { businessName: plan.name, ownerName: plan.ownerName, email: plan.ownerEmail };
+}
+
+/** Pure: a checked sign-up, or a SignupError naming what to fix. Exported for tests. */
+export function checkSignup(input: SignupRequest): { businessName: string; ownerName: string; email: string } {
+  const checked = checkSignupIdentity(input);
+  if (input.acceptTerms !== true) throw new SignupError("Tick the box to agree to the Terms and confirm you have read the Privacy notice.");
   if (input.password.length < MIN_PASSWORD_LENGTH) throw new SignupError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
   if (input.password.length > 200) throw new SignupError("Use at most 200 characters.");
-  if (input.acceptTerms !== true) throw new SignupError("Tick the box to agree to the Terms and confirm you have read the Privacy notice.");
-  return { businessName: plan.name, ownerName: plan.ownerName, email: plan.ownerEmail };
+  return checked;
 }
 
 /** Step 1. Always resolves the same way for a valid form; throws SignupError for an invalid one. */
@@ -162,8 +175,38 @@ export async function completeSignup(token: string, password: string, now: Date 
   if (await prisma.user.findUnique({ where: { email: row.email }, select: { id: true } })) {
     return { ok: false, status: 409, error: "That email already has a Foundry account. Sign in instead." };
   }
+  const made = await createSignupBusiness({
+    email: row.email,
+    ownerName: payload.ownerName,
+    businessName: payload.businessName,
+    passwordHash: payload.passwordHash,
+    via: "signup",
+    now,
+    terms: payload.termsVersion
+      ? { version: payload.termsVersion, acceptedAt: payload.termsAcceptedAt ? new Date(payload.termsAcceptedAt) : now }
+      : null,
+  });
+  return { ok: true, email: made.email, workspaceId: made.workspaceId };
+}
 
-  const acceptedAt = payload.termsAcceptedAt ? new Date(payload.termsAcceptedAt) : now;
+/**
+ * Makes the business on a free trial, its owner (Super Admin) and their membership, then sends
+ * the welcome email. The caller has already proved the email: by the emailed link, or by Google
+ * saying it is verified (§424). `passwordHash` is null for an owner who signs in with Google.
+ */
+export async function createSignupBusiness(input: {
+  email: string;
+  ownerName: string;
+  businessName: string;
+  passwordHash: string | null;
+  via: "signup" | "signup-google";
+  now: Date;
+  /** The Terms the owner agreed to (§425); stored on them and on the business. */
+  terms?: { version: string; acceptedAt: Date } | null;
+}): Promise<{ email: string; workspaceId: string; userId: string }> {
+  const { now } = input;
+  const payload = { businessName: input.businessName, ownerName: input.ownerName };
+  const row = { email: input.email };
   const plan = await getDefaultPlan();
   const trialEndsAt = trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS);
   const workspace = await createBusinessWorkspace({
@@ -176,29 +219,29 @@ export async function completeSignup(token: string, password: string, now: Date 
     data: {
       email: row.email,
       name: payload.ownerName,
-      passwordHash: payload.passwordHash,
+      passwordHash: input.passwordHash,
+      ...(input.terms ? { termsAcceptedVersion: input.terms.version, termsAcceptedAt: input.terms.acceptedAt } : {}),
       memberships: { create: { workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] } },
-      ...(payload.termsVersion ? { termsAcceptedVersion: payload.termsVersion, termsAcceptedAt: acceptedAt } : {}),
     },
     select: { id: true, email: true, memberships: { select: { id: true } } },
   });
+  for (const m of user.memberships) await recomputeMember(m.id).catch(() => undefined);
   // The business accepted the Terms through its owner (§425).
-  if (payload.termsVersion) {
+  if (input.terms) {
     await prisma.workspace.update({
       where: { id: workspace.id },
-      data: { termsAcceptedVersion: payload.termsVersion, termsAcceptedAt: acceptedAt, termsAcceptedById: user.id },
+      data: { termsAcceptedVersion: input.terms.version, termsAcceptedAt: input.terms.acceptedAt, termsAcceptedById: user.id },
       select: { id: true },
     });
   }
-  for (const m of user.memberships) await recomputeMember(m.id).catch(() => undefined);
   await recordAuditEntry({
     workspaceId: workspace.id,
     actorId: user.id,
     action: "platform.workspace.created",
     target: `workspace.${workspace.slug}`,
-    after: { name: payload.businessName, slug: workspace.slug, ownerEmail: row.email, modules: workspace.modules, via: "signup", planId: plan?.id ?? null },
+    after: { name: payload.businessName, slug: workspace.slug, ownerEmail: row.email, modules: workspace.modules, via: input.via, planId: plan?.id ?? null },
   });
   // What to do first (§274). Never throws, so a mail failure can't undo the business.
   await sendWelcomeEmail({ workspaceId: workspace.id, to: user.email, ownerName: payload.ownerName, trialEndsAt });
-  return { ok: true, email: user.email, workspaceId: workspace.id };
+  return { email: user.email, workspaceId: workspace.id, userId: user.id };
 }

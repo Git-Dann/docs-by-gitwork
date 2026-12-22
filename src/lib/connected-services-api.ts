@@ -3,6 +3,7 @@
  * The browser side of /api/settings/connected-services and the connect routes.
  */
 import { apiFetch } from "@/lib/api";
+import type { ConnectionsExtras } from "@/lib/connection-cards";
 
 export interface ConnectedServicesResponse {
   isGitwork: boolean;
@@ -23,6 +24,8 @@ export interface ConnectedServicesResponse {
     tier: 1 | 2 | null;
   };
   github: { connected: boolean; login: string | null; detail: string | null; needsReconnect: boolean; lastError: string | null };
+  /** A business only (§424): the Connections cards' extra facts. Absent for Gitwork. */
+  extras?: ConnectionsExtras;
 }
 
 export function getConnectedServices(): Promise<ConnectedServicesResponse> {

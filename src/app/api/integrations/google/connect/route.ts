@@ -9,7 +9,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthedUser } from "@/server/auth/effective-user";
 import { assertNotGitworkGoogle } from "@/server/google-business-access";
-import { OAUTH_COOKIES, OAUTH_STATE_MINUTES, appBase, startOAuthState } from "@/server/connections/oauth-state";
+import { OAUTH_COOKIES, OAUTH_STATE_MINUTES, appBase, connectFrom, startOAuthState } from "@/server/connections/oauth-state";
 import { businessGoogleClientConfigured, googleBusinessAuthorizeUrl } from "@/server/google-business-oauth";
 import { fromError } from "@/lib/api-response";
 
@@ -25,7 +25,14 @@ export async function GET(req: NextRequest) {
     if (!businessGoogleClientConfigured()) {
       return back(`google_error=${encodeURIComponent("Google isn't set up on this server yet.")}`);
     }
-    const state = await startOAuthState({ provider: "google", workspaceId: user.workspaceId, userId: user.id });
+    // `from=welcome` brings them back to the welcome page when it's done (§424).
+    const from = connectFrom(req.nextUrl.searchParams.get("from"));
+    const state = await startOAuthState({
+      provider: "google",
+      workspaceId: user.workspaceId,
+      userId: user.id,
+      ...(from ? { payload: { from } } : {}),
+    });
     const res = NextResponse.redirect(googleBusinessAuthorizeUrl(state, user.email));
     res.cookies.set(OAUTH_COOKIES.google.name, state, {
       httpOnly: true,

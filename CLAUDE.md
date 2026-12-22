@@ -1203,3 +1203,4 @@ be resolved by reading. Do not renumber either one.
 - **§420** — Businesses: a page each, support with consent, help requests, and delete with 30 days to change your mind
 - **§421** — Payments: every invoice and payment in one place, and the controls to change them
 - **§425** — Foundry's own legal pages, cookie consent, and people's data rights
+- **§424** — Connecting a business's services in one click, and an easier first week

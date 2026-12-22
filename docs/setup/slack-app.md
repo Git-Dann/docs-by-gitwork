@@ -60,15 +60,20 @@ Then run the deploy: GitHub → **Actions → Build, Push & Deploy → Run workf
 deploy copies the three keys onto the server.
 
 ## 5. Check it works
-1. In a test business (not Gitwork), open **Settings → Integrations → Slack** and click
-   **Add to Slack**.
+1. In a test business (not Gitwork), open **Settings → Integrations**. On the **Slack** card,
+   click **Connect**.
 2. Pick a Slack workspace you own and click **Allow**.
-3. You land back in Foundry with Slack shown as connected, naming the Slack workspace.
+3. You land back in Foundry with the card saying "Connected to <your Slack>'s Slack". Once
+   Foundry posts to channels it adds "· 3 channels".
 4. In that Slack workspace, invite the bot to a channel (`/invite @Foundry`) and mention it. It
    should answer.
 
-If **Add to Slack** is greyed out with "Slack isn't set up on this server yet", step 4 hasn't
-reached the server: check the three secrets and re-run the deploy.
+If the Slack card says **Not available yet**, step 4 hasn't reached the server: check the three
+secrets and re-run the deploy.
+
+To disconnect, click **Disconnect** on the card and confirm. If someone removes the app from inside
+Slack instead, the card says "Needs reconnecting" and the business's Super Admins get one alert;
+**Reconnect** on the card puts it back.
 
 ## 6. Optional: list it in the Slack Marketplace
 Only worth it once you want businesses to find Foundry from inside Slack. Slack reviews every

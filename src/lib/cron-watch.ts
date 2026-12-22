@@ -38,6 +38,7 @@ export const CRON_MAX_GAP: Readonly<Record<string, number>> = {
   "privacy-retention": 26 * HOUR,
   // §303: Dispatch's library links, fetched again daily when over a week old.
   "library-refresh": 26 * HOUR,
+  "connection-health": 26 * HOUR,
   "analytics-snapshot": 26 * HOUR,
   "embed-conversations": 26 * HOUR,
   // §364: Dispatch's test questions, nightly.
