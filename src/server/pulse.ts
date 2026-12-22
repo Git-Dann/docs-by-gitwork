@@ -340,18 +340,30 @@ export async function getProjectScans(
  * up at 100s of clients. Standalone scans with no client are grouped by target.
  * Pre-sorted by attention: alerting first, then lowest current score, then recency.
  */
-export async function getPulsePortfolio(workspaceId: string, params?: { clientIds?: string[] | null }): Promise<import("@/types/pulse").PulsePortfolioEntry[]> {
+export async function getPulsePortfolio(
+  workspaceId: string,
+  params?: { clientIds?: string[] | null; triggeredByUserId?: string | null },
+): Promise<import("@/types/pulse").PulsePortfolioEntry[]> {
   const workspace = await prisma.workspace.findFirst({
     where: { id: workspaceId },
     select: { id: true },
   });
   if (!workspace) return [];
 
+  // Same scoping as `listPulseScans`: an assigned client, OR a scan this person ran. Without
+  // the second half a scoped viewer's own standalone scans were missing from the overview
+  // while the scan list showed them.
+  const mine = params?.triggeredByUserId;
+  const scopedByClient =
+    params?.clientIds != null
+      ? { clientId: { in: params.clientIds.length ? params.clientIds : ["__none__"] } }
+      : null;
+
   const [scans, monitors] = await Promise.all([
     prisma.pulseScan.findMany({
       where: {
         workspaceId: workspace.id,
-        ...(params?.clientIds ? { clientId: { in: params.clientIds.length ? params.clientIds : ["__none__"] } } : {}),
+        ...(scopedByClient ? (mine ? { OR: [scopedByClient, { triggeredByUserId: mine }] } : scopedByClient) : {}),
       },
       include: { client: { select: { name: true } } },
       orderBy: { createdAt: "desc" },
@@ -363,10 +375,12 @@ export async function getPulsePortfolio(workspaceId: string, params?: { clientId
   ]);
 
   // Monitor status indexed by target key (OR-combined when several watch one target).
+  // ⚠️ Keyed with the same `targetKey` rule as the scans below. It used to be the lower-cased
+  // raw URL, which never equals a `url:host/path` scan key, so every entry's monitor was null.
   const monitorByTarget = new Map<string, { active: boolean; alerting: boolean }>();
   for (const m of monitors) {
-    const key = (m.inputUrl ?? m.inputGithubRepo ?? "").toLowerCase().trim();
-    if (!key) continue;
+    if (!m.inputUrl && !m.inputGithubRepo) continue;
+    const key = targetKey({ inputUrl: m.inputUrl, inputGithubRepo: m.inputGithubRepo, projectName: "" });
     const prev = monitorByTarget.get(key) ?? { active: false, alerting: false };
     prev.active = prev.active || m.isActive;
     // alertThreshold is a drop-tolerance: a low last score means the watched target is unhealthy.
@@ -843,20 +857,23 @@ export async function createPulseScanRecord(input: {
   // the app the user linked rather than a website called `apps.apple.com`.
   const platform = input.inputType === "URL" ? resolveScanPlatform(input.inputUrl, input.platform) : input.platform;
 
+  // The newest completed scan of the same target, matched with the shared `targetKey` rule.
+  // It matched the raw URL exactly, so `example.com/` had no previous score after a scan of
+  // `Example.com`, while the project list and history called them one project.
+  const newTargetKey = targetKey({ inputUrl: input.inputUrl ?? null, inputGithubRepo: input.inputGithubRepo ?? null, projectName: input.projectName });
   const previousScan = input.inputType !== "FREE_TEXT"
-    ? await prisma.pulseScan.findFirst({
+    ? (await prisma.pulseScan.findMany({
         where: {
           workspaceId: workspace.id,
           status: "COMPLETED",
-          ...(input.inputType === "URL" && input.inputUrl ? { inputUrl: input.inputUrl } : {}),
-          ...(input.inputType === "GITHUB_REPO" && input.inputGithubRepo ? { inputGithubRepo: input.inputGithubRepo } : {}),
+          inputType: input.inputType,
           // Like for like: a scan graded as an iOS app's website is not comparable with a
           // web-app scan of the same URL — different checks, different score.
           ...(platform ? { platform } : {}),
         },
         orderBy: { createdAt: "desc" },
-        select: { healthScore: true },
-      })
+        select: { healthScore: true, inputUrl: true, inputGithubRepo: true, projectName: true },
+      })).find((s) => targetKey(s) === newTargetKey) ?? null
     : null;
 
   // A name Pulse made up for a store link (the store's host) becomes the readable
@@ -1137,6 +1154,15 @@ async function runAnalysisAsWorkspace(
   },
   aiConfig: { provider: "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL"; apiKey: string | null; model: string; baseUrl: string | null },
 ) {
+  // This run's identity: the scan's `startedAt` when it began. Retry stamps a new
+  // `startedAt` on the same row, so a run that was cancelled and then retried can tell
+  // it has been superseded. Without this, Cancel → Retry let the OLD run (still working
+  // in the background) write its checks into the retried scan and mark it COMPLETED.
+  // Every write below is conditional on the scan still being RUNNING for THIS run.
+  // (Exact Date equality is safe: `startedAt` is a Prisma DateTime, stored as timestamp(3).)
+  let runStartedAt: Date | undefined;
+  const thisRun = (): Prisma.PulseScanWhereInput => ({ id: scanId, status: "RUNNING", ...(runStartedAt ? { startedAt: runStartedAt } : {}) });
+  const isCurrentRun = async () => (await prisma.pulseScan.count({ where: thisRun() })) > 0;
   try {
     // Guard: if a previous runAnalysis for this scan is somehow still running,
     // bail out early rather than corrupting results with double-writes.
@@ -1145,6 +1171,7 @@ async function runAnalysisAsWorkspace(
       select: { status: true, startedAt: true, targetMarkets: true, workspaceId: true, projectName: true },
     });
     if (staleScan && staleScan.status !== "RUNNING") return;
+    runStartedAt = staleScan?.startedAt;
     const workspaceId = staleScan?.workspaceId;
     // The platform the scan RUNS and is REPORTED as. See createPulseScanRecord.
     const platform = input.inputType === "URL" ? resolveScanPlatform(input.inputUrl, input.platform) : input.platform;
@@ -1158,8 +1185,8 @@ async function runAnalysisAsWorkspace(
     // (maxDuration = 300s, so at 4 min we've used 80% of the budget already.)
     const staleLimitMs = 4 * 60 * 1000;
     if (staleScan && Date.now() - staleScan.startedAt.getTime() > staleLimitMs) {
-      await prisma.pulseScan.update({
-        where: { id: scanId },
+      await prisma.pulseScan.updateMany({
+        where: thisRun(),
         data: {
           status: "FAILED",
           completedAt: new Date(),
@@ -1174,6 +1201,8 @@ async function runAnalysisAsWorkspace(
     // Run the AI-FREE deterministic core, persisting each wave of checks as it
     // lands so SSE clients fill in live. AI is fully decoupled and runs AFTER.
     const persistChecks = async (batch: PulseScanCheckInput[]) => {
+      // A cancelled (or cancelled-then-retried) scan is no longer this run's to write to.
+      if (!(await isCurrentRun())) return;
       await prisma.pulseScanCheck.createMany({
         data: batch.map((check) => ({
           scanId,
@@ -1252,12 +1281,12 @@ async function runAnalysisAsWorkspace(
       // filing it as WEB_APP made the report, the AI write-up and the benchmark describe a
       // website. The selection is still visible in the coverage note.
       if (executedPlatform && executedPlatform !== platform) {
-        await prisma.pulseScan.update({ where: { id: scanId }, data: { platform: executedPlatform } });
+        await prisma.pulseScan.updateMany({ where: thisRun(), data: { platform: executedPlatform } });
       }
       // A store link: file the scan under the app's own name once the listing says it.
       if (lite.appName && input.inputUrl && isPlaceholderStoreName(projectName, input.inputUrl)) {
         projectName = lite.appName;
-        await prisma.pulseScan.update({ where: { id: scanId }, data: { projectName } });
+        await prisma.pulseScan.updateMany({ where: thisRun(), data: { projectName } });
       }
     }
 
@@ -1307,10 +1336,8 @@ async function runAnalysisAsWorkspace(
     // Mark the deterministic phase done. status stays RUNNING — the UI now shows
     // the full checks view + a "checks complete, AI analysis running" state,
     // instead of waiting for the LLM. Browser/PSI checks are already persisted.
-    const beforeAnalyse = await prisma.pulseScan.findUnique({ where: { id: scanId }, select: { status: true } });
-    if (beforeAnalyse?.status !== "RUNNING") return;
-    await prisma.pulseScan.update({
-      where: { id: scanId },
+    const checksDone = await prisma.pulseScan.updateMany({
+      where: thisRun(),
       data: {
         healthScore: isDescription ? null : healthScore,
         checksCompletedAt: new Date(),
@@ -1321,6 +1348,7 @@ async function runAnalysisAsWorkspace(
         scoreBreakdown: isDescription ? Prisma.JsonNull : (scoreBreakdown as unknown as Prisma.InputJsonValue),
       },
     });
+    if (checksDone.count === 0) return; // cancelled, or superseded by a retry
 
     // Wave D1 — Visual Quality scan (best-effort). Kick off now so its screenshot +
     // vision call run concurrently with the AI synthesis below; awaited before the
@@ -1472,11 +1500,11 @@ async function runAnalysisAsWorkspace(
 
     // Phase 2: persist AI analysis and mark COMPLETED. Deterministic checks +
     // browser/PSI checks were already persisted incrementally in the CHECKS phase.
-    const current = await prisma.pulseScan.findUnique({
-      where: { id: scanId },
+    const current = await prisma.pulseScan.findFirst({
+      where: thisRun(),
       select: { status: true, workspaceId: true, workspace: { select: { pulsePricingConfig: true } } },
     });
-    if (current?.status !== "RUNNING") return;
+    if (!current) return;
 
     // Deterministic dev-tier pricing bands from the AI effort estimate (GBP, rate-card-grounded).
     let pricingBands: PricingBand[] = [];
@@ -1488,8 +1516,8 @@ async function runAnalysisAsWorkspace(
       ).catch(() => []);
     }
 
-    await prisma.pulseScan.update({
-      where: { id: scanId },
+    const completed = await prisma.pulseScan.updateMany({
+      where: thisRun(),
       data: {
         status: "COMPLETED",
         completedAt: new Date(),
@@ -1504,6 +1532,7 @@ async function runAnalysisAsWorkspace(
         agentData: { codeInsights, codeHealth, deployInsights, browserInsights, visualInsights, aiError: aiError ?? undefined } as unknown as Prisma.InputJsonValue,
       },
     });
+    if (completed.count === 0) return; // cancelled or retried while the AI was running
 
     // Closed-loop proof: if the previous scan of this same target had a Starter linked, record
     // the before→after score delta. Best-effort — recordStarterOutcomeIfApplicable never throws.
@@ -1558,8 +1587,7 @@ async function runAnalysisAsWorkspace(
       console.warn("[pulse] scan-completed push failed", pushError);
     }
   } catch (error) {
-    const current = await prisma.pulseScan.findUnique({ where: { id: scanId }, select: { status: true } });
-    if (current?.status !== "RUNNING") return;
+    if (!(await isCurrentRun())) return;
 
     const httpStatus = (error as { status?: number })?.status;
     let errorCode = "ANALYSIS_FAILED";
@@ -1575,8 +1603,8 @@ async function runAnalysisAsWorkspace(
       message = error instanceof Error ? error.message : "Unknown error";
     }
 
-    await prisma.pulseScan.update({
-      where: { id: scanId },
+    const failed = await prisma.pulseScan.updateMany({
+      where: thisRun(),
       data: {
         status: "FAILED",
         completedAt: new Date(),
@@ -1584,6 +1612,7 @@ async function runAnalysisAsWorkspace(
         errorMessage: message,
       },
     });
+    if (failed.count === 0) return;
 
     // Push notification for scan failure — best-effort, same audience logic.
     try {

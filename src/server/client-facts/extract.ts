@@ -232,7 +232,15 @@ async function extractSource(workspaceId: string, type: FactSourceType, source: 
   const prompt = buildExtractionPrompt({ clientName: client.name, source: { type, title: source.title, date: source.sourceDate, text: source.text! }, current });
   const raw = await complete(prompt);
   const shown = new Map(current.map((f) => [f.id, f]));
-  const extracted = parseExtraction(parseJsonObject<unknown>(raw), new Set(shown.keys()));
+  const parsed = parseJsonObject<unknown>(raw);
+  // Garbled or cut-off output parses to null (or to something with no items list). Treating that
+  // as "no facts" would delete this source's live facts and remember it as read, so they'd never
+  // come back. Throw instead: the caller stops here and the source is read again next run. A real
+  // {"items": []} still clears.
+  if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { items?: unknown }).items)) {
+    throw new Error("The model's reply wasn't the expected JSON; this source's facts were left as they were.");
+  }
+  const extracted = parseExtraction(parsed, new Set(shown.keys()));
   // A line someone hid as wrong isn't brought back by reading the same source again.
   const hidden = new Set(own.filter((f) => f.hiddenAt).map((f) => normaliseFactText(f.text)));
   const keep = extracted.filter((f) => !hidden.has(normaliseFactText(f.text)));

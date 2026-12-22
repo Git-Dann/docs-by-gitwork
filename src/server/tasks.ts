@@ -1184,6 +1184,8 @@ export async function updateTask(
       itemType: true,
       productCardId: true,
       flaggedAt: true,
+      blockedReason: true,
+      blockedAt: true,
     },
   });
   if (!existing) throw new ForbiddenError("Task not found");
@@ -1265,10 +1267,17 @@ export async function updateTask(
   if (input.blockedReason !== undefined) {
     const reason = input.blockedReason?.trim() || null;
     data.blockedReason = reason;
-    // Stamp blockedAt when newly blocking; clearing the block wipes the timestamp AND the
+    // Stamp blockedAt only when newly blocking: re-saving a task that was already blocked must
+    // not make it look blocked since just now. Clearing the block wipes the timestamp AND the
     // client's response (fresh slate — no stale reply lingering on an unblocked task).
     if (reason) {
-      data.blockedAt = new Date();
+      if (!existing.blockedAt) data.blockedAt = new Date();
+      // A changed question needs a fresh answer: the client's reply was to the old wording.
+      // The task was blocked all along, so blockedAt stays as it was.
+      if (reason !== (existing.blockedReason?.trim() || null)) {
+        data.blockedResponse = null;
+        data.blockedResponseAt = null;
+      }
     } else {
       data.blockedAt = null;
       data.blockedResponse = null;

@@ -14,10 +14,8 @@
 
 import {
   isApnsConfigured,
-  sendApns,
   type ApnsFailureReason,
   type ApnsPayload,
-  type ApnsSendResult,
   APNS_MAX_PAYLOAD_BYTES,
 } from "./apns";
 import {

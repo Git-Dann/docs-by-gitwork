@@ -8178,7 +8178,133 @@ The check lives in `src/server/support-channels/imap-hosts.ts`, apart from `imap
 `support.ts` can use it without loading imapflow. Its tests (`imap-hosts.test.ts`) were proved by
 removing the sync and reply checks: both of those tests failed.
 
-**Still open.** The check resolves the name once, and imapflow and nodemailer resolve it again
-when they connect, so a name whose DNS changes in between could still reach a private address.
-Closing that means connecting to the checked address itself, which is a larger change to both
-libraries' setup.
+**Closed since (#1180).** The check used to resolve the name once, and imapflow and nodemailer
+resolved it again when they connected, so a name whose DNS changed in between could still reach a
+private address. Sync and reply now go through `pinOutboundHost` (`src/server/outbound-url.ts`):
+it checks the host and returns the address it checked, and both libraries connect to that address
+with the name passed as the TLS `servername`, so the certificate is still checked against the
+name. The save-time check stays in `imap-hosts.ts`.
+
+## §430 — A quality pass: forty-odd correctness fixes, CodeQL and Dependabot, and a README that describes Foundry
+
+A whole-repo review for correctness, not security this time (§428 had just covered that), split
+eight ways: Pulse, Docs and Press, Portal and the wiki, Dispatch and AI, Backstage and My work,
+billing and the platform console, scheduled work, and Studio with the shared fetch helpers. Every
+finding was read against its callers before it was fixed, and each fix has a test that fails
+without it. What changed, by area:
+
+1. **Billing.**
+   - Restoring a deleted business as a trial worked only for a complimentary one. A business whose
+     subscription the deletion had cancelled came back half-restored and read-only. The restore
+     now plans its billing first (`planRestoreBilling`) and writes everything in one update,
+     dropping the dead subscription id so the owner can pay again.
+   - Events for an old subscription no longer overwrite the live one
+     (`isStaleSubscriptionEvent`): a re-subscribed business was set CANCELED when its old
+     subscription ended.
+   - A card-first sign-up that failed after its business existed gave the claim back, and
+     Stripe's retry made a second business. The claim now stays once the business exists.
+   - In-app Checkout applies the plan chosen in Settings (the check looked for sign-up events,
+     which never reach it).
+   - An invoice or charge that arrives before its sign-up finishes is retried by Stripe for a day
+     instead of being dropped.
+   - A late "open" event can't reopen a paid or void invoice.
+   - A one-off discount keeps a standing coupon (`keepDiscounts`).
+   - A refund that fails after being stored as pending stops counting as money back.
+   - Money's billing list keeps the newest 2,000 suite documents, not the oldest.
+2. **Docs and Press.**
+   - `documentNumber` is unique across every business but counted per business, so a second
+     business's first document collided with Gitwork's. A stopgap (`createWithDocumentNumber`)
+     retries past a number another business holds; the real fix is in "Not done" below.
+   - Editors without `docs.viewCosts` got costs back from autosave, Duplicate and a single
+     version. All three now blank them.
+   - A duplicated invoice was counted twice in Money. A copy keeps its priced lines (§409) but an
+     invoice or credit note loses its suite marker, paid and due dates; a copied quote stays a
+     quote (`metadataForCopy`).
+   - The DocuSeal send and the completion email close their headless browser.
+   - Re-sending a Blocks document for signature revokes the request in flight and starts a
+     fresh one, so changed signers are used.
+   - The old `timeline` and `costing` routes go through `updateDocument`, so they respect the
+     sent and signed locks and keep payment-schedule links.
+   - A document can only be linked to a client in its own business, and a comment can only reply
+     within its own document.
+   - Marking an invoice paid twice keeps the first paid date.
+3. **Pulse.**
+   - The live scan stream stops polling when the browser leaves (it polled every 2s forever).
+   - Cancel then Retry no longer lets the old run write into the new one: every write is tied to
+     the run's `startedAt`.
+   - Pulse Overview matches monitors to scans by `targetKey`, so monitors and alerts show, and
+     it includes the viewer's own scans, as the scan list does. The previous score and a
+     monitor's platform match by `targetKey` too.
+   - A monitor that fails is stamped before it runs, so three failing monitors can't starve the
+     rest.
+   - The fix agent's branch is unique per run and a GitHub failure is reported, not swallowed.
+   - The public scan's last progress write can't overwrite its final result.
+   - Re-analysing anything but a completed scan is a 409, not a 500. Running the browser checks
+     needs the manage permission and reports the checks it actually added.
+4. **Dispatch and AI.**
+   - Anthropic cache reads were priced as free, so the AI budget's hard stop (§376) ran late.
+     Usage now counts input including cache reads for every provider, and totals no longer
+     count cached tokens twice.
+   - A reply cut off mid tool call no longer leaves the chat broken for good
+     (`withoutUnansweredCalls`).
+   - A garbled facts reply no longer deletes a source's facts (§374).
+   - A failing embedding key no longer stops deleted records being swept from search.
+   - Closing the Dispatch panel mid-answer no longer loses the answer, and the browser gets a
+     plain error, not raw server text.
+5. **Backstage and My work.**
+   - A one-day half day counts as half a day.
+   - A leave edit can't put the end before the start (400).
+   - Half days across the leave-year boundary count in the right year.
+   - Two approvers deciding at once can't both win.
+   - Weekends and bank holidays aren't staffing conflicts.
+   - Ticking a repeating to-do twice at once makes one next occurrence, not two.
+   - Today's done list uses the local day, so an item ticked just after midnight in BST stays
+     on it.
+6. **Portal, the wiki and tasks.**
+   - Promoting a request checks its assignees belong to the business (§355).
+   - Promoting twice at once makes one task.
+   - Editing a blocker's question keeps "blocked since" and clears the client's answer to the
+     old question.
+   - A changelog entry added as approved gets its approval date.
+7. **Scheduled work.**
+   - The Curator ran fortnightly: "due" now allows six hours' slack.
+   - Suspended businesses no longer get monitor-stopped, certificate or domain alerts.
+   - Overlapping monitor runs claim each monitor before probing it, so an outage alerts once.
+   - `runOnce` no longer turns a slow but successful backup into a 500.
+   - The Drive backup can't be starved by documents that always fail.
+   - A failed Care alert latch is logged.
+8. **Studio and the fetch helpers.**
+   - Number fields clamp on blur, not every keystroke ("24" in a min-8 field gave 84).
+   - Clicking a layer no longer wipes redo.
+   - Canvas shortcuts don't fire in a select or behind an open dialog.
+   - A picture that finishes loading late no longer writes back an old design.
+   - An HTML error page (an nginx 502) shows "Request failed: 502", not a JSON parse error
+     (`readJsonBody`).
+
+**Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
+"still open" note is closed.
+
+**The repo.**
+- **CI:** CodeQL runs on every PR, on `main` and weekly (`.github/workflows/codeql.yml`; results in
+  the Security tab, not blocking). Dependabot opens one grouped PR a week for minor and patch npm
+  updates and a monthly one each for Actions and the Docker base image; majors are ignored on
+  purpose.
+- **New files:** `SECURITY.md`, a PR template and `.editorconfig`.
+- **README:** rewritten. It described the first proposal MVP on Next.js 16 and the long-gone
+  `gitwork_api_session` cookie.
+- **Lint:** the 41 warnings are cleared. ESLint now ignores a leading `_` on purpose-unused names.
+- **Types:** the auth callbacks' `as any` casts are gone (the session fields are typed in
+  `src/types/auth.ts`).
+- **Removed or moved:** a stray `.tmp-lite.ts`, two screenshots, and a `playwright-core` symlink
+  into a deleted temp folder are removed from the root. The three old build prompts moved to
+  `docs/prompts/`.
+
+**Not done: Dan's calls.**
+- **Document numbers.** The real fix is `@@unique([workspaceId, documentNumber])`, which drops a
+  constraint, so it must be applied by hand before it merges (§2).
+- **Seats.** `syncBillingSeats` sets Stripe's quantity to the active members. A business that
+  paid for more seats is cut back on its first team change. Decide which is right.
+- **Expenses.** Any review status can follow any other, so a rejected expense can be marked
+  reimbursed. Decide the allowed moves.
+- **Subscription event order.** Stripe events can arrive out of order. Ordering them needs a
+  stored "last applied" time on the workspace (a schema change).

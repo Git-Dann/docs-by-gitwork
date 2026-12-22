@@ -93,13 +93,27 @@ function computeWorkingDays(
     if (!isNonWorkingDay(d, countryCode)) count += 1;
   }
   if (count === 0) return 0;
-  if (halfDayStart) count -= 0.5;
-  if (halfDayEnd && days.length > 1) count -= 0.5;
-  if (halfDayEnd && days.length === 1 && halfDayStart) {
-    // Single-day request with both half flags doesn't make sense; clamp at 0.
-    count = Math.max(count, 0);
+  if (days.length === 1) {
+    // One day: either half flag makes it a half day. Both flags on one day still means half a
+    // day, not none; and halfDayEnd alone used to be ignored here, counting a full day.
+    if (halfDayStart || halfDayEnd) count -= 0.5;
+    return Math.max(0, count);
   }
+  if (halfDayStart) count -= 0.5;
+  if (halfDayEnd) count -= 0.5;
   return Math.max(0, count);
+}
+
+/** Exported only so the half-day arithmetic can be unit-tested. */
+export const computeWorkingDaysForTest = computeWorkingDays;
+
+/** A leave edit that makes no sense (the end before the start). `fromError` sends `status`. */
+export class LeaveInputError extends Error {
+  status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = "LeaveInputError";
+  }
 }
 
 function displayName(u: { name: string | null; email: string }): string {
@@ -410,6 +424,15 @@ export async function updateLeaveRequest(
     throw new ForbiddenError("Cannot change your own leave once it has been decided");
   }
 
+  // Check the dates as they'll be after the edit, not only what was sent: a PATCH of just
+  // the end date can otherwise put it before the existing start, and the request then counts
+  // as zero days.
+  const nextStart = input.startDate !== undefined ? new Date(input.startDate) : existing.startDate;
+  const nextEnd = input.endDate !== undefined ? new Date(input.endDate) : existing.endDate;
+  if (nextEnd.getTime() < nextStart.getTime()) {
+    throw new LeaveInputError("The end date can't be before the start date.");
+  }
+
   const row = await prisma.leaveRequest.update({
     where: { id },
     data: {
@@ -484,14 +507,22 @@ export async function approveLeaveRequest(
     throw new ForbiddenError("Only pending requests can be approved");
   }
 
-  const row = await prisma.leaveRequest.update({
-    where: { id },
+  // Only while it's still pending: two approvers deciding at once both pass the check above,
+  // and without this the second silently overwrites the first decision (and notifies twice).
+  const decided = await prisma.leaveRequest.updateMany({
+    where: { id, workspaceId: user.workspaceId, status: "PENDING" },
     data: {
       status: "APPROVED",
       approvedById: user.id,
       approvedAt: new Date(),
       rejectionNote: note ?? null,
     },
+  });
+  if (decided.count === 0) {
+    throw new ForbiddenError("This request has already been decided");
+  }
+  const row = await prisma.leaveRequest.findFirstOrThrow({
+    where: { id, workspaceId: user.workspaceId },
     include: {
       user: { select: { id: true, name: true, email: true, avatarUrl: true } },
       approvedBy: { select: { id: true, name: true, email: true } },
@@ -531,14 +562,22 @@ export async function rejectLeaveRequest(
     throw new ForbiddenError("Only pending requests can be rejected");
   }
 
-  const row = await prisma.leaveRequest.update({
-    where: { id },
+  // Only while it's still pending: two approvers deciding at once both pass the check above,
+  // and without this the second silently overwrites the first decision (and notifies twice).
+  const decided = await prisma.leaveRequest.updateMany({
+    where: { id, workspaceId: user.workspaceId, status: "PENDING" },
     data: {
       status: "REJECTED",
       approvedById: user.id,
       approvedAt: new Date(),
       rejectionNote: note ?? null,
     },
+  });
+  if (decided.count === 0) {
+    throw new ForbiddenError("This request has already been decided");
+  }
+  const row = await prisma.leaveRequest.findFirstOrThrow({
+    where: { id, workspaceId: user.workspaceId },
     include: {
       user: { select: { id: true, name: true, email: true, avatarUrl: true } },
       approvedBy: { select: { id: true, name: true, email: true } },
@@ -620,7 +659,15 @@ export async function getLeaveAllowance(
     // Clamp to the holiday year
     const start = r.startDate < yearStart ? yearStart : r.startDate;
     const end = r.endDate > yearEnd ? yearEnd : r.endDate;
-    const days = computeWorkingDays(start, end, r.halfDayStart, r.halfDayEnd, country);
+    // A half day belongs to the end it's on: once that end is clamped off into the other
+    // holiday year, its half day is that year's, not this one's.
+    const days = computeWorkingDays(
+      start,
+      end,
+      r.halfDayStart && r.startDate >= yearStart,
+      r.halfDayEnd && r.endDate <= yearEnd,
+      country,
+    );
     if (r.status === "APPROVED") used += days;
     else if (r.status === "PENDING") pending += days;
   }
@@ -1156,10 +1203,14 @@ export async function getStaffingAlerts(
 
   // 3) Conflict cards — 2+ members off on the same working day.
   const dayToUsers = new Map<string, Array<{ id: string; name: string }>>();
+  const countryByUser = new Map<string, string>(members.map((m) => [m.userId, m.countryCode] as const));
   for (const lr of approvedLeave) {
     const days = eachDay(lr.startDate, lr.endDate);
     for (const d of days) {
       if (d < fromDate || d > toDate) continue;
+      // Weekends and the person's own bank holidays aren't days they'd otherwise be working,
+      // so two people "off" on a Saturday is not a staffing conflict.
+      if (isNonWorkingDay(d, countryByUser.get(lr.userId) ?? "GB")) continue;
       const key = d.toISOString().slice(0, 10);
       const list = dayToUsers.get(key) ?? [];
       if (!list.find((u) => u.id === lr.user.id)) {

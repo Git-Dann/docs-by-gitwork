@@ -154,7 +154,7 @@ import { proposalListSelectFor, serializeProposalListItem } from "@/server/propo
 import { listClientMeetings, reassignMeetingClient } from "@/server/meetings";
 import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
-import { allocateDocumentNumber, updateDocument } from "@/server/documents";
+import { createWithDocumentNumber, updateDocument } from "@/server/documents";
 import { prisma } from "@/lib/prisma";
 import { createRelease, deleteRelease, listReleases, updateRelease } from "@/server/releases";
 import { createProject, getClientProject, listClientProjects } from "@/server/projects";
@@ -3321,50 +3321,53 @@ const TOOLS: ToolDef[] = [
       const { user: defaultUser } = await ensureBaseRecords();
       // Another business's document names it, not Gitwork (§271). No-op for Gitwork.
       const { identity, docTheme } = await loadWorkspaceBrand(workspaceId);
-      const documentNumber = await allocateDocumentNumber(workspaceId, "PRESS");
-      let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
-        title: parsed.title,
-        clientName,
-        documentNumber,
-        // The business's own cover style when the caller named none (§423). Gitwork has no theme.
-        cover: pressCoverFor(parsed.pressCover, docTheme),
-        identity,
-        theme: docTheme,
-      }));
-      if (parsed.content?.trim()) {
-        try {
-          bytes = setPressBody(new Uint8Array(bytes), parsed.content, pressBodyOptions(identity, docTheme));
-        } catch (refusal) {
-          if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
-          throw refusal;
-        }
-        if (bytes.byteLength > MAX_PRESS_BYTES) {
-          throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
-        }
-      }
-
-      const document = await prisma.document.create({
-        data: {
-          workspaceId,
-          // Ownership traces to the MCP user, so audit trails attribute correctly.
-          ownerId: user.id ?? defaultUser.id,
-          documentType: "PRESS",
-          documentNumber,
-          pressDoc: Buffer.from(bytes),
-          status: "DRAFT",
+      // The number is printed in the Word file, so the file is built inside the retry, which steps
+      // past a number another business already holds (see `createWithDocumentNumber`).
+      const document = await createWithDocumentNumber(workspaceId, "PRESS", async (documentNumber) => {
+        let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
           title: parsed.title,
-          productName: parsed.productName,
           clientName,
-          clientId,
-          summary: "",
-          version: "v1.0",
-          metadata: {
-            ...DEFAULT_PROPOSAL_METADATA,
-            client: clientName ?? DEFAULT_PROPOSAL_METADATA.client,
-            owner: resolveDocumentOwnerName(user, null, defaultUser.name),
+          documentNumber,
+          // The business's own cover style when the caller named none (§423). Gitwork has no theme.
+          cover: pressCoverFor(parsed.pressCover, docTheme),
+          identity,
+          theme: docTheme,
+        }));
+        if (parsed.content?.trim()) {
+          try {
+            bytes = setPressBody(new Uint8Array(bytes), parsed.content, pressBodyOptions(identity, docTheme));
+          } catch (refusal) {
+            if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
+            throw refusal;
+          }
+          if (bytes.byteLength > MAX_PRESS_BYTES) {
+            throw new Error(`That document comes to ${(bytes.byteLength / 1024 / 1024).toFixed(1)}MB, over the ${MAX_PRESS_BYTES / 1024 / 1024}MB limit.`);
+          }
+        }
+
+        return prisma.document.create({
+          data: {
+            workspaceId,
+            // Ownership traces to the MCP user, so audit trails attribute correctly.
+            ownerId: user.id ?? defaultUser.id,
+            documentType: "PRESS",
+            documentNumber,
+            pressDoc: Buffer.from(bytes),
+            status: "DRAFT",
+            title: parsed.title,
+            productName: parsed.productName,
+            clientName,
+            clientId,
+            summary: "",
+            version: "v1.0",
+            metadata: {
+              ...DEFAULT_PROPOSAL_METADATA,
+              client: clientName ?? DEFAULT_PROPOSAL_METADATA.client,
+              owner: resolveDocumentOwnerName(user, null, defaultUser.name),
+            },
           },
-        },
-        select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
+          select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
+        });
       });
 
       return textResult(

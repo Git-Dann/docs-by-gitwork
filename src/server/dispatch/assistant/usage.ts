@@ -52,7 +52,8 @@ export async function getDispatchUsage(workspaceId: string, from: Date, to: Date
   let cached = 0;
   for (const c of calls) {
     cost += c.costUsd;
-    prompt += c.inputTokens + c.cachedInputTokens + c.cacheWriteTokens;
+    // inputTokens already includes cache reads (ai-usage.ts normalises every provider to that).
+    prompt += c.inputTokens + c.cacheWriteTokens;
     cached += c.cachedInputTokens;
     const d = byDay.get(day(c.createdAt)) ?? { questions: 0, costUsd: 0 };
     d.costUsd += c.costUsd;

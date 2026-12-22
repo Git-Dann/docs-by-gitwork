@@ -159,10 +159,12 @@ export async function loadSuiteMoneyRows(workspaceId: string, since: Date): Prom
       ],
     },
     select: SUITE_ROW_SELECT,
-    orderBy: { createdAt: "asc" },
+    // Newest first under the cap, so a business past 2,000 documents loses its oldest ones, not
+    // this month's invoices; then back to oldest first, the order the summaries were written for.
+    orderBy: { createdAt: "desc" },
     take: 2000,
   });
-  return rows.map((r) => ({ ...r, status: String(r.status) }));
+  return rows.reverse().map((r) => ({ ...r, status: String(r.status) }));
 }
 
 /**

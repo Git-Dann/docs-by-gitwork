@@ -301,6 +301,8 @@ export function queueSeatSync(workspaceId: string | null | undefined): void {
 export interface StripeEventLike {
   id: string;
   type: string;
+  /** When Stripe made the event (seconds since the epoch). Every real event has it. */
+  created?: number;
   data: { object: Record<string, unknown>; previous_attributes?: Record<string, unknown> };
 }
 
@@ -440,6 +442,7 @@ export function planEventUpdate(
   // away. Only a new Checkout (the owner chose to pay by card after all) moves it off.
   if (ws.billingStatus === "LICENSED" && event.type !== "checkout.session.completed") return null;
   const refs = eventRefs(event);
+  if (isStaleSubscriptionEvent(event, ws)) return null;
   const ids = {
     ...(refs.customerId && refs.customerId !== ws.stripeCustomerId ? { stripeCustomerId: refs.customerId } : {}),
     ...(refs.subscriptionId && refs.subscriptionId !== ws.stripeSubscriptionId ? { stripeSubscriptionId: refs.subscriptionId } : {}),
@@ -470,6 +473,41 @@ export function planEventUpdate(
   }
 }
 
+/**
+ * Pure: is this event about a subscription the business has since replaced? A business that
+ * re-subscribes (a LICENSED business going back to card, or a new Checkout after a cancellation)
+ * still gets the old subscription's last events, such as its `customer.subscription.deleted` at
+ * the period end. Those must not overwrite the live subscription's id or mark it CANCELED. Only
+ * a new Checkout or a newly created subscription may replace the id. Exported for tests.
+ */
+export function isStaleSubscriptionEvent(event: StripeEventLike, ws: { stripeSubscriptionId: string | null }): boolean {
+  if (event.type === "checkout.session.completed" || event.type === "customer.subscription.created") return false;
+  const { subscriptionId } = eventRefs(event);
+  return !!subscriptionId && !!ws.stripeSubscriptionId && subscriptionId !== ws.stripeSubscriptionId;
+}
+
+/**
+ * Thrown for a ledger event that names no business we hold YET, so the webhook answers 500 and
+ * Stripe sends it again. On a card-first sign-up (§422) the invoice and charge events can arrive
+ * before `checkout.session.completed` has made the business; recording them as done would lose
+ * them from the ledger for good. Only for a fresh event (see LEDGER_RETRY_WINDOW_MS), so an
+ * event that will never match anything (another product on the same Stripe account) stops
+ * being retried after a day and is recorded as before.
+ */
+export class StripeEventNotReadyError extends Error {
+  status = 500;
+}
+
+/** How long a ledger event with no business is sent back to Stripe for a retry. */
+export const LEDGER_RETRY_WINDOW_MS = 24 * 60 * 60 * 1000;
+
+/** Pure: should this unmatched event be retried rather than recorded? Exported for tests. */
+export function shouldRetryUnmatched(event: StripeEventLike, now: Date): boolean {
+  if (!(LEDGER_STRIPE_EVENTS as readonly string[]).includes(event.type)) return false;
+  if (typeof event.created !== "number") return false;
+  return now.getTime() - event.created * 1000 < LEDGER_RETRY_WINDOW_MS;
+}
+
 async function findWorkspaceFor(refs: EventRefs) {
   const select = { id: true, billingStatus: true, pastDueSince: true, stripeCustomerId: true, stripeSubscriptionId: true, planId: true } as const;
   if (refs.workspaceId) {
@@ -494,13 +532,17 @@ export type WebhookOutcome = "duplicate" | "ignored" | "no_workspace" | "updated
  */
 async function syncPlanFromEvent(
   event: StripeEventLike,
-  ws: { id: string; planId: string | null; billingStatus: string },
+  ws: { id: string; planId: string | null; billingStatus: string; stripeSubscriptionId: string | null },
 ): Promise<boolean> {
   const fresh = await prisma.workspace.findUnique({ where: { id: ws.id }, select: { billingStatus: true, planId: true } });
   if (!fresh || fresh.billingStatus === "COMPLIMENTARY" || fresh.billingStatus === "LICENSED") return false;
+  // The old subscription's last update must not move the business back onto its old plan.
+  if (isStaleSubscriptionEvent(event, ws)) return false;
   const o = event.data.object;
   let planId: string | null = null;
-  if (isSignupCheckoutEvent(event)) {
+  // Sign-up Checkouts never reach here (handleStripeEvent sends them to provisionCheckoutSignup),
+  // so this is the in-app Checkout from Settings → Billing, whose metadata names the plan chosen.
+  if (event.type === "checkout.session.completed") {
     planId = str(((o.metadata ?? {}) as Record<string, unknown>).planId);
   } else if (event.type === "customer.subscription.created" || event.type === "customer.subscription.updated") {
     const priceId = (((o.items as { data?: { price?: { id?: string } }[] } | undefined)?.data ?? [])[0]?.price?.id) ?? null;
@@ -613,6 +655,10 @@ export async function handleStripeEvent(event: StripeEventLike, now: Date = new 
   } else if (HANDLED_STRIPE_EVENTS.includes(event.type)) {
     const ws = (await findWorkspaceFor(eventRefs(event))) ?? (await findWorkspaceByCharge(eventChargeId(event)));
     if (!ws) {
+      // Not recorded as done: Stripe retries it until the business exists (or the window ends).
+      if (shouldRetryUnmatched(event, now)) {
+        throw new StripeEventNotReadyError(`No business holds this ${event.type} yet; Stripe will send it again.`);
+      }
       outcome = "no_workspace";
     } else if (ws.billingStatus === "COMPLIMENTARY") {
       outcome = "unchanged";

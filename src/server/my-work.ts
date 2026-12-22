@@ -292,9 +292,16 @@ export async function updateMyWorkItem(
       const today = input.today ?? now.toISOString().slice(0, 10);
       const next = nextOccurrence(before.dueDate, before.repeat, today);
       data.repeat = null;
-      await prisma.$transaction([
-        prisma.myWorkItem.updateMany({ where: { id, ...own(user) }, data }),
-        prisma.myWorkItem.create({
+      await prisma.$transaction(async (tx) => {
+        // Only the tick that actually moves it to DONE makes the next one: two ticks at once
+        // (a double click, web and Mac together) both read "not done" above, and without the
+        // status condition both would add a next occurrence.
+        const ticked = await tx.myWorkItem.updateMany({
+          where: { id, ...own(user), status: { not: "DONE" } },
+          data,
+        });
+        if (ticked.count !== 1) return;
+        await tx.myWorkItem.create({
           data: {
             ...own(user),
             title: before.title,
@@ -306,8 +313,8 @@ export async function updateMyWorkItem(
             orderKey: before.orderKey,
             source: before.source,
           },
-        }),
-      ]);
+        });
+      });
       const row = await prisma.myWorkItem.findFirstOrThrow({ where: { id, ...own(user) } });
       return itemToDTO(row);
     }

@@ -3,7 +3,7 @@ import { assertOutboundHost, assertOutboundUrl } from "@/server/outbound-url";
 import { z } from "zod";
 import { auth } from "@/auth";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { decryptNullable, encryptNullable } from "@/lib/encryption";
+import { encryptNullable } from "@/lib/encryption";
 import { storeSmtpPassword } from "@/server/smtp-password";
 import { prisma } from "@/lib/prisma";
 import { requestWorkspaceId, workspaceIdForRequest } from "@/server/workspaces/scope";

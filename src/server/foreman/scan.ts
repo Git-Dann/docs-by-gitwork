@@ -18,7 +18,7 @@
 
 import type { TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { IN_PROGRESS_STATUSES, isStuck } from "@/lib/tasks/stuck";
+import { isStuck } from "@/lib/tasks/stuck";
 import { recommendationFor } from "./recommend";
 import type {
   ForemanConfig,
@@ -27,7 +27,6 @@ import type {
 } from "./types";
 
 const DAY_MS = 86_400_000;
-const DOING_STATUSES: TaskStatus[] = [...IN_PROGRESS_STATUSES];
 
 // ─── Gathered raw data (plain, DB-free from here on) ─────────────────────────
 

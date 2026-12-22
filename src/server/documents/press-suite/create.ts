@@ -229,8 +229,13 @@ export async function setInvoicePaid(workspaceId: string, documentId: string, pa
   });
   if (!doc || !invoicePayment(doc.metadata)) return null;
   const metadata = { ...(doc.metadata as Record<string, unknown>) };
-  if (paid) metadata.pressSuitePaidAt = new Date().toISOString();
-  else delete metadata.pressSuitePaidAt;
+  // Marking an already-paid invoice paid again (a second receipt, a repeated MCP call) keeps the
+  // date it was first paid: that date is what Money and the receipt report.
+  if (paid) {
+    if (typeof metadata.pressSuitePaidAt !== "string" || !metadata.pressSuitePaidAt) {
+      metadata.pressSuitePaidAt = new Date().toISOString();
+    }
+  } else delete metadata.pressSuitePaidAt;
   await prisma.document.update({ where: { id: doc.id }, data: { metadata: metadata as Prisma.InputJsonValue } });
   return invoicePayment(metadata);
 }

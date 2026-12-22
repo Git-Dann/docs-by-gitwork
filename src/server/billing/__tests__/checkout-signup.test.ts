@@ -229,6 +229,28 @@ describe("Stripe says it was paid for", () => {
     expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
   });
 
+  it("keeps the claim once the business exists, so a failure after it can't make a second one", async () => {
+    const row = await start();
+    // The business is made, then writing its timeline line fails.
+    const create = t().billingEvent.create;
+    const spy = vi.spyOn(t().billingEvent, "create").mockImplementation(async (args: { data: Record<string, unknown> }) => {
+      if (String(args.data.summary).startsWith("Bought online")) throw new Error("database blip");
+      return create(args);
+    });
+    try {
+      expect(await handleStripeEvent(completed(row.id), NOW)).toBe("updated");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(t().signupVerification.rows[0].usedAt).toEqual(NOW);
+    const made = t().workspace.rows.filter((w) => w.slug !== "gitwork");
+    expect(made).toHaveLength(1);
+    expect(t().signupVerification.rows[0].payload).toMatchObject({ workspaceId: made[0].id });
+    // A resend of the same session under a new event id does nothing.
+    expect(await handleStripeEvent(completed(row.id, { id: "evt_checkout_2" }), NOW)).toBe("unchanged");
+    expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
+  });
+
   it("never touches Gitwork, even when the session names Gitwork's Stripe customer", async () => {
     const before = JSON.stringify(gitwork());
     const row = await start();

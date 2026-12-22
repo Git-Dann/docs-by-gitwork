@@ -129,7 +129,7 @@ export interface SerializeProposalOptions {
 }
 
 /** Blank the money out of the costing section's data (keeps narrative copy + currency). */
-function blankCostingData(data: unknown): unknown {
+export function blankCostingData(data: unknown): unknown {
   if (!data || typeof data !== "object") return data;
   return {
     ...(data as Record<string, unknown>),

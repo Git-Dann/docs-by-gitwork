@@ -412,10 +412,11 @@ const RULES = [
     // is a per-model rate card, `settings/models` enumerates each provider's
     // catalogue (its `gpt-4` is a prefix filter), Pulse's checks sniff for these
     // names in scanned HTML, and the starters catalog uses `claude-*` slugs as
-    // tags and build refs.
+    // tags and build refs. Tests are skipped too: a model id there is a fixture (the pricing
+    // tests need a real one to look up its rate), not a call target.
     files: (rel) =>
       /^src\/(server|app\/api)\//.test(rel) &&
-      !/ai-provider\.ts$|ai-pricing\.ts$|api\/settings\/models\/|pulse-checks\/|starters-catalog\.ts$|handbook/.test(rel),
+      !/ai-provider\.ts$|ai-pricing\.ts$|api\/settings\/models\/|pulse-checks\/|starters-catalog\.ts$|handbook|__tests__\/|\.test\.tsx?$/.test(rel),
     run(file, src, consts, report) {
       // Real model-id shapes only. `claude-` must be followed by a family name
       // or a version digit, so product slugs like "claude-design-2-0" and

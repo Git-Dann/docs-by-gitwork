@@ -640,7 +640,9 @@ async function sendMonitorAlert(
  */
 export async function checkMonitorsWatchdog(now: Date = new Date()): Promise<{ stale: number }> {
   const candidates = await prisma.wikiMonitor.findMany({
-    where: { enabled: true, staleAlertedAt: null },
+    // §368: a suspended business's monitors are not checked (runDueMonitors), so they would
+    // all look stale — and the watchdog must not tell that business its checks have stopped.
+    where: { enabled: true, staleAlertedAt: null, wiki: { client: { workspace: ACTIVE_WORKSPACE } } },
     select: {
       id: true,
       name: true,
@@ -729,16 +731,62 @@ export async function runDueMonitors(
   );
 
   const BATCH = 5;
+  let checked = 0;
   for (let i = 0; i < due.length; i += BATCH) {
-    await Promise.all(due.slice(i, i + BATCH).map((m) => runMonitorCheck(m).catch(() => {})));
+    await Promise.all(
+      due.slice(i, i + BATCH).map(async (m) => {
+        if (!(await claimMonitor(m))) return;
+        checked += 1;
+        await runMonitorCheck(m).catch(async (err) => {
+          console.error("[wiki-monitors] check failed", m.id, err);
+          await releaseMonitorClaim(m);
+        });
+      }),
+    );
   }
 
-  if (opts.prune === false) return { checked: due.length, pruned: 0 };
+  if (opts.prune === false) return { checked, pruned: 0 };
   const pruned = await prisma.wikiMonitorCheck.deleteMany({
     where: { checkedAt: { lt: daysAgo(RETENTION_DAYS) } },
   });
 
-  return { checked: due.length, pruned: pruned.count };
+  return { checked, pruned: pruned.count };
+}
+
+/**
+ * The cron runs every minute and nothing stops a slow run overlapping the next one. Two runs
+ * holding the same monitor would each probe it with the same stale failStreak/alertedDownAt,
+ * writing two check rows and sending the "down" alert (and opening the incident) twice.
+ *
+ * So each run claims a monitor before probing it: a conditional write of lastCheckedAt, matched
+ * on the value this run read. Only one run's write can match; the other sees count 0 and skips.
+ * lastCheckedAt is the right column because it is exactly what makes a monitor "due" — once
+ * claimed, the other run would not have picked it anyway — and runMonitorCheck overwrites it
+ * with the real check time moments later, so its meaning ("when last checked") is unchanged.
+ */
+const claimedAt = new WeakMap<WikiMonitor, Date>();
+
+async function claimMonitor(m: WikiMonitor): Promise<boolean> {
+  const at = new Date();
+  const { count } = await prisma.wikiMonitor.updateMany({
+    where: { id: m.id, lastCheckedAt: m.lastCheckedAt },
+    data: { lastCheckedAt: at },
+  });
+  if (count === 1) claimedAt.set(m, at);
+  return count === 1;
+}
+
+/**
+ * A check that threw wrote no result, so put lastCheckedAt back to what it was. Otherwise the
+ * claim would make a monitor whose checks keep failing look freshly checked, and the watchdog
+ * (checkMonitorsWatchdog) would never say its checks have stopped. Only if it is still our claim.
+ */
+async function releaseMonitorClaim(m: WikiMonitor): Promise<void> {
+  const at = claimedAt.get(m);
+  if (!at) return;
+  await prisma.wikiMonitor
+    .updateMany({ where: { id: m.id, lastCheckedAt: at }, data: { lastCheckedAt: m.lastCheckedAt } })
+    .catch((err) => console.error("[wiki-monitors] could not release claim", m.id, err));
 }
 
 /**

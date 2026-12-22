@@ -22,6 +22,7 @@ vi.mock("@/lib/prisma", () => ({
     },
     signatureRequest: {
       findFirst: vi.fn(),
+      findMany: vi.fn().mockResolvedValue([]),
       findUniqueOrThrow: vi.fn(),
       update: vi.fn(),
     },
@@ -51,6 +52,7 @@ vi.mock("@/server/headless-browser", () => ({
 
 vi.mock("@/server/signatures", () => ({
   createSignatureRequest: vi.fn(),
+  revokeSignatureRequest: vi.fn().mockResolvedValue({}),
 }));
 
 vi.mock("@/server/auth/effective-user", () => ({
@@ -178,7 +180,7 @@ describe("DocuSeal submission route — pre-flight validation", () => {
 
     const response = await POST(makeRequest(), makeRouteContext());
 
-    const json = await response.json();
+    await response.json();
 
     // DocuSeal must have been called
     expect(createDocuSealSubmission).toHaveBeenCalledOnce();
@@ -339,7 +341,7 @@ describe("DocuSeal submission route — pre-flight validation", () => {
     );
 
     const response = await POST(makeRequest(), makeRouteContext());
-    const json = await response.json();
+    await response.json();
 
     expect(response.status).toBe(400);
     expect(createDocuSealSubmission).not.toHaveBeenCalled();
@@ -423,7 +425,6 @@ describe("DocuSeal submission route — pre-flight validation", () => {
     });
 
     vi.mocked(prisma.signatureRequest.findFirst).mockResolvedValueOnce(null); // completed check
-    vi.mocked(prisma.signatureRequest.findFirst).mockResolvedValueOnce(null); // active check
     const { createSignatureRequest } = await import("@/server/signatures");
     vi.mocked(createSignatureRequest).mockResolvedValueOnce({ id: "req_clean" } as never);
     vi.mocked(prisma.signatureRequest.findUniqueOrThrow).mockResolvedValueOnce({
@@ -451,5 +452,45 @@ describe("DocuSeal submission route — pre-flight validation", () => {
         }),
       }),
     );
+  });
+
+  // ── A resend starts a fresh request, and the browser is always closed ───────
+
+  it("revokes the request in flight and makes a fresh one from this send's signers", async () => {
+    vi.mocked(prisma.document.findUnique).mockResolvedValueOnce(baseDoc() as never);
+    vi.mocked(createDocuSealSubmission).mockResolvedValueOnce({ id: "ds_sub_2", name: "Test NDA", submitters: [] });
+    vi.mocked(prisma.signatureRequest.findFirst).mockResolvedValueOnce(null); // completed check
+    vi.mocked(prisma.signatureRequest.findMany).mockResolvedValueOnce([{ id: "req_old" }] as never);
+    const { createSignatureRequest, revokeSignatureRequest } = await import("@/server/signatures");
+    vi.mocked(createSignatureRequest).mockResolvedValueOnce({ id: "req_new" } as never);
+    vi.mocked(prisma.signatureRequest.findUniqueOrThrow).mockResolvedValueOnce({ id: "req_new", signers: [] } as never);
+
+    const response = await POST(makeRequest(), makeRouteContext());
+    expect(response.status).toBe(200);
+    expect(revokeSignatureRequest).toHaveBeenCalledWith("req_old", expect.any(String));
+    expect(createSignatureRequest).toHaveBeenCalledOnce();
+    expect(prisma.signatureRequest.update).toHaveBeenCalledWith(expect.objectContaining({ where: { id: "req_new" } }));
+  });
+
+  it("closes the headless browser even when the page never loads", async () => {
+    const { launchHeadlessBrowser } = await import("@/server/headless-browser");
+    const close = vi.fn().mockResolvedValue(undefined);
+    vi.mocked(launchHeadlessBrowser).mockResolvedValueOnce({
+      newPage: vi.fn().mockResolvedValue({
+        goto: vi.fn().mockRejectedValue(new Error("Navigation timeout")),
+        close: vi.fn().mockResolvedValue(undefined),
+      }),
+      close,
+    } as never);
+    vi.mocked(prisma.document.findUnique).mockResolvedValueOnce(baseDoc() as never);
+    vi.mocked(createDocuSealSubmission).mockResolvedValueOnce({ id: "ds_sub_3", name: "Test NDA", submitters: [] });
+    vi.mocked(prisma.signatureRequest.findFirst).mockResolvedValueOnce(null);
+    const { createSignatureRequest } = await import("@/server/signatures");
+    vi.mocked(createSignatureRequest).mockResolvedValueOnce({ id: "req_3" } as never);
+    vi.mocked(prisma.signatureRequest.findUniqueOrThrow).mockResolvedValueOnce({ id: "req_3", signers: [] } as never);
+
+    const response = await POST(makeRequest(), makeRouteContext());
+    expect(response.status).toBe(200);
+    expect(close).toHaveBeenCalledOnce();
   });
 });

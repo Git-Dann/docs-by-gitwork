@@ -256,8 +256,7 @@ export default auth(async (req) => {
   // session is from before the latest SESSION_VERSION — those users NEED to reach /login to
   // re-authenticate, otherwise we'd loop them back through this middleware.
   if (pathname === "/login" && req.auth) {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tokenVersion = (req.auth.user as any)?.sessionVersion;
+    const tokenVersion = req.auth.user?.sessionVersion;
     if (tokenVersion === SESSION_VERSION) {
       return NextResponse.redirect(new URL("/app", req.url));
     }
@@ -296,8 +295,7 @@ export default auth(async (req) => {
     // `auth()`, we have to enforce the version check ourselves. Tokens issued before
     // SESSION_VERSION bumped are missing the claim and get bounced to /login so the user
     // signs in fresh (capturing their per-user Google refresh token in the process).
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const tokenVersion = (req.auth.user as any)?.sessionVersion;
+    const tokenVersion = req.auth.user?.sessionVersion;
     if (tokenVersion !== SESSION_VERSION) {
       const loginUrl = new URL("/login", req.url);
       loginUrl.searchParams.set("callbackUrl", `${pathname}${req.nextUrl.search}`);

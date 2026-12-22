@@ -266,12 +266,14 @@ export function retrieveSubscription(subscriptionId: string): Promise<StripeSubs
 
 /**
  * Pure: the body for a subscription change. A price or seat change names the subscription's one
- * item and is prorated; a coupon replaces any discount; cancel_at_period_end true or false.
+ * item and is prorated; a coupon replaces any discount, unless `keepDiscountIds` names the
+ * subscription's existing discounts to keep alongside it; cancel_at_period_end true or false.
  * Exported for tests.
  */
 export function subscriptionUpdateBody(
   itemId: string | null,
   change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string },
+  keepDiscountIds: string[] = [],
 ): FormObject {
   const body: FormObject = {};
   if (change.priceId !== undefined || change.quantity !== undefined) {
@@ -282,20 +284,35 @@ export function subscriptionUpdateBody(
     body.proration_behavior = "create_prorations";
   }
   if (change.cancelAtPeriodEnd !== undefined) body.cancel_at_period_end = change.cancelAtPeriodEnd;
-  if (change.couponId) body.discounts = [{ coupon: change.couponId }];
+  if (change.couponId) body.discounts = [...keepDiscountIds.map((discount) => ({ discount })), { coupon: change.couponId }];
   return body;
+}
+
+/** Pure: the ids of a subscription's discounts, whether Stripe sent ids or expanded objects. Exported for tests. */
+export function discountIdsOf(sub: Pick<StripeSubscription, "discounts">): string[] {
+  return (sub.discounts ?? [])
+    .map((d) => (typeof d === "string" ? d : d && typeof d === "object" && typeof (d as { id?: unknown }).id === "string" ? (d as { id: string }).id : null))
+    .filter((id): id is string => !!id);
 }
 
 export async function updateSubscription(
   subscriptionId: string,
-  change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string },
+  /**
+   * `keepDiscounts` adds the coupon alongside the discounts the subscription already has. Without
+   * it Stripe's `discounts` list replaces them, so a one-off discount would silently remove a
+   * standing coupon.
+   */
+  change: { priceId?: string; quantity?: number; cancelAtPeriodEnd?: boolean; couponId?: string; keepDiscounts?: boolean },
   idempotencyKey: string,
 ): Promise<StripeSubscription> {
   const needsItem = change.priceId !== undefined || change.quantity !== undefined;
-  const itemId = needsItem ? ((await retrieveSubscription(subscriptionId)).items?.data?.[0]?.id ?? null) : null;
+  const needsDiscounts = !!change.couponId && !!change.keepDiscounts;
+  const current = needsItem || needsDiscounts ? await retrieveSubscription(subscriptionId) : null;
+  const itemId = needsItem ? (current?.items?.data?.[0]?.id ?? null) : null;
+  const { keepDiscounts: _keep, ...rest } = change;
   return stripePost<StripeSubscription>(
     `/subscriptions/${encodeURIComponent(subscriptionId)}`,
-    subscriptionUpdateBody(itemId, change),
+    subscriptionUpdateBody(itemId, rest, needsDiscounts && current ? discountIdsOf(current) : []),
     idempotencyKey,
   );
 }

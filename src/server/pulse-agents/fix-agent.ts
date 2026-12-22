@@ -354,6 +354,16 @@ async function runOpenAILoop(
 
 // ── PR creation ───────────────────────────────────────────────────────────────
 
+/**
+ * A branch name unique to this scan and moment. It was `pulse/audit-fixes-YYYY-MM-DD`, so a
+ * second run on the same day collided with the first run's branch.
+ */
+export function fixBranchName(scanId: string, now: Date = new Date()): string {
+  const stamp = now.toISOString().slice(0, 19).replace(/[-:]/g, "").replace("T", "-"); // 20261222-170000
+  const shortId = scanId.replace(/[^a-zA-Z0-9]/g, "").slice(-8) || "scan";
+  return `pulse/audit-fixes-${stamp}-${shortId}`;
+}
+
 async function createFixPR(
   owner: string,
   repo: string,
@@ -373,26 +383,34 @@ async function createFixPR(
   );
   const baseSha = branchData.commit.sha;
 
-  const fixBranch = `pulse/audit-fixes-${new Date().toISOString().slice(0, 10)}`;
+  const fixBranch = fixBranchName(scanId);
 
-  await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs`, {
+  // Every GitHub write is checked. They used to be fire-and-forget: a second run on the same
+  // day reused the date-only branch name, the ref create 422'd unnoticed, the PR create 422'd
+  // too, and the person was handed `prUrl: null` with no reason.
+  const refResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/git/refs`, {
     method: "POST",
     headers,
     body: JSON.stringify({ ref: `refs/heads/${fixBranch}`, sha: baseSha }),
   });
+  if (!refResp.ok) {
+    throw new Error(`GitHub refused to create the branch ${fixBranch} (HTTP ${refResp.status}). Check the token can write to ${owner}/${repo}.`);
+  }
 
   for (const fix of fixes) {
     let existingSha: string | undefined;
-    try {
-      const existing = await githubRequest<{ sha: string }>(
-        `/repos/${owner}/${repo}/contents/${fix.filePath}?ref=${fixBranch}`,
-      );
-      existingSha = existing.sha;
-    } catch {
-      // New file — no SHA needed
+    // Read directly (no cache) so a 404 ("new file") is told apart from a real failure.
+    const existingResp = await fetch(
+      `https://api.github.com/repos/${owner}/${repo}/contents/${fix.filePath}?ref=${encodeURIComponent(fixBranch)}`,
+      { headers: githubHeaders(), cache: "no-store" },
+    );
+    if (existingResp.ok) {
+      existingSha = ((await existingResp.json()) as { sha?: string }).sha;
+    } else if (existingResp.status !== 404) {
+      throw new Error(`GitHub could not read ${fix.filePath} (HTTP ${existingResp.status}).`);
     }
 
-    await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${fix.filePath}`, {
+    const putResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${fix.filePath}`, {
       method: "PUT",
       headers,
       body: JSON.stringify({
@@ -402,6 +420,9 @@ async function createFixPR(
         ...(existingSha ? { sha: existingSha } : {}),
       }),
     });
+    if (!putResp.ok) {
+      throw new Error(`GitHub refused the change to ${fix.filePath} (HTTP ${putResp.status}).`);
+    }
   }
 
   const prBody = `## Pulse Audit — Automated Fixes
@@ -431,7 +452,10 @@ ${manualActions.map((m) => `- **${m.label}** (\`${m.checkKey}\`) — ${m.why}`).
     }),
   });
 
-  if (!prResp.ok) return null;
+  if (!prResp.ok) {
+    const detail = await prResp.text().catch(() => "");
+    throw new Error(`GitHub refused to open the pull request from ${fixBranch} (HTTP ${prResp.status})${detail ? `: ${detail.slice(0, 200)}` : ""}.`);
+  }
   const prData = (await prResp.json()) as { html_url: string };
   return prData.html_url;
 }

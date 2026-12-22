@@ -27,7 +27,21 @@ export interface CreateWorkspaceCommentInput {
   body: string;
 }
 
+/**
+ * A reply's parent must be a comment on the SAME document. The id comes from the request, so
+ * without this a reply on one document could hang off a comment on another (another business's,
+ * for the public share route), and show up in that document's thread.
+ */
+async function assertParentOnDocument(parentId: string | null, documentId: string): Promise<void> {
+  if (!parentId) return;
+  const onDocument = await prisma.documentComment.count({ where: { id: parentId, documentId } });
+  if (onDocument === 0) {
+    throw Object.assign(new Error("That comment isn't on this document."), { status: 400 });
+  }
+}
+
 export async function createPublicComment(input: CreatePublicCommentInput) {
+  await assertParentOnDocument(input.parentId, input.documentId);
   return prisma.documentComment.create({
     data: {
       documentId: input.documentId,
@@ -43,6 +57,7 @@ export async function createPublicComment(input: CreatePublicCommentInput) {
 }
 
 export async function createWorkspaceComment(input: CreateWorkspaceCommentInput) {
+  await assertParentOnDocument(input.parentId, input.documentId);
   return prisma.documentComment.create({
     data: {
       documentId: input.documentId,

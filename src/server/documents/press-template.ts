@@ -44,12 +44,8 @@ export const NS_PIC = "http://schemas.openxmlformats.org/drawingml/2006/picture"
 
 /** A4 and the body margins the house templates use, in twips. */
 export const PAGE = { width: 11906, height: 16838 };
-/** The panel overshoots the sheet so rounding cannot leave a hairline down an edge. */
-const BLEED = 40;
 const BODY_MARGIN = 1080; // 54pt
 const HEADER_MARGIN = 600; // 30pt
-/** Cell padding: 64pt / 48pt / 60pt, as measured off the house cover. */
-const CELL_PAD = { top: 1280, bottom: 960, side: 1200 };
 
 // Exported because `press-body.ts` sets the document's own text in the same three faces. One
 // place names them; a second copy is a second thing to get wrong when a face changes.
@@ -582,7 +578,7 @@ function footerPart(identity?: WorkspaceIdentity, theme: DocTheme | null = null)
 export async function buildGitworkPressTemplate(
   options: PressTemplateOptions,
 ): Promise<ArrayBuffer> {
-  const { title, clientName, cover = "dark", date = new Date() } = options;
+  const { title, cover = "dark", date = new Date() } = options;
   // Gitwork never has a theme, so this is exactly PALETTES[cover] for it (§423).
   const theme = effectiveTheme(options);
   const palette = themedPalette(cover, theme);

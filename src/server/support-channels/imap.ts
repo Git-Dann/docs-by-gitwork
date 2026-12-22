@@ -33,7 +33,6 @@ import type {
   FilterReasons,
 } from "./types";
 import { floorDate } from "./ingest-window";
-import { assertImapHostsPublic } from "./imap-hosts";
 
 export interface ImapConnectionConfig {
   imapHost?: string;
@@ -223,19 +222,16 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
     };
   }
 
-  // A host saved before the save-time check existed is still refused here (§429).
+  // A saved connector is checked again on every sync, not only on save (§429): the host may have
+  // been saved before the check existed, or its DNS may point somewhere else now. The connection
+  // below then goes to the address checked here, not to the name, so a DNS answer that changes
+  // between the check and the connect can't reach a private address.
+  let imapTarget: { host: string; servername?: string };
   try {
-    await assertImapHostsPublic(cfg, ctx.workspace.id, "imap");
+    imapTarget = await pinOutboundHost(cfg.imapHost, ctx.workspace.id, "The IMAP server");
   } catch (err) {
-    return {
-      items: [],
-      diagnostics: {
-        fetched: 0,
-        filterReasons: reasons,
-        hints: [],
-        errors: [err instanceof Error ? err.message : "The IMAP server isn't allowed."],
-      },
-    };
+    if (!(err instanceof UnsafeOutboundAddressError)) throw err;
+    return { items: [], diagnostics: { fetched: 0, filterReasons: reasons, hints: [], errors: [err.message] } };
   }
 
   const ownAddress = (cfg.fromAddress ?? cfg.username).toLowerCase();
@@ -260,16 +256,6 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
     oldestUnansweredAt,
     ctx.connection.ingestFrom ?? null,
   );
-
-  // A saved connector is checked again on every sync, not only when it was tested: the host may
-  // have been saved before the check existed, or its DNS may point somewhere else now.
-  let imapTarget: { host: string; servername?: string };
-  try {
-    imapTarget = await pinOutboundHost(cfg.imapHost, ctx.workspace.id, "The IMAP server");
-  } catch (err) {
-    if (!(err instanceof UnsafeOutboundAddressError)) throw err;
-    return { items: [], diagnostics: { fetched: 0, filterReasons: reasons, hints: [], errors: [err.message] } };
-  }
 
   const client = new ImapFlow({
     host: imapTarget.host,
@@ -435,7 +421,8 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
   if (!cfg.smtpHost || !cfg.username || !cfg.password) {
     throw new Error("SMTP not configured on this connector (host / username / password).");
   }
-  await assertImapHostsPublic(cfg, ctx.workspace.id, "smtp");
+  // Checked before anything else, and the transport below connects to this checked address (§429).
+  const smtpTarget = await pinOutboundHost(cfg.smtpHost, ctx.workspace.id, "The SMTP server");
 
   // Resolve the recipient + subject from the conversation this externalId belongs to.
   const { prisma } = await import("@/lib/prisma");
@@ -451,7 +438,6 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
   const from = cfg.fromName ? `${cfg.fromName} <${fromAddress}>` : fromAddress;
   const subject = conv.subject.toLowerCase().startsWith("re:") ? conv.subject : `Re: ${conv.subject}`;
 
-  const smtpTarget = await pinOutboundHost(cfg.smtpHost, ctx.workspace.id, "The SMTP server");
   const transport = nodemailer.createTransport({
     host: smtpTarget.host,
     ...(smtpTarget.servername ? { servername: smtpTarget.servername } : {}),

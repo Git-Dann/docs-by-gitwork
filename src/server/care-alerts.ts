@@ -64,7 +64,12 @@ export async function runCareWaitAlerts(workspaceId: string, now = new Date()): 
     await prisma.supportClient.update({
       where: { id: client.id },
       data: { waitAlertedAt: alert.kind === "waiting_too_long" ? now : null },
-    }).catch(() => {});
+    }).catch((err) => {
+      // Not swallowed silently: if the latch can't be written the alert repeats on every
+      // worker tick (each minute), and this line is how anyone finds out why. The order stays
+      // send-then-latch (see above): losing the alert is worse than repeating it.
+      console.error("[care-alerts] could not write the wait-alert latch", client.id, err);
+    });
 
     if (alert.kind === "waiting_too_long") raised++;
     else cleared++;

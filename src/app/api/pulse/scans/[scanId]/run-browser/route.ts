@@ -6,6 +6,7 @@ import { runBrowserAgent } from "@/server/pulse-agents/browser-agent";
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { detectStoreTarget } from "@/lib/pulse-store-url";
+import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 45;
@@ -16,6 +17,9 @@ export async function POST(
 ) {
   try {
     const { scanId } = await params;
+    // This WRITES checks and agent data into the scan, so seeing the scan is not enough:
+    // the same grant as every other Pulse write.
+    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "run browser analysis");
     await requireScanAccess(request, scanId);
     const scan = await getPulseScan(scanId, await workspaceIdForRequest(request));
     if (!scan) return apiError("Scan not found.", 404);
@@ -48,27 +52,26 @@ export async function POST(
       },
     });
 
-    // Add browser checks to DB
-    if (result.checks.length > 0) {
-      const existingCheckKeys = new Set(scan.checks.map((c) => c.checkKey));
-      const newChecks = result.checks.filter((c) => !existingCheckKeys.has(c.checkKey));
-      if (newChecks.length > 0) {
-        await prisma.pulseScanCheck.createMany({
-          data: newChecks.map((check, i) => ({
-            scanId,
-            category: check.category,
-            checkKey: check.checkKey,
-            label: check.label,
-            status: check.status,
-            detail: check.detail ?? null,
-            evidence: check.evidence ?? null,
-            sortOrder: scan.checks.length + i,
-          })),
-        });
-      }
+    // Add browser checks to DB. Only the ones the scan doesn't already have are added, and
+    // that is the number reported back (it used to report every check the agent returned).
+    const existingCheckKeys = new Set(scan.checks.map((c) => c.checkKey));
+    const newChecks = result.checks.filter((c) => !existingCheckKeys.has(c.checkKey));
+    if (newChecks.length > 0) {
+      await prisma.pulseScanCheck.createMany({
+        data: newChecks.map((check, i) => ({
+          scanId,
+          category: check.category,
+          checkKey: check.checkKey,
+          label: check.label,
+          status: check.status,
+          detail: check.detail ?? null,
+          evidence: check.evidence ?? null,
+          sortOrder: scan.checks.length + i,
+        })),
+      });
     }
 
-    return apiOk({ insights: result.insights, checksAdded: result.checks.length });
+    return apiOk({ insights: result.insights, checksAdded: newChecks.length });
   } catch (error) {
     return fromError(error);
   }

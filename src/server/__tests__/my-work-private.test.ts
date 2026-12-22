@@ -36,9 +36,19 @@ const rec = (op: string, result: () => unknown) =>
   });
 const ROW = { id: "i1", title: "t", note: null, listId: null, dueDate: null, dueTime: null, repeat: null, status: "TODO", orderKey: 0, completedAt: null, source: "MANUAL", extras: null, createdAt: new Date(), updatedAt: new Date() };
 
+// Set to true to make the next "tick it off" update find the item already DONE (a second,
+// concurrent tick that lost the race).
+let alreadyTicked = false;
 vi.mock("@/lib/prisma", () => ({
   prisma: {
-    $transaction: vi.fn(async (ops: Promise<unknown>[]) => Promise.all(ops)),
+    // Both forms: an array of queries, or an interactive callback handed this same client.
+    $transaction: vi.fn(async (ops: Promise<unknown>[] | ((tx: unknown) => Promise<unknown>)) => {
+      if (typeof ops === "function") {
+        const { prisma } = await import("@/lib/prisma");
+        return ops(prisma);
+      }
+      return Promise.all(ops);
+    }),
     commitment: {
       findFirst: rec("commitment.findFirst", () => state.commitment),
       findMany: rec("commitment.findMany", () => state.todos),
@@ -58,7 +68,7 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: rec("item.findFirst", () => state.found),
       create: rec("item.create", () => ROW),
       createMany: rec("item.createMany", () => ({ count: 0 })),
-      updateMany: rec("item.updateMany", () => ({ count: state.found ? 1 : 0 })),
+      updateMany: rec("item.updateMany", () => ({ count: state.found && !alreadyTicked ? 1 : 0 })),
       deleteMany: rec("item.deleteMany", () => ({ count: 0 })),
       findFirstOrThrow: rec("item.findFirstOrThrow", () => ROW),
     },
@@ -175,6 +185,25 @@ describe("My work stays with its owner", () => {
     expect(created.data).toMatchObject({ userId: "u1", workspaceId: "w1", dueDate: "2026-12-11", repeat: "DAILY" });
     const done = calls.find((c) => c.op === "item.updateMany")!.args as { data: Record<string, unknown> };
     expect(done.data).toMatchObject({ status: "DONE", repeat: null });
+    // The tick only lands if it isn't already done, still scoped to the owner.
+    expect((done as unknown as { where: Record<string, unknown> }).where).toMatchObject({
+      id: "i1",
+      userId: "u1",
+      workspaceId: "w1",
+      status: { not: "DONE" },
+    });
+  });
+
+  it("a second tick at the same moment adds no second next occurrence", async () => {
+    // Both ticks read the item as not done; the second's conditional update matches nothing.
+    state.found = { ...ROW, dueDate: "2026-12-07", repeat: "DAILY", status: "TODO" };
+    alreadyTicked = true;
+    try {
+      await mw.updateMyWorkItem(ME, "i1", { status: "DONE", today: "2026-12-10" });
+    } finally {
+      alreadyTicked = false;
+    }
+    expect(calls.filter((c) => c.op === "item.create")).toHaveLength(0);
   });
 
   it("moves the caller's open Desk reminders into the Inbox once, and only theirs", async () => {

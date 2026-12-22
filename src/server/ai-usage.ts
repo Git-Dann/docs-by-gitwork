@@ -70,7 +70,9 @@ async function isLoggingEnabled(workspaceId: string): Promise<boolean> {
 async function writeUsage(input: RecordAiUsageInput): Promise<void> {
   if (!(await isLoggingEnabled(input.workspaceId))) return;
   const u = input.usage;
-  const totalTokens = u.inputTokens + u.outputTokens + u.cachedInputTokens + (u.cacheWriteTokens ?? 0);
+  // inputTokens already includes cache reads for every provider (the extractors below normalise it),
+  // so adding cachedInputTokens again would count those tokens twice.
+  const totalTokens = u.inputTokens + u.outputTokens + (u.cacheWriteTokens ?? 0);
   const costUsd = input.cached ? 0 : estimateCostUsd(input.model, u);
   await prisma.aiUsageLog.create({
     data: {
@@ -109,10 +111,17 @@ type OpenAIUsage = {
   prompt_tokens_details?: { cached_tokens?: number | null } | null;
 };
 
-/** Anthropic Message.usage → TokenUsage. input_tokens already EXCLUDES cache reads/writes. */
+/**
+ * Anthropic Message.usage → TokenUsage. Anthropic's input_tokens EXCLUDES cache reads, but
+ * TokenUsage.inputTokens means "including cache reads" for every provider (that is what OpenAI
+ * reports, and what estimateCostUsd subtracts from). So the cache reads are added back here;
+ * without that, estimateCostUsd subtracted them from input that never contained them, so a cached
+ * call was under-costed and the AI budget's hard stop (§376) tripped late. Cache writes stay
+ * separate: they are billed at their own rate and are not part of inputTokens.
+ */
 export function usageFromAnthropic(usage: AnthropicUsage | null | undefined): TokenUsage {
   return {
-    inputTokens: usage?.input_tokens ?? 0,
+    inputTokens: (usage?.input_tokens ?? 0) + (usage?.cache_read_input_tokens ?? 0),
     outputTokens: usage?.output_tokens ?? 0,
     cachedInputTokens: usage?.cache_read_input_tokens ?? 0,
     cacheWriteTokens: usage?.cache_creation_input_tokens ?? 0,

@@ -64,6 +64,13 @@ describe("the wait alert runs often enough to mean anything", () => {
     expect(body.indexOf("dispatchNotification")).toBeLessThan(body.indexOf(write));
   });
 
+  it("a latch that can't be written is logged, not swallowed", () => {
+    // Swallowed, the alert repeated every minute with nothing anywhere saying why.
+    const body = read("src/server/care-alerts.ts").split("export async function runCareWaitAlerts")[1].split("export ")[0];
+    expect(body).not.toMatch(/\.catch\(\(\) => \{\}\)/);
+    expect(body).toMatch(/console\.error\(/);
+  });
+
   it("alerts whoever may run Care, not every admin", () => {
     const src = read("src/server/care-alerts.ts");
     expect(src).toContain('permission: "support.manage"');

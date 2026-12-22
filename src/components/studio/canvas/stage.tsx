@@ -50,9 +50,18 @@ const MIN_ZOOM = 0.05;
 const MAX_ZOOM = 4;
 const clampZoom = (z: number) => Math.min(MAX_ZOOM, Math.max(MIN_ZOOM, z));
 
-function isTyping(t: EventTarget | null): boolean {
+export function isTyping(t: EventTarget | null): boolean {
   const el = t as HTMLElement | null;
-  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable);
+  return !!el && (el.tagName === "INPUT" || el.tagName === "TEXTAREA" || el.tagName === "SELECT" || el.isContentEditable === true);
+}
+
+/** True while a dialog is in front, or the key came from inside one. The canvas listens on the
+ *  window, so without this a Delete, an arrow or ⌘Z pressed in an open Studio dialog (the shortcuts
+ *  list, the template gallery) would quietly change the design hidden behind it. */
+export function keyIsForDialog(t: EventTarget | null, doc: Document = document): boolean {
+  const el = t as Element | null;
+  if (el && typeof el.closest === "function" && el.closest('[role="dialog"], [role="alertdialog"]')) return true;
+  return !!doc.querySelector('[aria-modal="true"]');
 }
 
 export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.RefObject<HTMLDivElement | null> }) {
@@ -119,7 +128,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   // ⌘= / ⌘− / ⌘0 zoom; holding Space turns a drag into a pan.
   useEffect(() => {
     const onDown = (e: KeyboardEvent) => {
-      if (isTyping(e.target)) return;
+      if (isTyping(e.target) || keyIsForDialog(e.target)) return;
       const mod = e.metaKey || e.ctrlKey;
       if (mod && (e.key === "=" || e.key === "+")) {
         e.preventDefault();
@@ -154,10 +163,27 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
     return clientToDesign(e.clientX, e.clientY, { left: rect.left, top: rect.top }, scaleRef.current);
   }, []);
 
+  // The undo snapshot for a move, resize or rotate is taken on the gesture's first real pointer
+  // move, not on the press. Taken on the press, a plain click to select a layer pushed an undo step
+  // that changed nothing and threw away the redo stack. Nothing has been written before that first
+  // move, so the snapshot is still the state from before the drag.
+  const pendingSnapshot = useRef<{ x: number; y: number } | null>(null);
+  const armSnapshot = (e: React.PointerEvent) => {
+    pendingSnapshot.current = { x: e.clientX, y: e.clientY };
+  };
+
   // ── gesture lifecycle via window listeners ──
   useEffect(() => {
     if (!gesture) return;
     const onMove = (e: PointerEvent) => {
+      if (gesture.kind === "move" || gesture.kind === "resize" || gesture.kind === "rotate") {
+        const pending = pendingSnapshot.current;
+        if (pending) {
+          if (e.clientX === pending.x && e.clientY === pending.y) return; // not moved yet
+          pendingSnapshot.current = null;
+          api.beginGesture();
+        }
+      }
       if (gesture.kind === "pan") {
         const el = wrapRef.current;
         if (el) {
@@ -201,6 +227,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
       }
     };
     const onUp = () => {
+      pendingSnapshot.current = null;
       setGesture(null);
       setGuides({ v: [], h: [] });
       setMarquee(null);
@@ -235,7 +262,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
     if (!api.selectedIds.includes(layer.id)) api.select(layer.id);
     const startBoxes: Record<string, Box> = {};
     for (const l of group) startBoxes[l.id] = boxOf(l);
-    api.beginGesture();
+    armSnapshot(e);
     setGesture({
       kind: "move",
       ids: group.map((l) => l.id),
@@ -258,7 +285,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   const startResize = (e: React.PointerEvent, handle: HandleId) => {
     if (!selected) return;
     e.stopPropagation();
-    api.beginGesture();
+    armSnapshot(e);
     setGesture({
       kind: "resize",
       id: selected.id,
@@ -273,7 +300,7 @@ export function Stage({ api, exportRef }: { api: CanvasApi; exportRef: React.Ref
   const startRotate = (e: React.PointerEvent) => {
     if (!selected) return;
     e.stopPropagation();
-    api.beginGesture();
+    armSnapshot(e);
     const c = centreOf(boxOf(selected));
     setGesture({ kind: "rotate", id: selected.id, centre: c, startRotation: selected.rotation, startAngle: angleFromCentre(c, pointerDesign(e)) });
   };

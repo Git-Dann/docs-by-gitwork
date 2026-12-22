@@ -19,6 +19,7 @@ import { loadClientStandups } from "@/server/wiki-standups";
 import type { StandupFeed } from "@/lib/wiki-standups";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
 import { dispatchNotification } from "@/server/notifications";
+import { assertAssigneesInWorkspace } from "@/server/tasks";
 import type {
   WikiPageType,
   WikiPlatform,
@@ -1762,6 +1763,9 @@ export async function addChangelogEntry(
       body: input.body ?? null,
       releasedAt: input.releasedAt ? new Date(input.releasedAt) : null,
       status: input.status ?? "PENDING",
+      // Added already approved: stamp when, as approving it later would (markApprovedOnce),
+      // so the client's Changelog doesn't show an approved release with no approval date.
+      approvedAt: input.status === "APPROVED" ? new Date() : null,
     },
   });
 
@@ -3169,15 +3173,6 @@ export async function getWikiIntakeCommentImageBytes(
   return readIntakeImage(row, variant);
 }
 
-async function nextWikiPromotedTaskOrderKey(workspaceId: string, clientId: string): Promise<number> {
-  const top = await prisma.task.findFirst({
-    where: { workspaceId, clientId, status: "BACKLOG" },
-    orderBy: { orderKey: "desc" },
-    select: { orderKey: true },
-  });
-  return (top?.orderKey ?? 0) + 1;
-}
-
 export async function promoteWikiIntakeItemToTask(
   itemId: string,
   userId: string,
@@ -3190,68 +3185,105 @@ export async function promoteWikiIntakeItemToTask(
   if (!item) throw new Error("Wiki intake item not found");
   if (item.taskId) return { item: serializeWikiIntakeItem(item), taskId: item.taskId };
 
-  const task = await prisma.task.create({
-    data: {
-      workspaceId: item.wiki.client.workspaceId,
-      clientId: item.wiki.client.id,
-      createdById: userId,
-      title: `${wikiItemPrefix(item.type)} ${item.title}`,
-      description: item.description,
-      status: "BACKLOG",
-      priority: item.priority,
-      // Carry the client's chosen label straight onto the board, so a promoted
-      // request arrives already categorised the way devs filter — no re-triage.
-      label: item.label,
-      // The request's release goes with it (§239), if it's still one of this client's.
-      releaseId: item.releaseId
-        ? ((await prisma.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
-        : null,
-      orderKey: await nextWikiPromotedTaskOrderKey(item.wiki.client.workspaceId, item.wiki.client.id),
-      metadata: {
-        wikiIntake: {
-          itemId: item.id,
-          type: item.type,
-          requestedBy: item.requestedBy,
-          externalRef: item.externalRef,
-          promotedAt: new Date().toISOString(),
-        },
-      },
-      ...(opts.assigneeIds && opts.assigneeIds.length > 0
-        ? { assignees: { connect: opts.assigneeIds.map((id) => ({ id })) } }
-        : {}),
-    },
-    select: { id: true },
-  });
+  // Every assignee must belong to this client's business (§355). The MCP tool checks its own
+  // input, but the Portal route passed any user id straight into the task's assignees, so a
+  // person from another business could be put on the task and sent its notification.
+  await assertAssigneesInWorkspace(item.wiki.client.workspaceId, opts.assigneeIds);
 
-  // Carry the request's screenshot over to the task so the dev picking it up
-  // sees it immediately, instead of having to go dig it up in the wiki.
-  // Task attachments stay in Postgres, so an image in object storage is fetched and
-  // copied in rather than shared by key (deleting the request must not break the task).
-  if ((item.image || item.storageKey) && item.mime) {
-    const [image, thumb] = item.storageKey
-      ? await Promise.all([
-          readStoredUpload({ storageKey: item.storageKey, bytes: null }),
-          readStoredUpload({ storageKey: item.storageKey, bytes: null }, "thumb"),
-        ])
-      : [item.image, item.thumb];
-    if (image) {
-      await prisma.taskAttachment.create({
-        data: {
-          taskId: task.id,
-          uploadedById: userId,
-          image: bytesForPrisma(image),
-          thumb: thumb ? bytesForPrisma(thumb) : null,
-          mime: item.mime,
-          filename: item.filename,
-        },
+  // Read a bucket-stored screenshot before the transaction, so the transaction holds no
+  // network call. Task attachments stay in Postgres, so an image in object storage is fetched
+  // and copied in rather than shared by key (deleting the request must not break the task).
+  const [image, thumb] =
+    (item.image || item.storageKey) && item.mime
+      ? item.storageKey
+        ? await Promise.all([
+            readStoredUpload({ storageKey: item.storageKey, bytes: null }),
+            readStoredUpload({ storageKey: item.storageKey, bytes: null }, "thumb"),
+          ])
+        : [item.image, item.thumb]
+      : [null, null];
+
+  // Two promotes at once (a double-click, the Portal and the MCP together) used to make two
+  // tasks. Now the task, its screenshot and the request's link to it are one transaction, and
+  // the link is only written while the request still has no task. The second caller's guarded
+  // update waits for the first to commit, matches nothing, and rolls its own task back, so only
+  // one task exists and a failure part-way leaves the request exactly as it was.
+  const lostRace = Symbol("lost-race");
+  const result = await prisma
+    .$transaction(async (tx) => {
+      const top = await tx.task.findFirst({
+        where: { workspaceId: item.wiki.client.workspaceId, clientId: item.wiki.client.id, status: "BACKLOG" },
+        orderBy: { orderKey: "desc" },
+        select: { orderKey: true },
       });
-    }
-  }
+      const task = await tx.task.create({
+        data: {
+          workspaceId: item.wiki.client.workspaceId,
+          clientId: item.wiki.client.id,
+          createdById: userId,
+          title: `${wikiItemPrefix(item.type)} ${item.title}`,
+          description: item.description,
+          status: "BACKLOG",
+          priority: item.priority,
+          // Carry the client's chosen label straight onto the board, so a promoted
+          // request arrives already categorised the way devs filter — no re-triage.
+          label: item.label,
+          // The request's release goes with it (§239), if it's still one of this client's.
+          releaseId: item.releaseId
+            ? ((await tx.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
+            : null,
+          orderKey: (top?.orderKey ?? 0) + 1,
+          metadata: {
+            wikiIntake: {
+              itemId: item.id,
+              type: item.type,
+              requestedBy: item.requestedBy,
+              externalRef: item.externalRef,
+              promotedAt: new Date().toISOString(),
+            },
+          },
+          ...(opts.assigneeIds && opts.assigneeIds.length > 0
+            ? { assignees: { connect: opts.assigneeIds.map((id) => ({ id })) } }
+            : {}),
+        },
+        select: { id: true },
+      });
 
-  const updated = await prisma.clientWikiIntakeItem.update({
-    where: { id: item.id },
-    data: { status: "PROMOTED", taskId: task.id },
-  });
+      // Carry the request's screenshot over to the task so the dev picking it up
+      // sees it immediately, instead of having to go dig it up in the wiki.
+      if (image && item.mime) {
+        await tx.taskAttachment.create({
+          data: {
+            taskId: task.id,
+            uploadedById: userId,
+            image: bytesForPrisma(image),
+            thumb: thumb ? bytesForPrisma(thumb) : null,
+            mime: item.mime,
+            filename: item.filename,
+          },
+        });
+      }
+
+      const claimed = await tx.clientWikiIntakeItem.updateMany({
+        where: { id: item.id, taskId: null },
+        data: { status: "PROMOTED", taskId: task.id },
+      });
+      // Someone else linked a task first: throw so this transaction's task is rolled back.
+      if (claimed.count === 0) throw lostRace;
+      const updated = await tx.clientWikiIntakeItem.findUniqueOrThrow({ where: { id: item.id } });
+      return { task, updated };
+    })
+    .catch((err: unknown) => {
+      if (err === lostRace) return null;
+      throw err;
+    });
+  if (!result) {
+    // The other promote won: hand back its task, as an already-promoted request always has.
+    const current = await prisma.clientWikiIntakeItem.findUnique({ where: { id: item.id } });
+    if (!current?.taskId) throw new Error("This request is being promoted already. Try again in a moment.");
+    return { item: serializeWikiIntakeItem(current), taskId: current.taskId };
+  }
+  const { task, updated } = result;
 
   // This path builds the task with raw prisma.create (not createTask), so emit the
   // assignment notification here too, to whoever it was handed to (minus the promoter).

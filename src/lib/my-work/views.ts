@@ -96,9 +96,16 @@ export function rowsForView(
   const mine = items.filter((i) => inView(i, view, today));
   const open = mine.filter((i) => i.status !== "DONE").map(itemRow);
   // Done rows: in Today, only what was finished today, so yesterday's ticks don't linger.
+  // "Today" is the person's own calendar day, so the tick's time is read on the same clock:
+  // its UTC date would put something ticked at 00:30 BST on the day before.
   const done = mine
     .filter((i) => i.status === "DONE")
-    .filter((i) => view.kind !== "today" || (i.completedAt ?? "").slice(0, 10) >= today || (i.dueDate ?? "") === today)
+    .filter(
+      (i) =>
+        view.kind !== "today" ||
+        (i.completedAt ? localToday(new Date(i.completedAt)) >= today : false) ||
+        (i.dueDate ?? "") === today,
+    )
     .map(itemRow);
   const taskRows = opts.includeTasks ? tasks.filter((t) => taskInView(t, view, today)).map(taskRow) : [];
   return {
