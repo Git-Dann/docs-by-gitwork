@@ -216,7 +216,9 @@ describe("module gate for callers the middleware doesn't see", () => {
 
   it("requireAuthedUser applies it to every caller but a browser session", () => {
     expect(read("src/server/auth/effective-user.ts")).toMatch(
-      /if \(claimedWorkspace\.via !== "session"\) \{\s*assertWorkspaceAllowsRequest\(req, resolveWorkspaceModules\(membership\.workspace\)\);/,
+      // A support view (§420) is a browser session that is gated too: it reads a business it is
+      // not a member of, so the middleware's JWT module list (its own Gitwork one) can't cover it.
+      /if \(claimedWorkspace\.via !== "session" \|\| support\) \{\s*assertWorkspaceAllowsRequest\(req, resolveWorkspaceModules\(membership\.workspace\)\);/,
     );
   });
 

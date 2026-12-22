@@ -111,6 +111,9 @@ prints the same without shell access.
   only what is due.
 - **`member-purge`** (03:30) deletes memberships archived more than 30 days ago, never Users
   (§57.3). Fail-safe if it doesn't run.
+- **`purge-businesses`** (04:15) deletes each business whose 30 days' grace after a deletion
+  request has run out, then the people it leaves with no business (§420). If it doesn't run,
+  nothing is deleted early: those businesses just stay suspended until it does.
 - **`crm-sync`** (hourly, working hours) covers leads nobody opens (§59.8).
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
   its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.

@@ -56,6 +56,29 @@ export type AuditAction =
   | "platform.workspace.delete_failed"
   // §367: what the old demo seed routes wrote into a real business, removed from Platform
   | "platform.demo.leftovers_removed"
+  // §420: a business's own page in Platform, its notes, and deletion with 30 days' grace
+  | "platform.workspace.updated"
+  | "platform.workspace.owner_changed"
+  | "platform.note.created"
+  | "platform.note.updated"
+  | "platform.note.pinned"
+  | "platform.note.deleted"
+  | "platform.workspace.deletion_requested"
+  | "platform.workspace.restored"
+  | "platform.workspace.purged"
+  | "platform.workspace.purge_failed"
+  | "platform.users.purged"
+  | "workspace.export.downloaded"
+  // §420: support access a business has given Foundry, and its use
+  | "support.access.granted"
+  | "support.access.revoked"
+  | "support.access.started"
+  | "support.access.ended"
+  | "support.access.viewed"
+  // §420: "Get help" requests to Foundry support
+  | "help.request.created"
+  | "help.request.replied"
+  | "help.request.status_changed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

@@ -272,6 +272,10 @@ model User {
   googleBusinessConnectedAt  DateTime?
   teamMessagesAuthored  TeamMessage[]          @relation("TeamMessageAuthor")
   teamMessagesReceived  TeamMessageRecipient[] @relation("TeamMessageRecipient")
+  // §420: platform admins' notes about a business, and help requests and their replies
+  platformNotesAuthored  PlatformNote[]         @relation("PlatformNoteAuthor")
+  supportRequests        SupportRequest[]       @relation("SupportRequester")
+  supportRequestReplies  SupportRequestReply[]  @relation("SupportReplyAuthor")
 }
 
 // APNs device registrations. One row per (user, device).
@@ -365,6 +369,16 @@ model Workspace {
   suspendedAt                 DateTime?
   /// Why, in the platform admin's words. Shown in the Platform console, never to the business.
   suspendedReason             String?
+  /// Deletion with a 30-day grace (§420). Set when a platform admin or the business's own Super
+  /// Admin asks for the business to be deleted: it is suspended at once, its owner is emailed an
+  /// export link, and /api/cron/purge-businesses deletes it after `deletionScheduledFor`. A
+  /// platform admin can restore it before then. Null on every workspace that isn't leaving.
+  deletionRequestedAt         DateTime?
+  deletionScheduledFor        DateTime?
+  deletionRequestedById       String?
+  /// The business's owner, when a platform admin has named one (§420). Null: the earliest
+  /// active Super Admin is the owner. Never read for Gitwork.
+  ownerUserId                 String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")
@@ -603,6 +617,10 @@ model Workspace {
   /// Figma personal access token Dispatch reads the clients' designs with (§156). Written with
   /// storeSecret, read with readSecret; never sent to the browser.
   figmaToken String? @db.Text
+  // Platform admins' notes, support access and help requests (§420)
+  platformNotes               PlatformNote[]
+  supportGrants               SupportGrant[]
+  supportRequests             SupportRequest[]
 }
 
 /**
@@ -7689,4 +7707,75 @@ model StudioTemplate {
 
   @@index([workspaceId, clientId])
   @@index([workspaceId, clientId, kind])
+}
+
+// ── Businesses: notes, support access and help requests (§420) ──────────────────────────
+
+/// A platform admin's note about a business. Platform data ABOUT the business: never shown to
+/// it, left out of its export (workspace-scope.ts EXPORT_SKIPPED_MODELS), deleted with it.
+model PlatformNote {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  authorId    String?
+  author      User?     @relation("PlatformNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  body        String    @db.Text
+  pinned      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, pinned, createdAt])
+}
+
+/// A business's consent for Foundry support to look at it, read-only, until `expiresAt`
+/// (src/server/support-access). Granted and revoked by the business's own Super Admins.
+model SupportGrant {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  grantedById String
+  reason      String?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  revokedById String?
+
+  @@index([workspaceId, expiresAt])
+}
+
+enum SupportRequestStatus {
+  OPEN
+  WAITING
+  DONE
+}
+
+/// "Get help": a question from someone at a business to Foundry support (§420).
+model SupportRequest {
+  id          String                @id @default(cuid())
+  workspaceId String
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User                  @relation("SupportRequester", fields: [userId], references: [id], onDelete: Cascade)
+  subject     String
+  body        String                @db.Text
+  status      SupportRequestStatus  @default(OPEN)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  replies     SupportRequestReply[]
+
+  @@index([workspaceId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model SupportRequestReply {
+  id           String         @id @default(cuid())
+  requestId    String
+  request      SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorId     String?
+  author       User?          @relation("SupportReplyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  fromPlatform Boolean        @default(false)
+  body         String         @db.Text
+  createdAt    DateTime       @default(now())
+
+  @@index([requestId, createdAt])
 }

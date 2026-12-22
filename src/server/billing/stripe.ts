@@ -125,6 +125,27 @@ export async function updateSubscriptionQuantity(input: { subscriptionId: string
   });
 }
 
+/**
+ * Cancel a subscription now (§420: a business asked to be deleted). Stripe's DELETE
+ * /v1/subscriptions/{id}. An already-cancelled or missing subscription is not an error: the
+ * business is leaving either way.
+ */
+export async function cancelSubscription(subscriptionId: string): Promise<"canceled" | "already_gone"> {
+  const key = process.env.STRIPE_SECRET_KEY?.trim();
+  if (!key) throw new StripeError("Billing isn't set up yet.");
+  const res = await fetch(`${STRIPE_API}/subscriptions/${encodeURIComponent(subscriptionId)}`, {
+    method: "DELETE",
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (res.status === 404) return "already_gone";
+  const body = (await res.json().catch(() => ({}))) as { status?: string; error?: { message?: string; code?: string } };
+  if (!res.ok) {
+    if (body.error?.code === "resource_missing") return "already_gone";
+    throw new StripeError(body.error?.message ?? `Stripe refused the request (${res.status}).`, res.status);
+  }
+  return "canceled";
+}
+
 // ─── Webhook signatures ──────────────────────────────────────────────────────
 
 export type SignatureCheck = { ok: true } | { ok: false; reason: "missing" | "malformed" | "stale" | "mismatch" };

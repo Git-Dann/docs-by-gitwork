@@ -27,6 +27,9 @@ export interface PlatformWorkspace {
   /** Suspended by a platform admin (§368): when, and why. Null or absent: not suspended. */
   suspendedAt?: string | null;
   suspendedReason?: string | null;
+  /** Waiting to be deleted (§420): when it was asked for, and the day it goes. Null: not leaving. */
+  deletionRequestedAt?: string | null;
+  deletionScheduledFor?: string | null;
 }
 
 /** Suspend a business, or lift its suspension (§368). */

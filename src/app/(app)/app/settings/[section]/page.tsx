@@ -8,6 +8,8 @@ import { SettingsShell, type SettingsSectionId } from "@/components/settings/set
 import { NotificationsSection } from "@/components/settings/notifications-section";
 import { AuditLogSection } from "@/components/settings/audit-log-section";
 import { PrivacySection } from "@/components/settings/privacy-section";
+import { SupportSection } from "@/components/settings/support-section";
+import { isHomeWorkspaceSlug } from "@/lib/workspace-gate";
 import { LabsPanel } from "@/components/settings/labs-panel";
 import { TeamSection } from "@/components/settings/team-section";
 import { RolesSection } from "@/components/settings/roles-section";
@@ -76,6 +78,7 @@ const VALID_SECTIONS: SettingsSectionId[] = [
   "developer",
   "dependencies", // what Foundry runs on and what's out of date (§252), Admin+
   "privacy",
+  "support", // §420: help requests and support access; any business but Gitwork (404 there)
   "billing", // a billed business's owners only (§272); 404 for everyone else
   "features", // switch the business's products on and off (§379), Super Admin
   "workspace", // legacy
@@ -266,6 +269,10 @@ const SECTION_META: Record<SettingsSectionId, { title: string; subtitle: string 
     title: "Privacy & data",
     subtitle: "Who sees money, backups, and how long we keep data.",
   },
+  support: {
+    title: "Support",
+    subtitle: "Ask Foundry for help, and choose whether support can look at your business.",
+  },
   workspace: {
     title: "Workspace",
     subtitle: "Workspace-level settings (legacy view — pick a specific section).",
@@ -311,6 +318,8 @@ export default async function SettingsSectionPage({
   // Billing is only ever a billed business's owners' page. Gitwork and every complimentary
   // workspace get a 404, as if it didn't exist (§272).
   if (sectionId === "billing" && !(isSuper && showsBilling(member?.workspace.billingStatus))) notFound();
+  // Support is Foundry helping a business (§420). Gitwork's own team has Slack: 404 there.
+  if (sectionId === "support" && (!member || isHomeWorkspaceSlug(member.workspace.slug))) notFound();
 
   if (SUPER_ADMIN_SECTIONS.has(sectionId) && !isSuper) {
     return (
@@ -388,6 +397,7 @@ export default async function SettingsSectionPage({
         {sectionId === "developer" ? <DeveloperTab /> : null}
         {sectionId === "dependencies" ? <DependenciesPanel /> : null}
         {sectionId === "privacy" ? <PrivacySection /> : null}
+        {sectionId === "support" ? <SupportSection isSuperAdmin={isSuper} isAdmin={isAdmin} /> : null}
         {sectionId === "billing" ? <BillingPanel /> : null}
         {sectionId === "features" ? <FeaturesPanel /> : null}
         {sectionId === "workspace" ? <LegacyWorkspaceRedirect /> : null}
