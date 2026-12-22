@@ -66,15 +66,33 @@ export async function viewerRoleInWorkspace(workspaceId: string, userId: string 
  * Find-or-create the DocumentView for this visit (idempotent on sessionId so a double-fired
  * beacon doesn't double-count), and atomically detect the document's first-ever open.
  */
+/** How long one visitor's re-opens of a document count as the same visit, for alerts (§430). */
+export const DOC_VISIT_WINDOW_MS = 30 * 60_000;
+
 export async function recordDocumentView(
   input: RecordViewInput,
-): Promise<{ viewId: string; isFirstView: boolean }> {
+): Promise<{ viewId: string; isFirstView: boolean; isNewVisit: boolean }> {
   const existing = input.sessionId
     ? await prisma.documentView.findFirst({
         where: { documentId: input.documentId, sessionId: input.sessionId },
         select: { id: true },
       })
     : null;
+
+  // §430: a new visit is a new session from a visitor not seen on this document in the last
+  // half hour. sessionId is per page load, so every reload was a "view" and a Slack post.
+  const recentFromVisitor =
+    !existing && input.visitorId
+      ? await prisma.documentView.findFirst({
+          where: {
+            documentId: input.documentId,
+            visitorId: input.visitorId,
+            createdAt: { gte: new Date(Date.now() - DOC_VISIT_WINDOW_MS) },
+          },
+          select: { id: true },
+        })
+      : null;
+  const isNewVisit = !existing && !recentFromVisitor;
 
   const viewId =
     existing?.id ??
@@ -105,7 +123,7 @@ export async function recordDocumentView(
     data: { firstViewedAt: new Date() },
   });
 
-  return { viewId, isFirstView: flipped.count > 0 };
+  return { viewId, isFirstView: flipped.count > 0, isNewVisit };
 }
 
 export interface SectionDwellInput {

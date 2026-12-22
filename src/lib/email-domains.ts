@@ -18,6 +18,21 @@ export class EmailDomainError extends Error {
   status = 400;
 }
 
+/**
+ * The same addresses as `/^[^\s@]+@[^\s@]+\.[^\s@]+$/` (one @, no spaces, a dot inside the
+ * domain with something either side), checked without a regex that backtracks: that pattern is
+ * polynomial on a long run of dots, and an invite's email is typed by a person (§430).
+ */
+export function isPlainEmailAddress(value: string): boolean {
+  if (/\s/.test(value)) return false;
+  const parts = value.split("@");
+  if (parts.length !== 2) return false;
+  const [local, domain] = parts;
+  if (!local || domain.length < 3) return false;
+  // A dot with at least one character before and after it.
+  return domain.slice(1, -1).includes(".");
+}
+
 export function emailDomain(email: string | null | undefined): string | null {
   const at = (email ?? "").trim().toLowerCase().split("@");
   return at.length === 2 && at[1] ? at[1] : null;

@@ -69,6 +69,8 @@ import type {
   CommitmentSyncResult,
 } from "@/types/commitments";
 import { isAiBudgetStopped } from "@/server/ai-budget-gate";
+import { decodeEntities } from "@/lib/dispatch/web-page";
+import { stripTags } from "@/lib/strip-tags";
 
 const DAY_MS = 86_400_000;
 const CLAIM_TTL_MS = 5 * 60_000;
@@ -529,19 +531,17 @@ function decodeBase64Url(data: string): string {
   return Buffer.from(data.replace(/-/g, "+").replace(/_/g, "/"), "base64").toString("utf8");
 }
 
+/**
+ * Mail HTML as plain text for reading promises out of it. Tags come out until none are left, and
+ * entities are decoded in ONE pass (§430): decoding `&amp;` first turned `&amp;lt;` into `<`.
+ */
 function htmlToText(html: string): string {
-  return html
-    .replace(/<blockquote[\s\S]*?<\/blockquote>/gi, "\n")
+  const text = html
+    .replace(/<blockquote[\s\S]*?<\/blockquote\s*>/gi, "\n")
     .replace(/<div class="gmail_quote"[\s\S]*$/i, "")
     .replace(/<br\s*\/?>/gi, "\n")
-    .replace(/<\/(p|div|li|tr)>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
-    .replace(/&#39;/g, "'")
-    .replace(/&quot;/g, '"');
+    .replace(/<\/(p|div|li|tr)\s*>/gi, "\n");
+  return decodeEntities(stripTags(text));
 }
 
 /** The plain text of an email: the text/plain part when there is one, else the HTML as text. */

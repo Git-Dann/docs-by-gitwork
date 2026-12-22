@@ -20,6 +20,7 @@ import { auth } from "@/auth";
 import { isUnfurlBot } from "@/lib/unfurl-bots";
 import { isClientDocumentView, recordDocumentView, viewerRoleInWorkspace } from "@/server/document-analytics";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit } from "@/server/rate-limit";
 import { clientIpFromRequest, geoFromRequest, parseUserAgent } from "@/server/visitor-context";
 import { resolveGeoForIp } from "@/server/ip-geo";
 
@@ -31,6 +32,13 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params;
     if (!token || token.length < 16) return apiError("Bad token", 400);
+    // §430: each POST wrote a view, looked up geo and posted to Slack, with no limit. Per IP and
+    // link, before any query.
+    await assertWithinRateLimit({
+      bucket: `doc-view:${clientIpFromRequest(request) ?? "unknown"}:${token.slice(0, 64)}`,
+      max: 30,
+      windowMs: 10 * 60_000,
+    });
 
     const doc = await prisma.document.findFirst({
       where: { shareToken: token, isShared: true, archivedAt: null },
@@ -61,7 +69,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const visitorId = request.nextUrl.searchParams.get("v")?.slice(0, 64) || null;
     const sessionId = request.nextUrl.searchParams.get("s")?.slice(0, 64) || null;
 
-    const { isFirstView } = await recordDocumentView({
+    const { isFirstView, isNewVisit } = await recordDocumentView({
       documentId: doc.id,
       sessionId,
       visitorId,
@@ -102,14 +110,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
         groupKey: `docs.viewed:${doc.id}`,
       });
     }
-    void notifyDocumentEvent({
-      workspaceId: doc.workspaceId,
-      documentId: doc.id,
-      documentTitle: doc.title,
-      documentType: doc.documentType,
-      kind: "DOC_VIEWED",
-      detail: where ? `Opened from ${where}` : undefined,
-    });
+    // §430: once per visit (a new session from a visitor not seen in the last half hour), not on
+    // every page load.
+    if (isNewVisit) {
+      void notifyDocumentEvent({
+        workspaceId: doc.workspaceId,
+        documentId: doc.id,
+        documentTitle: doc.title,
+        documentType: doc.documentType,
+        kind: "DOC_VIEWED",
+        detail: where ? `Opened from ${where}` : undefined,
+      });
+    }
 
     return apiOk({ ok: true });
   } catch (error) {

@@ -7,6 +7,7 @@ import {
 } from "@/server/wiki";
 import { wikiAccessCookieName } from "@/server/wiki-access";
 import { publicCommentViewer } from "@/server/wiki-comment-viewer";
+import { resolveRequestsAccess } from "@/server/wiki-requests-access";
 import { imageResponse, readReplyImageUpload } from "@/server/wiki-reply-image-upload";
 
 export const dynamic = "force-dynamic";
@@ -38,10 +39,12 @@ export async function POST(req: NextRequest, { params }: Params) {
   }
 }
 
-/** Same exposure as the request's own screenshot: anyone holding the wiki token. */
+/** Same exposure as the request's own screenshot: a signed-in viewer of the wiki, not the bare link (§430). */
 export async function GET(req: NextRequest, { params }: Params) {
   try {
     const { token, id, commentId } = await params;
+    const access = await resolveRequestsAccess(req, token);
+    if (!access.ok) return apiError(access.error, access.status);
     const thumb = new URL(req.url).searchParams.get("thumb") === "1";
     return imageResponse(await getWikiIntakeCommentImageBytes({ token }, id, commentId, thumb ? "thumb" : "full"));
   } catch (err) {

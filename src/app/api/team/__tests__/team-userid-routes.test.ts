@@ -6,7 +6,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const h = vi.hoisted(() => ({
-  actor: { id: "admin", role: "ADMIN", workspaceId: "w1" } as { id: string; role: string; workspaceId: string },
+  actor: { id: "admin", role: "ADMIN", workspaceId: "w1" } as { id: string; role: string; workspaceId: string; previewedBy?: string },
   members: {} as Record<string, { id: string; role: string }>,
   elsewhere: [] as string[],
   userUpdates: [] as string[],
@@ -85,6 +85,15 @@ describe("reset-password", () => {
     const res = await resetPassword(req(pw), ctx("admin"));
     expect(res.status).toBe(200);
     expect(h.userUpdates).toEqual(["admin"]);
+  });
+
+  it("refuses while viewing as someone, even 'their own' (§430)", async () => {
+    // A Super Admin viewing as a teammate: the actor IS the teammate, so userId === actor.id.
+    h.actor = { id: "staff", role: "STAFF", workspaceId: "w1", previewedBy: "boss" };
+    h.elsewhere = ["staff"]; // the account that would be taken over in the other business
+    const res = await resetPassword(req(pw), ctx("staff"));
+    expect(res.status).toBe(403);
+    expect(h.userUpdates).toEqual([]);
   });
 
   it("lets a Super Admin reset anyone's", async () => {

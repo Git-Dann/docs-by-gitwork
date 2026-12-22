@@ -8574,6 +8574,36 @@ the infrastructure.
       "run browser checks" at once duplicated rows.
     - Curator and Foreman cached an unreadable AI reply as "nothing found", so the same inputs
       never asked again; Curator lost one of two proposals applied at once.
+36. **Roles, settings and the public routes.**
+    - **"View as" could take over an account.** A Super Admin viewing as a teammate who also
+      belonged to another business could reset that teammate's (global) password as if it were
+      their own, and so sign in as them there. Self-service writes refuse while viewing as
+      someone (password reset, the CRM mailbox, MCP connections, the rank check on your own row).
+    - **An Admin could grant permissions they don't hold** through a person's overrides,
+      including HR's sensitive data and expenses. Below Super Admin, a grant must be one you
+      hold, and HR and expenses are Super Admin only.
+    - Settings routes checked the role while their pages checked the permission, so narrowing
+      Admin in Settings → Roles hid the page but not the API (API keys, integrations, Slack
+      webhooks, custom hostname, models). They need both now.
+    - Client bank details were decrypted for anyone who could edit clients; they need financials
+      too. `maskKey` showed most of a short key and crashed on 9–10 characters. AES-GCM tags must
+      be 16 bytes.
+    - **Requests in a client's wiki answered anyone holding the share link**, without the wiki
+      sign-in: create, edit, delete, screenshots, replies (with Slack pings), the team's names. A
+      link shared for one section reached Requests too, and the integrator's intake token opened
+      the client-facing routes. They need a signed-in wiki user or staff now; only the documented
+      screenshot upload takes the intake token (`docs/client-intake-api.md`).
+    - A DevSignal candidate could post their own test score (999 of 1) and resubmit stages; the
+      Care webhook decrypted every connection for any random token (now format-checked, rate
+      limited, constant-time; **a hashed token column is the real fix**); a document's view,
+      comment and accept links were unthrottled and posted to Slack on every reload; GitHub
+      monitor secrets were cuids; archived clients' timeline and brand links kept serving.
+37. **CodeQL's first findings.** The new CodeQL workflow flagged 17 places in the code this pass
+    touched. Real ones are fixed: an exponential regex on S3 hosts and a polynomial one on
+    invite emails, App Store and Stripe links matched anywhere in a page (look-alike hosts
+    counted), entities decoded twice, tag stripping that a single pass could leave a tag in
+    (`src/lib/strip-tags.ts` repeats until none are left), and Drive queries that didn't escape
+    backslashes. The two false positives were rewritten to read plainly rather than suppressed.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.

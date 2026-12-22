@@ -19,7 +19,15 @@ import { queueSeatSync } from "@/server/billing/workspace-billing";
 import { assertSeatAvailable, seatRefusal } from "@/server/billing/seats";
 import { applyInviteDeveloperFlag } from "@/server/staff";
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
-import { canManageRole, normalizeOverrides, type PermissionOverrides, type RoleId } from "@/types/auth";
+import { isPlainEmailAddress } from "@/lib/email-domains";
+import {
+  PER_PERSON_PERMISSION_IDS,
+  canManageRole,
+  isSuperAdmin,
+  normalizeOverrides,
+  type PermissionOverrides,
+  type RoleId,
+} from "@/types/auth";
 import {
   ACTIVE_MEMBER,
   ARCHIVE_RETENTION_DAYS,
@@ -310,12 +318,12 @@ export async function onlyMembershipIn(userId: string, workspaceId: string): Pro
 export async function updateMember(
   memberId: string,
   input: UpdateMemberInput,
-  actor: Pick<MemberActor, "role" | "workspaceId">,
+  actor: Pick<MemberActor, "role" | "workspaceId"> & { permissions?: readonly string[] },
 ) {
   const actorRole = actor.role;
   const existing = await prisma.workspaceMember.findFirst({
     where: { id: memberId, workspaceId: actor.workspaceId },
-    select: { id: true, workspaceId: true, role: true, customRole: true },
+    select: { id: true, workspaceId: true, role: true, customRole: true, permissionOverrides: true },
   });
   if (!existing) throw Object.assign(new Error("Member not found"), { status: 404 });
 
@@ -341,6 +349,23 @@ export async function updateMember(
     }
     if (existing.role === "SUPER_ADMIN" && assignment.role !== "SUPER_ADMIN") {
       await assertNotLastSuperAdmin(existing.workspaceId, memberId);
+    }
+  }
+
+  // You can't hand out what you don't hold (§430). A grant the member already has stays (an
+  // Admin re-saving someone a Super Admin gave HR access is no escalation); a NEW grant must be
+  // one the actor holds, and the per-person permissions (HR, expenses) are Super Admin only.
+  // Revokes are unrestricted, as before.
+  if (input.permissionOverrides !== undefined && !isSuperAdmin(actorRole)) {
+    const already = new Set(normalizeOverrides(existing.permissionOverrides).grant);
+    const held = new Set(actor.permissions ?? []);
+    const refused = normalizeOverrides(input.permissionOverrides).grant.filter(
+      (id) => !already.has(id) && (PER_PERSON_PERMISSION_IDS.includes(id) || !held.has(id)),
+    );
+    if (refused.length > 0) {
+      throw new ForbiddenError(
+        `You can't grant a permission you don't hold, and HR and expenses permissions are granted by a Super Admin only: ${refused.join(", ")}.`,
+      );
     }
   }
 
@@ -482,7 +507,7 @@ export async function createInvite(
   // Accepting checks again, because several invites can be out at once.
   await assertSeatAvailable(workspaceId);
   const email = opts.email ? normaliseEmail(opts.email) : null;
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email && !isPlainEmailAddress(email)) {
     throw Object.assign(new Error("Enter a valid email, or leave it blank."), { status: 400 });
   }
   return prisma.workspaceInvite.create({

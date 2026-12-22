@@ -8,6 +8,7 @@
 // title + bottom-right label.
 
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { resolvePublicWikiTarget } from "@/server/wiki";
 
 // Wrap a loader so a transient DB blip / missing env doesn't crash the OG
@@ -112,7 +113,13 @@ export function loadClientByTimelineToken(token: string): Promise<ClientCardData
   return safe(async () => {
     if (!token) return null;
     const client = await prisma.workspaceClient.findFirst({
-      where: { timelineShareToken: token, timelineShareEnabled: true },
+      // §430: not for an archived client or a suspended business, like the page.
+      where: {
+        timelineShareToken: token,
+        timelineShareEnabled: true,
+        status: { not: "ARCHIVED" },
+        workspace: ACTIVE_WORKSPACE,
+      },
       select: { name: true },
     });
     return client ? { name: client.name } : null;
@@ -124,7 +131,8 @@ export function loadClientByBrandToken(token: string): Promise<ClientCardData | 
     if (!token) return null;
     const ds = await prisma.clientDesignSystem.findFirst({
       // §430: a design system whose sharing was turned off no longer names its client in a preview.
-      where: { shareToken: token, shareEnabled: true },
+      // Nor for an archived client or a suspended business (§430), like the page.
+      where: { shareToken: token, shareEnabled: true, client: { status: { not: "ARCHIVED" }, workspace: ACTIVE_WORKSPACE } },
       select: { client: { select: { name: true } } },
     });
     return ds?.client ? { name: ds.client.name } : null;

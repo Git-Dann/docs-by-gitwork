@@ -23,14 +23,19 @@ vi.mock("next/server", async (orig) => {
   return { ...actual, after: (fn: () => unknown) => void fn() };
 });
 vi.mock("@/server/wiki", () => ({
-  resolveWikiIdByPublicToken: vi.fn(async () => "w1"),
   addWikiIntakeCommentByToken: addByToken,
 }));
-vi.mock("@/server/wiki-access", () => ({
-  resolveWikiAccessUser: vi.fn(async () => state.clientUser),
-  wikiAccessCookieName: () => "wiki_access_w1",
+// Who the caller is (§430): a client signed in to the wiki, this client's team, or nobody.
+// The rule itself is tested in wiki-requests-access.test.ts.
+vi.mock("@/server/wiki-requests-access", () => ({
+  resolveRequestsAccess: vi.fn(async () =>
+    state.clientUser
+      ? { ok: true, actor: { kind: "client", wikiId: "w1", user: state.clientUser } }
+      : state.staff
+        ? { ok: true, actor: { kind: "team", wikiId: "w1", user: state.staff.user } }
+        : { ok: false, status: 401, error: "Please sign in to your wiki." },
+  ),
 }));
-vi.mock("@/auth", () => ({ auth: vi.fn(async () => state.staff) }));
 vi.mock("@/server/wiki-intake-mentions", () => ({
   resolveMentions: vi.fn(async () => []),
   notifyIntakeMentions: vi.fn(async () => ({ posted: false })),
@@ -82,5 +87,13 @@ describe("public reply route", () => {
       authorWikiUserId: null,
     });
     expect(notifyTeam.mock.calls[0]).toBeDefined();
+  });
+
+  it("⚠️ refuses a reply from the bare share link, and notifies nobody (§430)", async () => {
+    const res = await call();
+    expect(res.status).toBe(401);
+    expect(addByToken).not.toHaveBeenCalled();
+    expect(emailRaiser).not.toHaveBeenCalled();
+    expect(notifyTeam).not.toHaveBeenCalled();
   });
 });

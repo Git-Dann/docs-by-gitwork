@@ -1,4 +1,4 @@
-import { createHmac, timingSafeEqual } from "crypto";
+import { createHmac, randomBytes, timingSafeEqual } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import { createPulseScanRecord, runAnalysis } from "@/server/pulse";
@@ -86,6 +86,9 @@ export async function createMonitor(workspaceId: string, input: {
       clientId: input.clientId ?? null,
       alertThreshold: input.alertThreshold ?? 10,
       frequency: input.frequency ?? "DAILY",
+      // §430: the schema default is a cuid, which is guessable in part (time + counter) and
+      // short. The secret signs every GitHub push, so 32 random bytes.
+      webhookSecret: newMonitorWebhookSecret(),
     },
   });
   return serializeMonitor(monitor, appUrl);
@@ -144,8 +147,14 @@ export async function listDueMonitorIds(now: number = Date.now(), cap = 5): Prom
 }
 
 // Verify GitHub webhook HMAC-SHA256 signature.
+/** A monitor's GitHub webhook secret: 32 random bytes as hex (§430). */
+export function newMonitorWebhookSecret(): string {
+  return randomBytes(32).toString("hex");
+}
+
 export function verifyGithubSignature(body: string, secret: string, signature: string | null): boolean {
-  if (!signature) return false;
+  // §430: an empty secret is no secret; anyone can compute that HMAC.
+  if (!signature || !secret) return false;
   const expected = `sha256=${createHmac("sha256", secret).update(body).digest("hex")}`;
   try {
     return timingSafeEqual(Buffer.from(signature), Buffer.from(expected));

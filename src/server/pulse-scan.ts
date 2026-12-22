@@ -195,6 +195,7 @@ import {
   looksLikeOpenApi, looksLikeGraphqlEndpoint, looksLikeDebugTool, pageTitle, classifyTopicPage, combinePageStates,
   type PathProbe, type PageProbeState,
 } from "@/server/pulse-checks/path-probe";
+import { stripTags } from "@/lib/strip-tags";
 
 /**
  * Homepage-copy detectors corrected by audit pulse-scan-3 (2026-10-14). Each earlier
@@ -663,9 +664,21 @@ export function hasAuthEntryLink(html: string, scannedHost = ""): boolean {
 // App Store presence. headspace.com links its App Store badge through a Branch short
 // link (headspace.app.link → apps.apple.com/app/id493145008), so neither
 // apps.apple.com nor itunes.apple.com appears in the HTML; the badge image does.
+/**
+ * The hosts a page links to: every absolute or protocol-relative URL in it, including the
+ * `https:\/\/` of escaped JSON and the `https%3A%2F%2F` of a tracking redirect (§430). A host is
+ * compared whole, so `apps.apple.com.evil.example` or `notapps.apple.com` is not Apple's.
+ */
+export function linkedHosts(html: string): Set<string> {
+  const hosts = new Set<string>();
+  for (const m of html.matchAll(/(?:\/\/|\\\/\\\/|%2f%2f)([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase().replace(/\.$/, ""));
+  return hosts;
+}
+
+const linksToAppleStore = (hosts: Set<string>) => hosts.has("apps.apple.com") || hosts.has("itunes.apple.com");
+
 export function hasAppleAppStoreLink(html: string): boolean {
-  const lower = html.toLowerCase();
-  if (lower.includes("apps.apple.com") || lower.includes("itunes.apple.com")) return true;
+  if (linksToAppleStore(linkedHosts(html))) return true;
   if (/\b(?:src|srcset|alt)=["'][^"']*(?:app[-_]?store[-_]?badge|download[-_ ]on[-_ ]the[-_ ]app[-_ ]store|\/app-store\.(?:png|svg|webp))/i.test(html)) return true;
   // apple.co is Apple's shortener for Music, Podcasts and TV as well as the App Store, so
   // an apple.co link counts only when the link itself says it is the App Store / iOS app.
@@ -938,8 +951,9 @@ function linksTermsByAnchorText(html: string, scannedHost?: string): boolean {
     const attrs = match[1];
     const text = match[2]
       .replace(/<[^>]*>/g, " ")
-      .replace(/&amp;/gi, "&")
+      // &nbsp; before &amp;, so a literal "&amp;nbsp;" is not decoded twice into a space (§430).
       .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
       .replace(/\s+/g, " ")
       .trim();
     // Japanese and Chinese compound the name onto a service ("楽天ショッピングサービス
@@ -1853,7 +1867,8 @@ function detectProjectContext(html: string, headers: Record<string, string>): Pr
   const lower = html.toLowerCase();
 
   const isPaymentEnabled =
-    lower.includes("js.stripe.com") || lower.includes("stripe") || lower.includes("paddle") ||
+    // (`js.stripe.com` was tested here too, but "stripe" already covers it, §430.)
+    lower.includes("stripe") || lower.includes("paddle") ||
     lower.includes("lemon squeezy") ||
     ["/pricing", "/billing", "/checkout", "/subscribe", "/plans"].some(
       (p) => lower.includes(`href="${p}`) || lower.includes(`href='${p}`),
@@ -1899,8 +1914,9 @@ function detectProjectContext(html: string, headers: Record<string, string>): Pr
       lower.includes(`href="/app"`) || lower.includes("upgrade") || lower.includes("pricing plan") ||
       lower.includes("your account"));
 
+  const hasAppleAppStoreHost = linkedHosts(html).has("apps.apple.com"); // the host whole (§430)
   const isMobileApp =
-    lower.includes("apps.apple.com") || lower.includes("play.google.com/store/apps") ||
+    hasAppleAppStoreHost || lower.includes("play.google.com/store/apps") ||
     /rel=["']apple-touch-icon["']/i.test(html) || lower.includes("app store") ||
     lower.includes("google play") || lower.includes("download the app") ||
     lower.includes("download on the") || /name=["']apple-itunes-app["']/i.test(html);
@@ -5771,9 +5787,12 @@ export async function runUrlChecks(
     checks.push(corsWildcardVerdict({ category: CATEGORIES.SECURITY, checkKey: "cors_not_wildcard", label: "CORS not open to all origins" }, pageResult.headers));
 
     // ─── A4: Content Quality (HTML analysis) ──────────────────────────────────
-    const strippedText = contentHtml.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<[^>]+>/g, " ")
+    // `</script >` and `</style >` close their element too, and tags come out until none are left
+    // (§430). Plain text for a word count, never rendered.
+    const strippedText = stripTags(
+      contentHtml.replace(/<style\b[^>]*>[\s\S]*?<\/style\s*>/gi, "").replace(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi, ""),
+      " ",
+    )
       .replace(/\s+/g, " ")
       .trim();
     const wordCount = strippedText.split(/\s+/).filter((w) => w.length > 0).length;

@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { safeLocalLlmUrl } from "@/server/outbound-url";
-import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
-import { apiOk, apiError } from "@/lib/api-response";
+import { assertAtLeastAdmin, assertCan, requireAuthedUser } from "@/server/auth/effective-user";
+import { isSuperAdmin } from "@/types/auth";
+import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { aiKeyFor } from "@/server/ai-keys";
@@ -94,7 +95,19 @@ async function fetchLocalModels(baseUrl: string, apiKey: string | null): Promise
 }
 
 export async function GET(request: NextRequest) {
-  assertAtLeastAdmin(await requireAuthedUser(request));
+  try {
+    const user = await requireAuthedUser(request);
+    assertAtLeastAdmin(user);
+    // And a permission of a page that lists models (§430): Integrations or Agents. Inside a
+    // try so a refusal answers 403, not an unhandled 500.
+    assertCan(
+      user,
+      (u) => isSuperAdmin(u.role) || u.permissions.includes("settings.integrations") || u.permissions.includes("settings.agents"),
+      "list AI models",
+    );
+  } catch (error) {
+    return fromError(error);
+  }
   const provider = request.nextUrl.searchParams.get("provider") as
     | "ANTHROPIC"
     | "OPENAI"

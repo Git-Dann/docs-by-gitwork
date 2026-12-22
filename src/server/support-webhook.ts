@@ -3,7 +3,42 @@
  * in the route file, because a Next.js route may only export its handlers.
  */
 
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
+import { z } from "zod";
+
+/**
+ * Does this look like a webhook token at all (§430)? Care's connector makes them with
+ * `crypto.randomUUID()`; anything outside 16–128 URL-safe characters is refused before the
+ * route touches the database. Every lookup decrypts every encrypted WEBHOOK connection in
+ * every business, so a random string must not get that far.
+ */
+export function isPlausibleWebhookToken(token: unknown): token is string {
+  return typeof token === "string" && /^[A-Za-z0-9_-]{16,128}$/.test(token);
+}
+
+/** Constant-time token comparison (§430): equal-length buffers, false on any mismatch. */
+export function webhookTokenMatches(stored: unknown, given: string): boolean {
+  if (typeof stored !== "string") return false;
+  const a = Buffer.from(stored, "utf8");
+  const b = Buffer.from(given, "utf8");
+  if (a.length !== b.length) return false;
+  return timingSafeEqual(a, b);
+}
+
+/**
+ * The body a webhook POST may carry (§430). It was cast, not checked: a 5MB subject or a
+ * thousand tags went straight into the conversation row.
+ */
+export const webhookPayloadSchema = z.object({
+  externalId: z.string().max(200).optional(),
+  customerLabel: z.string().max(200).optional(),
+  subject: z.string().max(500).optional(),
+  body: z.string().max(50_000),
+  receivedAt: z.union([z.string().max(64), z.number()]).optional(),
+  messageId: z.union([z.string().max(200), z.number()]).optional(),
+  tags: z.array(z.string().max(40)).max(20).optional(),
+});
+export type WebhookPayload = z.infer<typeof webhookPayloadSchema>;
 
 /**
  * The externalId a webhook message is stored under (§430). It used to be `${externalId}:msg`

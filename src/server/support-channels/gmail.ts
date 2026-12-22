@@ -5,6 +5,7 @@ import type { ChannelAdapter, SyncResult, SyncContext, FilterReasons } from "./t
 import { normalizeKeywords, lookbackSeconds, extractGmailBodyText } from "./shared";
 import { resolveCustomer, derivePreview, parseAddressLabel } from "./identity";
 import { readSecret } from "@/server/stored-secret";
+import { stripTags } from "@/lib/strip-tags";
 
 /**
  * Gmail uses the `run()` escape hatch: it owns its domain-wide-delegation auth and
@@ -206,7 +207,7 @@ async function runGmail(ctx: SyncContext): Promise<SyncResult> {
               data: {
                 conversationId: conv.id,
                 direction: isOutbound ? "outbound" : "inbound",
-                authorLabel: msgFrom.replace(/<[^>]+>/g, "").trim() || msgFrom,
+                authorLabel: stripTags(msgFrom).trim() || msgFrom, // the name, without "<address>" (§430)
                 body: body.slice(0, 4000),
                 externalId: msg.id,
                 createdAt,

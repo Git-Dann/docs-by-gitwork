@@ -157,8 +157,13 @@ export function clientLines(ctx: SuiteContext, opts: { forInvoice?: boolean } = 
   ].filter(Boolean);
 }
 
-/** One cell of a borderless table: lines joined with `<br>`, pipes escaped. */
-export const cell = (lines: string[]) => lines.map((l) => l.replace(/\|/g, "\\|")).join("<br>");
+/**
+ * One cell of a borderless table: lines joined with `<br>`, pipes escaped. Backslashes are left
+ * as they are on purpose (§430): the Press table reader (`cells` in press-body.ts) knows one
+ * escape, `\|`, and nothing else, so `\\` would print as two backslashes. A value's own `\|`
+ * still round-trips, because the reader unescapes only the backslash it splits on.
+ */
+export const cell = (lines: string[]) => lines.map((l) => l.split("|").join("\\|")).join("<br>");
 
 /**
  * The opening of a letterhead document: a large title, then two columns, "from / to" on the left

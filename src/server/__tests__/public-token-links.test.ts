@@ -141,6 +141,6 @@ describe("smaller public-link fixes (§430)", () => {
   });
 
   it("a brand link's preview needs sharing still on", () => {
-    expect(read("src/lib/og/load-entity.ts")).toMatch(/where: \{ shareToken: token, shareEnabled: true \}/);
+    expect(read("src/lib/og/load-entity.ts")).toMatch(/where: \{ shareToken: token, shareEnabled: true, client: \{ status: \{ not: "ARCHIVED" \}, workspace: ACTIVE_WORKSPACE \} \}/);
   });
 });

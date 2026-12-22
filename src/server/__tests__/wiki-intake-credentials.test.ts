@@ -80,7 +80,7 @@ describe("intake credential resolution", () => {
   });
 
   it("the shared resolver tries share tokens before the ingest token", () => {
-    const body = bodyOf("resolveWikiIdByPublicToken");
+    const body = bodyOf("lookupPublicWikiToken");
     const share = body.indexOf("shareToken");
     const section = body.indexOf("pageShareTokens");
     const ingest = body.indexOf("courseIngestToken");
@@ -94,6 +94,34 @@ describe("intake credential resolution", () => {
 
   it("only accepts a whole-wiki share that is actually enabled", () => {
     // Otherwise a revoked wiki link would still accept submissions.
-    expect(bodyOf("resolveWikiIdByPublicToken")).toContain("shareEnabled: true");
+    expect(bodyOf("lookupPublicWikiToken")).toContain("shareEnabled: true");
   });
+
+  // §430: the two credentials stopped being interchangeable on the client-facing routes, and a
+  // link shared for one page stopped opening Requests.
+  it("refuses the ingest token unless the caller allows it", () => {
+    expect(bodyOf("resolveWikiIdByPublicToken")).toMatch(/via === "ingest"\) return opts\.allowIngest \? found\.wikiId : null/);
+  });
+
+  it("refuses a per-section link for any other section", () => {
+    expect(bodyOf("resolveWikiIdByPublicToken")).toContain("found.onlySection !== opts.section");
+  });
+
+  it("a per-section token must name a section, as resolvePublicWikiTarget requires", () => {
+    expect(bodyOf("lookupPublicWikiToken")).toContain("pageShares");
+  });
+
+  it("only the screenshot upload accepts the ingest token (docs/client-intake-api.md)", () => {
+    const allowing = [...source.matchAll(/allowIngest: true/g)].length;
+    expect(allowing, "exactly one intake helper may take the integrator's token").toBe(1);
+    expect(bodyOf("attachWikiIntakeItemImageByToken")).toContain("allowIngest: true");
+  });
+
+  it.each([...PUBLIC_URL_PATHS, "updateWikiIntakeItemByShareToken", "deleteWikiIntakeItemByShareToken", "addWikiIntakeCommentByToken"])(
+    "%s is scoped to the Requests section",
+    (name) => {
+      const body = name.endsWith("ShareToken") ? bodyOf("findClientMutableItem") : bodyOf(name);
+      expect(body).toContain("section: WIKI_REQUESTS_SECTION");
+    },
+  );
 });

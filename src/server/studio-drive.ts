@@ -71,9 +71,17 @@ export function cleanDriveName(name: string): string {
   return (s || "studio-export").slice(0, 200);
 }
 
+/**
+ * A value as a quoted Drive query string. Drive's `q` syntax escapes with a backslash, so the
+ * backslash itself is escaped first: escaping only the quote let `\'` end the string (§430).
+ */
+export function driveQueryString(value: string): string {
+  return `'${value.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+}
+
 async function childFolders(drive: Drive, parentIds: string[]): Promise<{ id: string; name: string; parent: string }[]> {
   if (!parentIds.length) return [];
-  const q = `(${parentIds.map((id) => `'${id.replace(/'/g, "\\'")}' in parents`).join(" or ")}) and mimeType = '${FOLDER_MIME}' and trashed = false`;
+  const q = `(${parentIds.map((id) => `${driveQueryString(id)} in parents`).join(" or ")}) and mimeType = '${FOLDER_MIME}' and trashed = false`;
   const res = await drive.files.list({ q, fields: "files(id,name,parents)", pageSize: 1000, ...LIST });
   return (res.data.files ?? [])
     .filter((f) => f.id)

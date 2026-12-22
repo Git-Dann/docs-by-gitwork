@@ -3,27 +3,39 @@ import { prisma } from "@/lib/prisma";
 import { recordMessageActivity } from "@/server/support";
 import { apiError, fromError } from "@/lib/api-response";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
-import { parseWebhookReceivedAt, webhookConversationExternalId, webhookMessageExternalId } from "@/server/support-webhook";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
+import {
+  isPlausibleWebhookToken,
+  parseWebhookReceivedAt,
+  webhookConversationExternalId,
+  webhookMessageExternalId,
+  webhookPayloadSchema,
+  webhookTokenMatches,
+  type WebhookPayload,
+} from "@/server/support-webhook";
 
 // Public endpoint — authenticated by the per-connection webhookToken in scraperConfig.
 // No API_KEY header required; the token in the URL is the secret.
-
-interface WebhookPayload {
-  externalId?: string;
-  customerLabel?: string;
-  subject?: string;
-  body: string;
-  receivedAt?: string;
-  /** The sender's own id for this message. Without one, a hash of body + receivedAt stands in. */
-  messageId?: string;
-  tags?: string[];
-}
 
 export async function POST(
   req: NextRequest,
   { params }: { params: Promise<{ token: string }> },
 ) {
   const { token } = await params;
+
+  // §430: a token that can't be one is refused before any lookup, and every caller is held to a
+  // per-IP rate, because the lookup below decrypts every encrypted WEBHOOK connection in every
+  // business. The real fix is a hashed, indexed token column (needs a schema change).
+  if (!isPlausibleWebhookToken(token)) return apiError("Invalid webhook token", 404);
+  try {
+    await assertWithinRateLimit({
+      bucket: `support-webhook:${clientIpFrom(req.headers) ?? "unknown"}`,
+      max: 120,
+      windowMs: 60_000,
+    });
+  } catch (err) {
+    return fromError(err);
+  }
 
   // O(1) lookup by webhookToken stored inside scraperConfig JSON.
   // Handles both plaintext and enc:-prefixed tokens (enc: prefix is tried second).
@@ -44,7 +56,7 @@ export async function POST(
     });
     return candidates.find((c) => {
       const cfg = decryptScraperConfig(c.scraperConfig as Record<string, unknown> | null);
-      return cfg?.webhookToken === token;
+      return webhookTokenMatches(cfg?.webhookToken, token);
     }) ?? null;
   })();
 
@@ -60,12 +72,16 @@ export async function POST(
     return fromError(err);
   }
 
-  let payload: WebhookPayload;
+  let raw: unknown;
   try {
-    payload = await req.json() as WebhookPayload;
+    raw = await req.json();
   } catch {
     return apiError("Invalid JSON body", 400);
   }
+  // §430: checked and capped, not cast (subject/body length, at most 20 tags of 40 characters).
+  const parsed = webhookPayloadSchema.safeParse(raw);
+  if (!parsed.success) return apiError("Invalid webhook payload", 400, parsed.error.issues);
+  const payload: WebhookPayload = parsed.data;
 
   const body = payload.body?.trim();
   if (!body) return apiError("body is required", 400);

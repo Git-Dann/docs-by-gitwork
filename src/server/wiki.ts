@@ -2218,27 +2218,72 @@ function wikiItemPrefix(type: "BUG" | "FEEDBACK" | "TASK" | "DESIGN"): string {
  * Requests filed internally were unaffected, which is why it stayed hidden.
  *
  * Order mirrors `resolvePublicWiki`: whole-wiki share first, then a per-section
- * token. `courseIngestToken` is tried last purely so anything that happened to
- * work against this route before keeps working.
+ * token (which must name a section in `pageShares`, as `resolvePublicWikiTarget`
+ * requires). `courseIngestToken` is tried last, and reported as `via: "ingest"`
+ * so a caller can refuse it: the two credentials are not interchangeable (§430).
  */
-export async function resolveWikiIdByPublicToken(token: string): Promise<string | null> {
+export async function lookupPublicWikiToken(token: string): Promise<PublicWikiTokenTarget | null> {
   const t = token?.trim();
   if (!t) return null;
   const whole = await prisma.clientWiki.findFirst({
     where: { shareToken: t, shareEnabled: true },
     select: { id: true },
   });
-  if (whole) return whole.id;
+  if (whole) return { wikiId: whole.id, onlySection: null, via: "share" };
   const bySection = await prisma.clientWiki.findFirst({
     where: { pageShareTokens: { has: t } },
-    select: { id: true },
+    select: { id: true, pageShares: true },
   });
-  if (bySection) return bySection.id;
+  if (bySection) {
+    const map =
+      bySection.pageShares && typeof bySection.pageShares === "object"
+        ? (bySection.pageShares as Record<string, string>)
+        : {};
+    const section = Object.keys(map).find((k) => map[k] === t) ?? null;
+    return section ? { wikiId: bySection.id, onlySection: section, via: "section" } : null;
+  }
   const byIngest = await prisma.clientWiki.findUnique({
     where: { courseIngestToken: t },
     select: { id: true },
   });
-  return byIngest?.id ?? null;
+  return byIngest ? { wikiId: byIngest.id, onlySection: null, via: "ingest" } : null;
+}
+
+/** What a public token opens: the wiki, the one section a per-section link is for, and which credential it was. */
+export interface PublicWikiTokenTarget {
+  wikiId: string;
+  /** Null for a whole-wiki link (and the ingest token); the section's key for a per-section link. */
+  onlySection: string | null;
+  via: "share" | "section" | "ingest";
+}
+
+/**
+ * The wiki section Requests is (`WikiSection` "intake"). It is not in SHAREABLE_SECTIONS, so
+ * today only a whole-wiki link reaches Requests; a per-section link for any other page doesn't.
+ */
+export const WIKI_REQUESTS_SECTION = "intake";
+
+/**
+ * The wiki id behind a public token, for one purpose (§430).
+ *
+ * Before §430 any per-section link opened the whole wiki here (a link shared for the Board
+ * could file, edit and delete Requests), and the integrator's `courseIngestToken` opened the
+ * client-facing routes too. Now:
+ *  · a whole-wiki link resolves (only while `shareEnabled`);
+ *  · a per-section link resolves only for its own section (`section`), or for `anySection`
+ *    callers that are about the signed-in person rather than a page (device registration);
+ *  · `courseIngestToken` resolves only where the intake API documents it (`allowIngest`:
+ *    attaching a screenshot, docs/client-intake-api.md).
+ */
+export async function resolveWikiIdByPublicToken(
+  token: string,
+  opts: { section?: string; anySection?: boolean; allowIngest?: boolean } = {},
+): Promise<string | null> {
+  const found = await lookupPublicWikiToken(token);
+  if (!found) return null;
+  if (found.via === "ingest") return opts.allowIngest ? found.wikiId : null;
+  if (found.onlySection && !opts.anySection && found.onlySection !== opts.section) return null;
+  return found.wikiId;
 }
 
 /**
@@ -2475,7 +2520,7 @@ async function findClientMutableItem(
   | { ok: true; wikiId: string; categories: IntakeCategory[]; item: { id: string; type: WikiIntakeItemType } }
   | { ok: false; reason: "not_found" | "locked" }
 > {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return { ok: false, reason: "not_found" };
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -2584,7 +2629,7 @@ export async function deleteWikiIntakeItemByShareToken(
 export async function publicWikiIntakeState(
   token: string,
 ): Promise<"ok" | "unknown" | "intake_disabled"> {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return "unknown";
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -2597,7 +2642,7 @@ export async function addWikiIntakeItemByToken(
   token: string,
   item: WikiItemIngestItem,
 ): Promise<WikiIntakeItemRecord | null> {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
   const result = await ingestWikiItemsIntoWiki(wikiId, [
     { ...item, requestedBy: item.requestedBy ?? "Client wiki" },
@@ -3001,7 +3046,7 @@ export async function addWikiIntakeCommentByToken(
   const body = input.body.trim();
   if (!authorName || (!body && !input.image)) return null;
 
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
   const wiki = await prisma.clientWiki.findUnique({ where: { id: wikiId }, select: { intakeEnabled: true } });
   if (!wiki?.intakeEnabled) return null;
@@ -3073,7 +3118,7 @@ async function findScopedComment(scope: CommentScope, itemId: string, commentId:
   if ("slug" in scope) {
     wikiWhere = { wiki: { client: { slug: scope.slug, workspaceId: scope.workspaceId } } };
   } else {
-    const wikiId = await resolveWikiIdByPublicToken(scope.token);
+    const wikiId = await resolveWikiIdByPublicToken(scope.token, { section: WIKI_REQUESTS_SECTION });
     if (!wikiId) return null;
     wikiWhere = { wikiId, wiki: { intakeEnabled: true } };
   }
@@ -3469,7 +3514,9 @@ export async function attachWikiIntakeItemImageByToken(
   // Same public route as the create above, so the same share-token resolution:
   // this was looking up courseIngestToken, so attaching a screenshot to a
   // request could never work from a client's wiki either.
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  // The ingest token is also accepted HERE ONLY: docs/client-intake-api.md tells integrators
+  // (Big Wedge among them) to upload a screenshot to this route with their intake token (§430).
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION, allowIngest: true });
   if (!wikiId) return null;
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -3514,11 +3561,10 @@ export async function getWikiIntakeItemImageBytesByToken(
 ): Promise<{ bytes: Buffer; mime: string } | null> {
   // Share-token resolution, as above — otherwise an image attached to a client
   // request renders as a broken thumbnail on their own wiki.
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
-  const wiki = { id: wikiId };
   const row = await prisma.clientWikiIntakeItem.findFirst({
-    where: { id: itemId, wikiId: wiki.id },
+    where: { id: itemId, wikiId, wiki: { intakeEnabled: true } },
     select: INTAKE_IMAGE_SELECT,
   });
   return readIntakeImage(row, variant);

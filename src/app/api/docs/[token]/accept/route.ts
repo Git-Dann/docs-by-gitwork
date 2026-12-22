@@ -18,6 +18,7 @@ import { prisma } from "@/lib/prisma";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { dispatchNotification } from "@/server/notifications";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 
 const acceptSchema = z.object({
   action: z.enum(["accept", "decline"]),
@@ -34,6 +35,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params;
     if (!token || token.length < 16) return apiError("Bad token", 400);
+    // §430: every click posted to Slack and the bell, with no limit.
+    await assertWithinRateLimit({
+      bucket: `doc-accept:${clientIpFrom(request.headers) ?? "unknown"}:${token.slice(0, 64)}`,
+      max: 10,
+      windowMs: 10 * 60_000,
+    });
 
     const doc = await prisma.document.findFirst({
       where: { shareToken: token, isShared: true, archivedAt: null },
@@ -56,6 +63,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const payload = acceptSchema.parse(await request.json());
     const now = new Date();
     const isAccept = payload.action === "accept";
+
+    // Changing one's mind is allowed (the latest decision stands), but the same decision again
+    // changes nothing (§430): it rewrote the audit record and re-fired Slack and the bell.
+    if (doc.status === (isAccept ? "ACCEPTED" : "DECLINED")) {
+      return apiOk({ ok: true, status: doc.status, unchanged: true });
+    }
 
     const metadata = {
       ...((doc.metadata as Record<string, unknown> | null) ?? {}),

@@ -16,6 +16,7 @@ import type { drive_v3 } from "googleapis";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import {
   cleanDriveName,
+  driveQueryString,
   findOrMakeSocialFolder,
   pickCreativesFolder,
   pickSocialFolder,
@@ -142,5 +143,16 @@ describe("the browser's batches", () => {
     expect(uploadType("a.jpg")).toBe("image/jpeg");
     expect(uploadType("a.zip")).toBe("application/zip");
     expect(uploadsFrom({ "de-DE/a.png": new Uint8Array(1) })[0]).toMatchObject({ name: "de-DE - a.png", type: "image/png" });
+  });
+});
+
+describe("driveQueryString (§430)", () => {
+  it("quotes a plain id unchanged", () => {
+    expect(driveQueryString("1AbC-d_e")).toBe("'1AbC-d_e'");
+  });
+  it("escapes the backslash before the quote, so a trailing backslash cannot end the string", () => {
+    expect(driveQueryString("a'b")).toBe("'a\\'b'");
+    expect(driveQueryString("a\\")).toBe("'a\\\\'");
+    expect(driveQueryString("x\\' or name contains '")).toBe("'x\\\\\\' or name contains \\''");
   });
 });

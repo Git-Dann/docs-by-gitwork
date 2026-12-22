@@ -1976,7 +1976,12 @@ export const vetChallengeSubmitSchema = z.object({
   testsTotal: z.number().int().min(0),
   timeTakenSec: z.number().int().min(0),
   telemetry: z.array(vetTelemetryEventSchema).max(20_000).default([]),
-});
+})
+  // A candidate can't report more passes than tests (§430): 999/1 used to score 99,900%.
+  .refine((v) => v.testsPassed <= v.testsTotal, {
+    message: "testsPassed can't exceed testsTotal",
+    path: ["testsPassed"],
+  });
 
 export const vetStarterFluencySubmitSchema = z.object({
   starterId: z.string().min(1),

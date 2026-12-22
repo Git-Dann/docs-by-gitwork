@@ -14,7 +14,7 @@ import { parseDocx } from "@casualoffice/docs/headless";
 import { SUITE_TEMPLATES, SUITE_TEMPLATE_IDS, suiteTemplate } from "@/lib/press-suite";
 import { GITWORK_IDENTITY, workspaceIdentity } from "@/lib/workspace-identity";
 import { buildSuiteDocument, draftSuiteDocument } from "@/server/documents/press-suite/build";
-import type { SuiteContext } from "@/server/documents/press-suite/context";
+import { cell, type SuiteContext } from "@/server/documents/press-suite/context";
 import { blueprintToMarkdown } from "@/server/documents/press-suite/from-blueprint";
 import { formatSeriesNumber, highestInSeries } from "@/server/documents/press-suite/numbering";
 import { SUITE_BUILDERS } from "@/server/documents/press-suite/templates";
@@ -298,3 +298,14 @@ describe("documents raised against an invoice (§342)", () => {
   });
 });
 
+
+// §430: code scanning asked for backslashes to be escaped too; the Press table reader knows only
+// `\|`, so the right escaping is pipes alone, and a value's own backslash survives the round trip.
+describe("a letterhead cell's escaping", () => {
+  it("round-trips pipes and backslashes through the Press table reader", () => {
+    const md = `| ${cell(["a|b", "c\\|d", "e\\"])} | x |`;
+    expect(md).toBe("| a\\|b<br>c\\\\|d<br>e\\ | x |");
+    const text = [...bodyXml(md).matchAll(/<w:t[^>]*>([^<]*)<\/w:t>/g)].map((m) => m[1]);
+    expect(text).toEqual(expect.arrayContaining(["a|b", "c\\|d", "e\\", "x"]));
+  });
+});

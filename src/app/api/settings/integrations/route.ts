@@ -7,8 +7,8 @@ import { encryptNullable } from "@/lib/encryption";
 import { storeSmtpPassword } from "@/server/smtp-password";
 import { prisma } from "@/lib/prisma";
 import { requestWorkspaceId, workspaceIdForRequest } from "@/server/workspaces/scope";
-import { assertAtLeastAdmin, getEffectiveUserOrNull, type EffectiveUser } from "@/server/auth/effective-user";
-import { isAtLeast } from "@/types/auth";
+import { assertAtLeastAdmin, assertCan, getEffectiveUserOrNull, type EffectiveUser } from "@/server/auth/effective-user";
+import { isAtLeast, isSuperAdmin } from "@/types/auth";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { recordAuditEntry } from "@/server/audit-log";
 import { authTest, getSlackBotToken } from "@/server/slack/client";
@@ -18,8 +18,12 @@ import { readSecret, storeSecret } from "@/server/stored-secret";
 
 export const dynamic = "force-dynamic";
 
+// Never more than the last four characters, and those only on a key long enough that four
+// leave most of it hidden (§430). It used to show the first seven too, which was most of an
+// 11–15 character key, and `repeat` threw on a negative count for a 9–10 character one.
 function maskKey(key: string): string {
-  if (key.length <= 8) return "••••••••";
+  if (key.length < 8) return "••••••••";
+  if (key.length < 24) return `${"•".repeat(8)}${key.slice(-Math.min(4, Math.floor(key.length / 4)))}`;
   return `${key.slice(0, 7)}${"•".repeat(Math.min(16, key.length - 11))}${key.slice(-4)}`;
 }
 
@@ -29,7 +33,7 @@ function maskKey(key: string): string {
  * connected/not-connected answers the dashboard widgets use.
  */
 function forViewer<T extends Record<string, unknown>>(viewer: EffectiveUser | null, body: T): T {
-  if (viewer === null || isAtLeast(viewer.role, "ADMIN")) return body;
+  if (viewer === null || canManageIntegrations(viewer)) return body;
   const out: Record<string, unknown> = { ...body };
   for (const key of Object.keys(out)) {
     if (key.endsWith("Masked")) out[key] = null;
@@ -38,6 +42,11 @@ function forViewer<T extends Record<string, unknown>>(viewer: EffectiveUser | nu
     if (key in out) out[key] = null;
   }
   return out as T;
+}
+
+/** Admin+ AND the Integrations page's own permission, settings.integrations (§430). */
+function canManageIntegrations(user: EffectiveUser): boolean {
+  return isAtLeast(user.role, "ADMIN") && (isSuperAdmin(user.role) || user.permissions.includes("settings.integrations"));
 }
 
 export async function GET(request: Request) {
@@ -200,6 +209,7 @@ export async function PUT(request: NextRequest) {
     // Admins only (Dan, 3 Nov 2026). The role is read from the database, not the session token.
     const caller = await getEffectiveUserOrNull(request);
     assertAtLeastAdmin(caller);
+    assertCan(caller, canManageIntegrations, "manage integrations");
     const workspaceId = await requestWorkspaceId(caller);
     const body = updateSchema.parse(await request.json());
 

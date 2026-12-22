@@ -602,7 +602,9 @@ export function isBotManagementCookie(name: string): boolean {
 export const TAKEOVER_PROVIDERS: ReadonlyArray<{ name: string; host: RegExp; unclaimed: RegExp | null }> = [
   { name: "Heroku", host: /\.(?:herokuapp|herokudns|herokussl)\.com\.?$/i, unclaimed: /no such app|herokucdn\.com\/error-pages\/no-such-app/i },
   { name: "GitHub Pages", host: /\.github\.io\.?$/i, unclaimed: /There isn't a GitHub Pages site here/i },
-  { name: "Amazon S3", host: /(?:^|\.)s3(?:[.-][a-z0-9-]+)*\.amazonaws\.com\.?$/i, unclaimed: /NoSuchBucket|The specified bucket does not exist/i },
+  // Linear (§430): `s3(?:[.-][a-z0-9-]+)*` let a run of hyphens split exponentially many ways.
+  // This matches the same names: after "s3", optionally a "." or "-" and dot-separated labels.
+  { name: "Amazon S3", host: /(?:^|\.)s3(?:[.-][a-z0-9-]+(?:\.[a-z0-9-]+)*)?\.amazonaws\.com\.?$/i, unclaimed: /NoSuchBucket|The specified bucket does not exist/i },
   // Azure releases the name itself, so an unclaimed target is NXDOMAIN; the 404 page is the other shape.
   { name: "Microsoft Azure", host: /\.(?:azurewebsites\.net|cloudapp\.net|cloudapp\.azure\.com|trafficmanager\.net|blob\.core\.windows\.net|azureedge\.net)\.?$/i, unclaimed: /404 Web Site not found/i },
   { name: "Ghost", host: /\.ghost\.io\.?$/i, unclaimed: /Failed to resolve DNS path for this host|The thing you were looking for is no longer here, or never was/i },

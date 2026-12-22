@@ -11,7 +11,7 @@
  * platform access with it, through the same revocation requireAuthedUser enforces.
  */
 
-import { createHmac, timingSafeEqual } from "node:crypto";
+import { timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
 import { ForbiddenError, requireAuthedUser, type EffectiveUser } from "@/server/auth/effective-user";
 
@@ -42,8 +42,12 @@ export function isServerApiKeyCall(req: Request): boolean {
   if (!apiKey) return false;
   const header = req.headers.get("authorization") ?? "";
   const presented = header.startsWith("Bearer ") ? header.slice(7).trim() : "";
-  const a = createHmac("sha256", "server-key-compare").update(presented).digest();
-  const b = createHmac("sha256", "server-key-compare").update(apiKey).digest();
+  // Compared as it is, in constant time (§430). It used to be hashed first only to give both
+  // sides one length; the key is high-entropy, so hashing added nothing, and it read to code
+  // scanning as a weakly hashed password. Only the length can leak, and it is not the secret.
+  const a = Buffer.from(presented, "utf8");
+  const b = Buffer.from(apiKey, "utf8");
+  if (a.length !== b.length) return false;
   return timingSafeEqual(a, b);
 }
 

@@ -9,6 +9,7 @@ import { driveFolderIdFromUrl } from "@/lib/client-drive";
 import { randomBytes } from "crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { workspaceRefusal } from "@/server/workspaces/gate";
 import { type EffectiveUser, ForbiddenError } from "@/server/auth/effective-user";
 import { assertClientInScope } from "@/server/tasks";
 import { designTokensSchema } from "@/server/validators";
@@ -217,11 +218,13 @@ export async function setDesignSystemGuidelinesEnabled(
 
 /** Public read — no auth. Returns null when the token is unknown, sharing is off, or no tokens. */
 export async function getPublicDesignSystem(token: string): Promise<PublicDesignSystemDTO | null> {
+  // §430: an archived client's share stops with it, and a suspended business serves nothing.
   const row = await prisma.clientDesignSystem.findFirst({
-    where: { shareToken: token, shareEnabled: true },
-    include: { client: { select: { name: true, logoUrl: true } } },
+    where: { shareToken: token, shareEnabled: true, client: { status: { not: "ARCHIVED" } } },
+    include: { client: { select: { name: true, logoUrl: true, workspaceId: true } } },
   });
   if (!row || !row.tokens) return null;
+  if (await workspaceRefusal(row.client.workspaceId, "read")) return null;
   const tokens = row.tokens as unknown as DesignTokens;
   return {
     clientName: tokens?.clientName || row.client.name,

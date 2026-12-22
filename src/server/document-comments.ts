@@ -40,8 +40,21 @@ async function assertParentOnDocument(parentId: string | null, documentId: strin
   }
 }
 
+/**
+ * The same rule for a public comment's section (§430): the id comes from the request, and only
+ * the parent was checked, so a comment could name another document's section.
+ */
+async function assertSectionOnDocument(sectionId: string | null, documentId: string): Promise<void> {
+  if (!sectionId) return;
+  const onDocument = await prisma.documentSection.count({ where: { id: sectionId, documentId } });
+  if (onDocument === 0) {
+    throw Object.assign(new Error("That section isn't in this document."), { status: 400 });
+  }
+}
+
 export async function createPublicComment(input: CreatePublicCommentInput) {
   await assertParentOnDocument(input.parentId, input.documentId);
+  await assertSectionOnDocument(input.sectionId, input.documentId);
   return prisma.documentComment.create({
     data: {
       documentId: input.documentId,

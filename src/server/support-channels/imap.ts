@@ -33,6 +33,7 @@ import type {
   FilterReasons,
 } from "./types";
 import { floorDate } from "./ingest-window";
+import { stripTags } from "@/lib/strip-tags";
 
 export interface ImapConnectionConfig {
   imapHost?: string;
@@ -355,7 +356,7 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
           const message: RawMessageItem = {
             externalId: messageId,
             direction: isOutbound ? "outbound" : "inbound",
-            authorLabel: fromText.replace(/<[^>]+>/g, "").trim() || fromText,
+            authorLabel: stripTags(fromText).trim() || fromText, // the name, without "<address>" (§430)
             body: (body || subject).slice(0, 8000),
             createdAt: receivedAt,
           };
