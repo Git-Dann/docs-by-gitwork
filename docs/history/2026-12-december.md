@@ -8152,11 +8152,38 @@ PR #1174 fixed the review's top ten. This is everything else it confirmed. Each 
     `approvePurge` rechecks that an archive is past its retention window (a posted id was purged
     regardless); the test for it was proved by removing the check.
 
-**Not done.** The saved IMAP connector's sync (`support-channels/imap.ts`) still connects to its
-stored host without the outbound check: its sync context carries no workspace id. The same check
-belongs on saving the connector.
+**Not done here.** The saved IMAP connector's sync still connected to its stored host without the
+outbound check. Fixed in §429.
 
-## §429 — `/api/me`: the iOS app reads who you are with its own token
+## §429 — A Care email connector's mail servers must be public addresses
+
+The security review (§428) checked the IMAP and SMTP hosts only on the **Test connection** route.
+A connector could still be saved with a private host, such as the VPS's own Postgres, a metadata
+endpoint or anything on the Docker network, and the scheduled sync would then connect to it on
+the business's behalf. Replies were sent the same way through SMTP.
+
+The host is now checked in three places, with the same rule as every other address a business
+supplies (`assertOutboundHost`: a public address, by DNS lookup; Gitwork's own workspace is let
+through):
+
+- **On save.** `createConnection` and `updateConnection` in `src/server/support.ts` refuse a
+  private `imapHost` or `smtpHost` with a 400. An update checks only the hosts it sets, so changing
+  a connector's sync interval doesn't re-check the rest.
+- **On sync.** `fetchImapItems` checks the IMAP host before connecting. A connector saved before
+  this change, with a private host, syncs nothing and reports why in its diagnostics, which the
+  connector's health then shows.
+- **On reply.** `sendImapReply` checks the SMTP host before sending.
+
+The check lives in `src/server/support-channels/imap-hosts.ts`, apart from `imap.ts`, so
+`support.ts` can use it without loading imapflow. Its tests (`imap-hosts.test.ts`) were proved by
+removing the sync and reply checks: both of those tests failed.
+
+**Still open.** The check resolves the name once, and imapflow and nodemailer resolve it again
+when they connect, so a name whose DNS changes in between could still reach a private address.
+Closing that means connecting to the checked address itself, which is a larger change to both
+libraries' setup.
+
+## §431 — `/api/me`: the iOS app reads who you are with its own token
 
 **Why.** The iOS app is being rebuilt from the ground up on iOS 27. Its Home tab draws each
 person's dashboard, and it needs what the web's `/api/account` already returns: role and its
