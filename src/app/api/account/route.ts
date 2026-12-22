@@ -93,7 +93,7 @@ export async function GET() {
     }
 
     // Everything the app's /api/me shares (src/server/account-profile.ts).
-    const { onboardingRequired, ...profileFields } = await accountProfile({
+    const { profile: profileFields, onboardingRequired } = await accountProfile({
       userId: mutableUser.id,
       membership,
       fallbackRole: session.user.role ?? "STAFF",

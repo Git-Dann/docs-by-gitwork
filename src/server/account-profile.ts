@@ -52,7 +52,7 @@ export async function accountProfile(input: {
   const role = membership?.role ?? input.fallbackRole;
   const customRole = membership?.customRole ?? null;
 
-  return {
+  const profile = {
     role,
     // What this person's role is called in their business (§379).
     roleLabel: memberRoleLabel(normalizeRoleSettings(workspace?.roleSettings), role, customRole),
@@ -70,7 +70,7 @@ export async function accountProfile(input: {
     workspaceModules: resolveWorkspaceModules(workspace),
     workspaceSlug: membership?.workspace.slug ?? null,
     isPlatformAdmin: await isPlatformAdminUserId(userId),
-    /** For the web's one-time member tour; not part of the profile itself. */
-    onboardingRequired: workspace?.onboardingRequired ?? false,
   };
+  // Beside the profile, not in it: the web's one-time member tour reads it; the app doesn't.
+  return { profile, onboardingRequired: workspace?.onboardingRequired ?? false };
 }

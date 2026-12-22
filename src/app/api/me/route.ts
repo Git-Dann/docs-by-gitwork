@@ -29,7 +29,7 @@ export async function GET(request: NextRequest) {
   try {
     const user = await requireAuthedUser(request);
     const membership = await findHomeMembership(user.id, user.workspaceId);
-    const { onboardingRequired: _webOnly, ...profile } = await accountProfile({
+    const { profile } = await accountProfile({
       userId: user.id,
       membership,
       fallbackRole: user.role,
