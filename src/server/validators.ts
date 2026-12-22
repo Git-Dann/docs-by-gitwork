@@ -707,7 +707,9 @@ export const proposalUpdateSchema = z.object({
 export const proposalCostingSchema = z.object({
   costLineItems: z.array(costLineItemSchema),
   currency: z.enum(["GBP", "USD", "EUR"]).optional(),
-  discount: z.number().nonnegative().optional(),
+  // A percentage. Clamped rather than refused (§430): the total already treated anything over 100
+  // as 100, and refusing would stop an older document that stored more from saving its costing.
+  discount: z.number().nonnegative().transform((v) => Math.min(v, 100)).optional(),
   taxRate: z.number().min(0).max(100).optional(),
   monthlyCostSummary: z.string().optional(),
   durationSummary: z.string().optional(),

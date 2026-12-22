@@ -33,6 +33,7 @@ import { Modal } from "@/components/ui/modal";
 import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { cn, formatDate } from "@/lib/format";
+import { localToday } from "@/lib/my-work/views";
 import { LEAD_STAGES, STAGE_LABEL, STAGE_TRIGGER, isLadderStage } from "@/lib/crm/lead-stage-engine";
 import { useAddClientTouchpoint, useUpdateClient } from "@/hooks/use-proposals";
 import {
@@ -985,7 +986,7 @@ export function ConvertLeadModal({
   const [withPlan, setWithPlan] = useState(true);
   const [plan, setPlan] = useState<ProjectPlanPreview | null>(null);
   const [proposalId, setProposalId] = useState<string | null>(null);
-  const [startDate, setStartDate] = useState(() => new Date().toISOString().slice(0, 10));
+  const [startDate, setStartDate] = useState(() => localToday()); // §430: local day, not UTC's
   const [step, setStep] = useState<"review" | "plan">("review");
 
   useEffect(() => {

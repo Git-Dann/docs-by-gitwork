@@ -123,7 +123,8 @@ export function loadClientByBrandToken(token: string): Promise<ClientCardData | 
   return safe(async () => {
     if (!token) return null;
     const ds = await prisma.clientDesignSystem.findFirst({
-      where: { shareToken: token },
+      // §430: a design system whose sharing was turned off no longer names its client in a preview.
+      where: { shareToken: token, shareEnabled: true },
       select: { client: { select: { name: true } } },
     });
     return ds?.client ? { name: ds.client.name } : null;

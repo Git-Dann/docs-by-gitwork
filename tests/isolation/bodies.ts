@@ -89,6 +89,10 @@ export const BODIES: Record<string, Make> = {
 
   // ── Documents ─────────────────────────────────────────────────────────────
   "PATCH /api/documents/[id]": () => json({ title: TITLE }),
+  "POST /api/proposals/[id]/timeline": () =>
+    json({ timelinePhases: [{ name: TITLE, duration: "2 weeks", summary: "", deliverables: [], sortOrder: 0, viewMode: "LIST" }] }),
+  "POST /api/proposals/[id]/costing": () =>
+    json({ costLineItems: [{ category: "Build", itemName: TITLE, quantity: 1, unitCost: 100, costKind: "ONE_OFF", sortOrder: 0 }], discount: 0 }),
   "PUT /api/documents/[id]/file": () => ({ bytes: DOCX, type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
   "POST /api/documents/[id]/comments": () => json({ body: TITLE }),
   "PUT /api/documents/[id]/access": () => json({ visibility: "WORKSPACE", memberIds: [] }),

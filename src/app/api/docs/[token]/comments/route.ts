@@ -13,6 +13,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { createPublicComment, listPublicCommentsForDocument } from "@/server/document-comments";
 import { notifyDocumentEvent } from "@/server/slack-notify";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
 
 interface RouteContext {
   params: Promise<{ token: string }>;
@@ -61,6 +62,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
     const { token } = await context.params;
     const doc = await resolveSharedDocForNotification(token);
     if (!doc) return apiError("Document not found", 404);
+    // §368/§430: a suspended business takes nothing in through a public link. "read", not
+    // "write": a business that is only read-only for billing still lets its client act.
+    await assertWorkspaceUsable(doc.workspaceId, { use: "read" });
 
     const body = createSchema.parse(await request.json());
     const comment = await createPublicComment({

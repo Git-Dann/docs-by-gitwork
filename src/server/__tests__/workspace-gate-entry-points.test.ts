@@ -47,6 +47,14 @@ const ENTRY_POINTS: { what: string; file: string; fn: string; call: RegExp }[] =
     fn: "resolveTokenInvoicesAccess",
     call: /assertWorkspaceUsable\(/,
   },
+  // §430: public token links that write. A suspended business takes nothing in through them.
+  { what: "accepting a shared document", file: "src/app/api/docs/[token]/accept/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "commenting on a shared document", file: "src/app/api/docs/[token]/comments/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "opening a shared document", file: "src/app/api/docs/[token]/view/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "signing", file: "src/app/api/sign/[token]/sign/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "declining to sign", file: "src/app/api/sign/[token]/decline/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "opening a signing link", file: "src/app/api/sign/[token]/view/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
+  { what: "the Care inbound webhook", file: "src/app/api/support/webhook/[token]/route.ts", fn: "POST", call: /assertWorkspaceUsable\(/ },
 ];
 
 describe("every entry point calls the workspace gate", () => {

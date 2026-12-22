@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { recordMessageActivity } from "@/server/support";
-import { apiError } from "@/lib/api-response";
+import { apiError, fromError } from "@/lib/api-response";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { parseWebhookReceivedAt, webhookMessageExternalId } from "@/server/support-webhook";
 
 // Public endpoint — authenticated by the per-connection webhookToken in scraperConfig.
 // No API_KEY header required; the token in the URL is the secret.
@@ -12,6 +14,8 @@ interface WebhookPayload {
   subject?: string;
   body: string;
   receivedAt?: string;
+  /** The sender's own id for this message. Without one, a hash of body + receivedAt stands in. */
+  messageId?: string;
   tags?: string[];
 }
 
@@ -28,7 +32,7 @@ export async function POST(
       source: "WEBHOOK",
       scraperConfig: { path: ["webhookToken"], equals: token },
     },
-    include: { client: { select: { id: true } } },
+    include: { client: { select: { id: true, workspaceId: true } } },
   });
 
   // If no plaintext match, check encrypted tokens (enc: prefix).
@@ -36,7 +40,7 @@ export async function POST(
   const conn = plainConn ?? await (async () => {
     const candidates = await prisma.accountConnection.findMany({
       where: { source: "WEBHOOK", scraperConfig: { path: ["webhookToken"], string_starts_with: "enc:" } },
-      include: { client: { select: { id: true } } },
+      include: { client: { select: { id: true, workspaceId: true } } },
     });
     return candidates.find((c) => {
       const cfg = decryptScraperConfig(c.scraperConfig as Record<string, unknown> | null);
@@ -46,6 +50,14 @@ export async function POST(
 
   if (!conn) {
     return apiError("Invalid webhook token", 404);
+  }
+
+  // §368/§430: a suspended business takes no inbound messages. "read", not "write": one that is
+  // only read-only for billing still receives its clients' messages.
+  try {
+    await assertWorkspaceUsable(conn.client.workspaceId, { use: "read" });
+  } catch (err) {
+    return fromError(err);
   }
 
   let payload: WebhookPayload;
@@ -59,7 +71,8 @@ export async function POST(
   if (!body) return apiError("body is required", 400);
 
   const now = new Date();
-  const receivedAt = payload.receivedAt ? new Date(payload.receivedAt) : now;
+  const receivedAt = parseWebhookReceivedAt(payload.receivedAt, now);
+  if (!receivedAt) return apiError("receivedAt must be an ISO 8601 date", 400);
   const externalId = payload.externalId?.trim() || `webhook:${Date.now()}:${Math.random().toString(36).slice(2)}`;
   const subject = payload.subject?.trim() || "Webhook message";
   const customerLabel = payload.customerLabel?.trim() || "anonymous";
@@ -100,7 +113,7 @@ export async function POST(
   }
 
   // Upsert message (idempotent on re-delivery).
-  const msgExternalId = `${externalId}:msg`;
+  const msgExternalId = webhookMessageExternalId(externalId, { messageId: payload.messageId, body, receivedAt });
   const already = await prisma.supportMessage.findFirst({
     where: { conversationId: conv.id, externalId: msgExternalId },
     select: { id: true },

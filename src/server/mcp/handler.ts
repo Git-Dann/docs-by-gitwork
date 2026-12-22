@@ -109,7 +109,8 @@ import { setWikiMetricsConfig } from "@/server/wiki-metrics";
 import { listStarters, getStarterBySlug, recordStarterUsage } from "@/server/starters";
 import { buildSkillMarkdown } from "@/server/starters-package";
 import { runAgentScan, buildAgentVerdict } from "@/server/pulse-agent";
-import { createPulseScanRecord, getPulseScan, listPulseScans, runAnalysis } from "@/server/pulse";
+import { canViewPulseScan, createPulseScanRecord, getPulseScan, listPulseScans, runAnalysis } from "@/server/pulse";
+import { isDatabaseError } from "@/lib/api-response";
 import { after } from "next/server";
 import type { CheckCategory } from "@/server/pulse-checks/categories";
 import {
@@ -215,8 +216,21 @@ const SERVER_INSTRUCTIONS =
 
 // ── tool shapes ────────────────────────────────────────────────────────────
 
+/**
+ * The text an error may show the caller. A Prisma message names tables, columns and query
+ * shapes, so it stays in the logs and the caller gets a generic line, as `fromError` does for
+ * the REST routes (§430). Other messages are sentences written for the person and are kept.
+ */
+function safeErrorMessage(err: unknown, fallback = "Internal error."): string {
+  if (isDatabaseError(err)) {
+    console.error("[mcp] database error:", err);
+    return "Something went wrong on our side. It has been logged.";
+  }
+  return err instanceof Error ? err.message : err == null ? fallback : String(err);
+}
+
 function errorResult(err: unknown): ToolCallResult {
-  const message = err instanceof Error ? err.message : String(err);
+  const message = safeErrorMessage(err);
   return {
     isError: true,
     content: [{ type: "text", text: `Error: ${message}` }],
@@ -3529,9 +3543,20 @@ const TOOLS: ToolDef[] = [
       const parsed = pulseResultToolSchema.parse(args);
       const scan = await getPulseScan(parsed.scanId, user.workspaceId);
       if (!scan) return textResult({ error: "Scan not found." }, "Scan not found.");
+      // Scoped like GET /api/pulse/scans/[scanId] (§430): a scan for a client you aren't on,
+      // that you didn't run yourself, reads as not found, so an id probe learns nothing.
+      if (!canSeeAllClients(user) && !(await canViewPulseScan(user, scan.id, () => assignedClientIds(user)))) {
+        return textResult({ error: "Scan not found." }, "Scan not found.");
+      }
+      // A scan still running has no verdict yet. It used to be mapped to FAILED, which
+      // buildAgentVerdict turns into an INCONCLUSIVE gate on a score of 0 (§430).
+      if (scan.status !== "COMPLETED" && scan.status !== "FAILED") {
+        const note = "Still running. Call pulse_scan_result again in a minute or two.";
+        return textResult({ scanId: scan.id, status: scan.status, note }, `Scan ${scan.id} is ${scan.status}: ${note}`);
+      }
       const verdict = buildAgentVerdict({
         url: scan.inputUrl ?? scan.inputGithubRepo ?? scan.projectName,
-        status: scan.status === "COMPLETED" ? "COMPLETED" : "FAILED",
+        status: scan.status,
         healthScore: scan.healthScore ?? 0,
         techStack: scan.techStack ?? [],
         checks: scan.checks.map((c) => ({
@@ -4019,7 +4044,14 @@ const TOOLS: ToolDef[] = [
         clientId = c.id;
         clientLabel = ` for ${c.name}`;
       }
-      const scans = await listPulseScans(user.workspaceId, clientId ? { clientId } : undefined);
+      // Scoped like GET /api/pulse/scans (§430): without every client, only your clients' scans
+      // and the ones you ran yourself. Naming a client didn't widen this before; omitting one did.
+      const clientIds = canSeeAllClients(user) ? null : await assignedClientIds(user);
+      const scans = await listPulseScans(user.workspaceId, {
+        clientId,
+        clientIds,
+        triggeredByUserId: clientIds ? user.id : null,
+      });
       const cap = parsed.limit ?? 50;
       const trimmed = scans.slice(0, cap).map((s) => ({
         id: s.id,
@@ -4228,7 +4260,7 @@ export async function dispatch(
     return rpcError(
       id,
       ERR_INTERNAL,
-      err instanceof Error ? err.message : "Internal error.",
+      err instanceof Error ? safeErrorMessage(err) : "Internal error.",
     );
   }
 }

@@ -15,6 +15,7 @@ import type { NextHoliday } from "@/types/desk";
 import { EditorialRow } from "./desk-shared";
 import { DeskGlobe } from "./desk-globe";
 import { HQ_TZ, TEAM_TZ } from "./desk-time";
+import { localToday } from "@/lib/my-work/views";
 
 export function DeskTeam() {
   const { isAdminOrAbove } = usePermissions();
@@ -27,7 +28,9 @@ export function DeskTeam() {
   const holidays = useDeskHolidays();
 
   const now = new Date();
-  const todayStr = now.toISOString().slice(0, 10);
+  // §430: the person's own calendar day. Leave dates arrive as plain "YYYY-MM-DD" days, so they
+  // compare against a local day string; UTC's day was yesterday before 1am in BST.
+  const todayStr = localToday(now);
   const leaves = (alerts.data?.alerts ?? []).filter(
     (a): a is Extract<StaffingAlert, { kind: "leave" }> => a.kind === "leave",
   );
@@ -36,7 +39,7 @@ export function DeskTeam() {
       leaves.filter((l) => l.startDate <= todayStr && todayStr <= l.endDate).map((l) => l.user.name),
     ),
   ];
-  const { weekStart, weekEnd } = isoWeekRange(now);
+  const { weekStart, weekEnd } = isoWeekRange(todayStr);
   const offThisWeek = new Set(
     leaves.filter((l) => l.startDate <= weekEnd && l.endDate >= weekStart).map((l) => l.user.id),
   ).size;
@@ -86,9 +89,9 @@ function HolidayChip({ cc, h }: { cc: string; h?: NextHoliday }) {
   );
 }
 
-/** Mon–Sun ISO-date range containing `d` (UTC). */
-function isoWeekRange(d: Date): { weekStart: string; weekEnd: string } {
-  const date = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+/** Mon–Sun ISO-date range containing the day `ymd` ("YYYY-MM-DD"; arithmetic in UTC). */
+function isoWeekRange(ymd: string): { weekStart: string; weekEnd: string } {
+  const date = new Date(`${ymd}T00:00:00Z`);
   const dow = (date.getUTCDay() + 6) % 7; // 0 = Monday
   const start = new Date(date);
   start.setUTCDate(date.getUTCDate() - dow);

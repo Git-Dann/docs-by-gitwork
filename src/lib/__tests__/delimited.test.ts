@@ -137,3 +137,13 @@ describe("matchHeader", () => {
     expect(matchHeader("", FIELDS)).toBeNull();
   });
 });
+
+describe("parseDelimited: a quote mid-field (§430)", () => {
+  it("is literal text, so the rows after it stay rows", () => {
+    const t = parseDelimited('Title,Owner\n12" screen,Ann\nNext,Bob');
+    expect(t.rows).toEqual([
+      ['12" screen', "Ann"],
+      ["Next", "Bob"],
+    ]);
+  });
+});

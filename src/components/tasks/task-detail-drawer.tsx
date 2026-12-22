@@ -241,7 +241,12 @@ function FollowUpRow({ task }: { task: TaskDTO }) {
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void save({ note });
-            if (e.key === "Escape") setEditing(false);
+            if (e.key === "Escape") {
+              // §430: cancel the note only; don't let it reach the drawer's Escape-to-close.
+              e.preventDefault();
+              e.stopPropagation();
+              setEditing(false);
+            }
           }}
           placeholder="Why? (optional)"
           aria-label="Follow-up note"
@@ -609,7 +614,8 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !editing && !editingSubtask) onClose();
+      // §430: an Escape something inside already handled (an @-list, an inline note) isn't ours.
+      if (e.key === "Escape" && !e.defaultPrevented && !editing && !editingSubtask) onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => {

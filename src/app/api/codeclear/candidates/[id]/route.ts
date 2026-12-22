@@ -9,6 +9,7 @@ import {
   canViewRates,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
+import { normalizeToMonthly } from "@/server/rate-card";
 import { candidateUpdateSchema } from "@/server/validators";
 import { requestActor, workspaceIdForRequest } from "@/server/workspaces/scope";
 
@@ -45,10 +46,15 @@ export async function GET(request: NextRequest, context: RouteContext) {
 
 export async function PATCH(request: NextRequest, context: RouteContext) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageCode, "edit candidates");
+    const effective = await getEffectiveUserOrNull(request);
+    assertCan(effective, canManageCode, "edit candidates");
     const { workspace, user } = await requestActor(request);
     const { id } = await context.params;
-    const body = candidateUpdateSchema.parse(await request.json());
+    const parsed = candidateUpdateSchema.parse(await request.json());
+    // §430: rates are written only by someone allowed to see them (`code.viewRates`; API_KEY-only
+    // → full, as GET). Without it the rate fields are ignored, never cleared.
+    const showRates = effective ? canViewRates(effective) : true;
+    const body = showRates ? parsed : { ...parsed, hourlyRate: undefined, currency: undefined };
     const existing = await prisma.candidate.findFirst({
       where: {
         id,
@@ -182,20 +188,33 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
       if (rateBeingSet) {
         const rate = new Prisma.Decimal(body.hourlyRate as number);
         const currency = body.currency || "USD";
+        // §430: the link this save leaves in place — a rateCardPersonId in the same body wins,
+        // so a combined re-link + rate edit prices the NEW card, not the one being left.
+        const linkId = body.rateCardPersonId !== undefined ? body.rateCardPersonId : existing.rateCardPersonId;
 
-        if (existing.rateCardPersonId) {
-          // Branch 1 — candidate already has a rate-card link. Update
-          // the linked row in place; the next read pulls the fresh
-          // monthly figure through the join.
-          await tx.rateCardPerson.update({
-            where: { id: existing.rateCardPersonId },
-            data: {
-              sourceRate: rate,
-              billingPeriod: "MONTH",
-              sourceCurrencyCode: currency,
-            },
+        if (linkId) {
+          // Branch 1 — candidate has a rate-card link. Update the linked row in place, but
+          // only when the figure actually differs from it (§430): the form re-sends the rate
+          // on every save, and an unchanged save must not rewrite the rate card.
+          const card = await tx.rateCardPerson.findUnique({
+            where: { id: linkId },
+            select: { sourceRate: true, billingPeriod: true, sourceCurrencyCode: true },
           });
-        } else {
+          const unchanged =
+            card != null &&
+            normalizeToMonthly(card.sourceRate, card.billingPeriod) === Number(rate.toString()) &&
+            card.sourceCurrencyCode === currency;
+          if (card && !unchanged) {
+            await tx.rateCardPerson.update({
+              where: { id: linkId },
+              data: {
+                sourceRate: rate,
+                billingPeriod: "MONTH",
+                sourceCurrencyCode: currency,
+              },
+            });
+          }
+        } else if (body.rateCardPersonId === undefined) {
           // Branch 2 — no link. Create a rate-card row from the
           // candidate's identity and wire it onto the candidate so
           // future reads + saves go through the join cleanly. Area
@@ -230,7 +249,7 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
         })
       : candidate;
 
-    return apiOk({ candidate: serializeCandidateDetails(fresh) });
+    return apiOk({ candidate: serializeCandidateDetails(fresh, { canViewRates: showRates }) });
   } catch (error) {
     return fromError(error);
   }

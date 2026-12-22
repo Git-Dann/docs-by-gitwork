@@ -320,7 +320,9 @@ async function persistInApp(userId: string, input: DispatchInput): Promise<void>
   const since = new Date(Date.now() - (input.groupWindowMs ?? GROUP_WINDOW_MS));
 
   const existing = await prisma.notification.findFirst({
-    where: { userId, groupKey, read: false, createdAt: { gte: since } },
+    // workspaceId too (§430): someone in two businesses must not have one business's
+    // event folded into the other business's unread row.
+    where: { userId, workspaceId: input.workspaceId, groupKey, read: false, createdAt: { gte: since } },
     orderBy: { createdAt: "desc" },
     select: { id: true, count: true, metadata: true },
   });

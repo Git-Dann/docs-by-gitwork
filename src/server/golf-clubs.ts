@@ -14,6 +14,7 @@
  */
 
 import { prisma } from "@/lib/prisma";
+import { csvCell } from "@/lib/payments-rules";
 import type { Prisma } from "@prisma/client";
 
 export interface GolfClubVariant {
@@ -417,10 +418,7 @@ export async function listGolfClubs(
 
 // ── exporters (mirror the gitwork-golf-data repo's CSV / OpenAPI outputs) ───────
 
-function csvCell(value: string): string {
-  if (/[",\n]/.test(value)) return `"${value.replace(/"/g, '""')}"`;
-  return value;
-}
+// One CSV rule for every export: quoted on " , \n \r, and formula-looking text neutralised (§430).
 
 /** Flat CSV — one row per model (matches the repo's example equipment columns). */
 export function clubsToCsv(rows: GolfClubDTO[]): string {

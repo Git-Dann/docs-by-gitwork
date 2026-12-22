@@ -17,6 +17,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { dispatchNotification } from "@/server/notifications";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
 
 const acceptSchema = z.object({
   action: z.enum(["accept", "decline"]),
@@ -48,6 +49,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       },
     });
     if (!doc) return apiError("Not shared", 404);
+    // §368/§430: a suspended business takes nothing in through a public link. "read", not
+    // "write": a business that is only read-only for billing still lets its client act.
+    await assertWorkspaceUsable(doc.workspaceId, { use: "read" });
 
     const payload = acceptSchema.parse(await request.json());
     const now = new Date();

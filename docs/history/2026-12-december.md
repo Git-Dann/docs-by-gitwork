@@ -8281,6 +8281,54 @@ without it. What changed, by area:
    - An HTML error page (an nginx 502) shows "Request failed: 502", not a JSON parse error
      (`readJsonBody`).
 
+**A second round** reviewed what the first didn't reach: the MCP server and the phone API, the
+public token pages, CRM, Staff and Care's connectors, the app's own screens, and the shared helpers.
+
+9. **Public links.**
+   - An expired signing link signed anyway: `expiresAt` was saved and never read.
+   - The public PDF download returned a 500 for any title with an en dash or a curly quote.
+   - Bots, link unfurlers and the sending team no longer count as views or fire "first opened".
+     A guest still counts, because a guest is the client. The onboarding link no longer counts
+     an unfurl as opened, and it is `noindex` like every other token page.
+   - The client-facing write routes (accept, comment, view, sign, decline) and Care's inbound
+     webhook refuse a suspended business (§368).
+   - Follow-up webhook messages on one conversation are no longer dropped as duplicates.
+   - The sign page lost its canonical link to a 404.
+   - A revoked badge stops showing within minutes, and a brand preview stops once sharing is
+     off.
+10. **MCP and Foundry OS.**
+    - `list_pulse_scans` and `pulse_scan_result` are scoped like their REST routes.
+    - A scan still running is no longer reported as failed with a score of 0.
+    - A recording that crashes the worker fails after its attempts instead of being retaken
+      forever, and its meeting says so.
+    - The phone assistant uses the asker's timezone.
+    - Database errors no longer reach MCP clients or the model verbatim.
+11. **CRM, Staff and Care.**
+    - A notification can no longer be grouped into another business's row.
+    - CRM stage suggestions a skipped AI run missed are judged on the next run.
+    - CRM, Gmail, Reddit and the app stores don't move their sync time past messages they
+      failed to read or never reached. Reddit reads with a 10-minute overlap.
+    - Converting a lead can't take another client's proposal by name.
+    - Saving a developer without `code.viewRates` no longer wipes their rate, and a save with
+      the permission no longer overwrites the rate card with a stale figure.
+12. **Screens.**
+    - The standup note isn't wiped by a refetch while typing.
+    - Wiki edits are saved when switching section inside the autosave window.
+    - Escape in an @mention list no longer closes the task drawer and loses the comment.
+    - Record a deal takes decimal amounts.
+    - "Today" defaults are the local day in leave, expenses, absences, deals, the team
+      calendar, the Desk and lead plans.
+    - The support-data month no longer starts the day before.
+13. **Shared helpers.**
+    - "Copy for Sheets" neutralises formulas, as CSV export already did.
+    - A stray quote in a CSV import no longer swallows every row after it.
+    - "29 feb" in quick add can't become 1 March.
+    - Blocks costing totals add up: they are worked in pence, and a discount over 100% is
+      clamped.
+    - A Press credit line mirrors its invoice line to the penny.
+    - Two more CSV writers neutralise formulas.
+    - `//host` is no longer taken as a site-relative link.
+
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.
 
@@ -8306,5 +8354,11 @@ without it. What changed, by area:
   paid for more seats is cut back on its first team change. Decide which is right.
 - **Expenses.** Any review status can follow any other, so a rejected expense can be marked
   reimbursed. Decide the allowed moves.
+- **Monthly repeats on the 31st.** "Every month" from the 31st drifts to the 28th after
+  February. Keeping the day needs somewhere to store it, such as a `repeatDay` column; `extras`
+  is the Mac's contract and can't hold it.
+- **Very busy mailboxes.** A Gmail or CRM read that hits its cap now keeps its sync time, so
+  nothing is skipped. But a mailbox that always has more than the cap never moves forward. It
+  needs pagination if that happens.
 - **Subscription event order.** Stripe events can arrive out of order. Ordering them needs a
   stored "last applied" time on the workspace (a schema change).

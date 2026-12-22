@@ -105,9 +105,9 @@ async function readGmail(
   workspaceId: string,
   domains: string[],
   after: Date,
-): Promise<{ signals: Signal[]; mailboxes: number; errors: string[] }> {
+): Promise<{ signals: Signal[]; mailboxes: number; errors: string[]; capped: boolean }> {
   const query = buildGmailQuery(domains, after);
-  if (!query) return { signals: [], mailboxes: 0, errors: [] };
+  if (!query) return { signals: [], mailboxes: 0, errors: [], capped: false };
 
   const gitwork = await isGitworkWorkspace(workspaceId);
   const members = await prisma.workspaceMember.findMany({
@@ -118,6 +118,9 @@ async function readGmail(
   const signals: Signal[] = [];
   const errors: string[] = [];
   let mailboxes = 0;
+  // §430: a mailbox with more than MAX_EMAILS_PER_MAILBOX in the window was read only in part
+  // (the newest), so the watermark must not move past the part that wasn't.
+  let capped = false;
 
   for (const { user } of members) {
     const who = user.name?.trim() || user.email;
@@ -153,6 +156,7 @@ async function readGmail(
         for (const m of res.data.messages ?? []) if (m.id) ids.push(m.id);
         pageToken = res.data.nextPageToken ?? undefined;
       } while (pageToken && ids.length < MAX_EMAILS_PER_MAILBOX);
+      if (pageToken) capped = true;
 
       for (let i = 0; i < ids.length; i += 20) {
         const batch = await Promise.all(
@@ -198,7 +202,7 @@ async function readGmail(
       );
     }
   }
-  return { signals, mailboxes, errors };
+  return { signals, mailboxes, errors, capped };
 }
 
 const SLACK_ERRORS: Record<string, string> = {
@@ -212,7 +216,7 @@ async function readSlack(
   workspaceId: string,
   channelId: string | null,
   after: Date,
-): Promise<{ signals: Signal[]; error: string | null }> {
+): Promise<{ signals: Signal[]; error: string | null; capped?: boolean }> {
   if (!channelId) return { signals: [], error: null };
   const ws = await prisma.workspace.findUnique({
     where: { id: workspaceId },
@@ -227,6 +231,7 @@ async function readSlack(
     const data = (await res.json()) as {
       ok: boolean;
       error?: string;
+      has_more?: boolean;
       messages?: Array<{ type?: string; subtype?: string; text?: string; ts?: string }>;
     };
     if (!data.ok) {
@@ -249,7 +254,8 @@ async function readSlack(
         text,
       });
     }
-    return { signals, error: null };
+    // §430: more than one page in the window means only the newest were read; hold the watermark.
+    return { signals, error: null, capped: data.has_more === true };
   } catch (err) {
     return { signals: [], error: `Couldn't reach Slack: ${(err as Error).message}` };
   }
@@ -357,6 +363,9 @@ interface JudgeResult {
   suggestions: ReturnType<typeof normaliseSuggestions>;
   actions: ReturnType<typeof normaliseActionSuggestions>;
   skipped: string | null;
+  /** The skip is passing (no AI access this run, a failed call, the budget stop), so the
+   *  messages must be judged again next run rather than dropped (§430). */
+  retry: boolean;
 }
 
 async function judgeSignals(opts: {
@@ -369,7 +378,7 @@ async function judgeSignals(opts: {
   canComputeAi: boolean;
   now: Date;
 }): Promise<JudgeResult> {
-  const none: JudgeResult = { suggestions: [], actions: [], skipped: null };
+  const none: JudgeResult = { suggestions: [], actions: [], skipped: null, retry: false };
   const cutoff = opts.now.getTime() - JUDGE_WINDOW_DAYS * 86_400_000;
   const candidates = opts.signals
     .filter((s) => s.text && (s.source === "gmail" || s.source === "slack") && s.occurredAt.getTime() >= cutoff)
@@ -377,7 +386,7 @@ async function judgeSignals(opts: {
     .slice(0, MAX_JUDGED_MESSAGES);
   if (candidates.length === 0 || opts.current === "WON") return none;
   if (!opts.canComputeAi) {
-    return { ...none, skipped: "Suggestions need someone with AI access to sync — they'll appear on the next scheduled run." };
+    return { ...none, retry: true, skipped: "Suggestions need someone with AI access to sync — they'll appear on the next scheduled run." };
   }
 
   const ws = await prisma.workspace.findUnique({
@@ -436,13 +445,14 @@ async function judgeSignals(opts: {
         now: opts.now,
       }),
       skipped: null,
+      retry: false,
     };
   } catch (err) {
     // The read is optional. A failed call costs the suggestions, never the facts.
     // §376: the AI budget's hard stop is expected; say it as the skip reason, without a log line.
-    if (isAiBudgetStopped(err)) return { ...none, skipped: err.message };
+    if (isAiBudgetStopped(err)) return { ...none, retry: true, skipped: err.message };
     console.warn("[crm] judgement failed", { clientId: opts.clientId, model: config.model, error: (err as Error).message });
-    return { ...none, skipped: `The AI read failed (${config.model}), so no suggestions this run.` };
+    return { ...none, retry: true, skipped: `The AI read failed (${config.model}), so no suggestions this run.` };
   }
 }
 
@@ -507,7 +517,10 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
 
     const signals: Signal[] = [];
     let sourceFailed = false;
+    // A source read only its newest page (§430): keep the watermark so the rest is re-covered.
+    let sourceCapped = false;
     if (gmail.status === "fulfilled") {
+      if (gmail.value.capped) sourceCapped = true;
       signals.push(...gmail.value.signals);
       result.counts.mailboxes = gmail.value.mailboxes;
       result.counts.emails = gmail.value.signals.length;
@@ -518,6 +531,7 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
       result.errors.push(`Couldn't read email: ${(gmail.reason as Error)?.message ?? "unknown error"}`);
     }
     if (slack.status === "fulfilled") {
+      if (slack.value.capped) sourceCapped = true;
       signals.push(...slack.value.signals);
       result.counts.slackMessages = slack.value.signals.length;
       if (slack.value.error) {
@@ -620,6 +634,16 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
     }
 
     // ── Wording → stage suggestions + proposed actions (never applied) ──
+    // §430: judge what is new this run AND anything read since the watermark. The watermark
+    // only stays behind when a run could not finish (a failed source, a cap, or a skipped
+    // judgement below), so messages a skipped judgement missed are judged on the next run
+    // instead of being stored as "seen" and never read. Re-judging is idempotent: suggestions
+    // and actions dedupe on their externalId.
+    const freshKeys = new Set(fresh.map((s) => `${s.source}|${s.externalId}`));
+    const watermark = client.crmLastSyncedAt?.getTime() ?? null;
+    const toJudge = all.filter(
+      (s) => freshKeys.has(`${s.source}|${s.externalId}`) || (watermark !== null && s.occurredAt.getTime() > watermark),
+    );
     const existingActions = await prisma.leadAction.findMany({
       where: { clientId: client.id },
       select: { title: true },
@@ -629,7 +653,7 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
       clientId: client.id,
       leadName: client.name,
       current: currentStage,
-      signals: fresh,
+      signals: toJudge,
       existingActionTitles: new Set(existingActions.map((a) => normaliseActionTitle(a.title))),
       canComputeAi: opts.canComputeAi,
       now,
@@ -647,7 +671,7 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
     }
 
     for (const s of judged.suggestions) {
-      const evidence = fresh.find((f) => f.externalId === s.messageId);
+      const evidence = toJudge.find((f) => f.externalId === s.messageId);
       const externalId = `suggest:${s.messageId}:${s.stage}`;
       const already = await prisma.clientTouchpoint.findFirst({
         where: {
@@ -701,8 +725,9 @@ export async function syncLeadCrm(clientId: string, opts: { canComputeAi: boolea
     await prisma.workspaceClient.update({
       where: { id: client.id },
       data: {
-        // A failed source keeps the old watermark so its window is re-read next time.
-        ...(sourceFailed ? {} : { crmLastSyncedAt: now }),
+        // A failed source keeps the old watermark so its window is re-read next time. So does
+        // a source cut off at its cap, and a judgement skipped for a passing reason (§430).
+        ...(sourceFailed || sourceCapped || judged.retry ? {} : { crmLastSyncedAt: now }),
         crmLastSyncError: result.errors.length ? result.errors.join("\n") : null,
       },
     });

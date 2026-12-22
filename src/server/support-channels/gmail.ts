@@ -78,6 +78,9 @@ async function runGmail(ctx: SyncContext): Promise<SyncResult> {
       allMessageItems.push(...(page.data.messages ?? []));
       pageToken = page.data.nextPageToken ?? undefined;
     } while (pageToken && allMessageItems.length < MAX_THREADS);
+    // Gmail lists newest first, so a page token left over means older mail in the window was not
+    // read this run (§430).
+    const capped = Boolean(pageToken);
 
     const fetched = allMessageItems.length;
     const threadsSeen = new Set<string>();
@@ -233,10 +236,15 @@ async function runGmail(ctx: SyncContext): Promise<SyncResult> {
       }
     }
 
-    await prisma.accountConnection.update({
-      where: { id: connection.id },
-      data: { lastSyncedAt: new Date() },
-    });
+    // §430: move the window on only when the whole of it was read. A thread that errored, or
+    // mail left past the cap, would otherwise fall behind `after:` for good. Repeats on the next
+    // run are absorbed by the externalId dedupe.
+    if (errors.length === 0 && !capped) {
+      await prisma.accountConnection.update({
+        where: { id: connection.id },
+        data: { lastSyncedAt: new Date() },
+      });
+    }
 
     return { fetched, ingested, filtered, filterReasons: reasons, errors, newConversationIds };
   } catch (err) {

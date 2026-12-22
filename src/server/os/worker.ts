@@ -38,11 +38,14 @@ export type Claim = {
 /** Take the oldest queued upload (or a dead claim). Null when there is nothing to do. */
 export async function claimNext(now = new Date()): Promise<Claim> {
   const stale = new Date(now.getTime() - STALE_CLAIM_MS);
+  await failSpentClaims(stale);
   for (let tries = 0; tries < 3; tries++) {
     const next = await prisma.osUpload.findFirst({
       where: {
         audioDeletedAt: null,
-        OR: [{ status: "QUEUED" }, { status: "PROCESSING", claimedAt: { lt: stale } }],
+        // A dead claim is retaken only while it has attempts left (§430). Before, an upload
+        // that crashed the worker every time was retaken every three hours, for ever.
+        OR: [{ status: "QUEUED" }, { status: "PROCESSING", claimedAt: { lt: stale }, attempts: { lt: OS_MAX_ATTEMPTS } }],
       },
       orderBy: { createdAt: "asc" },
       select: { id: true, status: true, claimedAt: true, mode: true, format: true, manifest: true },
@@ -58,6 +61,40 @@ export async function claimNext(now = new Date()): Promise<Claim> {
     }
   }
   return null;
+}
+
+/**
+ * Dead claims that have used every attempt fail for good, the same way `failUpload` fails one on
+ * its last attempt (§430). Compare-and-set on the claim we read, so a worker that finishes it
+ * late still wins.
+ */
+async function failSpentClaims(stale: Date) {
+  const spent = await prisma.osUpload.findMany({
+    where: { status: "PROCESSING", claimedAt: { lt: stale }, attempts: { gte: OS_MAX_ATTEMPTS } },
+    select: { id: true, claimedAt: true, meetingId: true },
+    take: 20,
+  });
+  const error = "Transcription stopped responding too many times.";
+  for (const u of spent) {
+    const done = await prisma.osUpload.updateMany({
+      where: { id: u.id, status: "PROCESSING", claimedAt: u.claimedAt },
+      data: { status: "FAILED", claimedAt: null, error },
+    });
+    if (done.count === 1) await failMeeting(u.meetingId, error);
+  }
+}
+
+/**
+ * The upload has failed for good, so its meeting will never get a transcript. It used to stay
+ * AWAITING_TRANSCRIPT with no reason, for ever (§430). ERROR with no transcript is never retried:
+ * both summary retries need `transcriptText`.
+ */
+async function failMeeting(meetingId: string | null, error: string) {
+  if (!meetingId) return;
+  await prisma.meeting.updateMany({
+    where: { id: meetingId, status: "AWAITING_TRANSCRIPT" },
+    data: { status: "ERROR", summaryError: `Transcription failed: ${error}`.slice(0, 300) },
+  });
 }
 
 async function claimed(uploadId: string) {
@@ -112,6 +149,7 @@ export async function failUpload(uploadId: string, error: string) {
     where: { id: uploadId },
     data: { status: final ? "FAILED" : "QUEUED", claimedAt: null, error: error.slice(0, 300) },
   });
+  if (final) await failMeeting(upload.meetingId, error);
   return { final };
 }
 
