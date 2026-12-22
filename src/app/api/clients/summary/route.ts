@@ -6,8 +6,9 @@
  * client slugged "summary" would be unreachable through the slug route, which is why
  * `RESERVED_CLIENT_SLUGS` in `server/clients.ts` refuses that name at creation.
  *
- * Scoping is inherited from `listDerivedClients`, so a restricted developer sees their
- * own clients here and no others.
+ * Scoping is applied in `loadClientSummaryBoard` (assigned clients only for a viewer
+ * without seeAllClients, §430), so a restricted developer sees their own clients here
+ * and no others.
  */
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";

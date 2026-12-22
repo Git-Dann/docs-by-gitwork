@@ -21,6 +21,10 @@ export { PLATFORM_ADMIN_EMAILS, isPlatformAdminRecord } from "@/server/platform/
 /** The caller, if they are a platform admin; otherwise throws (403, or 401 with no identity). */
 export async function requirePlatformAdmin(req: Request): Promise<EffectiveUser> {
   const caller = await requireAuthedUser(req);
+  // §430: "view as" swaps the whole effective user, so a workspace Super Admin previewing
+  // as a platform admin would otherwise inherit the platform console. The console is never
+  // reached through a preview, and the check is always on the person actually signed in.
+  if (caller.previewedBy) throw new ForbiddenError("Stop previewing as a teammate to use the Platform console.");
   const user = await prisma.user.findUnique({
     where: { id: caller.id },
     select: { email: true, isPlatformAdmin: true },

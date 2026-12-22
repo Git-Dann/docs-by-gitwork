@@ -8428,6 +8428,48 @@ the infrastructure.
       to internal members who have Pulse.
     - Ticking a repeating to-do from the Mac twice at once could make two next copies.
     - Acting on a commitment in Needs you left the Commitments page stale.
+23. **Security.**
+    - **"View as" reached the platform console.** A workspace Super Admin viewing as a platform
+      admin passed `requirePlatformAdmin`, which opened every `/api/platform` and `/api/dev`
+      route. It now refuses while previewing. (Writes under "view as" are otherwise still
+      allowed and gated as the target, as designed.)
+    - **Open redirects after sign-in.** The NextAuth redirect callback accepted
+      `https://foundry.gitwork.co.uk.evil.com`, and the login page linked to any `callbackUrl`.
+      Both go through `src/lib/safe-redirect.ts` now.
+    - **MCP consent** defaulted to approve and took a POST from any site. It now approves only
+      when asked to, and refuses cross-site posts.
+    - **Invite tokens** were `cuid()`; new invites use 32 random bytes.
+    - **Signing evidence** stored the client-supplied first `X-Forwarded-For`; it uses the same
+      IP the rate limiter trusts.
+    - The env API key is compared in constant time, and the client login no longer says which
+      addresses are Gitwork members before the password is right.
+    - **Studio's image proxy** served remote SVG on Foundry's origin behind a regex sanitiser
+      (XSS if opened directly). Its responses now carry a sandboxing CSP and `nosniff`.
+    - **Slack:** a client's request title, an approver's name and people's names in the leave
+      digest went into Slack unescaped (`<!channel>` pinged everyone). Standup-card buttons, the
+      comment modal and `/desk` accepted anyone in the Slack workspace; they now need an active
+      Foundry member, and statuses go through the tasks service.
+24. **Portal.**
+    - The client summary board showed every client to developers who only see their own.
+    - The client list sent the lead value to people who can't see money.
+    - A lead opened for any Portal user who had its slug (404 now unless Super Admin).
+    - A submitted onboarding link stayed editable, and the edits were lost; a double submit made
+      two clients, and a client named "Summary" got a slug no page could reach.
+    - Deleting a client left its developers placed on it.
+25. **Scheduled work.**
+    - Client archive re-queued the same clients every minute (and a failing one for ever),
+      starving the rest. A client is now retried once a day.
+    - 25 dead library links blocked every other link's refresh.
+    - One unreadable reply stopped a business's facts and spent AI on it every 30 minutes; it is
+      now skipped.
+    - Commitments sync and metrics refresh ran for suspended businesses (§368).
+    - `knowledge-index` runs one at a time.
+    - One business's bad Slack token stopped the leave digest for the rest, and the digest posted
+      on bank holidays (the weekly roll-up moves to Tuesday after a bank-holiday Monday).
+    - Gitwork's meeting backlog could use every other business's share of the transcript pull.
+26. **Studio.** One brand font without a weight dropped every brand font (each is fetched on its
+    own now); Save to Drive could pick "Creative brief" over "Creatives"; two MCP edits to one
+    design could lose one.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.
@@ -8485,5 +8527,14 @@ the infrastructure.
   counter that never goes back.
 - **A turned-off share link works again** if sharing is turned back on, because the token is
   kept. Decide whether turning sharing off should revoke the link.
+- **Password invites and resets.** An invite with no email lets its holder create a password
+  account for any address, which the real person later lands in. Verify the address first, or
+  require an email on invites that accept a password. A password reset also leaves existing
+  sessions and tokens working; ending them needs a `passwordChangedAt` on `User`.
+- **"View as" can write**, attributed to the person being previewed. Decide whether a preview
+  should be read-only.
+- **The "Developer rates" switch only hides money in the browser**; the API still returns it.
+  Decide whether it is a display switch or a permission.
+- **Team cost ignores `allocationPercent`**, so someone at 50% on two clients costs both in full.
 - **Foundry OS recordings filed under a client** still show in the client's meeting list and
   Dispatch's evidence pack. Only the recording's owner can file one there now.

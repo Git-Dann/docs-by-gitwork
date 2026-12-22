@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { deleteClientRecord, getDerivedClientDetail, updateClientRecord } from "@/server/clients";
+import { deleteClientRecord, getDerivedClientDetail, isLeadHiddenFrom, updateClientRecord } from "@/server/clients";
 import { clientUpdateSchema } from "@/server/validators";
 import {
   assertCan,
@@ -22,8 +22,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { slug } = await context.params;
     const viewer = await getEffectiveUserOrNull(request);
+    const workspaceId = await workspaceIdForRequest(request);
+    // §430: leads are Super-Admin-only, as in the list, so a lead's slug opens nothing else.
+    if (await isLeadHiddenFrom(viewer, workspaceId, slug)) {
+      return apiError("Client not found", 404);
+    }
     // The viewer cuts the client's documents list to the ones they may see (§279).
-    const client = await getDerivedClientDetail(await workspaceIdForRequest(request), slug, viewer);
+    const client = await getDerivedClientDetail(workspaceId, slug, viewer);
 
     if (!client) {
       return apiError("Client not found", 404);

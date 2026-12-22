@@ -4,6 +4,7 @@ import { prisma } from "@/lib/prisma";
 import { dispatchNotification } from "@/server/notifications";
 import { encryptNullable, decryptNullable } from "@/lib/encryption";
 import { slugifyClientName } from "@/lib/clients";
+import { RESERVED_CLIENT_SLUGS } from "@/server/clients";
 import { getDefaultOnboardingForm } from "@/lib/onboarding/default-form";
 import {
   SYSTEM_TEXT_COLUMNS,
@@ -448,8 +449,9 @@ export async function autosaveOnboarding(
     select: { id: true, status: true, answers: true, formSnapshot: true },
   });
   if (!row) return null;
-  if (row.status === "LINKED") {
-    // Once moved to workflow, the token is read-only.
+  if (row.status !== "IN_PROGRESS") {
+    // §430: read-only once submitted, not only once moved to workflow. Refusing only LINKED
+    // left a submitted link writable after its client had been made from it.
     return getOnboardingByTokenPublic(token);
   }
 
@@ -488,9 +490,10 @@ export async function autosaveOnboarding(
     data.answers = custom as Prisma.InputJsonValue;
   }
 
-  await onboardings.update({
-    where: { id: row.id },
-    data: data as Prisma.ClientOnboardingUpdateInput,
+  // §430: conditional on IN_PROGRESS, so an autosave racing a submit can't land after it.
+  await onboardings.updateMany({
+    where: { id: row.id, status: "IN_PROGRESS" },
+    data: data as Prisma.ClientOnboardingUpdateManyMutationInput,
   });
   return getOnboardingByTokenPublic(token);
 }
@@ -521,7 +524,8 @@ export async function saveOnboardingBank(
     select: { id: true, status: true },
   });
   if (!row) return null;
-  if (row.status === "LINKED") {
+  if (row.status !== "IN_PROGRESS") {
+    // §430: bank details are read-only once the form is submitted (see autosaveOnboarding).
     return getOnboardingByTokenPublic(token);
   }
 
@@ -590,6 +594,35 @@ function buildClientNotes(row: OnboardingRow): string | null {
 }
 
 /**
+ * §430: create the client under the first free slug from `baseSlug`, `baseSlug-2`, … Reserved
+ * route names are skipped, and a unique-constraint clash (another request took the slug between
+ * the check and the insert) moves on to the next suffix instead of failing the submit.
+ */
+async function createClientWithFreeSlug(
+  workspaceId: string,
+  baseSlug: string,
+  data: Omit<Prisma.WorkspaceClientUncheckedCreateInput, "workspaceId" | "slug">,
+): Promise<{ id: string; slug: string }> {
+  for (let i = 1; i < 50; i++) {
+    const slug = i === 1 ? baseSlug : `${baseSlug}-${i}`;
+    if (RESERVED_CLIENT_SLUGS.has(slug)) continue;
+    const exists = await workspaceClients.findUnique({
+      where: { workspaceId_slug: { workspaceId, slug } },
+      select: { id: true },
+    });
+    if (exists) continue;
+    try {
+      const client = await workspaceClients.create({ data: { ...data, workspaceId, slug } });
+      return { id: client.id, slug };
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2002") continue;
+      throw error;
+    }
+  }
+  throw new Error("Couldn't find a free name for this client. Try a different company name.");
+}
+
+/**
  * Materialise a Pending-review WorkspaceClient from a submitted onboarding row.
  * Creates the client (status = PENDING_REVIEW) from the captured answers and
  * copies the encrypted bank cipher across to ClientBankAccount. Does NOT mutate
@@ -605,49 +638,36 @@ async function materializePendingClient(
     .join(" ");
   const companyName = row.companyName?.trim() || contactName || "New client";
   const baseSlug = slugifyClientName(companyName);
-  let slug = baseSlug;
-  for (let i = 2; i < 50; i++) {
-    const exists = await workspaceClients.findUnique({
-      where: { workspaceId_slug: { workspaceId, slug } },
-      select: { id: true },
-    });
-    if (!exists) break;
-    slug = `${baseSlug}-${i}`;
-  }
 
-  const client = await workspaceClients.create({
-    data: {
-      workspaceId,
-      name: companyName,
-      slug,
-      website: row.productUrl || null,
-      addressLine1: row.addressLine1,
-      addressLine2: row.addressLine2,
-      city: row.city,
-      county: row.county,
-      postcode: row.postcode,
-      country: row.country,
-      notes: buildClientNotes(row),
-      primaryContactName: contactName || null,
-      primaryContactEmail: row.contactEmail,
-      primaryContactPhone: row.contactPhone,
-      invoiceEmail: row.invoiceEmail,
-      legalCompanyName: row.legalCompanyName,
-      companyNumber: row.companyNumber,
-      vatNumber: row.vatNumber,
-      // Billing address only when the client said it differs from HQ.
-      ...(row.billingDiffers
-        ? {
-            billingAddressLine1: row.billingAddressLine1,
-            billingAddressLine2: row.billingAddressLine2,
-            billingCity: row.billingCity,
-            billingCounty: row.billingCounty,
-            billingPostcode: row.billingPostcode,
-            billingCountry: row.billingCountry,
-          }
-        : {}),
-      status: "PENDING_REVIEW",
-    },
+  const client = await createClientWithFreeSlug(workspaceId, baseSlug, {
+    name: companyName,
+    website: row.productUrl || null,
+    addressLine1: row.addressLine1,
+    addressLine2: row.addressLine2,
+    city: row.city,
+    county: row.county,
+    postcode: row.postcode,
+    country: row.country,
+    notes: buildClientNotes(row),
+    primaryContactName: contactName || null,
+    primaryContactEmail: row.contactEmail,
+    primaryContactPhone: row.contactPhone,
+    invoiceEmail: row.invoiceEmail,
+    legalCompanyName: row.legalCompanyName,
+    companyNumber: row.companyNumber,
+    vatNumber: row.vatNumber,
+    // Billing address only when the client said it differs from HQ.
+    ...(row.billingDiffers
+      ? {
+          billingAddressLine1: row.billingAddressLine1,
+          billingAddressLine2: row.billingAddressLine2,
+          billingCity: row.billingCity,
+          billingCounty: row.billingCounty,
+          billingPostcode: row.billingPostcode,
+          billingCountry: row.billingCountry,
+        }
+      : {}),
+    status: "PENDING_REVIEW",
   });
 
   if (row.bankAccount) {
@@ -666,7 +686,7 @@ async function materializePendingClient(
     });
   }
 
-  return { id: client.id, slug };
+  return client;
 }
 
 function optionalText(value: string | null | undefined): string | undefined {
@@ -779,27 +799,35 @@ export async function submitOnboarding(
     );
   }
 
-  if (row.workspaceClientId) {
-    await applyOnboardingToExistingClient(row, workspace.id, row.workspaceClientId);
-    await onboardings.update({
-      where: { id: row.id },
-      data: {
-        status: "SUBMITTED",
-        submittedAt: new Date(),
-      },
-    });
-    return getOnboardingByTokenPublic(token);
-  }
+  // §430: claim the row before making anything. Two submits (a double click, a retry) both
+  // read IN_PROGRESS above; only the one whose conditional update flips it goes on, so the
+  // second can't create a second client. The loser gets the same read-only answer as a
+  // submit of an already-submitted link.
+  const claim = await onboardings.updateMany({
+    where: { id: row.id, status: "IN_PROGRESS" },
+    data: { status: "SUBMITTED", submittedAt: new Date() },
+  });
+  if (claim.count !== 1) return getOnboardingByTokenPublic(token);
 
-  const client = await materializePendingClient(row, workspace.id);
+  let client: { id: string; slug: string };
+  try {
+    if (row.workspaceClientId) {
+      await applyOnboardingToExistingClient(row, workspace.id, row.workspaceClientId);
+      return getOnboardingByTokenPublic(token);
+    }
+    client = await materializePendingClient(row, workspace.id);
+  } catch (error) {
+    // Hand the claim back so the client can submit again once whatever failed is fixed.
+    await onboardings.updateMany({
+      where: { id: row.id, status: "SUBMITTED" },
+      data: { status: "IN_PROGRESS", submittedAt: null },
+    });
+    throw error;
+  }
 
   await onboardings.update({
     where: { id: row.id },
-    data: {
-      status: "SUBMITTED",
-      submittedAt: new Date(),
-      workspaceClientId: client.id,
-    },
+    data: { workspaceClientId: client.id },
   });
   dispatchNotification({
     event: "clients.onboarded",
@@ -836,7 +864,17 @@ export async function moveOnboardingToWorkflow(workspaceId: string, id: string):
       where: { id: row.workspaceClientId },
       select: { slug: true },
     });
-    if (existing) return { slug: existing.slug };
+    if (existing) {
+      // §430: still mark it LINKED, as the create path does. Returning early without it left
+      // a submitted link writable forever, because submit had already made the client.
+      if (row.status !== "LINKED") {
+        await onboardings.update({
+          where: { id: row.id },
+          data: { status: "LINKED", linkedAt: row.linkedAt ?? new Date() },
+        });
+      }
+      return { slug: existing.slug };
+    }
   }
 
   const contactName = [row.contactFirstName, row.contactLastName]
@@ -845,49 +883,36 @@ export async function moveOnboardingToWorkflow(workspaceId: string, id: string):
     .join(" ");
   const companyName = row.companyName?.trim() || contactName || "New client";
   const baseSlug = slugifyClientName(companyName);
-  let slug = baseSlug;
-  for (let i = 2; i < 50; i++) {
-    const exists = await workspaceClients.findUnique({
-      where: { workspaceId_slug: { workspaceId: workspace.id, slug } },
-      select: { id: true },
-    });
-    if (!exists) break;
-    slug = `${baseSlug}-${i}`;
-  }
 
-  const client = await workspaceClients.create({
-    data: {
-      workspaceId: workspace.id,
-      name: companyName,
-      slug,
-      website: row.productUrl || null,
-      addressLine1: row.addressLine1,
-      addressLine2: row.addressLine2,
-      city: row.city,
-      county: row.county,
-      postcode: row.postcode,
-      country: row.country,
-      notes: buildClientNotes(row),
-      primaryContactName: contactName || null,
-      primaryContactEmail: row.contactEmail,
-      primaryContactPhone: row.contactPhone,
-      invoiceEmail: row.invoiceEmail,
-      legalCompanyName: row.legalCompanyName,
-      companyNumber: row.companyNumber,
-      vatNumber: row.vatNumber,
-      // Billing address only when the client said it differs from HQ.
-      ...(row.billingDiffers
-        ? {
-            billingAddressLine1: row.billingAddressLine1,
-            billingAddressLine2: row.billingAddressLine2,
-            billingCity: row.billingCity,
-            billingCounty: row.billingCounty,
-            billingPostcode: row.billingPostcode,
-            billingCountry: row.billingCountry,
-          }
-        : {}),
-      status: "PENDING_REVIEW",
-    },
+  const client = await createClientWithFreeSlug(workspace.id, baseSlug, {
+    name: companyName,
+    website: row.productUrl || null,
+    addressLine1: row.addressLine1,
+    addressLine2: row.addressLine2,
+    city: row.city,
+    county: row.county,
+    postcode: row.postcode,
+    country: row.country,
+    notes: buildClientNotes(row),
+    primaryContactName: contactName || null,
+    primaryContactEmail: row.contactEmail,
+    primaryContactPhone: row.contactPhone,
+    invoiceEmail: row.invoiceEmail,
+    legalCompanyName: row.legalCompanyName,
+    companyNumber: row.companyNumber,
+    vatNumber: row.vatNumber,
+    // Billing address only when the client said it differs from HQ.
+    ...(row.billingDiffers
+      ? {
+          billingAddressLine1: row.billingAddressLine1,
+          billingAddressLine2: row.billingAddressLine2,
+          billingCity: row.billingCity,
+          billingCounty: row.billingCounty,
+          billingPostcode: row.billingPostcode,
+          billingCountry: row.billingCountry,
+        }
+      : {}),
+    status: "PENDING_REVIEW",
   });
 
   if (row.bankAccount) {
@@ -915,7 +940,7 @@ export async function moveOnboardingToWorkflow(workspaceId: string, id: string):
     },
   });
 
-  return { slug };
+  return { slug: client.slug };
 }
 
 export async function deleteOnboardingLink(workspaceId: string, id: string): Promise<boolean> {

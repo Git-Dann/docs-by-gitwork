@@ -22,6 +22,7 @@
 import { google, type gmail_v1 } from "googleapis";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { isGitworkWorkspace, ownEmailDomains } from "@/server/workspaces/home";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { canGenerateAi, canSeeAllClients } from "@/server/auth/effective-user";
@@ -1118,9 +1119,13 @@ export async function syncCommitments(user: EffectiveUser): Promise<CommitmentSy
  */
 export async function syncDueCommitments(): Promise<{ synced: number; failed: number }> {
   const cutoff = new Date(Date.now() - AUTO_SYNC_EVERY_MS);
+  // A suspended business's people aren't read on a schedule (§368, §430). CommitmentSettings has
+  // no workspace relation to nest ACTIVE_WORKSPACE under, so the suspended ids are left out.
+  const suspended = await prisma.workspace.findMany({ where: { NOT: ACTIVE_WORKSPACE }, select: { id: true } });
   const due = await prisma.commitmentSettings.findMany({
     where: {
       OR: [{ gmailEnabled: true }, { slackEnabled: true }],
+      ...(suspended.length ? { workspaceId: { notIn: suspended.map((w) => w.id) } } : {}),
       // updatedAt moves on every attempt (the claim writes the row), so a person whose read keeps
       // failing waits their turn instead of jumping the queue every tick. lastSyncedAt only
       // moves on a full read, which is what keeps a failed window re-read.

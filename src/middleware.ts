@@ -1,6 +1,7 @@
 import { isUnfurlBot } from "@/lib/unfurl-bots";
 import { shouldRenewWikiAccess, wikiAccessCookieOptions, wikiAccessCookiesToRenew } from "@/lib/wiki-access-cookie";
 import { hasValidApiKeySignature, looksLikeApiKey } from "@/lib/api-key-token";
+import { constantTimeEqual } from "@/lib/constant-time";
 import NextAuth from "next-auth";
 import { NextResponse } from "next/server";
 import { authConfig, SESSION_VERSION } from "@/auth.config";
@@ -389,7 +390,8 @@ export default auth(async (req) => {
         : null;
       // The shared env API_KEY as a Bearer header only (Gitwork's own integrations and crons).
       // The old browser cookie copy is not accepted any more.
-      let authorized = !!apiKey && bearerToken === apiKey;
+      // §430: constant-time, not `===`, which leaked how much of a guessed key was right.
+      let authorized = !!apiKey && !!bearerToken && (await constantTimeEqual(bearerToken, apiKey));
       // The outbound pilot worker can only submit to this exact handler. The handler
       // authenticates the same credential again and checks the current pilot scope.
       if (!authorized && pathname === "/api/dispatch/local/worker" && req.method === "POST" &&

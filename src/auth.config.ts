@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import { sameOriginRedirect } from "@/lib/safe-redirect";
 
 // Edge-safe config — no Prisma, used by middleware
 const REMEMBER_ME_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
@@ -42,11 +43,9 @@ export const authConfig = {
       return true;
     },
     redirect({ url, baseUrl }) {
-      // Honor internal callbackUrls (relative paths or same origin)
-      if (url.startsWith("/")) return `${baseUrl}${url}`;
-      if (url.startsWith(baseUrl)) return url;
-      // Everything else — land on the dashboard
-      return `${baseUrl}/app`;
+      // Honor internal callbackUrls (relative paths or the exact same origin). §430: this was a
+      // `startsWith(baseUrl)` prefix check, which `https://<host>.evil.com` and `https://<host>@evil.com` pass.
+      return sameOriginRedirect(url, baseUrl);
     },
     jwt({ token, user }) {
       if (user) {

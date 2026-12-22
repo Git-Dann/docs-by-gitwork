@@ -248,7 +248,8 @@ describe("creating a business", () => {
     const inv = state.invites.at(-1)!;
     expect(inv).toMatchObject({ workspaceId: ws.id, email: "jo@canary2.test", role: "SUPER_ADMIN", status: "PENDING" });
     expect(inv.expiresAt).toBeInstanceOf(Date);
-    expect(res.inviteUrl).toMatch(/\/invite\/tok\d+$/);
+    // Invite tokens are 32 random bytes (§430), not the old cuid.
+    expect(res.inviteUrl).toMatch(/\/invite\/[A-Za-z0-9_-]{43}$/);
     expect(state.emails.at(-1)).toMatchObject({ to: "jo@canary2.test", workspaceId: ws.id });
     // The welcome email (§274): what to do first, with the invite as its button.
     expect(state.emails.at(-1)?.text).toContain(res.inviteUrl);

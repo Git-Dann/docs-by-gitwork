@@ -8,6 +8,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { clientIpFrom } from "@/server/rate-limit";
 import { declineSignature, findSignerByToken } from "@/server/signatures";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
 import { notifyDocumentEvent } from "@/server/slack-notify";
@@ -35,10 +36,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       return apiError("You have already signed. Contact Gitwork to amend.", 409);
     }
 
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip") ||
-      undefined;
+    // §430: the signature evidence records the address our proxy saw, not the leftmost
+    // X-Forwarded-For hop, which is whatever the client claimed.
+    const ip = clientIpFrom(request.headers) ?? undefined;
     const userAgent = request.headers.get("user-agent") || undefined;
 
     const updated = await declineSignature(found.signer.id, body.reason, { ip, userAgent });

@@ -48,6 +48,12 @@ beforeEach(() => {
 });
 
 describe("refreshRunningMonths", () => {
+  it("reads only wikis in a business that isn't suspended (§430)", async () => {
+    setup("wedge-0", "bigwedge", ago(5));
+    await refreshRunningMonths(NOW);
+    expect(db.clientWiki.findMany.mock.calls[0][0].where).toEqual({ metricsEnabled: true, client: { workspace: { suspendedAt: null } } });
+  });
+
   it("refreshes a running month over 15 minutes old", async () => {
     setup("wedge-1", "bigwedge", ago(20));
     const r = await refreshRunningMonths(NOW);

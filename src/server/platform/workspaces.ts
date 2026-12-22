@@ -11,6 +11,7 @@
 
 import type { Prisma, WorkspaceBillingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { newInviteToken } from "@/server/invite-token";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { recordAuditEntry, type AuditAction } from "@/server/audit-log";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
@@ -329,6 +330,7 @@ export async function createPlatformBusiness(actorId: string, input: NewBusiness
   const slug = workspace.slug;
   const invite = await prisma.workspaceInvite.create({
     data: {
+      token: newInviteToken(), // §430: random, not the cuid default
       workspaceId: workspace.id,
       invitedById: actorId,
       email: plan.ownerEmail,

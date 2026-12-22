@@ -33,6 +33,7 @@ import type { NotificationDTO } from "@/types/notifications";
 import { isWebPushEnabled, sendWebPushToUser } from "@/server/web-push";
 import { sendFoundryNotificationPush } from "@/server/push/notifications";
 import { getSlackBotToken, postMessage } from "@/server/slack/client";
+import { slackEscape } from "@/lib/wiki-mentions";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import {
   NOTIFICATION_TABS,
@@ -170,8 +171,11 @@ async function postToSlackChannel(input: DispatchInput): Promise<void> {
   const token = getSlackBotToken(ws);
   if (!token) return;
 
-  const lines = [`*${input.title}*`];
-  if (input.body) lines.push(input.body);
+  // §430: titles and bodies carry names a client or a monitor config wrote, so they are escaped
+  // for mrkdwn (a "<!channel>" or "<url|text>" in them no longer pings or forges a link). Every
+  // caller sends plain text here; rich layouts go in slackBlocks.
+  const lines = [`*${slackEscape(input.title)}*`];
+  if (input.body) lines.push(slackEscape(input.body));
   if (input.actionUrl) {
     const base = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") ?? "https://foundry.gitwork.co.uk";
     lines.push(`<${base}${input.actionUrl}|Open in Foundry>`);

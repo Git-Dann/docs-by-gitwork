@@ -14,6 +14,16 @@ import { MAX_IMAGE_BYTES, sniffImage } from "@/lib/forge-import/images";
 
 export const dynamic = "force-dynamic";
 
+// §430: the regex sanitiser below misses many SVG script vectors, and this route serves
+// same-origin, so opening a proxied SVG directly in a tab could run script as Foundry. Every
+// proxied response therefore carries a locked-down CSP (no script, sandboxed document) and
+// nosniff. A CSP on an image response has no effect on <img> rendering or on html-to-image's
+// fetch-to-data-URL export, so Studio is unaffected. The sanitiser stays as defence in depth.
+const PROXY_SECURITY_HEADERS: Record<string, string> = {
+  "content-security-policy": "default-src 'none'; img-src data:; style-src 'unsafe-inline'; sandbox",
+  "x-content-type-options": "nosniff",
+};
+
 async function readCapped(res: Response): Promise<Buffer> {
   const reader = res.body?.getReader();
   if (!reader) return Buffer.alloc(0);
@@ -57,7 +67,11 @@ export async function GET(req: Request) {
       if (!/<svg[\s>]/i.test(text)) return new NextResponse(null, { status: 415 });
       return new NextResponse(sanitizeSvg(text), {
         status: 200,
-        headers: { "content-type": "image/svg+xml; charset=utf-8", "cache-control": "public, max-age=86400" },
+        headers: {
+          "content-type": "image/svg+xml; charset=utf-8",
+          "cache-control": "public, max-age=86400",
+          ...PROXY_SECURITY_HEADERS,
+        },
       });
     }
 
@@ -68,7 +82,7 @@ export async function GET(req: Request) {
     new Uint8Array(body).set(buf);
     return new NextResponse(body, {
       status: 200,
-      headers: { "content-type": mime, "cache-control": "public, max-age=86400" },
+      headers: { "content-type": mime, "cache-control": "public, max-age=86400", ...PROXY_SECURITY_HEADERS },
     });
   } catch {
     return new NextResponse(null, { status: 404 });

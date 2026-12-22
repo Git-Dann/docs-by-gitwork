@@ -16,6 +16,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { clientIpFrom } from "@/server/rate-limit";
 import { findSignerByToken, submitSignature } from "@/server/signatures";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
 import { notifyDocumentEvent } from "@/server/slack-notify";
@@ -62,10 +63,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
     // Capture client IP + UA for the audit log. Next.js headers() is a no-op outside route
     // handlers; here we read from request.headers which works the same in app router.
-    const ip =
-      request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() ||
-      request.headers.get("x-real-ip") ||
-      undefined;
+    // §430: the signature evidence records the address our proxy saw, not the leftmost
+    // X-Forwarded-For hop, which is whatever the client claimed.
+    const ip = clientIpFrom(request.headers) ?? undefined;
     const userAgent = request.headers.get("user-agent") || undefined;
 
     const updated = await submitSignature(

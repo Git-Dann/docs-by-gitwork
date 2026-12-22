@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 import { prisma } from "@/lib/prisma";
+import { newInviteToken } from "@/server/invite-token";
 import {
   INVITE_REFUSAL_MESSAGE,
   inviteRefusal,
@@ -486,6 +487,7 @@ export async function createInvite(
   }
   return prisma.workspaceInvite.create({
     data: {
+      token: newInviteToken(), // §430: random, not the cuid default
       workspaceId,
       invitedById,
       label: opts.label?.trim() || null,

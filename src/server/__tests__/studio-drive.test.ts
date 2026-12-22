@@ -68,6 +68,31 @@ describe("where it lands", () => {
     expect(await findOrMakeSocialFolder(drive, "root")).toMatchObject({ id: "so", path: "Marketing / Creatives / Social" });
   });
 
+  it("prefers an exact Creatives one level down to a fuzzy one at the top (§430)", async () => {
+    const { drive } = fakeDrive({
+      root: [{ id: "b", name: "Creative Brief" }, { id: "m", name: "Marketing" }],
+      m: [{ id: "cr", name: "Creatives" }],
+      cr: [{ id: "so", name: "Social" }],
+    });
+    expect(await findOrMakeSocialFolder(drive, "root")).toMatchObject({ id: "so", path: "Marketing / Creatives / Social" });
+  });
+
+  it("still uses a fuzzy top-level match when there is no exact one anywhere", async () => {
+    const { drive, created } = fakeDrive({ root: [{ id: "b", name: "03 Creative" }] });
+    expect(await findOrMakeSocialFolder(drive, "root")).toMatchObject({ path: "03 Creative / Social", created: true });
+    expect(created[0]).toMatchObject({ parents: ["b"] });
+  });
+
+  it("doesn't guess between two exact Creatives one level down", async () => {
+    const { drive, created } = fakeDrive({
+      root: [{ id: "a", name: "2025" }, { id: "b", name: "2026" }],
+      a: [{ id: "c1", name: "Creatives" }],
+      b: [{ id: "c2", name: "Creatives" }],
+    });
+    expect(await findOrMakeSocialFolder(drive, "root")).toMatchObject({ path: "Social", created: true });
+    expect(created[0]).toMatchObject({ parents: ["root"] });
+  });
+
   it("with no Creatives folder, makes Social at the top of the client folder", async () => {
     const { drive, created } = fakeDrive({ root: [{ id: "a", name: "Contracts" }] });
     expect(await findOrMakeSocialFolder(drive, "root")).toMatchObject({ path: "Social", created: true });

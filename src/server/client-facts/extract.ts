@@ -13,7 +13,8 @@
  *
  * Bounded: at most CALLS_PER_TYPE model calls per kind of source per run; the cursor stops at the
  * last source read, so the rest are picked up next time. A provider error stops the workspace's
- * run where it is, so nothing is skipped. Facts someone hid as wrong are kept, and the same line
+ * run where it is, so nothing is skipped; a reply that isn't the expected JSON skips only that
+ * source (§430). Facts someone hid as wrong are kept, and the same line
  * from the same source isn't brought back.
  */
 
@@ -64,9 +65,14 @@ export interface FactsReport {
   skipped: string | null;
   /** A provider error that stopped this workspace's run early. */
   error: string | null;
+  /** Sources skipped because the model's reply for them wasn't the expected JSON (§430). */
+  unreadable: number;
 }
 
-const emptyReport = (): FactsReport => ({ read: 0, extracted: 0, facts: 0, removed: 0, swept: 0, skipped: null, error: null });
+/** The model answered, but not with the expected JSON: that one source is skipped, not the run. */
+export class FactsReplyError extends Error {}
+
+const emptyReport = (): FactsReport => ({ read: 0, extracted: 0, facts: 0, removed: 0, swept: 0, skipped: null, error: null, unreadable: 0 });
 
 /** The hash of what a source says: a re-read happens only when this changes. */
 export function factSourceHash(s: FactSource): string {
@@ -164,6 +170,16 @@ export async function extractWorkspaceFacts(workspaceId: string, complete: Compl
             report.extracted += 1;
             report.read += 1;
           } catch (err) {
+            if (err instanceof FactsReplyError) {
+              // One source whose reply never parses used to stall this kind of source for good,
+              // re-spending a call on it every run, and stopped every kind after it (§430). Skip
+              // it: its facts stay as they were, and it's read again only once it changes.
+              console.warn(`[client-facts] ${workspaceId} ${type} ${source.sourceId}: ${err.message}`);
+              report.unreadable += 1;
+              report.read += 1;
+              cursor = source.updatedAt;
+              continue;
+            }
             // Most likely the provider (a bad key, a rate limit): stop here, read it again next run.
             report.error = err instanceof Error ? err.message : String(err);
             if (cursor) await markSystem(cursorName(workspaceId, type), cursor);
@@ -235,10 +251,10 @@ async function extractSource(workspaceId: string, type: FactSourceType, source: 
   const parsed = parseJsonObject<unknown>(raw);
   // Garbled or cut-off output parses to null (or to something with no items list). Treating that
   // as "no facts" would delete this source's live facts and remember it as read, so they'd never
-  // come back. Throw instead: the caller stops here and the source is read again next run. A real
-  // {"items": []} still clears.
+  // come back. Throw instead: the caller skips this source, leaving its facts as they were (§430).
+  // A real {"items": []} still clears.
   if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { items?: unknown }).items)) {
-    throw new Error("The model's reply wasn't the expected JSON; this source's facts were left as they were.");
+    throw new FactsReplyError("The model's reply wasn't the expected JSON; this source's facts were left as they were.");
   }
   const extracted = parseExtraction(parsed, new Set(shown.keys()));
   // A line someone hid as wrong isn't brought back by reading the same source again.

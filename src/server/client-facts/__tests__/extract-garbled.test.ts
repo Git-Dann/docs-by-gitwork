@@ -27,6 +27,8 @@ vi.mock("@/server/client-facts/sources", () => ({
 vi.mock("@/server/dispatch/assistant/budget", () => ({ budgetStopReason: async () => null }));
 
 const { extractWorkspaceFacts } = await import("../extract");
+const { markSystem } = await import("@/server/system-markers");
+const { FACT_LOADERS } = await import("@/server/client-facts/sources");
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -44,17 +46,32 @@ beforeEach(() => {
 });
 
 describe("client facts: a reply that isn't the expected JSON", () => {
-  it("leaves the source's facts alone and stops, to read it again next run", async () => {
+  it("leaves the source's facts alone, and skips past it rather than stalling (§430)", async () => {
     const report = await extractWorkspaceFacts("ws1", async () => '{"items": [{"kind": "decision", "te', now);
     expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(report.error).toMatch(/expected JSON/);
+    expect(report.error).toBeNull();
+    expect(report.unreadable).toBe(1);
     expect(report.extracted).toBe(0);
+    // The cursor moves past it, so the next run doesn't pay for it again.
+    expect(markSystem).toHaveBeenCalledWith("client-facts:ws1:meeting", now);
+    // And the next kind of source is still read.
+    expect(FACT_LOADERS.request).toHaveBeenCalled();
   });
 
   it("JSON with no items list is refused the same way", async () => {
     const report = await extractWorkspaceFacts("ws1", async () => '{"facts": []}', now);
     expect(prisma.$transaction).not.toHaveBeenCalled();
-    expect(report.error).toMatch(/expected JSON/);
+    expect(report.unreadable).toBe(1);
+  });
+
+  it("a provider error still stops the run without moving the cursor", async () => {
+    const report = await extractWorkspaceFacts("ws1", async () => {
+      throw new Error("rate limited");
+    }, now);
+    expect(report.error).toBe("rate limited");
+    expect(report.unreadable).toBe(0);
+    expect(markSystem).not.toHaveBeenCalled();
+    expect(FACT_LOADERS.request).not.toHaveBeenCalled();
   });
 
   it("a real empty list still clears the source's facts", async () => {

@@ -41,6 +41,20 @@ describe("Team invites with an email and a role", () => {
     await createInvite("ws", "u", { label: "For Sarah" });
     expect(created[0]).toMatchObject({ label: "For Sarah", email: null, role: null });
   });
+
+  // §430: the token is the whole credential; the cuid() column default is partly predictable.
+  it("mints a random 256-bit, URL-safe token instead of the cuid default", async () => {
+    await createInvite("ws", "u", {});
+    await createInvite("ws", "u", {});
+    const [a, b] = created.map((c) => c.token as string);
+    expect(a).toMatch(/^[A-Za-z0-9_-]{43}$/);
+    expect(a).not.toBe(b);
+  });
+
+  it("the platform's owner invite sets its own token too", () => {
+    const src = readFileSync(join(process.cwd(), "src/server/platform/workspaces.ts"), "utf8");
+    expect(src).toMatch(/workspaceInvite\.create\(\{\s*data: \{\s*token: newInviteToken\(\)/);
+  });
 });
 
 describe("the workspace switcher", () => {

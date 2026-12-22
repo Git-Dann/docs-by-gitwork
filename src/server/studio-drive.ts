@@ -1,7 +1,8 @@
 // Studio → the client's Google Drive (§408). "Save to Drive" sends what the Download button would
 // make to the client's own Drive folder (WorkspaceClient.googleDriveFolderUrl): into a "Social"
 // folder inside their Creatives folder, or a "Social" folder at the top of the client folder when
-// there is no Creatives folder. A missing Social folder is made.
+// there is no Creatives folder (an exact "Creatives" at either level beats a fuzzy one, §430).
+// A missing Social folder is made.
 //
 // ⚠️ Always the person's OWN Google sign-in, as the Drive card reads it (client-drive.ts), never a
 // workspace account: Drive's sharing decides whether they can add to the folder, and a file they
@@ -52,6 +53,9 @@ export function pickCreativesFolder<T extends { name: string }>(folders: readonl
   );
 }
 
+/** A folder named exactly "Creatives" or "Creative" (any case): the unambiguous match. */
+const isExactCreatives = (name: string) => /^creatives?$/.test(name.trim().toLowerCase());
+
 /** The Social folder among a folder's folders. */
 export function pickSocialFolder<T extends { name: string }>(folders: readonly T[]): T | null {
   return folders.find((f) => /^social$/i.test(f.name.trim())) ?? folders.find((f) => /^social(\s+media)?$/i.test(f.name.trim())) ?? null;
@@ -90,14 +94,30 @@ export interface SocialFolder {
  */
 export async function findOrMakeSocialFolder(drive: Drive, rootId: string): Promise<SocialFolder> {
   const top = await childFolders(drive, [rootId]);
-  let creatives: { id: string; name: string } | null = pickCreativesFolder(top);
+  // §430: an exact "Creatives" wins at either level before any fuzzy match, so a top-level
+  // "Creative Brief" no longer beats "Marketing / Creatives". Order: exact at the top; else exact
+  // one level down, but only when there is exactly one (two "Creatives" in different folders is
+  // ambiguous, so it isn't guessed and Social is made at the top, as with no Creatives at all);
+  // else the old fuzzy match, at the top and then one level down.
+  let creatives: { id: string; name: string } | null = top.find((f) => isExactCreatives(f.name)) ?? null;
   let creativesPath = creatives?.name ?? null;
   if (!creatives) {
     const second = await childFolders(drive, top.map((f) => f.id).slice(0, 40));
-    const hit = pickCreativesFolder(second);
-    if (hit) {
-      creatives = hit;
-      creativesPath = `${top.find((t) => t.id === hit.parent)?.name ?? "…"} / ${hit.name}`;
+    const exact = second.filter((f) => isExactCreatives(f.name));
+    const under = (hit: { parent: string; name: string }) => `${top.find((t) => t.id === hit.parent)?.name ?? "…"} / ${hit.name}`;
+    if (exact.length === 1) {
+      creatives = exact[0];
+      creativesPath = under(exact[0]);
+    } else if (exact.length === 0) {
+      const fuzzyTop = pickCreativesFolder(top);
+      const fuzzySecond = fuzzyTop ? null : pickCreativesFolder(second);
+      if (fuzzyTop) {
+        creatives = fuzzyTop;
+        creativesPath = fuzzyTop.name;
+      } else if (fuzzySecond) {
+        creatives = fuzzySecond;
+        creativesPath = under(fuzzySecond);
+      }
     }
   }
   const parentId = creatives?.id ?? rootId;

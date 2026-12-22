@@ -352,7 +352,10 @@ export async function refreshLink(workspaceId: string, id: string, opts: { force
   } catch (err) {
     const why = err instanceof Error ? err.message : "It couldn't be fetched.";
     const kept = f.fetchedAt ? ` Dispatch is still reading the copy from ${day(f.fetchedAt)}.` : "";
-    await prisma.$executeRaw`UPDATE "LibraryFile" SET "status" = ${f.fetchedAt ? "review" : "failed"}, "statusDetail" = ${`Couldn't fetch it on ${day(new Date())}: ${why}${kept}`.slice(0, 300)} WHERE "id" = ${id}`;
+    // "updatedAt" marks the failed attempt (§430), so the weekly refresh waits a week before
+    // trying this link again instead of retrying it first on every run. "fetchedAt" stays the
+    // date of the last good copy: the list shows it and the message above quotes it.
+    await prisma.$executeRaw`UPDATE "LibraryFile" SET "status" = ${f.fetchedAt ? "review" : "failed"}, "statusDetail" = ${`Couldn't fetch it on ${day(new Date())}: ${why}${kept}`.slice(0, 300)}, "updatedAt" = NOW() WHERE "id" = ${id}`;
     return "failed";
   }
 }
@@ -373,6 +376,9 @@ export async function refreshStaleLinks(limit = 25): Promise<{ checked: number; 
     where: {
       sourceUrl: { not: null },
       OR: [{ fetchedAt: null }, { fetchedAt: { lt: before } }],
+      // A link that failed this week waits its week (§430). A failure never moves fetchedAt,
+      // so without this 25 dead links sorted first and every run retried only them.
+      NOT: { status: { in: ["failed", "review"] }, updatedAt: { gte: before } },
       ...(suspended.length ? { workspaceId: { notIn: suspended.map((w) => w.id) } } : {}),
     },
     select: { id: true, workspaceId: true },

@@ -408,13 +408,35 @@ async function handleBlockAction(
     case SLACK_ACTIONS.TASK_MARK_IN_REVIEW: {
       const targetStatus =
         parsed.action === SLACK_ACTIONS.TASK_MARK_DONE ? "DONE" : "IN_REVIEW";
-      await prisma.task.update({
-        where: { id: ref.task.id },
-        data: {
-          status: targetStatus,
-          completedAt: targetStatus === "DONE" ? new Date() : null,
-        },
-      });
+      // §430: the press is honoured only for the active Foundry member the Slack account
+      // resolves to, in this workspace; anyone else in the channel (a guest, a Slack Connect
+      // user, a leaver) used to move the task. The change goes through updateTask, so the
+      // member's client scope applies and startedAt/completedAt follow the board's rules.
+      const slackUser = payload.user?.id;
+      const asker = slackUser ? await resolveSlackAsker(ws.token, ws.workspaceId, slackUser) : null;
+      if (!asker) {
+        if (slackUser && channelId) {
+          await postEphemeral(ws.token, {
+            channel: channelId,
+            user: slackUser,
+            text: "I couldn't match your Slack account to an active Foundry member, so I can't change this task.",
+          }).catch(() => undefined);
+        }
+        return;
+      }
+      try {
+        const { updateTask } = await import("@/server/tasks");
+        await updateTask(asker, ref.task.id, { status: targetStatus });
+      } catch {
+        if (channelId && slackUser) {
+          await postEphemeral(ws.token, {
+            channel: channelId,
+            user: slackUser,
+            text: "You can't change this task from Foundry, so it wasn't changed.",
+          }).catch(() => undefined);
+        }
+        return;
+      }
       await refreshStandupCard({
         token: ws.token,
         channelId,
@@ -452,16 +474,17 @@ async function handleViewSubmission(payload: SlackInteractionPayload): Promise<v
   const body = payload.view.state?.values?.comment?.body?.value?.trim();
   if (!body) return;
 
-  // Slack → Foundry user mapping is a Phase 4 follow-up — for now comments land
-  // anonymously (the schema's authorId is nullable). The Slack user is still
-  // identifiable from the comment body's metadata if needed for audit.
-  await prisma.taskComment.create({
-    data: {
-      taskId: meta.taskId,
-      authorId: null,
-      body: payload.user?.name ? `${body}\n\n_via Slack as @${payload.user.name}_` : body,
-    },
-  });
+  // §430: the comment is written as the active Foundry member the Slack account resolves to, in
+  // this workspace, through addTaskComment, which checks the task is in that workspace and in the
+  // member's client scope. It used to land anonymously on any task id the modal's metadata named.
+  const asker = await resolveSlackAsker(ws.token, ws.workspaceId, payload.user?.id);
+  if (!asker) return;
+  try {
+    const { addTaskComment } = await import("@/server/tasks");
+    await addTaskComment(asker, meta.taskId, `${body}\n\n_via Slack_`);
+  } catch {
+    // Not their task (another workspace, or a client outside their scope): nothing is written.
+  }
 }
 
 /**
