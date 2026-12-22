@@ -17,7 +17,7 @@ const RENDERED_SECTIONS = [
   "integrations", "mcp", "developer", "dependencies",
   "agents", "checks", "curator", "foreman",
   "labs",
-  "audit", "privacy",
+  "audit", "privacy", "support",
 ] as const;
 
 describe("settings rail", () => {
@@ -42,6 +42,16 @@ describe("settings rail", () => {
     // row stays because it is where people look for them (it got its own row for that, §250).
     expect(RAIL_LINK_OUTS).toEqual([DISPATCH_HOME]);
     for (const id of ["dispatch", "knowledge", "library", "tuning"]) expect(RAIL_SECTION_IDS).not.toContain(id);
+  });
+
+  it("Support is a tab beside Privacy, never shown in Gitwork's own workspace (§420)", () => {
+    const shell = readFileSync(join(process.cwd(), "src/components/settings/settings-shell.tsx"), "utf8");
+    expect(shell).toMatch(/\{ id: "support", label: "Support", businessOnly: true \}/);
+    expect(shell).toMatch(/if \(section\.businessOnly\) return !!account\?\.workspaceSlug && !isHomeWorkspaceSlug\(account\.workspaceSlug\);/);
+    // The page itself 404s for Gitwork too, so a typed URL finds nothing either.
+    const page = readFileSync(join(process.cwd(), "src/app/(app)/app/settings/[section]/page.tsx"), "utf8");
+    expect(page).toMatch(/sectionId === "support" && \(!member \|\| isHomeWorkspaceSlug\(member\.workspace\.slug\)\)\) notFound\(\)/);
+    expect(page).toMatch(/isHomeWorkspaceSlug/);
   });
 
   it("stays short enough to scan: one line a row, no more than 15 rows", () => {

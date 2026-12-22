@@ -38,6 +38,7 @@ import {
   deriveClientHealth,
 } from "@/server/client-metrics";
 import { computeLaunchpadSummaries } from "@/server/launchpad";
+import { brandColourFromTokens } from "@/lib/client-colour";
 import { recordAuditEntry } from "@/server/audit-log";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
@@ -774,6 +775,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
     financials,
     launchpads,
     standupDays,
+    designSystems,
   ] = await Promise.all([
     // Which portal clients have a linked Care client (FK on SupportClient).
     prisma.supportClient.findMany({
@@ -812,7 +814,13 @@ export async function listDerivedClients(workspaceId: string, filters?: {
           select: { involvedClientIds: true },
         })
       : Promise.resolve([] as { involvedClientIds: string[] }[]),
+    // §396: each client's brand colour, for a touch of colour on its card.
+    prisma.clientDesignSystem.findMany({
+      where: { clientId: { in: manualIds }, tokens: { not: Prisma.DbNull } },
+      select: { clientId: true, tokens: true },
+    }),
   ]);
+  const brandColourByClient = new Map(designSystems.map((d) => [d.clientId, brandColourFromTokens(d.tokens)]));
 
   // Tally standup days per client: each DailyUpdate row is one dev-day, so counting rows whose
   // involvedClientIds contains the client yields person-days (AM+PM already collapse to one row).
@@ -909,6 +917,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
         repoUrls: reposByClientId.get(client.id) ?? [],
         // ⚠️ Both from the one list, so the faces and the number agree.
         people: devTeams.get(client.id) ?? [],
+        brandColour: brandColourByClient.get(client.id) ?? null,
         devCount: (devTeams.get(client.id) ?? []).length,
         monthlyCost: financial ? financial.monthlyCost : null,
         workingDays: financial ? financial.workingDays : null,

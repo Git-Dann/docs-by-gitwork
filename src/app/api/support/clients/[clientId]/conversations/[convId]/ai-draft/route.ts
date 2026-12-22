@@ -1,4 +1,6 @@
 import { NextRequest } from "next/server";
+import { supportDraftSystemPrompt } from "@/server/support-draft-prompt";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import Anthropic from "@anthropic-ai/sdk";
 import OpenAI from "openai";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
@@ -70,19 +72,8 @@ export async function POST(
       .map((m) => `[${m.direction === "outbound" ? "Support" : "Customer"}] ${m.body}`)
       .join("\n\n");
 
-    const systemPrompt = `You are a professional support agent at Gitwork, a UK-based design-and-build digital agency.
-You manage client support on Gitwork's behalf.
-
-Tone guidelines:
-- Professional and warm, never stiff or corporate
-- Direct and concise — no waffle, no filler phrases
-- Solutions-focused with clear next steps
-- British English spelling
-
-Do NOT open with "I hope this email finds you well" or similar openers.
-Sign off as: Gitwork Support
-
-Reply ONLY with the message body — no subject line, no metadata, no preamble.`;
+    // Written as the business the conversation belongs to (§423); Gitwork's prompt is unchanged.
+    const systemPrompt = supportDraftSystemPrompt(await loadWorkspaceIdentity(workspaceId));
 
     const userPrompt = `Support conversation — client: ${conversation.client.name}
 Subject: ${conversation.subject}

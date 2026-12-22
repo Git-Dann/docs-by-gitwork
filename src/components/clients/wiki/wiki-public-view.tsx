@@ -79,6 +79,8 @@ export function WikiPublicView({
   wiki,
   onlySection,
   initialSection,
+  initialPage = null,
+  initialAt = null,
   token,
   invoices = false,
 }: {
@@ -87,6 +89,9 @@ export function WikiPublicView({
   onlySection?: string | null;
   /** Optional deep-link (?section=) to open the whole-wiki view on a section. */
   initialSection?: string | null;
+  /** A page in Pages (?page=) and a heading on it (?at=) to open on (§399). */
+  initialPage?: string | null;
+  initialAt?: string | null;
   /** The share token from the URL — used to authenticate mutations on the public view. */
   token: string;
   /**
@@ -123,6 +128,11 @@ export function WikiPublicView({
     const url = new URL(window.location.href);
     if (activeSection === "dashboard") url.searchParams.delete("section");
     else url.searchParams.set("section", activeSection);
+    // A page and heading only mean something in Pages, which keeps them up to date itself.
+    if (activeSection !== "pages") {
+      url.searchParams.delete("page");
+      url.searchParams.delete("at");
+    }
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
   }, [activeSection, onlySection]);
   const [changelog, setChangelog] = useState(wiki.changelog);
@@ -305,7 +315,16 @@ export function WikiPublicView({
       );
     }
     if (activeSection === "pages") {
-      return <WikiTextPagesSection section={wiki.freePages} target={{ mode: "public", token }} audience="client" />;
+      return (
+        <WikiTextPagesSection
+          section={wiki.freePages}
+          target={{ mode: "public", token }}
+          audience="client"
+          linkSlug={wiki.clientSlug}
+          initialPageId={initialPage}
+          initialAnchor={initialAt}
+        />
+      );
     }
     if (activeSection === "comparisons") {
       return (
@@ -434,7 +453,7 @@ export function WikiPublicView({
   if (onlySection) {
     return (
       <div className="flex-1 overflow-auto p-4 md:p-8">
-        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} /> : null}
+        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} link={{ slug: wiki.clientSlug, section: activeSection }} /> : null}
         {/* Each page's content rises in once its header has (motion-rise only transforms while it
             plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
         <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>
@@ -467,7 +486,7 @@ export function WikiPublicView({
       </div>
       <div className="min-w-0 flex-1 overflow-auto p-4 md:p-8">
         {/* The same header as the team's wiki (WikiPageHeader); the dashboard has its own hero. */}
-        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} /> : null}
+        {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, foldScope)} link={{ slug: wiki.clientSlug, section: activeSection }} /> : null}
         {/* Each page's content rises in once its header has (motion-rise only transforms while it
             plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
         <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>

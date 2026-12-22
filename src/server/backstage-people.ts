@@ -81,15 +81,21 @@ export async function staffFactsByUser(workspaceId: string, userIds?: string[]):
     orderBy: { createdAt: "asc" },
   });
   const out = new Map<string, StaffFacts>();
+  // People whose facts came from a record linked to their membership.
+  const fromLinked = new Set<string>();
   for (const r of records) {
     const userId =
       (r.memberId ? byMember.get(r.memberId) : undefined) ??
       (r.email ? byEmail.get(r.email.trim().toLowerCase()) : undefined);
     if (!userId) continue;
     const linked = r.memberId ? byMember.has(r.memberId) : false;
-    const existing = out.get(userId);
-    // A record linked to the membership wins over one only matched by email.
-    if (existing && !linked) continue;
+    // A record linked to the membership wins over one only matched by email. Among linked
+    // records the OLDEST wins (§401), the one Backstage → Me, the Staff profile and HR
+    // documents all open: the newest won here before, so someone with two linked records
+    // had a holiday year from a start date their own profile didn't show.
+    if (fromLinked.has(userId)) continue;
+    if (out.has(userId) && !linked) continue;
+    if (linked) fromLinked.add(userId);
     out.set(userId, {
       isGitwork: isGitworkStaff({ employmentType: r.employmentType, isDeveloper: isDeveloperRecord(r) }),
       startDate: r.startDate,

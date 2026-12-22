@@ -1,3 +1,4 @@
+import Link from "next/link";
 import { notFound } from "next/navigation";
 import { auth } from "@/auth";
 import { AppShell } from "@/components/app-shell";
@@ -14,6 +15,12 @@ export default async function PlatformPage() {
 
   return (
     <AppShell title="Platform" subtitle="Every business on Foundry, and what each one has.">
+      {/* §425: the privacy request queue is its own page. */}
+      <div className="mb-4 flex justify-end">
+        <Link href="/app/platform/privacy" className="app-button app-button-secondary app-button-sm">
+          Privacy requests
+        </Link>
+      </div>
       <PlatformConsole />
     </AppShell>
   );

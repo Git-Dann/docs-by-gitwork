@@ -1,0 +1,31 @@
+{
+  "id": "evt_1QchRefd0000001",
+  "object": "event",
+  "type": "charge.refunded",
+  "created": 1766000000,
+  "data": {
+    "object": {
+      "id": "ch_3QacmeCharge0001",
+      "object": "charge",
+      "amount": 4800,
+      "amount_refunded": 1000,
+      "currency": "gbp",
+      "customer": "cus_AcmeLtd000001",
+      "invoice": "in_1QinvAcme0000001",
+      "payment_intent": "pi_3QacmePI000001",
+      "status": "succeeded",
+      "refunded": false,
+      "disputed": false,
+      "payment_method_details": { "type": "card", "card": { "brand": "visa", "last4": "4242" } },
+      "created": 1765800005,
+      "refunds": {
+        "object": "list",
+        "has_more": false,
+        "data": [
+          { "id": "re_3QacmeRefund001", "object": "refund", "amount": 1000, "charge": "ch_3QacmeCharge0001", "currency": "gbp", "reason": "requested_by_customer", "status": "succeeded", "created": 1765999990, "metadata": {} }
+        ]
+      }
+    },
+    "previous_attributes": { "amount_refunded": 0 }
+  }
+}

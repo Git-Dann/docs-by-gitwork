@@ -30,6 +30,7 @@ import { deflateSync } from "node:zlib";
 
 import { GITWORK } from "@/lib/gitwork";
 import type { WorkspaceIdentity } from "@/lib/workspace-identity";
+import { ooxmlHex, type DocTheme } from "@/lib/doc-theme";
 import { embedPressFonts } from "@/server/documents/press-fonts";
 import type { PressCover } from "@/types/proposal";
 
@@ -75,6 +76,41 @@ interface Palette {
   quiet: string;
   /** Which circular mark reads on this ground. */
   mark: string;
+}
+
+/**
+ * The palette for a business's cover (§423): its primary colour as the accent and, on the dark
+ * grounds, its secondary colour as the panel. No theme (Gitwork, always): the house palette itself.
+ */
+export function themedPalette(cover: PressCover, theme: DocTheme | null | undefined): Palette {
+  const base = PALETTES[cover];
+  if (!theme) return base;
+  return {
+    ...base,
+    ...(theme.primaryHex ? { accent: ooxmlHex(theme.primaryHex) } : {}),
+    ...(theme.secondaryHex && cover !== "light" ? { panel: ooxmlHex(theme.secondaryHex) } : {}),
+  };
+}
+
+/**
+ * What `setPressBody` / `appendPressBody` need to write a business's body in its own theme (§423).
+ * Gitwork: nothing, so its body is written exactly as before.
+ */
+export function pressBodyOptions(
+  identity: WorkspaceIdentity | null | undefined,
+  theme: DocTheme | null | undefined,
+): { accent?: string; headingFont?: string; bodyFont?: string } {
+  if (!identity || identity.isGitwork) return {};
+  const accent = theme?.primaryHex ?? identity.accentHex;
+  return {
+    ...(accent ? { accent: ooxmlHex(accent) } : {}),
+    ...(theme ? { headingFont: theme.headingFont.family, bodyFont: theme.bodyFont.family } : {}),
+  };
+}
+
+/** The OOXML family names a theme sets the cover and body in, or the house faces. */
+export function themeFonts(theme: DocTheme | null | undefined): { display: string; body: string } {
+  return { display: theme?.headingFont.family ?? DISPLAY, body: theme?.bodyFont.family ?? BODY };
 }
 
 export const PALETTES: Record<PressCover, Palette> = {
@@ -258,10 +294,23 @@ export interface PressTemplateOptions {
    * put on later and the body writer still knows where the body starts.
    */
   noCover?: boolean;
+  /**
+   * The business's document theme (§423): faces, colours, the wordmark's position and its
+   * letterhead. Ignored for Gitwork (and when no identity is given), whatever is passed.
+   */
+  theme?: DocTheme | null;
+}
+
+/** The theme that applies: never one for Gitwork or a call with no identity. */
+export function effectiveTheme(options: Pick<PressTemplateOptions, "identity" | "theme">): DocTheme | null {
+  return options.identity && !options.identity.isGitwork ? (options.theme ?? null) : null;
 }
 
 /** The agency name as the template prints it, and the footer's register line. */
-function agency(identity: WorkspaceIdentity | undefined): { name: string; upper: string; footer: string; tagline: string; mark: boolean } {
+function agency(
+  identity: WorkspaceIdentity | undefined,
+  theme: DocTheme | null = null,
+): { name: string; upper: string; footer: string; tagline: string; mark: boolean } {
   if (!identity || identity.isGitwork) {
     return {
       name: "Gitwork",
@@ -272,10 +321,14 @@ function agency(identity: WorkspaceIdentity | undefined): { name: string; upper:
     };
   }
   const { legal } = identity;
+  const footerLines = theme?.letterhead.footerLines ?? [];
   return {
     name: identity.companyName,
     upper: identity.companyName.toUpperCase(),
-    footer: [legal.website.toUpperCase(), legal.companyNumber ? `COMPANY NO. ${legal.companyNumber}` : ""]
+    footer: (footerLines.length
+      ? footerLines.map((line) => line.toUpperCase())
+      : [legal.website.toUpperCase(), legal.companyNumber ? `COMPANY NO. ${legal.companyNumber}` : ""]
+    )
       .filter(Boolean)
       .join("  ·  "),
     tagline: legal.website,
@@ -308,12 +361,18 @@ export function coverBody(
   const { title, clientName, cover = "dark", accentClause, standfirst, preparedBy, status = "Draft for discussion." } = options;
   const simple = cover === "simple";
 
+  const theme = effectiveTheme(options);
+  const fonts = themeFonts(theme);
+  const display = fonts.display;
   const label = (text: string): string => run(text, { font: MONO, size: 7, color: palette.quiet, bold: true });
-  const value = (text: string): string => run(`   ${text}`, { size: 10, color: palette.ink });
+  const value = (text: string): string => run(`   ${text}`, { font: theme ? fonts.body : undefined, size: 10, color: palette.ink });
   const field = (name: string, text: string, after: number): string =>
     para(label(name) + value(text), { after });
 
-  const who = agency(options.identity);
+  const who = agency(options.identity, theme);
+  const wordmarkAlign = theme && theme.letterhead.logoPosition !== "left"
+    ? (theme.letterhead.logoPosition === "centre" ? "center" : "right")
+    : undefined;
   const eyebrow = clientName ? `${clientName.toUpperCase()}   ×   ${who.upper}` : who.upper;
 
   return [
@@ -323,31 +382,33 @@ export function coverBody(
     para(
       bleed +
         (who.mark ? markDrawing(markRel) : "") +
-        run(who.mark ? `  ${who.name}` : who.name, { font: DISPLAY, size: 26, color: palette.ink, bold: true }) +
-        run(".", { font: DISPLAY, size: 26, color: palette.accent, bold: true }),
-      { after: 240 },
+        run(who.mark ? `  ${who.name}` : who.name, { font: display, size: 26, color: palette.ink, bold: true }) +
+        run(".", { font: display, size: 26, color: palette.accent, bold: true }),
+      wordmarkAlign ? { after: 240, align: wordmarkAlign } : { after: 240 },
     ),
     para(run(eyebrow, { font: MONO, size: 8, color: palette.ink, bold: true }), { after: 10 }),
     para(
       run(simple ? title : `${title} `, {
-        font: DISPLAY,
+        font: display,
         size: 38,
         color: simple ? palette.accent : palette.ink,
         bold: true,
       }) +
         (!simple && accentClause
-          ? run(accentClause, { font: DISPLAY, size: 38, color: palette.accent, italic: true })
+          ? run(accentClause, { font: display, size: 38, color: palette.accent, italic: true })
           : ""),
       { after: 14, line: 105 },
     ),
     !simple && standfirst
-      ? para(run(standfirst, { size: 12, color: palette.body }), { after: 40, line: 145 })
+      ? para(run(standfirst, { font: theme ? fonts.body : undefined, size: 12, color: palette.body }), { after: 40, line: 145 })
       : "",
     clientName ? field("CLIENT", clientName, 5) : "",
     preparedBy ? field("PREPARED BY", preparedBy, 5) : "",
     field("DATE", printed, 5),
     field("STATUS", status, 22),
     who.tagline ? para(run(who.tagline, { font: MONO, size: 7, color: palette.quiet })) : "",
+    // The business's address from its letterhead (§423), under the tagline in the same mono.
+    ...(theme?.letterhead.addressLines ?? []).map((line) => para(run(line.toUpperCase(), { font: MONO, size: 7, color: palette.quiet }))),
   ].join("");
 }
 
@@ -488,7 +549,7 @@ function headerPart(title: string, identity?: WorkspaceIdentity): string {
   );
 }
 
-function footerPart(identity?: WorkspaceIdentity): string {
+function footerPart(identity?: WorkspaceIdentity, theme: DocTheme | null = null): string {
   const style: RunStyle = { font: MONO, size: 7, color: RULE_GREY };
   // One line, three things: where we are, who we are on the register, and where you are in the
   // document. The company number comes from `GITWORK` rather than being typed here — it is a
@@ -503,7 +564,7 @@ function footerPart(identity?: WorkspaceIdentity): string {
     `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>` +
     `<w:ftr xmlns:w="${OOXML_W}" xmlns:r="${OOXML_R}">` +
     para(
-      run(agency(identity).footer, style) +
+      run(agency(identity, theme).footer, style) +
         tab(style) +
         pageNumberField(style),
       { tabRight: textWidth, mark: style },
@@ -522,7 +583,9 @@ export async function buildGitworkPressTemplate(
   options: PressTemplateOptions,
 ): Promise<ArrayBuffer> {
   const { title, clientName, cover = "dark", date = new Date() } = options;
-  const palette = PALETTES[cover];
+  // Gitwork never has a theme, so this is exactly PALETTES[cover] for it (§423).
+  const theme = effectiveTheme(options);
+  const palette = themedPalette(cover, theme);
 
   const printed = new Intl.DateTimeFormat("en-GB", {
     day: "numeric",
@@ -583,7 +646,7 @@ export async function buildGitworkPressTemplate(
     "word/document.xml": strToU8(document),
     "word/_rels/document.xml.rels": strToU8(documentRels),
     "word/header1.xml": strToU8(headerPart(title, options.identity)),
-    "word/footer1.xml": strToU8(footerPart(options.identity)),
+    "word/footer1.xml": strToU8(footerPart(options.identity, theme)),
     "word/media/mark.png": new Uint8Array(mark) as Uint8Array<ArrayBuffer>,
     "word/media/cover.png": solidPng(palette.panel) as Uint8Array<ArrayBuffer>,
     "word/header2.xml": strToU8(blankBand("hdr")),

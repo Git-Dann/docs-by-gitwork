@@ -22,7 +22,7 @@ import {
   type SuiteItem,
   type SuiteMoney,
 } from "@/lib/press-billing";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
 import { loadBilling } from "@/server/workspace-billing";
 import { buildSuiteDocument, draftSuiteDocument } from "@/server/documents/press-suite/build";
 import { addDays, type SuiteClient, type SuiteContext, type SuiteInvoiceRef } from "@/server/documents/press-suite/context";
@@ -76,8 +76,8 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
 
   const takesMoney = PRICED_TEMPLATES.has(template.id) || (template.id === CREDIT_NOTE_TEMPLATE && Boolean(input.against));
   const money = input.money && takesMoney ? input.money : undefined;
-  const [identity, billing, client] = await Promise.all([
-    loadWorkspaceIdentity(input.workspaceId),
+  const [{ identity, docTheme }, billing, client] = await Promise.all([
+    loadWorkspaceBrand(input.workspaceId),
     loadBilling(input.workspaceId),
     input.clientId
       ? prisma.workspaceClient.findFirst({ where: { id: input.clientId, workspaceId: input.workspaceId }, select: CLIENT_FIELDS })
@@ -92,6 +92,7 @@ export async function createSuiteDocument(input: CreateSuiteInput) {
     const date = new Date();
     const ctx: SuiteContext = {
       identity,
+      theme: docTheme,
       client: suiteClient,
       documentNumber,
       date,

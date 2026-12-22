@@ -4,7 +4,7 @@
 //   - a story keeps its words clear of the app's controls: the template is laid out in the band
 //     between the safe areas, and anything drawn edge to edge is stretched back to full height.
 
-import type { StudioBrand } from "../brand";
+import type { StudioBrand } from "../brand-core";
 import { sizeById, templateById, type CanvasDoc } from "./model";
 import { safeAreas } from "./selection";
 

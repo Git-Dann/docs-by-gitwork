@@ -155,9 +155,12 @@ The Figma token is on the same page (stored encrypted in `Workspace.figmaToken`)
 
 1. Reinstall the Slack app from `docs/slack-app-manifest.json` (it now asks for
    `channels:history` and `groups:history`) and re-save the bot token in Settings → Integrations.
-2. Check the workspace has an Anthropic key in Settings → Integrations. Dispatch uses
-   that key, whatever the workspace's own model setting says: Claude Haiku 5.5 for most chats,
-   Claude Sonnet 5.5 for code and design-against-build chats (see Cost below).
+2. Check the workspace has an AI key in Settings → Integrations. With an Anthropic key, Dispatch
+   uses it whatever the workspace's own model setting says: Claude Haiku 5.5 for most chats,
+   Claude Sonnet 5.5 for code and design-against-build chats (see Cost below). With no Anthropic
+   key it uses OpenAI (GPT-5 mini / GPT-5) or Gemini (Flash / Pro, Google's "-latest" aliases):
+   the provider chosen in Settings → Integrations if it has a key, then OpenAI, then Gemini
+   (§397, `src/server/assistant-model/`). A chat stays on the provider it started on.
 3. For code questions, the server's `GITHUB_TOKEN` must be able to read the clients' repos.
    For design questions, add a Figma token in Dispatch → Knowledge base (the Figma row) from an account that can see
    the clients' files.

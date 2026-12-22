@@ -314,7 +314,7 @@ function StackedAvatars({
         return (
           <span
             key={entry.id ?? entry.name}
-            className="rounded-full ring-2 ring-white"
+            className="inline-flex rounded-full ring-2 ring-[var(--surface-0)]"
             style={{ marginLeft: i === 0 ? 0 : overlapPx, zIndex: MAX_VISIBLE - i }}
             title={entry.name}
           >

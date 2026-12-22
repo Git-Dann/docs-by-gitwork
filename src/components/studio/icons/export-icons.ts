@@ -130,6 +130,23 @@ watchOS (if chosen)
 
 /** Build + download the full icon asset-catalog zip. */
 export async function exportIcons(nodes: NodeMap, opts: ExportOpts, onProgress?: (done: number, total: number) => void): Promise<void> {
+  const zipped = await buildIconZip(nodes, opts, onProgress);
+  const ab = new ArrayBuffer(zipped.byteLength);
+  new Uint8Array(ab).set(zipped);
+  const url = URL.createObjectURL(new Blob([ab], { type: "application/zip" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = ICON_ZIP_NAME;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export const ICON_ZIP_NAME = "gitwork-studio-app-icons.zip";
+
+/** The full icon asset-catalog zip, without downloading it (Save to Drive sends this instead, §408). */
+export async function buildIconZip(nodes: NodeMap, opts: ExportOpts, onProgress?: (done: number, total: number) => void): Promise<Uint8Array> {
   const files: Record<string, Uint8Array> = {};
   const { tinted, platforms } = opts;
 
@@ -225,15 +242,5 @@ export async function exportIcons(nodes: NodeMap, opts: ExportOpts, onProgress?:
 
   files["README.txt"] = strToU8(README);
 
-  const zipped = zipSync(files, { level: 0 });
-  const ab = new ArrayBuffer(zipped.byteLength);
-  new Uint8Array(ab).set(zipped);
-  const url = URL.createObjectURL(new Blob([ab], { type: "application/zip" }));
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = "gitwork-studio-app-icons.zip";
-  document.body.appendChild(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  return zipSync(files, { level: 0 });
 }

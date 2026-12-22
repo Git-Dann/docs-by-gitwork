@@ -41,3 +41,28 @@ export function SuspendedBusinessActions({ others }: { others: { id: string; nam
     </div>
   );
 }
+
+/**
+ * A business waiting to be deleted (§420): the export link for its Super Admins, and how to reach
+ * support, above the usual Open another business / Sign out.
+ */
+export function ScheduledDeletionActions({ exportUrl, supportEmail }: { exportUrl: string | null; supportEmail: string | null }) {
+  if (!exportUrl && !supportEmail) return null;
+  return (
+    <div className="mb-3 space-y-3">
+      {exportUrl ? (
+        <a href={exportUrl} className={`block ${authButtonClass}`}>
+          Download your data
+        </a>
+      ) : null}
+      {supportEmail ? (
+        <p className="text-center text-[13px] text-[var(--text-3)]">
+          Contact support at{" "}
+          <a href={`mailto:${supportEmail}`} className="font-medium text-[var(--text-1)] underline">
+            {supportEmail}
+          </a>
+        </p>
+      ) : null}
+    </div>
+  );
+}

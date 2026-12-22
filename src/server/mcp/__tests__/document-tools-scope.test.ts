@@ -240,7 +240,7 @@ describe("exporting", () => {
     store.isShared = true;
 
     await expect(call("export_document", { documentId: "d1", format: "PDF" })).rejects.toThrow(
-      /already a file/,
+      /prints from its own editor/,
     );
     expect(store.exports).toEqual([]);
   });

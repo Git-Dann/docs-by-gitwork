@@ -422,6 +422,401 @@ const TOOLS: Tool[] = [
     examples: ["Delete the duplicate v2.0.1 release."],
   },
   {
+    name: "list_leave",
+    blurb:
+      "List leave: your own, one person's, or everyone's whose leave you look after. Filter by status and dates. Approvers and HR see other people's.",
+    examples: ["What leave have I booked this year?", "Show me everyone's pending leave.", "Is Harry off any time in January?"],
+  },
+  {
+    name: "get_leave_allowance",
+    blurb:
+      "Someone's holiday allowance for their current holiday year: allocated, used, pending and left. Yours, or anyone's you look after.",
+    examples: ["How many days holiday do I have left?", "What's Siân's allowance this year?"],
+  },
+  {
+    name: "request_leave",
+    blurb:
+      "Book leave (annual, sick, unpaid or other) with half days and a reason. Weekends and public holidays don't count. An approver can book it for someone else and approve it at once.",
+    examples: ["Book me annual leave 29–31 December.", "Book Harry a half day on Friday afternoon and approve it."],
+  },
+  {
+    name: "update_leave",
+    blurb: "Change a leave request's dates, type, half days, reason or whether it counts. Your own while pending; approvers can amend anyone's.",
+    examples: ["Move my leave on the 24th to the 23rd.", "That sick day shouldn't count towards the allowance."],
+  },
+  {
+    name: "cancel_leave",
+    blurb: "Cancel a leave request, pending or approved. The days go back and it comes off the calendar.",
+    examples: ["Cancel my half day on 11 November."],
+  },
+  {
+    name: "decide_leave",
+    blurb: "Approve or reject a pending leave request, with a note. Approvers only; the person is told.",
+    examples: ["Approve Harry's leave for next week.", "Reject that request: we're short that week."],
+  },
+  {
+    name: "set_leave_allowance",
+    blurb: "Set someone's days of holiday a year, or put them back on the business default. Approvers and HR.",
+    examples: ["Siân gets 25 days a year from now on.", "Put Harry back on the default allowance."],
+  },
+  {
+    name: "get_team_calendar",
+    blurb: "Who's off and which public holidays fall when, for a month or a single day.",
+    examples: ["Who's off on Friday?", "Is anyone away the week of the 12th?", "What bank holidays are in December?"],
+  },
+  {
+    name: "list_staff",
+    blurb:
+      "The people roster: job title, department, employment type, start date, manager and clients. Employees only, or contractors and developers. Never personal details.",
+    examples: ["List our employees.", "Who are our contractors?", "Who reports to Harry?"],
+  },
+  {
+    name: "get_staff_record",
+    blurb:
+      "One person's Staff record, and for HR their employment details. Date of birth, address, NI and ID numbers and emergency contacts never leave the Staff page.",
+    examples: ["When did Siân start?", "When does Harry's probation end?"],
+  },
+  {
+    name: "update_staff_record",
+    blurb: "Change someone's job title, department, employment type, start date, manager, preferred name or pronouns. HR or whoever edits staff records.",
+    examples: ["Harry's job title is now Head of Delivery.", "Set Siân's start date to 1 March 2025."],
+  },
+  {
+    name: "update_employment",
+    blurb: "Change someone's contract end, probation end, notice period or days a week. HR only, and written to their HR access log.",
+    examples: ["Harry's probation ends on 31 January.", "Siân works four days a week."],
+  },
+  {
+    name: "list_staff_documents",
+    blurb: "Someone's HR documents: what's on file, asked for, required and missing, with expiry dates. Titles only; files open on the Staff page.",
+    examples: ["What documents are we missing for Harry?", "Whose right to work expires soon?"],
+  },
+  {
+    name: "request_staff_document",
+    blurb: "Ask someone for an HR document, with a note. It shows on their profile and in Backstage until they add it. HR only.",
+    examples: ["Ask Harry for his signed contract.", "Ask Siân for a copy of her right to work."],
+  },
+  {
+    name: "get_hr_overview",
+    blurb: "HR's reminders: contracts, probations, supplier renewals and right to work in the next 60 days, and records missing details. HR only.",
+    examples: ["What does HR need to deal with this month?", "Which records are missing details?"],
+  },
+  {
+    name: "get_leave_request",
+    blurb: "One leave request in full: dates, working days, status, reason and who decided it.",
+    examples: ["Show me the details of Harry's December leave request"],
+  },
+  {
+    name: "list_absences",
+    blurb: "Who's out today, or across a month: away, ill, working from home or at an appointment, with any cover arranged.",
+    examples: ["Who's out today?", "Who was off ill in November?"],
+  },
+  {
+    name: "mark_absence",
+    blurb: "Mark someone away, ill, working from home or at an appointment, for a day or a run of days, and arrange a developer to cover a client.",
+    examples: ["Mark me WFH tomorrow", "Hamza is ill today, Waqar covers Big Wedge"],
+  },
+  {
+    name: "end_absence_cover",
+    blurb: "End a cover early, so the work goes back to the person who was out.",
+    examples: ["Hamza's back, end his cover"],
+  },
+  {
+    name: "delete_absence",
+    blurb: "Remove an absence marked by mistake, undoing any cover.",
+    examples: ["Delete the absence I marked for Harry today"],
+  },
+  {
+    name: "list_cover_options",
+    blurb: "The clients someone has open work on, to arrange cover while they're out.",
+    examples: ["Which clients would need cover if Waqar is off?"],
+  },
+  {
+    name: "list_client_covers",
+    blurb: "The covers running on a client right now.",
+    examples: ["Is anyone covering on Pollen this week?"],
+  },
+  {
+    name: "list_expenses",
+    blurb: "Expense claims, your own or everyone's if you review them, by status, with totals.",
+    examples: ["What expenses are waiting for review?", "How much has Siân claimed this year?"],
+  },
+  {
+    name: "get_expense",
+    blurb: "One expense claim in full.",
+    examples: ["Show me that train fare claim"],
+  },
+  {
+    name: "submit_expense",
+    blurb: "Claim an expense: amount, currency, category, date, vendor and notes. The receipt goes on in Backstage.",
+    examples: ["Claim £42.50 for the train to London today, travel"],
+  },
+  {
+    name: "update_expense",
+    blurb: "Change an expense claim before it's reviewed.",
+    examples: ["Change my last claim to £45"],
+  },
+  {
+    name: "delete_expense",
+    blurb: "Withdraw an expense claim before it's reviewed.",
+    examples: ["Withdraw my duplicate software claim"],
+  },
+  {
+    name: "review_expense",
+    blurb: "Approve, reject or mark an expense claim as reimbursed, with a note.",
+    examples: ["Approve Siân's train fare", "Mark Dan's laptop claim as reimbursed"],
+  },
+  {
+    name: "get_staffing_alerts",
+    blurb: "Leave coming up, public holidays and who they affect, and days when several people are off at once.",
+    examples: ["Any staffing clashes in the next month?"],
+  },
+  {
+    name: "set_leave_approver",
+    blurb: "Let someone approve leave, or take it away. Admins only.",
+    examples: ["Let Siân approve leave"],
+  },
+  {
+    name: "get_availability_digest",
+    blurb: "Which Slack channel gets the morning post of who's off today.",
+    examples: ["Where does the who's-off post go?"],
+  },
+  {
+    name: "set_availability_digest",
+    blurb: "Choose the Slack channel for the morning who's-off post, or turn it off. Admins only.",
+    examples: ["Send the who's-off post to #general"],
+  },
+  {
+    name: "get_delivery_timeline",
+    blurb: "What each client is working on across a month: feature blocks with progress, and milestones. Admins only.",
+    examples: ["What's every client delivering in January?"],
+  },
+  {
+    name: "list_calendar_connections",
+    blurb: "Whose Google Calendar can be overlaid on the team calendar.",
+    examples: ["Whose calendars can I see?"],
+  },
+  {
+    name: "get_calendar_events",
+    blurb: "Events from connected Google Calendars for a month, by person.",
+    examples: ["What's on Harry's calendar this month?"],
+  },
+  {
+    name: "get_public_holidays",
+    blurb: "Public holidays for a country, or the team's countries, over a year or dates.",
+    examples: ["What are the UK bank holidays next year?", "Any holidays in Pakistan in March?"],
+  },
+  {
+    name: "create_staff_record",
+    blurb: "Add someone to Staff, link a record to a login, or make your own.",
+    examples: ["Add Jo Smith to Staff as a contractor starting 5 January"],
+  },
+  {
+    name: "archive_staff_record",
+    blurb: "Archive the record of someone who has left, or bring it back.",
+    examples: ["Archive the old record for the summer intern"],
+  },
+  {
+    name: "merge_staff_records",
+    blurb: "Merge two Staff records for the same person into one.",
+    examples: ["Merge the two Shahab records"],
+  },
+  {
+    name: "delete_staff_record",
+    blurb: "Delete a Staff record made by mistake (refused for anyone with history).",
+    examples: ["Delete the duplicate record for Waqar with no login"],
+  },
+  {
+    name: "get_staff_activity",
+    blurb: "What someone has been doing: tasks completed, placements, upcoming leave and allowance.",
+    examples: ["What has Hassaan worked on this quarter?"],
+  },
+  {
+    name: "get_staff_access_log",
+    blurb: "Who looked at someone's personal details and what changed, by field. HR only.",
+    examples: ["Who has looked at Dan's personal details?"],
+  },
+  {
+    name: "add_staff_document_link",
+    blurb: "Put a Google Drive document on someone's record, with expiry and visibility. HR only.",
+    examples: ["Add Dan's contract from this Drive link"],
+  },
+  {
+    name: "update_staff_document",
+    blurb: "Accept or send back an upload, or change a document's title, expiry or visibility. HR only.",
+    examples: ["Accept Harry's right to work upload"],
+  },
+  {
+    name: "delete_staff_document",
+    blurb: "Delete a document from someone's record. HR only.",
+    examples: ["Delete the old NDA on Waqar's record"],
+  },
+  {
+    name: "retry_staff_document_drive_copy",
+    blurb: "Retry copying a document to Google Drive. HR only.",
+    examples: ["Retry the Drive copy that failed"],
+  },
+  {
+    name: "get_staff_document_settings",
+    blurb: "Which document types people upload themselves, and whether files copy to Drive. HR only.",
+    examples: ["Can people upload their own fit notes?"],
+  },
+  {
+    name: "update_staff_document_settings",
+    blurb: "Change which document types people upload themselves, and the Drive copy. HR only.",
+    examples: ["Let people upload their own certificates"],
+  },
+  {
+    name: "list_suppliers",
+    blurb: "The companies people are supplied through, with renewals and headcount. HR only.",
+    examples: ["When does our supplier agreement renew?"],
+  },
+  {
+    name: "create_supplier",
+    blurb: "Add a supplier company. HR only.",
+    examples: ["Add Acme Dev Ltd as a supplier in Pakistan"],
+  },
+  {
+    name: "update_supplier",
+    blurb: "Change a supplier's details, or archive it. HR only.",
+    examples: ["Set the supplier agreement renewal to 1 April"],
+  },
+  {
+    name: "get_public_profile",
+    blurb: "Someone's public profile page: what it says, whether it's live, and what's missing.",
+    examples: ["What's missing from my public profile?"],
+  },
+  {
+    name: "update_public_profile",
+    blurb: "Edit a public profile page: headline, bio, links, achievements, testimonials.",
+    examples: ["Update my profile headline to Head of Product"],
+  },
+  {
+    name: "unpublish_public_profile",
+    blurb: "Take someone's public profile page down.",
+    examples: ["Take down the old profile page for the intern"],
+  },
+  {
+    name: "get_my_developer_details",
+    blurb: "Your GitHub handle, stacks, location and timezone on Staff.",
+    examples: ["What's my GitHub handle on Foundry?"],
+  },
+  {
+    name: "update_my_developer_details",
+    blurb: "Fill in your own GitHub handle, stacks, location and timezone.",
+    examples: ["Set my timezone to Europe/London"],
+  },
+  {
+    name: "list_studio_options",
+    blurb: "What Studio can make: Canvas sizes and templates, fonts, App Screenshots store sizes, devices, layouts, backgrounds and languages, and App Icons shapes and platforms.",
+    examples: ["What sizes can Studio make?", "Which Canvas templates are there?"],
+  },
+  {
+    name: "list_studio_brands",
+    blurb: "The brands Studio can draw in: your house brand and every client with a design system.",
+    examples: ["Which clients can I make Studio designs for?"],
+  },
+  {
+    name: "get_studio_brand",
+    blurb: "A client's Studio brand: colours, fonts and weights, logos and background swatches.",
+    examples: ["What fonts and colours does Studio use for Wedge?"],
+  },
+  {
+    name: "list_studio_designs",
+    blurb: "Saved Studio designs for a client or the house brand: Canvas templates, App Screenshots and App Icons sets.",
+    examples: ["What Studio designs do we have for Wedge?", "List every App Icons set"],
+  },
+  {
+    name: "get_studio_design",
+    blurb: "One saved Studio design, layer by layer or scene by scene, and the whole design if you ask.",
+    examples: ["Show me the layers in the launch post"],
+  },
+  {
+    name: "create_studio_canvas",
+    blurb: "Make a Canvas design from a template, in a client's brand and at a size, with your own words. Download it from Studio.",
+    examples: ["Make an Instagram post for Wedge announcing the new course finder"],
+  },
+  {
+    name: "add_studio_layer",
+    blurb: "Add text, a shape or a picture to a Canvas design.",
+    examples: ["Add a 'Download now' line under the headline"],
+  },
+  {
+    name: "update_studio_layer",
+    blurb: "Change one layer of a Canvas design: words, font, colour, size, position, picture or order.",
+    examples: ["Make the headline bigger and accent-coloured"],
+  },
+  {
+    name: "remove_studio_layer",
+    blurb: "Take a layer out of a Canvas design.",
+    examples: ["Remove the logo from the quote card"],
+  },
+  {
+    name: "set_studio_background",
+    blurb: "Set a Canvas design's background, or an App Screenshots set's (or one scene's).",
+    examples: ["Put the launch post on the brand's dark gradient"],
+  },
+  {
+    name: "resize_studio_canvas",
+    blurb: "Re-lay a Canvas design at another size, in place or as a copy.",
+    examples: ["Make a LinkedIn banner version of the launch post"],
+  },
+  {
+    name: "rebrand_studio_canvas",
+    blurb: "Carry a Canvas design onto another client's brand, keeping your words and layout.",
+    examples: ["Make a copy of our hiring post in Wedge's brand"],
+  },
+  {
+    name: "check_studio_design",
+    blurb: "Studio's checks on a design: brand checks for Canvas, store checks for App Screenshots, artwork and platforms for App Icons.",
+    examples: ["Is the launch post on brand?", "Will the App Store accept these screenshots?"],
+  },
+  {
+    name: "create_studio_screenshots",
+    blurb: "Make an App Screenshots set: one scene per headline, in the brand, for the store sizes you choose.",
+    examples: ["Make App Store screenshots for Wedge with these five headlines"],
+  },
+  {
+    name: "update_studio_screenshots",
+    blurb: "Change an App Screenshots set: sizes, device, layout, background, headlines, scenes and the app's own screenshots.",
+    examples: ["Switch the set to the Pixel and add a Google Play feature graphic"],
+  },
+  {
+    name: "set_studio_translations",
+    blurb: "Write an App Screenshots set's headlines in another store language.",
+    examples: ["Add German headlines to the launch screenshots"],
+  },
+  {
+    name: "create_studio_icons",
+    blurb: "Make an App Icons set: name, backgrounds, artwork, dark mode and platforms.",
+    examples: ["Make an icon set for Wedge from this logo link, iOS and Android"],
+  },
+  {
+    name: "update_studio_icons",
+    blurb: "Change an App Icons set's name, backgrounds, artwork, dark mode or platforms.",
+    examples: ["Add the web favicons to the Wedge icon set"],
+  },
+  {
+    name: "save_studio_design",
+    blurb: "Save a whole Studio design you have written yourself, for any of the three kinds.",
+    examples: ["Save this Canvas doc as a template for Wedge"],
+  },
+  {
+    name: "update_studio_design",
+    blurb: "Rename a Studio design, or replace what it holds; pictures you leave as [image] are kept.",
+    examples: ["Rename the launch post to 'v2 launch'"],
+  },
+  {
+    name: "duplicate_studio_design",
+    blurb: "Copy a Studio design, under the same client or another one.",
+    examples: ["Copy the icon set to the house brand"],
+  },
+  {
+    name: "delete_studio_design",
+    blurb: "Delete a saved Studio design.",
+    examples: ["Delete the old v1 screenshots"],
+  },
+  {
     name: "search_knowledge",
     blurb:
       "Search everything Foundry knows about a client, or every client you can see: meetings, wiki pages, Pages, tasks and documents, by meaning as well as by words. The same search Dispatch uses; prices stay hidden unless you can see costs.",
@@ -471,35 +866,28 @@ const TOOLS: Tool[] = [
   {
     name: "create_document",
     blurb:
-      "Create a new document (proposal, SOW, SLA, NDA, etc.) as DRAFT with default sections. Requires the 'Manage documents' permission.",
+      "Create a Press (Word) document as a DRAFT, with the house cover, header and footer, and its body written from markdown if you give one. Invoices, quotes and contracts start from create_press_from_template. Requires the 'Manage documents' permission.",
     examples: [
-      "Create a new proposal called 'Speakify Phase 2' for Speakify.",
-      "Start an SOW titled 'Big Wedge analytics revamp' for Big Wedge.",
+      "Create a Press document called 'Speakify Phase 2 plan' for Speakify, with this outline.",
+      "Start a blank Press document for Big Wedge's analytics revamp.",
     ],
   },
   {
     name: "update_document",
     blurb:
-      "Fill in or edit a document's content — title, status, summary, and section bodies. Requires the 'Manage documents' permission.",
-    examples: [
-      "Draft the scope and pricing sections of that Speakify proposal.",
-      "Mark the Big Wedge SOW as SENT.",
-    ],
+      "Change a document's title, status, summary, labels or client, or archive it by status. Its words are written with set_press_content. Requires the 'Manage documents' permission.",
+    examples: ["Mark the Speakify plan as approved.", "Move that draft to Big Wedge."],
   },
   {
     name: "list_documents",
     blurb:
-      "List documents (proposals, SOWs, contracts, …). Filter by client, type, status, or search. Only shows the document types your role can see.",
-    examples: [
-      "What proposals are out for Speakify?",
-      "Show me every document in DRAFT.",
-    ],
+      "List documents: Press (Word) documents, decks and older Blocks ones. Filter by client, type, status, or search. Only shows the document types your role can see.",
+    examples: ["What quotes are out for Speakify?", "Show me every document in DRAFT."],
   },
   {
     name: "get_document",
-    blurb:
-      "Read one document in full — its sections and their content, status, client, and whether it has been shared, signed or exported.",
-    examples: ["Read me the scope section of the Speakify proposal.", "What's in the Big Wedge SOW?"],
+    blurb: "Read one document: its details and, for a Press document, its words as plain text.",
+    examples: ["Read me the Speakify plan.", "What does the Big Wedge contract say about payment?"],
   },
   {
     name: "set_press_content",
@@ -519,8 +907,8 @@ const TOOLS: Tool[] = [
   {
     name: "export_document",
     blurb:
-      "Export a document as a PDF or for print, or mint its share link. Requires the 'Manage documents' permission.",
-    examples: ["Export the Big Wedge proposal as a PDF."],
+      "Get a document's Word file (Press), mint its share link, or, for an older Blocks document, its PDF or print view. Requires the 'Manage documents' permission.",
+    examples: ["Give me the Word file of the Big Wedge contract.", "Get the share link for that quote."],
   },
   {
     name: "get_document_analytics",
@@ -530,7 +918,7 @@ const TOOLS: Tool[] = [
   },
   {
     name: "list_signature_requests",
-    blurb: "Who has been asked to sign a document and who has. Read-only — sending for signature is still done in Docs.",
+    blurb: "Who has been asked to sign a document and who has. Read-only: send_press_for_signature sends one.",
     examples: ["Who still needs to sign the Big Wedge MSA?"],
   },
   {
@@ -538,6 +926,22 @@ const TOOLS: Tool[] = [
     blurb:
       "Permanently delete a document and its history. Cannot be undone, and a signed, executed document is refused. Requires the 'Manage documents' permission.",
     examples: ["Delete that duplicate draft proposal."],
+  },
+  {
+    name: "duplicate_document",
+    blurb:
+      "Copy a Press document into a new draft with its own number, for the same client or another. Requires the 'Manage documents' permission.",
+    examples: ["Copy the Speakify quote for Big Wedge.", "Duplicate that contract as a starting point."],
+  },
+  {
+    name: "archive_document",
+    blurb: "Archive a document (it leaves the library, nothing is lost), or bring an archived one back. Requires the 'Manage documents' permission.",
+    examples: ["Archive last year's Big Wedge proposals.", "Bring back the archived Speakify NDA."],
+  },
+  {
+    name: "add_document_to_wiki",
+    blurb: "Put a document in its client's wiki under Documents (it is shared), or take it out again. Needs permission to manage clients.",
+    examples: ["Add the signed contract to Big Wedge's wiki.", "Take the old quote out of Speakify's wiki."],
   },
   {
     name: "pulse_scan",

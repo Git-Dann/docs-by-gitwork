@@ -888,7 +888,20 @@ function readSectionFromHash(): WikiSection {
   const hash = window.location.hash.replace(/^#/, "");
   // Sheets was retired into the Board (CLAUDE.md §127): an old #sheets link lands there.
   const raw = hash === "sheets" ? "board" : hash;
-  return (ALL_WIKI_SECTIONS as string[]).includes(raw) ? (raw as WikiSection) : "dashboard";
+  if ((ALL_WIKI_SECTIONS as string[]).includes(raw)) return raw as WikiSection;
+  // No section in the hash (§399): a `?section=` from a shared link, or a `?page=` that only
+  // means something in Pages. Anything else is the dashboard.
+  const query = new URLSearchParams(window.location.search);
+  const fromQuery = query.get("section") ?? "";
+  if ((ALL_WIKI_SECTIONS as string[]).includes(fromQuery)) return fromQuery as WikiSection;
+  return query.get("page") ? "pages" : "dashboard";
+}
+
+/** The page in Pages and the heading on it that a shared link opened on (§399), read once. */
+function readPageLink(): { page: string | null; at: string | null } {
+  if (typeof window === "undefined") return { page: null, at: null };
+  const query = new URLSearchParams(window.location.search);
+  return { page: query.get("page"), at: query.get("at") };
 }
 
 export function WikiWorkspace({ slug, clientName }: Props) {
@@ -896,6 +909,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   // Safe from hydration mismatch: the first render shows the loader (below), which
   // doesn't depend on activeSection, so server/client output match until wiki loads.
   const [activeSection, setActiveSection] = useState<WikiSection>(readSectionFromHash);
+  const [pageLink] = useState(readPageLink);
   /** Latest available sections, mirrored from render so the guard effect can read them. */
   const availableSectionsRef = useRef<WikiSection[]>([]);
   const [showChangelogForm, setShowChangelogForm] = useState(false);
@@ -925,10 +939,18 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   }, [activeSection]);
 
   // Mirror the active section into the URL hash so a browser refresh restores it.
+  // A shared link's `?section=` has done its job once the hash says the same; a page and a heading
+  // only mean something in Pages, which keeps them up to date itself (§399).
   useEffect(() => {
-    const next = `#${activeSection}`;
-    if (window.location.hash !== next) {
-      window.history.replaceState(null, "", next);
+    const url = new URL(window.location.href);
+    url.hash = activeSection;
+    url.searchParams.delete("section");
+    if (activeSection !== "pages") {
+      url.searchParams.delete("page");
+      url.searchParams.delete("at");
+    }
+    if (url.href !== window.location.href) {
+      window.history.replaceState(null, "", url.href);
     }
   }, [activeSection]);
 
@@ -1742,7 +1764,14 @@ export function WikiWorkspace({ slug, clientName }: Props) {
     }
     if (activeSection === "pages") {
       return (
-        <WikiTextPagesSection section={wiki!.freePages} target={{ mode: "internal", slug }} audience="team" />
+        <WikiTextPagesSection
+          section={wiki!.freePages}
+          target={{ mode: "internal", slug }}
+          audience="team"
+          linkSlug={slug}
+          initialPageId={pageLink.page}
+          initialAnchor={pageLink.at}
+        />
       );
     }
     if (activeSection === "comparisons") {
@@ -2263,7 +2292,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
         <main className="min-h-0 min-w-0 flex-1 overflow-auto px-4 pt-4 pb-8 md:px-8 md:pt-6">
           {/* Every page but the dashboard (it has its own hero) opens on the same header. */}
           {/* A page shown inside another (Timeline in Plan, §205) opens on its parent's header. */}
-          {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, availableSections)} /> : null}
+          {activeSection !== "dashboard" ? <WikiPageHeader section={foldedInto(activeSection, availableSections)} link={{ slug, section: activeSection }} /> : null}
           {/* Each page's content rises in once its header has (motion-rise only transforms while it
               plays, so a dialog opened from the page isn't trapped afterwards, §108.3). */}
           <div key={activeSection} className="wiki-motion motion-rise" style={{ animationDelay: "60ms" }}>

@@ -45,9 +45,9 @@ export function RoleDashboardDialog({
       dataAttr={["role-dashboard", role.key]}
       intro={
         <>
-          What everyone with this role sees on HQ, top to bottom. Each person can rearrange their own, except what you lock
-          on. It only arranges: nobody sees something their access doesn&rsquo;t allow.
-          {current ? null : " This role is on Foundry's dashboard for its kind of work; change anything to make it its own."}
+          What everyone with this role sees on HQ. Each person can rearrange their own, except what you lock on, and
+          nobody sees what their access doesn&rsquo;t allow.
+          {current ? null : " It's on Foundry's dashboard for this kind of role until you change something."}
         </>
       }
       start={current ?? fallback}

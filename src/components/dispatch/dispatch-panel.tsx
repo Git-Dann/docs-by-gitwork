@@ -221,6 +221,27 @@ export function DispatchPanel() {
     return () => window.removeEventListener(DISPATCH_OPEN_EVENT, onOpen);
   }, [clientSlug, reset]);
 
+  // ⌘/ (Ctrl+/) opens Dispatch from anywhere and closes it again — the launch affordance
+  // lined up with the Desk's ⌘J. Gated on availability so the key never opens an empty
+  // panel; opening reuses openDispatch so it scopes to the client whose page you're on,
+  // exactly like the header button.
+  const shortcutAvailable = useDispatchAvailable();
+  useEffect(() => {
+    function onKey(e: KeyboardEvent) {
+      if (!((e.metaKey || e.ctrlKey) && !e.shiftKey && !e.altKey && e.key === "/")) return;
+      if (!shortcutAvailable) return;
+      e.preventDefault();
+      if (open) {
+        setOpen(false);
+        return;
+      }
+      const m = /^\/app\/portal\/([^/?#]+)/.exec(window.location.pathname);
+      openDispatch({ clientSlug: m?.[1] });
+    }
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [open, shortcutAvailable]);
+
   // Someone on one client gets that client; a remembered client they've lost access to is dropped.
   // The whole company waits on the availability check, which says whether they may have it.
   useEffect(() => {
@@ -1474,6 +1495,10 @@ function ChatItem({
 export function DispatchButton({ className }: { className?: string }) {
   const available = useDispatchAvailable();
   const queryClient = useQueryClient();
+  // The ⌘/ shortcut hint, mirroring the ⌘K search button beside it. Platform read after
+  // mount — the server can't know it (same pattern as command-menu.tsx).
+  const [mac, setMac] = useState(true);
+  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.userAgent)), []);
   // Fetch the brief (and the client list) before the panel opens, so it opens on the brief rather
   // than a loading state (§175): once when the app is idle, and again on hover or focus.
   const prefetch = useCallback(() => {
@@ -1502,7 +1527,7 @@ export function DispatchButton({ className }: { className?: string }) {
         const m = /^\/app\/portal\/([^/?#]+)/.exec(window.location.pathname);
         openDispatch({ clientSlug: m?.[1] });
       }}
-      title="Ask Dispatch"
+      title={`Ask Dispatch (${mac ? "⌘" : "Ctrl+"}/)`}
       aria-label="Ask Dispatch"
       className={cn(
         "flex items-center gap-1.5 rounded-[6px] border border-[var(--border-1)] bg-[var(--surface-0)] px-2.5 py-1.5 text-[13px] text-[var(--text-3)] transition hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]",
@@ -1511,6 +1536,9 @@ export function DispatchButton({ className }: { className?: string }) {
     >
       <DispatchIcon aria-hidden className="h-4 w-4" />
       <span className="hidden xl:inline">Dispatch</span>
+      <kbd className="hidden rounded-[4px] border border-[var(--border-1)] px-1 font-mono text-[10.5px] text-[var(--text-4)] xl:inline">
+        {mac ? "⌘/" : "Ctrl /"}
+      </kbd>
     </button>
   );
 }

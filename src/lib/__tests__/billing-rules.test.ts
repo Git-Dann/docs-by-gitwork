@@ -139,6 +139,16 @@ describe("showsBilling, seats and plans", () => {
       modules: ["portal", "care"],
       trialDays: 14,
       isDefault: false,
+      priceMonthly: null,
+      currency: "gbp",
+      // §422: the pricing-page fields, off and empty unless set.
+      public: false,
+      description: null,
+      features: [],
+      displayPrice: null,
+      requiresCard: true,
+      sortOrder: 0,
+      highlight: false,
     });
     const bad = [
       { name: "x", priceModel: "PER_SEAT", modules: ["docs"] },
@@ -148,8 +158,16 @@ describe("showsBilling, seats and plans", () => {
       { name: "Team", priceModel: "FLAT", modules: [] },
       { name: "Team", priceModel: "FLAT", modules: ["pulse"] },
       { name: "Team", priceModel: "FLAT", modules: ["docs"], trialDays: 91 },
+      { name: "Team", priceModel: "FLAT", modules: ["docs"], priceMonthly: -1 },
+      { name: "Team", priceModel: "FLAT", modules: ["docs"], priceMonthly: 12.5 },
+      { name: "Team", priceModel: "FLAT", modules: ["docs"], priceMonthly: 1500, currency: "jpy" },
     ];
     for (const input of bad) expect(() => planPlanInput(input, cat)).toThrow(BillingInputError);
+  });
+  it("planPlanInput keeps a monthly price in pence and its currency, lower case (§421)", () => {
+    const checked = planPlanInput({ name: "Team", priceModel: "PER_SEAT", modules: ["docs"], priceMonthly: 1500, currency: "USD" }, ["docs"]);
+    expect(checked.priceMonthly).toBe(1500);
+    expect(checked.currency).toBe("usd");
   });
   it("trialEndFrom adds whole days", () => {
     expect(trialEndFrom(NOW, 14).getTime()).toBe(NOW.getTime() + 14 * DAY);

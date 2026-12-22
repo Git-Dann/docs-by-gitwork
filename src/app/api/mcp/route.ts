@@ -8,8 +8,9 @@
 // Every request:
 //   1. Validates the bearer (foundry's OAuth access token).
 //   2. Resolves the user to an EffectiveUser → per-user scoping is automatic.
-//   3. Dispatches the JSON-RPC request via the shared handler.
-//   4. Returns the JSON-RPC response (or 202 for notifications).
+//   3. Caps each token at 120 requests a minute (429 with Retry-After, §426).
+//   4. Dispatches the JSON-RPC request via the shared handler.
+//   5. Returns the JSON-RPC response (or 202 for notifications).
 //
 // No session state, no SSE — each Claude tool call is one HTTP request.
 
@@ -19,6 +20,7 @@ import { dispatch } from "@/server/mcp/handler";
 import { assertMcpEnabled, OAuthError } from "@/server/oauth";
 import { originFrom } from "@/lib/request-origin";
 import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
+import { bearerToken, MCP_RATE_LIMIT, mcpRateLimited } from "@/server/mcp/rate-limit";
 
 export const dynamic = "force-dynamic";
 
@@ -67,6 +69,22 @@ export async function POST(request: Request) {
 
   const user = await validateMcpBearer(request);
   if (!user) return unauthorized(request);
+
+  // 120 requests a minute per token (§426), checked only once the token is known to be good.
+  const retryAfter = await mcpRateLimited(bearerToken(request) ?? "");
+  if (retryAfter !== null) {
+    return new NextResponse(
+      JSON.stringify({
+        jsonrpc: "2.0",
+        id: null,
+        error: {
+          code: -32003,
+          message: `Too many requests: Foundry allows ${MCP_RATE_LIMIT.max} a minute for each connection. Try again in ${retryAfter} seconds.`,
+        },
+      }),
+      { status: 429, headers: { ...COMMON_HEADERS, "Retry-After": String(retryAfter) } },
+    );
+  }
 
   // The workspace gate (§368), on every request: a suspended business is refused before any
   // method runs. Reads stay open to a business that is read-only for billing; each tool call

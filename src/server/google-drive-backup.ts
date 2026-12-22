@@ -19,12 +19,28 @@ import type { Prisma } from "@prisma/client";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { renderDocumentToHtml } from "@/server/document-to-html";
+import { loadWorkspaceBrand, loadWorkspaceIdentity } from "@/server/workspace-identity";
+import type { WorkspaceIdentity } from "@/lib/workspace-identity";
 
 type OAuth2Client = InstanceType<typeof google.auth.OAuth2>;
 export type DriveClient = ReturnType<typeof google.drive>;
 
 const BACKUP_FOLDER_NAME = "Foundry Docs Backup";
 const CLIENT_ARCHIVE_FOLDER_NAME = "Foundry Client Archives";
+
+/**
+ * The backup folder's name (§423): Gitwork's stays "Foundry Docs Backup", the folder it already
+ * has; another business's is named after it, so it is plain whose folder it is in their Drive.
+ * The name only matters when a folder is first made: an existing one is found by its id.
+ */
+export function backupFolderNameFor(identity: WorkspaceIdentity): string {
+  return identity.isGitwork ? BACKUP_FOLDER_NAME : `${identity.companyName} Docs Backup`;
+}
+
+/** The client-archive root folder's name, the same way. */
+export function clientArchiveFolderNameFor(identity: WorkspaceIdentity): string {
+  return identity.isGitwork ? CLIENT_ARCHIVE_FOLDER_NAME : `${identity.companyName} Client Archives`;
+}
 const GOOGLE_DOC_MIME = "application/vnd.google-apps.document";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
 
@@ -57,7 +73,7 @@ export async function ensureBackupFolder(
   }
 
   const created = await drive.files.create({
-    requestBody: { name: BACKUP_FOLDER_NAME, mimeType: FOLDER_MIME },
+    requestBody: { name: backupFolderNameFor(await loadWorkspaceIdentity(workspaceId)), mimeType: FOLDER_MIME },
     fields: "id",
   });
   const folderId = created.data.id;
@@ -93,7 +109,9 @@ export async function backupDocument(
   });
   if (!record) return null;
 
-  const { title, html } = renderDocumentToHtml(serializeProposal(record));
+  // The business's name and document theme in the copy (§423); Gitwork's HTML is unchanged.
+  const { identity, docTheme } = await loadWorkspaceBrand(record.workspaceId);
+  const { title, html } = renderDocumentToHtml(serializeProposal(record), { identity, theme: docTheme });
 
   // Update the existing Doc in place when we have one. If Drive says it's gone (404 — deleted by
   // hand), fall through and recreate.
@@ -293,7 +311,7 @@ export async function ensureClientArchiveFolder(
   }
 
   const created = await drive.files.create({
-    requestBody: { name: CLIENT_ARCHIVE_FOLDER_NAME, mimeType: FOLDER_MIME },
+    requestBody: { name: clientArchiveFolderNameFor(await loadWorkspaceIdentity(workspaceId)), mimeType: FOLDER_MIME },
     fields: "id",
   });
   const folderId = created.data.id;

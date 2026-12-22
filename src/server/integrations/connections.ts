@@ -11,6 +11,8 @@
  * can't attach someone else's Jira to the connection.
  */
 
+import { publicLinkUrl } from "@/lib/public-links";
+import { loadPublicHost } from "@/server/public-links";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
@@ -41,8 +43,9 @@ function appBase(): string {
   return (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");
 }
 
-export function connectUrl(token: string): string {
-  return `${appBase()}/connect/${token}`;
+export function connectUrl(token: string, host: string | null = null): string {
+  // On the business's own domain once verified (§423); the app's otherwise, as before.
+  return publicLinkUrl("connect", token, { appOrigin: appBase(), host });
 }
 
 function parseSites(raw: unknown): JiraSite[] {
@@ -138,7 +141,7 @@ export async function createJiraConnectLink(input: {
     metadata: { provider: "JIRA", connectionId: row.id },
   });
   const linked = await prisma.integrationLink.count({ where: { connectionId: row.id } });
-  return { connection: toConnectionDTO(row, linked), connectUrl: connectUrl(token) };
+  return { connection: toConnectionDTO(row, linked), connectUrl: connectUrl(token, await loadPublicHost(input.workspaceId)) };
 }
 
 export async function disconnectConnection(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string }): Promise<void> {

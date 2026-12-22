@@ -7021,3 +7021,1050 @@ Developers), though roles can now be renamed and a business can make its own (§
 
 Tests: `src/components/staff/__tests__/org-chart.test.tsx` (named and ordered as Settings → Roles,
 an archived role's people, Foundry's headings before the roles load).
+
+## §392 — A dashboard is arranged in two columns
+
+Dan, on Settings → Roles → a role's Dashboard: "come on man.... what is this". The role dialogs
+had gone to two columns (§389) but this one was still one tall list, with every block's
+description written out under it, so a full dashboard scrolled.
+
+- The editor (`dashboard/dashboard-editor-dialog.tsx`, shared by a role's dashboard and each
+  person's own "Edit dashboard" on HQ) is two columns at Edit client's width: **On the
+  dashboard** on the left, numbered in order, one line each, with move, lock and take-off; **Not
+  on it** on the right with each block's description and Add, and **Group into tabs** under it.
+- A block's description is on its name's tooltip on the left; what still needs saying stays on the
+  row (this role can't see it yet; your role keeps this on). A count of what's locked on sits
+  beside the heading.
+- The intro is shorter. On a phone the two columns stack and scroll as one.
+
+Checked in the browser: twelve blocks fit at 1440×900 with nothing scrolling; at 375 the columns
+stack without overlapping and nothing runs off the side.
+
+## §393 — A wide wiki card keeps its title on top, and uses the width
+
+Dan, on a client wiki's dashboard: "these cards seem very spaced out?" A card the grid stretches
+across two columns moved its title into a 220px column of its own, with the content beside it:
+an empty strip under the title, the content starting in the middle of the card, and the Team
+card's two numbers floating in a wide box.
+
+- **Every card has its title on top**, wide or not, so the titles in a row line up and nothing sits
+  in a column of its own.
+- **Timeline, wide:** the percentage and progress bar on the left, Now and Next on the right.
+- **Team, wide:** the leads' and developers' faces beside the counts, after a divider (photos
+  where there are, initials where not; names on hover), so the card says who, not only how many.
+- A narrow card is unchanged. Other cards made wide show their usual body under the title.
+
+Checked in the browser on the demo wiki at 1440×900, with Team stretched to two columns.
+
+## §394 — Portal, tidied: client cards with Board and Wiki, a toolbar for the list, a quieter client page, and a summary board that isn't all out of date
+
+Dan's notes on Portal, four of them.
+
+**The client cards** (`ClientCard` in `client-management.tsx`). The header strip that said "CLIENT" and carried faded Google Drive and GitHub icons is gone; so is the Care lifebuoy, which `CARE_UI_VISIBLE` was already hiding (§277), so `client-management.tsx` drops off the list in `care-hidden.test.ts`. A card now leads with the logo and name, a health dot beside the name only when it isn't green, and one line under it: the engagement and its end, or Lead, Paused, Suggested. The Pulse score stays as a small pill on the right, and delete shows on hover. Under that, one tinted row of three figures: devs, a month and retainer days (or working days), with the money ones still behind `canViewClientFinancials`, then the retainer bar. The foot has the faces of whoever is on the client (`client.people`, already in the list response) and two links, **Board** (`/app/portal/<slug>/tasks`) and **Wiki** (`/app/portal/<slug>/wiki`), which don't open the client page as well. The "— no docs yet" line is gone, and so are the GitHub helpers that only that header used.
+
+**The top of the list.** The header now holds the actions: Summary board, Onboarding link, Add lead (Super Admin) and Add client. Under it are a few figures for the whole book (`BookFigures`): active clients, how many need a look (health not green), how many are waiting for review, and what it all comes to a month for those who can see money, when every priced client is in one currency. Then one toolbar row: the views on the left (Active, Suggested, Leads, Inactive, and Pending review, Onboarding links and Deleted only when something is in them) and search plus Select on the right. Tabs are quieter (brand tint for the active one, not a solid block). The "15 TOTAL" block and the "ACTIVE 15" label above the grid only repeated the tab's own count and are gone.
+
+**The client page** (`client-detail.tsx`). Facts and decisions (§374) moves down to just above the bottom row of small cards: it's a reference to look things up in, not what the page is opened for. Projects shows only when the client has a project, and Integrations only when a connection is live (connected, or needing a reconnect), so an empty Projects card and a Jira invite "waiting for the client" no longer sit on every client. Both can be set up from Edit client, which gains **Projects** and **Integrations** (Admin and above, as before) in its rail. The two cards render there unnumbered (`number=""`). The page reads both lists before its early returns, and React Query shares them with the cards. `PORTAL_SECTIONS` moves `facts` after `proof` so the numbers still run in page order.
+
+**The summary board** (`/app/portal/summary`). Every card said "Updated 84d ago · over 14d old — worth a fresh look" in amber. That was true: the notes are written by hand, and none had been touched in 84 days. A warning on every card warns of nothing, though, so two changes:
+
+- A card now leads with the newer of its note and the client's latest published weekly update (§147), labelled "Note" or "Weekly update" with its age (`SummaryCard.headline`, picked in `assessClient`). The server reads each client's newest update in one `distinct` query, subject and date only.
+- A stale line is dimmed and keeps its age in the same grey as a fresh one. The amber sentence is gone from the cards; the detail view still says a note is over 14 days old.
+
+The rule in `client-summary.ts` stands: no derived judgement, and every line carries its age. Figures stay off the cards and in the detail view, as the existing test records.
+
+## §395 — Dispatch writes each client a Friday summary of what was finished, and client cards show only figures that are set
+
+**The Friday summary.** Dan asked for a clean, plain-English summary for every client each Friday, cheap to run, and based only on the tasks the developers finished. His answers to the plan: 4pm UK, top-level cards only (no subtasks), on the summary board only (no Slack).
+
+- `src/lib/client-week-summary.ts` (pure):
+  - `isSummaryTime` is a Friday in the 4pm hour in the UK.
+  - `ukWeek` gives Monday 00:00 UK and the Monday's date as the week's key.
+  - `WEEK_SUMMARY_SYSTEM` asks for two or three sentences, at most 60 words. It allows only what the titles say: no ticket numbers, no jargon, no guesses about impact or what's next.
+  - `weekSummaryPrompt` sends the client's name and at most 40 finished titles, each cut at 120 characters.
+  - `cleanWeekSummary` makes one paragraph and caps it at 420 characters.
+- `src/server/client-week-summary.ts` handles each active client:
+  - Already written this week: nothing.
+  - Nothing finished since Monday: stored as an empty week with no AI call.
+  - Otherwise: one light-tier call, logged as `DISPATCH` / `client-week-summary`.
+  - The tasks are this workspace's, top-level (`parentId: null`), `DONE`, and `completedAt` since Monday. `archivedAt` is deliberately not filtered, because the nightly auto-archive can tidy a done card away mid-week.
+  - Under the AI budget's hard stop (`skipForAiBudget`), or with no AI key, only empty weeks are recorded.
+  - One failed client doesn't stop the rest.
+- `/api/cron/client-week-summary` runs through `forEachWorkspace`, so suspended businesses are skipped. `deploy/crontab` calls it at :00 and :30 past 15 and 16 UTC on Fridays. Only runs in the UK's 4pm hour write anything, so it follows the clocks, and the :30 run retries a failed client. `cron-watch.ts` gives it an 8-day gap.
+- Stored on `WorkspaceClient`: `weekSummary`, `weekSummaryAt`, `weekSummaryWeek` and `weekSummaryTasks`. These are new optional columns, so `db push` applies them.
+- The summary board treats it as a third lead line (`SummaryHeadline.source: "dispatch"`), labelled "Dispatch · Friday summary". The newest line wins, and on a tie a person's own words do. The detail view shows the summary above the note, with "Written from N finished tasks on the board". It is never shown to the client.
+
+Cost: roughly 1–2k tokens in and under 200 out per busy client, once a week, on the light model.
+
+**Client cards show only figures that are set.** The Portal card's figure row showed "— a month" and "— days" for clients with no cost or retainer. It now shows only what's set: devs always, a monthly cost when there's a priced figure in one currency, and retainer or working days when there are some. Mixed currencies and unpriced developers no longer show "mixed" or "n/a".
+
+## §396 — Client cards get a touch of the client's colour, and "need a look" comes off Portal
+
+**"Need a look" is gone.** The figure at the top of Portal counted every client whose health wasn't green, in amber. On the day Dan looked it said 10 of 15, which reads as panic over a book that mostly needed nothing. It's gone from the header (`BookFigures`), and so is the amber dot it put beside a client's name on each card, at Dan's word ("not in the header or cards for right now"). The Pulse score pill stays: it is a number, not a verdict. `client.health` is still computed and returned; nothing on the list shows it now.
+
+**A touch of colour.** Each Portal client card has a soft wash of the client's colour from its top corner (a `linear-gradient` of `color-mix` at 16% fading out by 70%), and a client with no logo gets its initial on a tile in that colour. The colour (`src/lib/client-colour.ts`) is:
+- the brand's own colour from the client's design system: the first primary, then secondary, colour that isn't near-white or near-black;
+- otherwise a steady hue from the client's name, so every card gets one and a client always gets the same one.
+
+`listDerivedClients` reads the design systems' tokens in the same `Promise.all` as the rest of the card's data and returns `brandColour`. It's decoration only: the colour never means anything about the client. Checked in light and dark.
+
+## §397 — Dispatch and the phone assistant answer on OpenAI or Gemini when there's no Anthropic key
+
+**Why.** A business can sign up with any AI provider, but Dispatch and the Foundry OS phone assistant called Anthropic's tool-use API directly. Without an Anthropic key they refused ("needs an Anthropic key"), even with a working OpenAI or Gemini key in Settings.
+
+**One layer for the assistants: `src/server/assistant-model/`.**
+- `providers.ts` (pure): `chooseAssistantProvider(ws, only?)`.
+  - Anthropic first, whenever the business has an Anthropic key. Every business that works today, Gitwork included, answers exactly as before.
+  - Otherwise the provider chosen in Settings → Integrations if it has a key, then OpenAI, then Gemini.
+  - Keys come through `aiKeyFor(..., "workspace")`, so a business that may not use Gitwork's keys never borrows them.
+  - Groq and a local model are left out on purpose: tool calling has to be reliable when tools change client records.
+- `ASSISTANT_MODELS`:
+  - Anthropic keeps `DISPATCH_MODELS` (Haiku 5.5 / Sonnet 5.5).
+  - OpenAI: `gpt-5-mini` / `gpt-5`.
+  - Gemini: `gemini-flash-latest` / `gemini-pro-latest`. These aliases move to Google's newest models, so they don't retire.
+  - Version-pinned with a review date, like `LIGHT_MODELS`.
+- `anthropic.ts` makes the calls Dispatch and the phone made before, unchanged: thinking off for Haiku, adaptive thinking with the server-side fallback otherwise, streaming when there's somewhere to stream to, and the same cache points.
+- `openai-compat.ts` covers OpenAI and Gemini through the Chat Completions API they both offer (Gemini through its OpenAI-compatible endpoint).
+
+**Chats keep one shape.** Every chat is still stored as Anthropic content blocks (text, image, `tool_use`, `tool_result`), whatever answered. Slack, the purge, Tune Dispatch, the MCP and the old-chat replay read one format. `openai-compat.ts` translates both ways:
+- **On the way out:**
+  - System blocks join into one system message, and Anthropic's thinking blocks are dropped.
+  - A `tool_use` becomes a `tool_calls` entry, and each `tool_result` becomes a `tool` message.
+  - Text that followed the results (the "last lookup" line) becomes a user message after them.
+  - A tool result's pictures, which Chat Completions can't carry in a tool message, follow as a user message.
+  - A failed lookup is prefixed "Error:".
+- **On the way back:**
+  - Tool calls become `tool_use` blocks, streamed pieces reassembled in order.
+  - A missing id is made up, and arguments that aren't valid JSON go to the tool as `_unreadable`, so the tool's own check says what was wrong.
+  - Gemini 3's thought signature is kept on the block as `provider_extra` and sent back as `extra_content`, which Gemini requires.
+  - A reply with tool calls counts as `tool_use` even when Gemini says "stop".
+- **Tool schemas:**
+  - Gemini rejects a whole request over one unknown JSON-schema keyword. `geminiSchema` keeps only the subset it accepts: no `additionalProperties`, `maxLength` or `pattern`; `["x", "null"]` becomes `nullable`; enums only on strings.
+  - A tool with no inputs declares no parameters on Gemini.
+  - OpenAI gets the schema less `$schema`.
+- **Settings:**
+  - `reasoning_effort` goes only to models that take it (the GPT-5 family and o-series; Gemini 2.5 and later), with 3,000 tokens of headroom on the output cap for the thinking.
+  - OpenAI gets `max_completion_tokens`; Gemini's compatibility layer gets `max_tokens`.
+
+**A chat stays on its provider.** `DispatchConversation.model` already fixed a chat's model, and `providerOfModel` reads the provider from it. If that provider's key has gone, Dispatch says so and suggests a new chat. It doesn't replay an Anthropic history (thinking signatures and all) into another provider.
+
+**What moved onto it:**
+- Dispatch's `runTurn`: the panel, Slack, the MCP's `ask_dispatch` and test questions.
+- Small talk (still `toolChoiceNone`: nothing can be looked up).
+- Draft with Dispatch.
+- The phone assistant, including its approval stop and `resolvePending`. On Anthropic the phone keeps the business's own model choice. On OpenAI or Gemini it uses the stronger assistant model, because a model picked for summaries may not handle tools well.
+
+**Cost and the budget.**
+- Every call is logged with its real provider (`openai` / `gemini`), so it counts in the AI budget and its hard stop as other providers' spend (§376).
+- New price rows: `gpt-5`, `gpt-5-mini`, and Gemini's two aliases. The Gemini rows use the higher published rates (Flash at its 2027 list price, Pro from 1 Dec 2026), so the hard stop errs early.
+- The callers check the budget and the workspace gate as before. The two new SDK files are recorded as delegates in `ai-budget-gate-coverage.test.ts`.
+
+**Wording.** "Needs an Anthropic key" now reads "needs an AI key in Settings → Integrations: Anthropic, OpenAI or Gemini", in Dispatch, small talk, drafts, the phone and the MCP. A failure on another provider names it ("OpenAI: …").
+
+**Tests:**
+- `assistant-model/__tests__/providers.test.ts`: the order, no borrowed keys, a pinned chat, and model → provider.
+- `assistant-model/__tests__/openai-compat.test.ts`: translation both ways, pictures, errors, Gemini schemas, made-up ids, stop reasons, reasoning effort, and a streamed Gemini step reassembling a split tool call with its thought signature.
+- `dispatch/assistant/__tests__/other-provider.test.ts`: a Dispatch question on an OpenAI-only business looks something up with `search_knowledge`, answers, stores blocks and logs OpenAI usage; an Anthropic chat whose key has gone says so; no key at all names the three.
+
+**Not done yet.** It hasn't been tried against the live OpenAI and Gemini APIs: no key was to hand. Do that first, one question each that uses a tool. Dispatch's library still needs an Anthropic key to read scans and pictures.
+
+## §399 — Every wiki page has a link that opens on it, for the team and the client alike
+
+*Numbered §399 because main already had a §397 and an open PR (#1152) also claimed §397.*
+
+A link to a page in a client's wiki opened the dashboard. Developers shared Pages from the team's
+wiki, whose address is `/app/portal/<client>/wiki#pages`, and that went wrong three ways:
+
+- **The `#pages` never reached the server.** A teammate who wasn't signed in was sent to sign
+  in, and the redirect kept only the path, so they arrived on the dashboard.
+- **A client can't open `/app` at all.** The team's address is no use to them.
+- **Nothing pointed inside Pages.** At best a link opened the section on its first page, never
+  the page meant, never a heading on it.
+
+**One link for everyone: `/wiki/<client>?section=…&page=…&at=…`** (`src/lib/wiki-forward.ts`,
+`src/app/wiki/[slug]/page.tsx`). It carries no share token, so it's safe to paste anywhere.
+It opens on that place for whoever follows it:
+
+- **A Gitwork login** goes to the wiki in Portal (as in §385), now with the page and heading.
+- **A client user signed in to that client's wiki** goes to their own copy (`/wiki/<client>/<token>…`).
+  Only a wiki-access cookie that verifies for that wiki gets its token.
+- **Anyone else** is sent to the portal sign-in and comes back to the same link. A Gitwork address
+  entered there now goes on to the team sign-in with the link as its `callbackUrl`, instead of
+  dropping them at HQ.
+
+  This reverses §385's "signed out stays a plain 404". The sign-in page says the same for every
+  slug-shaped address, so it still confirms no client's name. A link-preview bot still gets a
+  404. A share token still wins over a slug, and the legacy token redirect keeps the section,
+  page and heading.
+
+**"Copy link" gives it.**
+
+- **Every page's header** (`WikiPageHeader`, both the team's wiki and the client's) has Copy
+  link for the section that's open: a tab folded into a page, such as Course requests, links to
+  itself. It's icon-only on a phone.
+- **Pages** has one per page, beside Edit, and a small link after every heading and FAQ
+  question.
+  - It shows on hover or focus, and always on a touch screen.
+  - Anchors are the heading's words (`src/lib/wiki-pages/anchors.ts`), so the team's copy and
+    the client's agree.
+  - A link to a heading opens on that page, scrolls to the heading, opens a question it names,
+    and washes it briefly (`[data-wiki-landed]`).
+  - Headings get anchors only on Pages: `renderWikiMarkdown` takes them as an option, and every
+    other caller is unchanged.
+- **The toast says who it opens for.** A team-only page says only Gitwork can open it. When the
+  browser refuses the clipboard there's a fallback, and if that fails too, the toast shows the
+  link to copy by hand.
+
+**The addresses keep up.**
+
+- **The client's wiki** already put `?section=` in its address. Pages adds `?page=` and `?at=`,
+  and leaving Pages drops them.
+- **The team's wiki** keeps its `#section` and adds `?page=`/`?at=`. It also reads a `?section=`
+  and drops it once the hash says the same. A `?page=` alone opens Pages.
+
+**Sign-in keeps the destination.**
+
+- The middleware's `callbackUrl` now keeps the query string.
+- `/login` puts the hash back: the browser keeps it across the redirect, so the page can add it
+  to the `callbackUrl` (`carriedHash`, a section's name only). Every existing `…/wiki#board` and
+  `#monitors` link in notifications, Slack and email now survives a sign-in too.
+
+Tests: `src/lib/__tests__/wiki-forward.test.ts` and `src/lib/__tests__/wiki-page-anchors.test.tsx`.
+
+## §400 — A client switch comes first, so Dispatch never counts the wrong client's board
+
+Asked "how many open tasks on Wedge?" from the Dispatch panel, which had opened on After Desk
+(the last client used), Dispatch said "The current client is After Desk… I need to switch to it
+first", then "Wedge has 16 open tasks. None are overdue, 7 are in progress". The source under it
+read "After Desk board". The figures were After Desk's: Wedge had 11 tasks in progress alone,
+one of them three months overdue.
+
+The model is told to call `switch_client` on its own, then look things up. This time it called
+the switch and the board count in the same round. Every call in a round ran at once against the
+client the round began on, so the count read After Desk, and the next round's answer called it
+Wedge's.
+
+- **A switch in a round now runs first** (`src/server/dispatch/assistant/round.ts`, used by
+  `runTurn`).
+  - The round's other lookups run on the client it moved to, which is what the model meant.
+  - If the switch didn't happen (no client by that name, or two that match), the other lookups
+    are not run at all and say why. Reading the old client is never the fallback.
+  - A second switch in the same round is refused.
+  - A round without a switch runs as before, all at once.
+- **Dispatch switches without comment.** The prompt now tells it not to say which client the
+  chat was on or that it's switching. The picker already follows the switch.
+
+Tests: `src/server/dispatch/assistant/__tests__/switch-round.test.ts`.
+
+## §401 — Backstage's cards fit the space they have, a person's facts come from their own record, and Admins' profiles drop Achievements and Activity
+
+**The Backstage cards fit the space they have.**
+- **Measured against the grid's own width, not the window's.** The cards are `@container`
+  breakpoints in `backstage-overview.tsx`. The grid sits beside the sidebar, so at a 1440px
+  window the six cards were ~160px each and every line of copy wrapped.
+- **One row only when each card gets about 180px or more.** Each count of column units (3–6)
+  has one width for that, kept in the `ROW` table.
+  - Below that width the grid is two columns, and one column below 512px.
+  - Six units also get a three-column step: three cards, then one card beside Team.
+- **Team today moves to the end of the row.** It is two units in the single row and one in two
+  columns. When the card count is odd it takes the whole last row, so no row has a hole.
+  Checked at 480–1200px for every card combination a role can see.
+- **Every card looks the same.**
+  - Expenses shows a figure ("awaiting review") like the others, instead of an icon and a
+    sentence.
+  - Every card's figure sits at the top, so the figures line up across the row however many
+    lines the copy under them wraps to.
+  - The Commitments strip lost a tooltip that only repeated its own text.
+
+**A person's facts come from the record their profile shows.** Someone can have two Staff
+records linked to one login: the Staff profile, Backstage → Me and HR documents open the oldest.
+`staffFactsByUser` used the newest, so the holiday year in Backstage and on the Time off card
+could run from a start date the person's own profile didn't show. It now takes the oldest
+linked record too, and an email-only match never beats a linked one.
+
+**Admins' and Super Admins' profiles don't show Achievements or Activity.** Both measure
+delivery work (stand-ups, tasks on the plan, tasks done), which isn't what those roles are
+there to do. Activity carried Placements, which go with it on those profiles.
+
+Tests: `src/server/__tests__/staff-facts-oldest-record.test.ts`.
+
+## §402 — HR runs employee records without the developer-hiring permission
+
+Siân runs Gitwork's own staff records. Adding someone to Staff and editing their details (job
+title, department, type, start date, manager, preferred name, pronouns) needed `code.manage`.
+That is the roster-and-developer-analysis permission, granted to her only because the People &
+office preset (§116) carries it. Setting someone's holiday days needed `backstage.approve`. HR
+work hung on two permissions that aren't HR's.
+
+- **`hr.manage` is enough for all three.**
+  - A new gate, `canEditStaffDirectory` (`code.manage` or `hr.manage`), guards
+    `PATCH /api/staff/[id]` and `POST /api/staff`.
+  - The profile's Edit on Overview follows it (`profileAccess.editDirectory`), and so do the
+    roster's Add someone and Create profile.
+  - `canSetLeaveAllowance` and reading someone else's allowance (`getLeaveAllowance`) accept HR
+    as well as approvers, still only for people HR looks after and never their own unless an
+    Admin.
+- **The developer side stays `code.manage`.**
+  - Without it, the developer switch isn't shown in the details or Add someone dialogs, and
+    isn't sent.
+  - The route drops it if it arrives anyway, refuses removing a GitHub handle, and refuses
+    adding someone marked as a developer.
+
+Tests: `src/server/__tests__/hr-runs-records.test.ts`; `src/lib/__tests__/hr.test.ts`
+(`editDirectory`).
+
+## §403 — HR documents keep their earlier versions
+
+A new contract used to be a second upload sitting beside the old one until someone deleted it,
+and deleting was for good. Now HR can replace a file, and the one it replaces is kept.
+
+- **Replace** sits on every document that is a file (not a Drive link or a request), for HR only.
+  It goes through `POST /api/staff/documents/[docId]/file` (`replaceDocumentFile`). The file is
+  checked by its contents like any upload. The title, type, expiry, who can see it and its place
+  on the required checklist stay as they are. A person's upload still waiting to be checked is on
+  file once HR replaces it. With Drive on, the old copy goes to Drive's bin and the new one is
+  copied.
+- **The old file becomes an earlier version** (`StaffDocumentVersion`). It is stored the way
+  every upload is and deleted with the document. Replacing is written to the HR access log like
+  any add (*Contract: replaced (v2)*).
+- **A history line** under a replaced document reads like *v3 · replaced 12 Dec by Siân · 2
+  earlier* (`historyLine`). Clicking it lists the earlier files with their dates and an Open
+  button (`…/file?version=<id>`). Opening one is logged like any other download.
+- **HR only.** The person sees the current file and nothing of its history. An earlier version
+  asked for by anyone but HR is the same 404 as one that doesn't exist.
+- **Not logged, on purpose:** changing a document's title, expiry or who can see it. Dan asked
+  for that to stay out of the log.
+- **Left out:** comparing versions and restoring one. To go back, open the earlier file and
+  replace with it.
+
+Tests: `src/server/__tests__/hr-documents.test.ts` (replacing, the history, who can open an
+earlier file, deleting with the document), `src/lib/__tests__/hr-documents.test.ts` (the line).
+
+## §404 — The team calendar takes the full width, and a day's details fly over it
+
+Backstage's Team calendar kept a fixed 320px column beside the grid for the selected day. That
+column squeezed every day cell, so meeting names were cut short.
+
+- **The grid takes the whole card.**
+- **A day's details open in a flyover.** Click a day and a raised panel (Elevation 3, a close
+  button) opens over the calendar beside it, on whichever side has room. It sits level with the
+  day's row, and is aligned to the row's bottom edge in the lower half so it stays inside the
+  calendar. Escape, a click elsewhere or clicking the day again closes it, and changing month
+  closes it too.
+- **On a phone nothing changes.** Below `lg` the selected day's details sit under the grid as
+  before.
+
+`src/components/backstage/calendar-tab.tsx` (`selectDay`, `FlyoverPlace`, `DayDetail`'s
+`floating`); DESIGN.md "Day details". Checked on `/demo/backstage` at 1440, 1024 and 375 wide,
+in light and dark mode. At 1024 every column's panel stays inside the calendar. There, the
+middle column has no room either side, so its panel overlaps the day a little.
+
+## §405 — Leave, the team calendar and HR's records over MCP; Handover comes off Backstage
+
+**MCP tools for people (`src/server/mcp/people-tools.ts`).** Fifteen tools, each running as the
+person calling it through the same functions the Backstage and Staff pages use, so they can do
+exactly what those pages let them and nothing more.
+
+- **Leave and the calendar** (the `backstage` module): `list_leave`, `get_leave_allowance`,
+  `request_leave` (an approver can book it for someone and approve it in one step),
+  `update_leave`, `cancel_leave`, `decide_leave`, `set_leave_allowance`, and `get_team_calendar`
+  (who's off and the public holidays, for a month or one day).
+- **Employee records** (the `codeclear` module, Staff): `list_staff` (all, employees only, or
+  contractors and developers), `get_staff_record`, `update_staff_record`, `update_employment`,
+  `list_staff_documents`, `request_staff_document`, `get_hr_overview`.
+- **A name means one person or it's a question.** `pickOne` takes an id, an email or a name
+  (exact, then a unique partial match). Two possible people is an error naming both, never a
+  guess.
+- **The personal tier stays off the MCP.** Date of birth, address, NI and ID numbers and
+  emergency contacts are encrypted and logged on every read, and don't go to an AI. No tool
+  reads them, and a test fails if one does. Guests are refused every tool.
+- Settings → MCP lists them under "People, leave and calendar". Staff documents are People's,
+  not Docs'.
+
+**Handover comes off Backstage.** Its card, its area and its `?area=handover` link are gone, and
+so are `handover-tab.tsx`, `handover-detail.tsx`, `use-handover.ts` and the client fetchers.
+`src/server/handover.ts`, `/api/backstage/handover` and the tables stay, so nothing anyone wrote
+is lost. Backstage's cards now come to five column units at most.
+
+**The Calendars picker groups people.** Employees first (an Employee or Director on their Staff
+record who isn't a developer, `isGitworkStaff`). Contractors, developers and anyone without a
+record go under "Contractors and others", folded away unless one of them is already shown. You
+are always in the main list. A business with nobody marked an employee keeps one plain list.
+`listCalendarConnections` sends `isEmployee`; the split is `src/lib/backstage/calendar-picker.ts`.
+
+Tests: `src/server/mcp/__tests__/people-tools.test.ts`,
+`src/lib/backstage/__tests__/calendar-picker.test.ts`, and
+`src/server/__tests__/handover-wiring.test.ts` (Handover is off Backstage and its data is kept).
+
+## §406 — Every Backstage and HR action over MCP
+
+§405 put leave, the team calendar and the core of a Staff record on the MCP. This puts the rest
+of Backstage and HR there, so nothing on those pages is out of Claude's reach except what is
+kept off on purpose. 41 more tools, 56 in all. The MCP has 252.
+
+**Backstage** (`src/server/mcp/backstage-tools.ts`, the `backstage` module):
+
+- **Absences and cover:** `list_absences` (today, or a month), `mark_absence` (AWAY, ILL, WFH
+  or APPOINTMENT, a day or a run of days, with a developer covering one client),
+  `end_absence_cover`, `delete_absence`, `list_cover_options`, `list_client_covers`.
+- **Expenses:** `list_expenses` (with totals by currency), `get_expense`, `submit_expense`,
+  `update_expense`, `delete_expense`, `review_expense` (approve, reject, reimbursed).
+- **Running it:** `get_leave_request`, `get_staffing_alerts`, `set_leave_approver`,
+  `get_availability_digest` and `set_availability_digest` (the morning who's-off post),
+  `get_delivery_timeline` (each client's feature blocks and milestones for a month).
+- **Calendars:** `list_calendar_connections`, `get_calendar_events` (connected Google
+  Calendars), `get_public_holidays` (by country, or the team's countries).
+
+**HR** (`src/server/mcp/hr-tools.ts`, the `codeclear` module, Staff):
+
+- **Records:** `create_staff_record` (a person without a login, a login's record, or your own),
+  `archive_staff_record`, `merge_staff_records`, `delete_staff_record`. Archive, merge and
+  delete write the same audit entries as the Staff routes.
+- **What a record shows:** `get_staff_activity` (tasks by week, placements, upcoming leave,
+  allowance), `get_staff_access_log` (who looked and what changed, never the values).
+- **Documents:** `add_staff_document_link` (a Drive link), `update_staff_document` (accept or
+  send back an upload, or change its title, expiry or visibility), `delete_staff_document`,
+  `retry_staff_document_drive_copy`, `get_staff_document_settings`,
+  `update_staff_document_settings`.
+- **Suppliers:** `list_suppliers`, `create_supplier`, `update_supplier` (archive too).
+  `update_employment` now takes the supplier a person comes through.
+- **Public pages:** `get_public_profile`, `update_public_profile` (through the page's own
+  schema; only the person can publish their own), `unpublish_public_profile`.
+- **Your own developer details:** `get_my_developer_details`, `update_my_developer_details`.
+- `update_staff_record` now takes the developer switch and removing a GitHub handle, for whoever
+  edits staff records (not HR alone), as on the page.
+
+**The rules the page keeps, kept here.** Each tool calls the server function the page calls and
+adds the checks the page's route adds on top: Admin for the delivery timeline, the morning post
+channel and approvers; HR for suppliers; Edit staff records to hide someone's page. Guests are
+refused every tool. A name means one person or it's a question (`pickOne`, now in
+`src/server/mcp/people-shared.ts` with the other shared helpers).
+
+**Kept off on purpose.** The personal tier (date of birth, address, NI and ID numbers, emergency
+contacts) and document files: titles, dates and status only. Commitments, whose to-dos are My
+work and never go to an AI (§291). The Desk's mail. Receipt images. Tests fail if any of the
+first three becomes reachable.
+
+Settings → MCP lists them under two areas now: "Backstage: leave, absences, expenses and
+calendar" and "People and HR".
+
+Tests: `src/server/mcp/__tests__/backstage-tools.test.ts`, `hr-tools.test.ts`, and
+`people-tools.test.ts`.
+
+## §407 — Studio over MCP
+
+**What changed.** Studio's saved designs can now be made, read, changed and checked over MCP. That
+covers all three kinds: Canvas templates, App Screenshots sets and App Icons sets. They are 22
+tools in `src/server/mcp/studio-tools.ts`. Each goes through the same store the Studio page saves
+to (`src/server/studio-templates.ts`), so a design made here opens in Studio under its client, and
+one made in Studio can be read and changed here.
+
+- **What there is:** `list_studio_options` (sizes, templates, fonts, store sizes, devices,
+  layouts, backgrounds, languages, icon shapes and platforms), `list_studio_brands`,
+  `get_studio_brand`.
+- **Designs:** `list_studio_designs`, `get_studio_design`, `save_studio_design`,
+  `update_studio_design`, `duplicate_studio_design`, `delete_studio_design`.
+- **Canvas:** `create_studio_canvas` (a template, in the client's brand, at a size, with your
+  words), `add_studio_layer`, `update_studio_layer`, `remove_studio_layer`,
+  `set_studio_background`, `resize_studio_canvas` (Studio's own re-lay rule, `adaptDoc`), and
+  `rebrand_studio_canvas` (Studio's own re-skin, `reskinDoc`).
+- **App Screenshots:** `create_studio_screenshots` (one scene per headline),
+  `update_studio_screenshots`, `set_studio_translations`.
+- **App Icons:** `create_studio_icons`, `update_studio_icons`.
+- **Checks:** `check_studio_design` runs the checks the page runs before a download. That is the
+  brand checks for Canvas, the store checks for App Screenshots, and artwork and platforms for App
+  Icons.
+
+**The brand on the server.** The tokens-to-brand builder moved out of `brand.tsx` (a client
+component) into `src/components/studio/brand-core.ts`, which has no React and no browser code.
+`brand.tsx` re-exports it, so nothing on the page changed. `src/server/studio-brand.ts` builds a
+client's brand from its design system the way the page does, so templates, re-skins and checks
+here match what Studio draws.
+
+**Pictures.** Every MCP reply strips `data:` URIs (`tool-kit.ts`), and an uploaded picture lives
+in a design as one. So a design read here shows `[image]` where each picture is. Writing a design
+back with `[image]` (or a null) in the same place keeps that picture, matched by layer or scene
+id, so reordering doesn't lose one. New pictures are https links served through Studio's image
+proxy, so the browser can draw them into a download.
+
+**What it can't do.** Downloads (PNG, JPEG, the icon sets, the store zip) are drawn in the
+browser, so every tool that makes or changes a design says to open Studio to download it.
+
+**Rules.** The page's own: the `studio` permission, the caller's workspace, and access to the
+design's client. `studio-templates.ts` gains `getStudioTemplate`, `updateStudioTemplate` (name
+and/or doc, with the same checks as a new save) and `listStudioDesigns`, each behind the same
+permission check. In the module map the tools sit in Labs, where `/app/studio` is.
+`check_studio_design` counts as a read. Settings → MCP shows them under a new Studio area.
+
+Tests: `src/server/mcp/__tests__/studio-tools.test.ts`.
+
+## §408 — Studio saves to the client's Drive, in Creatives / Social
+
+**What changed.** Studio has a **Save to Drive** button next to Download in each mode. It sends
+exactly what Download would make to the client's own Google Drive folder (the link on the client
+record, `WorkspaceClient.googleDriveFolderUrl`). Download is unchanged.
+
+- **Where it goes:** a `Social` folder in the client folder's `Creatives` folder. Creatives is
+  looked for at the top and one level down, and "Creatives", "Creative" and "03 Creative" all
+  count. With no Creatives folder, it goes in a `Social` folder at the top of the client folder.
+  If the Social folder is missing, it is made. The toast says where the files went.
+- **What goes:** Canvas sends this size or slide, all slides, or all sizes, as images rather than
+  a zip, so they can be opened and shared in Drive. App Screenshots sends every image the Download
+  button would make. App Icons sends the catalog zip, named after the app.
+- **When it shows:** only when a client is picked and has a Drive folder linked. It never shows
+  for the house brand, or for a client with no folder. `/api/design-systems` now says
+  `driveLinked` for each client, and the brand context turns that into `driveSlug`.
+
+**How.** The images are drawn in the browser as for a download (`rasterizeOne`, `rasterizeAll`
+and `buildIconZip`, split out of the download functions), then posted to `/api/studio/drive` in
+batches under the server's 25MB upload limit (`src/components/studio/drive-save.ts`).
+`src/server/studio-drive.ts` finds or makes the folder and uploads with the person's **own**
+Google sign-in, as the Drive card reads with it. Drive's own sharing therefore decides whether
+they can add to the folder.
+
+**Rules.** The `studio` permission, the caller's workspace, and access to the client. Only PNG,
+JPEG and zip are accepted, at 20MB a file. If Google refuses, the message says to check edit
+access in Drive or to connect Google, rather than failing quietly.
+
+⚠️ Foundry's Google grant is `drive.readonly` + `drive.file`. That is enough to find the folders
+and to create a folder and files in them, but it has not been tried against every shared-drive
+setup. A refusal is reported, not hidden.
+
+Tests: `src/server/__tests__/studio-drive.test.ts`.
+
+## §409 — Docs over MCP is Press-first
+
+**Why.** Since §341 nobody can start a Blocks (section-builder) document in Docs, but the MCP still
+did: `create_document` defaulted to a PROPOSAL seeded with sections, costs and a timeline. Its
+`update_document` wrote sections, even onto a Press document where nothing shows them. Its
+`get_document` and `export_document` only made sense for Blocks.
+
+**What changed.**
+- **`create_document` makes a Press (Word) document only**, as Docs' New document → Blank does:
+  the house cover, header and footer, in the business's own name. A new `content` field
+  (markdown) writes the body in the same call. A caller still sending a Blocks `documentType`
+  gets a plain refusal pointing at `create_press_from_template`.
+  `MCP_CREATABLE_DOCUMENT_TYPES` is now `["PRESS"]`.
+- **`update_document`** edits details only: title, status, summary, product, client name,
+  labels, and the client it belongs to (`client`, or `"none"`). `sections` is gone; the words
+  are `set_press_content` / `append_press_content`. Status ARCHIVED also sets `archivedAt`, as
+  Docs' Archive does, and leaving ARCHIVED clears it.
+- **`get_document`** returns a Press document's words as plain text. An older Blocks document
+  still comes back as its sections.
+- **`export_document`** defaults to **DOCX** for Press, which returns the address of the Word
+  file (`/api/documents/<id>/file`). PDF and PRINT are refused for Press with "print it from
+  Press".
+- **`list_documents`** filters by every stored type, PRESS and DECK included (it used to offer
+  only the types the MCP could create).
+- **New tools:**
+  - `duplicate_document` copies a Press document: the Word file, labels and priced lines, for
+    the same client or another. It does not copy an invoice's paid or due dates, or the
+    sign-offs (`src/lib/document-copy.ts`).
+  - `archive_document` archives a document, or restores one, on the app's owner-or-admin rule.
+  - `add_document_to_wiki` puts a document in, or takes it out of, a client's wiki Documents
+    (Portal's "Add to wiki").
+- **Stale wording fixed:** `list_signature_requests` points to `send_press_for_signature`.
+  `create_project` says a won Press quote's priced lines become the budget.
+- **A bug in the app's own Duplicate:** `POST /api/proposals/[id]/duplicate` never copied
+  `pressDoc`, so a duplicated Press document arrived with no Word file. It does now.
+
+**Not done, and why.** Press versions, Drive backup and "save as template" still read sections
+only, so a Press document has none of them yet. Insert → House blocks are HTML pasted in the
+browser, with no markdown form for `append_press_content` to use.
+
+Tests: `src/server/mcp/__tests__/docs-press-tools.test.ts`.
+
+## 410. Leave-request emails only for Gitwork staff, with a link that works
+
+A developer's leave request was emailing every approver, and the email's link was relative (`/app/backstage`), so it went nowhere from a mail client. Both Backstage emails (leave and expenses) now link to the absolute `approvalsUrl()`, on the approvals tab. `notifyLeaveSubmitted` (`src/server/backstage.ts`) now sends the email only when the requester is Gitwork staff by their Staff record (`isGitworkUser`: an Employee or Director who isn't a developer). A developer's request still reaches the approvals queue and the approvers' bell; only the email is dropped. Someone with no Staff record yet counts as not Gitwork, so gets no email either. Test: `src/server/__tests__/leave-email-gitwork-only.test.ts`.
+
+## 411. Expense emails only for Gitwork staff, and overlapping avatars drawn the house way
+
+- **Expenses** follow leave (§410): `notifyExpenseSubmitted` emails approvers only when the claimant is Gitwork staff (`isGitworkUser`). A developer's expense still reaches the approvals queue and the bell.
+- **Avatar stacks** (task assignees, `AssigneeStack`; Staff's current-client stacks) drew a white ring round each disc, which in dark mode was a bright outline, and the ring sat on an inline span taller than the avatar, so it showed as a bigger circle with a gap. The ring is now the card's own surface (`--surface-0`, as HQ's client cards already did) on an `inline-flex` wrapper the avatar's size, so overlapping discs read as cut-outs in both themes.
+
+## 412. A stretch of leave is one bar on the team calendar
+
+Each day of a leave drew its own chip, squared off where it carried on but stopping at the cell's padding, so three days off looked like three broken pieces with the name repeated. `LeavePill` (`src/components/backstage/calendar-tab.tsx`) now reaches over the padding and the 1px grid line on the side where the leave carries on, so the days join into one bar, rounded only where the leave (or the week row) starts and ends. The avatar and name show on the first day, and again at the start of each week row; the other days carry the name for screen readers only.
+
+## §423 — Documents carry the business's brand all the way through
+
+Another business could brand the app (§271), but its documents still leaked Gitwork in places,
+had no look of their own beyond the accent colour, started with no templates of their own, and
+handed out links on our domain even when it had verified its own. All four are fixed. Gitwork
+sees no change: every new behaviour keys off the workspace, and Gitwork never has a document
+theme.
+
+**1. The leftovers.** For a business other than Gitwork:
+
+- New signature blocks use the DocuSeal field "Supplier Signature" (`supplierSignatureVariable`).
+  The stored `type: "gitwork"` and the old "Gitwork Signature" key still work, so sent documents
+  are unaffected. `rebrandValue` maps the key in the contract blueprints, and now also turns any
+  Gitwork email or URL it cannot pair into the business's own (or a visible gap).
+- The sign-off strip says the business's name, not "Docs by Gitwork". The lockup labels read
+  "Your brand" / "Client × your brand" (the enum values stay). The supplier option in the
+  signature editor shows the business's name.
+- Settings → Documents placeholders, the Pulse report footer (`pulseReportFooter`), Care's reply
+  author (`supportAuthorLabel`), its forwarding address (`careIntakeAddress`: a plus-address on
+  the business's Branding email, or none) and its AI draft prompt (`support-draft-prompt.ts`).
+- Drive backup: the copy's closing line names the business, its folders are
+  "<Business> Docs Backup" and "<Business> Client Archives" (new folders only; an existing one is
+  found by its id), and a signature table no longer prints the raw `gitwork` type.
+
+**2. The document theme.** `WorkspaceBranding` gains `docHeadingFont`, `docBodyFont`,
+`docPrimaryHex`, `docSecondaryHex`, `coverStyle`, `coverImageUrl` and `letterhead`
+({ logoPosition, addressLines, footerLines }). `src/lib/doc-theme.ts` resolves them
+(`resolveDocTheme`, null for Gitwork always). Fonts are only the faces Press embeds (Inter,
+Fraunces, DM Serif Display), and a test fails if one isn't. Where it shows:
+
+- Press: the cover palette (primary as accent, secondary as the dark panel), faces, logo
+  alignment, letterhead address under the tagline, footer lines, and the default cover for a new
+  document. Threaded through every creator: the proposals route, the MCP, the cover route and the
+  Press suite (`press-theme.ts`, `pressBodyOptions`).
+- Blocks: the cover picture when a document has none, and the letterhead strip.
+- `/docs/[token]` and `/sign/[token]` (and so the PDF): the `--brand-*` scale follows the primary
+  colour and the faces apply inside `[data-business-theme]` (`documentPageCssFor`).
+- E-sign emails: the house violet is swapped for the primary, clamped for AA
+  (`EmailBrand.accentHex`).
+- Drive backup HTML: faces and heading colour inline, since Drive drops `<style>`.
+
+Settings → Branding has a Documents group with the controls, contrast warnings
+(`doc-theme-warnings.ts`) and a live cover and page (`document-theme-preview.tsx`).
+
+**3. Starter templates.** `createBusinessWorkspace` gives a new business its own proposal, SOW,
+SLA, MSA, NDA and change order (`src/server/documents/business-templates.ts`), written as the
+business, on slugs `<workspace>-<type>-starter` because `DocumentTemplate.slug` is globally
+unique. Create only, never Gitwork, and a failure never stops a business being made. For existing
+businesses: `npx tsx scripts/seed-business-templates.ts` (dry run) then `--apply`. Press starters
+are code, already built as the business, so there are none to seed.
+
+**4. Links on the business's own domain.** `src/lib/public-links.ts` (`publicLinkUrl`) and
+`src/server/public-links.ts` build every public link on the verified custom hostname, else the
+app's origin as before: document share (editor, Press), signing links (panel, Press, the send
+email), the scan report, the client timeline, onboarding and Jira connect links. The `(app)`
+layout passes the host to `usePublicLink()`. A document's link on a custom host is the short
+`/{token}`, which the middleware rewrites; every other kind keeps its path.
+
+**Traps.**
+- The custom host must serve every public path, not only `/{token}`: the reverse proxy and its
+  certificate have to route the whole host to the app. Check that before verifying a hostname.
+- The page renderers set faces inline, so the theme's font rules use `!important`, scoped to
+  `[data-business-theme]`. Nothing carries that attribute for Gitwork.
+- The completion email's fallback origin and Care's Slack digest link stay on the app's own host:
+  they are where the server fetches the PDF and where staff sign in, not client copy.
+
+Schema: none (the theme lives in the existing `Workspace.branding` JSON).
+
+Tests: `src/server/__tests__/white-label-sweep.test.ts` (every builder as "Acme Studio Ltd" has no
+Gitwork; as Gitwork, unchanged), `document-theme.test.ts` (incl. the Press golden hashes with a
+theme passed for Gitwork), `public-links.test.ts`, `documents/__tests__/business-templates.test.ts`.
+
+## 420. Businesses: a page each, support with consent, help requests, and delete with 30 days to change your mind
+
+**What changed.** Four things for running businesses other than Gitwork. Gitwork sees no change: every one keys off the workspace and refuses Gitwork's own.
+
+- **A page per business** at `/app/platform/businesses/[id]` (platform admins only, 404 for anyone else). The console's list opens it; Demo Co's console keeps the old dialog (`businessView="dialog"`). Tabs: Overview (counts, AI spend this month, last active, open help, live support grant), Edit (name, slug with a clash check and a warning that links change, owner transfer, seat limit, custom hostname, sign-in domains, modules, AI keys; optimistic concurrency on `updatedAt`; Gitwork gets modules and AI only), Notes (`PlatformNote`, internal: author edits and deletes, any admin pins), Help, Data & danger, Activity (the platform log plus `support.access.*`, `help.request.*`, `workspace.export.*` for that business).
+- **Support access with consent** (`SupportGrant`). A business's Super Admin grants 24 hours, 7 days or a chosen day (30 days at most) in Settings → Privacy & data → Support, can revoke it, and sees the access log. While a grant is live a platform admin can **Open as support**: a signed httpOnly cookie (`foundry_support`, `src/server/signed-token.ts`) makes them a read-only Admin of that business. It is re-checked against the database on every request (grant live, still a platform admin, still at Gitwork, business not suspended, never Gitwork). Every write is a 403 "Read-only support view" twice over: in the middleware whenever the cookie is present (so `/api/mcp` and the public routes too), and in `requireAuthedUser`. A banner reads "Support view of <Business> (read-only) · ends HH:MM · Leave". Logged: `support.access.started`, `.ended`, and `.viewed` once per page per five minutes.
+- **Help requests** (`SupportRequest`, `SupportRequestReply`). "Get help" in the profile menu (not in Gitwork), the business's own list in Settings → Support, and an inbox at `/app/platform/support`. A reply emails the person who asked through `sendWorkspaceEmail` with `workspaceId: null`, so it comes from Foundry, not the business's own sender.
+- **Delete with 30 days' grace.** A platform admin (Data & danger) or the business's Super Admin (Settings → Privacy & data) asks, typing the slug. That suspends it ("Deletion requested"), cancels the Stripe subscription, makes a signed export link that works until the purge (`/api/workspace-export/[token]`), and emails the owner. The suspended page shows the date and "Contact support to restore". Restore is platform-only and chooses billing (trial to a date, or complimentary). `/api/cron/purge-businesses` (04:15 daily, `deploy/crontab`) deletes what is due, then any account left with no business that isn't a platform admin. Gitwork and Demo Co are refused at every step.
+
+**Why.** Dan asked for support as "view as, with their consent" and deletion as "30-day grace, then purge" (Dec 2026), and for businesses to be editable and helped from one place.
+
+**Files.** Schema: `Workspace.deletionRequestedAt/deletionScheduledFor/deletionRequestedById/ownerUserId`, `PlatformNote`, `SupportGrant`, `SupportRequest`, `SupportRequestReply` (all additive, indexes only). `src/lib/support-access.ts`, `src/lib/business-rules.ts`, `src/server/support-access/{session,grants}.ts`, `src/server/platform/{business,deletion}.ts`, `src/server/help/requests.ts`, `src/server/auth/membership-select.ts`, `src/server/platform/admin-record.ts` (moved out of `admin.ts` to break an import cycle), routes under `/api/platform/workspaces/[id]/{overview,details,owner,notes,support-session,deletion}`, `/api/platform/help-requests`, `/api/help/{requests,access,session}`, `/api/workspace/deletion`, `/api/workspace-export/[token]`, `/api/cron/purge-businesses`; UI in `src/components/platform/{business-page,help-inbox,scheduled-deletion}.tsx`, `src/components/help/*`, `src/components/settings/{support-section,delete-business}.tsx`.
+
+**Testing.** `support-view.test.ts` runs the real `requireAuthedUser` and `findSessionMembership`: no cookie changes nothing for Gitwork; a live grant reads as Admin of the business with its own modules and refuses every write; no, expired, revoked, tampered, other-person, other-business and Gitwork grants open nothing. `deletion.test.ts`: asking suspends, schedules, cancels Stripe and emails; restore clears; the purge takes only what is due, never Gitwork or Demo Co, and keeps anyone with another membership. Plus `support-access`, `business-rules`, `signed-token` and the settings rail. Each was proved by breaking the code it guards.
+
+**Traps.**
+- `/api/support` is Care's module prefix: the business-side routes live under `/api/help/*` so the module gate doesn't send them to Care.
+- The support view is a cookie, not a session change. `/api/account` still answers as the admin, so the nav shows Gitwork's modules; the APIs apply the business's (`requireAuthedUser` gates a support view like an API key). Platform writes are refused until you Leave.
+- The scheduled purge skips the "export in the last 24 hours" rule (`deletePreflight(..., { scheduled: true })`): the owner was emailed an export link 30 days earlier.
+- Lifting the suspension of a business waiting to be deleted is refused: restore it instead, or the deletion fields would outlive the suspension.
+- The rail is capped at 15 rows, so Support is a tab in the Privacy & data row, not a row of its own.
+- Help requests and deletion stay writable in a read-only (lapsed) business (`READ_ONLY_ALLOWED_WRITE_PREFIXES`).
+
+## §421 — Payments: every invoice and payment in one place, and the controls to change them
+
+**What changed.** Platform admins get **Platform → Payments** at `/app/platform/payments` (a
+Businesses · Payments switch sits at the top of both Platform pages). Eight tiles: MRR, ARR,
+paying businesses, trials ending in 7 days, payment overdue, failed payments (30 days), refunds
+(30 days) and revenue (30 days). Below them, tabs for Invoices, Payments, Refunds, Coupons and
+Events, each with status, date and search filters, paging and a CSV export. A row opens that
+business's billing.
+
+That billing view is one component, `BusinessBillingTab` (takes a `workspaceId`), which also
+replaces the old form in the console popup's **Billing** section. It shows plan, status, seats,
+trial end, next invoice with an estimate, and the card; then every action, each behind a dialog
+that says exactly what will happen, with the amount: extend or end a trial, complimentary on/off,
+change plan, change seats, apply a coupon, a one-off discount, cancel at period end, resume, cancel
+now, sync, refund a payment (whole or part, with a reason and a note), retry or resend an open
+invoice. Then its payments, invoices and a timeline of everything.
+
+- **The ledger.** Five new tables: `BillingInvoice`, `BillingPayment`, `BillingRefund`,
+  `BillingEvent` (all per business) and `BillingCoupon` (platform-wide, listed in
+  `NOT_BUSINESS_DATA`). Stripe stays the source of truth; these are Foundry's copy, filled by the
+  webhook and by **Sync from Stripe**. `Plan` gains `priceMonthly` (minor units) and `currency`,
+  set in **Platform → Plans**, which is where MRR comes from.
+- **The webhook** now also takes 14 more events (`invoice.*`, `charge.*`, `refund.*`, disputes,
+  `trial_will_end`). `trial_will_end` emails the platform owners. A subscription change is written
+  in words ("Seats changed from 3 to 5"). `docs/setup/stripe.md` lists all 20 and has a test-mode
+  checklist for refunds, coupons, cancelling and retrying.
+- **Stripe calls** (`src/server/billing/stripe.ts`): update/cancel a subscription, refund, pay and
+  send an invoice, create a coupon and promotion code, switch a code off, list a customer's
+  invoices and charges. Every write sends an `Idempotency-Key` built from the action, the business
+  and a request id the dialog makes once, so a double click or a retry can't refund twice.
+- **Admin actions** (`src/server/billing/admin-actions.ts`, `POST
+  /api/platform/billing/workspaces/[id]/actions`) each write a `BillingEvent` and an audit entry
+  `platform.billing.<what>` with the summary and amount.
+
+**Why.** Dan wanted to see and change payments before Stripe is switched on: monitor them, edit
+them, give trials and refunds. Nothing here needs Stripe to show: without it the page says "Stripe
+isn't connected yet. Payments will appear here as soon as it is." with a link to the setup guide,
+the tiles that don't need Stripe are real, and the Stripe actions are disabled with the reason
+shown (and refused with a 409 by the API).
+
+**Gitwork sees no change.** Every action refuses the Gitwork workspace ("Gitwork is never
+billed."), a webhook naming a COMPLIMENTARY business writes nothing to the ledger, and the overview
+leaves Gitwork out. `updatePlatformWorkspaceBilling` gained an optional audit override; called as
+before it writes the same `platform.workspace.billing_changed` entry.
+
+**Files.** `prisma/schema.prisma`; `src/lib/payments-rules.ts` (pure: money, MRR, refunds,
+coupons, trial maths, CSV), `src/lib/payments-types.ts`; `src/server/billing/{ledger,notify,
+admin-actions,payments,stripe,workspace-billing,plans}.ts`; routes under
+`src/app/api/platform/billing/**`; `src/hooks/use-payments.ts`;
+`src/components/platform/payments/*`, `platform-nav.tsx`, `plans-panel.tsx`,
+`platform-console.tsx`; `src/app/(app)/app/platform/payments/page.tsx`. `business-billing.tsx` is
+deleted (its route and hook stay, unused by the console).
+
+**How it was tested.** Stripe's own payload shapes as JSON fixtures in
+`src/server/billing/__tests__/fixtures/` drive `ledger-webhooks.test.ts` against an in-memory
+database (`fake-db.ts`): invoices and payments land and link, replays change nothing, a refund
+made in Stripe lands once with one timeline line whichever event comes first, our own refund gets
+no second line, disputes, subscription changes in words, the trial email, and Gitwork untouched for
+every event. `stripe-admin.test.ts` checks every request body as Stripe decodes it, and the
+idempotency key, against a fake fetch. `admin-actions.test.ts` covers Gitwork refused for every
+action, every Stripe action a 409 without Stripe, the local ones working without it, refund
+limits, and the audit names. `payments-rules.test.ts` and `payments-ledger.test.ts` cover the pure
+rules. Each key rule was broken in the code and its test seen to fail: the Gitwork refusal, the 409,
+the refund limit, the COMPLIMENTARY webhook guard, the CSV formula guard and the idempotency
+header.
+
+**Traps.**
+- A webhook echo of an admin's own change is dropped if the same words were written by an admin
+  for that business in the last 10 minutes (`recordWebhookEvent`). Keep the wording of a summary
+  the same on both sides (`seatsSummary`, `CANCEL_AT_END_SUMMARY`, `RESUME_SUMMARY`) or the
+  timeline shows each change twice.
+- Refunds and disputes name no customer: the business is found through the `BillingPayment` with
+  that charge id. A refund for a charge Foundry never copied is `no_workspace` until a sync.
+- Promotion codes are created with the `coupon` parameter, which the account's API version
+  accepts; newer versions want `promotion: { coupon }`. Change `createPromotionCode` if the
+  account is upgraded.
+- **Cancel now** never refunds. That is deliberate and the dialog says so.
+- The isolation suite was not run for this change. The new `[id]` GET is mapped in
+  `tests/isolation/harness.ts`, and every route calls `requirePlatformAdmin` first.
+
+## §425 — Foundry's own legal pages, cookie consent, and people's data rights
+
+Foundry is now sold to other businesses, so it needs its own privacy notice, terms and data processing agreement, and the people in it need a way to see and delete their data. Gitwork the agency keeps its own policies at gitwork.co.uk; `/privacy`, `/terms`, `/cookies`, `/security` and `/legal` still 308 there, untouched. **Gitwork sees no change**: every new in-app behaviour is for other businesses only.
+
+**The documents.** Eleven public documents in `docs/legal/*.md` (privacy notice with a CCPA/CPRA section, terms with California auto-renewal and online cancellation, DPA with Article 28(3) in full and the SCCs / UK Addendum by reference, sub-processors, cookies, acceptable use, security, retention, AI transparency, accessibility, the California notice at collection), seven internal ones in `docs/legal/internal/` (records of processing, AI DPIA, breach procedure, DSAR procedure, LIA, modern slavery, transfer risk assessment), and `docs/legal/README.md` listing each one, the law it serves, every placeholder and the sign-off. They are drafts: nothing in them is invented, and anything only Dan, a lawyer or the accountant can supply is a `[[PLACEHOLDER]]`, highlighted on the page. Company facts are `{{TOKENS}}` filled from `src/lib/gitwork.ts`.
+
+**The pages.** `/foundry/legal/<slug>` renders each document at build time (`src/lib/legal-render.ts`, markdown-it with HTML off; tables scroll on a phone), with a nav, last-updated date, version and a Draft banner while `LEGAL_REVIEWED` in `src/lib/legal.ts` is false. `/foundry/legal/privacy-choices` says we neither sell nor share and shows whether the browser is sending Global Privacy Control. `/foundry/legal/privacy-request` is a public form (Turnstile when configured, a honeypot, 5 an hour per IP) that answers the same whatever the email, so it can't be used to find accounts.
+
+**Cookies: no banner.** Every cookie Foundry sets is strictly necessary (the NextAuth session, CSRF and callback cookies; `wiki_access_<id>`; the 15-minute OAuth state cookies; `foundry_connect`; `devsignal_access`), there are no analytics or advertising scripts, and Turnstile is a security measure. So PECR needs no consent, and the footer says "Cookies: we use only essential cookies" with a link to the table. If a non-essential cookie is ever added, a consent banner comes with it.
+
+**People's rights.**
+- Settings → Profile → **Your data** (not shown in Gitwork's workspace): "Download my data" (`GET /api/account/privacy/export`, a JSON file of the person's own data, no secrets, recorded as a closed Access request) and "Delete my account" (opens a Deletion request). Both refuse while a Super Admin is viewing as the person.
+- `PrivacyRequest` (new model; has `workspaceId`, so it is "direct" scope and goes with a business's export and deletion) is the queue at **`/app/platform/privacy`**, platform admins only, linked from the Platform page: open requests by due date (30 days, inside GDPR's month and the CCPA's 45), overdue in red, status and notes, "Log an emailed request".
+- **Erase this person** (`src/server/privacy/erasure.ts`) on a Deletion request: removes memberships, sign-in tokens, devices, push subscriptions, private My work, notifications and commitments; renames the account "Former user" at an `erased.invalid` address; keeps what they made in each business (the business's data). Refuses Gitwork staff (HR), platform admins and a business's only Super Admin. The admin types the email back to confirm.
+- A signed-in `Sec-GPC: 1` is recorded once on `User.privacyGpcAt`, with a closed Opt-out request (`after()` in the `(app)` layout, other businesses only).
+
+**Terms acceptance.** Sign-up has a required "I agree to the Terms and have read the Privacy notice" box, checked server-side too; the version (`TERMS_VERSION`) is stored on the owner (`User.termsAcceptedVersion/At`) and the business (`Workspace.termsAcceptedVersion/At/ById`). When `TERMS_VERSION` changes, members of other businesses see a small non-blocking banner to review and accept (`POST /api/account/terms`). A blocking gate is possible later and deliberately not built.
+
+**Retention.** `/api/cron/privacy-retention` (03:15 daily, `CRON_MAX_GAP` 26h) deletes sign-up links, password reset links and MCP sign-in codes 7 days after use or expiry, expired OAuth round trips, and rate-limit rows older than 7 days, never a `system:` bucket. The windows match `docs/legal/data-retention-schedule.md`, and a test reads the schedule to keep them so.
+
+**Footers.** The legal layout and `/signup` carry Privacy · Terms · Cookies · Your privacy choices. The portal login keeps its relative `/privacy` `/terms` `/cookies` links (they 308 to the agency's policies) and adds "Your privacy choices".
+
+**Files.** `src/lib/legal.ts`, `src/lib/legal-render.ts`, `src/lib/privacy-requests.ts`, `src/server/legal/*`, `src/server/privacy/*`, `src/app/foundry/legal/**`, `src/app/api/{account/privacy,account/terms,platform/privacy,public/privacy-request,cron/privacy-retention}`, `src/components/legal/*`, `src/components/settings/your-data-card.tsx`, `src/components/platform/privacy-queue.tsx`, `src/hooks/use-platform-privacy.ts`.
+
+**Tests.** `legal.test.ts` (every listed document has a file with the same title and every file is listed; no unknown tokens; no em dashes; README names every document; `.dockerignore` lets the public ones in and not `internal/`; the retention schedule says 7 days; footers), `legal-render.test.ts`, `privacy-requests.test.ts`, `erasure-rules.test.ts` (every refusal), `retention.test.ts` (never a `system:` bucket), `app-legal.test.ts` (no banner, no GPC record and no database read for Gitwork), `privacy-routes.test.ts` (platform-only queue, nothing while viewing as someone, email typed back to erase, honeypot stores nothing), and the sign-up test (the box is required; the version is stored on owner and business; an older pending link still completes).
+
+**Traps.**
+- `.dockerignore` excludes `docs/`. The pages are built from `docs/legal/*.md`, so `!docs/legal/*.md` lets them back in. Without it the image build fails on the first legal page.
+- `/api/public/privacy-request` is listed in `PUBLIC_API_PATHS` individually, as the other `/api/public/*` routes are: the folder is not public as a whole.
+- Never run `prisma format` on this schema: it rewrites the whole file. The additions were made by hand.
+- Erasure is manual on purpose. It is not wired to the account deletion request, because a person can be the only owner of a business, and because "check it's them" is a human step.
+
+## §424 — Connecting a business's services in one click, and an easier first week
+
+**What changed.** For every business except Gitwork:
+
+- **One Connections page.** Settings → Integrations shows one card per service (Slack, Google,
+  Email sending, GitHub, Jira, AI). Each card has a mark, a plain status ("Connected to Acme's
+  Slack · 3 channels", "Needs reconnecting: access was revoked on 12 Dec", "Not available yet"),
+  what Foundry uses it for, and one button. Disconnect, and replacing a pasted Slack token, ask
+  first in a Modal. GitHub takes a pasted token, with **Create a token** opening GitHub with
+  `repo` and `read:org` ticked. AI says "Using Foundry's AI" when the platform keys are allowed,
+  otherwise takes a key and checks it by listing the provider's models. The older sections
+  (webhooks, Slack channels, own mail server, per-task models, Google Workspace) are under
+  **Advanced**. The URL and the rail row are unchanged. Pure card logic: `src/lib/connection-cards.ts`;
+  extra facts: `src/server/connections/overview.ts`, added to `/api/settings/connected-services`
+  only for a business. The one-line `ConnectedServicesSection` is gone; the cards replace it.
+- **Sign up with Google on `/signup`.** Business name, then Google. Its own OAuth route
+  (`/api/signup/google/start` and `/callback`, `src/server/billing/signup-google.ts`), on the
+  business Google client, never NextAuth. State is hashed, one use, 15 minutes and must match an
+  httpOnly cookie scoped to the callback; a nonce must come back in the ID token, which must be
+  Google's, for our client, unexpired, with a verified email that isn't `@gitwork.co.uk`. An email
+  that already has an account makes nothing and goes back to `/signup` with "You already have an
+  account. Sign in instead." Otherwise `createSignupBusiness` (split out of `completeSignup`,
+  `via: "signup-google"`, no password) makes the business, the owner's calendar and Drive are
+  connected from the same consent, and `/signup/google/finish` signs them in with the ordinary
+  `google-business` provider and opens `/app/welcome`.
+- **Reconnect alerts.** `/api/cron/connection-health` (07:20 daily, `deploy/crontab`, watched by
+  the cron watchdog) checks each business's live Slack (`auth.test`) and GitHub (`GET /user`),
+  marks a definite refusal NEEDS_RECONNECT, and tells the business's Super Admins once, in-app
+  (`integrations.needs_reconnect`) and by email, with a link to Settings. `WorkspaceConnection.alertedAt`
+  latches it; `saveConnection` clears it, so a reconnect then a new break alerts again. A Slack
+  removal (DISCONNECTED with a reason) counts; a person's own Disconnect doesn't. Gitwork is
+  never probed or alerted.
+- **Welcome and HQ.** The welcome page's connect and AI steps are the same cards, and a Slack or
+  Google round trip from there comes back to `/app/welcome` (`from=welcome` in the OAuth state,
+  `connectReturnPath`). HQ's checklist is now **Getting set up**: invite the team, connect Slack,
+  connect Google, first client, first document, branding (a step for a product the business
+  lacks is left out). It hides when done or when an Admin clicks **Hide this**
+  (`Workspace.setupChecklistDismissedAt`, `POST /api/workspace/getting-started`).
+
+**Checked, not changed.** Drive backup, the Backstage calendar and Commitments already use the
+business's own Google connection (§273). The client and document empty states already point to
+the next step. CRM sync and Pulse leads stay Gitwork-only.
+
+**Left out.** No alert for a person's own Google (it is theirs, and their card already says so) or
+a client's Jira (Portal already flags it on the client). The rail row keeps the name
+"Integrations" under the "Connections" group, to keep this change apart from other rail work.
+
+**Schema.** Additive: `Workspace.setupChecklistDismissedAt`, `WorkspaceConnection.alertedAt`.
+
+**Tests.** `src/lib/__tests__/connection-cards.test.ts`, `connection-health.test.ts`,
+`getting-started.test.ts`; `src/server/__tests__/connection-health-alerts.test.ts` (alerts once,
+not again, again after a reconnect, once when two runs overlap, never Gitwork, never for a
+person's own disconnect, a provider's bad minute changes nothing), `signup-google.test.ts`
+(cookie, single use, expiry, nonce, issuer, audience, expiry, verified email, Gitwork domain,
+existing account), `connect-return-path.test.ts`; Gitwork unchanged:
+`src/app/api/settings/connected-services/__tests__/route.test.ts`. Each was broken on purpose
+and seen to fail.
+
+**Traps.**
+- Sign up with Google needs a third redirect URI on the business Google client:
+  `<app>/api/signup/google/callback` (docs/setup/google-oauth.md).
+- The connect step on the welcome page needs `extras`; if they don't load it falls back to a link
+  to Settings, never an empty step.
+- A Slack error other than a dead-token one (`ratelimited`, a network failure) is "unknown" and
+  changes nothing, so a Slack outage can't alert every business.
+
+**Sign up with Google asks for the Terms too (§425).** Merged with §425's terms acceptance: the
+Google form has the same required box, `/api/signup/google/start` refuses without `acceptTerms=1`,
+and the version and time travel in the sign-in state to `createSignupBusiness`, which stores them
+on the owner and the business for both ways of signing up.
+
+## §422 — Buying Foundry: a pricing page, pay-then-create sign-up, licence codes, and upgrading from inside the app
+
+**What changed.** A business can now buy Foundry on its own, three ways, and change or cancel its
+plan from inside the app.
+
+- **`/pricing`** (public, indexable, in the sitemap and `PUBLIC_PATHS`): the public, live plans
+  side by side, from Platform → Plans. Price from **Price as shown** or the monthly price
+  (per person or flat), features, trial, a **Start** button to `/signup?plan=<id>`, and "Renews
+  monthly until cancelled. Cancel any time in Settings → Billing." under it. Questions on
+  billing, cancelling, VAT and data export. No public plan: "Talk to us". Sign-up off: every
+  button says "Talk to us".
+- **Card first.** `/signup?plan=<id>` for a public plan that asks for a card, while Stripe is on,
+  shows a short form (business, name, email, seats) that posts to `/api/signup/checkout`. That
+  holds the details in a `SignupVerification` row of kind `"checkout"` and opens Stripe Checkout
+  (`mode: subscription`, the plan's price, the seats, the plan's trial as `trial_period_days`,
+  `client_reference_id` = the pending row, `metadata.kind = "signup"`). Nothing is made until
+  `checkout.session.completed` with that kind: then `provisionCheckoutSignup`
+  (`src/server/billing/checkout-signup.ts`) claims the row and makes the business through the one
+  shared path, `createSignupBusiness` in `signup.ts`: ACTIVE, with its customer, subscription,
+  plan, modules and seats; the owner as Super Admin with no password, emailed a 72-hour set-password
+  link (`issueSetPasswordLink`, the reset-password token). `/signup/welcome` polls
+  `GET /api/signup/checkout?session_id=` until it is made, then says to check the email. An email
+  that already has an account is refused before Checkout.
+- **No-card trial** (§272) is unchanged, and now starts on the plan chosen on `/pricing` when that
+  plan is public and set not to ask for a card.
+- **Licence codes.** `LicenceCode` and `LicenceRedemption`, the `LICENSED` status and
+  `Workspace.licensedUntil`. Codes are `FNDY-XXXX-XXXX-XXXX` from a 30-letter alphabet, stored as
+  SHA-256 only and shown once (with a CSV) in **Platform → Payments → Licences**, which also lists
+  them by prefix with their uses, and archives. A licence is full access until `licensedUntil`
+  (for good when null), a banner for the last 14 days, 14 days' grace with an urgent banner, then
+  read-only. Redeemed at sign-up ("Have a licence code?", no card) or in Settings → Billing (a
+  card subscription is set to end at the period end, after a confirm). The seats on a code
+  override the plan's (`effectiveSeatLimit`). A second code stacks on a running licence.
+- **Settings → Billing**, for a billed business's owner: plan and status, renewal or end date,
+  the public plans with a seats box and **Choose plan** (Checkout with `planId` and seats; back to
+  `?upgraded=1` with a confirmation), **Manage card and invoices** (portal), **Cancel
+  subscription** at the period end with a confirm dialog (and **Keep my subscription**), and a
+  licence code box. With Stripe off the plans are shown but can't be chosen: "Payments aren't
+  switched on yet. Contact support."
+- **Plans** gained `public`, `description`, `features`, `displayPrice`, `requiresCard`,
+  `sortOrder` and `highlight`, edited in Platform → Plans.
+
+**Why.** Dan's decision: self-serve by card is the main way in (pricing → plan and seats →
+Checkout → business made → welcome), with licence codes for marketplace and deal sales, and
+owners able to change and cancel online (California's auto-renewal law wants online cancellation
+and the renewal terms next to the button).
+
+**Gitwork sees no change.** Every new path keys off the business: `/api/billing/*` refuses Gitwork
+and complimentary workspaces as before (`requireBillingManager`), a licence can't be redeemed on
+Gitwork (404), a sign-up always makes a new workspace and checks it isn't Gitwork's, and the
+webhook's sign-up branch only ever writes the workspace it has just made. The gate change below
+applies only to `LICENSED`, which Gitwork never is.
+
+**Files.** `prisma/schema.prisma`; `src/lib/{licence-rules,pricing-rules,billing-rules,
+workspace-gate,payments-types,platform-types}.ts`; `src/server/billing/{signup,checkout-signup,
+licences,workspace-billing,stripe,plans,seats,payments,enforce}.ts`;
+`src/server/auth/password-reset.ts` (`issueSetPasswordLink`); `src/server/audit-log.ts` (actions
+`platform.licence.created|archived`, `billing.licence.redeemed`, `billing.checkout.signup`,
+`billing.cancel_scheduled`, `billing.resumed`); routes `src/app/api/signup/checkout`,
+`src/app/api/billing/{checkout,cancel,licence}`, `src/app/api/platform/billing/licences(/[id])`;
+pages `src/app/pricing`, `src/app/signup/{page,checkout-form,signup-form}.tsx`,
+`src/app/signup/welcome`; `src/components/settings/billing-panel.tsx`,
+`src/components/platform/{plans-panel,platform-console}.tsx`,
+`src/components/platform/payments/{licences-panel,payments-console,shared}.tsx`; hooks
+`use-billing.ts`, `use-payments.ts`, `use-platform.ts`; `src/app/sitemap.ts`,
+`src/lib/crawl-rules.ts`; `docs/setup/stripe.md`, `docs/setup/licences.md` (new).
+
+**How it was tested.** `checkout-signup.test.ts` drives `handleStripeEvent` with a
+`checkout.session.completed` against an in-memory database and the real `signup.ts`: the business
+is made once however often Stripe delivers (same event, or a resend under a new id), a Checkout
+that isn't a sign-up's never makes one, an unknown or non-checkout pending row makes nothing, a
+failure gives the claim back for the retry, the welcome poll, an existing email refused before
+Checkout, a non-public plan refused, and Gitwork left byte-for-byte as it was.
+`licences.test.ts`: unknown, archived, expired, used-up and archived-plan codes refused with
+nothing changed; two businesses racing for a single-use code (both held at the read, the worst
+interleaving) and exactly one wins; multi-use limits; Gitwork and complimentary refused; the
+card-subscription confirm and cancel; the use given back when Stripe fails; stacking; codes never
+stored or audited. `signup-licence.test.ts`: a licence at sign-up end to end. `owner-billing.test.ts`:
+Choose plan (public only, never fewer seats than the team, no second subscription), cancel and
+resume, owners only, Gitwork untouched. `licensed-billing.test.ts` and `billing-gate.test.ts`:
+the grace maths and the gate, with Stripe on and off, Gitwork never refused. Pure tests for
+`licence-rules`, `pricing-rules` and the Checkout bodies; the sitemap test lists `/pricing`. Broken
+on purpose and seen to fail: the compare-and-set in `reserveRedemption`, the pending row's
+`usedAt` claim, the sign-up-kind check in `handleStripeEvent`, and the `LICENSED` exception in
+the gate.
+
+**Traps.**
+- **A card sign-up is ACTIVE, not TRIALING**, even with a Stripe trial: Stripe's `trialing` already
+  maps to ACTIVE (`statusFromSubscription`), and a business with a card on file must not be told
+  to add one. Its trial is Stripe's, and Stripe charges at the end.
+- **The `LICENSED` gate works with Stripe off.** Every other billing refusal waits for
+  `billingConfigured()`; a lapsed licence doesn't, because a licence never needed Stripe.
+  `workspaceUsability` has the one exception.
+- **Stripe's status events don't move a LICENSED business** (`planEventUpdate` returns null),
+  so the old subscription ending after a redemption can't make it CANCELED. Only a completed
+  Checkout (the owner choosing a plan) takes it off the licence.
+- **A business paying by card changes plan in Stripe's portal**, not with Choose plan (409), so
+  it never has two subscriptions. The portal must allow plan switching with the plan prices
+  (stripe.md §3). `syncPlanFromEvent` moves the business onto the plan whose price Stripe bills.
+- **Refusing an existing email at Checkout says that the address has an account.** Accepted,
+  so nobody pays for a business they can't get into; the form is rate-limited and behind
+  Turnstile like the rest of the sign-up.
+- **An existing user at webhook time** (made between Checkout and the webhook) joins the new
+  business as owner and is emailed to sign in, rather than the payment being lost.
+- **Licence sign-up still needs `SIGNUP_ENABLED` and Stripe**, because `/signup` is hidden
+  otherwise. Existing businesses can redeem in Settings → Billing without Stripe.
+- `signup.ts` imports `licences.ts`; `checkout-signup.ts` imports `signup.ts` lazily, so
+  `workspace-billing.ts`'s import chain (and its existing tests) didn't grow.
+- The isolation suite was not run. The new routes are workspace-scoped through
+  `requireWebBillingUser`, platform-only through `requirePlatformAdmin`, or public under
+  `/api/signup`.
+
+**Merged with §424 and §425: one way to make a business, the Terms on every route.**
+`createSignupBusiness` is the one path for the password trial, a licence, Sign up with Google and
+a card purchase. Two things changed when the three met:
+- **"Card first" is now `via: "checkout"`, not "no password".** Google owners have no password
+  either, and would otherwise have been emailed a set-password link instead of the welcome, and
+  could have joined an existing account. Tested both ways in `checkout-signup.test.ts`.
+- **The Terms box is required on every form**, including the card form (whose old line pointed at
+  Gitwork's agency terms). The version and time travel in each pending row
+  (`termsFromPayload`) and are stored on the owner and the business, whichever way they signed up.
+
+## §426 — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace
+
+**Why.** To list Foundry in Claude's connector directory, OpenAI's ChatGPT apps, the Slack Marketplace
+and the Google Workspace Marketplace, each directory wants things the code didn't yet have (MCP tool
+annotations, a rate limit, a clear consent screen, a public support page) and a pile of copy that
+must be true of the code. This puts both in the repo.
+
+**What changed.**
+
+- **MCP tool annotations** (`src/server/mcp/tool-annotations.ts`). Every tool in `tools/list` now
+  carries a `title` and `annotations: { title, readOnlyHint, destructiveHint, idempotentHint,
+  openWorldHint }` (MCP 2025-06-18). They are derived by rule from the tool's name (read vs write
+  comes from `mcpToolUse`, the same rule the scope checks use), with short named lists for the
+  exceptions: additive writes (`create_`, `add_`, `comment_` …, runs such as `pulse_scan`), the
+  tools that are not idempotent, and the 23 that reach outside Foundry. A new write tool with an
+  unknown prefix defaults to **destructive and not idempotent**, the safe way round. Today: 277
+  tools, 101 read-only, 62 additive, 114 destructive, 23 open-world.
+- **A rate limit on `/api/mcp`**: 120 requests a minute per bearer token (`src/server/mcp/rate-limit.ts`,
+  on the existing Postgres limiter). The bucket is a SHA-256 of the token, never the token. It is
+  checked after the token is validated, so a bad token still gets its 401 and makes no bucket.
+  Over the limit: HTTP 429, JSON-RPC error `-32003`, and `Retry-After` in seconds until the oldest
+  hit leaves the window (`RateLimitedError.retryAfterSeconds`, new, `null` for existing callers).
+- **The OAuth consent screen** (`src/app/oauth/consent/page.tsx`) shows the business's own logo and
+  name beside the client's, says in plain words what the app can do and for how long, links to
+  Settings → Claude (MCP) to revoke, and to the terms and privacy notice. Every check before it
+  (session, live membership, Connect Claude permission, client and redirect validation) is
+  unchanged, as are the form's fields.
+- **Public pages** `/foundry/support` and `/foundry/connectors` (how to connect Claude and ChatGPT,
+  what the connection can do, how to revoke). Shared chrome in `src/components/public/foundry-public-page.tsx`;
+  every public URL in `src/lib/foundry-public-links.ts`. The support address is
+  `FOUNDRY_SUPPORT_EMAIL`, falling back to Gitwork's.
+- **Slack manifests are generated** (`src/lib/slack-manifest.ts`, `scripts/slack-manifest.ts`).
+  `SHARED_APP_SCOPES` holds each scope with the reason Slack's review asks for, and a test fails if
+  `docs/slack-app-manifest*.json` drift from the generator or the scopes drift from
+  `SLACK_BOT_SCOPES`. The only change to the files is that `_comment` is gone (Slack rejects
+  unknown keys). Uninstall (`app_uninstalled`, `tokens_revoked`) was already handled (§273).
+- **Google Workspace**: nothing to build. Joining a business by email domain already exists
+  (`workspaceForEmailDomain`, §273); the listing documents admin vs individual install.
+- **Listing packs** in `docs/marketplaces/` (README plus one `listing.md` per platform): every field
+  with its limit, URLs, scope reasons, data handling, security answers from repo facts only,
+  reviewer notes, test-account steps, a demo video script and a checklist. Icons and banners from
+  `scripts/marketplace-icons.ts`; screenshots from `scripts/marketplace-screenshots.ts` (Playwright,
+  loaded at run time since it isn't a dependency, against a throwaway seeded database).
+- **`scripts/oauth-smoke.ts --live <base>`** runs the whole OAuth + MCP flow against a real server
+  (discovery, registration, sign-in in a browser, token, replay refusal, tools/list with
+  annotations, refresh rotation, revoke). Offline checks unchanged and still the default.
+
+**Gitwork.** Gitwork sees the annotations, the rate limit and the new consent screen like every
+business (the brief asked for them everywhere). Gitwork's own Slack manifest is byte-identical
+apart from `_comment`, with a test.
+
+**Tests.** `src/server/mcp/__tests__/tool-annotations.test.ts` (13), `mcp-rate-limit.test.ts` (6),
+`src/lib/__tests__/slack-manifest.test.ts` (9, one of which keeps the Slack listing's descriptions and scopes in step with the generator). Each was proved by breaking the code: flipping the
+destructive rule failed 3, removing the limiter call failed 2.
+
+**Traps.**
+
+- `assertMcpEnabled` and the consent page ask whether **any** business has the MCP switched on,
+  not the caller's. Not changed here; a business that switched it off is not cut off while another
+  has it on.
+- The in-app Slack manifest copy block (`src/components/settings/integrations/slack-manifest.ts`)
+  is older than the generated one and lacks some scopes and events. Left alone; it should be
+  replaced by `slackManifestJson("gitwork")`.
+- The knowledge index stores up to 90 days of a linked client channel's Slack text (§373). Check
+  Slack's current API terms on stored message data before the Marketplace submission; the Slack
+  listing flags it.
+- Playwright must not be imported statically in `scripts/`: `tsconfig` includes every `.ts`, and
+  it isn't installed in the repo.
+
+**Each business's own MCP switch now counts.** Before this, `assertMcpEnabled` and the consent
+screen only asked whether *any* business had MCP switched on, so a business that switched it off
+kept its existing connections and could still connect new ones. Now `mcpEnabledFor(workspaceId)`
+(src/server/mcp/auth.ts) is checked for the connection's own business on every MCP call, at
+`/api/oauth/authorize` and on the consent screen. Switching it off cuts that business off at once
+and nobody else. Tested both ways in `mcp-access.test.ts`.
+
+**`/pricing` could not be opened.** §422 built `/pricing`, but `next.config.ts` still carried the
+July 2026 redirect sending `/pricing` to gitwork.co.uk, and redirects run before pages. The build
+listed the page and every test passed, but production answered 308. The redirect is gone, and
+`src/__tests__/redirects-shadow.test.ts` fails for any literal redirect source that a page also
+serves (checked: it fails with the old line back in).

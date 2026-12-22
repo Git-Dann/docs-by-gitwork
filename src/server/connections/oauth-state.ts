@@ -81,6 +81,22 @@ export async function consumeOAuthState(input: {
   return { workspaceId: row.workspaceId, payload: row.payload };
 }
 
+/**
+ * Where a finished connect round trip lands (§424): the welcome page when it started there,
+ * Settings otherwise. Only these two paths, so the state can never send anyone elsewhere.
+ */
+export const CONNECT_RETURN_PATHS = { settings: "/app/settings/integrations", welcome: "/app/welcome" } as const;
+
+/** `from` as a connect route reads it from its query: only "welcome" means anything. */
+export function connectFrom(value: string | null | undefined): "welcome" | undefined {
+  return value === "welcome" ? "welcome" : undefined;
+}
+
+export function connectReturnPath(payload: unknown): string {
+  const from = payload && typeof payload === "object" ? (payload as { from?: unknown }).from : undefined;
+  return from === "welcome" ? CONNECT_RETURN_PATHS.welcome : CONNECT_RETURN_PATHS.settings;
+}
+
 /** Where Foundry lives, for redirect URIs. The same base the Jira connect links use. */
 export function appBase(): string {
   return (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");

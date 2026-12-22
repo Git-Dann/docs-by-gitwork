@@ -44,10 +44,19 @@
 0 2 * * * /opt/apps/foundry/run-cron.sh docs-gdrive-backup >> /tmp/foundry-cron.log 2>&1
 0 3 * * * /opt/apps/foundry/run-cron.sh auto-archive-tasks >> /tmp/foundry-cron.log 2>&1
 30 3 * * * /opt/apps/foundry/run-cron.sh member-purge >> /tmp/foundry-cron.log 2>&1
+# Businesses whose 30 days' grace has run out are deleted, then their orphaned people (§420).
+15 4 * * * /opt/apps/foundry/run-cron.sh purge-businesses >> /tmp/foundry-cron.log 2>&1
+# Privacy retention (CLAUDE.md §425): spent sign-up/reset links, sign-in codes, old rate-limit rows.
+15 3 * * * /opt/apps/foundry/run-cron.sh privacy-retention >> /tmp/foundry-cron.log 2>&1
 0 6 * * * /opt/apps/foundry/run-cron.sh analytics-snapshot >> /tmp/foundry-cron.log 2>&1
 0 7 * * * /opt/apps/foundry/run-cron.sh embed-conversations >> /tmp/foundry-cron.log 2>&1
 # Dispatch's test questions on what's live (CLAUDE.md §364); a failure reaches Needs you.
 40 2 * * * /opt/apps/foundry/run-cron.sh dispatch-tests >> /tmp/foundry-cron.log 2>&1
+
+# Dispatch's Friday summary for each client (CLAUDE.md §395): at :00 and :30 past 15 and 16 UTC,
+# and the route writes only in the hour that is 4pm in the UK, so it follows the clocks. The :30
+# run retries any client whose call failed. Light tier, finished top-level task titles, board only.
+0,30 15,16 * * 5 /opt/apps/foundry/run-cron.sh client-week-summary >> /tmp/foundry-cron.log 2>&1
 
 # Working day
 0 8,13 * * * /opt/apps/foundry/run-cron.sh support-sync >> /tmp/foundry-cron.log 2>&1
@@ -63,6 +72,9 @@
 # Dispatch's library (CLAUDE.md §303): fetches again the links saved as sources of truth whose copy is
 # over a week old, at most 25 a run. A link that can't be fetched keeps its last good copy.
 50 4 * * * /opt/apps/foundry/run-cron.sh library-refresh >> /tmp/foundry-cron.log 2>&1
+# A business's own Slack and GitHub (CLAUDE.md §424): checked with the provider, and its Super Admins
+# told once per break when one needs reconnecting. Never Gitwork.
+20 7 * * * /opt/apps/foundry/run-cron.sh connection-health >> /tmp/foundry-cron.log 2>&1
 
 # Off-site, encrypted database backup (src/server/db-backup.ts). Does nothing until the
 # BACKUP_S3_* bucket and BACKUP_ENCRYPTION_KEY are set. Quiet hours, after the other dailies.

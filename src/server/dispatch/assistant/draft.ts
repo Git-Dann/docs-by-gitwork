@@ -8,11 +8,10 @@
  * is saved here; the caller shows the draft and the person decides.
  */
 
-import Anthropic from "@anthropic-ai/sdk";
+import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
-import { DISPATCH_MODELS } from "@/server/ai-provider";
-import { aiKeyFor } from "@/server/ai-keys";
-import { recordAiUsage, usageFromAnthropic } from "@/server/ai-usage";
+import { ASSISTANT_MODELS, ASSISTANT_PROVIDER_NAMES, NO_ASSISTANT_KEY, assistantModel, chooseAssistantProvider, type ModelTool } from "@/server/assistant-model";
+import { recordAiUsage } from "@/server/ai-usage";
 import { describeAiError } from "@/lib/ai-error-words";
 import { releaseLabel } from "@/lib/tasks/releases";
 import { isProductCard } from "@/lib/tasks/product-cards";
@@ -186,18 +185,19 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
 
   const ws = await prisma.workspace.findUnique({
     where: { id: user.workspaceId },
-    select: { anthropicApiKey: true, platformAiKeysAllowed: true, dispatchConfig: true },
+    select: { anthropicApiKey: true, openaiApiKey: true, geminiApiKey: true, aiProvider: true, platformAiKeysAllowed: true, dispatchConfig: true },
   });
-  const apiKey = aiKeyFor("ANTHROPIC", ws, "workspace");
-  if (!apiKey) return { kind: "unavailable", reason: "Dispatch needs an Anthropic key in Settings → Integrations." };
+  // Anthropic if there's a key, else OpenAI or Gemini (§397).
+  const chosen = chooseAssistantProvider(ws);
+  if (!chosen) return { kind: "unavailable", reason: `Dispatch ${NO_ASSISTANT_KEY}.` };
 
   const brief = draftBrief({ ...ctx, hint: req.hint?.trim() || null, clientName: scope.client.name, sources: await sourcesFor(scope) });
   const stored = ws?.dispatchConfig && typeof ws.dispatchConfig === "object" ? (ws.dispatchConfig as Record<string, unknown>) : {};
   const toolCtx = { conversationId: "", imagesLeft: 0, disabledSources: disabledSources(stored.disabledSources) };
   const allowed = new Set<string>(DRAFT_TOOL_NAMES);
-  const tools = toolDefinitionsNamed(DRAFT_TOOL_NAMES) as Anthropic.Beta.BetaToolUnion[];
-  const model = DISPATCH_MODELS.everyday;
-  const client = new Anthropic({ apiKey, maxRetries: 2 });
+  const tools = toolDefinitionsNamed(DRAFT_TOOL_NAMES) as ModelTool[];
+  const model = ASSISTANT_MODELS[chosen.provider].everyday;
+  const ai = assistantModel(chosen);
   const messages: Param[] = [{ role: "user", content: [{ type: "text", text: brief }] }];
   const sources = new Map<string, ToolSource>();
   let reply = "";
@@ -205,18 +205,18 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
   for (let round = 1; round <= DRAFT_MAX_ROUNDS; round++) {
     const lastRound = round === DRAFT_MAX_ROUNDS;
     const started = Date.now();
-    let final: Anthropic.Beta.BetaMessage;
+    let final: Awaited<ReturnType<typeof ai.step>>;
     try {
-      final = await client.beta.messages.create({
+      final = await ai.step({
         model,
-        max_tokens: DRAFT_MAX_OUTPUT_TOKENS,
+        maxTokens: DRAFT_MAX_OUTPUT_TOKENS,
         // Cached prefix: tools, then this exact text.
         system: [{ type: "text", text: DRAFT_SYSTEM_PROMPT, cache_control: { type: "ephemeral" } }],
         tools,
-        ...(lastRound ? { tool_choice: { type: "none" as const } } : {}),
+        toolChoiceNone: lastRound,
         messages,
-        thinking: { type: "disabled" },
-        output_config: { effort: "low" },
+        thinking: false,
+        effort: "low",
       });
     } catch (err) {
       const raw = err instanceof Error ? err.message : String(err);
@@ -225,36 +225,36 @@ export async function draftTaskField(user: EffectiveUser, req: DraftRequest): Pr
         workspaceId: user.workspaceId,
         userId: user.id,
         operation: "draft",
-        provider: "anthropic",
+        provider: chosen.provider.toLowerCase(),
         model,
         usage: { inputTokens: 0, outputTokens: 0, cachedInputTokens: 0 },
         latencyMs: Date.now() - started,
         success: false,
         errorKind: raw.slice(0, 120),
       });
-      return { kind: "unavailable", reason: describeAiError(raw) };
+      const words = describeAiError(raw);
+      return { kind: "unavailable", reason: chosen.provider === "ANTHROPIC" ? words : `${ASSISTANT_PROVIDER_NAMES[chosen.provider]}: ${words}` };
     }
     recordAiUsage({
       module: "DISPATCH",
       workspaceId: user.workspaceId,
       userId: user.id,
       operation: "draft",
-      provider: "anthropic",
+      provider: final.provider,
       model: final.model || model,
-      usage: usageFromAnthropic(final.usage),
+      usage: final.usage,
       latencyMs: Date.now() - started,
-      success: final.stop_reason !== "refusal",
+      success: final.stop !== "refusal",
     });
 
     reply = final.content
-      .filter((b): b is Anthropic.Beta.BetaTextBlock => b.type === "text")
-      .map((b) => b.text)
+      .map((b) => (b.type === "text" ? b.text : ""))
       .join("");
-    if (final.stop_reason === "refusal") return { kind: "not_enough", reason: "Dispatch couldn't write this one." };
-    if (final.stop_reason !== "tool_use") break;
+    if (final.stop === "refusal") return { kind: "not_enough", reason: "Dispatch couldn't write this one." };
+    if (final.stop !== "tool_use") break;
 
-    messages.push({ role: "assistant", content: final.content as Block[] });
-    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlock => b.type === "tool_use");
+    messages.push({ role: "assistant", content: final.content });
+    const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use");
     const outcomes = await Promise.all(
       calls.map((c) =>
         allowed.has(c.name)

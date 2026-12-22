@@ -7,6 +7,7 @@ import {
   ForbiddenError,
   canApproveBackstage,
   canManageExpenses,
+  canManageHr,
   canReviewExpenses,
 } from "@/server/auth/effective-user";
 import { isAtLeast, normalizeOverrides } from "@/types/auth";
@@ -37,6 +38,7 @@ import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import {
   assertLooksAfterLeaveOf,
   gitworkUserFilter,
+  isGitworkUser,
   leaveApproverUserIds,
   staffFactsByUser,
   staffOnlyView,
@@ -338,11 +340,22 @@ export async function createLeaveRequest(
   return dto;
 }
 
-async function notifyLeaveSubmitted(
+/**
+ * Where an approver acts on a request. Absolute, because a relative href in an email goes
+ * nowhere; it opens the approvals tab, and sign-in brings them back to it.
+ */
+export function approvalsUrl(): string {
+  return `${(process.env.NEXT_PUBLIC_APP_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "")}/app/backstage?area=approvals`;
+}
+
+export async function notifyLeaveSubmitted(
   workspaceId: string,
   lr: LeaveRequestDTO,
   excludeUserId: string,
 ): Promise<void> {
+  // Email only for Gitwork staff's leave. A developer's request still reaches the approvals
+  // queue and the bell; it just doesn't fill the approvers' inboxes (§410).
+  if (!(await isGitworkUser(workspaceId, excludeUserId))) return;
   const ids = await leaveApproverUserIds(workspaceId, excludeUserId);
   if (ids.length === 0) return;
   const approvers = (
@@ -359,7 +372,7 @@ async function notifyLeaveSubmitted(
       <p>${requester} requested leave.</p>
       <p><strong>${dates}</strong> · ${lr.workingDays} working ${lr.workingDays === 1 ? "day" : "days"} · ${lr.type.toLowerCase()}</p>
       ${reason}
-      <p><a href="/app/backstage">Open Backstage approvals →</a></p>
+      <p><a href="${approvalsUrl()}">Open Backstage approvals →</a></p>
     `,
   });
 }
@@ -550,7 +563,8 @@ export async function getLeaveAllowance(
   targetUserId?: string,
 ): Promise<LeaveAllowanceDTO> {
   const userId = targetUserId ?? user.id;
-  if (userId !== user.id && !canApproveBackstage(user)) {
+  // An approver, or HR (§402), sees someone else's allowance.
+  if (userId !== user.id && !canApproveBackstage(user) && !canManageHr(user)) {
     throw new ForbiddenError("Cannot view another user's allowance");
   }
   await assertLooksAfterLeaveOf(user, userId);
@@ -623,7 +637,8 @@ export async function getLeaveAllowance(
  * leave (an approver who looks after them), never their own unless they're an Admin.
  */
 export async function canSetLeaveAllowance(user: EffectiveUser, targetUserId: string): Promise<boolean> {
-  if (!canApproveBackstage(user)) return false;
+  // HR sets holiday days as well as approvers (§402): it's part of the employee record.
+  if (!canApproveBackstage(user) && !canManageHr(user)) return false;
   if (targetUserId === user.id) return isAtLeast(user.role, "ADMIN");
   try {
     await assertLooksAfterLeaveOf(user, targetUserId);
@@ -766,11 +781,14 @@ export async function createExpense(
   return dto;
 }
 
-async function notifyExpenseSubmitted(
+export async function notifyExpenseSubmitted(
   workspaceId: string,
   ex: ExpenseDTO,
   excludeUserId: string,
 ): Promise<void> {
+  // As with leave (§410): email only for Gitwork staff's expenses. A developer's still reaches
+  // the approvals queue and the bell.
+  if (!(await isGitworkUser(workspaceId, excludeUserId))) return;
   const approvers = await listExpenseReviewerEmails(workspaceId, excludeUserId);
   if (approvers.length === 0) return;
   const claimant = escapeHtml(ex.user.name ?? "A teammate");
@@ -785,7 +803,7 @@ async function notifyExpenseSubmitted(
       <p><strong>${ex.currency} ${ex.amount.toFixed(2)}</strong> · ${ex.category.toLowerCase()}${vendor}</p>
       <p>Date: ${ex.occurredOn.slice(0, 10)}</p>
       ${notes}
-      <p><a href="/app/backstage">Open Backstage approvals →</a></p>
+      <p><a href="${approvalsUrl()}">Open Backstage approvals →</a></p>
     `,
   });
 }

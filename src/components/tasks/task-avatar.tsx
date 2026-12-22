@@ -48,7 +48,7 @@ export function AssigneeStack({
       {shown.map((u, i) => (
         <span
           key={u.id}
-          className="rounded-full ring-2 ring-white"
+          className="inline-flex rounded-full ring-2 ring-[var(--surface-0)]"
           style={{ marginLeft: i === 0 ? 0 : -size * 0.3, zIndex: max - i }}
         >
           <TaskAvatar user={u} size={size} />

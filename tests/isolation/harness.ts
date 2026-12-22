@@ -87,6 +87,8 @@ function fill(param: string, before: string[], attacker: SideIds, victim: SideId
       if (["report", "badge/pulse", "public/pulse/report"].includes(parent)) return attacker.scanShareToken;
       if (parent === "public/heartbeat") return attacker.heartbeatToken;
       if (parent === "integration-connect") return attacker.integrationToken;
+      // A deletion export link (§420): signed, so any token we can make up must be refused.
+      if (parent === "workspace-export") return "iso-not-a-real-export-token";
       return null;
     }
     case "scanId":
@@ -199,6 +201,7 @@ const ID_BY_PARENT: Record<string, (v: SideIds) => string> = {
   "clients/*/integrations": (v) => v.integrationConnection,
   "clients/*/wiki/updates": (v) => v.weeklyUpdate,
   "platform/workspaces": (v) => v.workspace,
+  "platform/billing/workspaces": (v) => v.workspace,
   templates: (v) => v.template,
   "dispatch/conversations": (v) => v.dispatchConversation,
   "dispatch/actions": (v) => v.dispatchAction,

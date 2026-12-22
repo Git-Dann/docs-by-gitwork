@@ -10,6 +10,16 @@
  * Pure: no Prisma, no server imports, so the client hook and the tests use it directly.
  */
 
+import {
+  isBodyFontId,
+  isDocFontId,
+  isPressCover,
+  parseLetterhead,
+  type DocFontId,
+  type DocLetterhead,
+} from "@/lib/doc-theme";
+import type { PressCover } from "@/types/proposal";
+
 export interface WorkspaceLegalBranding {
   /** Registered company name, e.g. "Acme Studio Ltd". */
   legalName?: string;
@@ -57,6 +67,21 @@ export interface WorkspaceBranding {
   emailFooter?: string;
   /** Show "Powered by Foundry" on client-facing pages. Unset counts as yes. */
   poweredByFoundry?: boolean;
+
+  // ── Document theme (§423, src/lib/doc-theme.ts). Never read for Gitwork. ──
+  /** A face from `DOC_FONTS`, for headings and the cover title. */
+  docHeadingFont?: DocFontId;
+  /** A body face from `DOC_FONTS`. */
+  docBodyFont?: DocFontId;
+  /** `#RRGGBB`: eyebrows, the cover accent, links. Unset: the accent colour. */
+  docPrimaryHex?: string;
+  /** `#RRGGBB`: the dark cover's panel. */
+  docSecondaryHex?: string;
+  /** The Press cover a new document starts with. */
+  coverStyle?: PressCover;
+  /** A picture for the Blocks cover when a document has none of its own. */
+  coverImageUrl?: string;
+  letterhead?: DocLetterhead;
 }
 
 export const EMPTY_WORKSPACE_BRANDING: WorkspaceBranding = {
@@ -86,6 +111,7 @@ const OPTIONAL_STRING_KEYS = [
   "markUrl",
   "faviconUrl",
   "emailFooter",
+  "coverImageUrl",
 ] as const satisfies readonly (keyof WorkspaceBranding)[];
 
 export const HEX_COLOUR = /^#[0-9a-fA-F]{6}$/;
@@ -125,6 +151,16 @@ export function parseWorkspaceBranding(value: unknown): WorkspaceBranding {
   }
   if (typeof v.accentHex === "string" && HEX_COLOUR.test(v.accentHex)) out.accentHex = v.accentHex;
   if (typeof v.poweredByFoundry === "boolean") out.poweredByFoundry = v.poweredByFoundry;
+
+  // §423: the document theme. Anything not on the vetted lists is dropped, so a bad value can
+  // never reach a renderer.
+  if (isDocFontId(v.docHeadingFont)) out.docHeadingFont = v.docHeadingFont;
+  if (isBodyFontId(v.docBodyFont)) out.docBodyFont = v.docBodyFont;
+  if (typeof v.docPrimaryHex === "string" && HEX_COLOUR.test(v.docPrimaryHex)) out.docPrimaryHex = v.docPrimaryHex;
+  if (typeof v.docSecondaryHex === "string" && HEX_COLOUR.test(v.docSecondaryHex)) out.docSecondaryHex = v.docSecondaryHex;
+  if (isPressCover(v.coverStyle)) out.coverStyle = v.coverStyle;
+  const letterhead = parseLetterhead(v.letterhead);
+  if (letterhead) out.letterhead = letterhead;
 
   if (v.companyFooter && typeof v.companyFooter === "object" && !Array.isArray(v.companyFooter)) {
     const footer = v.companyFooter as Record<string, unknown>;

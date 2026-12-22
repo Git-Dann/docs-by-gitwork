@@ -17,4 +17,8 @@ vendor/**/dist-single
 npm-debug.log
 README.md
 docs/
+# …except Foundry's public legal pages (§425): /foundry/legal/<slug> renders these Markdown files
+# at build time, so the builder stage needs them. NOT docs/legal/internal/, which is never
+# published. legal-documents.test.ts checks this line is still here.
+!docs/legal/*.md
 scripts/

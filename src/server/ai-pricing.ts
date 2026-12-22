@@ -50,12 +50,20 @@ const PRICES: Record<string, ModelPrice> = {
   "gpt-4o": { input: 2.5, output: 10.0, cachedInput: 1.25 },
   "gpt-4.1-mini": { input: 0.4, output: 1.6, cachedInput: 0.1 },
   "gpt-4.1": { input: 2.0, output: 8.0, cachedInput: 0.5 },
+  // Dispatch and the phone on OpenAI (§397). Checked against OpenAI's model pages, 17 Dec 2026.
+  "gpt-5": { input: 1.25, output: 10.0, cachedInput: 0.125 },
+  "gpt-5-mini": { input: 0.25, output: 2.0, cachedInput: 0.025 },
   "text-embedding-3-small": { input: 0.02, output: 0, cachedInput: 0.02 },
   "text-embedding-3-large": { input: 0.13, output: 0, cachedInput: 0.13 },
   // Google
   "gemini-2.0-flash": { input: 0.1, output: 0.4, cachedInput: 0.025 },
   "gemini-1.5-flash": { input: 0.075, output: 0.3, cachedInput: 0.01875 },
   "gemini-1.5-pro": { input: 1.25, output: 5.0, cachedInput: 0.3125 },
+  // Dispatch and the phone on Gemini (§397). The "-latest" aliases move to Google's newest Flash
+  // and Pro, so these are the higher published rates (Flash's 2027 list price, Pro's from 1 Dec
+  // 2026): the budget's hard stop should err early, never late. Reviewed 17 Dec 2026.
+  "gemini-flash-latest": { input: 1.5, output: 7.5, cachedInput: 0.15 },
+  "gemini-pro-latest": { input: 4.0, output: 20.0, cachedInput: 0.4 },
   // The knowledge layer's embeddings for a Gemini-only business (§373).
   "gemini-embedding-001": { input: 0.15, output: 0, cachedInput: 0.15 },
   // Local / self-hosted — free

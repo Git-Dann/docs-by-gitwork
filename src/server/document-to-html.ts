@@ -16,6 +16,8 @@
  */
 
 import { safeUrl } from "@/lib/markdown";
+import type { WorkspaceIdentity } from "@/lib/workspace-identity";
+import type { DocTheme } from "@/lib/doc-theme";
 // The SAME parse and nesting the on-page renderer uses — see `markdown-lists.ts`. Only the drawing
 // differs (a string here, React nodes there), and that is the only thing that may differ.
 import {
@@ -450,7 +452,54 @@ export interface RenderedDocument {
 /**
  * Render a serialized document to a self-contained HTML string for Drive import → Google Doc.
  */
-export function renderDocumentToHtml(doc: ProposalDocument): RenderedDocument {
+/** Whose document it is (§423). Omitted, or Gitwork: the HTML exactly as before. */
+export interface RenderBrand {
+  identity?: WorkspaceIdentity | null;
+  theme?: DocTheme | null;
+}
+
+/** The backup's closing line: Gitwork's own wording, or the business's name. */
+export function backupFootnote(identity: WorkspaceIdentity | null | undefined): string {
+  if (!identity || identity.isGitwork) {
+    return "Backed up automatically from Foundry by Gitwork. Edits made here are not synced back.";
+  }
+  return `Backed up automatically from ${identity.productName} for ${identity.companyName}. Edits made here are not synced back.`;
+}
+
+/**
+ * Inline styles for a business's theme. Drive keeps inline CSS when it converts HTML to a Google
+ * Doc, and drops a `<style>` block, so the faces and colour go on the elements themselves.
+ */
+function themeStyles(theme: DocTheme | null | undefined): { body: string; heading: string } | null {
+  if (!theme) return null;
+  const colour = theme.primaryHex ? `color:${theme.primaryHex};` : "";
+  return {
+    body: `font-family:'${theme.bodyFont.family}', sans-serif;`,
+    heading: `font-family:'${theme.headingFont.family}', serif;${colour}`,
+  };
+}
+
+/**
+ * A signature block's stored `type` is "gitwork" for the supplier's side, and the backup prints
+ * the blocks as a table, so another business's copy would read "gitwork". Its copy says
+ * "supplier" instead; the stored value is not touched.
+ */
+function withSupplierLabels(doc: ProposalDocument): ProposalDocument {
+  return {
+    ...doc,
+    sections: doc.sections.map((section) => {
+      const data = section.data as unknown as { blocks?: Array<Record<string, unknown>> } | null;
+      if (!data || !Array.isArray(data.blocks)) return section;
+      const blocks = data.blocks.map((b) => (b && b.type === "gitwork" ? { ...b, type: "supplier" } : b));
+      return { ...section, data: { ...data, blocks } as unknown as typeof section.data };
+    }),
+  };
+}
+
+export function renderDocumentToHtml(source: ProposalDocument, brand: RenderBrand = {}): RenderedDocument {
+  const isGitwork = !brand.identity || brand.identity.isGitwork;
+  const doc = isGitwork ? source : withSupplierLabels(source);
+  const styles = isGitwork ? null : themeStyles(brand.theme);
   const title = backupDocTitle(doc);
 
   const metaBits = [
@@ -483,12 +532,16 @@ export function renderDocumentToHtml(doc: ProposalDocument): RenderedDocument {
     renderLinks(doc),
     renderCtas(doc),
     renderAssets(doc),
-    `<hr /><p><em>Backed up automatically from Foundry by Gitwork. Edits made here are not synced back.</em></p>`,
+    `<hr /><p><em>${escapeHtml(backupFootnote(brand.identity))}</em></p>`,
   ]
     .filter(Boolean)
     .join("\n");
 
-  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head><body>${body}</body></html>`;
+  const themedBody = styles
+    ? body.replace(/<h([1-4])>/g, `<h$1 style="${styles.heading}">`)
+    : body;
+  const bodyOpen = styles ? `<body style="${styles.body}">` : "<body>";
+  const html = `<!DOCTYPE html><html><head><meta charset="utf-8"><title>${escapeHtml(title)}</title></head>${bodyOpen}${themedBody}</body></html>`;
 
   return { title, html };
 }

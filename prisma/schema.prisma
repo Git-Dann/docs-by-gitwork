@@ -270,8 +270,19 @@ model User {
   /// The scopes Google actually granted, so a feature can say "not available yet" instead of failing.
   googleBusinessScopes       String[] @default([])
   googleBusinessConnectedAt  DateTime?
+  /// The Terms version this person last accepted (TERMS_VERSION in src/lib/legal.ts, §425), and when.
+  /// Null: never accepted through Foundry (Gitwork's own staff are never asked).
+  termsAcceptedVersion       String?
+  termsAcceptedAt            DateTime?
+  /// First time a signed-in request from this person carried Global Privacy Control (Sec-GPC: 1),
+  /// recorded as an opt-out of sale and sharing (§425). Foundry sells and shares nothing anyway.
+  privacyGpcAt               DateTime?
   teamMessagesAuthored  TeamMessage[]          @relation("TeamMessageAuthor")
   teamMessagesReceived  TeamMessageRecipient[] @relation("TeamMessageRecipient")
+  // §420: platform admins' notes about a business, and help requests and their replies
+  platformNotesAuthored  PlatformNote[]         @relation("PlatformNoteAuthor")
+  supportRequests        SupportRequest[]       @relation("SupportRequester")
+  supportRequestReplies  SupportRequestReply[]  @relation("SupportReplyAuthor")
 }
 
 // APNs device registrations. One row per (user, device).
@@ -343,8 +354,11 @@ model Workspace {
   pastDueSince                DateTime?
   stripeCustomerId            String?
   stripeSubscriptionId        String?
-  /// Seats last sent to Stripe for a per-seat plan.
+  /// Seats last sent to Stripe for a per-seat plan. For a LICENSED business (§422), the seats its
+  /// licence code allows, which is then its seat limit.
   billingSeats                Int?
+  /// A LICENSED business's licence runs until here (§422). Null with LICENSED: for good.
+  licensedUntil               DateTime?
   /// Onboarding (CLAUDE.md §274). false for every workspace that existed before it, Gitwork
   /// included, so none of them ever sees the welcome page, its emails or the member panel.
   /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
@@ -359,12 +373,29 @@ model Workspace {
   onboardingDismissedAt       DateTime?
   /// The sample client the welcome page added, so it can be removed in one click.
   onboardingSampleClientId    String?
+  /// HQ's "Getting set up" checklist was dismissed (§424). Never read for Gitwork.
+  setupChecklistDismissedAt   DateTime?
   /// Suspended by a platform admin (§368): set, the business is refused everywhere the workspace
   /// gate applies (src/server/workspaces/gate.ts), its members see "This business is suspended",
   /// and its scheduled jobs skip it. Gitwork's workspace can never be suspended.
   suspendedAt                 DateTime?
   /// Why, in the platform admin's words. Shown in the Platform console, never to the business.
   suspendedReason             String?
+  /// Deletion with a 30-day grace (§420). Set when a platform admin or the business's own Super
+  /// Admin asks for the business to be deleted: it is suspended at once, its owner is emailed an
+  /// export link, and /api/cron/purge-businesses deletes it after `deletionScheduledFor`. A
+  /// platform admin can restore it before then. Null on every workspace that isn't leaving.
+  deletionRequestedAt         DateTime?
+  deletionScheduledFor        DateTime?
+  deletionRequestedById       String?
+  /// The business's owner, when a platform admin has named one (§420). Null: the earliest
+  /// active Super Admin is the owner. Never read for Gitwork.
+  ownerUserId                 String?
+  /// The Terms version the business accepted when it signed up (§425), when, and by whom (a loose
+  /// User id). Null for Gitwork and for any business made before acceptance was recorded.
+  termsAcceptedVersion        String?
+  termsAcceptedAt             DateTime?
+  termsAcceptedById           String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")
@@ -603,6 +634,10 @@ model Workspace {
   /// Figma personal access token Dispatch reads the clients' designs with (§156). Written with
   /// storeSecret, read with readSecret; never sent to the browser.
   figmaToken String? @db.Text
+  // Platform admins' notes, support access and help requests (§420)
+  platformNotes               PlatformNote[]
+  supportGrants               SupportGrant[]
+  supportRequests             SupportRequest[]
 }
 
 /**
@@ -1380,6 +1415,15 @@ model WorkspaceClient {
   /// Hidden from the summary board. The board still reports how many are hidden, so it
   /// is never silently partial.
   summaryHidden  Boolean   @default(false)
+  /// Dispatch's Friday summary (§395): two or three plain sentences about the top-level tasks
+  /// finished Monday to Friday, written at 4pm UK by the client-week-summary cron. Board only;
+  /// never shown to the client. Null text with a week set = nothing was finished that week.
+  weekSummary      String?   @db.Text
+  weekSummaryAt    DateTime?
+  /// The Monday (yyyy-mm-dd, UK) the summary covers, so a week is written once.
+  weekSummaryWeek  String?
+  /// How many finished tasks it was written from.
+  weekSummaryTasks Int?
   createdAt                DateTime                  @default(now())
   updatedAt                DateTime                  @updatedAt
   workspace                Workspace                 @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
@@ -6973,7 +7017,31 @@ model StaffDocument {
   updatedAt      DateTime  @updatedAt
 
   @@index([workspaceId, recordId])
+  /// Earlier files, kept when HR replaces this one (§403). Deleted with the document.
+  versions       StaffDocumentVersion[]
+
   @@index([workspaceId, expiresOn])
+}
+
+/// An earlier file of a StaffDocument, kept when HR replaced it (§403). HR sees and opens these;
+/// the person sees only the current file. Stored the way every upload is (blob-storage.ts).
+model StaffDocumentVersion {
+  id           String        @id @default(cuid())
+  workspaceId  String
+  documentId   String
+  document     StaffDocument @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  filename     String
+  mime         String?
+  size         Int?
+  bytes        Bytes?
+  storageKey   String?
+  /// Who added this file (as StaffDocument.uploadedById was at the time).
+  uploadedById String?
+  /// When it stopped being the current file, and who replaced it.
+  replacedAt   DateTime      @default(now())
+  replacedById String?
+
+  @@index([workspaceId, documentId])
 }
 
 /// Pulse → AI search: the last sync of one workspace's report for one range (7, 28 or 90
@@ -7047,6 +7115,9 @@ enum WorkspaceBillingStatus {
   ACTIVE
   PAST_DUE
   CANCELED
+  /// Paid for by a licence code (§422): full access until `Workspace.licensedUntil` (or for good
+  /// when that is null), then 14 days' grace, then read-only.
+  LICENSED
 }
 
 /// A plan businesses can be on (Platform → Plans, CLAUDE.md §272). Global, managed by
@@ -7061,11 +7132,71 @@ model Plan {
   /// Workspace module ids (src/lib/workspace-modules.ts) a business on this plan gets.
   modules       String[]       @default([])
   trialDays     Int            @default(14)
+  /// The monthly price in minor units (pence), per seat or flat as `priceModel` says. Only for
+  /// Platform → Payments' MRR, so it works before Stripe is connected; Stripe's price still bills.
+  priceMonthly  Int?
+  /// ISO currency, lower case as Stripe writes it.
+  currency      String         @default("gbp")
   /// The plan a public sign-up starts on. One at most, enforced in code (no unique, §2).
   isDefault     Boolean        @default(false)
+  /// Shown on /pricing and in Settings → Billing's plan picker (§422).
+  public        Boolean        @default(false)
+  /// One or two sentences under the name on /pricing.
+  description   String?
+  /// The bullet points on /pricing, in order.
+  features      String[]       @default([])
+  /// Free text that replaces the worked-out price on /pricing, like "£12 per person a month".
+  displayPrice  String?
+  /// Sign-up for this plan goes through Stripe Checkout (card first). False: the no-card trial.
+  requiresCard  Boolean        @default(true)
+  /// Left to right on /pricing, lowest first.
+  sortOrder     Int            @default(0)
+  /// Drawn as the recommended plan on /pricing.
+  highlight     Boolean        @default(false)
   archivedAt    DateTime?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+}
+
+/// A licence code (CLAUDE.md §422, docs/setup/licences.md): sold outside Stripe, for example on a
+/// marketplace, and redeemed at sign-up or in Settings → Billing for a plan without a card. Only
+/// the SHA-256 of the code is stored; the code itself is shown once, when it is made.
+/// Foundry's own, like Plan: it belongs to no business until it is redeemed.
+model LicenceCode {
+  id             String    @id @default(cuid())
+  /// SHA-256 of the normalised code (upper case, no spaces). One per code, enforced in code (no unique, §2).
+  codeHash       String
+  /// The first four characters after FNDY-, so a code can be recognised in a list.
+  codePrefix     String
+  planId         String
+  /// Seats the licence allows. Null: the plan's own seat limit.
+  seats          Int?
+  /// How long a redemption lasts. Null: for good.
+  months         Int?
+  maxRedemptions Int       @default(1)
+  redemptions    Int       @default(0)
+  /// The code can't be redeemed after this.
+  expiresAt      DateTime?
+  note           String?
+  createdById    String
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([codeHash])
+  @@index([createdAt])
+}
+
+/// One use of a licence code by a business (§422).
+model LicenceRedemption {
+  id            String    @id @default(cuid())
+  codeId        String
+  workspaceId   String
+  redeemedById  String?
+  licensedUntil DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([codeId])
+  @@index([workspaceId])
 }
 
 /// A Stripe webhook event already handled. The id is Stripe's own event id, so a retried
@@ -7074,6 +7205,118 @@ model StripeEvent {
   id          String   @id
   type        String
   processedAt DateTime @default(now())
+}
+
+/// Platform → Payments (CLAUDE.md §421): a business's Stripe invoice, copied from Stripe's
+/// webhooks or a sync. Amounts in minor units. One row per Stripe id, enforced in code (no unique, §2).
+model BillingInvoice {
+  id              String    @id @default(cuid())
+  workspaceId     String
+  stripeInvoiceId String
+  number          String?
+  /// draft | open | paid | uncollectible | void
+  status          String
+  currency        String
+  subtotal        Int       @default(0)
+  discount        Int       @default(0)
+  tax             Int       @default(0)
+  total           Int       @default(0)
+  amountPaid      Int       @default(0)
+  amountDue       Int       @default(0)
+  amountRefunded  Int       @default(0)
+  periodStart     DateTime?
+  periodEnd       DateTime?
+  hostedUrl       String?
+  pdfUrl          String?
+  stripeCreatedAt DateTime
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @updatedAt
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeInvoiceId])
+  @@index([status, stripeCreatedAt])
+}
+
+/// A charge on a business's card (§421). `invoiceId` is our BillingInvoice id when known.
+model BillingPayment {
+  id                    String   @id @default(cuid())
+  workspaceId           String
+  invoiceId             String?
+  stripeChargeId        String
+  stripePaymentIntentId String?
+  amount                Int
+  amountRefunded        Int      @default(0)
+  currency              String
+  /// succeeded | failed | pending | refunded | partially_refunded | disputed
+  status                String
+  failureReason         String?
+  cardBrand             String?
+  cardLast4             String?
+  stripeCreatedAt       DateTime
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeChargeId])
+  @@index([status, stripeCreatedAt])
+}
+
+/// Money given back on a payment (§421). `byUserId` is the platform admin who asked, when it was us.
+model BillingRefund {
+  id              String   @id @default(cuid())
+  workspaceId     String
+  paymentId       String
+  stripeRefundId  String
+  amount          Int
+  reason          String?
+  note            String?
+  byUserId        String?
+  stripeCreatedAt DateTime
+  createdAt       DateTime @default(now())
+
+  @@index([workspaceId, stripeCreatedAt])
+  @@index([stripeRefundId])
+  @@index([paymentId])
+}
+
+/// A Stripe coupon and its promotion code (§421). Foundry-wide, not one business's.
+model BillingCoupon {
+  id                    String    @id @default(cuid())
+  stripeCouponId        String
+  stripePromotionCodeId String?
+  code                  String
+  name                  String
+  percentOff            Float?
+  amountOff             Int?
+  currency              String?
+  /// once | repeating | forever
+  duration              String
+  durationInMonths      Int?
+  maxRedemptions        Int?
+  timesRedeemed         Int       @default(0)
+  expiresAt             DateTime?
+  archivedAt            DateTime?
+  createdById           String
+  createdAt             DateTime  @default(now())
+
+  @@index([code])
+  @@index([stripeCouponId])
+}
+
+/// A business's billing timeline in words (§421): status changes from Stripe and every action
+/// a platform admin took, with the amount when there is one.
+model BillingEvent {
+  id          String   @id @default(cuid())
+  workspaceId String
+  kind        String
+  summary     String
+  amount      Int?
+  byUserId    String?
+  data        Json?
+  createdAt   DateTime @default(now())
+
+  @@index([workspaceId, createdAt])
+  @@index([kind, createdAt])
 }
 
 /// A public sign-up waiting for its email to be confirmed (src/server/billing/signup.ts).
@@ -7592,6 +7835,9 @@ model WorkspaceConnection {
   connectedAt   DateTime?
   lastCheckedAt DateTime?
   lastError     String?                     @db.Text
+  /// When the business's Super Admins were told this connection needs reconnecting (§424).
+  /// Cleared when it is connected again, so a second break alerts once more.
+  alertedAt     DateTime?
   createdAt     DateTime                    @default(now())
   updatedAt     DateTime                    @updatedAt
 
@@ -7656,4 +7902,108 @@ model StudioTemplate {
 
   @@index([workspaceId, clientId])
   @@index([workspaceId, clientId, kind])
+}
+
+// ── Businesses: notes, support access and help requests (§420) ──────────────────────────
+
+/// A platform admin's note about a business. Platform data ABOUT the business: never shown to
+/// it, left out of its export (workspace-scope.ts EXPORT_SKIPPED_MODELS), deleted with it.
+model PlatformNote {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  authorId    String?
+  author      User?     @relation("PlatformNoteAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  body        String    @db.Text
+  pinned      Boolean   @default(false)
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([workspaceId, pinned, createdAt])
+}
+
+/// A business's consent for Foundry support to look at it, read-only, until `expiresAt`
+/// (src/server/support-access). Granted and revoked by the business's own Super Admins.
+model SupportGrant {
+  id          String    @id @default(cuid())
+  workspaceId String
+  workspace   Workspace @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  grantedById String
+  reason      String?
+  createdAt   DateTime  @default(now())
+  expiresAt   DateTime
+  revokedAt   DateTime?
+  revokedById String?
+
+  @@index([workspaceId, expiresAt])
+}
+
+enum SupportRequestStatus {
+  OPEN
+  WAITING
+  DONE
+}
+
+/// "Get help": a question from someone at a business to Foundry support (§420).
+model SupportRequest {
+  id          String                @id @default(cuid())
+  workspaceId String
+  workspace   Workspace             @relation(fields: [workspaceId], references: [id], onDelete: Cascade)
+  userId      String
+  user        User                  @relation("SupportRequester", fields: [userId], references: [id], onDelete: Cascade)
+  subject     String
+  body        String                @db.Text
+  status      SupportRequestStatus  @default(OPEN)
+  createdAt   DateTime              @default(now())
+  updatedAt   DateTime              @updatedAt
+  replies     SupportRequestReply[]
+
+  @@index([workspaceId, createdAt])
+  @@index([status, updatedAt])
+}
+
+model SupportRequestReply {
+  id           String         @id @default(cuid())
+  requestId    String
+  request      SupportRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+  authorId     String?
+  author       User?          @relation("SupportReplyAuthor", fields: [authorId], references: [id], onDelete: SetNull)
+  fromPlatform Boolean        @default(false)
+  body         String         @db.Text
+  createdAt    DateTime       @default(now())
+
+  @@index([requestId, createdAt])
+}
+
+/// A person's data-protection request (§425): access, deletion, correction, an opt-out, or anything
+/// else. Made from Settings → Account (Delete my account), the public form at
+/// /foundry/legal/privacy-request, a Global Privacy Control signal, or logged by hand from an email.
+/// Worked by platform admins at /app/platform/privacy. `dueAt` is one month (UK/EU GDPR); the CCPA
+/// allows 45 days, so the shorter one is used for everyone. Kept after it is closed, as the record
+/// that it was answered. Loose ids, no relations; kind/source/status are checked in
+/// src/lib/privacy-requests.ts.
+model PrivacyRequest {
+  id          String    @id @default(cuid())
+  userId      String?
+  email       String
+  workspaceId String?
+  /// ACCESS | DELETE | CORRECT | OPT_OUT | OTHER
+  kind        String
+  /// ACCOUNT | FORM | GPC | EMAIL
+  source      String
+  /// OPEN | IN_PROGRESS | DONE | REFUSED
+  status      String    @default("OPEN")
+  dueAt       DateTime
+  details     String?   @db.Text
+  /// The platform admin's notes: what was done, or why it was refused.
+  resolution  String?   @db.Text
+  handledById String?
+  closedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, dueAt])
+  @@index([userId])
+  @@index([email])
+  @@index([workspaceId])
 }

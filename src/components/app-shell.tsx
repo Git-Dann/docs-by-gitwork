@@ -10,9 +10,9 @@ import {
   IdentificationIcon,
   ChevronUpDownIcon,
   Cog8ToothIcon,
+  LifebuoyIcon,
   DocumentTextIcon,
   HomeModernIcon,
-  LifebuoyIcon,
   ServerStackIcon,
   SignalIcon,
   SwatchIcon,
@@ -48,6 +48,8 @@ import { useQuery } from "@tanstack/react-query";
 import { AiSpendCard } from "@/components/ai-spend-card";
 import { ThemeSoundToggle, ThemeToggle } from "@/components/theme-toggle";
 import { Modal } from "@/components/ui/modal";
+import { GetHelpDialog } from "@/components/help/get-help-dialog";
+import { isHomeWorkspaceSlug } from "@/lib/workspace-gate";
 import { NotificationBell } from "@/components/notifications/notification-bell";
 import { DispatchButton, DispatchPanel } from "@/components/dispatch/dispatch-panel";
 import { UpdateWatcher } from "@/components/update-watcher";
@@ -828,6 +830,9 @@ function ProfileMenu({
    *  Settings — one slip away from the thing people actually meant to click. */
   const [confirmSignOut, setConfirmSignOut] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  // "Get help" (§420): Foundry support for a business. Never in Gitwork's own workspace.
+  const [helpOpen, setHelpOpen] = useState(false);
+  const canGetHelp = !!account?.workspaceSlug && !isHomeWorkspaceSlug(account.workspaceSlug);
 
   // Fetch team members so we can show real admin users in the preview switcher
   const { data: teamData } = useQuery({
@@ -1113,6 +1118,19 @@ function ProfileMenu({
               <Cog8ToothIcon className="h-4.5 w-4.5 shrink-0 text-[var(--text-4)]" style={{ width: 18, height: 18 }} />
               Settings
             </Link>
+            {canGetHelp ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setOpen(false);
+                  setHelpOpen(true);
+                }}
+                className="flex w-full items-center gap-3 rounded-[6px] px-3 py-2.5 text-sm font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)]"
+              >
+                <LifebuoyIcon className="h-4.5 w-4.5 shrink-0 text-[var(--text-4)]" style={{ width: 18, height: 18 }} />
+                Get help
+              </button>
+            ) : null}
             <button
               type="button"
               onClick={() => {
@@ -1129,6 +1147,8 @@ function ProfileMenu({
           </div>
         </div>
       ) : null}
+
+      {canGetHelp ? <GetHelpDialog open={helpOpen} onClose={() => setHelpOpen(false)} /> : null}
 
       {/* Outside the `open &&` above on purpose: clicking Sign out closes the menu,
           and a dialog nested inside it would unmount on the same click. */}

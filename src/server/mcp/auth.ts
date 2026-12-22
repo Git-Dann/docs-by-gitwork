@@ -42,7 +42,18 @@ export async function validateMcpBearer(req: Request): Promise<EffectiveUser | n
     select: { workspaceId: true, revokedAt: true },
   });
   if (!connection || connection.revokedAt) return null;
+  // The business's own MCP switch (§426), checked on every call: a business that turns MCP
+  // off in Settings → MCP cuts off its existing connections at once, whatever other
+  // businesses have chosen.
+  if (!(await mcpEnabledFor(connection.workspaceId))) return null;
   return resolveMcpActor(validated.user.id, connection.workspaceId);
+}
+
+/** Whether this one business has MCP switched on (Settings → MCP). */
+export async function mcpEnabledFor(workspaceId: string | null | undefined): Promise<boolean> {
+  if (!workspaceId) return false;
+  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { mcpEnabled: true } });
+  return ws?.mcpEnabled === true;
 }
 
 /**

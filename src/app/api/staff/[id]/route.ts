@@ -3,14 +3,15 @@
  *       plus the employment tier when the viewer may see it. Personal details are a separate,
  *       logged request (./personal).
  * PATCH /api/staff/[id] — a Staff record's directory details (job title, department, type,
- *       start, manager, preferred name, pronouns). Needs `code.manage`.
+ *       start, manager, preferred name, pronouns). `code.manage` or HR (`hr.manage`, §402); the
+ *       developer switch and removing a GitHub handle are `code.manage` only.
  * DELETE /api/staff/[id] — delete a record made by mistake. Refused for anyone with
  *       history (a login, placements, developer reviews): archive them instead.
  */
 
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
-import { assertCan, canManageCode, requireAuthedUser } from "@/server/auth/effective-user";
+import { ForbiddenError, assertCan, canEditStaffDirectory, canManageCode, requireAuthedUser } from "@/server/auth/effective-user";
 import { updateStaffDetails } from "@/server/staff";
 import { deleteRecord, getStaffProfile } from "@/server/hr/profile";
 import { recordAuditEntry } from "@/server/audit-log";
@@ -45,9 +46,16 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
 export async function PATCH(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
     const user = await requireAuthedUser(request);
-    assertCan(user, canManageCode, "manage Staff");
+    assertCan(user, canEditStaffDirectory, "edit staff details");
     const { id } = await params;
-    await updateStaffDetails(user.workspaceId, id, updateSchema.parse(await request.json()));
+    const input = updateSchema.parse(await request.json());
+    if (!canManageCode(user)) {
+      // HR without `code.manage` (§402): the details, not the developer side. The form sends
+      // the developer switch unchanged with every save, so it's dropped rather than refused.
+      if (input.removeGithubHandle) throw new ForbiddenError("Removing a GitHub handle needs Edit staff records");
+      delete input.isDeveloper;
+    }
+    await updateStaffDetails(user.workspaceId, id, input);
     return apiOk({ ok: true });
   } catch (error) {
     return fromError(error);

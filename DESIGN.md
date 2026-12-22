@@ -530,6 +530,9 @@ Every Backstage tab (Calendar, Leave, Expenses, Approvals) is a full module surf
 - The weekday header row and the 6×7 day grid render as **one joined card** — a single `{rounded.lg}` bordered container with the weekday strip and grid divided by a hairline, never separated by a gap. (A `space-y` gap between them is a bug — they must read as one instrument face.)
 - Day cells: `min-h-[100px]`, `{colors.surface-raised}` face; out-of-month and weekend cells drop to `{colors.canvas}`. Today's date number sits in a `{colors.primary}` filled circle (one of the few sanctioned `{rounded.full}` uses, alongside status dots).
 
+**Day details (§404)**
+- The grid takes the card's full width. Clicking a day opens what's on it in a **flyover**: a `w-80` panel over the calendar, beside the day on whichever side has room (right first), level with its row, and from the row's bottom edge in the lower half. Elevation 3 (`--shadow-lg`), a close ×; Escape, a click outside or clicking the day again closes it. Below `lg` there is no flyover: the selected day's details sit under the grid.
+
 **Leave pills & holiday chips**
 - Leave bars are colour-coded by type — Annual (`{colors.primary}` family), Sick (`{colors.warning}`), Unpaid (`{colors.steel}`), Other (violet). Half-days render as half-opacity pills. Cap at 3 per cell, then `+N more`.
 - Public/religious holidays show as a small sky-tinted chip with a globe glyph + the country code (e.g. `PK`), titled with the full holiday name.

@@ -117,8 +117,12 @@ and `/api/staff/document-settings`.
 - **Files** are checked by their contents, not their name (the Launchpad rules, 10 MB), stored like
   every other upload (`placeUpload`), served as attachments with nosniff and a sandboxing CSP. A
   file already in Drive can be attached by link instead (HR only; https Drive/Docs links only).
-- **Logged:** every open by someone other than the person, and every add, check and delete.
-  Names the document type, never its contents.
+- **Replacing a file** (HR only, §403) keeps the old one as an earlier version
+  (`StaffDocumentVersion`), which only HR sees and opens, from the row's history line. Title,
+  type, expiry and who can see it don't change. Earlier versions are deleted with the document.
+- **Logged:** every open by someone other than the person, and every add, replace, check and
+  delete. Names the document type, never its contents. Changing a title, expiry or who can see a
+  document is not logged.
 - **Google Drive copy** (Document settings, off by default): each file is copied after the
   response into a "Foundry HR" folder with one folder per person, in the workspace owner's Drive
   (`resolveWorkspaceGoogleAccount`, now shared with the Docs backup). Best-effort: a failure is
@@ -187,6 +191,19 @@ the developer's `Candidate` row), so nothing moved in the data.
   meanwhile). Old links and bookmarks keep working. Client detail's team links go straight to Staff.
 - **Delete changes for team members:** it follows Staff's rules now (no login, no placements, no
   analysis; otherwise archive), where the old page deleted any developer outright.
+
+## Over MCP (§405, §406)
+
+Everything on the Staff and Backstage pages can be done from Claude through the MCP:
+`src/server/mcp/people-tools.ts` (leave, the team calendar, the roster, directory and employment
+edits, asking for a document, HR's reminders), `hr-tools.ts` (adding, archiving, merging and
+deleting records, activity, the access log, documents, suppliers, document settings, public
+pages, your own developer details) and `backstage-tools.ts` (absences and cover, expenses,
+staffing alerts, approvers, the morning post, the delivery timeline, calendars, holidays). Each runs as the person through the same functions as the page, so the tiers above and the
+"who HR looks after" rule (§380) hold unchanged, and employment changes are logged the same way.
+
+**The sensitive tier is not on the MCP at all, and nor are document files.** No tool reads or
+writes them, and `people-tools.test.ts` and `hr-tools.test.ts` fail if one does. It stays on the Staff page, behind Show and the log.
 
 ## Next
 

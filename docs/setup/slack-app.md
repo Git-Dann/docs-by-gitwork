@@ -60,15 +60,20 @@ Then run the deploy: GitHub → **Actions → Build, Push & Deploy → Run workf
 deploy copies the three keys onto the server.
 
 ## 5. Check it works
-1. In a test business (not Gitwork), open **Settings → Integrations → Slack** and click
-   **Add to Slack**.
+1. In a test business (not Gitwork), open **Settings → Integrations**. On the **Slack** card,
+   click **Connect**.
 2. Pick a Slack workspace you own and click **Allow**.
-3. You land back in Foundry with Slack shown as connected, naming the Slack workspace.
+3. You land back in Foundry with the card saying "Connected to <your Slack>'s Slack". Once
+   Foundry posts to channels it adds "· 3 channels".
 4. In that Slack workspace, invite the bot to a channel (`/invite @Foundry`) and mention it. It
    should answer.
 
-If **Add to Slack** is greyed out with "Slack isn't set up on this server yet", step 4 hasn't
-reached the server: check the three secrets and re-run the deploy.
+If the Slack card says **Not available yet**, step 4 hasn't reached the server: check the three
+secrets and re-run the deploy.
+
+To disconnect, click **Disconnect** on the card and confirm. If someone removes the app from inside
+Slack instead, the card says "Needs reconnecting" and the business's Super Admins get one alert;
+**Reconnect** on the card puts it back.
 
 ## 6. Optional: list it in the Slack Marketplace
 Only worth it once you want businesses to find Foundry from inside Slack. Slack reviews every
@@ -106,10 +111,15 @@ use these answers:
 | `commands` | For the `/desk` command |
 
 **Data handling answers:** Foundry stores the bot token encrypted, per customer. It reads only
-channels the bot is in, plus direct messages to it, and keeps message text only as long as
-needed to answer. It never shares data between customers. Data is hosted in the UK.
+channels the bot is in, plus direct messages to it. For a client's internal channel linked to
+that client in Foundry, it indexes the last 90 days of message text so the assistant can search
+it (§373), and removes it when the channel is unlinked or Slack is disconnected. It never shares
+data between customers. Data is hosted in the UK. The full answers for the Marketplace review are
+in [`docs/marketplaces/slack/listing.md`](../marketplaces/slack/listing.md).
 
 ## Later changes
-Change scopes or URLs in `docs/slack-app-manifest.multi.json` in a PR, then paste the new manifest
+Change scopes or URLs in `src/lib/slack-manifest.ts` (each scope with its reason), run
+`npx tsx scripts/slack-manifest.ts --write` to regenerate `docs/slack-app-manifest*.json` (a test
+fails if they differ), merge, then paste the new manifest
 into **App Manifest** in the Slack app settings. ⚠️ New scopes only reach a business after it
 reinstalls (clicks Add to Slack again); Slack never adds scopes to an existing token.

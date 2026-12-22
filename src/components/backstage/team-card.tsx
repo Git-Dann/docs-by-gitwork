@@ -24,10 +24,13 @@ export function TeamCard({
   number,
   canApprove,
   onOpen,
+  className,
 }: {
   number: string;
   canApprove: boolean;
   onOpen: (area: BackstageArea) => void;
+  /** The overview's column span in its single row. */
+  className?: string;
 }) {
   const [absencesOpen, setAbsencesOpen] = useState(false);
 
@@ -42,11 +45,10 @@ export function TeamCard({
 
   return (
     <>
-      {/* Two columns from `xl`: it is already drawn as two halves, so it reads as
-          a double tile rather than a stretched one, and it is what makes the
-          bento row come out exactly full. Below `xl` the grid is two columns and
-          every card is one unit, so spanning there would leave a hole. */}
-      <div className="flex min-h-[150px] flex-col overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-white xl:col-span-2">
+      {/* Two columns in the overview's single row (`className`, from the overview, which knows
+          the width it happens at): it is already drawn as two halves, and it makes the row
+          come out exactly full. In two columns it is one unit, like every card. */}
+      <div className={`flex min-h-[150px] flex-col overflow-hidden rounded-[10px] border border-[var(--border-2)] bg-white ${className ?? ""}`}>
         <div className="flex h-9 shrink-0 items-center border-b border-[var(--border-2)] px-4">
           <span className="widget-header__label">
             <span className="widget-header__label--number">{number}</span>
@@ -67,7 +69,7 @@ export function TeamCard({
             <button
               type="button"
               onClick={() => onOpen("approvals")}
-              className="group flex flex-col justify-center gap-1 p-4 text-left transition hover:bg-[var(--surface-1)]"
+              className="group flex flex-col justify-start gap-1.5 p-4 pt-5 text-left transition hover:bg-[var(--surface-1)]"
             >
               <Figure value={waiting} unit="waiting" />
               <span className="flex items-center gap-1 text-xs text-[var(--text-3)]">
@@ -81,7 +83,7 @@ export function TeamCard({
           <button
             type="button"
             onClick={() => setAbsencesOpen(true)}
-            className="group flex flex-1 flex-col justify-center gap-1 p-4 text-left transition hover:bg-[var(--surface-1)]"
+            className="group flex flex-1 flex-col justify-start gap-1.5 p-4 pt-5 text-left transition hover:bg-[var(--surface-1)]"
           >
             <Figure value={out} unit="out today" />
             <span className="flex items-center gap-1 text-xs text-[var(--text-3)]">

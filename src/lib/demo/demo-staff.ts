@@ -259,14 +259,14 @@ const demoDocs = new Map<string, StaffDocumentRecord[]>([
   [
     "r2",
     [
-      { id: "d1", type: "CONTRACT", title: "Contract", status: "ON_FILE", visibility: "PERSON_HR", filename: "tom-okafor-contract.pdf", size: 182_000, link: null, hasFile: true, expiresOn: null, note: null, uploadedBySelf: false, createdAt: "2021-09-01T09:00:00.000Z", drive: { state: "copied", error: null } },
-      { id: "d2", type: "RIGHT_TO_WORK", title: "Right to work", status: "ON_FILE", visibility: "PERSON_HR", filename: "passport.jpg", size: 640_000, link: null, hasFile: true, expiresOn: new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), note: null, uploadedBySelf: false, createdAt: "2021-09-01T09:00:00.000Z", drive: { state: "copied", error: null } },
-      { id: "d3", type: "NDA", title: "NDA", status: "TO_CHECK", visibility: "PERSON_HR", filename: "nda-signed.pdf", size: 98_000, link: null, hasFile: true, expiresOn: null, note: null, uploadedBySelf: true, createdAt: new Date().toISOString(), drive: { state: "failed", error: "Nobody in this workspace has connected Google." } },
+      { id: "d1", type: "CONTRACT", title: "Contract", status: "ON_FILE", visibility: "PERSON_HR", filename: "tom-okafor-contract.pdf", size: 182_000, link: null, hasFile: true, expiresOn: null, note: null, uploadedBySelf: false, createdAt: "2021-09-01T09:00:00.000Z", drive: { state: "copied", error: null }, history: { version: 2, replacedAt: "2024-04-01T09:00:00.000Z", replacedBy: "Priya Shah", earlier: [{ id: "v1", filename: "tom-okafor-contract-2021.pdf", size: 176_000, addedAt: "2021-09-01T09:00:00.000Z", addedBy: "Priya Shah" }] } },
+      { id: "d2", type: "RIGHT_TO_WORK", title: "Right to work", status: "ON_FILE", visibility: "PERSON_HR", filename: "passport.jpg", size: 640_000, link: null, hasFile: true, expiresOn: new Date(Date.now() + 20 * 86_400_000).toISOString().slice(0, 10), note: null, uploadedBySelf: false, createdAt: "2021-09-01T09:00:00.000Z", drive: { state: "copied", error: null }, history: null },
+      { id: "d3", type: "NDA", title: "NDA", status: "TO_CHECK", visibility: "PERSON_HR", filename: "nda-signed.pdf", size: 98_000, link: null, hasFile: true, expiresOn: null, note: null, uploadedBySelf: true, createdAt: new Date().toISOString(), drive: { state: "failed", error: "Nobody in this workspace has connected Google." }, history: null },
     ],
   ],
   [
     "r3",
-    [{ id: "d4", type: "NDA", title: "NDA", status: "ON_FILE", visibility: "PERSON_HR", filename: null, size: null, link: "https://drive.google.com/file/d/demo/view", hasFile: false, expiresOn: null, note: null, uploadedBySelf: false, createdAt: "2025-03-01T09:00:00.000Z", drive: null }],
+    [{ id: "d4", type: "NDA", title: "NDA", status: "ON_FILE", visibility: "PERSON_HR", filename: null, size: null, link: "https://drive.google.com/file/d/demo/view", hasFile: false, expiresOn: null, note: null, uploadedBySelf: false, createdAt: "2025-03-01T09:00:00.000Z", drive: null, history: null }],
   ],
 ]);
 
@@ -287,11 +287,25 @@ function resolveDemoDocuments(pathname: string, method: string, body: unknown): 
     if (method === "PATCH") docSettings = parseHrDocumentSettings(body);
     return docSettings;
   }
-  const one = pathname.match(/^\/api\/staff\/documents\/([^/]+)(?:\/(drive))?$/);
+  const one = pathname.match(/^\/api\/staff\/documents\/([^/]+)(?:\/(drive|file))?$/);
   if (one) {
     for (const [recordId, list] of demoDocs) {
       const d = list.find((x) => x.id === one[1]);
       if (!d) continue;
+      if (one[2] === "file" && method === "POST") {
+        // Replace the file (§403): the old one becomes an earlier version.
+        const file = body instanceof FormData ? body.get("file") : null;
+        if (!(file instanceof File) || !d.filename) return { error: "Only a file can be replaced", __status: 400 };
+        const now = new Date().toISOString();
+        const earlier = [
+          { id: `v${++docSeq}`, filename: d.filename, size: d.size, addedAt: d.history?.replacedAt ?? d.createdAt, addedBy: null },
+          ...(d.history?.earlier ?? []),
+        ];
+        Object.assign(d, { filename: file.name, size: file.size, status: "ON_FILE", note: null, uploadedBySelf: false });
+        d.history = { version: earlier.length + 1, replacedAt: now, replacedBy: "Priya Shah", earlier };
+        log(recordId, "ADD_DOCUMENT", `${STAFF_DOCUMENT_LABEL[d.type]}: replaced (v${d.history.version})`);
+        return d;
+      }
       if (one[2] === "drive") {
         d.drive = { state: "copied", error: null };
         return { ok: true };
@@ -321,7 +335,7 @@ function resolveDemoDocuments(pathname: string, method: string, body: unknown): 
     body instanceof FormData ? Object.fromEntries([...body.entries()].filter(([, v]) => typeof v === "string")) : ((body ?? {}) as Record<string, unknown>);
   if (m[2] === "request") {
     if (!isStaffDocumentType(fields.type)) return { error: "Choose what kind of document to ask for", __status: 400 };
-    const d: StaffDocumentRecord = { id: `d${++docSeq}`, type: fields.type, title: STAFF_DOCUMENT_LABEL[fields.type], status: "REQUESTED", visibility: "PERSON_HR", filename: null, size: null, link: null, hasFile: false, expiresOn: null, note: null, uploadedBySelf: false, createdAt: new Date().toISOString(), drive: null };
+    const d: StaffDocumentRecord = { id: `d${++docSeq}`, type: fields.type, title: STAFF_DOCUMENT_LABEL[fields.type], status: "REQUESTED", visibility: "PERSON_HR", filename: null, size: null, link: null, hasFile: false, expiresOn: null, note: null, uploadedBySelf: false, createdAt: new Date().toISOString(), drive: null, history: null };
     demoDocs.set(p.recordId!, [d, ...list]);
     return d;
   }
@@ -348,6 +362,7 @@ function resolveDemoDocuments(pathname: string, method: string, body: unknown): 
     uploadedBySelf: false,
     createdAt: new Date().toISOString(),
     drive: file instanceof File ? { state: docSettings.driveEnabled ? "copied" : "off", error: null } : null,
+    history: null,
   };
   demoDocs.set(p.recordId!, [d, ...list.filter((x) => !(x.status === "REQUESTED" && x.type === d.type))]);
   log(p.recordId!, "ADD_DOCUMENT", STAFF_DOCUMENT_LABEL[d.type]);

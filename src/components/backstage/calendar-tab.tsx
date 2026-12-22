@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   CalendarDaysIcon,
   ChevronLeftIcon,
@@ -8,6 +8,7 @@ import {
   FlagIcon,
   GlobeAltIcon,
   UsersIcon,
+  XMarkIcon,
 } from "@heroicons/react/24/outline";
 import {
   useBackstageCalendar,
@@ -19,9 +20,11 @@ import {
 import { usePermissions } from "@/hooks/use-permissions";
 import { BackstagePanel } from "@/components/backstage/panel";
 import { cn } from "@/lib/format";
+import { splitCalendarPicker } from "@/lib/backstage/calendar-picker";
 import type {
   AbsenceDTO,
   AbsenceKind,
+  CalendarConnectionMember,
   CalendarDay,
   CalendarLeaveBar,
   CalendarTimelineBlock,
@@ -286,8 +289,60 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
 
   const [hiddenCountries, setHiddenCountries] = useStoredPreference(readHiddenCountries, EMPTY_SET);
 
-  // Day-detail column: which day is shown on the right. Defaults to today.
+  // The selected day. Defaults to today. On a wide screen its details open in a panel over the
+  // calendar, beside the day, so the grid keeps the full width; below lg they sit under the grid.
   const [selectedDate, setSelectedDate] = useState<string>(todayKey);
+  const [flyover, setFlyover] = useState<FlyoverPlace | null>(null);
+  const gridWrap = useRef<HTMLDivElement>(null);
+  const flyoverRef = useRef<HTMLDivElement>(null);
+
+  function selectDay(date: string, index: number, cell: HTMLElement) {
+    if (flyover && date === selectedDate) {
+      setFlyover(null);
+      return;
+    }
+    setSelectedDate(date);
+    const wrap = gridWrap.current;
+    if (!wrap) return;
+    const w = wrap.getBoundingClientRect();
+    const c = cell.getBoundingClientRect();
+    const row = Math.floor(index / 7);
+    const rows = Math.ceil(flatDays.length / 7);
+    // Beside the day, on whichever side has the room (right first), else inside the calendar's
+    // right edge. Level with the day's row, from its bottom edge in the lower half so the panel
+    // never runs off the calendar.
+    const PANEL = 320 + 8;
+    const fitsRight = c.right + PANEL <= w.right;
+    const fitsLeft = c.left - PANEL >= w.left;
+    setFlyover({
+      ...(fitsRight
+        ? { side: "left" as const, inset: c.right - w.left + 8 }
+        : fitsLeft
+          ? { side: "right" as const, inset: w.right - c.left + 8 }
+          : { side: "right" as const, inset: 8 }),
+      ...(row < rows / 2 ? { top: c.top - w.top } : { bottom: w.bottom - c.bottom }),
+    });
+  }
+
+  // Escape or a click anywhere but the panel or a day closes it.
+  useEffect(() => {
+    if (!flyover) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setFlyover(null);
+    };
+    const onDown = (e: MouseEvent) => {
+      const t = e.target as Node;
+      if (flyoverRef.current?.contains(t)) return;
+      if (t instanceof Element && t.closest("[data-calendar-day]")) return;
+      setFlyover(null);
+    };
+    document.addEventListener("keydown", onKey);
+    document.addEventListener("mousedown", onDown);
+    return () => {
+      document.removeEventListener("keydown", onKey);
+      document.removeEventListener("mousedown", onDown);
+    };
+  }, [flyover]);
 
   // Admin-only Portal Gantt overlay.
   const [timelineEnabled, setTimelineEnabled] = useStoredPreference(readTimelineEnabled, false);
@@ -299,6 +354,7 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
   const holidayCountries = cal.data?.holidayCountries ?? [];
 
   function gotoMonth(next: { year: number; month: number }) {
+    setFlyover(null);
     setView(next);
     setSelectedDate(firstOfMonthKey(next.year, next.month));
   }
@@ -639,23 +695,11 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
                   No connected calendars yet. Teammates appear here once they sign in with Google.
                 </p>
               ) : (
-                connectionMembers.map((m) => (
-                  <label
-                    key={m.id}
-                    className="flex cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-sm text-[var(--text-1)] hover:bg-[var(--surface-1)]"
-                  >
-                    <input
-                      type="checkbox"
-                      checked={selectedCalendars.has(m.id)}
-                      onChange={() => toggleCalendar(m.id)}
-                    />
-                    <span className={cn("h-2 w-2 shrink-0 rounded-full", memberDot(m.id))} />
-                    <span className="flex-1 truncate">
-                      {m.name}
-                      {m.isSelf ? " (me)" : ""}
-                    </span>
-                  </label>
-                ))
+                <CalendarPickerList
+                  members={connectionMembers}
+                  selected={selectedCalendars}
+                  onToggle={toggleCalendar}
+                />
               )}
             </div>
           </details>
@@ -730,9 +774,9 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
         </div>
       </div>
 
-      <div className="flex flex-col gap-4 lg:flex-row">
-        {/* Calendar box — weekday header + grid joined into a single bordered card. */}
-        <div className="min-w-0 flex-1 overflow-hidden rounded-[10px] border border-[var(--border-2)]">
+      <div ref={gridWrap} className="relative flex flex-col gap-4">
+        {/* Calendar box — weekday header + grid joined into a single bordered card, full width. */}
+        <div className="min-w-0 overflow-hidden rounded-[10px] border border-[var(--border-2)]">
           {/* Weekday header */}
           <div className="grid grid-cols-7 gap-px bg-[var(--border-2)]">
             {WEEKDAYS.map((d) => (
@@ -756,7 +800,7 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
             </div>
           ) : (
             <div className="grid grid-cols-7 gap-px border-t border-[var(--border-2)] bg-[var(--border-2)]">
-              {flatDays.map((day) => (
+              {flatDays.map((day, i) => (
                 <DayCell
                   key={day.date}
                   day={day}
@@ -765,24 +809,48 @@ export function CalendarTab({ number = "01" }: { number?: string }) {
                   markers={markersByDay.get(day.date) ?? []}
                   milestones={milestonesByDay.get(day.date) ?? []}
                   absences={absencesByDay.get(day.date) ?? []}
+                  column={i % 7}
                   isSelected={day.date === selectedDay?.date}
-                  onSelect={() => setSelectedDate(day.date)}
+                  onSelect={(cell) => selectDay(day.date, i, cell)}
                 />
               ))}
             </div>
           )}
         </div>
 
-        {/* Day-detail column */}
-        <DayDetail
-          day={selectedDay}
-          hiddenCountries={hiddenCountries}
-          events={selectedDay ? eventsByDay.get(selectedDay.date) ?? [] : []}
-          markers={selectedDay ? markersByDay.get(selectedDay.date) ?? [] : []}
-          milestones={selectedDay ? milestonesByDay.get(selectedDay.date) ?? [] : []}
-          absences={selectedDay ? absencesByDay.get(selectedDay.date) ?? [] : []}
-          timelineOn={timelineOn}
-        />
+        {/* The selected day: under the grid below lg, in a panel over the calendar from lg up. */}
+        {(() => {
+          const detail = {
+            day: selectedDay,
+            hiddenCountries,
+            events: selectedDay ? eventsByDay.get(selectedDay.date) ?? [] : [],
+            markers: selectedDay ? markersByDay.get(selectedDay.date) ?? [] : [],
+            milestones: selectedDay ? milestonesByDay.get(selectedDay.date) ?? [] : [],
+            absences: selectedDay ? absencesByDay.get(selectedDay.date) ?? [] : [],
+            timelineOn,
+          };
+          return (
+            <>
+              <div className="lg:hidden">
+                <DayDetail {...detail} />
+              </div>
+              {flyover ? (
+                <div
+                  ref={flyoverRef}
+                  role="dialog"
+                  aria-label="What's on this day"
+                  className="absolute z-20 hidden w-80 lg:block"
+                  style={{
+                    [flyover.side]: Math.max(8, flyover.inset),
+                    ...(flyover.top !== undefined ? { top: flyover.top } : { bottom: flyover.bottom }),
+                  }}
+                >
+                  <DayDetail {...detail} floating onClose={() => setFlyover(null)} />
+                </div>
+              ) : null}
+            </>
+          );
+        })()}
       </div>
 
       {/* Footer notes */}
@@ -807,17 +875,20 @@ function DayCell({
   markers,
   milestones,
   absences,
+  column,
   isSelected,
   onSelect,
 }: {
   day: CalendarDay;
+  /** 0–6 across the week row, so a leave bar knows where its row starts and ends. */
+  column: number;
   hiddenCountries: Set<string>;
   events: TeamCalendarEvent[];
   markers: CalendarTimelineBlock[];
   milestones: CalendarTimelineMilestone[];
   absences: AbsenceDTO[];
   isSelected: boolean;
-  onSelect: () => void;
+  onSelect: (cell: HTMLElement) => void;
 }) {
   const date = new Date(day.date + "T00:00:00Z");
   const dayNum = date.getUTCDate();
@@ -832,7 +903,8 @@ function DayCell({
   return (
     <button
       type="button"
-      onClick={onSelect}
+      data-calendar-day
+      onClick={(e) => onSelect(e.currentTarget)}
       className={cn(
         "flex min-h-[100px] w-full cursor-pointer flex-col items-start bg-white p-1.5 text-left align-top transition hover:bg-[var(--surface-1)]",
         !day.isCurrentMonth && "bg-[var(--surface-1)]",
@@ -944,9 +1016,9 @@ function DayCell({
       ) : null}
 
       {/* Leave pills */}
-      <div className="mt-1 space-y-0.5">
+      <div className="mt-1 w-full space-y-0.5">
         {day.leave.slice(0, MAX_PILLS).map((bar) => (
-          <LeavePill key={bar.leaveRequestId + bar.userId} bar={bar} />
+          <LeavePill key={bar.leaveRequestId + bar.userId} bar={bar} rowStart={column === 0} rowEnd={column === 6} />
         ))}
         {overflow > 0 ? (
           <p className="px-1 text-[10px] text-[var(--text-4)]">+{overflow} more</p>
@@ -975,30 +1047,46 @@ function DayCell({
   );
 }
 
-function LeavePill({ bar }: { bar: CalendarLeaveBar }) {
+/**
+ * One day of a leave bar. A stretch of leave reads as one bar across the week: a day that carries on
+ * into the next reaches over the cell's padding and the 1px grid line, and only the first day (or the
+ * first day of a week row) carries the name, so the bar isn't the same chip broken into pieces.
+ */
+function LeavePill({ bar, rowStart, rowEnd }: { bar: CalendarLeaveBar; rowStart: boolean; rowEnd: boolean }) {
   const c = LEAVE_COLOURS[bar.type];
   const initial = bar.userName.charAt(0).toUpperCase();
+  const joinsLeft = !bar.isStartOfLeave && !rowStart;
+  const joinsRight = !bar.isEndOfLeave && !rowEnd;
+  const labelled = !joinsLeft;
   return (
     <div
       className={cn(
-        "flex items-center gap-1 truncate border px-1.5 py-0.5 text-[10px] font-medium",
+        "flex h-[20px] items-center gap-1 truncate border px-1.5 text-[10px] font-medium",
         c.bar,
-        bar.isStartOfLeave ? "rounded-l-full" : "border-l-0",
-        bar.isEndOfLeave ? "rounded-r-full" : "border-r-0",
+        joinsLeft ? "-ml-[7px] rounded-l-none border-l-0" : "rounded-l-full",
+        joinsRight ? "-mr-[7px] rounded-r-none border-r-0" : "rounded-r-full",
         bar.isHalfDayHere && "opacity-70",
       )}
       title={`${bar.userName} · ${c.label.toLowerCase()}${bar.isHalfDayHere ? " (½ day)" : ""}`}
     >
-      <span className={cn("inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white", c.dot)}>
-        {initial}
-      </span>
-      <span className="truncate">{bar.userName.split(" ")[0]}</span>
+      {labelled ? (
+        <>
+          <span className={cn("inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full text-[9px] font-semibold text-white", c.dot)}>
+            {initial}
+          </span>
+          <span className="truncate">{bar.userName.split(" ")[0]}</span>
+        </>
+      ) : (
+        <span className="sr-only">{bar.userName}</span>
+      )}
       {bar.isHalfDayHere ? <span className="ml-auto">½</span> : null}
     </div>
   );
 }
 
-// Right-hand column: everything happening on the selected day.
+type FlyoverPlace = { side: "left" | "right"; inset: number; top?: number; bottom?: number };
+
+// Everything happening on the selected day: under the grid on a phone, over it on a wide screen.
 function DayDetail({
   day,
   hiddenCountries,
@@ -1007,6 +1095,8 @@ function DayDetail({
   milestones,
   absences,
   timelineOn,
+  floating = false,
+  onClose,
 }: {
   day: CalendarDay | null;
   hiddenCountries: Set<string>;
@@ -1015,10 +1105,17 @@ function DayDetail({
   milestones: CalendarTimelineMilestone[];
   absences: AbsenceDTO[];
   timelineOn: boolean;
+  /** Over the calendar (lg+): raised, scrolls inside itself, and has a close button. */
+  floating?: boolean;
+  onClose?: () => void;
 }) {
+  const shell = cn(
+    "rounded-[10px] border border-[var(--border-2)] bg-white p-4",
+    floating && "max-h-[min(70vh,560px)] overflow-y-auto shadow-[var(--shadow-lg)]",
+  );
   if (!day) {
     return (
-      <div className="rounded-[10px] border border-[var(--border-2)] bg-white p-4 lg:w-80 lg:shrink-0">
+      <div className={shell}>
         <p className="text-sm text-[var(--text-3)]">Select a day to see what&apos;s on.</p>
       </div>
     );
@@ -1034,14 +1131,26 @@ function DayDetail({
     (!timelineOn || (markers.length === 0 && milestones.length === 0));
 
   return (
-    <div className="space-y-4 rounded-[10px] border border-[var(--border-2)] bg-white p-4 lg:w-80 lg:shrink-0">
-      <div className="flex items-baseline justify-between gap-2">
+    <div className={cn("space-y-4", shell)}>
+      <div className="flex items-center justify-between gap-2">
         <h3 className="text-sm font-semibold text-[var(--text-1)]">{heading}</h3>
-        {day.isToday ? (
-          <span className="rounded-full bg-[var(--brand-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--brand-700)]">
-            Today
-          </span>
-        ) : null}
+        <div className="flex shrink-0 items-center gap-1.5">
+          {day.isToday ? (
+            <span className="rounded-full bg-[var(--brand-50)] px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-[var(--brand-700)]">
+              Today
+            </span>
+          ) : null}
+          {onClose ? (
+            <button
+              type="button"
+              onClick={onClose}
+              aria-label="Close"
+              className="grid h-6 w-6 place-items-center rounded-md text-[var(--text-3)] hover:bg-[var(--surface-1)] hover:text-[var(--text-1)]"
+            >
+              <XMarkIcon aria-hidden className="h-4 w-4" />
+            </button>
+          ) : null}
+        </div>
       </div>
 
       {isEmpty ? (
@@ -1184,5 +1293,58 @@ function DayDetail({
         </div>
       ) : null}
     </div>
+  );
+}
+
+/**
+ * The Calendars picker (§405): employees first, then contractors, developers and anyone with no
+ * Staff record under their own heading, folded away unless one of them is already overlaid. The
+ * groups come from `splitCalendarPicker` (src/lib/backstage/calendar-picker.ts).
+ */
+function CalendarPickerList({
+  members,
+  selected,
+  onToggle,
+}: {
+  members: CalendarConnectionMember[];
+  selected: Set<string>;
+  onToggle: (id: string) => void;
+}) {
+  const { grouped, employees, others } = splitCalendarPicker(members);
+  const row = (m: CalendarConnectionMember) => (
+    <label
+      key={m.id}
+      className="flex cursor-pointer items-center gap-2 rounded-[6px] px-2 py-1.5 text-sm text-[var(--text-1)] hover:bg-[var(--surface-1)]"
+    >
+      <input type="checkbox" checked={selected.has(m.id)} onChange={() => onToggle(m.id)} />
+      <span className={cn("h-2 w-2 shrink-0 rounded-full", memberDot(m.id))} />
+      <span className="flex-1 truncate">
+        {m.name}
+        {m.isSelf ? " (me)" : ""}
+      </span>
+    </label>
+  );
+  if (!grouped) return <>{members.map(row)}</>;
+  const othersOn = others.filter((m) => selected.has(m.id)).length;
+  return (
+    <>
+      <p className="px-2 pb-0.5 pt-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-4)]">
+        Employees
+      </p>
+      {employees.map(row)}
+      {others.length > 0 ? (
+        <details open={othersOn > 0} className="group mt-1 border-t border-[var(--border-1)] pt-1">
+          <summary className="flex cursor-pointer list-none items-center gap-1.5 rounded-[6px] px-2 py-1.5 text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--text-4)] hover:bg-[var(--surface-1)] [&::-webkit-details-marker]:hidden">
+            <ChevronRightIcon className="h-3 w-3 transition group-open:rotate-90" />
+            <span className="flex-1">Contractors and others</span>
+            <span className="font-medium normal-case tracking-normal">
+              {othersOn > 0 ? `${othersOn} on · ` : ""}
+              {others.length}
+            </span>
+          </summary>
+          {others.map(row)}
+        </details>
+      ) : null}
+    </>
   );
 }

@@ -92,6 +92,8 @@ export function DetailsDialog({
   const create = useCreateStaffRecord();
   const update = useUpdateStaffDetails();
   const busy = create.isPending || update.isPending;
+  // HR without `code.manage` edits the details, not the developer side (§402).
+  const { canManageCode } = usePermissions();
 
   // A manager must have a Staff record, and can't be the person themselves.
   const managers = people.filter((p) => p.recordId && p.recordId !== person.recordId);
@@ -106,7 +108,7 @@ export function DetailsDialog({
       employmentType: employmentType || null,
       startDate: startDate || null,
       managerRecordId: managerRecordId || null,
-      isDeveloper,
+      ...(canManageCode ? { isDeveloper } : {}),
       ...(removeHandle ? { removeGithubHandle: true as const } : {}),
     };
     try {
@@ -187,6 +189,7 @@ export function DetailsDialog({
               ))}
             </select>
           </label>
+          {canManageCode ? (
           <DeveloperSwitch
             checked={isDeveloper || hasHandle}
             locked={hasHandle}
@@ -202,6 +205,7 @@ export function DetailsDialog({
             handleRemoved={removeHandle}
             className="sm:col-span-2"
           />
+          ) : null}
         </div>
         {error ? (
           <p role="alert" className="text-[13px] text-[var(--danger-500)]">
@@ -290,6 +294,7 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
   const [error, setError] = useState<string | null>(null);
   const create = useCreateStaffRecord();
   const field = "block text-[12px] font-medium text-[var(--text-2)]";
+  const { canManageCode } = usePermissions();
 
   const save = async () => {
     setError(null);
@@ -320,7 +325,7 @@ function AddPersonDialog({ onClose }: { onClose: () => void }) {
           Job title (optional)
           <input className="app-input mt-1 w-full" value={jobTitle} maxLength={80} onChange={(e) => setJobTitle(e.target.value)} />
         </label>
-        <DeveloperSwitch checked={isDeveloper} onChange={setIsDeveloper} />
+        {canManageCode ? <DeveloperSwitch checked={isDeveloper} onChange={setIsDeveloper} /> : null}
         {error ? (
           <p role="alert" className="text-[13px] text-[var(--danger-500)]">
             {error}
@@ -718,7 +723,7 @@ export function StaffRoster({
               basePath={basePath}
               archived={archived}
               subtitle={subtitle(p)}
-              onCreateProfile={canManageCode && !p.recordId ? () => setEditing(p) : undefined}
+              onCreateProfile={(canManageCode || canManageHr) && !p.recordId ? () => setEditing(p) : undefined}
               onClients={canManageCode && p.recordId && p.isDeveloper ? () => setPlacing(p) : undefined}
             />
           ))}
@@ -784,7 +789,7 @@ export function StaffRoster({
                   <ArrowDownTrayIcon aria-hidden className="h-4 w-4" />
                   CSV
                 </button>
-                {canManageCode && !archived ? (
+                {(canManageCode || canManageHr) && !archived ? (
                   <button type="button" className="app-button app-button-secondary app-button-sm" onClick={() => setAdding(true)}>
                     Add someone
                   </button>

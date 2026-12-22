@@ -28,7 +28,7 @@ There are two stages, and you can stop after stage 1:
 | Application type | Web application |
 | Name | Foundry (business) |
 | Authorised JavaScript origins | `https://foundry.gitwork.co.uk` |
-| Authorised redirect URIs | `https://foundry.gitwork.co.uk/api/auth/callback/google-business` and `https://foundry.gitwork.co.uk/api/integrations/google/callback` |
+| Authorised redirect URIs | `https://foundry.gitwork.co.uk/api/auth/callback/google-business`, `https://foundry.gitwork.co.uk/api/integrations/google/callback` and `https://foundry.gitwork.co.uk/api/signup/google/callback` |
 
 5. Click **Create** and copy the **Client ID** and **Client secret**.
 
@@ -39,7 +39,15 @@ There are two stages, and you can stop after stage 1:
 | Client secret | `AUTH_GOOGLE_BUSINESS_SECRET` |
 
 Run **Actions → Build, Push & Deploy → Run workflow** on `main`. The **Continue with Google**
-button for businesses appears on the login page once these are set.
+button for businesses appears on the login page once these are set, and on `/signup` too when the
+sign-up is live (`SIGNUP_ENABLED=1` and Stripe set up, see `stripe.md`).
+
+**Sign up with Google** (§424): on `/signup` a new business types its name and clicks **Continue
+with Google**. Foundry uses the Google name and verified email (no confirmation email), makes the
+business, connects that person's calendar and Drive, signs them in and opens the welcome page. An
+email that already has an account is sent back with "You already have an account. Sign in
+instead." It needs the third redirect URI above; if it is missing, Google shows
+`redirect_uri_mismatch` and nothing is made. Gitwork addresses are refused.
 
 ### 3. Fill in the consent screen
 **APIs & Services → OAuth consent screen** (in newer consoles: **Google Auth Platform →
@@ -88,12 +96,12 @@ Under **Data access → Add or remove scopes**, add:
 1. Show the browser address bar at `https://foundry.gitwork.co.uk/login`.
 2. Click **Continue with Google**, pick an account, and **show the consent screen with the app
    name "Foundry" and the scopes listed**. Pause on it for 3 seconds.
-3. Land in Foundry. Open **Settings → Integrations → Google** and show it connected.
+3. Land in Foundry. Open **Settings → Integrations** and show the **Google** card connected.
 4. Open the dashboard and show the calendar card listing the account's real events (this is
    `calendar.readonly`).
 5. Open a document in Docs, click **Save to Drive**, then open Google Drive and show the file in
    the "Foundry" folder (this is `drive.file`).
-6. Show **Disconnect Google** in Settings, then https://myaccount.google.com/permissions with
+6. Show **Disconnect** on the Google card in Settings, then https://myaccount.google.com/permissions with
    Foundry listed.
 
 Google replies by email to the developer contact. If they ask for changes, answer in the same

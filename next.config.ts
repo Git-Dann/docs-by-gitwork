@@ -139,6 +139,9 @@ const nextConfig: NextConfig = {
       "./node_modules/tree-sitter-wasms/package.json",
       "./node_modules/tree-sitter-wasms/out/tree-sitter-{typescript,tsx,javascript,python,swift,kotlin,java,go,php,dart,ruby}.wasm",
     ],
+    // Foundry's legal pages (§425) read their Markdown from docs/legal. They are static, so this
+    // only matters if one is ever re-rendered at runtime. Never docs/legal/internal.
+    "/foundry/legal/*": ["./docs/legal/*.md"],
     "/api/proposals/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
     "/api/pulse/scans/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
     "/api/docs/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
@@ -185,7 +188,7 @@ const nextConfig: NextConfig = {
       // repo can't verify gitwork.co.uk's own route names.
       { source: "/products", destination: "https://gitwork.co.uk", permanent: true },
       { source: "/products/:slug", destination: "https://gitwork.co.uk", permanent: true },
-      { source: "/pricing", destination: "https://gitwork.co.uk", permanent: true },
+      // /pricing is Foundry's own page again (§422), so it no longer redirects here.
       { source: "/company", destination: "https://gitwork.co.uk", permanent: true },
       { source: "/customers", destination: "https://gitwork.co.uk", permanent: true },
       // Legal lives on gitwork.co.uk — one set of policies for the company, owned and

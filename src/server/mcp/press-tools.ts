@@ -23,6 +23,7 @@ import { PRICED_TEMPLATES } from "@/lib/press-billing";
 import { SUITE_TEMPLATES, SUITE_TEMPLATE_IDS, suiteTemplate } from "@/lib/press-suite";
 import { canShareDocs, canUseBusinessSuite, type EffectiveUser } from "@/server/auth/effective-user";
 import { MAX_PRESS_BYTES, PressBodyRefused, appendPressBody } from "@/server/documents/press-body";
+import { coverBrand, pressBodyOptionsFor } from "@/server/documents/press-theme";
 import { CoverRefused, insertCover } from "@/server/documents/press-cover";
 import {
   PRESS_SIGN_SELECT,
@@ -36,7 +37,6 @@ import { createSuiteDocument, createSuiteFollowUp, setInvoicePaid } from "@/serv
 import { canReachDocument } from "@/server/mcp/document-scope";
 import { assertCanManage, reachable } from "@/server/mcp/document-tools";
 import type { ToolDef } from "@/server/mcp/tool-kit";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { PRESS_COVERS } from "@/types/proposal";
 
 type Result = Awaited<ReturnType<ToolDef["handler"]>>;
@@ -331,7 +331,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
         const { doc, bytes } = await pressFile(user, p.documentId);
         let next: Uint8Array;
         try {
-          next = appendPressBody(bytes, p.markdown);
+          next = appendPressBody(bytes, p.markdown, await pressBodyOptionsFor(user.workspaceId));
         } catch (refusal) {
           if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
           throw refusal;
@@ -356,7 +356,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
         const p = z.object({ documentId: z.string().min(1), parties: z.enum(["both", "client", "company"]).default("both") }).strict().parse(args);
         assertCanManage(user, "add a signature to a document");
         const { doc, bytes } = await pressFile(user, p.documentId);
-        const next = appendPressBody(bytes, signatureMarkdown(p.parties));
+        const next = appendPressBody(bytes, signatureMarkdown(p.parties), await pressBodyOptionsFor(user.workspaceId));
         await saveBytes(doc.id, next);
         return textResult({ id: doc.id, roles: rolesInText(pressPlainText(next)) }, `Added a signature block to ${doc.title}.`);
       },
@@ -384,7 +384,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
             cover: p.cover,
             clientName: row.clientName ?? undefined,
             documentNumber: row.documentNumber ?? undefined,
-            identity: await loadWorkspaceIdentity(doc.workspaceId),
+            ...(await coverBrand(doc.workspaceId)),
           });
         } catch (refusal) {
           if (refusal instanceof CoverRefused) throw new Error(refusal.message);
@@ -398,7 +398,7 @@ export function buildPressTools({ resolveClient, textResult }: PressToolDeps): T
       name: "replace_press_file",
       description:
         "Replace a Press document's Word file with a .docx you give, base64-encoded, as File → Open does. To open " +
-        "a .docx as a new document: create_document with documentType PRESS, then this. Up to 25MB. Needs " +
+        "a .docx as a new document: create_document, then this. Up to 25MB. Needs " +
         "'Manage documents'.",
       inputSchema: {
         type: "object",

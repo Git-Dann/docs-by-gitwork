@@ -9,6 +9,8 @@ import { recordWorkspaceShadow } from "@/server/auth/request-workspace";
 import { getRequestUser } from "@/server/auth/request-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { assertRequestUsable } from "@/server/workspaces/gate";
+import { supportMembership, supportViewForRequest } from "@/server/support-access/session";
+import { SUPPORT_READ_ONLY_MESSAGE, supportViewAllows } from "@/lib/support-access";
 import { allowedDocTypes } from "@/lib/templates";
 import { resolveWorkspaceModules, workspaceAllowsPath } from "@/lib/workspace-modules";
 import type { DocumentType } from "@/types/proposal";
@@ -31,6 +33,9 @@ export type EffectiveUser = {
   /** Set only while a Super Admin previews as this person ("view as"): the Super Admin's id.
    *  Everything is still gated as the previewed person; this only records who is looking. */
   previewedBy?: string;
+  /** Set only while a platform admin has a support view of this business open (§420): the
+   *  grant it rests on. The caller is then a read-only Admin of a business they don't belong to. */
+  supportGrantId?: string;
 };
 
 export class UnauthorizedError extends Error {
@@ -170,8 +175,12 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
   // The workspace the token names, while that membership is still active; else Gitwork, else
   // the oldest active one (src/server/auth/home-membership.ts). Archived rows are never chosen,
   // and this is read per request, so archiving someone takes effect on their very next call.
-  const membership =
-    claimedWorkspace.via === "apikey" && claimedWorkspace.id
+  // A support view (§420): a platform admin looking at a business with its consent. Browser
+  // sessions only, checked against its grant on every request; null for everyone else.
+  const support = claimedWorkspace.via === "session" ? await supportViewForRequest(req, dbUser.id) : null;
+  const membership = support
+    ? supportMembership(support)
+    : claimedWorkspace.via === "apikey" && claimedWorkspace.id
       ? await findActiveMembershipIn(dbUser.id, claimedWorkspace.id)
       : await findHomeMembership(dbUser.id, claimedWorkspace.id);
   if (!membership) {
@@ -182,9 +191,12 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
   // mobile token reaches the route without that gate, so it is checked here: a business without
   // Pulse can't reach /api/pulse with its key either. Gitwork is unrestricted, so this never
   // refuses it (§270).
-  if (claimedWorkspace.via !== "session") {
+  if (claimedWorkspace.via !== "session" || support) {
     assertWorkspaceAllowsRequest(req, resolveWorkspaceModules(membership.workspace));
   }
+  // A support view reads and never writes (§420). The middleware refuses the same writes first;
+  // this covers anything that reaches a route another way.
+  if (support) assertSupportViewAllows(req);
   // Resolve effective permissions LIVE from the role matrix + this member's
   // overrides — independent of the cached `permissions` column and the JWT. This
   // makes every server-side check (the can* helpers below, field gating) correct
@@ -208,10 +220,12 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
     permissions,
     workspaceId: membership.workspaceId,
     membershipId: membership.id,
+    ...(support ? { supportGrantId: support.grant.id } : {}),
   };
 
   // Shadow mode: compare, never decide. The request is served `real.workspaceId` either way.
-  recordWorkspaceShadow({
+  // A support view is served another business on purpose, so it isn't a mismatch worth recording.
+  if (!support) recordWorkspaceShadow({
     userId: dbUser.id,
     claimed: claimedWorkspace.id,
     served: membership.workspaceId,
@@ -225,6 +239,17 @@ export async function requireAuthedUser(req: Request): Promise<EffectiveUser> {
   assertRequestUsable(req, membership.workspace, claimedWorkspace.via === "mobile");
 
   return applyViewAs(req, real);
+}
+
+/** 403 for a write made from a support view (§420). Reads, and the view's own controls, pass. */
+export function assertSupportViewAllows(req: Request): void {
+  let pathname = "";
+  try {
+    pathname = new URL(req.url).pathname;
+  } catch {
+    // An unreadable URL is refused below unless the method is a read.
+  }
+  if (!supportViewAllows(req.method, pathname)) throw new ForbiddenError(SUPPORT_READ_ONLY_MESSAGE);
 }
 
 /**
@@ -524,6 +549,15 @@ export function canViewStaff(user: EffectiveUser): boolean {
 /** HR: employment details, suppliers and the HR access log (docs/hr-platform.md). */
 export function canManageHr(user: EffectiveUser): boolean {
   return can(user, "hr.manage");
+}
+/**
+ * Add someone to Staff and edit their details (job title, department, type, start date,
+ * manager, preferred name, pronouns): whoever edits staff records, or HR (§402). HR runs
+ * employee records, so it mustn't depend on a developer-hiring permission. Marking someone a
+ * developer and removing a GitHub handle stay `code.manage` (canManageCode).
+ */
+export function canEditStaffDirectory(user: EffectiveUser): boolean {
+  return canManageCode(user) || canManageHr(user);
 }
 /** HR: the sensitive tier of a person record (date of birth, address, NI, ID, emergency contacts). */
 export function canViewHrSensitive(user: EffectiveUser): boolean {

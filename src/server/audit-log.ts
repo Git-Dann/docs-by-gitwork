@@ -56,6 +56,55 @@ export type AuditAction =
   | "platform.workspace.delete_failed"
   // §367: what the old demo seed routes wrote into a real business, removed from Platform
   | "platform.demo.leftovers_removed"
+  // §420: a business's own page in Platform, its notes, and deletion with 30 days' grace
+  | "platform.workspace.updated"
+  | "platform.workspace.owner_changed"
+  | "platform.note.created"
+  | "platform.note.updated"
+  | "platform.note.pinned"
+  | "platform.note.deleted"
+  | "platform.workspace.deletion_requested"
+  | "platform.workspace.restored"
+  | "platform.workspace.purged"
+  | "platform.workspace.purge_failed"
+  | "platform.users.purged"
+  | "workspace.export.downloaded"
+  // §420: support access a business has given Foundry, and its use
+  | "support.access.granted"
+  | "support.access.revoked"
+  | "support.access.started"
+  | "support.access.ended"
+  | "support.access.viewed"
+  // §420: "Get help" requests to Foundry support
+  | "help.request.created"
+  | "help.request.replied"
+  | "help.request.status_changed"
+  // Platform → Payments (§421): a platform admin changed a business's billing, or Foundry's coupons.
+  // `after.summary` says what in words, `after.amount` the money in minor units when there is some.
+  | "platform.billing.trial_extended"
+  | "platform.billing.trial_ended"
+  | "platform.billing.complimentary_changed"
+  | "platform.billing.plan_changed"
+  | "platform.billing.seats_changed"
+  | "platform.billing.coupon_applied"
+  | "platform.billing.discount_given"
+  | "platform.billing.cancel_scheduled"
+  | "platform.billing.canceled"
+  | "platform.billing.resumed"
+  | "platform.billing.refunded"
+  | "platform.billing.invoice_retried"
+  | "platform.billing.invoice_resent"
+  | "platform.billing.synced"
+  | "platform.billing.coupon_created"
+  | "platform.billing.coupon_archived"
+  // Licence codes (§422): a platform admin made or archived some; a business redeemed one.
+  | "platform.licence.created"
+  | "platform.licence.archived"
+  | "billing.licence.redeemed"
+  // A business bought Foundry through Checkout (§422), or an owner cancelled from Settings → Billing.
+  | "billing.checkout.signup"
+  | "billing.cancel_scheduled"
+  | "billing.resumed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"
@@ -118,6 +167,13 @@ export type AuditAction =
   // Privacy
   | "workspace.data_exported"
   | "workspace.deleted"
+  // §425: a person's own data rights and Foundry's Terms. Never carries the person's email or name.
+  | "privacy.request.created"
+  | "privacy.export.downloaded"
+  | "platform.privacy.updated"
+  | "platform.privacy.logged"
+  | "platform.privacy.erased"
+  | "legal.terms.accepted"
   // Curator (background maintenance agent)
   | "curator.run.completed"
   | "curator.proposal.applied"

@@ -1,26 +1,37 @@
 "use client";
 
 /**
- * HQ's first-run checklist for a new business (src/lib/getting-started.ts). Hidden once done.
- * For the owner of a business being shown round (§274) it is one line instead: "Finish setting
- * up (n of 6)", linking to /app/welcome. Gitwork never gets either.
+ * HQ's "Getting set up" checklist for a business (src/lib/getting-started.ts, §424): invite the
+ * team, connect Slack and Google, a first client and document, branding. Hidden once every step
+ * is done or someone dismisses it. For the owner of a business being shown round (§274) it is one
+ * line instead: "Finish setting up (n of 6)", linking to /app/welcome. Gitwork never gets either.
  */
 
 import Link from "next/link";
-import { useQuery } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { CheckCircleIcon } from "@heroicons/react/24/solid";
 import { apiFetch } from "@/lib/api";
 import { buttonStyles } from "@/components/ui/button-styles";
-import type { GettingStartedStep } from "@/lib/getting-started";
+import type { SetupStep } from "@/lib/getting-started";
+
+const KEY = ["workspace", "getting-started"] as const;
 
 export function GettingStartedCard() {
+  const queryClient = useQueryClient();
   const { data } = useQuery({
-    queryKey: ["workspace", "getting-started"],
+    queryKey: KEY,
     queryFn: () =>
-      apiFetch<{ show: boolean; steps: GettingStartedStep[]; welcome?: { done: number; total: number } | null }>(
-        "/api/workspace/getting-started",
-      ),
+      apiFetch<{ show: boolean; steps: SetupStep[]; welcome?: { done: number; total: number } | null }>("/api/workspace/getting-started"),
     staleTime: 60_000,
+  });
+  const dismiss = useMutation({
+    mutationFn: () =>
+      apiFetch("/api/workspace/getting-started", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "dismiss" }),
+      }),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: KEY }),
   });
   if (data?.welcome) {
     return (
@@ -40,18 +51,18 @@ export function GettingStartedCard() {
       </section>
     );
   }
-  if (!data?.show || !Array.isArray(data.steps)) return null;
+  if (!data?.show || !Array.isArray(data.steps) || dismiss.isSuccess) return null;
   const done = data.steps.filter((s) => s.done).length;
 
   return (
     <section className="widget-card">
       <div className="widget-header">
-        <span className="widget-header__label">Getting started</span>
+        <span className="widget-header__label">Getting set up</span>
         <span className="widget-header__status">
           {done} of {data.steps.length} done
         </span>
       </div>
-      <ul className="widget-body grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
+      <ul className="widget-body grid gap-2 pb-3 sm:grid-cols-2 lg:grid-cols-3">
         {data.steps.map((s) => (
           <li key={s.id}>
             <Link
@@ -68,6 +79,21 @@ export function GettingStartedCard() {
           </li>
         ))}
       </ul>
+      <div className="flex flex-wrap items-center justify-end gap-3 px-4 pb-3">
+        {dismiss.isError ? (
+          <p role="alert" className="mr-auto text-xs text-[var(--danger-700)]">
+            That didn&apos;t save. Try again.
+          </p>
+        ) : null}
+        <button
+          type="button"
+          className={buttonStyles({ variant: "tertiary", size: "sm" })}
+          disabled={dismiss.isPending}
+          onClick={() => dismiss.mutate()}
+        >
+          {dismiss.isPending ? "Hiding…" : "Hide this"}
+        </button>
+      </div>
     </section>
   );
 }

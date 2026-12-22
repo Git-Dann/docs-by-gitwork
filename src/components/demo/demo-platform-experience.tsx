@@ -13,7 +13,7 @@ import { DemoShell } from "@/components/demo/demo-shell";
 export function DemoPlatformExperience() {
   return (
     <DemoShell active="Platform" title="Platform" subtitle="Every business on Foundry, and what each one has.">
-      <PlatformConsole />
+      <PlatformConsole businessView="dialog" />
     </DemoShell>
   );
 }

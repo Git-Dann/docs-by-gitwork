@@ -9,7 +9,7 @@
 //   - text off the canvas, or in the size's safe area (a story's app controls, a 5% margin)
 
 import { AA_LARGE, AA_NORMAL, contrastRatio, parseHex } from "@/lib/contrast";
-import type { StudioBrand } from "../brand";
+import type { StudioBrand } from "../brand-core";
 import type { Box } from "./geometry";
 import type { CanvasDoc, CanvasSize, Fill, Layer, TextLayer } from "./model";
 import { layerBounds, safeAreas } from "./selection";

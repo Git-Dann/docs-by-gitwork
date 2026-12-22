@@ -24,7 +24,7 @@ import {
   formatScope,
   OAuthError,
 } from "@/server/oauth";
-import { resolveEffectiveUserById } from "@/server/mcp/auth";
+import { mcpEnabledFor, resolveEffectiveUserById } from "@/server/mcp/auth";
 import { canConnectMcp } from "@/server/auth/effective-user";
 import { originFrom } from "@/lib/request-origin";
 
@@ -256,6 +256,15 @@ export async function POST(request: Request) {
       v.params.redirectUri,
       "access_denied",
       "Your Foundry account doesn't have the 'Connect Claude' permission. An admin can turn it on in Settings → People & access (Access on their name → Platform → Connect Claude).",
+      v.params.state,
+    );
+  }
+  // The business the connection binds to must have MCP switched on itself (§426).
+  if (!(await mcpEnabledFor(actor.workspaceId))) {
+    return redirectWithError(
+      v.params.redirectUri,
+      "access_denied",
+      "MCP is switched off for this business. A Super Admin can switch it on in Settings → MCP.",
       v.params.state,
     );
   }

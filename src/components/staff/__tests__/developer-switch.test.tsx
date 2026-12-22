@@ -28,6 +28,8 @@ vi.mock("@/hooks/use-staff", () => ({
     isPending: false,
   }),
 }));
+// The switch is the developer side: shown to whoever holds `code.manage` (§402).
+vi.mock("@/hooks/use-permissions", () => ({ usePermissions: () => ({ canManageCode: true, canManageHr: false, isAdminOrAbove: false }) }));
 vi.mock("@/components/ui/toast", () => ({ useToast: () => ({ success: () => {}, error: () => {} }) }));
 
 import { DetailsDialog } from "../staff-roster";

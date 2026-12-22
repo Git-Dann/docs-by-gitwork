@@ -7,6 +7,8 @@
 
 import { GITWORK } from "@/lib/gitwork";
 import type { WorkspaceIdentity } from "@/lib/workspace-identity";
+import { brandScale } from "@/lib/brand-scale";
+import { docAccentHex, type DocTheme } from "@/lib/doc-theme";
 
 /**
  * The business an e-sign email is from (CLAUDE.md §271). Gitwork's is the exact text these
@@ -19,6 +21,18 @@ export interface EmailBrand {
   footerHtml: string;
   /** The round mark at the top. Null leaves it out. Gitwork's is the inline `cid:` image smtp.ts attaches. */
   logoUrl: string | null;
+  /**
+   * `#RRGGBB` in place of the house violet (§423): the eyebrow and the button. Already darkened
+   * so white text on the button passes AA. Never set for Gitwork.
+   */
+  accentHex?: string;
+}
+
+/** The house violet, swapped for a business's own accent when its brand carries one (§423). */
+const HOUSE_ACCENT = "#6B52FF";
+
+function withAccent(brand: EmailBrand, html: string): string {
+  return brand.accentHex ? html.split(HOUSE_ACCENT).join(brand.accentHex) : html;
 }
 
 export const GITWORK_EMAIL_BRAND: EmailBrand = Object.freeze({
@@ -31,7 +45,7 @@ export const GITWORK_EMAIL_BRAND: EmailBrand = Object.freeze({
  * The email brand for a workspace. Gitwork gets GITWORK_EMAIL_BRAND itself. Any other business
  * gets its own name and only the legal details it has filled in, never Gitwork's.
  */
-export function emailBrandFor(identity: WorkspaceIdentity, origin?: string): EmailBrand {
+export function emailBrandFor(identity: WorkspaceIdentity, origin?: string, theme?: DocTheme | null): EmailBrand {
   if (identity.isGitwork) return GITWORK_EMAIL_BRAND;
   const legal = identity.legal;
   const firstLine = [
@@ -55,10 +69,14 @@ export function emailBrandFor(identity: WorkspaceIdentity, origin?: string): Ema
       `<a href="${escapeHtml(legal.url)}" style="color:#6B6B6B;text-decoration:none;">${escapeHtml(legal.website || legal.url)}</a>`,
     );
   }
+  // The document's primary colour, else the accent (§423), clamped so the white button text reads.
+  const accent = docAccentHex(identity, theme ?? null);
+  const accentHex = accent ? brandScale(accent)?.light["--brand-700"] : undefined;
   return {
     name: identity.companyName,
     footerHtml: lines.join("<br>"),
     logoUrl: emailImageUrl(identity.markUrl ?? identity.logoLightUrl, origin),
+    ...(accentHex ? { accentHex } : {}),
   };
 }
 
@@ -111,7 +129,7 @@ export function renderSignatureRequestEmailHtml(params: SignatureRequestEmailPar
     logoUrl = brand.logoUrl ?? "",
   } = params;
 
-  return `<!DOCTYPE html>
+  return withAccent(brand, `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -155,7 +173,7 @@ ${logoUrl ? `<td valign="middle" style="width:46px;"><img src="${logoUrl}" width
 </tbody></table></td></tr>
 </tbody></table>
 </td></tr></tbody></table>
-</body></html>`;
+</body></html>`);
 }
 
 /**
@@ -171,7 +189,7 @@ export function renderLinkExpiredEmailHtml(params: LinkExpiredEmailParams): stri
     logoUrl = brand.logoUrl ?? "",
   } = params;
 
-  return `<!DOCTYPE html>
+  return withAccent(brand, `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -212,7 +230,7 @@ ${logoUrl ? `<td valign="middle" style="width:46px;"><img src="${logoUrl}" width
 </tbody></table></td></tr>
 </tbody></table>
 </td></tr></tbody></table>
-</body></html>`;
+</body></html>`);
 }
 
 export interface SignedCompletionEmailParams {
@@ -236,7 +254,7 @@ export function renderSignedCompletionEmailHtml(params: SignedCompletionEmailPar
     logoUrl = brand.logoUrl ?? "",
   } = params;
 
-  return `<!DOCTYPE html>
+  return withAccent(brand, `<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="utf-8">
@@ -278,7 +296,7 @@ ${logoUrl ? `<td valign="middle" style="width:46px;"><img src="${logoUrl}" width
 </tbody></table></td></tr>
 </tbody></table>
 </td></tr></tbody></table>
-</body></html>`;
+</body></html>`);
 }
 
 function escapeHtml(s: string): string {

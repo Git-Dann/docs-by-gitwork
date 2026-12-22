@@ -12,7 +12,9 @@
  *      grace period is READ-ONLY. Reads work, so the business can still see its own work and
  *      reach Settings → Billing to pay; writes, AI work and scans are refused (402).
  *
- * Billing only refuses while Stripe is set up (`billingOn`): nobody could pay otherwise.
+ * Billing only refuses while Stripe is set up (`billingOn`): nobody could pay otherwise. The one
+ * exception is a lapsed licence (§422), which a new licence code renews without Stripe, so it is
+ * refused whether or not Stripe is set up.
  */
 
 import { billingAccess, readOnlyMessage, type BillingAccess } from "@/lib/billing-rules";
@@ -26,6 +28,8 @@ export interface WorkspaceGateState {
   billingStatus?: string | null;
   trialEndsAt?: Date | string | null;
   pastDueSince?: Date | string | null;
+  /** LICENSED only (§422). */
+  licensedUntil?: Date | string | null;
   suspendedAt?: Date | string | null;
 }
 
@@ -65,8 +69,12 @@ export function workspaceUsability(
   }
   if (use === "read") return { ok: true };
   const status = ws.billingStatus;
-  if (!status || status === "COMPLIMENTARY" || status === "ACTIVE" || !opts.billingOn) return { ok: true };
-  const access = billingAccess({ status, trialEndsAt: ws.trialEndsAt, pastDueSince: ws.pastDueSince }, opts.now ?? new Date());
+  if (!status || status === "COMPLIMENTARY" || status === "ACTIVE") return { ok: true };
+  if (!opts.billingOn && status !== "LICENSED") return { ok: true };
+  const access = billingAccess(
+    { status, trialEndsAt: ws.trialEndsAt, pastDueSince: ws.pastDueSince, licensedUntil: ws.licensedUntil },
+    opts.now ?? new Date(),
+  );
   if (access.access === "full") return { ok: true };
   return { ok: false, reason: "read_only", status: 402, message: readOnlyMessage(access, !!opts.forApp), access };
 }

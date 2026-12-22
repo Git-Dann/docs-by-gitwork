@@ -16,6 +16,7 @@
 
 "use client";
 
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { useState } from "react";
 import { ArrowPathIcon, ClipboardDocumentIcon, EnvelopeIcon, PaperAirplaneIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
@@ -52,6 +53,7 @@ export function SignaturePanel({ documentId, isStale }: SignaturePanelProps) {
   const { error: toastError, success: toastSuccess } = useToast();
   const [message, setMessage] = useState("");
   const [copiedToken, setCopiedToken] = useState<string | null>(null);
+  const publicLink = usePublicLink();
   const [error, setError] = useState<string | null>(null);
 
   const active = findActiveRequest(requestsQuery.data);
@@ -115,7 +117,7 @@ export function SignaturePanel({ documentId, isStale }: SignaturePanelProps) {
   }
 
   function copyLink(token: string) {
-    const url = typeof window !== "undefined" ? `${window.location.origin}/sign/${token}` : `/sign/${token}`;
+    const url = typeof window !== "undefined" ? publicLink("sign", token) : `/sign/${token}`;
     void navigator.clipboard.writeText(url);
     setCopiedToken(token);
     setTimeout(() => setCopiedToken(null), 1500);

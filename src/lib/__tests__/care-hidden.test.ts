@@ -31,7 +31,6 @@ describe("Care is hidden", () => {
     for (const file of [
       "src/components/app-shell.tsx",
       "src/components/app-overview.tsx",
-      "src/components/clients/client-management.tsx",
       "src/components/clients/client-detail.tsx",
       "src/server/global-search.ts",
       "src/server/needs-you.ts",

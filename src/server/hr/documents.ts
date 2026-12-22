@@ -10,6 +10,8 @@
  *   written to HrAccessLog. The log names the document type, never the contents.
  * - When the business has turned Drive on, each file is also copied there, after the
  *   response (documents-drive.ts).
+ * - HR can replace a file (§403): the old one is kept as an earlier version, which only HR
+ *   sees and opens. Changing a title, expiry or who can see it is not logged.
  */
 
 import type { Prisma } from "@prisma/client";
@@ -35,8 +37,10 @@ import {
   type DocumentStatus,
   type DocumentVisibility,
   type HrDocumentSettings,
+  type StaffDocumentHistory,
   type StaffDocumentRecord,
   type StaffDocumentType,
+  versionAddedAt,
   type StaffDocumentsView,
 } from "@/lib/hr-documents";
 
@@ -85,7 +89,7 @@ type DocRow = {
   driveError: string | null;
 };
 
-function toRecord(r: DocRow, hr: boolean, driveOn: boolean): StaffDocumentRecord {
+function toRecord(r: DocRow, hr: boolean, driveOn: boolean, history: StaffDocumentHistory | null = null): StaffDocumentRecord {
   return {
     id: r.id,
     type: (isStaffDocumentType(r.type) ? r.type : "OTHER") as StaffDocumentType,
@@ -101,7 +105,44 @@ function toRecord(r: DocRow, hr: boolean, driveOn: boolean): StaffDocumentRecord
     uploadedBySelf: r.uploadedBySelf,
     createdAt: r.createdAt.toISOString(),
     drive: hr && r.filename ? { state: r.driveFileId ? "copied" : r.driveError ? "failed" : driveOn ? "failed" : "off", error: r.driveError } : null,
+    history: hr ? history : null,
   };
+}
+
+/**
+ * The history of each replaced document, for HR (§403). One query for the versions and one for
+ * the names; a document never replaced has no entry.
+ */
+async function historiesFor(workspaceId: string, docs: Array<{ id: string; createdAt: Date }>): Promise<Map<string, StaffDocumentHistory>> {
+  const out = new Map<string, StaffDocumentHistory>();
+  if (docs.length === 0) return out;
+  const versions = await prisma.staffDocumentVersion.findMany({
+    where: { workspaceId, documentId: { in: docs.map((d) => d.id) } },
+    orderBy: { replacedAt: "asc" },
+    select: { id: true, documentId: true, filename: true, size: true, uploadedById: true, replacedAt: true, replacedById: true },
+  });
+  if (versions.length === 0) return out;
+  const ids = [...new Set(versions.flatMap((v) => [v.uploadedById, v.replacedById]).filter((x): x is string => Boolean(x)))];
+  const users = ids.length ? await prisma.user.findMany({ where: { id: { in: ids } }, select: { id: true, name: true, email: true } }) : [];
+  const nameOf = (id: string | null) => {
+    const u = id ? users.find((x) => x.id === id) : undefined;
+    return u ? u.name?.trim() || u.email : null;
+  };
+  for (const doc of docs) {
+    const mine = versions.filter((v) => v.documentId === doc.id);
+    if (mine.length === 0) continue;
+    const added = versionAddedAt(doc.createdAt.toISOString(), mine.map((v) => v.replacedAt.toISOString()));
+    const last = mine[mine.length - 1];
+    out.set(doc.id, {
+      version: mine.length + 1,
+      replacedAt: last.replacedAt.toISOString(),
+      replacedBy: nameOf(last.replacedById),
+      earlier: mine
+        .map((v, i) => ({ id: v.id, filename: v.filename, size: v.size, addedAt: added[i], addedBy: nameOf(v.uploadedById) }))
+        .reverse(),
+    });
+  }
+  return out;
 }
 
 async function settingsOf(workspaceId: string): Promise<HrDocumentSettings> {
@@ -134,11 +175,12 @@ export async function listDocuments(user: EffectiveUser, recordId: string, today
     settingsOf(user.workspaceId),
   ]);
   const visible = rows.filter((r) => canSeeDocument({ relation, canManageHr: hr, visibility: r.visibility }));
+  const histories = hr ? await historiesFor(user.workspaceId, visible.filter((r) => r.filename)) : new Map<string, StaffDocumentHistory>();
   const openRequestTypes = visible.filter((r) => r.status === "REQUESTED").map((r) => r.type);
   // The required checklist is HR's and the person's: a manager only sees what's shared with them.
   const showRequired = hr || relation === "self";
   return {
-    documents: visible.map((r) => toRecord(r, hr, settings.driveEnabled)),
+    documents: visible.map((r) => toRecord(r, hr, settings.driveEnabled, histories.get(r.id) ?? null)),
     required: showRequired
       ? requirementsFor(
           record.employmentType,
@@ -274,7 +316,7 @@ export async function requestDocument(
 async function loadDocument(user: EffectiveUser, documentId: string) {
   const row = await prisma.staffDocument.findFirst({
     where: { id: documentId, workspaceId: user.workspaceId },
-    select: { ...DOC_SELECT, mime: true, bytes: true },
+    select: { ...DOC_SELECT, mime: true, bytes: true, uploadedById: true },
   });
   if (!row) throw notFound("Document");
   const { relation, hr } = await context(user, row.recordId);
@@ -286,8 +328,24 @@ async function loadDocument(user: EffectiveUser, documentId: string) {
 export async function openDocument(
   user: EffectiveUser,
   documentId: string,
+  versionId?: string | null,
 ): Promise<{ bytes: Buffer; mime: string; filename: string }> {
-  const { row, relation } = await loadDocument(user, documentId);
+  const { row, relation, hr } = await loadDocument(user, documentId);
+  if (versionId) {
+    // An earlier file (§403): HR only. Anyone else gets the same 404 as a version that isn't there.
+    if (!hr) throw notFound("File");
+    const v = await prisma.staffDocumentVersion.findFirst({
+      where: { id: versionId, documentId: row.id, workspaceId: user.workspaceId },
+      select: { filename: true, mime: true, bytes: true, storageKey: true },
+    });
+    if (!v) throw notFound("File");
+    const bytes = await readStoredUpload({ storageKey: v.storageKey, bytes: v.bytes });
+    if (!bytes) throw notFound("File");
+    if (relation !== "self") {
+      await writeLog(user, row.recordId, "DOWNLOAD_DOCUMENT", `${STAFF_DOCUMENT_LABEL[row.type as StaffDocumentType] ?? row.type} (earlier version)`);
+    }
+    return { bytes, mime: v.mime ?? "application/octet-stream", filename: v.filename };
+  }
   if (!row.filename) throw new StaffInputError("This document is a Drive link or a request, not a file");
   const bytes = await readStoredUpload({ storageKey: row.storageKey, bytes: row.bytes });
   if (!bytes) throw notFound("File");
@@ -332,12 +390,85 @@ export async function updateDocument(
   return toRecord(updated, true, settings.driveEnabled);
 }
 
+/**
+ * Replace a document's file (§403). HR only, and only a file (not a Drive link or a request).
+ * The old file is kept as an earlier version; the title, type, expiry and who can see it stay
+ * as they are. A replaced upload that was waiting to be checked is on file: HR put it there.
+ * With Drive on, the old copy goes to Drive's bin and the new file is copied.
+ */
+export async function replaceDocumentFile(
+  user: EffectiveUser,
+  documentId: string,
+  file: { name: string; size: number; bytes: Uint8Array },
+): Promise<StaffDocumentRecord> {
+  const { row, hr } = await loadDocument(user, documentId);
+  if (!hr) throw new ForbiddenError("Only HR can replace a document");
+  if (!row.filename) throw new StaffInputError("Only a file can be replaced. This is a Drive link or a request.");
+  const verdict = classifyLaunchpadUpload({ filename: file.name, size: file.size, head: file.bytes.subarray(0, LAUNCHPAD_SNIFF_BYTES) });
+  if (!verdict.ok) throw new StaffInputError(verdict.error);
+  const placed = await placeUpload(`hr/${user.workspaceId}/${row.recordId}`, { bytes: file.bytes, contentType: verdict.mime });
+
+  const updated = await prisma.$transaction(async (tx) => {
+    await tx.staffDocumentVersion.create({
+      data: {
+        workspaceId: user.workspaceId,
+        documentId: row.id,
+        filename: row.filename!,
+        mime: row.mime,
+        size: row.size,
+        bytes: row.bytes,
+        storageKey: row.storageKey,
+        uploadedById: row.uploadedById,
+        replacedById: user.id,
+      },
+    });
+    return tx.staffDocument.update({
+      where: { id: row.id },
+      data: {
+        filename: verdict.filename,
+        mime: verdict.mime,
+        size: file.size,
+        bytes: placed.bytes ? Buffer.from(placed.bytes) : null,
+        storageKey: placed.storageKey,
+        uploadedById: user.id,
+        uploadedBySelf: false,
+        ...(row.status === "ON_FILE" ? {} : { status: "ON_FILE", note: null, reviewedById: user.id, reviewedAt: new Date() }),
+        driveFileId: null,
+        driveError: null,
+      },
+      select: DOC_SELECT,
+    });
+  });
+
+  const label = STAFF_DOCUMENT_LABEL[row.type as StaffDocumentType] ?? row.type;
+  const histories = await historiesFor(user.workspaceId, [{ id: row.id, createdAt: row.createdAt }]);
+  const history = histories.get(row.id) ?? null;
+  await writeLog(user, row.recordId, "ADD_DOCUMENT", `${label}: replaced${history ? ` (v${history.version})` : ""}`);
+  const settings = await settingsOf(user.workspaceId);
+  const oldDrive = row.driveFileId;
+  const syncDrive = async () => {
+    await trashDriveCopy(user.workspaceId, oldDrive);
+    if (settings.driveEnabled) await copyDocumentToDrive(row.id);
+  };
+  if (oldDrive || settings.driveEnabled) {
+    try {
+      after(syncDrive);
+    } catch {
+      await syncDrive();
+    }
+  }
+  return toRecord(updated, true, settings.driveEnabled, history);
+}
+
 /** Delete a document and its file. HR only. The Drive copy goes to Drive's bin. */
 export async function deleteDocument(user: EffectiveUser, documentId: string): Promise<void> {
   const { row, hr } = await loadDocument(user, documentId);
   if (!hr) throw new ForbiddenError("Only HR can delete documents");
+  // Earlier versions (§403) go with it: their rows by cascade, their files here.
+  const earlier = await prisma.staffDocumentVersion.findMany({ where: { documentId: row.id, workspaceId: user.workspaceId }, select: { storageKey: true } });
   await prisma.staffDocument.delete({ where: { id: row.id } });
   await deleteStoredUpload(row.storageKey);
+  for (const v of earlier) await deleteStoredUpload(v.storageKey);
   await trashDriveCopy(user.workspaceId, row.driveFileId);
   await writeLog(user, row.recordId, "DELETE_DOCUMENT", STAFF_DOCUMENT_LABEL[row.type as StaffDocumentType] ?? row.type);
 }

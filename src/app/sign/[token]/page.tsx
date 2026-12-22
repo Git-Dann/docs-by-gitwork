@@ -25,7 +25,7 @@ import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { PublicBrandLogo } from "@/components/brand/public-brand-logo";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
 import { GITWORK_IDENTITY, type WorkspaceIdentity } from "@/lib/workspace-identity";
-import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
+import { accentCssFor, documentPageCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 
 export const dynamic = "force-dynamic";
 
@@ -60,7 +60,7 @@ export default async function SignPage({ params }: PageProps) {
   const request = signer.request;
   const snapshot = request.documentSnapshot as unknown as ProposalDocument | null;
   // The requesting workspace's identity, for the logo, the copy and the document's letterhead.
-  const { identity, documentBranding } = await loadWorkspaceBrand(request.workspaceId);
+  const { identity, documentBranding, docTheme } = await loadWorkspaceBrand(request.workspaceId);
   const company = identity.companyName;
 
   // ── Gate states ──────────────────────────────────────────────────────────────────────
@@ -118,7 +118,8 @@ export default async function SignPage({ params }: PageProps) {
 
   return (
     <main className="min-h-screen bg-[var(--surface-canvas)]">
-      <BrandAccentStyle css={accentCssFor(identity)} />
+      {/* The document's colour and faces (§423); for Gitwork exactly the accent CSS it had (none). */}
+      <BrandAccentStyle css={documentPageCssFor(identity, docTheme)} />
       <SignerViewBeacon token={token} />
 
       <div className="border-b border-[var(--border-2)] bg-white">
@@ -139,7 +140,7 @@ export default async function SignPage({ params }: PageProps) {
       </div>
 
       {/* Full Document Text Preview */}
-      <div className="px-4 py-6 sm:px-6 sm:py-8">
+      <div className="px-4 py-6 sm:px-6 sm:py-8" data-business-theme={docTheme ? "" : undefined}>
         {snapshot ? (
           <WorkspaceIdentityProvider identity={identity} documentBranding={documentBranding}>
             <ProposalPreview

@@ -16,6 +16,8 @@
  */
 
 import { useEffect, useState } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { cn, formatRelative } from "@/lib/format";
 import { DEFAULT_BUSINESS_MODULES, WORKSPACE_MODULES } from "@/lib/workspace-modules";
 import type { PlatformAuditItem, PlatformWorkspace } from "@/lib/platform-types";
@@ -31,13 +33,14 @@ import { Pager } from "@/components/ui/pager";
 import { SortHeader } from "@/components/ui/sort-header";
 import { AddBusinessDialog } from "@/components/platform/add-business-dialog";
 import { SignInDomains } from "@/components/platform/sign-in-domains";
-import { BusinessBilling } from "@/components/platform/business-billing";
+import { BusinessBillingTab } from "@/components/platform/payments/business-billing-tab";
+import { PlatformNav } from "@/components/platform/platform-nav";
 import { BusinessSuspension } from "@/components/platform/business-suspension";
 import { BusinessData } from "@/components/platform/business-data";
 import { PlansPanelBody } from "@/components/platform/plans-panel";
 import { DemoWorkspacePanelBody } from "@/components/platform/demo-workspace-panel";
 
-function Panel({
+export function Panel({
   number,
   title,
   status,
@@ -63,7 +66,7 @@ function Panel({
   );
 }
 
-function Badge({ tone, children }: { tone: "blue" | "green" | "amber" | "neutral"; children: React.ReactNode }) {
+export function Badge({ tone, children }: { tone: "blue" | "green" | "amber" | "neutral"; children: React.ReactNode }) {
   const tones = {
     blue: "border-blue-200 bg-blue-50 text-blue-700",
     green: "border-emerald-200 bg-emerald-50 text-emerald-700",
@@ -87,7 +90,7 @@ export function modulesSummary(w: Pick<PlatformWorkspace, "modulesRestricted" | 
   return w.modulesRestricted ? `${w.enabledModules.length} of ${WORKSPACE_MODULES.length}` : "Every module";
 }
 
-function formatDay(iso: string): string {
+export function formatDay(iso: string): string {
   return new Date(iso).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
@@ -97,17 +100,18 @@ const BILLING_LABELS: Record<string, string> = {
   ACTIVE: "Active",
   PAST_DUE: "Payment overdue",
   CANCELED: "Cancelled",
+  LICENSED: "Licensed",
 };
 
-function billingLabel(status: string): string {
+export function billingLabel(status: string): string {
   return BILLING_LABELS[status] ?? status;
 }
 
-function ModulesBadge({ w }: { w: PlatformWorkspace }) {
+export function ModulesBadge({ w }: { w: PlatformWorkspace }) {
   return <Badge tone={w.modulesRestricted ? "neutral" : "green"}>{modulesSummary(w)}</Badge>;
 }
 
-function AiBadge({ w }: { w: PlatformWorkspace }) {
+export function AiBadge({ w }: { w: PlatformWorkspace }) {
   return (
     <Badge tone={w.platformAiKeysAllowed ? "amber" : "green"}>
       {w.platformAiKeysAllowed ? "Can use Gitwork's" : "Own keys only"}
@@ -135,7 +139,7 @@ function useDebounced<T>(value: T, ms: number): T {
   return v;
 }
 
-function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
+function BusinessesPanel({ onOpen, showInbox }: { onOpen: (id: string) => void; showInbox: boolean }) {
   const [query, setQueryState] = useState<PlatformWorkspaceQuery>(DEFAULT_QUERY);
   const [search, setSearch] = useState("");
   const q = useDebounced(search.trim(), 300);
@@ -160,13 +164,16 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
       <AddBusinessDialog open={adding} onClose={() => setAdding(false)} onOpenBusiness={onOpen} />
       <div className="space-y-4">
         <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            className="app-button app-button-primary app-button-sm order-last sm:ml-auto"
-            onClick={() => setAdding(true)}
-          >
-            Add business
-          </button>
+          <div className="order-last flex gap-2 sm:ml-auto">
+            {showInbox ? (
+              <Link href="/app/platform/support" className="app-button app-button-secondary app-button-sm">
+                Help requests
+              </Link>
+            ) : null}
+            <button type="button" className="app-button app-button-primary app-button-sm" onClick={() => setAdding(true)}>
+              Add business
+            </button>
+          </div>
           <input
             type="search"
             className="app-input min-w-[200px] flex-1 sm:max-w-xs"
@@ -230,7 +237,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                     <span className="flex min-w-0 items-center gap-2">
                       <span className="truncate font-medium text-[var(--text-1)]" title={w.name}>{w.name}</span>
                       {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
-                      {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
+                      {w.deletionScheduledFor ? <Badge tone="amber">Deleting</Badge> : w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                     </span>
                     <span className="font-mono text-[11px] text-[var(--text-4)]">
                       {w.slug} · {w.activeMembers} member{w.activeMembers === 1 ? "" : "s"} · {formatDay(w.createdAt)}
@@ -269,7 +276,7 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
                         >
                           <span className="truncate" title={w.name}>{w.name}</span>
                           {w.isHome ? <Badge tone="blue">Gitwork</Badge> : null}
-                          {w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
+                          {w.deletionScheduledFor ? <Badge tone="amber">Deleting</Badge> : w.suspendedAt ? <Badge tone="amber">Suspended</Badge> : null}
                         </button>
                         <span className="block truncate font-mono text-[11px] text-[var(--text-4)]" title={w.slug}>{w.slug}</span>
                       </td>
@@ -290,13 +297,13 @@ function BusinessesPanel({ onOpen }: { onOpen: (id: string) => void }) {
   );
 }
 
-interface Draft {
+export interface Draft {
   modulesRestricted: boolean;
   enabledModules: string[];
   platformAiKeysAllowed: boolean;
 }
 
-function draftOf(w: PlatformWorkspace): Draft {
+export function draftOf(w: PlatformWorkspace): Draft {
   return {
     modulesRestricted: w.modulesRestricted,
     enabledModules: w.enabledModules,
@@ -304,7 +311,7 @@ function draftOf(w: PlatformWorkspace): Draft {
   };
 }
 
-function sameDraft(a: Draft, b: Draft): boolean {
+export function sameDraft(a: Draft, b: Draft): boolean {
   return (
     a.modulesRestricted === b.modulesRestricted &&
     a.platformAiKeysAllowed === b.platformAiKeysAllowed &&
@@ -320,6 +327,108 @@ export function draftProblem(d: Draft): string | null {
   return null;
 }
 
+type EditDraft = (fn: (d: Draft) => Draft) => void;
+
+/** Which modules a business has: every one, or a chosen few. Used by the business page (§420). */
+export function ModulesPicker({ current, edit }: { current: Draft; edit: EditDraft }) {
+  const toggleModule = (mid: string) =>
+    edit((d) => ({
+      ...d,
+      enabledModules: d.enabledModules.includes(mid) ? d.enabledModules.filter((m) => m !== mid) : [...d.enabledModules, mid],
+    }));
+  return (
+    <section aria-labelledby="platform-modules-heading" className="space-y-3">
+      <div>
+        <h3 id="platform-modules-heading" className="text-sm font-semibold text-[var(--text-1)]">Modules</h3>
+        <p className="mt-0.5 text-[13px] text-[var(--text-3)]">
+          What this business can open. A module it doesn&rsquo;t have is refused to everyone in it, its own admins included.
+        </p>
+      </div>
+      <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which modules">
+        {[
+          { value: false, label: "Every module" },
+          { value: true, label: "Chosen modules" },
+        ].map((opt) => (
+          <button
+            key={String(opt.value)}
+            type="button"
+            role="radio"
+            aria-checked={current.modulesRestricted === opt.value}
+            onClick={() => edit((d) => ({ ...d, modulesRestricted: opt.value }))}
+            className={cn(
+              "app-button app-button-sm",
+              current.modulesRestricted === opt.value ? "app-button-primary" : "app-button-secondary",
+            )}
+          >
+            {opt.label}
+          </button>
+        ))}
+        {current.modulesRestricted ? (
+          <button
+            type="button"
+            className="app-button app-button-tertiary app-button-sm"
+            onClick={() => edit((d) => ({ ...d, enabledModules: [...DEFAULT_BUSINESS_MODULES] }))}
+          >
+            Use the standard bundle
+          </button>
+        ) : null}
+      </div>
+      <ul className="grid gap-2 sm:grid-cols-2" aria-label="Modules">
+        {WORKSPACE_MODULES.map((m) => {
+          const on = !current.modulesRestricted || current.enabledModules.includes(m.id);
+          return (
+            <li key={m.id}>
+              <label
+                className={cn(
+                  "flex h-full gap-3 rounded-[6px] border px-3 py-2.5",
+                  on ? "border-[var(--border-1)] bg-[var(--surface-0)]" : "border-[var(--border-2)] bg-[var(--surface-1)]",
+                  !current.modulesRestricted && "opacity-70",
+                )}
+              >
+                <input
+                  type="checkbox"
+                  className="app-checkbox mt-0.5 shrink-0"
+                  checked={on}
+                  disabled={!current.modulesRestricted}
+                  onChange={() => toggleModule(m.id)}
+                />
+                <span className="min-w-0">
+                  <span className="block text-sm font-medium text-[var(--text-1)]">{m.label}</span>
+                  <span className="block text-[12px] leading-snug text-[var(--text-3)]">{m.description}</span>
+                </span>
+              </label>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
+/** Whether a business may fall back on Gitwork's AI keys. */
+export function AiKeysField({ current, edit }: { current: Draft; edit: EditDraft }) {
+  return (
+    <section aria-labelledby="platform-ai-heading" className="space-y-2">
+      <h3 id="platform-ai-heading" className="text-sm font-semibold text-[var(--text-1)]">AI keys</h3>
+      <label className="flex gap-3 rounded-[6px] border border-[var(--border-1)] px-3 py-2.5">
+        <input
+          type="checkbox"
+          className="app-checkbox mt-0.5 shrink-0"
+          checked={current.platformAiKeysAllowed}
+          onChange={(e) => edit((d) => ({ ...d, platformAiKeysAllowed: e.target.checked }))}
+        />
+        <span className="min-w-0">
+          <span className="block text-sm font-medium text-[var(--text-1)]">May use Gitwork&rsquo;s AI keys</span>
+          <span className="block text-[12px] leading-snug text-[var(--text-3)]">
+            Off means this business only uses the keys it adds in Settings, and its AI is off until it does. Its AI
+            calls are then never billed to Gitwork.
+          </span>
+        </span>
+      </label>
+    </section>
+  );
+}
+
 type Section = "overview" | "modules" | "ai" | "signin" | "billing" | "data" | "activity";
 const SECTIONS: { id: Section; label: string }[] = [
   { id: "overview", label: "Overview" },
@@ -331,7 +440,7 @@ const SECTIONS: { id: Section; label: string }[] = [
   { id: "activity", label: "Activity" },
 ];
 
-function Fact({ label, children }: { label: string; children: React.ReactNode }) {
+export function Fact({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="space-y-1">
       <dt className="font-mono text-[10px] uppercase tracking-[0.6px] text-[var(--text-4)]">{label}</dt>
@@ -363,11 +472,6 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
     setNotice(null);
     setDraft(fn(current));
   };
-  const toggleModule = (mid: string) =>
-    edit((d) => ({
-      ...d,
-      enabledModules: d.enabledModules.includes(mid) ? d.enabledModules.filter((m) => m !== mid) : [...d.enabledModules, mid],
-    }));
 
   const discard = () => {
     setDraft(null);
@@ -480,94 +584,13 @@ function BusinessDialog({ id, onClose }: { id: string; onClose: () => void }) {
                   <p className="text-[12px] text-[var(--text-4)]">Last changed {formatRelative(workspace.updatedAt)}.</p>
                 </div>
               ) : section === "modules" ? (
-                <section aria-labelledby="platform-modules-heading" className="space-y-3">
-                  <div>
-                    <h3 id="platform-modules-heading" className="text-sm font-semibold text-[var(--text-1)]">Modules</h3>
-                    <p className="mt-0.5 text-[13px] text-[var(--text-3)]">
-                      What this business can open. A module it doesn&rsquo;t have is refused to everyone in it, its own admins included.
-                    </p>
-                  </div>
-                  <div className="flex flex-wrap gap-2" role="radiogroup" aria-label="Which modules">
-                    {[
-                      { value: false, label: "Every module" },
-                      { value: true, label: "Chosen modules" },
-                    ].map((opt) => (
-                      <button
-                        key={String(opt.value)}
-                        type="button"
-                        role="radio"
-                        aria-checked={current.modulesRestricted === opt.value}
-                        onClick={() => edit((d) => ({ ...d, modulesRestricted: opt.value }))}
-                        className={cn(
-                          "app-button app-button-sm",
-                          current.modulesRestricted === opt.value ? "app-button-primary" : "app-button-secondary",
-                        )}
-                      >
-                        {opt.label}
-                      </button>
-                    ))}
-                    {current.modulesRestricted ? (
-                      <button
-                        type="button"
-                        className="app-button app-button-tertiary app-button-sm"
-                        onClick={() => edit((d) => ({ ...d, enabledModules: [...DEFAULT_BUSINESS_MODULES] }))}
-                      >
-                        Use the standard bundle
-                      </button>
-                    ) : null}
-                  </div>
-                  <ul className="grid gap-2 sm:grid-cols-2" aria-label="Modules">
-                    {WORKSPACE_MODULES.map((m) => {
-                      const on = !current.modulesRestricted || current.enabledModules.includes(m.id);
-                      return (
-                        <li key={m.id}>
-                          <label
-                            className={cn(
-                              "flex h-full gap-3 rounded-[6px] border px-3 py-2.5",
-                              on ? "border-[var(--border-1)] bg-[var(--surface-0)]" : "border-[var(--border-2)] bg-[var(--surface-1)]",
-                              !current.modulesRestricted && "opacity-70",
-                            )}
-                          >
-                            <input
-                              type="checkbox"
-                              className="app-checkbox mt-0.5 shrink-0"
-                              checked={on}
-                              disabled={!current.modulesRestricted}
-                              onChange={() => toggleModule(m.id)}
-                            />
-                            <span className="min-w-0">
-                              <span className="block text-sm font-medium text-[var(--text-1)]">{m.label}</span>
-                              <span className="block text-[12px] leading-snug text-[var(--text-3)]">{m.description}</span>
-                            </span>
-                          </label>
-                        </li>
-                      );
-                    })}
-                  </ul>
-                </section>
+                <ModulesPicker current={current} edit={edit} />
               ) : section === "ai" ? (
-                <section aria-labelledby="platform-ai-heading" className="space-y-2">
-                  <h3 id="platform-ai-heading" className="text-sm font-semibold text-[var(--text-1)]">AI keys</h3>
-                  <label className="flex gap-3 rounded-[6px] border border-[var(--border-1)] px-3 py-2.5">
-                    <input
-                      type="checkbox"
-                      className="app-checkbox mt-0.5 shrink-0"
-                      checked={current.platformAiKeysAllowed}
-                      onChange={(e) => edit((d) => ({ ...d, platformAiKeysAllowed: e.target.checked }))}
-                    />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-medium text-[var(--text-1)]">May use Gitwork&rsquo;s AI keys</span>
-                      <span className="block text-[12px] leading-snug text-[var(--text-3)]">
-                        Off means this business only uses the keys it adds in Settings, and its AI is off until it does. Its AI
-                        calls are then never billed to Gitwork.
-                      </span>
-                    </span>
-                  </label>
-                </section>
+                <AiKeysField current={current} edit={edit} />
               ) : section === "signin" ? (
                 <SignInDomains workspace={workspace} />
               ) : section === "billing" ? (
-                <BusinessBilling workspace={workspace} />
+                <BusinessBillingTab workspaceId={workspace.id} />
               ) : section === "data" ? (
                 <BusinessData workspace={workspace} onDeleted={onClose} />
               ) : (
@@ -650,6 +673,13 @@ export function describePlatformChange(
     if (b.trialEndsAt) return `set its trial to end on ${formatDay(b.trialEndsAt)}`;
     return "changed its plan";
   }
+  if (entry.action?.startsWith("platform.billing.")) {
+    // Platform → Payments (§421) writes what changed in words, in `after.summary`.
+    const summary = (entry.after as { summary?: string } | null)?.summary;
+    if (!summary) return "changed its billing";
+    // A coupon's line is already a phrase ("created the coupon …"); a business's is a sentence.
+    return /^[a-z]/.test(summary) ? summary : `changed its billing: ${summary.charAt(0).toLowerCase()}${summary.slice(1)}`;
+  }
   if (entry.action?.startsWith("platform.plan.")) {
     const name = (entry.after as { name?: string } | null)?.name ?? "a plan";
     if (entry.action === "platform.plan.created") return `created the plan ${name}`;
@@ -689,7 +719,7 @@ export function describePlatformChange(
   return parts.length ? parts.join("; ") : "saved its settings";
 }
 
-function ActivityList({ entries, showBusiness = true }: { entries: PlatformAuditItem[]; showBusiness?: boolean }) {
+export function ActivityList({ entries, showBusiness = true }: { entries: PlatformAuditItem[]; showBusiness?: boolean }) {
   if (!entries.length) {
     return <p className="text-sm text-[var(--text-3)]">No platform changes yet. Each change made here is listed, with who made it.</p>;
   }
@@ -733,14 +763,31 @@ function useOpenBusiness(): [string | null, (id: string | null) => void] {
   return [id, open];
 }
 
-export function PlatformConsole() {
+/** A business's own page (§420). */
+export function businessHref(id: string): string {
+  return `/app/platform/businesses/${encodeURIComponent(id)}`;
+}
+
+/**
+ * `businessView`: "page" (the app) opens a business on its own page, /app/platform/businesses/[id]
+ * (§420), and turns an old ?business= link into that page. "dialog" keeps the popup, for the
+ * /demo/platform console, which has no such page.
+ */
+export function PlatformConsole({ businessView = "page" }: { businessView?: "page" | "dialog" }) {
+  const router = useRouter();
   const [openId, setOpenId] = useOpenBusiness();
   const [auditPage, setAuditPage] = useState(0);
   const audit = usePlatformAudit(auditPage);
+  const asPage = businessView === "page";
+  useEffect(() => {
+    if (asPage && openId) router.replace(businessHref(openId));
+  }, [asPage, openId, router]);
+  const open = (id: string) => (asPage ? router.push(businessHref(id)) : setOpenId(id));
 
   return (
     <div className="space-y-5">
-      <BusinessesPanel onOpen={setOpenId} />
+      <PlatformNav />
+      <BusinessesPanel onOpen={open} showInbox={asPage} />
 
       <Panel number="02" title="Plans">
         <PlansPanelBody />
@@ -765,7 +812,7 @@ export function PlatformConsole() {
         )}
       </Panel>
 
-      {openId ? <BusinessDialog key={openId} id={openId} onClose={() => setOpenId(null)} /> : null}
+      {openId && !asPage ? <BusinessDialog key={openId} id={openId} onClose={() => setOpenId(null)} /> : null}
     </div>
   );
 }

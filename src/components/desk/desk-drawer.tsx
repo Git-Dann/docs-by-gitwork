@@ -25,6 +25,7 @@ import { DeskHandle } from "./desk-shared";
 import { DESK_TABS, DESK_TAB_LABELS, type DeskTab } from "@/types/desk";
 import { DeskToday } from "./desk-today";
 import { DeskMeetings } from "./desk-meetings";
+import { DeskTeam } from "./desk-team";
 import { DeskMyWorkLink } from "@/components/my-work/desk-my-work";
 
 const STORAGE_KEY = "gitwork.desk.v1"; // localStorage: remembers the last tab long-term
@@ -236,6 +237,11 @@ function DeskHeader({
   onClose: () => void;
   titleId?: string;
 }) {
+  // ⌘J / Ctrl+J opens the drawer (see the toggle effect above). Surface it next to the
+  // title so the shortcut is discoverable. Platform read after mount — the server can't
+  // know it (same pattern as the ⌘K search button in command-menu.tsx).
+  const [mac, setMac] = useState(true);
+  useEffect(() => setMac(/Mac|iPhone|iPad/.test(navigator.userAgent)), []);
   return (
     <div className="flex h-12 shrink-0 items-center gap-4 border-b border-[var(--border-2)] bg-[var(--surface-0)] px-5">
       <span
@@ -248,6 +254,12 @@ function DeskHeader({
           style={{ fontFamily: "var(--font-mono)" }}
         >
           {WORDMARK}
+        </span>
+        <span
+          className="text-[11px] tracking-[0.5px] text-[var(--text-4)]"
+          style={{ fontFamily: "var(--font-mono)" }}
+        >
+          ({mac ? "⌘J" : "Ctrl+J"})
         </span>
       </span>
       <div className="flex min-w-0 flex-1 items-center justify-start gap-1">
@@ -303,6 +315,8 @@ function DeskBody({ tab }: { tab: DeskTab }) {
       return <DeskToday />;
     case "MEETINGS":
       return <DeskMeetings />;
+    case "TEAM":
+      return <DeskTeam />;
     default:
       return null;
   }

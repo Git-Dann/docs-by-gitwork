@@ -57,6 +57,7 @@ export const WORKSPACE_GATE_SELECT = {
   billingStatus: true,
   trialEndsAt: true,
   pastDueSince: true,
+  licensedUntil: true,
   suspendedAt: true,
 } as const satisfies Prisma.WorkspaceSelect;
 

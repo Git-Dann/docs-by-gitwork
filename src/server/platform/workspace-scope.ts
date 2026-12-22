@@ -56,6 +56,8 @@ export const NOT_BUSINESS_DATA: Record<string, string> = {
   GithubResponseCache: "a shared cache of public GitHub responses",
   Plan: "Foundry's own price list",
   StripeEvent: "Stripe's webhook log, for Foundry as a whole",
+  BillingCoupon: "a Stripe coupon Foundry offers, usable by any business (§421)",
+  LicenceCode: "a licence code Foundry sells, before (and across) the businesses that redeem it (§422)",
   SignupVerification: "the public sign-up, before any business exists",
 };
 
@@ -67,6 +69,7 @@ export const EXPORT_SKIPPED_MODELS: Record<string, string> = {
   EditorPresence: "who had a document open a moment ago",
   OAuthConnectState: "a half-finished sign-in round trip, minutes old at most",
   BackgroundJob: "Foundry's own job queue",
+  PlatformNote: "platform admins' own notes about the business (§420), never shown to it",
 };
 
 /** A column whose name says it is a credential. Matched on the whole name's ending. */

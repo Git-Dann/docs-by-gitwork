@@ -15,7 +15,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
-import { planSuspension, type SuspensionInput } from "@/lib/workspace-gate";
+import { SuspensionInputError, planSuspension, type SuspensionInput } from "@/lib/workspace-gate";
 import { getPlatformWorkspace } from "@/server/platform/workspaces";
 import type { PlatformWorkspace } from "@/lib/platform-types";
 
@@ -29,9 +29,15 @@ export async function setWorkspaceSuspension(
 ): Promise<PlatformWorkspace> {
   const current = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true, slug: true, isDemo: true, suspendedAt: true, suspendedReason: true },
+    select: { id: true, slug: true, isDemo: true, suspendedAt: true, suspendedReason: true, deletionRequestedAt: true },
   });
   if (!current) throw Object.assign(new Error("Business not found"), { status: 404 });
+  // A business waiting to be deleted (§420) stays suspended until it is restored, which also
+  // takes it off the purge list. Lifting the suspension alone would leave it working until the
+  // purge deleted it.
+  if (!input.suspend && current.deletionRequestedAt) {
+    throw new SuspensionInputError("This business is waiting to be deleted. Restore it instead.");
+  }
 
   const plan = planSuspension(current, input);
   if (plan.changed) {

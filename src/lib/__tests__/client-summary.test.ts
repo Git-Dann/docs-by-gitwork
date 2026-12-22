@@ -137,3 +137,68 @@ describe("the board", () => {
     expect(empty.hidden).toBe(0);
   });
 });
+
+describe("the card's lead line (§394)", () => {
+  it("leads with a weekly update published after the note", () => {
+    const c = assessClient(
+      client({ note: "Old note", noteAt: daysAgo(84), latestUpdate: { subject: "Release 2.3 is live", publishedAt: daysAgo(3) } }),
+      NOW,
+    );
+    expect(c.headline).toEqual({ text: "Release 2.3 is live", source: "update", ageDays: 3, stale: false });
+    // The note's own age is unchanged, for the detail view.
+    expect(c.noteStale).toBe(true);
+  });
+
+  it("keeps a note written after the latest update", () => {
+    const c = assessClient(
+      client({ note: "Fresh note", noteAt: daysAgo(1), latestUpdate: { subject: "Older update", publishedAt: daysAgo(6) } }),
+      NOW,
+    );
+    expect(c.headline?.source).toBe("note");
+    expect(c.headline?.text).toBe("Fresh note");
+  });
+
+  it("uses the update when nothing was written, and nothing when neither exists", () => {
+    expect(assessClient(client({ latestUpdate: { subject: "Week 50", publishedAt: daysAgo(20) } }), NOW).headline).toEqual({
+      text: "Week 50",
+      source: "update",
+      ageDays: 20,
+      stale: true,
+    });
+    expect(assessClient(client({}), NOW).headline).toBeNull();
+  });
+
+  it("never lets an update with an unreadable date win", () => {
+    const c = assessClient(client({ note: "Note", noteAt: daysAgo(40), latestUpdate: { subject: "x", publishedAt: "nope" } }), NOW);
+    expect(c.headline?.source).toBe("note");
+  });
+});
+
+describe("Dispatch's Friday summary on the card (§395)", () => {
+  it("leads when it is the newest line", () => {
+    const c = assessClient(
+      client({
+        note: "Old note",
+        noteAt: daysAgo(30),
+        latestUpdate: { subject: "Update", publishedAt: daysAgo(10) },
+        weekSummary: { text: "Finished the search filters.", at: daysAgo(0), tasks: 3 },
+      }),
+      NOW,
+    );
+    expect(c.headline).toEqual({ text: "Finished the search filters.", source: "dispatch", ageDays: 0, stale: false });
+  });
+
+  it("says nothing was finished for an empty week", () => {
+    const c = assessClient(client({ weekSummary: { text: null, at: daysAgo(1), tasks: 0 } }), NOW);
+    expect(c.headline?.text).toBe("Nothing finished this week.");
+  });
+
+  it("gives way to a note written after it, and to a note on the same day", () => {
+    expect(
+      assessClient(client({ note: "Mine", noteAt: daysAgo(0), weekSummary: { text: "Auto", at: daysAgo(2), tasks: 1 } }), NOW).headline?.source,
+    ).toBe("note");
+    expect(
+      assessClient(client({ note: "Mine", noteAt: daysAgo(1), weekSummary: { text: "Auto", at: daysAgo(1), tasks: 1 } }), NOW).headline?.source,
+    ).toBe("note");
+  });
+});

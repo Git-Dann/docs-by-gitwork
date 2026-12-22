@@ -47,6 +47,7 @@ import dynamic from "next/dynamic";
 import Link from "next/link";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { memo, type ReactNode, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { ActivityFeed } from "@/components/proposals/activity-feed";
 import { DocumentAnalyticsPanel } from "@/components/proposals/document-analytics-panel";
 import { ProposalPreview } from "@/components/proposals/proposal-preview";
@@ -605,9 +606,11 @@ export function ProposalEditorLayout({
   // token exists yet, the Share button will mint one before copying.
   const publicShareToken = draft?.shareToken ?? null;
   const publicSharePath = publicShareToken ? `/docs/${publicShareToken}` : null;
+  // On the business's own domain once verified (§423); otherwise this tab's origin, as before.
+  const publicLink = usePublicLink();
   const publicShareUrl =
-    publicSharePath && typeof window !== "undefined"
-      ? `${window.location.origin}${publicSharePath}`
+    publicShareToken && typeof window !== "undefined"
+      ? publicLink("docs", publicShareToken)
       : publicSharePath ?? "";
 
   // Whether the internal review/sign-off track applies to this document (per-doc override →
@@ -1094,7 +1097,7 @@ export function ProposalEditorLayout({
     }
 
     if (!token) return;
-    const url = `${window.location.origin}/docs/${token}`;
+    const url = publicLink("docs", token);
     await navigator.clipboard.writeText(url);
     setCopied(true);
     setTimeout(() => setCopied(false), 1500);

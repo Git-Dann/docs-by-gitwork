@@ -179,6 +179,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /\btoken\b/,
   },
   {
+    prefix: "public/privacy-request/",
+    api: "/api/public/privacy-request",
+    why: "Anyone's data-protection request (§425). It only adds a row to the platform admins' queue and reads nothing back: the answer is the same for every valid request. Rate limited per IP, with a honeypot and Turnstile.",
+    proof: /assertWithinRateLimit|assertValidTurnstileToken/,
+  },
+  {
     prefix: "apply/",
     api: "/api/apply",
     why: "Gitwork's own careers page. The access cookie gates the content and there is no workspace data behind it.",
@@ -214,8 +220,8 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   {
     prefix: "signup/",
     api: "/api/signup",
-    why: "Public sign-up (§272). A 404 unless SIGNUP_ENABLED and both Stripe secrets are set; rate limited per IP, with a honeypot and Turnstile. It only creates a business once a single-use emailed token is presented with the password chosen at the start.",
-    proof: /signupEnabled|assertWithinRateLimit|completeSignup/,
+    why: "Public sign-up (§272). A 404 unless SIGNUP_ENABLED and both Stripe secrets are set; rate limited per IP, with a honeypot and Turnstile. It only creates a business once a single-use emailed token is presented with the password chosen at the start. Sign up with Google (§424) creates one only from a single-use state matching this browser's cookie and a Google ID token carrying our nonce and a verified email.",
+    proof: /signupEnabled|assertWithinRateLimit|completeSignup|finishGoogleSignup/,
   },
   {
     prefix: "integration-connect/",
@@ -298,6 +304,10 @@ const VERDICTS: Record<string, string> = {
     "The same two checks as GET billing: a signed-in web Super Admin of their own non-complimentary business. The Checkout session names only that workspace.",
   "POST billing/portal/route.ts":
     "The same two checks as GET billing. The portal session is for the caller's own business's Stripe customer and nobody else's.",
+  "POST billing/cancel/route.ts":
+    "The same two checks as GET billing (§422): setOwnerCancellation's requireBillingManager admits only a Super Admin of the caller's own billed business, and it changes only that business's own subscription.",
+  "POST billing/licence/route.ts":
+    "requireWebBillingUser, then an explicit isSuperAdmin check on the caller (§422). redeemForWorkspace acts only on user.workspaceId, refuses Gitwork and complimentary workspaces with a 404, and is rate-limited per business and per person.",
 
   // --- Any member may read their own workspace's own settings. ---
   "GET workspace/branding/route.ts":
@@ -310,6 +320,10 @@ const VERDICTS: Record<string, string> = {
     "The same, for the embed's pricing copy. Scoped to the caller's workspace; the PATCH is gated.",
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
+
+  // --- A signed link is the credential. ---
+  "GET workspace-export/[token]/route.ts":
+    "A business waiting to be deleted downloads its own export (§420). The token is HMAC-signed with AUTH_SECRET for this purpose only, names one business and when its deletion was asked for, and stops working when it is restored, asked again, or its day passes. Its people can't sign in, because it is suspended.",
 };
 
 describe("every API handler is accounted for", () => {
