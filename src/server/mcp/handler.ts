@@ -163,6 +163,8 @@ import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { mcpToolAllowed, mcpToolRefusal, mcpToolUse, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { isMemoryMacActor } from "@/server/mcp/auth";
+import { dispatchSourceReader } from "@/server/mcp/read-dispatch-source";
 import { listedTool } from "@/server/mcp/tool-annotations";
 import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { workspaceHasModule } from "@/lib/workspace-modules";
@@ -4160,6 +4162,12 @@ const TOOLS: ToolDef[] = [
 
 const TOOL_BY_NAME = new Map(TOOLS.map((t) => [t.name, t]));
 
+// An optional extension for one verified connection. The standard catalogue stays identical.
+const macReader = dispatchSourceReader({ resolveClient, textResult });
+function availableMacReader(user: EffectiveUser) {
+  return isMemoryMacActor(user) && !isExternalRole(user.role) ? macReader : undefined;
+}
+
 // ── dispatcher ─────────────────────────────────────────────────────────────
 
 /**
@@ -4195,10 +4203,16 @@ export async function dispatch(
       case "tools/list": {
         // Only the tools for modules this workspace has (§270); Gitwork is unrestricted.
         const modules = await mcpWorkspaceModules(user.workspaceId);
+        const reader = availableMacReader(user);
+        const visible = TOOLS.filter((t) => mcpToolAllowed(t.name, modules)).map(listedTool);
+        if (reader && mcpToolAllowed(reader.name, modules)) {
+          const entry = listedTool(reader);
+          visible.push({ ...entry, annotations: { ...entry.annotations, openWorldHint: true } });
+        }
         return rpcResult(id, {
           // Each with a title and its hints (read-only, destructive, idempotent, open world), which
           // the clients and the connector directories read (src/server/mcp/tool-annotations.ts).
-          tools: TOOLS.filter((t) => mcpToolAllowed(t.name, modules)).map(listedTool),
+          tools: visible,
         });
       }
       case "tools/call":
@@ -4240,7 +4254,7 @@ async function handleToolCall(
   if (!name || typeof name !== "string") {
     return rpcError(id, ERR_INVALID_PARAMS, "Missing tool name.");
   }
-  const tool = TOOL_BY_NAME.get(name);
+  const tool = name === macReader.name ? availableMacReader(user) : TOOL_BY_NAME.get(name);
   if (!tool) {
     return rpcError(id, ERR_METHOD_NOT_FOUND, `Unknown tool: ${name}`);
   }

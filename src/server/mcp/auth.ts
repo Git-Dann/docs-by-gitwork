@@ -46,7 +46,17 @@ export async function validateMcpBearer(req: Request): Promise<EffectiveUser | n
   // off in Settings → MCP cuts off its existing connections at once, whatever other
   // businesses have chosen.
   if (!(await mcpEnabledFor(connection.workspaceId))) return null;
-  return resolveMcpActor(validated.user.id, connection.workspaceId);
+  const actor = await resolveMcpActor(validated.user.id, connection.workspaceId);
+  // Only the verified OAuth connection can opt into the additional reader.
+  // Bind to this request's freshly resolved actor, never a client-supplied flag.
+  if (actor && !actor.previewedBy && process.env.MEMORY_MAC_READER_USER &&
+      process.env.MEMORY_MAC_READER_WORKSPACE && process.env.MEMORY_MAC_READER_APP &&
+      actor.id === process.env.MEMORY_MAC_READER_USER &&
+      actor.workspaceId === process.env.MEMORY_MAC_READER_WORKSPACE &&
+      validated.oauthClientId === process.env.MEMORY_MAC_READER_APP) {
+    authorisedReaders.add(actor);
+  }
+  return actor;
 }
 
 /** Whether this one business has MCP switched on (Settings → MCP). */
@@ -116,4 +126,9 @@ export async function resolveEffectiveUserById(
     workspaceId: membership.workspaceId,
     membershipId: membership.id,
   };
+}
+
+const authorisedReaders = new WeakSet<EffectiveUser>();
+export function isMemoryMacActor(user: EffectiveUser): boolean {
+  return !user.previewedBy && authorisedReaders.has(user);
 }

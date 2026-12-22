@@ -3,10 +3,12 @@ import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { encrypt } from "@/lib/encryption";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { canAskPilot, denied, digest, evidence, json, pilotConfig, scopeFor, tidy } from "@/server/dispatch/local-pilot";
+import { briefEnabled, clientBrief, canAskPilot, denied, digest, evidence, factsEnabled, json, pilotConfig, scopeFor, tidy } from "@/server/dispatch/local-pilot";
 
 export const dynamic = "force-dynamic";
 const schema=z.discriminatedUnion("action",[
+  z.object({action:z.literal("brief"),client:z.string().min(1).max(120)}).strict(),
+  z.object({action:z.literal("access"),client:z.string().min(1).max(120)}).strict(),
   z.object({action:z.literal("ask"),client:z.string().min(1).max(120),question:z.string().trim().min(3).max(400)}).strict(),
   z.object({action:z.literal("result"),client:z.string().min(1).max(120),question:z.string().trim().min(3).max(400),id:z.string().uuid()}).strict()
 ]);
@@ -20,6 +22,8 @@ export async function POST(req: Request) {
     if (!canAskPilot(req, user, cfg)) return denied();
     const b = schema.parse(await req.json());
     const ctx = await scopeFor(user, cfg, b.client);
+    if (b.action === "access") return json({facts: await factsEnabled(ctx), brief: briefEnabled()});
+    if (b.action === "brief") return json(await clientBrief(ctx));
     const {workspaceId,userId,clientId,worker}=ctx.cfg;
     const owner={workspaceId,userId,clientId,worker};
     const question=tidy(b.question);
@@ -40,6 +44,10 @@ export async function POST(req: Request) {
     const where={...owner,id:b.id,expiresAt:{gt:new Date()}};
     const job=await slots.findFirst({where});
     if(!job) return denied();
+    if (job.phase === "waiting" && job.expiresAt.getTime() <= Date.now() + 70000) {
+      await slots.deleteMany({where:{...where, phase:"waiting"}});
+      return json({error:"Worker unavailable."},503);
+    }
     if(job.phase==="waiting"||job.phase==="claimed")return json({pending:true});
     const removed=await slots.deleteMany({where:{...where,phase:job.phase}});
     if(removed.count!==1||job.phase!=="complete")return json({error:"The M2 could not answer."},503);
@@ -48,8 +56,8 @@ export async function POST(req: Request) {
     const ids=job.selected;
     if(ids.length>3 || new Set(ids).size!==ids.length || ids.some(n=>!Number.isInteger(n)||n<1||n>hits.length))return denied();
     return json({passages:ids.map(n=>{
-      const {title,date,text}=hits[n-1];
-      return {title,date,text};
+      const {title,date,text,href}=hits[n-1];
+      return {title,date,text,href};
     })});
   }catch{return denied()}
 }
