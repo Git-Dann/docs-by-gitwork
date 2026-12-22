@@ -81,25 +81,78 @@ export async function createCustomer(input: { workspaceId: string; name: string;
 }
 
 /**
- * A Checkout session for a subscription. No Stripe trial: the trial is ours and has already
- * run (or is running) by the time someone adds a card, so the subscription bills from today.
+ * A Checkout session for a subscription. No Stripe trial of its own: the trial is ours. When our
+ * trial still has more than two days to run (`trialEnd`, Stripe's minimum), the subscription starts
+ * billing when it ends, so choosing a plan early never costs the days left (§422).
  */
 export async function createCheckoutSession(input: {
   workspaceId: string;
   customerId: string;
   priceId: string;
   quantity: number;
+  /** §422: the plan chosen in Settings → Billing, so the webhook can move the business onto it. */
+  planId?: string | null;
+  trialEnd?: Date | null;
 }): Promise<{ id: string; url: string }> {
-  return stripePost<{ id: string; url: string }>("/checkout/sessions", {
+  return stripePost<{ id: string; url: string }>("/checkout/sessions", checkoutSessionBody(input, appUrl()));
+}
+
+/** The earliest trial end Stripe accepts is 48 hours away; we keep an hour's margin. */
+const MIN_STRIPE_TRIAL_MS = 49 * 60 * 60 * 1000;
+
+/** Pure: the body for an in-app Checkout session. Exported for tests. */
+export function checkoutSessionBody(
+  input: { workspaceId: string; customerId: string; priceId: string; quantity: number; planId?: string | null; trialEnd?: Date | null },
+  origin: string,
+  now: Date = new Date(),
+): FormObject {
+  const trialEnd = input.trialEnd && input.trialEnd.getTime() - now.getTime() > MIN_STRIPE_TRIAL_MS ? Math.floor(input.trialEnd.getTime() / 1000) : undefined;
+  const metadata = { workspaceId: input.workspaceId, planId: input.planId ?? undefined };
+  return {
     mode: "subscription",
     customer: input.customerId,
     client_reference_id: input.workspaceId,
     line_items: [{ price: input.priceId, quantity: Math.max(1, input.quantity) }],
-    success_url: `${appUrl()}${BILLING_PAGE_PATH}?checkout=done`,
-    cancel_url: `${appUrl()}${BILLING_PAGE_PATH}?checkout=cancelled`,
-    subscription_data: { metadata: { workspaceId: input.workspaceId } },
-    metadata: { workspaceId: input.workspaceId },
-  });
+    success_url: `${origin}${BILLING_PAGE_PATH}?upgraded=1`,
+    cancel_url: `${origin}${BILLING_PAGE_PATH}?checkout=cancelled`,
+    subscription_data: { metadata, trial_end: trialEnd },
+    metadata,
+  };
+}
+
+/** What marks a Checkout session as a new business buying Foundry (§422), in its metadata. */
+export const SIGNUP_CHECKOUT_KIND = "signup";
+
+/**
+ * Pure: the body for a sign-up Checkout session (§422). No customer yet: Stripe makes one from
+ * the email. `client_reference_id` is the pending sign-up's id, never a workspace's, and the
+ * metadata says so, so the webhook can't mistake it for an existing business.
+ */
+export function signupCheckoutBody(
+  input: { pendingId: string; priceId: string; quantity: number; trialDays: number; email: string },
+  origin: string,
+): FormObject {
+  const metadata = { kind: SIGNUP_CHECKOUT_KIND, pendingId: input.pendingId };
+  return {
+    mode: "subscription",
+    customer_email: input.email,
+    client_reference_id: input.pendingId,
+    line_items: [{ price: input.priceId, quantity: Math.max(1, input.quantity) }],
+    success_url: `${origin}/signup/welcome?session_id={CHECKOUT_SESSION_ID}`,
+    cancel_url: `${origin}/pricing`,
+    subscription_data: { metadata, trial_period_days: input.trialDays > 0 ? input.trialDays : undefined },
+    metadata,
+  };
+}
+
+export async function createSignupCheckoutSession(input: {
+  pendingId: string;
+  priceId: string;
+  quantity: number;
+  trialDays: number;
+  email: string;
+}): Promise<{ id: string; url: string }> {
+  return stripePost<{ id: string; url: string }>("/checkout/sessions", signupCheckoutBody(input, appUrl()), `signup-checkout-${input.pendingId}`);
 }
 
 export async function createPortalSession(input: { customerId: string }): Promise<{ url: string }> {

@@ -141,6 +141,7 @@ export function supportMembership(view: Extract<SupportView, { status: "live" }>
       billingStatus: string;
       trialEndsAt: Date | null;
       pastDueSince: Date | null;
+      licensedUntil: Date | null;
       suspendedAt: Date | null;
       deletionScheduledFor: Date | null;
     },

@@ -304,6 +304,10 @@ const VERDICTS: Record<string, string> = {
     "The same two checks as GET billing: a signed-in web Super Admin of their own non-complimentary business. The Checkout session names only that workspace.",
   "POST billing/portal/route.ts":
     "The same two checks as GET billing. The portal session is for the caller's own business's Stripe customer and nobody else's.",
+  "POST billing/cancel/route.ts":
+    "The same two checks as GET billing (§422): setOwnerCancellation's requireBillingManager admits only a Super Admin of the caller's own billed business, and it changes only that business's own subscription.",
+  "POST billing/licence/route.ts":
+    "requireWebBillingUser, then an explicit isSuperAdmin check on the caller (§422). redeemForWorkspace acts only on user.workspaceId, refuses Gitwork and complimentary workspaces with a 404, and is rate-limited per business and per person.",
 
   // --- Any member may read their own workspace's own settings. ---
   "GET workspace/branding/route.ts":

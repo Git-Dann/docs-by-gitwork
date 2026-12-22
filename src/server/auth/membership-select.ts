@@ -18,6 +18,8 @@ export const MEMBERSHIP_WORKSPACE_SELECT = {
   billingStatus: true,
   trialEndsAt: true,
   pastDueSince: true,
+  // §422: a LICENSED business's licence end, for the gate and the banner.
+  licensedUntil: true,
   suspendedAt: true,
   // §420: a business waiting to be deleted shows its members the date.
   deletionScheduledFor: true,

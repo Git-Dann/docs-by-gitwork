@@ -52,11 +52,13 @@ export interface PlatformIntegrationHealth {
 
 /** A business's billing, as the Platform console shows it. Stripe ids are read-only. */
 export interface PlatformWorkspaceBilling {
-  status: "COMPLIMENTARY" | "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELED";
+  status: "COMPLIMENTARY" | "TRIALING" | "ACTIVE" | "PAST_DUE" | "CANCELED" | "LICENSED";
   planId: string | null;
   planName: string | null;
   trialEndsAt: string | null;
   pastDueSince: string | null;
+  /** LICENSED only (§422): when the licence ends. Null: for good. */
+  licensedUntil: string | null;
   stripeCustomerId: string | null;
   stripeSubscriptionId: string | null;
   billingSeats: number | null;
@@ -87,6 +89,14 @@ export interface PlatformPlan {
   /** Monthly price in minor units (§421), per seat or flat. Null: not set. */
   priceMonthly: number | null;
   currency: string;
+  /** /pricing and the in-app plan picker (§422). */
+  public: boolean;
+  description: string | null;
+  features: string[];
+  displayPrice: string | null;
+  requiresCard: boolean;
+  sortOrder: number;
+  highlight: boolean;
   archivedAt: string | null;
   updatedAt: string;
   /** Businesses on it now. */

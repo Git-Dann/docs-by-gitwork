@@ -55,6 +55,7 @@ const WORKSPACE_SELECT = {
   planId: true,
   trialEndsAt: true,
   pastDueSince: true,
+  licensedUntil: true,
   stripeCustomerId: true,
   stripeSubscriptionId: true,
   billingSeats: true,
@@ -87,10 +88,11 @@ function toPlatformWorkspace(w: WorkspaceRow, planNames: Map<string, string> = n
       planName: w.planId ? (planNames.get(w.planId) ?? null) : null,
       trialEndsAt: w.trialEndsAt?.toISOString() ?? null,
       pastDueSince: w.pastDueSince?.toISOString() ?? null,
+      licensedUntil: w.licensedUntil?.toISOString() ?? null,
       stripeCustomerId: w.stripeCustomerId,
       stripeSubscriptionId: w.stripeSubscriptionId,
       billingSeats: w.billingSeats,
-      access: billingAccess({ status: w.billingStatus, trialEndsAt: w.trialEndsAt, pastDueSince: w.pastDueSince }).access,
+      access: billingAccess({ status: w.billingStatus, trialEndsAt: w.trialEndsAt, pastDueSince: w.pastDueSince, licensedUntil: w.licensedUntil }).access,
     },
     isDemo: w.isDemo,
     suspendedAt: w.suspendedAt?.toISOString() ?? null,
@@ -256,7 +258,19 @@ export async function createBusinessWorkspace(input: {
   name: string;
   baseSlug: string;
   modules?: readonly string[] | null;
-  billing?: { planId: string | null; trialEndsAt: Date };
+  /**
+   * A trial by default (§272). Buying Foundry (§422) makes it ACTIVE with its Stripe ids, or
+   * LICENSED with the licence's end and seats.
+   */
+  billing?: {
+    planId: string | null;
+    trialEndsAt?: Date | null;
+    status?: "TRIALING" | "ACTIVE" | "LICENSED";
+    licensedUntil?: Date | null;
+    stripeCustomerId?: string | null;
+    stripeSubscriptionId?: string | null;
+    billingSeats?: number | null;
+  };
 }): Promise<{ id: string; slug: string; modules: string[] }> {
   // A free slug: the name's, else the name's with -2, -3 …
   let slug = input.baseSlug;
@@ -273,7 +287,15 @@ export async function createBusinessWorkspace(input: {
       platformAiKeysAllowed: false,
       onboardingRequired: true,
       ...(input.billing
-        ? { billingStatus: "TRIALING" as const, planId: input.billing.planId, trialEndsAt: input.billing.trialEndsAt }
+        ? {
+            billingStatus: input.billing.status ?? ("TRIALING" as const),
+            planId: input.billing.planId,
+            trialEndsAt: input.billing.trialEndsAt ?? null,
+            licensedUntil: input.billing.licensedUntil ?? null,
+            stripeCustomerId: input.billing.stripeCustomerId ?? null,
+            stripeSubscriptionId: input.billing.stripeSubscriptionId ?? null,
+            billingSeats: input.billing.billingSeats ?? null,
+          }
         : {}),
     },
     select: { id: true, slug: true },

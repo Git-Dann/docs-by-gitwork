@@ -35,6 +35,7 @@ import {
   useSyncAll,
 } from "@/hooks/use-payments";
 import { BusinessBillingTab } from "@/components/platform/payments/business-billing-tab";
+import { LicencesPanel } from "@/components/platform/payments/licences-panel";
 import {
   ConfirmAction,
   FIELD_LABEL,
@@ -47,13 +48,14 @@ import {
   statusLabel,
 } from "@/components/platform/payments/shared";
 
-type Tab = LedgerTab | "coupons";
+type Tab = LedgerTab | "coupons" | "licences";
 
 const TABS: { value: Tab; label: string }[] = [
   { value: "invoices", label: "Invoices" },
   { value: "payments", label: "Payments" },
   { value: "refunds", label: "Refunds" },
   { value: "coupons", label: "Coupons" },
+  { value: "licences", label: "Licences" },
   { value: "events", label: "Events" },
 ];
 
@@ -482,7 +484,7 @@ export function PaymentsConsole() {
           {sync.error ? (
             <p role="alert" className="text-[13px] text-[var(--danger-500)]">{sync.error instanceof Error ? sync.error.message : "Sync failed."}</p>
           ) : null}
-          {tab === "coupons" ? <CouponsPanel /> : <LedgerTable key={tab} tab={tab} onOpen={setOpenId} />}
+          {tab === "coupons" ? <CouponsPanel /> : tab === "licences" ? <LicencesPanel /> : <LedgerTable key={tab} tab={tab} onOpen={setOpenId} />}
         </div>
       </section>
 

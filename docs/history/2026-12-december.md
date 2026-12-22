@@ -7864,3 +7864,125 @@ and seen to fail.
 Google form has the same required box, `/api/signup/google/start` refuses without `acceptTerms=1`,
 and the version and time travel in the sign-in state to `createSignupBusiness`, which stores them
 on the owner and the business for both ways of signing up.
+
+## §422 — Buying Foundry: a pricing page, pay-then-create sign-up, licence codes, and upgrading from inside the app
+
+**What changed.** A business can now buy Foundry on its own, three ways, and change or cancel its
+plan from inside the app.
+
+- **`/pricing`** (public, indexable, in the sitemap and `PUBLIC_PATHS`): the public, live plans
+  side by side, from Platform → Plans. Price from **Price as shown** or the monthly price
+  (per person or flat), features, trial, a **Start** button to `/signup?plan=<id>`, and "Renews
+  monthly until cancelled. Cancel any time in Settings → Billing." under it. Questions on
+  billing, cancelling, VAT and data export. No public plan: "Talk to us". Sign-up off: every
+  button says "Talk to us".
+- **Card first.** `/signup?plan=<id>` for a public plan that asks for a card, while Stripe is on,
+  shows a short form (business, name, email, seats) that posts to `/api/signup/checkout`. That
+  holds the details in a `SignupVerification` row of kind `"checkout"` and opens Stripe Checkout
+  (`mode: subscription`, the plan's price, the seats, the plan's trial as `trial_period_days`,
+  `client_reference_id` = the pending row, `metadata.kind = "signup"`). Nothing is made until
+  `checkout.session.completed` with that kind: then `provisionCheckoutSignup`
+  (`src/server/billing/checkout-signup.ts`) claims the row and makes the business through the one
+  shared path, `createSignupBusiness` in `signup.ts`: ACTIVE, with its customer, subscription,
+  plan, modules and seats; the owner as Super Admin with no password, emailed a 72-hour set-password
+  link (`issueSetPasswordLink`, the reset-password token). `/signup/welcome` polls
+  `GET /api/signup/checkout?session_id=` until it is made, then says to check the email. An email
+  that already has an account is refused before Checkout.
+- **No-card trial** (§272) is unchanged, and now starts on the plan chosen on `/pricing` when that
+  plan is public and set not to ask for a card.
+- **Licence codes.** `LicenceCode` and `LicenceRedemption`, the `LICENSED` status and
+  `Workspace.licensedUntil`. Codes are `FNDY-XXXX-XXXX-XXXX` from a 30-letter alphabet, stored as
+  SHA-256 only and shown once (with a CSV) in **Platform → Payments → Licences**, which also lists
+  them by prefix with their uses, and archives. A licence is full access until `licensedUntil`
+  (for good when null), a banner for the last 14 days, 14 days' grace with an urgent banner, then
+  read-only. Redeemed at sign-up ("Have a licence code?", no card) or in Settings → Billing (a
+  card subscription is set to end at the period end, after a confirm). The seats on a code
+  override the plan's (`effectiveSeatLimit`). A second code stacks on a running licence.
+- **Settings → Billing**, for a billed business's owner: plan and status, renewal or end date,
+  the public plans with a seats box and **Choose plan** (Checkout with `planId` and seats; back to
+  `?upgraded=1` with a confirmation), **Manage card and invoices** (portal), **Cancel
+  subscription** at the period end with a confirm dialog (and **Keep my subscription**), and a
+  licence code box. With Stripe off the plans are shown but can't be chosen: "Payments aren't
+  switched on yet. Contact support."
+- **Plans** gained `public`, `description`, `features`, `displayPrice`, `requiresCard`,
+  `sortOrder` and `highlight`, edited in Platform → Plans.
+
+**Why.** Dan's decision: self-serve by card is the main way in (pricing → plan and seats →
+Checkout → business made → welcome), with licence codes for marketplace and deal sales, and
+owners able to change and cancel online (California's auto-renewal law wants online cancellation
+and the renewal terms next to the button).
+
+**Gitwork sees no change.** Every new path keys off the business: `/api/billing/*` refuses Gitwork
+and complimentary workspaces as before (`requireBillingManager`), a licence can't be redeemed on
+Gitwork (404), a sign-up always makes a new workspace and checks it isn't Gitwork's, and the
+webhook's sign-up branch only ever writes the workspace it has just made. The gate change below
+applies only to `LICENSED`, which Gitwork never is.
+
+**Files.** `prisma/schema.prisma`; `src/lib/{licence-rules,pricing-rules,billing-rules,
+workspace-gate,payments-types,platform-types}.ts`; `src/server/billing/{signup,checkout-signup,
+licences,workspace-billing,stripe,plans,seats,payments,enforce}.ts`;
+`src/server/auth/password-reset.ts` (`issueSetPasswordLink`); `src/server/audit-log.ts` (actions
+`platform.licence.created|archived`, `billing.licence.redeemed`, `billing.checkout.signup`,
+`billing.cancel_scheduled`, `billing.resumed`); routes `src/app/api/signup/checkout`,
+`src/app/api/billing/{checkout,cancel,licence}`, `src/app/api/platform/billing/licences(/[id])`;
+pages `src/app/pricing`, `src/app/signup/{page,checkout-form,signup-form}.tsx`,
+`src/app/signup/welcome`; `src/components/settings/billing-panel.tsx`,
+`src/components/platform/{plans-panel,platform-console}.tsx`,
+`src/components/platform/payments/{licences-panel,payments-console,shared}.tsx`; hooks
+`use-billing.ts`, `use-payments.ts`, `use-platform.ts`; `src/app/sitemap.ts`,
+`src/lib/crawl-rules.ts`; `docs/setup/stripe.md`, `docs/setup/licences.md` (new).
+
+**How it was tested.** `checkout-signup.test.ts` drives `handleStripeEvent` with a
+`checkout.session.completed` against an in-memory database and the real `signup.ts`: the business
+is made once however often Stripe delivers (same event, or a resend under a new id), a Checkout
+that isn't a sign-up's never makes one, an unknown or non-checkout pending row makes nothing, a
+failure gives the claim back for the retry, the welcome poll, an existing email refused before
+Checkout, a non-public plan refused, and Gitwork left byte-for-byte as it was.
+`licences.test.ts`: unknown, archived, expired, used-up and archived-plan codes refused with
+nothing changed; two businesses racing for a single-use code (both held at the read, the worst
+interleaving) and exactly one wins; multi-use limits; Gitwork and complimentary refused; the
+card-subscription confirm and cancel; the use given back when Stripe fails; stacking; codes never
+stored or audited. `signup-licence.test.ts`: a licence at sign-up end to end. `owner-billing.test.ts`:
+Choose plan (public only, never fewer seats than the team, no second subscription), cancel and
+resume, owners only, Gitwork untouched. `licensed-billing.test.ts` and `billing-gate.test.ts`:
+the grace maths and the gate, with Stripe on and off, Gitwork never refused. Pure tests for
+`licence-rules`, `pricing-rules` and the Checkout bodies; the sitemap test lists `/pricing`. Broken
+on purpose and seen to fail: the compare-and-set in `reserveRedemption`, the pending row's
+`usedAt` claim, the sign-up-kind check in `handleStripeEvent`, and the `LICENSED` exception in
+the gate.
+
+**Traps.**
+- **A card sign-up is ACTIVE, not TRIALING**, even with a Stripe trial: Stripe's `trialing` already
+  maps to ACTIVE (`statusFromSubscription`), and a business with a card on file must not be told
+  to add one. Its trial is Stripe's, and Stripe charges at the end.
+- **The `LICENSED` gate works with Stripe off.** Every other billing refusal waits for
+  `billingConfigured()`; a lapsed licence doesn't, because a licence never needed Stripe.
+  `workspaceUsability` has the one exception.
+- **Stripe's status events don't move a LICENSED business** (`planEventUpdate` returns null),
+  so the old subscription ending after a redemption can't make it CANCELED. Only a completed
+  Checkout (the owner choosing a plan) takes it off the licence.
+- **A business paying by card changes plan in Stripe's portal**, not with Choose plan (409), so
+  it never has two subscriptions. The portal must allow plan switching with the plan prices
+  (stripe.md §3). `syncPlanFromEvent` moves the business onto the plan whose price Stripe bills.
+- **Refusing an existing email at Checkout says that the address has an account.** Accepted,
+  so nobody pays for a business they can't get into; the form is rate-limited and behind
+  Turnstile like the rest of the sign-up.
+- **An existing user at webhook time** (made between Checkout and the webhook) joins the new
+  business as owner and is emailed to sign in, rather than the payment being lost.
+- **Licence sign-up still needs `SIGNUP_ENABLED` and Stripe**, because `/signup` is hidden
+  otherwise. Existing businesses can redeem in Settings → Billing without Stripe.
+- `signup.ts` imports `licences.ts`; `checkout-signup.ts` imports `signup.ts` lazily, so
+  `workspace-billing.ts`'s import chain (and its existing tests) didn't grow.
+- The isolation suite was not run. The new routes are workspace-scoped through
+  `requireWebBillingUser`, platform-only through `requirePlatformAdmin`, or public under
+  `/api/signup`.
+
+**Merged with §424 and §425: one way to make a business, the Terms on every route.**
+`createSignupBusiness` is the one path for the password trial, a licence, Sign up with Google and
+a card purchase. Two things changed when the three met:
+- **"Card first" is now `via: "checkout"`, not "no password".** Google owners have no password
+  either, and would otherwise have been emailed a set-password link instead of the welcome, and
+  could have joined an existing account. Tested both ways in `checkout-signup.test.ts`.
+- **The Terms box is required on every form**, including the card form (whose old line pointed at
+  Gitwork's agency terms). The version and time travel in each pending row
+  (`termsFromPayload`) and are stored on the owner and the business, whichever way they signed up.

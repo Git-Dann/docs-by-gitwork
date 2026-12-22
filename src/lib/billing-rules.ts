@@ -7,7 +7,7 @@
  * workspace's slug: complimentary is the column's default, so it is true of them already.
  */
 
-export const BILLING_STATUSES = ["COMPLIMENTARY", "TRIALING", "ACTIVE", "PAST_DUE", "CANCELED"] as const;
+export const BILLING_STATUSES = ["COMPLIMENTARY", "TRIALING", "ACTIVE", "PAST_DUE", "CANCELED", "LICENSED"] as const;
 export type BillingStatus = (typeof BILLING_STATUSES)[number];
 
 export const PLAN_PRICE_MODELS = ["PER_SEAT", "FLAT"] as const;
@@ -19,6 +19,10 @@ export const PAST_DUE_GRACE_DAYS = 7;
 export const TRIAL_BANNER_DAYS = 5;
 export const DEFAULT_TRIAL_DAYS = 14;
 export const MAX_TRIAL_DAYS = 90;
+/** How long a lapsed licence keeps full access, with a banner, before read-only (§422). */
+export const LICENCE_GRACE_DAYS = 14;
+/** The licence banner shows for the last this-many days before it ends (§422). */
+export const LICENCE_BANNER_DAYS = 14;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -26,6 +30,8 @@ export interface BillingState {
   status: BillingStatus | string;
   trialEndsAt: Date | string | null | undefined;
   pastDueSince: Date | string | null | undefined;
+  /** LICENSED only (§422): when the licence runs out. Null or absent: for good. */
+  licensedUntil?: Date | string | null;
 }
 
 export type BillingReason =
@@ -35,7 +41,10 @@ export type BillingReason =
   | "trial_ended"
   | "past_due_grace"
   | "past_due_lapsed"
-  | "canceled";
+  | "canceled"
+  | "licensed"
+  | "licence_grace"
+  | "licence_ended";
 
 export interface BillingAccess {
   access: "full" | "read_only";
@@ -66,6 +75,8 @@ function daysUntil(end: number, now: number): number {
  *   date is treated as running, so a half-made row never locks anyone out.
  * - PAST_DUE: full for PAST_DUE_GRACE_DAYS after `pastDueSince`, then read-only.
  * - CANCELED: read-only.
+ * - LICENSED (§422): full until `licensedUntil` (for good when null), then full for
+ *   LICENCE_GRACE_DAYS more with an urgent banner, then read-only.
  * - Anything unknown: full. Refusing writes is the one outcome that must be deliberate.
  */
 export function billingAccess(state: BillingState, now: Date = new Date()): BillingAccess {
@@ -125,6 +136,41 @@ export function billingAccess(state: BillingState, now: Date = new Date()): Bill
         banner: "Your subscription has ended, so this workspace is read-only. Add a card to start again.",
         urgent: true,
       };
+    case "LICENSED": {
+      const until = time(state.licensedUntil);
+      if (until === null) return { access: "full", reason: "licensed", daysLeft: null, banner: null, urgent: false };
+      if (nowMs < until) {
+        const daysLeft = daysUntil(until, nowMs);
+        return {
+          access: "full",
+          reason: "licensed",
+          daysLeft,
+          banner:
+            daysLeft <= LICENCE_BANNER_DAYS
+              ? `Your licence ends in ${daysLeft} ${daysLeft === 1 ? "day" : "days"}. Enter a new licence code or choose a plan to keep working.`
+              : null,
+          urgent: false,
+        };
+      }
+      const graceEnd = until + LICENCE_GRACE_DAYS * DAY_MS;
+      if (nowMs < graceEnd) {
+        const daysLeft = daysUntil(graceEnd, nowMs);
+        return {
+          access: "full",
+          reason: "licence_grace",
+          daysLeft,
+          banner: `Your licence has ended. Enter a new licence code or choose a plan within ${daysLeft} ${daysLeft === 1 ? "day" : "days"} to avoid read-only mode.`,
+          urgent: true,
+        };
+      }
+      return {
+        access: "read_only",
+        reason: "licence_ended",
+        daysLeft: 0,
+        banner: "Your licence has ended, so this workspace is read-only. Enter a new licence code or choose a plan to carry on.",
+        urgent: true,
+      };
+    }
     case "ACTIVE":
       return { access: "full", reason: "active", daysLeft: null, banner: null, urgent: false };
     default:
@@ -137,6 +183,9 @@ export function readOnlyMessage(access: BillingAccess, forApp: boolean): string 
   if (forApp) return "This workspace is read-only at the moment. Ask the business owner.";
   if (access.reason === "trial_ended") {
     return "This workspace is read-only because its free trial has ended. An owner can add a card in Settings → Billing.";
+  }
+  if (access.reason === "licence_ended") {
+    return "This workspace is read-only because its licence has ended. An owner can enter a new licence code or choose a plan in Settings → Billing.";
   }
   if (access.reason === "canceled") {
     return "This workspace is read-only because its subscription has ended. An owner can restart it in Settings → Billing.";
@@ -188,6 +237,19 @@ export function billableSeats(priceModel: PlanPriceModel | string | null | undef
   return Math.max(1, Math.floor(activeMembers));
 }
 
+/**
+ * Pure (§422): the seat limit that applies. A LICENSED business with seats on its licence is held
+ * to those; everyone else to their plan's. Null: no limit.
+ */
+export function effectiveSeatLimit(
+  status: BillingStatus | string | null | undefined,
+  licenceSeats: number | null | undefined,
+  planSeatLimit: number | null | undefined,
+): number | null {
+  if (status === "LICENSED" && typeof licenceSeats === "number") return licenceSeats;
+  return typeof planSeatLimit === "number" ? planSeatLimit : null;
+}
+
 /** A seat limit is exceeded when there are more active members than it allows. Null means no limit. */
 export function overSeatLimit(seatLimit: number | null | undefined, activeMembers: number): boolean {
   return typeof seatLimit === "number" && activeMembers > seatLimit;
@@ -225,6 +287,14 @@ export interface PlanInput {
   /** Monthly price in minor units, for Platform → Payments' MRR (§421). Null: not set. */
   priceMonthly?: number | null;
   currency?: string | null;
+  /** /pricing and the in-app plan picker (§422). */
+  public?: boolean;
+  description?: string | null;
+  features?: string[];
+  displayPrice?: string | null;
+  requiresCard?: boolean;
+  sortOrder?: number;
+  highlight?: boolean;
 }
 
 /** Currencies a plan's monthly price can be in. */
@@ -240,7 +310,19 @@ export interface CheckedPlan {
   isDefault: boolean;
   priceMonthly: number | null;
   currency: string;
+  public: boolean;
+  description: string | null;
+  features: string[];
+  displayPrice: string | null;
+  requiresCard: boolean;
+  sortOrder: number;
+  highlight: boolean;
 }
+
+export const PLAN_FEATURES_MAX = 12;
+export const PLAN_FEATURE_MAX_LENGTH = 120;
+export const PLAN_DESCRIPTION_MAX_LENGTH = 300;
+export const PLAN_DISPLAY_PRICE_MAX_LENGTH = 60;
 
 /**
  * Pure: a checked plan, or a BillingInputError naming what to fix. Modules are kept in the
@@ -274,6 +356,21 @@ export function planPlanInput(input: PlanInput, moduleCatalogue: readonly string
   }
   const currency = (input.currency || "gbp").toLowerCase();
   if (!(PLAN_CURRENCIES as readonly string[]).includes(currency)) throw new BillingInputError("Choose GBP, USD or EUR.");
+  const description = (input.description ?? "").trim().replace(/\s+/g, " ") || null;
+  if (description && description.length > PLAN_DESCRIPTION_MAX_LENGTH) {
+    throw new BillingInputError(`Keep the description under ${PLAN_DESCRIPTION_MAX_LENGTH} characters.`);
+  }
+  const features = (input.features ?? []).map((f) => f.trim().replace(/\s+/g, " ")).filter(Boolean);
+  if (features.length > PLAN_FEATURES_MAX) throw new BillingInputError(`List at most ${PLAN_FEATURES_MAX} features.`);
+  if (features.some((f) => f.length > PLAN_FEATURE_MAX_LENGTH)) {
+    throw new BillingInputError(`Keep each feature under ${PLAN_FEATURE_MAX_LENGTH} characters.`);
+  }
+  const displayPrice = (input.displayPrice ?? "").trim().replace(/\s+/g, " ") || null;
+  if (displayPrice && displayPrice.length > PLAN_DISPLAY_PRICE_MAX_LENGTH) {
+    throw new BillingInputError(`Keep the price text under ${PLAN_DISPLAY_PRICE_MAX_LENGTH} characters.`);
+  }
+  const sortOrder = input.sortOrder ?? 0;
+  if (!Number.isInteger(sortOrder) || sortOrder < -1000 || sortOrder > 1000) throw new BillingInputError("The order is a whole number from -1000 to 1000.");
   return {
     name,
     priceModel: input.priceModel as PlanPriceModel,
@@ -284,6 +381,13 @@ export function planPlanInput(input: PlanInput, moduleCatalogue: readonly string
     isDefault: !!input.isDefault,
     priceMonthly,
     currency,
+    public: !!input.public,
+    description,
+    features,
+    displayPrice,
+    requiresCard: input.requiresCard ?? true,
+    sortOrder,
+    highlight: !!input.highlight,
   };
 }
 

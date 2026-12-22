@@ -78,6 +78,11 @@ describe("the sitemap", () => {
     for (const p of paths) expect(disallowed(p), p).toBe(false);
   });
 
+  it("lists /pricing, which crawlers may read (§422)", () => {
+    expect(paths).toContain("/pricing");
+    expect(disallowed("/pricing")).toBe(false);
+  });
+
   it("no longer lists the noindexed internal Pulse pages", () => {
     expect(paths).not.toContain("/pulse-overview");
     expect(paths).not.toContain("/pulse/features");

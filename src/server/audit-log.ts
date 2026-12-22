@@ -97,6 +97,14 @@ export type AuditAction =
   | "platform.billing.synced"
   | "platform.billing.coupon_created"
   | "platform.billing.coupon_archived"
+  // Licence codes (§422): a platform admin made or archived some; a business redeemed one.
+  | "platform.licence.created"
+  | "platform.licence.archived"
+  | "billing.licence.redeemed"
+  // A business bought Foundry through Checkout (§422), or an owner cancelled from Settings → Billing.
+  | "billing.checkout.signup"
+  | "billing.cancel_scheduled"
+  | "billing.resumed"
   // Team
   | "team.member.invited"
   | "team.member.role_changed"

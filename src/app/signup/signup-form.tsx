@@ -5,13 +5,27 @@ import { AuthError, AuthField, authButtonClass } from "@/components/auth/auth-ca
 import { TurnstileBox } from "@/components/pulse/turnstile-box";
 import { legalPath } from "@/lib/legal";
 
-/** The sign-up form (§272). Nothing is created until the emailed link is followed. */
-export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | null }) {
+/**
+ * The sign-up form (§272). Nothing is created until the emailed link is followed. `planId` is a
+ * no-card plan chosen on /pricing (§422); a licence code, when given, makes the business licensed
+ * on the code's plan instead of a trial.
+ */
+export function SignupForm({
+  turnstileSiteKey,
+  planId = null,
+  showLicence = false,
+}: {
+  turnstileSiteKey: string | null;
+  planId?: string | null;
+  showLicence?: boolean;
+}) {
   const [businessName, setBusinessName] = useState("");
   const [name, setName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [acceptTerms, setAcceptTerms] = useState(false);
+  const [licenceOpen, setLicenceOpen] = useState(showLicence);
+  const [licenceCode, setLicenceCode] = useState("");
   // A honeypot: hidden from people, so only a bot fills it.
   const [website, setWebsite] = useState("");
   const [turnstileToken, setTurnstileToken] = useState<string | null>(null);
@@ -30,7 +44,17 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
       const res = await fetch("/api/signup", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ businessName, name, email, password, acceptTerms, website, turnstileToken: turnstileToken ?? undefined }),
+        body: JSON.stringify({
+          businessName,
+          name,
+          email,
+          password,
+          acceptTerms,
+          website,
+          turnstileToken: turnstileToken ?? undefined,
+          ...(planId ? { planId } : {}),
+          ...(licenceOpen && licenceCode.trim() ? { licenceCode: licenceCode.trim() } : {}),
+        }),
       });
       const data = (await res.json().catch(() => ({}))) as { error?: string };
       if (!res.ok) {
@@ -50,7 +74,7 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
       <div role="status" className="space-y-3 text-sm text-[var(--text-2)]">
         <p>
           We&rsquo;ve sent a link to <strong className="text-[var(--text-1)]">{email.trim()}</strong>. Open it to confirm your email
-          and start your trial. It works for 24 hours.
+          and start {licenceOpen && licenceCode.trim() ? "your business" : "your trial"}. It works for 24 hours.
         </p>
         <p className="text-[var(--text-3)]">Nothing there? Check your spam folder.</p>
       </div>
@@ -94,6 +118,24 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
           className="app-input w-full text-base sm:text-sm"
         />
       </AuthField>
+      {licenceOpen ? (
+        <AuthField label="Licence code">
+          <input
+            value={licenceCode}
+            onChange={(e) => setLicenceCode(e.target.value)}
+            maxLength={40}
+            autoComplete="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            placeholder="FNDY-XXXX-XXXX-XXXX"
+            className="app-input w-full font-mono text-base sm:text-sm"
+          />
+        </AuthField>
+      ) : (
+        <button type="button" onClick={() => setLicenceOpen(true)} className="text-sm text-[var(--brand-700)] underline-offset-2 hover:underline">
+          Have a licence code?
+        </button>
+      )}
       <div aria-hidden className="absolute left-[-10000px] top-auto h-px w-px overflow-hidden">
         <label>
           Website
@@ -124,7 +166,7 @@ export function SignupForm({ turnstileSiteKey }: { turnstileSiteKey: string | nu
       <TurnstileBox siteKey={turnstileSiteKey} onToken={setTurnstileToken} theme="light" />
       {error ? <AuthError>{error}</AuthError> : null}
       <button type="submit" disabled={loading} className={authButtonClass}>
-        {loading ? "Sending…" : "Start my free trial"}
+        {loading ? "Sending…" : licenceOpen && licenceCode.trim() ? "Start with my licence" : "Start my free trial"}
       </button>
     </form>
   );

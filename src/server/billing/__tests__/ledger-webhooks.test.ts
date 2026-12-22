@@ -46,7 +46,7 @@ const t = () => db.tables;
 function seed() {
   for (const table of Object.values(db.tables)) table.reset();
   t().workspace.rows.push(
-    { id: "w-acme", slug: "acme", billingStatus: "TRIALING", pastDueSince: null, stripeCustomerId: "cus_AcmeLtd000001", stripeSubscriptionId: "sub_AcmeLtd000001" },
+    { id: "w-acme", slug: "acme", billingStatus: "TRIALING", planId: "plan-team", pastDueSince: null, stripeCustomerId: "cus_AcmeLtd000001", stripeSubscriptionId: "sub_AcmeLtd000001" },
     { id: "w-gitwork", slug: "gitwork", billingStatus: "COMPLIMENTARY", pastDueSince: null, stripeCustomerId: "cus_Gitwork00001", stripeSubscriptionId: null },
   );
   t().plan.rows.push({ id: "plan-team", name: "Team", stripePriceId: "price_TeamMonthly01" });
