@@ -1198,3 +1198,4 @@ be resolved by reading. Do not renumber either one.
 - **§410** — Leave-request emails only for Gitwork staff, with a link that works
 - **§411** — Expense emails only for Gitwork staff, and overlapping avatars drawn the house way
 - **§412** — A stretch of leave is one bar on the team calendar
+- **§423** — Documents carry the business's brand all the way through

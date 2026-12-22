@@ -26,6 +26,7 @@
 import { prisma } from "@/lib/prisma";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { renderDocumentToHtml } from "@/server/document-to-html";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
 import {
   clearFolderContents,
   createSubfolder,
@@ -290,6 +291,9 @@ export async function runClientArchive(clientId: string): Promise<ClientArchiveR
   }
 
   const drive = driveFor(backupAuth.client);
+  // The business's name and theme in each document copy (§423); unchanged for Gitwork.
+  const { identity, docTheme } = await loadWorkspaceBrand(workspace.id);
+  const brand = { identity, theme: docTheme };
   const rootId = await ensureClientArchiveFolder(drive, workspace.id, workspace.clientArchiveFolderId);
 
   const stamp = new Date().toISOString().slice(0, 10);
@@ -322,7 +326,7 @@ export async function runClientArchive(clientId: string): Promise<ClientArchiveR
   if (docs.length) {
     const docsFolderId = await createSubfolder(drive, folderId, "Documents");
     for (const doc of docs) {
-      const { title, html } = renderDocumentToHtml(serializeProposal(doc));
+      const { title, html } = renderDocumentToHtml(serializeProposal(doc), brand);
       await uploadHtmlAsDoc(drive, docsFolderId, title || "Untitled document", html);
       documentCount += 1;
     }

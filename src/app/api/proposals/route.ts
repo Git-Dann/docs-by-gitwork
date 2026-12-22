@@ -6,7 +6,8 @@ import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { resolveDocumentOwnerName, templateOwnerName } from "@/lib/document-owner";
 import { TEMPLATE_SLUG_BY_TYPE, getTemplateBlueprintsForType } from "@/lib/templates";
 import { rebrandValue } from "@/lib/workspace-identity";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
+import { pressCoverFor } from "@/lib/doc-theme";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
@@ -243,7 +244,7 @@ export async function POST(request: NextRequest) {
     // The blueprints are written as Gitwork, the supplier. Another business's document names that
     // business instead: its legal name, registration, address and email (§271). For Gitwork this
     // is a no-op, so its documents start exactly as before.
-    const identity = await loadWorkspaceIdentity(workspace.id);
+    const { identity, docTheme } = await loadWorkspaceBrand(workspace.id);
     sectionsCreate = rebrandValue(sectionsCreate, identity);
 
     // A file-backed type has NO sections, ever. Its content is a file on the Document
@@ -275,8 +276,10 @@ export async function POST(request: NextRequest) {
               title: body.title,
               clientName: body.clientName ?? undefined,
               documentNumber,
-              cover: body.pressCover,
+              // The business's own cover style when none was picked (§423). Gitwork has no theme.
+              cover: pressCoverFor(body.pressCover, docTheme),
               identity,
+              theme: docTheme,
             }),
           )
         : undefined;

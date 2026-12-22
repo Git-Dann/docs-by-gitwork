@@ -4,6 +4,8 @@ import { assertPulseScanAccess, getPulseScan } from "@/server/pulse";
 import { assignedClientIds } from "@/server/tasks";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
+import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { GITWORK_IDENTITY, pulseReportFooter } from "@/lib/workspace-identity";
 import { DocumentCover, HealthScoreRing } from "@/components/document-cover";
 import { PrintButton } from "./print-button";
 import type { PulseScanCheckRecord } from "@/types/pulse";
@@ -74,10 +76,13 @@ export default async function PulseReportPage({
   } catch {
     notFound();
   }
-  const scan = await getPulseScan(scanId, await requestWorkspaceId(user));
+  const workspaceId = await requestWorkspaceId(user);
+  const scan = await getPulseScan(scanId, workspaceId);
 
   if (!scan || scan.status !== "COMPLETED") notFound();
 
+  // The footer names the business the report is from (§423). Gitwork's reads as it always did.
+  const reportFooter = pulseReportFooter(await loadWorkspaceIdentity(workspaceId).catch(() => GITWORK_IDENTITY));
   const analysis = scan.llmAnalysis;
   const byCat = groupByCategory(scan.checks);
   const domains = buildDomainGroups(byCat);
@@ -573,7 +578,7 @@ export default async function PulseReportPage({
 
           {/* ── Footer ───────────────────────────────────────── */}
           <div className="rp-footer">
-            <span>Confidential · Prepared by Gitwork · foundry.gitwork.co.uk</span>
+            <span>{reportFooter}</span>
             <span>{generatedAt}</span>
           </div>
 

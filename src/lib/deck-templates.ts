@@ -71,7 +71,7 @@ export const DECK_TEMPLATES: DeckTemplateSummary[] = [
     slug: "gw-pitch",
     house: "gitwork",
     name: "New business pitch",
-    blurb: "The core Gitwork pitch — problem, approach, proof, ask.",
+    blurb: "The core pitch: problem, approach, proof, ask.",
     slides: 6,
   },
   {

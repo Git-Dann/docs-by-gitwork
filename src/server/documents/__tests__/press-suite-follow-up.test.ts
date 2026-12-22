@@ -14,7 +14,10 @@ vi.mock("@/lib/prisma", () => ({
     workspaceClient: { findFirst: vi.fn(async () => ({ id: "c1", name: "Big Wedge" })) },
   },
 }));
-vi.mock("@/server/workspace-identity", () => ({ loadWorkspaceIdentity: vi.fn(async () => GITWORK_IDENTITY) }));
+vi.mock("@/server/workspace-identity", () => ({
+  loadWorkspaceIdentity: vi.fn(async () => GITWORK_IDENTITY),
+  loadWorkspaceBrand: vi.fn(async () => ({ identity: GITWORK_IDENTITY, documentBranding: {}, docTheme: null })),
+}));
 vi.mock("@/server/workspace-billing", () => ({
   loadBilling: vi.fn(async () => ({ accountName: "", bankName: "", sortCode: "", accountNumber: "", iban: "", bic: "", paymentDays: 30, vatRate: 20 })),
 }));

@@ -1,5 +1,6 @@
 "use client";
 
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { blockSpan } from "@/lib/gantt-span";
 import { useEffect, useMemo, useState } from "react";
 import dynamic from "next/dynamic";
@@ -943,8 +944,9 @@ function TimelineShareControl({ slug }: { slug: string }) {
   const [open, setOpen] = useState(false);
   const [copied, setCopied] = useState(false);
 
-  const origin = typeof window !== "undefined" ? window.location.origin : "";
-  const fullUrl = share?.url ? `${origin}${share.url}` : "";
+  // On the business's own domain once verified (§423).
+  const publicLink = usePublicLink();
+  const fullUrl = share?.token && share.url ? publicLink("timeline", share.token) : "";
   const enabled = share?.enabled ?? false;
 
   // High-risk (public link) — hidden unless the role holds clients.shareTimeline.

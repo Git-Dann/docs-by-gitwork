@@ -109,6 +109,10 @@ const ACCENT = "6B52FF";
 export interface BodyOptions {
   /** Hex without `#`: the eyebrow colour. */
   accent?: string;
+  /** A business's heading face (§423, `pressBodyOptions`). Unset: the house display face. */
+  headingFont?: string;
+  /** A business's body face (§423). Unset: the house body face. */
+  bodyFont?: string;
 }
 
 type Align = "left" | "right" | "center";
@@ -199,7 +203,8 @@ function calloutXml(lines: string[], text: RunStyle): string {
  *    `\pagebreak` a new page.
  */
 export function bodyXml(markdown: string, options: BodyOptions = {}): string {
-  const text: RunStyle = { font: BODY, size: 10.5, color: INK };
+  const bodyFace = options.bodyFont ?? BODY;
+  const text: RunStyle = { font: bodyFace, size: 10.5, color: INK };
   const accent = options.accent ?? ACCENT;
   const out: string[] = [];
   const lines = markdown.replace(/\r\n/g, "\n").split("\n");
@@ -263,7 +268,7 @@ export function bodyXml(markdown: string, options: BodyOptions = {}): string {
       const level = heading[1].length - 1;
       const { size, after, line: lineHeight } = HEADING[level];
       out.push(
-        para(inlineRuns(heading[2], { font: DISPLAY, size, color: INK, bold: true }), {
+        para(inlineRuns(heading[2], { font: options.headingFont ?? DISPLAY, size, color: INK, bold: true }), {
           before: out.length === 0 ? 0 : [16, 14, 8][level],
           after,
           line: lineHeight,
@@ -275,7 +280,7 @@ export function bodyXml(markdown: string, options: BodyOptions = {}): string {
 
     const small = /^\^\s?(.*)$/.exec(line);
     if (small) {
-      out.push(para(inlineRuns(small[1], { font: BODY, size: 8.5, color: QUIET }), { after: 4, line: 135 }));
+      out.push(para(inlineRuns(small[1], { font: bodyFace, size: 8.5, color: QUIET }), { after: 4, line: 135 }));
       continue;
     }
 
@@ -358,7 +363,7 @@ export function setPressBody(docx: Uint8Array, markdown: string, options: BodyOp
   const sectStart = xml.indexOf("<w:sectPr");
   if (bodyStart === -1 || sectStart === -1) {
     throw new PressBodyRefused(
-      "That document has no section properties — it was not made from the Gitwork template, so its body cannot be replaced safely.",
+      "That document has no section properties — it was not made from a Press template, so its body cannot be replaced safely.",
     );
   }
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { careIntakeAddress } from "@/lib/workspace-identity";
 import { ArrowPathIcon, BoltIcon, CheckCircleIcon, EllipsisVerticalIcon, ExclamationTriangleIcon, PencilSquareIcon, PlusIcon, TrashIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useState } from "react";
 import { cn } from "@/lib/format";
@@ -194,7 +196,9 @@ function AddConnectorModal({
   const [error, setError] = useState<string | null>(null);
 
   // Gmail fields
-  const defaultIntake = `support+${clientSlug}@gitwork.co.uk`;
+  // Gitwork's own plus-address; another business's from its Branding email, or none (§423).
+  const identity = useWorkspaceIdentity();
+  const defaultIntake = careIntakeAddress(identity, clientSlug);
   const [gmailQuery, setGmailQuery] = useState("");
 
   // Discord fields
@@ -284,7 +288,7 @@ function AddConnectorModal({
   function buildScraperConfig(): Connection["scraperConfig"] {
     const f = buildFilterConfig(source, filters);
     if (source === "gmail") {
-      return { query: gmailQuery.trim(), intakeAddress: defaultIntake, ...f };
+      return { query: gmailQuery.trim(), ...(defaultIntake ? { intakeAddress: defaultIntake } : {}), ...f };
     }
     if (source === "discord") {
       const channels = availableChannels
@@ -507,9 +511,10 @@ function AddConnectorModal({
                     value={gmailQuery}
                     onChange={(e) => setGmailQuery(e.target.value)}
                     className="app-input w-full font-mono text-xs"
-                    placeholder={`e.g. deliveredto:${defaultIntake} or label:inbox`}
+                    placeholder={defaultIntake ? `e.g. deliveredto:${defaultIntake} or label:inbox` : "e.g. label:inbox"}
                   />
                 </label>
+                {defaultIntake ? (
                 <details className="group">
                   <summary className="cursor-pointer text-[11px] font-medium text-[var(--text-3)] hover:text-[var(--text-2)]">
                     Forwarding intake address (optional)
@@ -523,6 +528,7 @@ function AddConnectorModal({
                     </p>
                   </div>
                 </details>
+                ) : null}
               </div>
             )}
 
@@ -985,6 +991,7 @@ function EditConnectorModal({
   conn: Connection;
   onClose: () => void;
 }) {
+  const identity = useWorkspaceIdentity();
   const [label, setLabel] = useState(conn.label);
   const [health, setHealth] = useState<Connection["health"]>(conn.health);
   const [ingestFrom, setIngestFrom] = useState(conn.ingestFrom ? conn.ingestFrom.slice(0, 10) : "");
@@ -1305,10 +1312,12 @@ function EditConnectorModal({
                 value={gmailImpersonateEmail}
                 onChange={(e) => setGmailImpersonateEmail(e.target.value)}
                 className="app-input w-full"
-                placeholder="support@gitwork.co.uk"
+                placeholder={identity.isGitwork ? "support@gitwork.co.uk" : "support@yourcompany.com"}
               />
               <p className="text-[11px] text-[var(--text-4)]">
-                The Gmail inbox the service account will read via domain-wide delegation. Must be a gitwork.co.uk address.
+                {identity.isGitwork
+                  ? "The Gmail inbox the service account will read via domain-wide delegation. Must be a gitwork.co.uk address."
+                  : "The Gmail inbox the service account will read via domain-wide delegation. It must be on the Google Workspace domain the service account is set up for."}
               </p>
             </label>
             <label className="block space-y-1.5">

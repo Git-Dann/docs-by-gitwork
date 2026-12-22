@@ -9,6 +9,7 @@
  * Admin only: the server strips page and click detail for anyone else as well.
  */
 
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { useState } from "react";
 import { ChartBarIcon, LinkIcon } from "@heroicons/react/24/outline";
 import { Modal } from "@/components/ui/modal";
@@ -41,7 +42,9 @@ export function PressShareControls({
   const [error, setError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
 
-  const url = token && typeof window !== "undefined" ? `${window.location.origin}/docs/${token}` : null;
+  // On the business's own domain once verified (§423).
+  const publicLink = usePublicLink();
+  const url = token && typeof window !== "undefined" ? publicLink("docs", token) : null;
 
   async function openShare() {
     setShareOpen(true);

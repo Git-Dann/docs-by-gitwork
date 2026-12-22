@@ -4,7 +4,7 @@
  */
 
 import { suiteTemplate } from "@/lib/press-suite";
-import { buildGitworkPressTemplate } from "@/server/documents/press-template";
+import { buildGitworkPressTemplate, pressBodyOptions } from "@/server/documents/press-template";
 import { setPressBody } from "@/server/documents/press-body";
 import type { SuiteContext } from "@/server/documents/press-suite/context";
 import { SUITE_BUILDERS, type SuiteDraft } from "@/server/documents/press-suite/templates";
@@ -28,14 +28,15 @@ export async function buildSuiteDocument(
     title: draft.title,
     clientName: ctx.client?.name || undefined,
     documentNumber: ctx.documentNumber,
-    cover: template.cover === "none" ? "simple" : template.cover,
+    // A business's chosen cover style replaces the template's own (§423); "none" stays none.
+    cover: template.cover === "none" ? "simple" : (ctx.theme?.coverStyle ?? template.cover),
     noCover,
     accentClause: draft.accentClause,
     standfirst: draft.standfirst,
     preparedBy: ctx.author.name || undefined,
     identity: ctx.identity,
+    theme: ctx.theme ?? null,
     date: ctx.date,
   });
-  const accent = ctx.identity.accentHex ? ctx.identity.accentHex.replace(/^#/, "").toUpperCase() : undefined;
-  return setPressBody(new Uint8Array(shell), draft.body, { accent });
+  return setPressBody(new Uint8Array(shell), draft.body, pressBodyOptions(ctx.identity, ctx.theme ?? null));
 }

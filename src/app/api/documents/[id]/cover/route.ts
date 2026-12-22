@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
 import { CoverRefused, insertCover } from "@/server/documents/press-cover";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { coverBrand } from "@/server/documents/press-theme";
 import { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
 interface RouteContext {
@@ -72,7 +72,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
         clientName: document.clientName ?? undefined,
         documentNumber: document.documentNumber ?? undefined,
         // The document's own business on the cover (§271); Gitwork's house cover for Gitwork.
-        identity: await loadWorkspaceIdentity(document.workspaceId),
+        // and its document theme (§423), which Gitwork never has.
+        ...(await coverBrand(document.workspaceId)),
       },
     );
 

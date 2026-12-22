@@ -439,7 +439,9 @@ export const coverSection = defineSection<CoverSectionData>({
             />
           }
           coverStyle={coverStyle}
-          heroImage={data.heroImage?.trim() || undefined}
+          // A business's cover picture from its document theme when this document has none
+          // (§423). Gitwork's documents never read it.
+          heroImage={data.heroImage?.trim() || (identity.isGitwork ? "" : (branding?.coverImageUrl ?? "").trim()) || undefined}
           // The proposal-grade stat strip (Sections / Phases / Touchpoints / Value) only makes
           // sense for proposals — lightweight docs (handover, report, brief, blank) get a clean
           // cover with no zeroed-out metrics.

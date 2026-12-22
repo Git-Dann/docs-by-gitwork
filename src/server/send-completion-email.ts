@@ -2,7 +2,7 @@ import { prisma } from "@/lib/prisma";
 import { emailBrandFor, renderSignedCompletionEmailHtml } from "@/server/email-templates";
 import { sendSmtpEmail } from "@/server/smtp";
 import { sendWorkspaceEmail } from "@/server/email";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
 import { downloadDocuSealSignedPdf } from "@/server/docuseal";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 
@@ -72,8 +72,8 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
     const subject = `Signed, ${documentTitle}`;
     // Gitwork's completion email is signed by Harry, as it always was. Another business's is
     // signed by whoever asked for the signatures, or the document's owner (§271).
-    const identity = await loadWorkspaceIdentity(req.document.workspaceId);
-    const brand = emailBrandFor(identity, appOrigin);
+    const { identity, docTheme } = await loadWorkspaceBrand(req.document.workspaceId);
+    const brand = emailBrandFor(identity, appOrigin, docTheme);
     const senderName = identity.isGitwork
       ? "Harry Brown"
       : req.createdBy?.name?.trim() || req.document.owner?.name?.trim() || brand.name;

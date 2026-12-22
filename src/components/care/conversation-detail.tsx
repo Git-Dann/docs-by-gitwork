@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import { supportAuthorLabel } from "@/lib/workspace-identity";
 import { useEffect, useRef, useState } from "react";
 import {
   PaperAirplaneIcon,
@@ -232,6 +234,7 @@ export function ConversationDetail({
   const generateDraft = useGenerateAiDraft(clientId);
   const { canGenerateAi } = usePermissions();
 
+  const identity = useWorkspaceIdentity();
   const [noteDraft, setNoteDraft] = useState("");
   const [replyText, setReplyText] = useState("");
   const [replyError, setReplyError] = useState<string | null>(null);
@@ -287,7 +290,7 @@ export function ConversationDetail({
     try {
       // The messages route sends + verifies before persisting, so a failed SMTP/API send throws
       // here (502) instead of silently logging a phantom "sent" message.
-      await sendMessage.mutateAsync({ direction: "outbound", authorLabel: "Gitwork Support", body: replyText.trim() });
+      await sendMessage.mutateAsync({ direction: "outbound", authorLabel: supportAuthorLabel(identity), body: replyText.trim() });
       setReplyText("");
     } catch (e) {
       setReplyError(e instanceof Error ? e.message : "Send failed");
@@ -319,7 +322,7 @@ export function ConversationDetail({
 
     setReplyError(null);
     try {
-      await sendMessage.mutateAsync({ direction: "outbound", authorLabel: "Gitwork Support", body: text });
+      await sendMessage.mutateAsync({ direction: "outbound", authorLabel: supportAuthorLabel(identity), body: text });
       setReplyText("");
     } catch (e) {
       setReplyError(

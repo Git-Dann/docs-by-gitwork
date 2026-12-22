@@ -2,6 +2,7 @@
 
 import { DatePicker } from "@/components/ui/date-picker";
 import { useWorkspaceBranding } from "@/hooks/use-workspace-branding";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
 import { useClientList } from "@/hooks/use-proposals";
 import { ImagePicker } from "@/components/ui/image-picker";
 import { CoverDetailStrip } from "@/components/proposals/cover-detail-strip";
@@ -67,6 +68,7 @@ export function CoverEditor({
   onProductNameChange?: (next: string) => void;
 }) {
   const brandingQuery = useWorkspaceBranding();
+  const identity = useWorkspaceIdentity();
   const branding = brandingQuery.data;
   const clientsQuery = useClientList({ status: "ALL", search: "" });
   const clients = clientsQuery.data?.clients ?? [];
@@ -342,8 +344,9 @@ export function CoverEditor({
               }
               className="app-select w-full"
             >
-              <option value="GITWORK">Gitwork only</option>
-              <option value="CLIENT_X_GITWORK">Client x Gitwork</option>
+              {/* The stored values keep their names; the labels are the business's (§423). */}
+              <option value="GITWORK">{identity.isGitwork ? "Gitwork only" : "Your brand"}</option>
+              <option value="CLIENT_X_GITWORK">{identity.isGitwork ? "Client x Gitwork" : "Client × your brand"}</option>
             </select>
           </Field>
 

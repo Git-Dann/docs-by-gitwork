@@ -18,7 +18,12 @@
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
-import { placeholderEmail, registeredPartyDetailLinesFor } from "@/lib/workspace-identity";
+import {
+  SUPPLIER_SIGNATURE_VARIABLE,
+  placeholderEmail,
+  registeredPartyDetailLinesFor,
+  supplierSignatureVariable,
+} from "@/lib/workspace-identity";
 import {
   EmptyHint,
   FieldLabel,
@@ -740,6 +745,8 @@ export function SignaturesEditor({
   const blocks = data.blocks ?? [];
   const move = makeMover(blocks, (next) => onChange({ ...data, blocks: next }));
   const identity = useWorkspaceIdentity();
+  // Gitwork keeps "Gitwork Signature"; another business's new blocks get the neutral key (§423).
+  const supplierVar = supplierSignatureVariable(identity);
 
   function patch(index: number, patch: Partial<SignatureBlockItem>) {
     onChange({
@@ -794,8 +801,8 @@ export function SignaturesEditor({
             const autoVar =
               defaultType === "gitwork"
                 ? count === 0
-                  ? "Gitwork Signature"
-                  : `Gitwork Signature ${count + 1}`
+                  ? supplierVar
+                  : `${supplierVar} ${count + 1}`
                 : count === 0
                 ? "Client Signature"
                 : `Client Signature ${count + 1}`;
@@ -842,17 +849,18 @@ export function SignaturesEditor({
                       const nextType = e.target.value as "gitwork" | "client";
                       // Auto-update variableName if it's currently unedited/empty or matching default pattern
                       let nextVar = block.variableName;
-                      if (!nextVar || nextVar === "Gitwork Signature" || nextVar === "Client Signature" || nextVar === "gitwork_signature" || nextVar === "client_signature" || nextVar.startsWith("client_signature_") || nextVar.startsWith("Client Signature ") || nextVar.startsWith("gitwork_signature_") || nextVar.startsWith("Gitwork Signature ")) {
+                      if (!nextVar || nextVar === "Gitwork Signature" || nextVar === SUPPLIER_SIGNATURE_VARIABLE || nextVar === "Client Signature" || nextVar === "gitwork_signature" || nextVar === "client_signature" || nextVar.startsWith("client_signature_") || nextVar.startsWith("Client Signature ") || nextVar.startsWith("gitwork_signature_") || nextVar.startsWith("Gitwork Signature ") || nextVar.startsWith(`${SUPPLIER_SIGNATURE_VARIABLE} `)) {
                         const count = blocks.filter((b, i) => i !== index && (b.type ?? (i === 0 ? "gitwork" : "client")) === nextType).length;
                         nextVar = nextType === "gitwork"
-                          ? (count === 0 ? "Gitwork Signature" : `Gitwork Signature ${count + 1}`)
+                          ? (count === 0 ? supplierVar : `${supplierVar} ${count + 1}`)
                           : (count === 0 ? "Client Signature" : `Client Signature ${count + 1}`);
                       }
                       patch(index, { type: nextType, variableName: nextVar });
                     }}
                     className="app-input-compact app-select-chevron w-full pr-9"
                   >
-                    <option value="gitwork">Gitwork</option>
+                    {/* The stored value stays "gitwork" (the supplier's side); the label is the business. */}
+                    <option value="gitwork">{identity.companyName}</option>
                     <option value="client">Client</option>
                   </select>
                 </label>
