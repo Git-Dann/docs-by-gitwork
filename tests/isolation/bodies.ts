@@ -11,6 +11,7 @@
  * are in the path. A route with no entry still gets `{}`: `routes.test.ts` counts those writes
  * that end "rejected" against `REJECTED_WRITE_CEILING`, which may only go down.
  */
+import { strToU8, zipSync } from "fflate";
 import type { SideIds } from "./fixtures";
 
 export type Body = { json: unknown } | { form: () => FormData } | { bytes: Uint8Array; type: string };
@@ -19,8 +20,18 @@ export type Body = { json: unknown } | { form: () => FormData } | { bytes: Uint8
 export const PNG = Uint8Array.from(
   Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==", "base64"),
 );
-/** A .docx is a zip: "PK" is all the Press file route checks before it saves. */
-export const DOCX = Uint8Array.from(Buffer.from("PK\u0003\u0004isolation-suite-docx"));
+/**
+ * A minimal real .docx: the Press file route unzips it and wants `[Content_Types].xml` and
+ * `word/document.xml` (§430), so the bare "PK" signature this used to be is refused with 415.
+ */
+export const DOCX = zipSync({
+  "[Content_Types].xml": strToU8(
+    '<?xml version="1.0" encoding="UTF-8"?><Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>',
+  ),
+  "word/document.xml": strToU8(
+    '<?xml version="1.0" encoding="UTF-8"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body><w:p><w:r><w:t>isolation-suite-docx</w:t></w:r></w:p></w:body></w:document>',
+  ),
+});
 
 const json = (value: unknown): Body => ({ json: value });
 const png = (field = "file", extra: Record<string, string> = {}): Body => ({
@@ -89,6 +100,10 @@ export const BODIES: Record<string, Make> = {
 
   // ── Documents ─────────────────────────────────────────────────────────────
   "PATCH /api/documents/[id]": () => json({ title: TITLE }),
+  "POST /api/proposals/[id]/timeline": () =>
+    json({ timelinePhases: [{ name: TITLE, duration: "2 weeks", summary: "", deliverables: [], sortOrder: 0, viewMode: "LIST" }] }),
+  "POST /api/proposals/[id]/costing": () =>
+    json({ costLineItems: [{ category: "Build", itemName: TITLE, quantity: 1, unitCost: 100, costKind: "ONE_OFF", sortOrder: 0 }], discount: 0 }),
   "PUT /api/documents/[id]/file": () => ({ bytes: DOCX, type: "application/vnd.openxmlformats-officedocument.wordprocessingml.document" }),
   "POST /api/documents/[id]/comments": () => json({ body: TITLE }),
   "PUT /api/documents/[id]/access": () => json({ visibility: "WORKSPACE", memberIds: [] }),

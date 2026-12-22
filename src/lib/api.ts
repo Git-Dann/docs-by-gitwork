@@ -201,6 +201,20 @@ export function viewAsHeaders(): Record<string, string> {
   }
 }
 
+/** A response's JSON body. A failed response's body may not be JSON at all: nginx answers a 502, or
+ *  an upload that is too large (413), with an HTML page, and parsing that threw "Unexpected token
+ *  '<'" in place of the real error. So a failed response with no readable body gives null, and the
+ *  caller falls back to its "Request failed: <status>" message. A successful response must still be
+ *  JSON, exactly as before. */
+export async function readJsonBody(res: Response): Promise<Record<string, unknown> | null> {
+  try {
+    return (await res.json()) as Record<string, unknown>;
+  } catch (err) {
+    if (res.ok) throw err;
+    return null;
+  }
+}
+
 export async function apiFetch<T>(path: string, options?: RequestInit): Promise<T> {
   const res = await fetch(path, {
     ...options,
@@ -209,7 +223,7 @@ export async function apiFetch<T>(path: string, options?: RequestInit): Promise<
       ...(options?.headers as Record<string, string> | undefined),
     },
   });
-  const data = (await res.json()) as Record<string, unknown>;
+  const data = await readJsonBody(res);
   if (!res.ok) {
     const message =
       typeof data?.error === "string" ? data.error : `Request failed: ${res.status}`;
@@ -2937,7 +2951,7 @@ export async function uploadBackstageReceipt(
     method: "POST",
     body: form,
   });
-  const data = (await res.json()) as Record<string, unknown>;
+  const data = await readJsonBody(res);
   if (!res.ok) {
     const msg = typeof data?.error === "string" ? data.error : `Upload failed: ${res.status}`;
     throw new Error(msg);
@@ -3214,7 +3228,7 @@ export async function uploadTaskAttachment(taskId: string, file: File): Promise<
     method: "POST",
     body: form,
   });
-  const data = (await res.json()) as Record<string, unknown>;
+  const data = await readJsonBody(res);
   if (!res.ok) {
     const msg = typeof data?.error === "string" ? data.error : `Upload failed: ${res.status}`;
     throw new Error(msg);
@@ -3228,7 +3242,7 @@ export function deleteTaskAttachment(taskId: string, attachmentId: string): Prom
 
 export function moveTask(
   id: string,
-  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null },
+  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null; beforeId?: string | null },
 ): Promise<TaskDTO> {
   return apiFetch(`/api/tasks/${id}/move`, {
     method: "POST",
@@ -4599,7 +4613,7 @@ async function postImageFile<T>(url: string, file: File): Promise<T> {
   const form = new FormData();
   form.append("file", file);
   const res = await fetch(url, { method: "POST", body: form });
-  const data = (await res.json()) as Record<string, unknown>;
+  const data = await readJsonBody(res);
   if (!res.ok) {
     const msg = typeof data?.error === "string" ? data.error : `Upload failed: ${res.status}`;
     throw new Error(msg);

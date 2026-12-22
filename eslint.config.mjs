@@ -33,6 +33,21 @@ const eslintConfig = [
       "**/* 2.mts",
     ],
   },
+  {
+    rules: {
+      // A leading underscore marks a parameter or binding that is unused on purpose (a callback's
+      // required position, a mock's signature). Everything else unused is still reported.
+      "@typescript-eslint/no-unused-vars": [
+        "warn",
+        {
+          argsIgnorePattern: "^_",
+          varsIgnorePattern: "^_",
+          caughtErrorsIgnorePattern: "^_",
+          destructuredArrayIgnorePattern: "^_",
+        },
+      ],
+    },
+  },
 ];
 
 export default eslintConfig;

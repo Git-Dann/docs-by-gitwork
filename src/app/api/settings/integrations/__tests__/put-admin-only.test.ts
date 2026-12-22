@@ -33,8 +33,9 @@ const put = () =>
     }) as unknown as import("next/server").NextRequest,
   );
 
-const member = (role: string) => ({
-  id: "u1", email: "a@gitwork.co.uk", name: "A", avatarUrl: null, role, permissions: [],
+// Admins hold settings.integrations by default; the route needs it as well as the role (§430).
+const member = (role: string, permissions: string[] = ["settings.integrations"]) => ({
+  id: "u1", email: "a@gitwork.co.uk", name: "A", avatarUrl: null, role, permissions,
   workspaceId: "ws1", membershipId: "m1",
 });
 
@@ -43,6 +44,12 @@ beforeEach(() => { caller.mockReset(); updateMany.mockClear(); });
 describe("PUT /api/settings/integrations", () => {
   it.each(["DEVELOPER", "STAFF"])("refuses a %s and changes nothing", async (role) => {
     caller.mockResolvedValue(member(role));
+    expect((await put()).status).toBe(403);
+    expect(updateMany).not.toHaveBeenCalled();
+  });
+
+  it("refuses an ADMIN the matrix has taken settings.integrations from (§430)", async () => {
+    caller.mockResolvedValue(member("ADMIN", []));
     expect((await put()).status).toBe(403);
     expect(updateMany).not.toHaveBeenCalled();
   });

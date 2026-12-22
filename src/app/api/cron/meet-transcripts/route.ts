@@ -1,5 +1,5 @@
 import { NextRequest } from "next/server";
-import { apiOk, apiError, fromError } from "@/lib/api-response";
+import { apiOk, fromError } from "@/lib/api-response";
 import { assertCron } from "@/server/auth/cron";
 import { loggerFor } from "@/lib/logger";
 import { prisma } from "@/lib/prisma";
@@ -28,7 +28,8 @@ type GClient = NonNullable<ReturnType<typeof googleClientForRefreshToken>>;
 // lets late ones get picked up. SUMMARISED meetings are skipped, and so is any other record once
 // it's past that window (scribeShouldIngest), so re-scans are cheap and a catch-up drains.
 
-// Hard cap on transcripts summarised per run, so one cron invocation stays within maxDuration.
+// Hard cap on transcripts summarised per workspace per run (§430: each business its own), so one
+// cron invocation stays bounded.
 // Backlog clears over subsequent runs (oldest first). Anything dropped is logged in the result.
 const MAX_PER_RUN = 6;
 
@@ -59,50 +60,56 @@ export async function GET(request: NextRequest) {
 
     // Gitwork first, exactly as before: SCRIBE_ORGANISER_EMAILS above are Gitwork addresses. Other
     // businesses follow in pullBusinesses (§273), each with its own members' business Google.
-    const workspace = await prisma.workspace.findFirst({
-      where: { slug: DEFAULT_WORKSPACE_SLUG },
-      select: { id: true },
-    });
-    if (!workspace) return apiError("Workspace not found", 404);
-
-    // Members with a stored Google refresh token (their calendar + Meet access), scoped to the
-    // designated Scribe organisers so we don't auto-ingest everyone's internal standups.
-    // ACTIVE only: an archived member's stored Google refresh token must stop being used to
-    // read their Drive the moment they leave.
-    const connectedMembers = await prisma.workspaceMember.findMany({
-      where: { workspaceId: workspace.id, user: { googleOAuthRefreshToken: { not: null } }, ...ACTIVE_MEMBER },
-      select: {
-        user: { select: { id: true, googleOAuthRefreshToken: true, googleOAuthEmail: true } },
-      },
-    });
-    const members = connectedMembers.filter((m) => {
-      const email = m.user.googleOAuthEmail?.toLowerCase();
-      return email !== undefined && SCRIBE_ORGANISER_EMAILS.has(email);
-    });
-    // Every other business (§273) runs after Gitwork, with its own members' business Google.
-    if (members.length === 0) {
-      return apiOk({ reason: "no_connected_organisers", processed: 0, businesses: await pullBusinesses(days, MAX_PER_RUN) });
+    // A failure in Gitwork's pull is logged and the other businesses still run (§430).
+    let gitwork: Record<string, unknown>;
+    try {
+      gitwork = await pullGitwork(days);
+    } catch (err) {
+      console.error("[meet-transcripts] Gitwork's pull failed", err);
+      gitwork = { gitworkError: err instanceof Error ? err.message : String(err) };
     }
-
-    const organisers: Organiser[] = [];
-    for (const { user } of members) {
-      if (!user.googleOAuthRefreshToken) continue;
-      const client = googleClientForRefreshToken(user.googleOAuthRefreshToken);
-      if (!client) continue;
-      organisers.push({ userId: user.id, email: user.googleOAuthEmail?.toLowerCase() ?? null, label: user.googleOAuthEmail ?? user.id, client });
-    }
-    const r = await pullForWorkspace(workspace.id, organisers, days, MAX_PER_RUN);
-    // Businesses share what Gitwork left of this run's cap, so one run stays inside maxDuration.
-    const businesses = await pullBusinesses(days, MAX_PER_RUN - r.processed);
-
-    return apiOk({
-      members: members.length,
-      ...r,
-      businesses,
-    });
+    // Each business gets its own cap (§430): sharing what Gitwork left meant a busy Gitwork run
+    // left every other business nothing.
+    const businesses = await pullBusinesses(days, MAX_PER_RUN);
+    return apiOk({ ...gitwork, businesses });
   } catch (error) {
     return fromError(error);
   }
+}
+
+/** Gitwork's own pull: its designated Scribe organisers' Google. */
+async function pullGitwork(days: number): Promise<Record<string, unknown>> {
+  const workspace = await prisma.workspace.findFirst({
+    where: { slug: DEFAULT_WORKSPACE_SLUG },
+    select: { id: true },
+  });
+  if (!workspace) return { reason: "gitwork_workspace_not_found", processed: 0 };
+
+  // Members with a stored Google refresh token (their calendar + Meet access), scoped to the
+  // designated Scribe organisers so we don't auto-ingest everyone's internal standups.
+  // ACTIVE only: an archived member's stored Google refresh token must stop being used to
+  // read their Drive the moment they leave.
+  const connectedMembers = await prisma.workspaceMember.findMany({
+    where: { workspaceId: workspace.id, user: { googleOAuthRefreshToken: { not: null } }, ...ACTIVE_MEMBER },
+    select: {
+      user: { select: { id: true, googleOAuthRefreshToken: true, googleOAuthEmail: true } },
+    },
+  });
+  const members = connectedMembers.filter((m) => {
+    const email = m.user.googleOAuthEmail?.toLowerCase();
+    return email !== undefined && SCRIBE_ORGANISER_EMAILS.has(email);
+  });
+  if (members.length === 0) return { reason: "no_connected_organisers", processed: 0 };
+
+  const organisers: Organiser[] = [];
+  for (const { user } of members) {
+    if (!user.googleOAuthRefreshToken) continue;
+    const client = googleClientForRefreshToken(user.googleOAuthRefreshToken);
+    if (!client) continue;
+    organisers.push({ userId: user.id, email: user.googleOAuthEmail?.toLowerCase() ?? null, label: user.googleOAuthEmail ?? user.id, client });
+  }
+  const r = await pullForWorkspace(workspace.id, organisers, days, MAX_PER_RUN);
+  return { members: members.length, ...r };
 }
 
 /** One person whose Google is read for calls: their client, and who they are. */
@@ -277,7 +284,6 @@ async function pullForWorkspace(workspaceId: string, organisers: Organiser[], da
  */
 async function pullBusinesses(days: number, cap: number) {
   const gitworkId = await gitworkWorkspaceId();
-  let budget = cap;
   const runs = await forEachWorkspace(
     { where: gitworkId ? { id: { not: gitworkId } } : {}, select: { id: true } },
     async (ws) => {
@@ -294,9 +300,9 @@ async function pullBusinesses(days: number, cap: number) {
         const client = businessGoogleClient(user.googleBusinessRefreshToken);
         if (client) organisers.push({ userId: user.id, email: user.googleBusinessEmail?.toLowerCase() ?? null, label: user.googleBusinessEmail ?? user.id, client });
       }
-      if (organisers.length === 0 || budget <= 0) return { members: organisers.length, processed: 0 };
-      const r = await pullForWorkspace(ws.id, organisers, days, budget);
-      budget -= r.processed;
+      if (organisers.length === 0) return { members: organisers.length, processed: 0 };
+      // `cap` is per business (§430), not shared across them.
+      const r = await pullForWorkspace(ws.id, organisers, days, cap);
       return { members: organisers.length, ...r };
     },
   );

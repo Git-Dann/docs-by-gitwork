@@ -235,6 +235,10 @@ export function deriveClientHealth(input: {
 
 export interface ClientFinancials {
   monthlyCost: ClientMonthlyCost | null;
+  /** Every priced dev's monthly cost, summed per currency (§430). `monthlyCost` covers
+   *  only the dominant currency; Money converts each of these so a second-currency
+   *  developer's cost isn't lost. Empty when nobody is priced. */
+  costByCurrency: Array<{ currency: string; amount: number }>;
   /** Business days since the Gantt timeline started, or null when the client has no
    *  dated feature block (no timeline) — the card hides the figure in that case. */
   workingDays: number | null;
@@ -328,6 +332,7 @@ export async function computeClientFinancials(
   for (const client of clients) {
     const devs = devsByClient.get(client.id) ?? [];
     let monthlyCost: ClientMonthlyCost | null = null;
+    let costByCurrency: Array<{ currency: string; amount: number }> = [];
     if (devs.length > 0) {
       const billable = devs.filter((d) => !d.proBono); // pro-bono are free, excluded entirely
       const unpricedDevs = billable.filter((d) => d.monthly == null).length;
@@ -343,6 +348,7 @@ export async function computeClientFinancials(
         e.sum += d.monthly;
         byCurrency.set(d.currency, e);
       }
+      costByCurrency = [...byCurrency.entries()].map(([currency, e]) => ({ currency, amount: Math.round(e.sum) }));
 
       // Only surface a cost block when there's a billable dev (priced or unpriced) — an
       // all-pro-bono client shows no cost rather than a misleading "rates n/a".
@@ -371,7 +377,7 @@ export async function computeClientFinancials(
     // Working days only count once the Gantt has a dated start — else null (hidden on the card).
     const start = startByClient.get(client.id);
     const workingDays = start ? businessDaysBetween(start, today) : null;
-    result.set(client.id, { monthlyCost, workingDays });
+    result.set(client.id, { monthlyCost, costByCurrency, workingDays });
   }
 
   return result;

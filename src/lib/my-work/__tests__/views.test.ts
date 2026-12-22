@@ -56,6 +56,20 @@ const TASKS = [
 const ids = (rows: { key: string }[]) => rows.map((r) => r.key);
 
 describe("My work views (§282)", () => {
+  it("Today's done list reads the tick's time on the person's own clock", () => {
+    // 23:30 UTC on 14 July is 00:30 BST on the 15th: ticked today, for someone in London.
+    const before = process.env.TZ;
+    process.env.TZ = "Europe/London";
+    try {
+      const late = item({ id: "late-done", dueDate: "2026-07-10", status: "DONE", completedAt: "2026-07-14T23:30:00.000Z" });
+      const { done } = rowsForView({ kind: "today" }, [late], [], "2026-07-15", { includeTasks: false });
+      expect(ids(done)).toEqual(["i:late-done"]);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
+  });
+
   it("Inbox is items with no day and no list", () => {
     expect(ids(rowsForView({ kind: "inbox" }, ITEMS, TASKS, TODAY, { includeTasks: true }).open)).toEqual(["i:inbox"]);
   });

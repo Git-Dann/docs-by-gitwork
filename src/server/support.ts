@@ -1523,6 +1523,12 @@ export async function createMessage(
     direction: "inbound" | "outbound";
     authorLabel: string;
     body: string;
+    /**
+     * The provider's id for a reply Care sent (Gmail message id, SMTP Message-ID). §430: stored
+     * without one, the next sync saw the same message come back from the provider and imported
+     * it a second time, because the sync dedupes on exactly this id.
+     */
+    externalId?: string | null;
   },
 ): Promise<Message> {
   const row = await prisma.supportMessage.create({
@@ -1531,6 +1537,7 @@ export async function createMessage(
       direction: data.direction,
       authorLabel: data.authorLabel,
       body: data.body,
+      ...(data.externalId ? { externalId: data.externalId } : {}),
     },
   });
 
@@ -2602,7 +2609,8 @@ export async function listWorkspaceMembers(
 ): Promise<{ id: string; name: string; email: string; role: string }[]> {
   const rows = await prisma.workspaceMember.findMany({
     where: { workspaceId, user: seedAccountUserWhere(), ...ACTIVE_MEMBER },
-    include: { user: true },
+    // Only the fields the picker reads, never avatarImage (§430).
+    include: { user: { select: { id: true, name: true, email: true } } },
   });
   const all = rows
     .filter((m) => !isSeedAccount({ email: m.user.email, name: m.user.name }))

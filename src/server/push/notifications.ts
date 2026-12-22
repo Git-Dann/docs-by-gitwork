@@ -14,10 +14,8 @@
 
 import {
   isApnsConfigured,
-  sendApns,
   type ApnsFailureReason,
   type ApnsPayload,
-  type ApnsSendResult,
   APNS_MAX_PAYLOAD_BYTES,
 } from "./apns";
 import {
@@ -27,7 +25,7 @@ import {
 } from "./transport";
 import {
   listActiveDeviceTokensForUser,
-  listActiveDeviceTokensForWorkspace,
+  listPulseDeviceTokensForWorkspace,
   markDeviceTokenFailed,
   markDeviceTokenUsed,
   correctDeviceEnvironment,
@@ -161,7 +159,7 @@ export type PulseScanCompletedInput = {
  *
  * Audience selection:
  *   • triggeredByUserId set (user kicked it from iOS or web) → just that user
- *   • triggeredByUserId null (monitor/webhook scan) → every workspace member
+ *   • triggeredByUserId null (monitor/webhook scan) → internal members with Pulse (§430)
  */
 export async function sendPulseScanCompletedPush(
   input: PulseScanCompletedInput,
@@ -247,7 +245,8 @@ async function resolveAudience(
   if (triggeredByUserId) {
     return await listActiveDeviceTokensForUser(triggeredByUserId);
   }
-  return await listActiveDeviceTokensForWorkspace(workspaceId);
+  // No one person triggered it (a monitor): everyone who may see Pulse, not every member (§430).
+  return await listPulseDeviceTokensForWorkspace(workspaceId);
 }
 
 /**

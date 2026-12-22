@@ -255,25 +255,34 @@ export function triage(checks: PulseScanCheckInput[], freeKeys: ReadonlySet<stri
 export async function runPublicLiteScan(liteScanId: string, url: string): Promise<void> {
   const acc: PulseScanCheckInput[] = [];
   let dirty = false;
-  let writing = false;
+  let inFlight: Promise<void> | null = null;
 
   // Single throttled writer → no read-modify-write races on the JSON column.
+  // ⚠️ Only while the scan is still RUNNING, and the final write waits for any write in
+  // flight: an interval flush that started just before the end could otherwise commit
+  // AFTER the COMPLETED update and overwrite the full result with a partial list.
   const flush = async () => {
-    if (!dirty || writing) return;
-    writing = true;
+    if (!dirty || inFlight) return;
     dirty = false;
-    try {
-      await prisma.pulseLiteScan.update({
-        where: { id: liteScanId },
-        data: { checks: acc as unknown as object },
-      });
-    } catch {
-      /* transient — next flush retries */
-    } finally {
-      writing = false;
-    }
+    inFlight = (async () => {
+      try {
+        await prisma.pulseLiteScan.updateMany({
+          where: { id: liteScanId, status: "RUNNING" },
+          data: { checks: acc as unknown as object },
+        });
+      } catch {
+        /* transient — next flush retries */
+      } finally {
+        inFlight = null;
+      }
+    })();
+    await inFlight;
   };
   const flusher = setInterval(() => { void flush(); }, 1500);
+  const stopFlushing = async () => {
+    clearInterval(flusher);
+    if (inFlight) await inFlight;
+  };
 
   try {
     const result = await runLiteScan({
@@ -282,7 +291,7 @@ export async function runPublicLiteScan(liteScanId: string, url: string): Promis
       includePageSpeed: false, // public path stays fast + avoids PSI quota pressure
       onChecks: (batch) => { acc.push(...batch); dirty = true; },
     });
-    clearInterval(flusher);
+    await stopFlushing();
     const updated = await prisma.pulseLiteScan.update({
       where: { id: liteScanId },
       data: {
@@ -312,7 +321,7 @@ export async function runPublicLiteScan(liteScanId: string, url: string): Promis
     // where the visitor + internal notifications fire, with real results.
     if (updated.leadId) void notifyLeadOfScanResult(updated.leadId).catch(() => {});
   } catch (e) {
-    clearInterval(flusher);
+    await stopFlushing();
     await prisma.pulseLiteScan
       .update({
         where: { id: liteScanId },

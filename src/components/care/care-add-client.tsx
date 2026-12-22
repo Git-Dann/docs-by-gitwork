@@ -5,7 +5,6 @@ import { useState } from "react";
 import { Button } from "@/components/ui/button";
 import { useCreateSupportClient } from "@/hooks/use-support";
 import { useClientList } from "@/hooks/use-proposals";
-import Link from "next/link";
 
 // ─── add client modal ─────────────────────────────────────────────────────────
 

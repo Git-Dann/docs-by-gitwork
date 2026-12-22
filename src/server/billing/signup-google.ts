@@ -146,8 +146,10 @@ export async function finishGoogleSignup(
   if (!state || !cookie || state !== cookie || !looksLikeToken(state)) throw restart;
   const row = await prisma.oAuthConnectState.findFirst({ where: { stateHash: hashToken(state), provider: SIGNUP_GOOGLE_PROVIDER } });
   if (!row) throw restart;
-  // One use, whatever happens next.
-  await prisma.oAuthConnectState.delete({ where: { id: row.id } }).catch(() => undefined);
+  // One use, whatever happens next. Only the callback that actually deletes the row goes on
+  // (§430): two arriving together both found it, and both made a business.
+  const spent = await prisma.oAuthConnectState.deleteMany({ where: { id: row.id } });
+  if (spent.count !== 1) throw restart;
   if (row.expiresAt < now) throw restart;
   const payload = (row.payload ?? {}) as { businessName?: string; nonce?: string; termsVersion?: string; termsAcceptedAt?: string };
   if (!payload.businessName || !payload.nonce) throw restart;

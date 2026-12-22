@@ -29,7 +29,7 @@ import { MIN_PASSWORD_LENGTH, issueSetPasswordLink } from "@/server/auth/passwor
 import { recordAuditEntry } from "@/server/audit-log";
 import { recomputeMember } from "@/server/permissions";
 import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
-import { createBusinessWorkspace } from "@/server/platform/workspaces";
+import { createBusinessWorkspace, seedNewBusinessTemplates } from "@/server/platform/workspaces";
 import { getDefaultPlan, getLivePlan } from "@/server/billing/plans";
 import { sendWelcomeEmail } from "@/server/welcome";
 import { TERMS_VERSION } from "@/lib/legal";
@@ -172,8 +172,15 @@ export async function requestSignup(input: SignupRequest): Promise<void> {
     termsVersion: TERMS_VERSION,
     termsAcceptedAt: new Date().toISOString(),
   };
-  // A new request replaces any earlier link for the same address.
-  await prisma.signupVerification.updateMany({ where: { email: checked.email, usedAt: null }, data: { usedAt: new Date() } });
+  // A new request replaces any earlier link for the same address. Never a card-first "checkout"
+  // row (§430): that is a sign-up someone may be paying for right now in Stripe, and marking it
+  // used would make their completed Checkout provision nothing (checkout-signup.ts sees usedAt).
+  // Filtered here rather than with a JSON path filter, which skips rows with no `kind` at all.
+  const earlier = await prisma.signupVerification.findMany({ where: { email: checked.email, usedAt: null }, select: { id: true, payload: true } });
+  const replaced = earlier.filter((r) => (r.payload as { kind?: unknown } | null)?.kind !== "checkout").map((r) => r.id);
+  if (replaced.length) {
+    await prisma.signupVerification.updateMany({ where: { id: { in: replaced }, usedAt: null }, data: { usedAt: new Date() } });
+  }
   await prisma.signupVerification.create({
     data: {
       email: checked.email,
@@ -257,60 +264,72 @@ export interface SignupBusinessResult {
  */
 export async function createSignupBusiness(input: SignupBusinessInput, now: Date = new Date()): Promise<SignupBusinessResult> {
   const b = input.billing;
-  const workspace = await createBusinessWorkspace({
-    name: input.businessName,
-    baseSlug: businessSlug(input.businessName),
-    modules: input.plan?.modules ?? null,
-    billing:
-      b.status === "TRIALING"
-        ? { planId: input.plan?.id ?? null, trialEndsAt: b.trialEndsAt }
-        : b.status === "ACTIVE"
-          ? {
-              planId: input.plan?.id ?? null,
-              status: "ACTIVE",
-              stripeCustomerId: b.stripeCustomerId,
-              stripeSubscriptionId: b.stripeSubscriptionId,
-              billingSeats: b.seats,
-            }
-          : { planId: input.plan?.id ?? null, status: "LICENSED", licensedUntil: b.licensedUntil, billingSeats: b.seats },
-  });
-  if (workspace.slug === HOME_WORKSPACE_SLUG) throw new Error("A sign-up can never be Gitwork's workspace.");
-
   // Only a card-first buyer can arrive with an account already made (while they were in
   // Checkout); every other sign-up has just checked that the address is new.
   const cardFirst = input.via === "checkout";
-  const existing = cardFirst ? await prisma.user.findUnique({ where: { email: input.email }, select: { id: true } }) : null;
   const terms = input.terms ? { termsAcceptedVersion: input.terms.version, termsAcceptedAt: input.terms.acceptedAt } : {};
-  let userId: string;
-  if (existing) {
-    const m = await prisma.workspaceMember.create({
-      data: { userId: existing.id, workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] },
-      select: { id: true },
-    });
-    await recomputeMember(m.id).catch(() => undefined);
-    userId = existing.id;
-  } else {
-    const user = await prisma.user.create({
-      data: {
-        email: input.email,
-        name: input.ownerName,
-        passwordHash: input.passwordHash,
-        ...terms,
-        memberships: { create: { workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] } },
+  // The workspace and its owner are made in one transaction (§430). Made apart, an owner that
+  // failed left an ownerless business behind, and the card-first path gave its claim back, so
+  // Stripe's retry made a second one. Emails, templates and the audit entry wait for the commit.
+  const { workspace, userId, existing, memberIds } = await prisma.$transaction(async (tx) => {
+    const workspace = await createBusinessWorkspace(
+      {
+        name: input.businessName,
+        baseSlug: businessSlug(input.businessName),
+        modules: input.plan?.modules ?? null,
+        billing:
+          b.status === "TRIALING"
+            ? { planId: input.plan?.id ?? null, trialEndsAt: b.trialEndsAt }
+            : b.status === "ACTIVE"
+              ? {
+                  planId: input.plan?.id ?? null,
+                  status: "ACTIVE",
+                  stripeCustomerId: b.stripeCustomerId,
+                  stripeSubscriptionId: b.stripeSubscriptionId,
+                  billingSeats: b.seats,
+                }
+              : { planId: input.plan?.id ?? null, status: "LICENSED", licensedUntil: b.licensedUntil, billingSeats: b.seats },
       },
-      select: { id: true, email: true, memberships: { select: { id: true } } },
-    });
-    for (const m of user.memberships) await recomputeMember(m.id).catch(() => undefined);
-    userId = user.id;
-  }
-  // The business accepted the Terms through its owner (§425).
-  if (input.terms) {
-    await prisma.workspace.update({
-      where: { id: workspace.id },
-      data: { termsAcceptedVersion: input.terms.version, termsAcceptedAt: input.terms.acceptedAt, termsAcceptedById: userId },
-      select: { id: true },
-    });
-  }
+      { db: tx },
+    );
+    if (workspace.slug === HOME_WORKSPACE_SLUG) throw new Error("A sign-up can never be Gitwork's workspace.");
+
+    const existing = cardFirst ? await tx.user.findUnique({ where: { email: input.email }, select: { id: true } }) : null;
+    let userId: string;
+    let memberIds: string[];
+    if (existing) {
+      const m = await tx.workspaceMember.create({
+        data: { userId: existing.id, workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] },
+        select: { id: true },
+      });
+      memberIds = [m.id];
+      userId = existing.id;
+    } else {
+      const user = await tx.user.create({
+        data: {
+          email: input.email,
+          name: input.ownerName,
+          passwordHash: input.passwordHash,
+          ...terms,
+          memberships: { create: { workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] } },
+        },
+        select: { id: true, email: true, memberships: { select: { id: true } } },
+      });
+      memberIds = user.memberships.map((m) => m.id);
+      userId = user.id;
+    }
+    // The business accepted the Terms through its owner (§425).
+    if (input.terms) {
+      await tx.workspace.update({
+        where: { id: workspace.id },
+        data: { termsAcceptedVersion: input.terms.version, termsAcceptedAt: input.terms.acceptedAt, termsAcceptedById: userId },
+        select: { id: true },
+      });
+    }
+    return { workspace, userId, existing, memberIds };
+  });
+  await seedNewBusinessTemplates(workspace);
+  for (const id of memberIds) await recomputeMember(id).catch(() => undefined);
   await recordAuditEntry({
     workspaceId: workspace.id,
     actorId: userId,

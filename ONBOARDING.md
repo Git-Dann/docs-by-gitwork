@@ -117,6 +117,12 @@ then `npm run test:isolation` (§4b). Both local test databases need pgvector in
 not scroll sideways. Run it locally with `./scripts/smoke-db.sh`, `npx next build`, then
 `AUTH_SECRET=smoke npm run test:smoke` (§4c). It proves pages open, not that every feature works.
 
+**CodeQL and Dependabot (§430).** Every PR also gets a CodeQL security scan; its findings land in
+the repo's Security tab and don't block the merge, so dismiss a false positive there. Dependabot
+opens one grouped PR a week for minor and patch updates (majors are planned by hand); treat it like
+any other PR — CI must pass and someone merges it. The PR template's checklist is the short form of
+this section.
+
 ## 4. Ten traps that have actually bitten people here
 
 1. **Never run `npm run build`** against a real `DATABASE_URL` — it does a `prisma db push` and

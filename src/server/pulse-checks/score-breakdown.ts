@@ -53,8 +53,8 @@ const EVIDENCE_WEIGHT: Record<PulseEvidenceStrength, number> = {
 };
 
 const CONFIDENCE_WEIGHT = { HIGH: 1, MEDIUM: 0.75, LOW: 0.4 } as const;
-const UNKNOWN_STATUSES = new Set(["INCONCLUSIVE", "ERROR", "NOT_TESTED", "EVIDENCE_REQUIRED"]);
-const EXCLUDED_STATUSES = new Set(["SKIPPED", "NOT_APPLICABLE"]);
+export const UNKNOWN_STATUSES: ReadonlySet<string> = new Set(["INCONCLUSIVE", "ERROR", "NOT_TESTED", "EVIDENCE_REQUIRED"]);
+export const EXCLUDED_STATUSES: ReadonlySet<string> = new Set(["SKIPPED", "NOT_APPLICABLE"]);
 
 const CRITICAL_KEYS = new Set([
   "ssl_valid", "supabase_rls_enforced", "no_service_role_key_exposed",

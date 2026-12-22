@@ -116,8 +116,10 @@ const developer = {
   id: "u2",
   role: "DEVELOPER",
   workspaceId: "w1",
-  permissions: ["clients", "proposals", "docs.manage"],
+  permissions: ["clients", "proposals", "docs.manage", "docs.share"],
 } as unknown as EffectiveUser;
+/** Manages documents, but may not mint a public link: docs.share is its own, high-risk grant. */
+const noShare = { ...developer, permissions: ["clients", "proposals", "docs.manage"] } as unknown as EffectiveUser;
 const readOnly = { ...developer, permissions: ["clients", "proposals"] } as unknown as EffectiveUser;
 
 function call(name: string, args: Record<string, unknown>, user: EffectiveUser = developer) {
@@ -264,6 +266,37 @@ describe("exporting", () => {
     await expect(call("export_document", { documentId: "d1" }, readOnly)).rejects.toThrow(
       /Manage documents/,
     );
+  });
+});
+
+describe("public links need docs.share, as the REST share route does (§430)", () => {
+  it("share_document refuses without it, both ways", async () => {
+    await expect(call("share_document", { documentId: "d1" }, noShare)).rejects.toThrow(/share documents publicly/);
+    await expect(call("share_document", { documentId: "d1", shared: false }, noShare)).rejects.toThrow(
+      /share documents publicly/,
+    );
+    expect(store.shareCalls).toEqual([]);
+    expect(store.unshareCalls).toEqual([]);
+  });
+
+  it("export_document's SHARE_LINK is not a way round it", async () => {
+    await expect(call("export_document", { documentId: "d1", format: "SHARE_LINK" }, noShare)).rejects.toThrow(
+      /share documents publicly/,
+    );
+    expect(store.shareCalls).toEqual([]);
+  });
+});
+
+describe("get_document hides costs from those who may not see them (§430)", () => {
+  it("passes canViewCosts to the serializer, as the editor's loader does", async () => {
+    const { serializeProposal } = await import("@/server/proposals");
+    vi.mocked(serializeProposal).mockClear();
+    await call("get_document", { documentId: "d1" }, readOnly);
+    expect(serializeProposal).toHaveBeenCalledWith(expect.anything(), { canViewCosts: false });
+
+    const costs = { ...readOnly, permissions: ["clients", "proposals", "docs.viewCosts"] } as unknown as EffectiveUser;
+    await call("get_document", { documentId: "d1" }, costs);
+    expect(serializeProposal).toHaveBeenLastCalledWith(expect.anything(), { canViewCosts: true });
   });
 });
 

@@ -13,6 +13,7 @@
 import { CurrencyPoundIcon } from "@heroicons/react/24/outline";
 import { CostBreakdownTable } from "@/components/proposals/cost-breakdown-table";
 import { proposalSectionBlueprints } from "@/lib/default-template";
+import { costingTotals } from "@/lib/costing-totals";
 import { formatCurrency } from "@/lib/format";
 import { InfoCard, Row } from "@/lib/sections/_shared";
 import { renderLines } from "@/lib/markdown";
@@ -106,14 +107,15 @@ export const costingSection = defineSection<CostingSectionData>({
       },
       {},
     );
-    const subtotal = items.reduce((total, item) => total + item.subtotal, 0);
     const discountPercent = data.discount || 0;
-    const discountAmount = subtotal * (discountPercent / 100);
-    const discounted = Math.max(subtotal - discountAmount, 0);
-    const taxValue = discounted * ((data.taxRate || 0) / 100);
+    // In pence, each step rounded, so the rows shown add up to the total shown (§430).
+    const { subtotal, discountAmount, taxValue, total } = costingTotals(
+      items.map((item) => item.subtotal),
+      discountPercent,
+      data.taxRate || 0,
+    );
     const paymentSchedule = data.paymentSchedule ?? [];
     const additionalNotes = data.additionalNotes ?? [];
-    const total = discounted + taxValue;
 
     return (
       <div className="space-y-8">

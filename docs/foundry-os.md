@@ -68,7 +68,9 @@ rows (index, size, hash), as the record of what was verified.
 
 `deploy/os-worker/` (whisper.cpp + pyannote community-1, CPU). It holds no database credentials
 and no AI key, only `FOUNDRY_URL` and `OS_WORKER_SECRET`, and talks to `/api/os/v1/worker/*`:
-`claim` (oldest queued upload, compare-and-set, a 3-hour-old claim is taken again),
+`claim` (oldest queued upload, compare-and-set, a 3-hour-old claim is taken again; it returns a
+`claimToken` that the worker sends back as `X-Foundry-OS-Claim` on segment, transcript and fail
+calls, and a call from a claim that was taken over gets 409, §430),
 `uploads/{id}/segments/{i}` (WAV bytes), `uploads/{id}/transcript` (timed text + speaker turns),
 `uploads/{id}/fail` (back to the queue, FAILED after 3 attempts), and `tick` when idle (retries
 failed analyses, backed off like Scribe's). Foundry merges speakers by largest overlap

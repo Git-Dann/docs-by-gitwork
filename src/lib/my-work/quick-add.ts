@@ -77,7 +77,12 @@ function dateFor(day: number, month: number, today: string): string | null {
   // Reject 31 feb and friends: Date rolls them into the next month.
   if (candidate.getUTCMonth() !== month || candidate.getUTCDate() !== day) return null;
   const ymd = toYmd(candidate);
-  return ymd < today ? toYmd(new Date(Date.UTC(year + 1, month, day))) : ymd;
+  if (ymd >= today) return ymd;
+  // Next year's date must be real too: "29 feb" after this year's has passed rolls into
+  // 1 March of a non-leap year otherwise (§430).
+  const next = new Date(Date.UTC(year + 1, month, day));
+  if (next.getUTCMonth() !== month || next.getUTCDate() !== day) return null;
+  return toYmd(next);
 }
 
 function pad(n: number): string {

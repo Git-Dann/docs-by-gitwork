@@ -34,18 +34,65 @@ export interface RecordViewInput {
 }
 
 /**
+ * Should this open of a shared document count as the client's (§430)? Not a crawler or a link
+ * unfurler (Slack previewing the pasted link used to fire the one-time "was opened" alert before
+ * the client ever saw it), and not someone inside the business that owns the document checking
+ * their own share link. A GUEST (a client user with a login) still counts: they are the client.
+ */
+export function isClientDocumentView(input: {
+  device: string | null;
+  unfurlBot: boolean;
+  viewerRole: string | null;
+}): boolean {
+  if (input.device === "bot" || input.unfurlBot) return false;
+  if (input.viewerRole && input.viewerRole !== "GUEST") return false;
+  return true;
+}
+
+/**
+ * The signed-in viewer's role in `workspaceId`, or null when they are not an active member (or
+ * nobody is signed in). One indexed lookup on the membership's unique key.
+ */
+export async function viewerRoleInWorkspace(workspaceId: string, userId: string | null | undefined): Promise<string | null> {
+  if (!userId) return null;
+  const member = await prisma.workspaceMember.findUnique({
+    where: { workspaceId_userId: { workspaceId, userId } },
+    select: { role: true, archivedAt: true },
+  });
+  return member && !member.archivedAt ? member.role : null;
+}
+
+/**
  * Find-or-create the DocumentView for this visit (idempotent on sessionId so a double-fired
  * beacon doesn't double-count), and atomically detect the document's first-ever open.
  */
+/** How long one visitor's re-opens of a document count as the same visit, for alerts (§430). */
+export const DOC_VISIT_WINDOW_MS = 30 * 60_000;
+
 export async function recordDocumentView(
   input: RecordViewInput,
-): Promise<{ viewId: string; isFirstView: boolean }> {
+): Promise<{ viewId: string; isFirstView: boolean; isNewVisit: boolean }> {
   const existing = input.sessionId
     ? await prisma.documentView.findFirst({
         where: { documentId: input.documentId, sessionId: input.sessionId },
         select: { id: true },
       })
     : null;
+
+  // §430: a new visit is a new session from a visitor not seen on this document in the last
+  // half hour. sessionId is per page load, so every reload was a "view" and a Slack post.
+  const recentFromVisitor =
+    !existing && input.visitorId
+      ? await prisma.documentView.findFirst({
+          where: {
+            documentId: input.documentId,
+            visitorId: input.visitorId,
+            createdAt: { gte: new Date(Date.now() - DOC_VISIT_WINDOW_MS) },
+          },
+          select: { id: true },
+        })
+      : null;
+  const isNewVisit = !existing && !recentFromVisitor;
 
   const viewId =
     existing?.id ??
@@ -76,7 +123,7 @@ export async function recordDocumentView(
     data: { firstViewedAt: new Date() },
   });
 
-  return { viewId, isFirstView: flipped.count > 0 };
+  return { viewId, isFirstView: flipped.count > 0, isNewVisit };
 }
 
 export interface SectionDwellInput {

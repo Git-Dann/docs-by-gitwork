@@ -14,8 +14,13 @@ import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
-import { requireDocumentInWorkspace } from "@/server/documents-scope";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { requireViewableDocument } from "@/server/documents-load";
+import {
+  assertCan,
+  canManageDocs,
+  canViewCosts,
+  getEffectiveUserOrNull,
+} from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -49,8 +54,19 @@ function mergeShape(original: unknown, candidate: unknown): unknown | null {
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    // Accepting a change writes the section, so it takes the same gates as `updateDocument`
+    // (§430): docs.manage, then a document of a type the caller may open. No AI is called here
+    // (the proposal came from /ai/chat, which checks the budget), so no budget gate.
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canManageDocs, "edit documents");
+    await requireViewableDocument(id, user);
     const body = schema.parse(await request.json());
+    const showCosts = user ? canViewCosts(user) : true;
+    // Cost write-protection, as in `updateDocument`: someone who reads the costing blanked must
+    // not write over it.
+    if (body.sectionKey === "costing" && !showCosts) {
+      return apiError("You don't have permission to edit costs.", 403);
+    }
 
     const section = await prisma.documentSection.findFirst({
       where: { documentId: id, key: body.sectionKey },
@@ -69,7 +85,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
       where: { id },
       include: proposalInclude,
     });
-    return apiOk({ proposal: serializeProposal(fresh) });
+    return apiOk({ proposal: serializeProposal(fresh, { canViewCosts: showCosts }) });
   } catch (error) {
     if (error instanceof z.ZodError) {
       return apiError(error.issues.map((i) => i.message).join(", "), 400);

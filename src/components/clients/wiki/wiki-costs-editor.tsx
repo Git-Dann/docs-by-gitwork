@@ -46,7 +46,24 @@ const KINDS: { value: CostItemKind; label: string; hint: string }[] = [
   },
 ];
 
-type Draft = WikiCostItemInput & { tiers: NonNullable<WikiCostItemInput["tiers"]> };
+/** The numeric fields of a line, held as the text typed while the line is being edited. */
+type NumField = "amountMonthly" | "amountAnnual" | "unitPrice" | "includedUnits" | "unitsPerUser";
+const NUM_FIELDS: { key: NumField; label: string }[] = [
+  { key: "amountMonthly", label: "Monthly price" },
+  { key: "amountAnnual", label: "Annual price" },
+  { key: "unitPrice", label: "Price per unit" },
+  { key: "includedUnits", label: "Units included" },
+  { key: "unitsPerUser", label: "Units per user" },
+];
+
+/**
+ * The form's state. §430: numbers are kept as the RAW STRING typed, and parsed only on
+ * save. Round-tripping each keystroke through Number() ate the "." of "49.", turned
+ * "1,200" and "£20" into blanks, and refilled a cleared band price with 0.
+ */
+type Draft = Omit<WikiCostItemInput, NumField | "tiers"> & { [K in NumField]: string } & {
+  tiers: { upToUsers: string; amountMonthly: string; label: string }[];
+};
 
 /**
  * What the right pane is showing. `line` with a null id is "a new line"; settings is its
@@ -57,34 +74,82 @@ type Pane = { kind: "line"; id: string | null } | { kind: "settings" };
 
 function draftFrom(item: CostItem | null): Draft {
   if (!item) {
-    return { name: "", vendor: "", kind: "FLAT", amountMonthly: null, included: true, tiers: [] };
+    return {
+      name: "",
+      vendor: "",
+      kind: "FLAT",
+      amountMonthly: "",
+      amountAnnual: "",
+      unitLabel: "",
+      includedUnits: "",
+      unitPrice: "",
+      unitsPerUser: "",
+      notes: "",
+      included: true,
+      tiers: [],
+    };
   }
   return {
     name: item.name,
     vendor: item.vendor ?? "",
     kind: item.kind,
-    amountMonthly: item.amountMonthly,
-    amountAnnual: item.amountAnnual,
+    amountMonthly: str(item.amountMonthly),
+    amountAnnual: str(item.amountAnnual),
     unitLabel: item.unitLabel ?? "",
-    includedUnits: item.includedUnits,
-    unitPrice: item.unitPrice,
-    unitsPerUser: item.unitsPerUser,
+    includedUnits: str(item.includedUnits),
+    unitPrice: str(item.unitPrice),
+    unitsPerUser: str(item.unitsPerUser),
     notes: item.notes ?? "",
     included: item.included,
     tiers: item.tiers.map((t) => ({
-      upToUsers: t.upToUsers,
-      amountMonthly: t.amountMonthly,
+      upToUsers: str(t.upToUsers),
+      amountMonthly: str(t.amountMonthly),
       label: t.label ?? "",
     })),
   };
 }
 
-/** `""` → null, so an emptied field clears the value rather than storing 0. */
-function num(raw: string): number | null {
-  const trimmed = raw.trim();
-  if (trimmed === "") return null;
-  const n = Number(trimmed);
-  return Number.isFinite(n) ? n : null;
+/**
+ * Parses a typed amount. `""` → null, so an emptied field clears the value rather than
+ * storing 0. §430: tolerates thousands commas, spaces and a leading currency symbol
+ * ("£1,200.50" → 1200.5), and reports anything else as invalid instead of quietly
+ * turning it into a blank.
+ */
+export function parseAmount(raw: string): { ok: true; value: number | null } | { ok: false } {
+  const cleaned = raw.trim().replace(/^[£$€¥]\s*/, "").replace(/[,\s]/g, "");
+  if (cleaned === "") return { ok: true, value: null };
+  // Number() alone would accept "0x10", "1e3" and "Infinity"; only plain decimals pass.
+  if (!/^-?(\d+\.?\d*|\.\d+)$/.test(cleaned)) return { ok: false };
+  const n = Number(cleaned);
+  return Number.isFinite(n) ? { ok: true, value: n } : { ok: false };
+}
+
+/**
+ * The form → the saved payload, in the same shape as before §430. Returns the first
+ * field that does not parse, so the save is refused with a reason rather than storing
+ * a null nobody typed.
+ */
+export function draftToInput(
+  draft: Draft,
+): { ok: true; input: WikiCostItemInput } | { ok: false; error: string } {
+  const nums = {} as Record<NumField, number | null>;
+  for (const { key, label } of NUM_FIELDS) {
+    const parsed = parseAmount(draft[key]);
+    if (!parsed.ok) return { ok: false, error: `${label} isn't a number: "${draft[key]}"` };
+    nums[key] = parsed.value;
+  }
+  const tiers: NonNullable<WikiCostItemInput["tiers"]> = [];
+  for (const [i, t] of draft.tiers.entries()) {
+    const upTo = parseAmount(t.upToUsers);
+    if (!upTo.ok) return { ok: false, error: `Band ${i + 1}: "Up to" isn't a number` };
+    const amount = parseAmount(t.amountMonthly);
+    if (!amount.ok) return { ok: false, error: `Band ${i + 1}: the price isn't a number` };
+    if (amount.value == null) {
+      return { ok: false, error: `Band ${i + 1} needs a monthly price (0 if it's free)` };
+    }
+    tiers.push({ upToUsers: upTo.value, amountMonthly: amount.value, label: t.label });
+  }
+  return { ok: true, input: { ...draft, ...nums, tiers } };
 }
 
 const str = (n: number | null | undefined) => (n == null ? "" : String(n));
@@ -140,11 +205,16 @@ export function WikiCostsEditor({
       toast.error("Give the line a name");
       return;
     }
+    const parsed = draftToInput(draft);
+    if (!parsed.ok) {
+      toast.error(parsed.error);
+      return;
+    }
     try {
       if (selected) {
-        await updateItem.mutateAsync({ itemId: selected, input: draft });
+        await updateItem.mutateAsync({ itemId: selected, input: parsed.input });
       } else {
-        await createItem.mutateAsync(draft);
+        await createItem.mutateAsync(parsed.input);
       }
       toast.success("Saved");
       onClose();
@@ -166,7 +236,12 @@ export function WikiCostsEditor({
   }
 
   async function saveModelSettings() {
-    const users = num(headline);
+    const parsedUsers = parseAmount(headline);
+    if (!parsedUsers.ok) {
+      toast.error(`Users isn't a number: "${headline}"`);
+      return;
+    }
+    const users = parsedUsers.value;
     try {
       await saveSettings.mutateAsync({
         currency: currency.trim().toUpperCase(),
@@ -403,8 +478,8 @@ export function WikiCostsEditor({
                   <input
                     className="app-input"
                     inputMode="decimal"
-                    value={str(draft.amountMonthly)}
-                    onChange={(e) => setDraft({ ...draft, amountMonthly: num(e.target.value) })}
+                    value={draft.amountMonthly}
+                    onChange={(e) => setDraft({ ...draft, amountMonthly: e.target.value })}
                   />
                 </label>
                 <label className="block">
@@ -412,8 +487,8 @@ export function WikiCostsEditor({
                   <input
                     className="app-input"
                     inputMode="decimal"
-                    value={str(draft.amountAnnual)}
-                    onChange={(e) => setDraft({ ...draft, amountAnnual: num(e.target.value) })}
+                    value={draft.amountAnnual}
+                    onChange={(e) => setDraft({ ...draft, amountAnnual: e.target.value })}
                   />
                   <span className="mt-1 block text-[12px] text-[var(--text-4)]">
                     Leave blank and the yearly figure is twelve monthly payments.
@@ -440,8 +515,8 @@ export function WikiCostsEditor({
                     <input
                       className="app-input"
                       inputMode="decimal"
-                      value={str(draft.unitPrice)}
-                      onChange={(e) => setDraft({ ...draft, unitPrice: num(e.target.value) })}
+                      value={draft.unitPrice}
+                      onChange={(e) => setDraft({ ...draft, unitPrice: e.target.value })}
                     />
                   </label>
                   <label className="block">
@@ -449,8 +524,8 @@ export function WikiCostsEditor({
                     <input
                       className="app-input"
                       inputMode="decimal"
-                      value={str(draft.includedUnits)}
-                      onChange={(e) => setDraft({ ...draft, includedUnits: num(e.target.value) })}
+                      value={draft.includedUnits}
+                      onChange={(e) => setDraft({ ...draft, includedUnits: e.target.value })}
                     />
                   </label>
                   <label className="block">
@@ -458,8 +533,8 @@ export function WikiCostsEditor({
                     <input
                       className="app-input"
                       inputMode="decimal"
-                      value={str(draft.unitsPerUser)}
-                      onChange={(e) => setDraft({ ...draft, unitsPerUser: num(e.target.value) })}
+                      value={draft.unitsPerUser}
+                      onChange={(e) => setDraft({ ...draft, unitsPerUser: e.target.value })}
                     />
                   </label>
                 </div>
@@ -467,7 +542,7 @@ export function WikiCostsEditor({
                     this figure the line cannot scale, and the engine reports it as a blind
                     spot rather than costing usage at zero. */}
                 <p className="text-[12px] text-[var(--warning-500)]">
-                  {draft.unitsPerUser == null || draft.unitPrice == null
+                  {!draft.unitsPerUser.trim() || !draft.unitPrice.trim()
                     ? "Without units per user and a unit price, only the base fee is counted — the client's page will say so."
                     : "Usage scales with the user count."}
                 </p>
@@ -492,10 +567,10 @@ export function WikiCostsEditor({
                     <input
                       className="app-input"
                       inputMode="numeric"
-                      value={str(tier.upToUsers)}
+                      value={tier.upToUsers}
                       onChange={(e) => {
                         const tiers = [...draft.tiers];
-                        tiers[i] = { ...tier, upToUsers: num(e.target.value) };
+                        tiers[i] = { ...tier, upToUsers: e.target.value };
                         setDraft({ ...draft, tiers });
                       }}
                       placeholder="Up to (blank = no cap)"
@@ -503,10 +578,10 @@ export function WikiCostsEditor({
                     <input
                       className="app-input"
                       inputMode="decimal"
-                      value={String(tier.amountMonthly)}
+                      value={tier.amountMonthly}
                       onChange={(e) => {
                         const tiers = [...draft.tiers];
-                        tiers[i] = { ...tier, amountMonthly: num(e.target.value) ?? 0 };
+                        tiers[i] = { ...tier, amountMonthly: e.target.value };
                         setDraft({ ...draft, tiers });
                       }}
                       placeholder="£/mo"
@@ -528,7 +603,7 @@ export function WikiCostsEditor({
                   onClick={() =>
                     setDraft({
                       ...draft,
-                      tiers: [...draft.tiers, { upToUsers: null, amountMonthly: 0, label: "" }],
+                      tiers: [...draft.tiers, { upToUsers: "", amountMonthly: "0", label: "" }],
                     })
                   }
                 >

@@ -286,3 +286,22 @@ export function planWorkspaceBillingUpdate(
   const next = { billingStatus, planId, trialEndsAt };
   return { changed: JSON.stringify(before) !== JSON.stringify(next), before, next };
 }
+
+/**
+ * Pure: how a business restored from deletion (§420) is billed. Unlike a Billing save, a restore
+ * may move ANY status to a trial: a deletion request cancels the Stripe subscription, so the
+ * business is usually CANCELED by now, and `planWorkspaceBillingUpdate` refuses a trial end on
+ * anything but a trial. Its dead subscription is dropped too (see restoreWorkspace), or the
+ * leftover id would block it from ever subscribing again. Throws before anything is written.
+ */
+export function planRestoreBilling(
+  current: { slug: string; trialEndsAt: string | null },
+  billing: { mode: "complimentary" } | { mode: "trial"; trialEndsAt: string },
+  now: Date,
+): { billingStatus: "COMPLIMENTARY" | "TRIALING"; trialEndsAt: string | null } {
+  if (current.slug === HOME_WORKSPACE_SLUG) throw new PlatformInputError("Gitwork is never billed.");
+  if (billing.mode === "complimentary") return { billingStatus: "COMPLIMENTARY", trialEndsAt: current.trialEndsAt };
+  const end = parseTrialEnd(billing.trialEndsAt);
+  if (Date.parse(end) <= now.getTime()) throw new PlatformInputError("Choose a trial end date in the future.");
+  return { billingStatus: "TRIALING", trialEndsAt: end };
+}

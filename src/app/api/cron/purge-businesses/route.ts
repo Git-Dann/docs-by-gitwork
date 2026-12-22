@@ -12,6 +12,7 @@ import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCron } from "@/server/auth/cron";
 import { purgeDueBusinesses } from "@/server/platform/deletion";
+import { runOnce } from "@/server/cron-single-run";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 900;
@@ -19,7 +20,10 @@ export const maxDuration = 900;
 export async function GET(request: NextRequest) {
   try {
     assertCron(request);
-    return apiOk(await purgeDueBusinesses());
+    // `maxDuration` does nothing on the self-hosted server and run-cron.sh hangs up after 330s,
+    // so a long run can still be working when a retry starts. Only one runs at a time (§430).
+    const result = await runOnce("purge-businesses", () => purgeDueBusinesses(), 900_000);
+    return apiOk(result ?? { skipped: "already running" });
   } catch (e) {
     return fromError(e);
   }

@@ -34,7 +34,9 @@ export async function PATCH(
     // The same rank rules as Settings → Team: never someone at or above your own role, never
     // a role at or above your own, never the last Super Admin. This older route used to write
     // `role` straight onto the membership, so an Admin could make themselves a Super Admin.
-    if (userId !== actor.id && !canManageRole(actor.role, target.role)) {
+    // "Your own" only when it really is you: under "view as" the actor is the previewed
+    // teammate, and their account is not the viewer's to change (§430).
+    if ((userId !== actor.id || actor.previewedBy) && !canManageRole(actor.role, target.role)) {
       return apiError("You can't manage a member at or above your own role.", 403);
     }
     if (body.permissions !== undefined) {
@@ -55,7 +57,7 @@ export async function PATCH(
 
     const member = await prisma.workspaceMember.findUniqueOrThrow({
       where: { workspaceId_userId: { workspaceId: actor.workspaceId, userId } },
-      include: { user: true },
+      include: { user: { select: { name: true, email: true } } }, // never avatarImage (§430)
     });
     return apiOk({
       userId: member.userId,

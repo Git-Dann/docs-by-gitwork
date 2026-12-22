@@ -38,6 +38,9 @@ export const INLINE_RE =
 export function safeUrl(raw: string): string | null {
   const url = raw.trim();
   if (/^(https?:|mailto:)/i.test(url)) return url;
+  // "//evil.com" and "/\\evil.com" are another site, not this one: browsers read both as
+  // protocol-relative (§430).
+  if (/^\/[/\\]/.test(url)) return null;
   if (/^[/#]/.test(url)) return url; // site-relative or anchor
   if (/^[\w.-]+\.[a-z]{2,}(\/.*)?$/i.test(url)) return `https://${url}`;
   return null;

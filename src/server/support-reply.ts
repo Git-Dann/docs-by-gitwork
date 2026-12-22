@@ -22,10 +22,13 @@ import { google } from "googleapis";
 import { sendDiscordMessage } from "./discord-sync";
 import { decryptScraperConfig } from "./support";
 import { readSecret } from "@/server/stored-secret";
+import { resolveCustomer, parseAddressLabel } from "./support-channels/identity";
+import { extractGmailBodyText } from "./support-channels/shared";
 
 export type ReplyResult =
-  // Delivered on an automated channel.
-  | { sent: true; manual: false }
+  // Delivered on an automated channel. `externalId` is the provider's id for the sent message
+  // when it gives one (§430): stored on the message so the next sync doesn't import it again.
+  | { sent: true; manual: false; externalId?: string | null }
   // Source has no automated send path — the reply is logged and the operator sends it
   // out-of-band (App Store Connect, etc.). The UI shows a copy-to-clipboard fallback.
   | { sent: false; manual: true; reason: string }
@@ -54,7 +57,7 @@ export async function sendReply(
 
   switch (conv.source) {
     case "DISCORD":     return discordReply(clientId, conv.externalId, body);
-    case "GMAIL":       return gmailReply(clientId, conv.externalId, conv.subject, conv.customerLabel, body);
+    case "GMAIL":       return gmailReply(clientId, conv.externalId, conv.subject, body);
     case "APP_REVIEWS": return appReviewReply(clientId, conv.externalId, body);
     case "IMAP":        return imapReplyDispatch(clientId, conv.externalId, body);
     default:
@@ -80,8 +83,8 @@ async function imapReplyDispatch(
     const { buildSyncContext } = await import("./support-sync");
     const { sendImapReply } = await import("./support-channels/imap");
     const ctx = await buildSyncContext(conn.id);
-    await sendImapReply(ctx, externalId, body);
-    return { sent: true, manual: false };
+    const messageId = await sendImapReply(ctx, externalId, body);
+    return { sent: true, manual: false, externalId: messageId ?? null };
   } catch (err) {
     return { sent: false, manual: false, reason: `Email reply failed: ${err instanceof Error ? err.message : String(err)}` };
   }
@@ -190,7 +193,6 @@ async function gmailReply(
   clientId: string,
   threadId: string,
   subject: string,
-  customerLabel: string,
   body: string,
 ): Promise<ReplyResult> {
   // Resolve workspace service account + impersonation email via the client relation
@@ -223,9 +225,6 @@ async function gmailReply(
     return { sent: false, manual: false, reason: "No Gmail inbox configured (set 'Inbox to read' on the connector)" };
   }
 
-  // customerLabel for Gmail is "Name <email>" or just "email" from the From header
-  const toEmail = customerLabel;
-
   try {
     const credentials = JSON.parse(readSecret(ws.googleServiceAccountJson) ?? "") as Record<string, unknown>;
     const auth = new google.auth.GoogleAuth({
@@ -239,25 +238,140 @@ async function gmailReply(
     const gmailAuth = (await auth.getClient()) as Parameters<typeof google.gmail>[0]["auth"];
     const gmail = google.gmail({ version: "v1", auth: gmailAuth });
 
-    const replySubject = subject.startsWith("Re:") ? subject : `Re: ${subject}`;
+    // §430: the stored customerLabel is a display name only (the adapter strips the address), so
+    // `To: <label>` was not an address and every Gmail reply failed. The address isn't stored
+    // anywhere, so it is read from the thread itself: the newest message not sent by us.
+    const recipient = await gmailReplyRecipient(gmail, threadId, fromEmail, connCfg?.intakeAddress ?? null);
+    if (!recipient) {
+      return { sent: false, manual: false, reason: "Could not find the customer's email address on this Gmail thread" };
+    }
+
+    const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`;
     const mime = [
-      `From: ${fromEmail}`,
-      `To: ${toEmail}`,
+      `From: ${stripHeaderBreaks(fromEmail)}`,
+      `To: ${recipient.address}`,
+      ...(recipient.messageId
+        ? [`In-Reply-To: ${recipient.messageId}`, `References: ${recipient.messageId}`]
+        : []),
       "MIME-Version: 1.0",
       "Content-Type: text/plain; charset=utf-8",
-      `Subject: ${replySubject}`,
+      "Content-Transfer-Encoding: 8bit",
+      `Subject: ${encodeMimeHeader(replySubject)}`,
       "",
       body,
     ].join("\r\n");
 
-    await gmail.users.messages.send({
+    const res = await gmail.users.messages.send({
       userId: "me",
       requestBody: { raw: Buffer.from(mime).toString("base64url"), threadId },
     });
 
-    return { sent: true, manual: false };
+    // The Gmail message id is what the sync dedupes a thread's messages on.
+    return { sent: true, manual: false, externalId: res.data.id ?? null };
   } catch (err) {
     const msg = err instanceof Error ? err.message : String(err);
     return { sent: false, manual: false, reason: `Gmail send failed: ${msg}` };
   }
+}
+
+// ─── Gmail helpers (§430) ─────────────────────────────────────────────────────
+
+const PRINTABLE_ASCII = /^[\x20-\x7e]*$/;
+
+/** Remove CR/LF so a value can't start a header of its own. */
+function stripHeaderBreaks(v: string): string {
+  return v.replace(/[\r\n]+/g, " ").trim();
+}
+
+/**
+ * RFC 2047-encode a header value that isn't plain ASCII (§430). Gmail rejects or mangles a raw
+ * UTF-8 Subject; an encoded-word is at most 75 characters, so a long value is split into
+ * several, on character boundaries, folded onto continuation lines.
+ */
+export function encodeMimeHeader(value: string): string {
+  const clean = stripHeaderBreaks(value);
+  if (PRINTABLE_ASCII.test(clean)) return clean;
+  const words: string[] = [];
+  let chunk = "";
+  for (const ch of clean) {
+    // 45 bytes of UTF-8 → 60 base64 characters, + 12 for `=?UTF-8?B?` `?=` = 72 ≤ 75.
+    if (Buffer.byteLength(chunk + ch, "utf8") > 45) {
+      words.push(chunk);
+      chunk = "";
+    }
+    chunk += ch;
+  }
+  if (chunk) words.push(chunk);
+  return words.map((w) => `=?UTF-8?B?${Buffer.from(w, "utf8").toString("base64")}?=`).join("\r\n ");
+}
+
+type GmailHeader = { name?: string | null; value?: string | null };
+type GmailThreadMessage = { id?: string | null; payload?: { headers?: GmailHeader[] | null } | null };
+
+function header(msg: GmailThreadMessage, name: string): string {
+  const lower = name.toLowerCase();
+  return msg.payload?.headers?.find((h) => (h.name ?? "").toLowerCase() === lower)?.value ?? "";
+}
+
+const SIMPLE_ADDRESS = /^[^\s@<>,;"]+@[^\s@<>,;"]+\.[^\s@<>,;"]+$/;
+
+/**
+ * Who a Care reply on a Gmail thread goes to (§430), picked from the thread's own messages:
+ * the newest message not sent by the mailbox, its Reply-To when it has a usable one, else the
+ * customer `resolveCustomer` finds (which looks past a contact-form forwarder into the body).
+ * Pure apart from `loadBody`, so it can be tested without Gmail.
+ */
+export async function pickGmailRecipient(
+  messages: GmailThreadMessage[],
+  mailbox: string,
+  mailboxName: string | null,
+  loadBody: (id: string) => Promise<string>,
+): Promise<{ address: string; messageId: string | null } | null> {
+  const own = mailbox.trim().toLowerCase();
+  const inbound = [...messages].reverse().find((m) => {
+    const from = parseAddressLabel(header(m, "From")).address;
+    return from && from !== own;
+  });
+  if (!inbound) return null;
+  const messageId = stripHeaderBreaks(header(inbound, "Message-ID")) || null;
+  const usable = (a: string | null | undefined): string | null =>
+    a && a !== own && SIMPLE_ADDRESS.test(a) ? a : null;
+
+  const replyTo = usable(parseAddressLabel(header(inbound, "Reply-To")).address);
+  const ctx = { mailboxAddress: own, mailboxName };
+  const fromText = header(inbound, "From");
+  const subject = header(inbound, "Subject");
+  let who = resolveCustomer({ fromText, subject }, ctx);
+  if (!who.viaForwarder) {
+    const address = replyTo ?? usable(who.email);
+    return address ? { address, messageId } : null;
+  }
+  // Forwarded by the mailbox or a no-reply sender: Reply-To is usually the real person.
+  if (replyTo) return { address: replyTo, messageId };
+  const fromAddress = parseAddressLabel(fromText).address;
+  if (inbound.id) {
+    const body = await loadBody(inbound.id).catch(() => "");
+    who = resolveCustomer({ fromText, subject, body }, ctx);
+  }
+  // Only an address found past the forwarder counts — never the forwarder or no-reply itself.
+  const found = usable(who.email);
+  return found && found !== fromAddress ? { address: found, messageId } : null;
+}
+
+async function gmailReplyRecipient(
+  gmail: ReturnType<typeof google.gmail>,
+  threadId: string,
+  mailbox: string,
+  mailboxName: string | null,
+) {
+  const thread = await gmail.users.threads.get({
+    userId: "me",
+    id: threadId,
+    format: "metadata",
+    metadataHeaders: ["From", "Reply-To", "Subject", "Message-ID"],
+  });
+  return pickGmailRecipient(thread.data.messages ?? [], mailbox, mailboxName, async (id) => {
+    const r = await gmail.users.messages.get({ userId: "me", id, format: "full" });
+    return extractGmailBodyText(r.data);
+  });
 }

@@ -88,22 +88,23 @@ Click **Save**.
 |---|---|
 | Endpoint URL | `https://foundry.gitwork.co.uk/api/webhooks/stripe` |
 | Description | Foundry billing |
-| Events | The 20 events below |
+| Events | The 21 events below |
 
-Tick each of these under **Select events**. The first six keep each business's status right. The
+Tick each of these under **Select events**. The first seven keep each business's status right. The
 rest fill **Platform → Payments**: every invoice, payment, refund and dispute, and a line on the
 business's timeline when its subscription changes.
 
 | Group | Events |
 |---|---|
-| Status | `checkout.session.completed`, `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
+| Status | `checkout.session.completed`, `checkout.session.async_payment_succeeded` (a Bacs or SEPA payment that clears after Checkout, §430), `customer.subscription.created`, `customer.subscription.updated`, `customer.subscription.deleted`, `invoice.paid`, `invoice.payment_failed` |
 | Invoices | `invoice.created`, `invoice.finalized`, `invoice.updated`, `invoice.voided`, `invoice.marked_uncollectible` |
 | Payments | `charge.succeeded`, `charge.failed`, `charge.refunded`, `charge.updated` |
 | Refunds | `refund.created`, `refund.updated` |
 | Disputes | `charge.dispute.created`, `charge.dispute.closed` |
 | Trials | `customer.subscription.trial_will_end` (Stripe sends it 3 days before a trial ends; Foundry emails the platform owners and adds a line to the timeline) |
 
-If you added the webhook before December 2026 it only has the first six. Open it, click
+If you added the webhook before December 2026 it only has six of the status events: add
+`checkout.session.async_payment_succeeded` too. Open it, click
 **Update details → Select events**, add the rest, and save. Nothing else changes, and **Sync all
 from Stripe** on Payments copies anything that happened before.
 

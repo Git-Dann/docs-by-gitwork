@@ -117,8 +117,17 @@ export type SuiteItem = z.infer<typeof SuiteItemSchema>;
 
 export const SuiteItemsSchema = z.array(SuiteItemSchema).max(40);
 
+/**
+ * Rounds half away from zero, so a credit note's -£0.005 mirrors the invoice's £0.005 (Math.round
+ * sends -0.5 up to 0). The toFixed step absorbs float error: 1.005 * 100 is 100.49999… (§430).
+ */
+const roundHalfAway = (n: number) => {
+  const x = Number(n.toFixed(6));
+  return Math.sign(x) * Math.round(Math.abs(x));
+};
+
 /** Pence, so the sums never drift by a penny. */
-const pence = (pounds: number) => Math.round(pounds * 100);
+const pence = (pounds: number) => roundHalfAway(pounds * 100);
 
 export interface SuiteTotals {
   lines: { item: SuiteItem; amount: number }[];
@@ -130,10 +139,10 @@ export interface SuiteTotals {
 export function suiteTotals(items: SuiteItem[], vatRate: number): SuiteTotals {
   const lines = items.map((item) => ({
     item,
-    amount: Math.round(item.quantity * pence(item.unitPrice)) / 100,
+    amount: roundHalfAway(item.quantity * pence(item.unitPrice)) / 100,
   }));
   const subtotalP = lines.reduce((s, l) => s + pence(l.amount), 0);
-  const vatP = Math.round((subtotalP * vatRate) / 100);
+  const vatP = roundHalfAway((subtotalP * vatRate) / 100);
   return {
     lines,
     subtotal: subtotalP / 100,

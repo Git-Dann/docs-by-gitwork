@@ -82,14 +82,19 @@ export interface IngestMeetingArgs {
 export async function ingestMeeting(args: IngestMeetingArgs) {
   const code = extractMeetingCode(args.meetingCode);
   const baseData = {
-    clientId: args.clientId,
     meetingCode: code,
     title: args.title,
     startedAt: args.eventStart ? new Date(args.eventStart) : null,
     endedAt: args.eventEnd ? new Date(args.eventEnd) : null,
     attendees: args.attendees ?? [],
-    ownerUserId: args.ownerUserId,
   };
+  // §430: the client and owner are set when the meeting is first stored, and only filled in
+  // later if still empty. Writing them on every ingest let the Scribe cron undo a manual move
+  // (reassignMeetingClient, the MCP's move_meeting) on its next run.
+  const existing = await prisma.meeting.findFirst({
+    where: { workspaceId: args.workspaceId, calendarEventId: args.calendarEventId },
+    select: { clientId: true, ownerUserId: true, status: true, transcriptText: true },
+  });
 
   // Find the "Notes by Gemini" doc Google generated for this call (by title + time).
   const notes = await findGeminiNotesForEvent(args.client, {
@@ -117,24 +122,31 @@ export async function ingestMeeting(args: IngestMeetingArgs) {
         status: "TRANSCRIBED" as const,
       }
     : null;
+  // §430: the same notes on a meeting already summarised: nothing to redo. Re-summarising would
+  // spend an AI call and replace the action items, losing which were done or made into tasks.
+  const alreadySummarised = !!notesFields && existing?.status === "SUMMARISED" && existing.transcriptText === notesFields.transcriptText;
 
   const meeting = await prisma.meeting.upsert({
     where: { workspaceId_calendarEventId: { workspaceId: args.workspaceId, calendarEventId: args.calendarEventId } },
     create: {
       workspaceId: args.workspaceId,
       calendarEventId: args.calendarEventId,
+      clientId: args.clientId,
+      ownerUserId: args.ownerUserId,
       ...baseData,
       ...(notesFields ?? { status: "NO_TRANSCRIPT" as const }),
     },
     update: {
       ...baseData,
-      ...(notesFields ?? {}),
+      ...(existing && !existing.clientId ? { clientId: args.clientId } : {}),
+      ...(existing && !existing.ownerUserId ? { ownerUserId: args.ownerUserId } : {}),
+      ...(notesFields && !alreadySummarised ? notesFields : {}),
     },
   });
 
   // Summarise when the notes were just read, or when notes were stored on an earlier run and the
   // summary failed: Retry then works even if this person's Drive can't see the notes doc.
-  if (notesFields || (meeting.transcriptText && meeting.status !== "SUMMARISED")) {
+  if ((notesFields && !alreadySummarised) || (meeting.transcriptText && meeting.status !== "SUMMARISED")) {
     await summariseMeeting(meeting.id).catch((err) => {
       console.error("[scribe] summariseMeeting failed", meeting.id, err);
     });
@@ -327,6 +339,18 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
         .map((a) => ({ title: a.title?.toString().trim() || null, text: a.text.trim(), owner: a.owner?.toString().trim() || null }))
     : [];
 
+  // §430: an item that comes back with the same wording keeps whether it was done and the task
+  // made from it; replacing the rows used to drop both.
+  const previous = await prisma.meetingActionItem.findMany({
+    where: { meetingId },
+    select: { text: true, done: true, taskId: true },
+  });
+  const keyOf = (text: string) => text.trim().toLowerCase().replace(/\s+/g, " ");
+  const carried = new Map<string, { done: boolean; taskId: string | null }>();
+  for (const p of previous) {
+    if (p.done || p.taskId) carried.set(keyOf(p.text), { done: p.done, taskId: p.taskId });
+  }
+
   await prisma.$transaction([
     prisma.meeting.update({
       where: { id: meetingId },
@@ -342,7 +366,7 @@ export async function summariseMeeting(meetingId: string): Promise<void> {
     }),
     prisma.meetingActionItem.deleteMany({ where: { meetingId } }),
     ...(actionItems.length > 0
-      ? [prisma.meetingActionItem.createMany({ data: actionItems.map((a) => ({ meetingId, title: a.title, text: a.text, owner: a.owner })) })]
+      ? [prisma.meetingActionItem.createMany({ data: actionItems.map((a) => ({ meetingId, title: a.title, text: a.text, owner: a.owner, ...(carried.get(keyOf(a.text)) ?? {}) })) })]
       : []),
   ]);
 
@@ -511,9 +535,21 @@ export async function removeMeetingDecision(workspaceId: string, meetingId: stri
 }
 
 /** Re-attribute a meeting to a different client (manual override for missed attribution). */
-export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null) {
-  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true } });
-  if (!meeting) return null;
+/**
+ * Whether `actorUserId` may open or move this meeting (§430): a Foundry OS recording is its
+ * owner's private record, even once filed under a client, so only its owner reads or moves it.
+ * Any other meeting: anyone with access to its client.
+ */
+export function meetingOpenTo(meeting: { source: string; ownerUserId: string | null }, actorUserId: string | null): boolean {
+  if (meeting.source !== "FOUNDRY_OS") return true;
+  return Boolean(actorUserId && meeting.ownerUserId === actorUserId);
+}
+
+export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null, actorUserId: string | null) {
+  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true, source: true, ownerUserId: true } });
+  // Someone else's Foundry OS recording reads as not found: filing it under a client would put
+  // a private recording on that client's page (§430).
+  if (!meeting || !meetingOpenTo(meeting, actorUserId)) return null;
   // Only onto a client of the same business (§369). A Super Admin passes `assertClientAccess`
   // for any id, so without this a meeting could be moved onto another business's client page.
   if (clientId !== null) {

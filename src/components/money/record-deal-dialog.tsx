@@ -17,12 +17,61 @@ import { Spinner } from "@/components/ui/motion/spinner";
 import { cn } from "@/lib/format";
 import { apiFetch } from "@/lib/api";
 import { formatMoney } from "@/lib/money";
+import { localToday } from "@/lib/my-work/views";
 import { DEAL_CURRENCIES, dealProblems, dealTotal, type DealDraft, type DealInput, type DealLine } from "@/lib/money-deals";
 
 const LABEL = "block text-[12px] font-medium text-[var(--text-2)]";
 
+/** Today on the person's own calendar, not UTC's (§430). */
 function today(): string {
-  return new Date().toISOString().slice(0, 10);
+  return localToday();
+}
+
+/**
+ * Clean a typed amount: digits and one decimal point. Returns the text to keep in the box and the
+ * number it means (0 while empty or just "."). §430: the box used to show `amount || ""` and
+ * store `Number(text)`, so "1250." snapped back to "1250" and "0" vanished mid-typing.
+ */
+export function parseAmountDraft(raw: string): { draft: string; amount: number } {
+  const digits = raw.replace(/[^0-9.]/g, "");
+  const dot = digits.indexOf(".");
+  const draft = dot === -1 ? digits : digits.slice(0, dot + 1) + digits.slice(dot + 1).replace(/\./g, "");
+  const amount = Number(draft);
+  return { draft, amount: Number.isFinite(amount) ? amount : 0 };
+}
+
+/** The amount box keeps the text as typed while it still means the line's amount. */
+function AmountInput({
+  label,
+  className,
+  value,
+  onChange,
+  title,
+}: {
+  label: string;
+  className: string;
+  value: number;
+  onChange: (amount: number) => void;
+  title?: string;
+}) {
+  const [draft, setDraft] = useState(value ? String(value) : "");
+  // If the amount changed from outside (a file was read, a line removed), show that instead.
+  const shown = parseAmountDraft(draft).amount === value ? draft : value ? String(value) : "";
+  return (
+    <input
+      aria-label={label}
+      inputMode="decimal"
+      className={className}
+      value={shown}
+      placeholder="Amount"
+      onChange={(e) => {
+        const next = parseAmountDraft(e.target.value);
+        setDraft(next.draft);
+        onChange(next.amount);
+      }}
+      title={title}
+    />
+  );
 }
 
 const KIND_OPTIONS: Array<{ value: DealLine["kind"]; label: string }> = [
@@ -234,13 +283,11 @@ export function RecordDealDialog({
                     ))}
                   </select>
                   <div className="relative">
-                    <input
-                      aria-label={`Line ${i + 1}: amount`}
-                      inputMode="decimal"
+                    <AmountInput
+                      label={`Line ${i + 1}: amount`}
                       className={cn("app-input w-full text-base tabular-nums sm:text-sm", l.foundInFile === false && "border-[var(--warning-500)]")}
-                      value={l.amount || ""}
-                      placeholder="Amount"
-                      onChange={(e) => setLine(i, { amount: Number(e.target.value.replace(/[^0-9.]/g, "")) })}
+                      value={l.amount}
+                      onChange={(amount) => setLine(i, { amount })}
                       title={l.foundInFile === false ? "This amount isn't written in the file as shown. Check it." : undefined}
                     />
                   </div>

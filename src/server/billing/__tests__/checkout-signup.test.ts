@@ -35,6 +35,7 @@ vi.mock("@/server/billing/plans", () => ({
   getLivePlan: vi.fn(async (id: string) => db.tables.plan.rows.find((p) => p.id === id && !p.archivedAt) ?? null),
 }));
 vi.mock("@/server/platform/workspaces", () => ({
+  seedNewBusinessTemplates: vi.fn(async () => undefined),
   createBusinessWorkspace: vi.fn(async (input: { name: string; baseSlug: string; modules: string[] | null; billing: Record<string, unknown> }) => {
     if (made.fail) throw new Error("database is down");
     const b = input.billing;
@@ -210,6 +211,18 @@ describe("Stripe says it was paid for", () => {
     expect(isSignupCheckoutEvent({ ...completed(row.id), type: "invoice.paid" } as StripeEventLike)).toBe(false);
   });
 
+  it("a delayed payment: nothing when it completes unpaid, the business when the payment arrives (§430)", async () => {
+    const row = await start();
+    const unpaid = completed(row.id, { id: "evt_unpaid" });
+    (unpaid.data.object as Record<string, unknown>).payment_status = "unpaid";
+    expect(await handleStripeEvent(unpaid, NOW)).toBe("unchanged");
+    expect(t().workspace.rows).toHaveLength(1);
+    const paid = { ...completed(row.id, { id: "evt_async" }), type: "checkout.session.async_payment_succeeded" } as StripeEventLike;
+    expect(isSignupCheckoutEvent(paid)).toBe(true);
+    expect(await handleStripeEvent(paid, NOW)).toBe("updated");
+    expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
+  });
+
   it("makes nothing for a pending sign-up it can't find, or one that isn't a checkout", async () => {
     expect(await handleStripeEvent(completed("sv-missing"), NOW)).toBe("no_workspace");
     await t().signupVerification.create({ data: { email: "x@y.test", tokenHash: "h", payload: { businessName: "X", ownerName: "X", passwordHash: "p" }, expiresAt: NOW } });
@@ -226,6 +239,60 @@ describe("Stripe says it was paid for", () => {
     expect(await checkoutSignupStatus(session.id)).toEqual({ status: "pending" });
     made.fail = false;
     expect(await handleStripeEvent(completed(row.id), NOW)).toBe("updated");
+    expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
+  });
+
+  it("makes the workspace and its owner together, so an owner that fails leaves no business for the retry to double (§430)", async () => {
+    const row = await start();
+    // A transaction that rolls back like Postgres: every table as it was when it began.
+    const { prisma } = await import("@/lib/prisma");
+    const p = prisma as unknown as { $transaction: (fn: (tx: unknown) => unknown) => Promise<unknown> };
+    const plain = p.$transaction;
+    p.$transaction = async (fn) => {
+      const snap = Object.values(t()).map((table) => [table.rows, [...table.rows]] as const);
+      try {
+        return await fn(prisma);
+      } catch (error) {
+        for (const [rows, copy] of snap) rows.splice(0, rows.length, ...copy);
+        throw error;
+      }
+    };
+    const create = t().user.create;
+    t().user.create = async () => {
+      throw new Error("owner insert failed");
+    };
+    try {
+      await expect(handleStripeEvent(completed(row.id), NOW)).rejects.toThrow(/owner insert failed/);
+      expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(0);
+      expect(t().signupVerification.rows[0].usedAt).toBeNull();
+      t().user.create = create;
+      expect(await handleStripeEvent(completed(row.id, { id: "evt_checkout_retry" }), NOW)).toBe("updated");
+      expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
+    } finally {
+      t().user.create = create;
+      p.$transaction = plain;
+    }
+  });
+
+  it("keeps the claim once the business exists, so a failure after it can't make a second one", async () => {
+    const row = await start();
+    // The business is made, then writing its timeline line fails.
+    const create = t().billingEvent.create;
+    const spy = vi.spyOn(t().billingEvent, "create").mockImplementation(async (args: { data: Record<string, unknown> }) => {
+      if (String(args.data.summary).startsWith("Bought online")) throw new Error("database blip");
+      return create(args);
+    });
+    try {
+      expect(await handleStripeEvent(completed(row.id), NOW)).toBe("updated");
+    } finally {
+      spy.mockRestore();
+    }
+    expect(t().signupVerification.rows[0].usedAt).toEqual(NOW);
+    const made = t().workspace.rows.filter((w) => w.slug !== "gitwork");
+    expect(made).toHaveLength(1);
+    expect(t().signupVerification.rows[0].payload).toMatchObject({ workspaceId: made[0].id });
+    // A resend of the same session under a new event id does nothing.
+    expect(await handleStripeEvent(completed(row.id, { id: "evt_checkout_2" }), NOW)).toBe("unchanged");
     expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
   });
 

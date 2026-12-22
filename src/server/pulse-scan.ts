@@ -21,7 +21,7 @@ import { nonCardPaymentMethods, paymentAssurance, priceCurrencies, stripeUseOnPa
 import { socialProofEvidence } from "./pulse-checks/page-evidence";
 import { detectDataLayer, envFilesVerdict } from "./pulse-checks/repo-data-and-env";
 import { detectSpaContext, isEmptyShell as isEmptyRenderShell, reclassifySpaChecks, staticTextWordCount } from "./pulse-lite/spa-detect";
-import { permitsEveryOrigin } from "./pulse-checks/csp-sources";
+import { effectiveFrameAncestors, permitsEveryOrigin } from "./pulse-checks/csp-sources";
 import { analyzeHost, boundedDmarcCandidates, organizationalDomainCandidates, registrableDomain } from "./pulse-lite/registrable-domain";
 import { isMateriallyRicher, runRenderAgent, type RenderResult } from "./pulse-agents/render-agent";
 import {
@@ -195,6 +195,7 @@ import {
   looksLikeOpenApi, looksLikeGraphqlEndpoint, looksLikeDebugTool, pageTitle, classifyTopicPage, combinePageStates,
   type PathProbe, type PageProbeState,
 } from "@/server/pulse-checks/path-probe";
+import { htmlToPlainText } from "@/lib/strip-tags";
 
 /**
  * Homepage-copy detectors corrected by audit pulse-scan-3 (2026-10-14). Each earlier
@@ -663,9 +664,21 @@ export function hasAuthEntryLink(html: string, scannedHost = ""): boolean {
 // App Store presence. headspace.com links its App Store badge through a Branch short
 // link (headspace.app.link → apps.apple.com/app/id493145008), so neither
 // apps.apple.com nor itunes.apple.com appears in the HTML; the badge image does.
+/**
+ * The hosts a page links to: every absolute or protocol-relative URL in it, including the
+ * `https:\/\/` of escaped JSON and the `https%3A%2F%2F` of a tracking redirect (§430). A host is
+ * compared whole, so `apps.apple.com.evil.example` or `notapps.apple.com` is not Apple's.
+ */
+export function linkedHosts(html: string): Set<string> {
+  const hosts = new Set<string>();
+  for (const m of html.matchAll(/(?:\/\/|\\\/\\\/|%2f%2f)([a-z0-9.-]+)/gi)) hosts.add(m[1].toLowerCase().replace(/\.$/, ""));
+  return hosts;
+}
+
+const linksToAppleStore = (hosts: Set<string>) => hosts.has("apps.apple.com") || hosts.has("itunes.apple.com");
+
 export function hasAppleAppStoreLink(html: string): boolean {
-  const lower = html.toLowerCase();
-  if (lower.includes("apps.apple.com") || lower.includes("itunes.apple.com")) return true;
+  if (linksToAppleStore(linkedHosts(html))) return true;
   if (/\b(?:src|srcset|alt)=["'][^"']*(?:app[-_]?store[-_]?badge|download[-_ ]on[-_ ]the[-_ ]app[-_ ]store|\/app-store\.(?:png|svg|webp))/i.test(html)) return true;
   // apple.co is Apple's shortener for Music, Podcasts and TV as well as the App Store, so
   // an apple.co link counts only when the link itself says it is the App Store / iOS app.
@@ -938,8 +951,9 @@ function linksTermsByAnchorText(html: string, scannedHost?: string): boolean {
     const attrs = match[1];
     const text = match[2]
       .replace(/<[^>]*>/g, " ")
-      .replace(/&amp;/gi, "&")
+      // &nbsp; before &amp;, so a literal "&amp;nbsp;" is not decoded twice into a space (§430).
       .replace(/&nbsp;/gi, " ")
+      .replace(/&amp;/gi, "&")
       .replace(/\s+/g, " ")
       .trim();
     // Japanese and Chinese compound the name onto a service ("楽天ショッピングサービス
@@ -1853,7 +1867,8 @@ function detectProjectContext(html: string, headers: Record<string, string>): Pr
   const lower = html.toLowerCase();
 
   const isPaymentEnabled =
-    lower.includes("js.stripe.com") || lower.includes("stripe") || lower.includes("paddle") ||
+    // (`js.stripe.com` was tested here too, but "stripe" already covers it, §430.)
+    lower.includes("stripe") || lower.includes("paddle") ||
     lower.includes("lemon squeezy") ||
     ["/pricing", "/billing", "/checkout", "/subscribe", "/plans"].some(
       (p) => lower.includes(`href="${p}`) || lower.includes(`href='${p}`),
@@ -1899,8 +1914,9 @@ function detectProjectContext(html: string, headers: Record<string, string>): Pr
       lower.includes(`href="/app"`) || lower.includes("upgrade") || lower.includes("pricing plan") ||
       lower.includes("your account"));
 
+  const hasAppleAppStoreHost = linkedHosts(html).has("apps.apple.com"); // the host whole (§430)
   const isMobileApp =
-    lower.includes("apps.apple.com") || lower.includes("play.google.com/store/apps") ||
+    hasAppleAppStoreHost || lower.includes("play.google.com/store/apps") ||
     /rel=["']apple-touch-icon["']/i.test(html) || lower.includes("app store") ||
     lower.includes("google play") || lower.includes("download the app") ||
     lower.includes("download on the") || /name=["']apple-itunes-app["']/i.test(html);
@@ -2357,46 +2373,156 @@ export function corsPolicyVerdict(headers: Record<string, string>, scannedUrl: s
 
 
 export function clickjackingVerdict(headers: Record<string, string>): DnsCheckVerdict {
-  const xfo = headers["x-frame-options"]?.trim();
-  const frameAncestors = /(?:^|;)\s*frame-ancestors\s+([^;]+)/i
-    .exec(headers["content-security-policy"] ?? "")?.[1]
-    ?.trim()
-    .toLowerCase();
+  // §430: only DENY and SAMEORIGIN are X-Frame-Options values a browser honours.
+  // `ALLOWALL`, `ALLOW-FROM …` (dropped by every current browser) and a conflicting
+  // joined value restrict nothing, yet any value used to PASS here. An unhonoured value
+  // falls through to the frame-ancestors logic, as csp_frame_ancestors already did.
+  const xfoRaw = headers["x-frame-options"]?.trim();
+  const xfo = xfoRaw && /^\s*(deny|sameorigin)\s*$/i.test(xfoRaw) ? xfoRaw : undefined;
+  const xfoIgnored = xfoRaw && !xfo
+    ? ` X-Frame-Options is set to \`${xfoRaw}\`, which browsers ignore — only DENY and SAMEORIGIN restrict framing.`
+    : "";
+  // §430: a CSP header sent twice arrives joined with ", "; each policy is read on its
+  // own, and a frame-ancestors restriction in ANY enforced policy applies.
+  const frameAncestors = effectiveFrameAncestors(headers["content-security-policy"] ?? "")
+    ?.join(" ")
+    .trim()
+    .toLowerCase() || undefined;
   const permissiveSources = (frameAncestors ?? "").split(/\s+/).filter(permitsEveryOrigin);
   const restricts = Boolean(frameAncestors) && permissiveSources.length === 0;
-  const evidence = xfo
-    ? `x-frame-options: ${xfo}`
-    : frameAncestors
-      ? `content-security-policy: frame-ancestors ${frameAncestors}`
-      : "Neither X-Frame-Options nor CSP frame-ancestors present";
+  const evidence = [
+    xfoRaw ? `x-frame-options: ${xfoRaw}` : null,
+    frameAncestors ? `content-security-policy: frame-ancestors ${frameAncestors}` : null,
+  ].filter(Boolean).join(" · ") || "Neither X-Frame-Options nor CSP frame-ancestors present";
 
   if (xfo) {
     return {
       status: "PASS",
-      detail: `X-Frame-Options: ${xfo} — legacy framing protection is set${frameAncestors ? `, and the CSP also restricts framing (frame-ancestors ${frameAncestors})` : ""}.`,
-      evidence,
+      detail: `X-Frame-Options: ${xfo} — legacy framing protection is set${frameAncestors && restricts ? `, and the CSP also restricts framing (frame-ancestors ${frameAncestors})` : ""}.`,
+      evidence: `x-frame-options: ${xfo}`,
     };
   }
   if (restricts) {
     return {
       status: "PASS",
-      detail: `No X-Frame-Options header, and none is needed: the Content-Security-Policy restricts framing with \`frame-ancestors ${frameAncestors}\`, which supersedes X-Frame-Options in every current browser — a foreign origin's frame is refused.`,
+      detail: `${xfoRaw ? "X-Frame-Options is not a value browsers honour" : "No X-Frame-Options header"}, and none is needed: the Content-Security-Policy restricts framing with \`frame-ancestors ${frameAncestors}\`, which supersedes X-Frame-Options in every current browser — a foreign origin's frame is refused.`,
       evidence,
     };
   }
   if (frameAncestors) {
     return {
       status: "WARN",
-      detail: `No X-Frame-Options header, and the CSP's \`frame-ancestors ${frameAncestors}\` does not restrict framing: \`${permissiveSources.join("`, `")}\` permits every origin, and a source list is a union — so one permissive source opens the whole list. Set \`frame-ancestors 'self'\`, or list the specific origins allowed to embed this page.`,
+      detail: `${xfoRaw ? "No honoured X-Frame-Options value" : "No X-Frame-Options header"}, and the CSP's \`frame-ancestors ${frameAncestors}\` does not restrict framing: \`${permissiveSources.join("`, `")}\` permits every origin, and a source list is a union — so one permissive source opens the whole list. Set \`frame-ancestors 'self'\`, or list the specific origins allowed to embed this page.${xfoIgnored}`,
       evidence,
     };
   }
   return {
     status: "WARN",
     detail:
-      "No X-Frame-Options header and no CSP frame-ancestors directive — nothing tells the browser to refuse being framed, so this page can be embedded by any site (clickjacking). Prefer `frame-ancestors` in the CSP; X-Frame-Options is the legacy equivalent.",
+      `${xfoRaw ? "No honoured X-Frame-Options value" : "No X-Frame-Options header"} and no CSP frame-ancestors directive — nothing tells the browser to refuse being framed, so this page can be embedded by any site (clickjacking). Prefer \`frame-ancestors\` in the CSP; X-Frame-Options is the legacy equivalent.${xfoIgnored}`,
     evidence,
   };
+}
+
+/**
+ * §430: a site-wide file is probed at the ORIGIN's root, whatever page was scanned —
+ * as robots.txt already was (§256). Joining onto the scanned URL turned
+ * "https://www.gov.uk/?utm_source=x#top" into ".../?utm_source=x#top/.env", whose
+ * "/.env" is part of the fragment, so the probe fetched the homepage instead.
+ */
+export function siteRootProbeUrl(scannedUrl: string, path: string): string {
+  return new URL(path, scannedUrl).href;
+}
+
+/**
+ * §430: `hsts_header` PASSed any Strict-Transport-Security value, including
+ * `max-age=0` (which tells the browser to FORGET the policy) and a header with no
+ * max-age at all (which browsers ignore). Only a positive max-age protects.
+ */
+export function hstsVerdict(value: string | undefined): { status: "PASS" | "WARN"; detail: string } {
+  if (!value) return { status: "WARN", detail: "No Strict-Transport-Security header." };
+  const maxAge = /(?:^|[;,])\s*max-age\s*=\s*"?(\d+)"?/i.exec(value)?.[1];
+  if (maxAge === undefined) {
+    return { status: "WARN", detail: "Strict-Transport-Security is sent without a max-age, so browsers ignore it — set max-age (one year is 31536000)." };
+  }
+  if (Number(maxAge) === 0) {
+    return { status: "WARN", detail: "Strict-Transport-Security has max-age=0, which tells browsers to forget the policy — HTTPS is not being enforced." };
+  }
+  return { status: "PASS", detail: "HSTS header present." };
+}
+
+/** §430: Open Graph tags written without quotes (`property=og:title`) count too. */
+export function hasOpenGraphTag(html: string): boolean {
+  return /\sproperty\s*=\s*["']?og:/i.test(html);
+}
+
+/** §430: `rel=canonical` written without quotes counts too. */
+export function hasCanonicalLink(html: string): boolean {
+  return /\srel\s*=\s*(?:"[^"]*\bcanonical\b[^"]*"|'[^']*\bcanonical\b[^']*'|canonical(?=[\s/>]))/i.test(html);
+}
+
+/**
+ * §430: a robots meta tag, and whether IT says noindex. The noindex test used to read
+ * every `content=` on the page once any robots tag existed, so
+ * `<meta name="robots" content="index,follow">` beside
+ * `<meta name="googlebot-news" content="noindex">` FAILed as "search engines will not
+ * index this page". Reads each <meta> tag the way meta_description does.
+ */
+export function metaRobotsState(html: string): { present: boolean; noindex: boolean } {
+  const tags = (html.match(/<meta\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi) ?? [])
+    .filter((tag) => /\sname\s*=\s*["']?robots["'\s/>]/i.test(tag));
+  const noindex = tags.some((tag) => {
+    const m = /\scontent\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>]+))/i.exec(tag);
+    return /\b(?:noindex|none)\b/i.test(m?.[1] ?? m?.[2] ?? m?.[3] ?? "");
+  });
+  return { present: tags.length > 0, noindex };
+}
+
+/**
+ * §430: mixed content is a subresource the page LOADS over http:. The old pattern
+ * matched any "http://….js|css|woff|svg" text, so an ordinary link
+ * (`<a href="http://example.org/style.css">`) or a URL that merely starts with one of
+ * those extensions (`http://x.example/data.json`) was flagged. Now: `src=` attributes
+ * (not `data-src`) and `<link href>`, with the extension ending the path. Images are
+ * included because browsers upgrade or flag those as mixed content too.
+ */
+export function hasMixedContent(html: string): boolean {
+  const url = String.raw`["']?http:\/\/[^"'\s>]+?\.(?:js|css|woff2?|svg|png|jpe?g|gif|webp)(?=[?#"'\s>]|$)`;
+  if (new RegExp(String.raw`[\s"'/]src\s*=\s*` + url, "i").test(html)) return true;
+  const hrefRe = new RegExp(String.raw`\shref\s*=\s*` + url, "i");
+  return (html.match(/<link\b(?:"[^"]*"|'[^']*'|[^>"'])*>/gi) ?? []).some((tag) => hrefRe.test(tag));
+}
+
+/**
+ * §430: `http_redirect` looked at one hop, so `http://example.com` → 301
+ * `http://www.example.com` → 301 `https://www.example.com` was WARNed "redirects, but
+ * not to HTTPS". Follows up to 5 http: hops, each through `inspect` (the guarded,
+ * non-following transport), and stops at the first https: target.
+ */
+export async function followHttpRedirects(
+  startUrl: string,
+  inspect: (url: string) => Promise<{ status: number; location: string }>,
+  maxHops = 5,
+): Promise<{ status: number; location: string; reachesHttps: boolean; hops: string[] }> {
+  const first = await inspect(startUrl);
+  const hops: string[] = [];
+  let current = first;
+  let currentUrl = startUrl;
+  for (let hop = 0; hop < maxHops; hop++) {
+    if (current.status < 300 || current.status >= 400 || !current.location) break;
+    let next: URL;
+    try {
+      next = new URL(current.location, currentUrl);
+    } catch {
+      break;
+    }
+    hops.push(next.href);
+    if (next.protocol === "https:") return { ...first, reachesHttps: true, hops };
+    if (next.protocol !== "http:" || hop === maxHops - 1) break;
+    currentUrl = next.href;
+    current = await inspect(currentUrl);
+  }
+  return { ...first, reachesHttps: false, hops };
 }
 
 /**
@@ -3338,13 +3464,13 @@ export async function runUrlChecks(
     const pageAt = (path: string, topic: RegExp): Promise<PageProbeState> =>
       fetchSnippet(`${baseUrl}${path}`, 6000, 48_000).then((p) => classifyTopicPage(p, path, topic, homeTitle));
 
-    const redir = await inspectRedirect(httpUrl);
+    const redir = await followHttpRedirects(httpUrl, inspectRedirect);
     const is3xx = redir.status >= 300 && redir.status < 400;
     // A redirect counts as HTTPS-enforcing when it 3xx's to an https:// target.
     // Treat a missing/relative Location on a 3xx as a pass too (host upgraded the
     // scheme but didn't echo an absolute URL); only a genuine non-redirect WARNs.
     const redirectsToHttps =
-      is3xx && (redir.location === "" || redir.location.toLowerCase().startsWith("https://"));
+      is3xx && (redir.location === "" || redir.reachesHttps);
     // Some hosts refuse plain HTTP entirely (connection error → status 0) while
     // HTTPS works — that's HTTPS-only, which is fine, not a warning.
     const httpRefused = redir.status === 0;
@@ -3360,7 +3486,9 @@ export async function runUrlChecks(
       label: "HTTP → HTTPS redirect",
       status: enforcesHttps ? "PASS" : "WARN",
       detail: redirectsToHttps
-        ? "HTTP redirects to HTTPS."
+        ? redir.hops.length > 1
+          ? `HTTP redirects to HTTPS after ${redir.hops.length} hops.`
+          : "HTTP redirects to HTTPS."
         : httpRefused
         ? "Plain HTTP is not served (HTTPS-only)."
         : apiRefusesHttp
@@ -3368,7 +3496,7 @@ export async function runUrlChecks(
         : is3xx
         ? `HTTP redirects, but not to HTTPS (→ ${redir.location || "unknown"}).`
         : "HTTP does not redirect to HTTPS.",
-      evidence: `HTTP status: ${redir.status || "no response"}${redir.location ? ` → ${redir.location}` : ""}`,
+      evidence: `HTTP status: ${redir.status || "no response"}${redir.hops.length > 1 ? ` → ${redir.hops.join(" → ")}` : redir.location ? ` → ${redir.location}` : ""}`,
     });
 
     const rt = pageResult.responseTimeMs;
@@ -3464,7 +3592,7 @@ export async function runUrlChecks(
       evidence: metaDesc ?? undefined,
     });
 
-    const hasOg = pageResult.html.includes('property="og:') || pageResult.html.includes("property='og:");
+    const hasOg = hasOpenGraphTag(pageResult.html);
     // Extract OG title and description values for AI classification context
     const ogTitle = pageResult.html.match(/property=["']og:title["'][^>]*content=["']([^"']{1,200})["']/i)?.[1]?.trim()
       ?? pageResult.html.match(/content=["']([^"']{1,200})["'][^>]*property=["']og:title["']/i)?.[1]?.trim();
@@ -3480,7 +3608,7 @@ export async function runUrlChecks(
       evidence: ogTitle ?? undefined,
     });
 
-    const hasCanonical = pageResult.html.includes('rel="canonical"') || pageResult.html.includes("rel='canonical'");
+    const hasCanonical = hasCanonicalLink(pageResult.html);
     checks.push({
       category: CATEGORIES.SEO,
       checkKey: "canonical_url",
@@ -3583,8 +3711,7 @@ export async function runUrlChecks(
       category: CATEGORIES.SECURITY,
       checkKey: "hsts_header",
       label: "HSTS header",
-      status: hsts ? "PASS" : "WARN",
-      detail: hsts ? "HSTS header present." : "No Strict-Transport-Security header.",
+      ...hstsVerdict(hsts),
       evidence: hsts ?? undefined,
     });
 
@@ -3603,7 +3730,7 @@ export async function runUrlChecks(
     const probeUnanswered = (status: number) => status === 0 || status === 429 || status >= 500;
     // .env — a real exposure serves the raw file (KEY=VALUE, not HTML). A 200
     // that's the app shell (catch-all routing) is not an exposure.
-    const envProbe = await probePath(`${httpsUrl.replace(/\/$/, "")}/.env`);
+    const envProbe = await probePath(siteRootProbeUrl(httpsUrl, "/.env"));
     const envIsShell = isHtmlShell(envProbe.contentType, envProbe.body);
     const envRealExposure = envProbe.status === 200 && !envIsShell && /^\s*(export\s+)?[A-Z0-9_]+\s*=/m.test(envProbe.body);
     checks.push({
@@ -3624,7 +3751,7 @@ export async function runUrlChecks(
     });
 
     // .git — a real exposure serves a git ref ("ref: …" or a 40-char SHA), not HTML.
-    const gitProbe = await probePath(`${httpsUrl.replace(/\/$/, "")}/.git/HEAD`);
+    const gitProbe = await probePath(siteRootProbeUrl(httpsUrl, "/.git/HEAD"));
     const gitRealExposure = gitProbe.status === 200 && !isHtmlShell(gitProbe.contentType, gitProbe.body) && /^(ref:\s|[0-9a-f]{40})/m.test(gitProbe.body.trim());
     checks.push({
       category: CATEGORIES.SECURITY,
@@ -4499,8 +4626,9 @@ export async function runUrlChecks(
         : "No search engine verification — link Google Search Console to monitor indexing and search performance.",
     });
 
-    const hasMetaRobots = /name=["']robots["']/i.test(pageResult.html);
-    const blocksIndexing = hasMetaRobots && /content=["'][^"']*noindex/i.test(pageResult.html);
+    const robotsMeta = metaRobotsState(pageResult.html);
+    const hasMetaRobots = robotsMeta.present;
+    const blocksIndexing = robotsMeta.noindex;
     checks.push({
       category: CATEGORIES.SEO,
       checkKey: "meta_robots",
@@ -4617,13 +4745,13 @@ export async function runUrlChecks(
         : "Server header does not expose detailed version information.",
     });
 
-    const hasMixedContent = /http:\/\/[^"'\s>]+\.(js|css|woff2?|svg)/i.test(pageResult.html);
+    const pageHasMixedContent = hasMixedContent(pageResult.html);
     checks.push({
       category: CATEGORIES.SECURITY,
       checkKey: "no_mixed_content",
       label: "No mixed HTTP/HTTPS content",
-      status: hasMixedContent ? "WARN" : "PASS",
-      detail: hasMixedContent
+      status: pageHasMixedContent ? "WARN" : "PASS",
+      detail: pageHasMixedContent
         ? "HTTP (non-HTTPS) resource URLs found in page — mixed content triggers browser security warnings."
         : "No obvious mixed content — resource references appear to be HTTPS.",
     });
@@ -5659,9 +5787,9 @@ export async function runUrlChecks(
     checks.push(corsWildcardVerdict({ category: CATEGORIES.SECURITY, checkKey: "cors_not_wildcard", label: "CORS not open to all origins" }, pageResult.headers));
 
     // ─── A4: Content Quality (HTML analysis) ──────────────────────────────────
-    const strippedText = contentHtml.replace(/<style[^>]*>[\s\S]*?<\/style>/gi, "")
-      .replace(/<script[^>]*>[\s\S]*?<\/script>/gi, "")
-      .replace(/<[^>]+>/g, " ")
+    // `</script >` and `</style >` close their element too, and tags come out until none are left
+    // (§430). Plain text for a word count, never rendered.
+    const strippedText = htmlToPlainText(contentHtml, " ")
       .replace(/\s+/g, " ")
       .trim();
     const wordCount = strippedText.split(/\s+/).filter((w) => w.length > 0).length;

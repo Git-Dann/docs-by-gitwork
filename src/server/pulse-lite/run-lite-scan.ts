@@ -82,6 +82,12 @@ export interface LiteScanInput {
   renderJs?: boolean;
   /** Workspace policy loaded by the authenticated orchestration path. */
   checkPolicy?: CheckPolicy;
+  /**
+   * Let the deploy agent use the server's VERCEL_TOKEN (Gitwork's own Vercel account). True
+   * only for a scan in Gitwork's workspace; default false, so another business or the public
+   * scan never reads Gitwork's deployments (§430).
+   */
+  useEnvVercelToken?: boolean;
   /** Jurisdiction codes the product serves — drives compliance filtering + scorecard. */
   targetMarkets?: JurisdictionCode[];
   /** Fired with each fresh, de-duplicated, ordered batch of checks as it lands. */
@@ -327,7 +333,7 @@ export async function runLiteScan(input: LiteScanInput): Promise<LiteScanResult>
       && relevanceCtx.target.kind === "website";
     const [deployOutcome, browserOutcome, a11yOutcome, consentOutcome, crawlOutcome] = await Promise.all([
       collectorPlan.deploy
-        ? Promise.allSettled([runDeployAgent(safeUrl)]).then(([result]) => result)
+        ? Promise.allSettled([runDeployAgent(safeUrl, { useEnvVercelToken: input.useEnvVercelToken === true })]).then(([result]) => result)
         : Promise.resolve(null),
       collectorPlan.browser && includePageSpeed
         ? Promise.allSettled([runBrowserAgent(safeUrl)]).then(([result]) => result)

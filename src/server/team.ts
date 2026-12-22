@@ -2,6 +2,7 @@ import type { Prisma } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 import { prisma } from "@/lib/prisma";
+import { newInviteToken } from "@/server/invite-token";
 import {
   INVITE_REFUSAL_MESSAGE,
   inviteRefusal,
@@ -13,12 +14,20 @@ import { dispatchNotification } from "@/server/notifications";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
 import { ForbiddenError } from "@/server/auth/effective-user";
 import { getRoleSettings, recomputeMember } from "@/server/permissions";
-import { resolveRoleAssignment } from "@/lib/roles";
+import { activeCustomRole, resolveRoleAssignment } from "@/lib/roles";
 import { queueSeatSync } from "@/server/billing/workspace-billing";
 import { assertSeatAvailable, seatRefusal } from "@/server/billing/seats";
 import { applyInviteDeveloperFlag } from "@/server/staff";
 import { seedAccountUserWhere, isSeedAccount } from "@/server/seed-accounts";
-import { canManageRole, normalizeOverrides, type PermissionOverrides, type RoleId } from "@/types/auth";
+import { isPlainEmailAddress } from "@/lib/email-domains";
+import {
+  PER_PERSON_PERMISSION_IDS,
+  canManageRole,
+  isSuperAdmin,
+  normalizeOverrides,
+  type PermissionOverrides,
+  type RoleId,
+} from "@/types/auth";
 import {
   ACTIVE_MEMBER,
   ARCHIVE_RETENTION_DAYS,
@@ -160,7 +169,7 @@ export async function archiveMember(memberId: string, actor: MemberActor) {
 export async function restoreMember(memberId: string, actor: MemberActor) {
   const existing = await prisma.workspaceMember.findFirst({
     where: { id: memberId, workspaceId: actor.workspaceId },
-    select: { id: true, role: true, archivedAt: true },
+    select: { id: true, role: true, customRole: true, archivedAt: true },
   });
   if (!existing) return null;
   if (!existing.archivedAt) return existing;
@@ -176,9 +185,15 @@ export async function restoreMember(memberId: string, actor: MemberActor) {
   // Restoring takes a seat back (§368).
   await assertSeatAvailable(actor.workspaceId);
 
+  // A custom role can be archived while its holder is archived: the "move them first" check
+  // counts active members only. Coming back on a role that no longer grants anything would
+  // leave them with no access, so they drop to the built-in role at its level, which `role`
+  // already holds (§430).
+  const dropCustomRole =
+    !!existing.customRole && !activeCustomRole(await getRoleSettings(actor.workspaceId), existing.customRole);
   const restored = await prisma.workspaceMember.update({
     where: { id: memberId },
-    data: { archivedAt: null, archivedById: null },
+    data: { archivedAt: null, archivedById: null, ...(dropCustomRole ? { customRole: null } : {}) },
   });
   // Their cached effective permissions are recomputed in case the role matrix
   // changed while they were away.
@@ -232,6 +247,8 @@ export async function reinstateMemberByEmail(email: string, role: RoleId, actor:
         archivedAt: null,
         archivedById: null,
         role,
+        // The role chosen now is a built-in one: an old custom role would replace it (§430).
+        customRole: null,
         permissions: [],
         permissionOverrides: { grant: [], revoke: [] },
       },
@@ -301,12 +318,12 @@ export async function onlyMembershipIn(userId: string, workspaceId: string): Pro
 export async function updateMember(
   memberId: string,
   input: UpdateMemberInput,
-  actor: Pick<MemberActor, "role" | "workspaceId">,
+  actor: Pick<MemberActor, "role" | "workspaceId"> & { permissions?: readonly string[] },
 ) {
   const actorRole = actor.role;
   const existing = await prisma.workspaceMember.findFirst({
     where: { id: memberId, workspaceId: actor.workspaceId },
-    select: { id: true, workspaceId: true, role: true, customRole: true },
+    select: { id: true, workspaceId: true, role: true, customRole: true, permissionOverrides: true },
   });
   if (!existing) throw Object.assign(new Error("Member not found"), { status: 404 });
 
@@ -332,6 +349,23 @@ export async function updateMember(
     }
     if (existing.role === "SUPER_ADMIN" && assignment.role !== "SUPER_ADMIN") {
       await assertNotLastSuperAdmin(existing.workspaceId, memberId);
+    }
+  }
+
+  // You can't hand out what you don't hold (§430). A grant the member already has stays (an
+  // Admin re-saving someone a Super Admin gave HR access is no escalation); a NEW grant must be
+  // one the actor holds, and the per-person permissions (HR, expenses) are Super Admin only.
+  // Revokes are unrestricted, as before.
+  if (input.permissionOverrides !== undefined && !isSuperAdmin(actorRole)) {
+    const already = new Set(normalizeOverrides(existing.permissionOverrides).grant);
+    const held = new Set(actor.permissions ?? []);
+    const refused = normalizeOverrides(input.permissionOverrides).grant.filter(
+      (id) => !already.has(id) && (PER_PERSON_PERMISSION_IDS.includes(id) || !held.has(id)),
+    );
+    if (refused.length > 0) {
+      throw new ForbiddenError(
+        `You can't grant a permission you don't hold, and HR and expenses permissions are granted by a Super Admin only: ${refused.join(", ")}.`,
+      );
     }
   }
 
@@ -376,43 +410,57 @@ async function assertNotLastSuperAdmin(workspaceId: string, memberId: string) {
     },
   });
   if (others === 0) {
-    throw new Error(
-      "Can't remove or archive the last active Super Admin — promote someone else first or this workspace becomes uneditable.",
+    // Carries its status so every route's fromError answers 400 (§430): PATCH matched
+    // "last Super Admin", which this message doesn't contain, and answered 500.
+    throw Object.assign(
+      new Error(
+        "Can't remove or archive the last active Super Admin — promote someone else first or this workspace becomes uneditable.",
+      ),
+      { status: 400 },
     );
   }
 }
 
 /**
- * Best-effort match of a user's display name against pending invite labels. Used when a
- * user signs in directly (not via the invite URL) so we don't leave the invite hanging
- * in the Team list forever.
+ * Best-effort match of a user against pending invites. Used when a user signs in directly
+ * (not via the invite URL) so we don't leave the invite hanging in the Team list forever.
  *
- * Match rules: case-insensitive, trim. Either the label contains the user's first name
- * OR the user's first name contains the label. So an invite labeled "Harry" matches
- * "Harry Brown", and an invite labeled "Harry Brown" matches "Harry".
+ * Match rules (§430, tightened: a loose first-name match let "Harry" consume an invite
+ * addressed to someone else, or labelled "Harrison"):
+ * - An invite addressed to an email matches only that email (case-insensitive).
+ * - An unaddressed invite matches when its label equals the person's first name or full
+ *   name exactly, ignoring case and extra spaces.
+ * The invite is claimed with a conditional update on PENDING, so a revoke or a real accept
+ * that lands first wins.
  */
 export async function autoAcceptMatchingInvite(userId: string, userName: string | null | undefined) {
-  const firstName = (userName ?? "").trim().split(/\s+/)[0]?.toLowerCase();
-  if (!firstName || firstName.length < 2) return null;
+  const fullName = (userName ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+  const firstName = fullName.split(" ")[0] ?? "";
 
   const workspace = await getWorkspace();
+  const user = await prisma.user.findUnique({ where: { id: userId }, select: { email: true } });
+  const email = normaliseEmail(user?.email);
   const pending = await prisma.workspaceInvite.findMany({
     where: { workspaceId: workspace.id, status: "PENDING" },
-    select: { id: true, label: true },
+    select: { id: true, label: true, email: true },
   });
 
   const match = pending.find((invite) => {
-    const label = (invite.label ?? "").trim().toLowerCase();
-    if (!label) return false;
-    return label.includes(firstName) || firstName.includes(label.split(/\s+/)[0] ?? "");
+    if (invite.email) return !!email && normaliseEmail(invite.email) === email;
+    const label = (invite.label ?? "").trim().replace(/\s+/g, " ").toLowerCase();
+    if (!label || firstName.length < 2) return false;
+    return label === firstName || label === fullName;
   });
 
   if (!match) return null;
 
-  const accepted = await prisma.workspaceInvite.update({
-    where: { id: match.id },
+  const claimed = await prisma.workspaceInvite.updateMany({
+    where: { id: match.id, status: "PENDING" },
     data: { status: "ACCEPTED", acceptedById: userId },
   });
+  if (claimed.count === 0) return null;
+  const accepted = await prisma.workspaceInvite.findUnique({ where: { id: match.id } });
+  if (!accepted) return null;
   const member = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: accepted.workspaceId, userId } },
     select: { id: true },
@@ -459,11 +507,12 @@ export async function createInvite(
   // Accepting checks again, because several invites can be out at once.
   await assertSeatAvailable(workspaceId);
   const email = opts.email ? normaliseEmail(opts.email) : null;
-  if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+  if (email && !isPlainEmailAddress(email)) {
     throw Object.assign(new Error("Enter a valid email, or leave it blank."), { status: 400 });
   }
   return prisma.workspaceInvite.create({
     data: {
+      token: newInviteToken(), // §430: random, not the cuid default
       workspaceId,
       invitedById,
       label: opts.label?.trim() || null,
@@ -533,24 +582,34 @@ export async function acceptInvite(token: string, userId: string): Promise<Accep
 
   const alreadyMember = await prisma.workspaceMember.findUnique({
     where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
-    select: { id: true },
+    select: { id: true, archivedAt: true },
   });
+  // An archived member is not brought back by an invite: that is Restore, an admin's call.
+  // Before §430 the upsert below did nothing for them, yet the invite was used up and the
+  // page said they had joined. The invite stays PENDING.
+  if (alreadyMember?.archivedAt) return { ok: false, reason: "archived_member" };
   // A new member takes a seat (§368). The invite stays PENDING, so it works once one is free.
   if (!alreadyMember && (await seatRefusal(invite.workspaceId))) return { ok: false, reason: "seats_full" };
-  const member = await prisma.workspaceMember.upsert({
-    where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
-    update: {},
-    create: { workspaceId: invite.workspaceId, userId, role: inviteRole(invite), permissions: [] },
+  // Claim the invite first, in the same transaction as the membership (§430): two tabs, or an
+  // accept racing a revoke, used to both pass the PENDING check above and both go through.
+  const member = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.workspaceInvite.updateMany({
+      where: { id: invite.id, status: "PENDING" },
+      data: { status: "ACCEPTED", acceptedById: userId },
+    });
+    if (claimed.count === 0) return null;
+    return tx.workspaceMember.upsert({
+      where: { workspaceId_userId: { workspaceId: invite.workspaceId, userId } },
+      update: {},
+      create: { workspaceId: invite.workspaceId, userId, role: inviteRole(invite), permissions: [] },
+    });
   });
+  if (!member) return { ok: false, reason: "not_pending" };
   if (!alreadyMember) {
     await recomputeMember(member.id).catch(() => undefined);
     await announceJoin(invite.workspaceId, userId);
     queueSeatSync(invite.workspaceId);
   }
-  await prisma.workspaceInvite.update({
-    where: { id: invite.id },
-    data: { status: "ACCEPTED", acceptedById: userId },
-  });
   await applyInviteDeveloperFlag(invite, member.id);
   return { ok: true, workspaceId: invite.workspaceId };
 }
@@ -595,20 +654,29 @@ export async function acceptInviteWithPassword(input: {
   // A seat first, before any account is made (§368).
   if (await seatRefusal(invite.workspaceId)) return { ok: false, status: 409, error: INVITE_REFUSAL_MESSAGE.seats_full };
 
-  const user = await prisma.user.create({
-    data: {
-      email,
-      name: input.name.trim().slice(0, 120) || email.split("@")[0],
-      passwordHash: await bcrypt.hash(input.password, 12),
-      memberships: { create: { workspaceId: invite.workspaceId, role: inviteRole(invite), permissions: [] } },
-    },
-    select: { id: true, email: true, memberships: { select: { id: true } } },
+  // Claim the invite and make the account in one transaction (§430), so a second submit or a
+  // revoke that lands in between can't produce two accounts or an account from a dead invite.
+  const passwordHash = await bcrypt.hash(input.password, 12);
+  const user = await prisma.$transaction(async (tx) => {
+    const claimed = await tx.workspaceInvite.updateMany({
+      where: { id: invite.id, status: "PENDING" },
+      data: { status: "ACCEPTED" },
+    });
+    if (claimed.count === 0) return null;
+    const created = await tx.user.create({
+      data: {
+        email,
+        name: input.name.trim().slice(0, 120) || email.split("@")[0],
+        passwordHash,
+        memberships: { create: { workspaceId: invite.workspaceId, role: inviteRole(invite), permissions: [] } },
+      },
+      select: { id: true, email: true, memberships: { select: { id: true } } },
+    });
+    await tx.workspaceInvite.update({ where: { id: invite.id }, data: { acceptedById: created.id } });
+    return created;
   });
+  if (!user) return { ok: false, status: 400, error: INVITE_REFUSAL_MESSAGE.not_pending };
   for (const m of user.memberships) await recomputeMember(m.id).catch(() => undefined);
-  await prisma.workspaceInvite.update({
-    where: { id: invite.id },
-    data: { status: "ACCEPTED", acceptedById: user.id },
-  });
   await applyInviteDeveloperFlag(invite, user.memberships[0]?.id);
   await announceJoin(invite.workspaceId, user.id);
   queueSeatSync(invite.workspaceId);

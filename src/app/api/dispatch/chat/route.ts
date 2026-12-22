@@ -1,9 +1,9 @@
 import { z } from "zod";
 import { apiError, fromError } from "@/lib/api-response";
 import { requireAuthedUser } from "@/server/auth/effective-user";
-import { openScope } from "@/server/dispatch/assistant/scope";
+import { DispatchAccessError, openScope } from "@/server/dispatch/assistant/scope";
 import { assertAssistantAvailable } from "@/server/dispatch/assistant/access-gate";
-import { runTurn } from "@/server/dispatch/assistant/loop";
+import { DispatchLimitError, runTurn } from "@/server/dispatch/assistant/loop";
 import { getOwnConversation } from "@/server/dispatch/assistant/store";
 import { MAX_ATTACHMENTS, MAX_QUESTION_CHARS } from "@/lib/dispatch/limits";
 import { checkAttachments, type CheckedImage } from "@/lib/dispatch/images";
@@ -53,10 +53,21 @@ export async function POST(req: Request) {
   }
 
   const encoder = new TextEncoder();
+  // Set when the browser goes away (tab closed, navigated off). The turn carries on regardless,
+  // so the answer is still stored in the chat; there's just nobody left to stream it to.
+  let closed = false;
   const stream = new ReadableStream<Uint8Array>({
     async start(controller) {
-      const send = (event: string, data: unknown) =>
-        controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+      // Never throws: a write after the browser left would otherwise throw inside the model's
+      // stream callback and break the turn before its answer is stored.
+      const send = (event: string, data: unknown) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`));
+        } catch {
+          closed = true;
+        }
+      };
       try {
         await runTurn({
           scope: scope!,
@@ -76,11 +87,26 @@ export async function POST(req: Request) {
           },
         });
       } catch (err) {
-        send("notice", { text: err instanceof Error ? err.message : "Something went wrong." });
+        // Only Dispatch's own refusals are written for people; anything else (a database or
+        // provider error) can carry internals, so it's logged here and the browser gets a plain
+        // line, as the Slack path does.
+        const known = err instanceof DispatchLimitError || err instanceof DispatchAccessError;
+        if (!known) console.error("[dispatch/chat] turn failed", err);
+        send("notice", { text: known ? (err as Error).message : "Something went wrong answering that. Try again in a moment." });
       } finally {
         send("done", {});
-        controller.close();
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            // Already closed or cancelled by the browser.
+          }
+        }
       }
+    },
+    cancel() {
+      closed = true;
     },
   });
   return new Response(stream, {

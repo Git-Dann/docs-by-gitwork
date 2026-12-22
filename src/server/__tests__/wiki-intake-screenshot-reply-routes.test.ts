@@ -23,8 +23,13 @@ vi.mock("next/server", async (orig) => {
   const actual = await orig<typeof import("next/server")>();
   return { ...actual, after: (fn: () => unknown) => void fn() };
 });
+vi.mock("@/server/wiki-requests-access", () => ({
+  resolveRequestsAccess: vi.fn(async () => ({
+    ok: true,
+    actor: { kind: "client", wikiId: "w1", user: { id: "wu-1", displayName: "Ayesha Khan" } },
+  })),
+}));
 vi.mock("@/server/wiki", () => ({
-  resolveWikiIdByPublicToken: vi.fn(async () => "w1"),
   addWikiIntakeCommentByToken: addByToken,
   addWikiIntakeComment: addInternal,
   wikiIdForClientSlug: vi.fn(async () => "w1"),

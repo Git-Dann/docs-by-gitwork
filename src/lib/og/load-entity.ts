@@ -8,7 +8,8 @@
 // title + bottom-right label.
 
 import { prisma } from "@/lib/prisma";
-import { resolvePublicWiki } from "@/server/wiki";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { resolvePublicWikiTarget } from "@/server/wiki";
 
 // Wrap a loader so a transient DB blip / missing env doesn't crash the OG
 // image render — caller falls back to a generic card.
@@ -112,7 +113,13 @@ export function loadClientByTimelineToken(token: string): Promise<ClientCardData
   return safe(async () => {
     if (!token) return null;
     const client = await prisma.workspaceClient.findFirst({
-      where: { timelineShareToken: token, timelineShareEnabled: true },
+      // §430: not for an archived client or a suspended business, like the page.
+      where: {
+        timelineShareToken: token,
+        timelineShareEnabled: true,
+        status: { not: "ARCHIVED" },
+        workspace: ACTIVE_WORKSPACE,
+      },
       select: { name: true },
     });
     return client ? { name: client.name } : null;
@@ -123,7 +130,9 @@ export function loadClientByBrandToken(token: string): Promise<ClientCardData | 
   return safe(async () => {
     if (!token) return null;
     const ds = await prisma.clientDesignSystem.findFirst({
-      where: { shareToken: token },
+      // §430: a design system whose sharing was turned off no longer names its client in a preview.
+      // Nor for an archived client or a suspended business (§430), like the page.
+      where: { shareToken: token, shareEnabled: true, client: { status: { not: "ARCHIVED" }, workspace: ACTIVE_WORKSPACE } },
       select: { client: { select: { name: true } } },
     });
     return ds?.client ? { name: ds.client.name } : null;
@@ -144,8 +153,8 @@ export function loadClientBySlug(slug: string): Promise<ClientCardData | null> {
 // Wiki: top-level wiki carries a client name. The same `/wiki/[token]` route
 // also accepts per-section share tokens (Design System / documentation pages /
 // Changelog / Course Requests).
-// Reuse `resolvePublicWiki` so the precedence (whole-wiki then section) stays
-// in lockstep with the page itself.
+// `resolvePublicWikiTarget` applies resolvePublicWiki's token rules (whole-wiki
+// then section) without building the wiki, so it stays in lockstep with the page (§430).
 const WIKI_SECTION_LABEL: Record<string, string> = {
   timeline: "Timeline",
   monitors: "Monitors",
@@ -176,10 +185,11 @@ export interface WikiCardData {
 export function loadWikiByToken(token: string): Promise<WikiCardData | null> {
   return safe(async () => {
     if (!token) return null;
-    const resolved = await resolvePublicWiki(token);
+    // The same token rules as resolvePublicWiki, without building the wiki (§430).
+    const resolved = await resolvePublicWikiTarget(token);
     if (!resolved) return null;
     return {
-      clientName: resolved.wiki.clientName,
+      clientName: resolved.clientName,
       section: resolved.onlySection ? WIKI_SECTION_LABEL[resolved.onlySection] ?? null : null,
     };
   });

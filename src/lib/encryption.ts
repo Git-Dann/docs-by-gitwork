@@ -68,7 +68,10 @@ export function decrypt(ciphertextJson: string): string {
   const iv = Buffer.from(env.iv, "base64");
   const ct = Buffer.from(env.ct, "base64");
   const tag = Buffer.from(env.tag, "base64");
-  const decipher = createDecipheriv(ALGORITHM, key, iv);
+  // A full 16-byte tag only (§430): GCM otherwise accepts a truncated tag, which makes a
+  // forged envelope far cheaper to guess.
+  if (tag.length !== 16) throw new Error("Cipher envelope has an invalid auth tag");
+  const decipher = createDecipheriv(ALGORITHM, key, iv, { authTagLength: 16 });
   decipher.setAuthTag(tag);
   const pt = Buffer.concat([decipher.update(ct), decipher.final()]);
   return pt.toString("utf8");

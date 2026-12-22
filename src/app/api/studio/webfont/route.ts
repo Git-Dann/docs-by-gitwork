@@ -20,12 +20,33 @@ const FAMILY_RE = /^[A-Za-z0-9 ]{1,50}$/; // letters/digits/space only — block
 const MAX_FAMILIES = 4;
 const MAX_WEIGHTS = 6;
 
-function emptyCss(reason: string): NextResponse {
+// A failure that may be passing (Google down, a network blip) is cached briefly, not for a day
+// (§430): a day-long empty stylesheet left Studio on the fallback font long after Google recovered.
+const SHORT_CACHE = "public, max-age=300";
+
+function emptyCss(reason: string, cacheControl = "public, max-age=86400"): NextResponse {
   // 200 + empty CSS so the client degrades gracefully to its fallback font.
   return new NextResponse(`/* studio webfont: ${reason} */\n`, {
     status: 200,
-    headers: { "content-type": "text/css; charset=utf-8", "cache-control": "public, max-age=86400" },
+    headers: { "content-type": "text/css; charset=utf-8", "cache-control": cacheControl },
   });
+}
+
+function familyCssUrl(family: string, weights: number[]): string {
+  return `${GOOGLE_CSS}?family=${family.replace(/ /g, "+")}:wght@${weights.join(";")}&display=swap`;
+}
+
+/**
+ * One family's stylesheet. §430: families are fetched one at a time, because Google answers 400
+ * for the WHOLE css2 request when any one family lacks a requested weight, which dropped every
+ * brand font at once. A family refused at its weights is asked again at 400 only.
+ */
+async function fetchFamilyCss(spec: { family: string; weights: number[] }): Promise<string | null> {
+  const res = await fetch(familyCssUrl(spec.family, spec.weights), { headers: { "user-agent": UA } });
+  if (res.ok) return res.text();
+  if (spec.weights.length === 1 && spec.weights[0] === 400) return null;
+  const retry = await fetch(familyCssUrl(spec.family, [400]), { headers: { "user-agent": UA } });
+  return retry.ok ? retry.text() : null;
 }
 
 /** Parse ?f=Family%20Name:400,600,700 (repeatable) into validated specs. */
@@ -68,14 +89,10 @@ export async function GET(req: Request) {
     const specs = parseFamilies(url.searchParams);
     if (!specs.length) return emptyCss("no valid families");
 
-    const familyParams = specs
-      .map((s) => `family=${s.family.replace(/ /g, "+")}:wght@${s.weights.join(";")}`)
-      .join("&");
-    const cssUrl = `${GOOGLE_CSS}?${familyParams}&display=swap`;
-
-    const cssRes = await fetch(cssUrl, { headers: { "user-agent": UA } });
-    if (!cssRes.ok) return emptyCss(`google css ${cssRes.status}`);
-    const css = await cssRes.text();
+    const sheets = await Promise.all(specs.map((s) => fetchFamilyCss(s).catch(() => null)));
+    const failed = sheets.some((c) => c === null);
+    if (sheets.every((c) => c === null)) return emptyCss("google css failed", SHORT_CACHE);
+    const css = sheets.filter((c): c is string => c !== null).join("\n");
 
     const blockRe = /@font-face\s*\{([^}]+)\}/g;
     const familyRe = /font-family:\s*['"]([^'"]+)['"]/;
@@ -118,16 +135,16 @@ export async function GET(req: Request) {
       );
     }
 
-    if (!out.length) return emptyCss("no faces");
+    if (!out.length) return emptyCss("no faces", SHORT_CACHE);
     return new NextResponse(out.join("\n"), {
       status: 200,
       headers: {
         "content-type": "text/css; charset=utf-8",
-        // Deterministic per family set → cache hard.
-        "cache-control": "public, max-age=31536000, immutable",
+        // Deterministic per family set → cache hard, unless a family failed and may load later.
+        "cache-control": failed ? SHORT_CACHE : "public, max-age=31536000, immutable",
       },
     });
   } catch {
-    return emptyCss("error");
+    return emptyCss("error", SHORT_CACHE);
   }
 }

@@ -52,6 +52,8 @@ export interface IndexReport {
   embedded: number;
   swept: number;
   embedSkipped: string | null;
+  /** Why embedding failed this run (a bad or revoked key, the provider down), if it did. */
+  embedError: string | null;
   /** Slack and Drive this run (§373): what was read, or why not. */
   slack: string;
   drive: string;
@@ -62,7 +64,7 @@ export interface IndexReport {
  * the Dispatch budget's hard stop is on.
  */
 export async function indexWorkspace(workspaceId: string, embedder: Embedder | null, now: Date = new Date()): Promise<IndexReport> {
-  const report: IndexReport = { read: 0, indexed: 0, removed: 0, embedded: 0, swept: 0, embedSkipped: null, slack: "", drive: "" };
+  const report: IndexReport = { read: 0, indexed: 0, removed: 0, embedded: 0, swept: 0, embedSkipped: null, embedError: null, slack: "", drive: "" };
   const markers = await readSystemMarkers([...ROW_TYPES.map((t) => cursorName(workspaceId, t)), sweepName(workspaceId)]);
 
   for (const type of ROW_TYPES) {
@@ -120,8 +122,15 @@ export async function indexWorkspace(workspaceId: string, embedder: Embedder | n
     }
   }
 
-  if (embedder) report.embedded = await embedPending(workspaceId, embedder);
-  else report.embedSkipped = "No OpenAI or Gemini key, so passages are found by their words only.";
+  if (embedder) {
+    // Caught, so a bad embedding key can't stop the run here: the sweep below has to keep
+    // running, or passages of deleted records stay searchable for as long as the key is broken.
+    try {
+      report.embedded = await embedPending(workspaceId, embedder);
+    } catch (err) {
+      report.embedError = err instanceof Error ? err.message : String(err);
+    }
+  } else report.embedSkipped = "No OpenAI or Gemini key, so passages are found by their words only.";
 
   const lastSweep = markers[sweepName(workspaceId)];
   if (!lastSweep || now.getTime() - lastSweep.getTime() >= SWEEP_EVERY_MS) {

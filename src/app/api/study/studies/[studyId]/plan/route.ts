@@ -1,7 +1,7 @@
 import { after } from "next/server";
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { triggerPlanGeneration, savePlan, getStudy } from "@/server/study";
+import { claimPlanGeneration, triggerPlanGeneration, savePlan, getStudy } from "@/server/study";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { assertAiBudget } from "@/server/ai-budget-gate";
 import { assertCan, canManageStudy, getEffectiveUserOrNull } from "@/server/auth/effective-user";
@@ -33,6 +33,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     if (body.generate === true) {
       await assertAiBudget(await workspaceIdForRequest(request)); // §376: refuse now, not in the background
+      // §430: one generation at a time, and never while the study runs: a second POST gets 409.
+      if (!(await claimPlanGeneration(studyId, await workspaceIdForRequest(request)))) {
+        return apiError("This study is already running or generating its plan.", 409);
+      }
       // Fire off async plan generation
       after(() => triggerPlanGeneration(studyId).catch(console.error));
       return apiOk({ generating: true });

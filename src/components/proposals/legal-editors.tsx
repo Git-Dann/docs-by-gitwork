@@ -15,6 +15,7 @@
 
 "use client";
 
+import { useState } from "react";
 import { PlusIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
 import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
@@ -499,13 +500,7 @@ export function EscalationEditor({
               <div className="grid gap-3 @[26rem]:grid-cols-2">
                 <label className="space-y-1.5">
                   <FieldLabel>Level</FieldLabel>
-                  <input
-                    type="number"
-                    min={1}
-                    value={item.level}
-                    onChange={(e) => patch(index, { level: Number(e.target.value) })}
-                    className="app-input-compact"
-                  />
+                  <LevelInput value={item.level} onChange={(level) => patch(index, { level })} />
                 </label>
                 <label className="space-y-1.5">
                   <FieldLabel>Contact (role + name)</FieldLabel>
@@ -937,5 +932,29 @@ export function SignaturesEditor({
         <EmptyHint>Add a signature block per signatory.</EmptyHint>
       )}
     </div>
+  );
+}
+
+/**
+ * The escalation level box. §430: clearing it used to store `Number("") === 0`, so the box snapped
+ * to 0 mid-edit and the card read "Level 0". Now the text is kept as typed, only a whole number of
+ * 1 or more is saved, and leaving the box empty puts the saved level back.
+ */
+function LevelInput({ value, onChange }: { value: number; onChange: (level: number) => void }) {
+  const [draft, setDraft] = useState<string | null>(null);
+  return (
+    <input
+      type="number"
+      min={1}
+      value={draft ?? value}
+      onChange={(e) => {
+        const text = e.target.value;
+        setDraft(text);
+        const n = Number(text);
+        if (text.trim() !== "" && Number.isInteger(n) && n >= 1) onChange(n);
+      }}
+      onBlur={() => setDraft(null)}
+      className="app-input-compact"
+    />
   );
 }

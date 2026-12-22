@@ -14,6 +14,7 @@ import {
   resolveAiConfig,
   completeText,
   parseJsonObject,
+  UnreadableAiReplyError,
   type WorkspaceAiFields,
 } from "@/server/ai-provider";
 import { cachedOrCompute, hashInputs } from "@/server/ai-cache";
@@ -77,6 +78,8 @@ export async function runNarrative(opts: {
         usageContext: { module: "FOREMAN", workspaceId: opts.workspaceId, operation: "narrate" },
       });
       const parsed = parseJsonObject<RawNarrative>(raw);
+      // §430: throw rather than cache `null`, so an unreadable reply is retried next run.
+      if (!parsed) throw new UnreadableAiReplyError("Foreman write-up");
       return { response: { narrative: parsed ?? null, model: config.model }, modelUsed: config.model };
     },
   });

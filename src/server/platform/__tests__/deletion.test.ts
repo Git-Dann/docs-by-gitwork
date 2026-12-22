@@ -18,6 +18,8 @@ type Ws = {
   deletionRequestedById: string | null;
   stripeSubscriptionId: string | null;
   ownerUserId: string | null;
+  billingStatus: string;
+  trialEndsAt: Date | null;
 };
 
 const db = vi.hoisted(() => ({
@@ -156,6 +158,8 @@ const ws = (over: Partial<Ws>): Ws => ({
   deletionRequestedById: null,
   stripeSubscriptionId: "sub_1",
   ownerUserId: null,
+  billingStatus: "ACTIVE",
+  trialEndsAt: null,
   ...over,
 });
 
@@ -221,8 +225,34 @@ describe("restoring", () => {
     expect(acme.deletionRequestedAt).toBeNull();
     expect(acme.deletionScheduledFor).toBeNull();
     expect(acme.suspendedAt).toBeNull();
-    expect(db.billing).toEqual([{ workspaceId: "w-acme", input: { complimentary: false, trialEndsAt: "2027-02-01" } }]);
+    expect(acme.billingStatus).toBe("TRIALING");
+    expect(acme.trialEndsAt!.toISOString()).toBe("2027-02-01T23:59:59.999Z");
     expect(db.audits).toContainEqual({ action: "platform.workspace.restored", workspaceId: "w-acme" });
+  });
+
+  it("puts a CANCELED business on a trial, whole, and drops its dead subscription", async () => {
+    // A deletion request cancels the subscription, and Stripe's webhook then marks it CANCELED.
+    // The ordinary Billing save refuses a trial end on that, and the restore used to throw after
+    // it had already lifted the suspension and cleared the schedule.
+    const now = new Date("2027-01-01T09:00:00Z");
+    await requestWorkspaceDeletion({ id: "u-owner" }, "w-acme", "acme", "business", now);
+    const acme = db.workspaces.find((w) => w.id === "w-acme")!;
+    acme.billingStatus = "CANCELED";
+    await restoreWorkspace("u-admin", "w-acme", { mode: "trial", trialEndsAt: "2027-02-01" }, new Date(now.getTime() + DAY));
+    expect(acme.billingStatus).toBe("TRIALING");
+    expect(acme.stripeSubscriptionId).toBeNull();
+    expect(acme.deletionRequestedAt).toBeNull();
+    expect(acme.suspendedAt).toBeNull();
+  });
+
+  it("writes nothing when the trial end is refused", async () => {
+    const now = new Date("2027-01-01T09:00:00Z");
+    await requestWorkspaceDeletion({ id: "u-owner" }, "w-acme", "acme", "business", now);
+    const acme = db.workspaces.find((w) => w.id === "w-acme")!;
+    await expect(restoreWorkspace("u-admin", "w-acme", { mode: "trial", trialEndsAt: "2026-12-01" }, now)).rejects.toThrow(/future/);
+    expect(acme.deletionRequestedAt).toEqual(now);
+    expect(acme.suspendedAt).not.toBeNull();
+    expect(acme.stripeSubscriptionId).toBe("sub_1");
   });
 
   it("is refused once its day has passed, for Gitwork, and for a business that isn't waiting", async () => {

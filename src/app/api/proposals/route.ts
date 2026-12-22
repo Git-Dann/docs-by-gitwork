@@ -11,7 +11,7 @@ import { pressCoverFor } from "@/lib/doc-theme";
 import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
-import { allocateDocumentNumber } from "@/server/documents";
+import { createWithDocumentNumber } from "@/server/documents";
 import {
   allowedDocTypesForUser,
   assertCan,
@@ -161,6 +161,18 @@ export async function POST(request: NextRequest) {
       return apiOk({ proposal: serializeProposal(document) }, { status: 201 });
     }
 
+    // A client from another business must never be linked: the document would then show in that
+    // client's library and wiki. Same lookup as the suite path (press-suite/create.ts).
+    if (
+      body.clientId &&
+      !(await prisma.workspaceClient.findFirst({
+        where: { id: body.clientId, workspaceId: workspace.id },
+        select: { id: true },
+      }))
+    ) {
+      return apiError("Client not found", 404);
+    }
+
     const { user: workspaceOwner, template } = await ensureBaseRecords();
 
     // Resolve the document type for this new record. Defaults to PROPOSAL so existing callers
@@ -262,71 +274,73 @@ export async function POST(request: NextRequest) {
     const isProposal = documentType === "PROPOSAL";
 
     // Allocate a workspace-scoped, year-scoped, type-prefixed document number
-    // (e.g. PROP-2026-014, SLA-2026-003, SOW-2026-007) before creating the row.
-    const documentNumber = await allocateDocumentNumber(workspace.id, documentType);
+    // (e.g. PROP-2026-014, SLA-2026-003, SOW-2026-007) and create the row with it. Retried with a
+    // fresh number when another business already holds it (the column is unique table-wide; see
+    // `createWithDocumentNumber`). The Press file prints the number, so it's built inside.
+    const document = await createWithDocumentNumber(workspace.id, documentType, async (documentNumber) => {
+      // PRESS starts from the Gitwork template rather than a blank page: cover, running header and
+      // footer, our faces. It is built here and not in the editor because the branding has to live
+      // INSIDE the .docx — drawn in the editor's chrome it would vanish the moment the file is sent
+      // to a client. See `press-template.ts` (§201).
+      const pressDoc =
+        documentType === "PRESS"
+          ? Buffer.from(
+              await buildGitworkPressTemplate({
+                title: body.title,
+                clientName: body.clientName ?? undefined,
+                documentNumber,
+                // The business's own cover style when none was picked (§423). Gitwork has no theme.
+                cover: pressCoverFor(body.pressCover, docTheme),
+                identity,
+                theme: docTheme,
+              }),
+            )
+          : undefined;
 
-    // PRESS starts from the Gitwork template rather than a blank page: cover, running header and
-    // footer, our faces. It is built here and not in the editor because the branding has to live
-    // INSIDE the .docx — drawn in the editor's chrome it would vanish the moment the file is sent
-    // to a client. See `press-template.ts` (§201).
-    const pressDoc =
-      documentType === "PRESS"
-        ? Buffer.from(
-            await buildGitworkPressTemplate({
-              title: body.title,
-              clientName: body.clientName ?? undefined,
-              documentNumber,
-              // The business's own cover style when none was picked (§423). Gitwork has no theme.
-              cover: pressCoverFor(body.pressCover, docTheme),
-              identity,
-              theme: docTheme,
-            }),
-          )
-        : undefined;
-
-    const document = await prisma.document.create({
-      data: {
-        workspaceId: workspace.id,
-        pressDoc,
-        // Attribute to the caller, not the default workspace owner.
-        ownerId: actor?.id ?? workspaceOwner.id,
-        templateId: selectedTemplate?.id,
-        documentType,
-        documentNumber,
-        status: "DRAFT",
-        title: body.title,
-        productName: body.productName,
-        clientName: body.clientName,
-        clientId: body.clientId ?? null,
-        summary: "",
-        version: "v1.0",
-        metadata: {
-          ...DEFAULT_PROPOSAL_METADATA,
-          client: body.clientName ?? DEFAULT_PROPOSAL_METADATA.client,
-          // "Prepared by" defaults to the logged-in creator. The template's own metadata is
-          // deliberately never spread here, so a blueprint can't supply an owner that beats
-          // the caller; only an identity-less API-key call falls back to the workspace owner.
-          // Editable afterwards — the cover's "Prepared by" field writes straight to this.
-          owner: resolveDocumentOwnerName(
-            actor,
-            templateOwnerName(selectedTemplate?.metadata),
-            workspaceOwner.name,
-          ),
-          // DECK only: the starting deck's slug. Deck reads this on first open,
-          // builds the slides and saves them to Document.deckDoc — so the choice
-          // made here survives even though no slides exist yet.
-          ...(documentType === "DECK" && body.deckTemplate
-            ? { deckTemplate: body.deckTemplate }
-            : {}),
+      return prisma.document.create({
+        data: {
+          workspaceId: workspace.id,
+          pressDoc,
+          // Attribute to the caller, not the default workspace owner.
+          ownerId: actor?.id ?? workspaceOwner.id,
+          templateId: selectedTemplate?.id,
+          documentType,
+          documentNumber,
+          status: "DRAFT",
+          title: body.title,
+          productName: body.productName,
+          clientName: body.clientName,
+          clientId: body.clientId ?? null,
+          summary: "",
+          version: "v1.0",
+          metadata: {
+            ...DEFAULT_PROPOSAL_METADATA,
+            client: body.clientName ?? DEFAULT_PROPOSAL_METADATA.client,
+            // "Prepared by" defaults to the logged-in creator. The template's own metadata is
+            // deliberately never spread here, so a blueprint can't supply an owner that beats
+            // the caller; only an identity-less API-key call falls back to the workspace owner.
+            // Editable afterwards — the cover's "Prepared by" field writes straight to this.
+            owner: resolveDocumentOwnerName(
+              actor,
+              templateOwnerName(selectedTemplate?.metadata),
+              workspaceOwner.name,
+            ),
+            // DECK only: the starting deck's slug. Deck reads this on first open,
+            // builds the slides and saves them to Document.deckDoc — so the choice
+            // made here survives even though no slides exist yet.
+            ...(documentType === "DECK" && body.deckTemplate
+              ? { deckTemplate: body.deckTemplate }
+              : {}),
+          },
+          sections: { create: sectionsCreate },
+          costLineItems: isProposal ? { create: getDefaultCostsPayload() } : undefined,
+          timelinePhases: isProposal ? { create: getDefaultTimelinePayload() } : undefined,
+          links: isProposal ? { create: rebrandValue(getDefaultLinkPayload(), identity) } : undefined,
+          ctas: isProposal ? { create: rebrandValue(getDefaultCtaPayload(), identity) } : undefined,
+          assets: isProposal ? { create: getDefaultAssetPayload() } : undefined,
         },
-        sections: { create: sectionsCreate },
-        costLineItems: isProposal ? { create: getDefaultCostsPayload() } : undefined,
-        timelinePhases: isProposal ? { create: getDefaultTimelinePayload() } : undefined,
-        links: isProposal ? { create: rebrandValue(getDefaultLinkPayload(), identity) } : undefined,
-        ctas: isProposal ? { create: rebrandValue(getDefaultCtaPayload(), identity) } : undefined,
-        assets: isProposal ? { create: getDefaultAssetPayload() } : undefined,
-      },
-      include: proposalInclude,
+        include: proposalInclude,
+      });
     });
 
     return apiOk({ proposal: serializeProposal(document) }, { status: 201 });

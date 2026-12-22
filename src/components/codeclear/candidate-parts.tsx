@@ -13,6 +13,7 @@ import { Button } from "@/components/ui/button";
 import { Modal } from "@/components/ui/modal";
 import { CandidateProfileForm, type CandidateProfileValue } from "@/components/codeclear/candidate-profile-form";
 import { useAddCodeClearCandidateNote, useUpdateCodeClearCandidate } from "@/hooks/use-codeclear";
+import { usePermissions } from "@/hooks/use-permissions";
 import { cn, formatDate } from "@/lib/format";
 import type { CandidateAvailability, CodeClearCandidateDetail } from "@/types/codeclear";
 
@@ -83,8 +84,9 @@ export function ExternalLinks({
 }
 
 /**
- * The edit form's starting values. The monthly rate falls back to the linked rate-card figure,
- * so a dev paid on a monthly retainer sees their actual rate on first open.
+ * The edit form's starting values. The monthly rate is the linked rate-card figure first (it is
+ * the source of truth; `monthlyRate` itself falls back to the legacy Candidate.hourlyRate), so
+ * Save never writes a stale legacy figure over the rate card (§430).
  */
 export function candidateToForm(candidate: CodeClearCandidateDetail): CandidateProfileValue {
   return {
@@ -101,8 +103,8 @@ export function candidateToForm(candidate: CodeClearCandidateDetail): CandidateP
     portfolioUrl: candidate.portfolioUrl ?? "",
     yearsExperience: candidate.yearsExperience != null ? String(candidate.yearsExperience) : "",
     hourlyRate:
-      candidate.hourlyRate != null ? String(candidate.hourlyRate) : candidate.monthlyRate != null ? String(candidate.monthlyRate) : "",
-    currency: candidate.currency ?? candidate.monthlyRateCurrency ?? "USD",
+      candidate.monthlyRate != null ? String(candidate.monthlyRate) : candidate.hourlyRate != null ? String(candidate.hourlyRate) : "",
+    currency: candidate.monthlyRateCurrency ?? candidate.currency ?? "USD",
     timezone: candidate.timezone ?? "",
     availability: candidate.availability ?? "",
     origin: candidate.origin,
@@ -116,7 +118,7 @@ export function candidateToForm(candidate: CodeClearCandidateDetail): CandidateP
  * or main stack is left out, not cleared: a developer may not have them yet (they add them
  * in Backstage → Me), and that mustn't stop anyone saving the rest, such as their rate.
  */
-export function formToCandidatePatch(form: CandidateProfileValue) {
+export function formToCandidatePatch(form: CandidateProfileValue, opts: { includeRates: boolean } = { includeRates: true }) {
   const handle = form.githubHandle.trim();
   const stack = form.primaryStack.trim();
   const stacks = form.techStacks.length ? form.techStacks : stack ? [stack] : [];
@@ -133,8 +135,10 @@ export function formToCandidatePatch(form: CandidateProfileValue) {
     cvUrl: form.cvUrl || null,
     portfolioUrl: form.portfolioUrl || null,
     yearsExperience: form.yearsExperience !== "" ? Number(form.yearsExperience) : null,
-    hourlyRate: form.hourlyRate !== "" ? Number(form.hourlyRate) : null,
-    currency: form.currency || null,
+    // Someone who can't see rates never had them in the form: send nothing, not a blank (§430).
+    ...(opts.includeRates
+      ? { hourlyRate: form.hourlyRate !== "" ? Number(form.hourlyRate) : null, currency: form.currency || null }
+      : {}),
     timezone: form.timezone || null,
     availability: form.availability || null,
   };
@@ -143,6 +147,7 @@ export function formToCandidatePatch(form: CandidateProfileValue) {
 /** The edit-dev dialog. Mounted only while open, so it always starts from the saved values. */
 export function EditDevModal({ candidate, onClose }: { candidate: CodeClearCandidateDetail; onClose: () => void }) {
   const update = useUpdateCodeClearCandidate(candidate.id);
+  const { canViewRates } = usePermissions();
   const [form, setForm] = useState<CandidateProfileValue>(() => candidateToForm(candidate));
   return (
     <Modal open onClose={onClose} title="01 // EDIT DEV" panelClassName="app-dialog-fixed w-full max-w-2xl">
@@ -164,7 +169,7 @@ export function EditDevModal({ candidate, onClose }: { candidate: CodeClearCandi
           variant="primary"
           size="sm"
           onClick={async () => {
-            await update.mutateAsync(formToCandidatePatch(form));
+            await update.mutateAsync(formToCandidatePatch(form, { includeRates: canViewRates }));
             onClose();
           }}
           loading={update.isPending}

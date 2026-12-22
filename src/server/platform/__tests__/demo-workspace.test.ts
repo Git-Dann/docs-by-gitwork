@@ -42,7 +42,7 @@ describe("Demo Co", () => {
 
   it("reset deletes only the workspace marked as the demo", () => {
     const src = read("src/server/platform/demo-workspace.ts");
-    const deletes = src.match(/prisma\.workspace\.delete\w*\([^)]*\)/g) ?? [];
+    const deletes = src.match(/(?:prisma|tx)\.workspace\.delete\w*\([^)]*\)/g) ?? [];
     expect(deletes).toHaveLength(1);
     expect(deletes[0]).toContain("isDemo: true");
     expect(deletes[0]).toContain("slug: DEMO_WORKSPACE_SLUG");

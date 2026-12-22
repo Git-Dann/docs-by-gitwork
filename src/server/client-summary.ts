@@ -16,18 +16,21 @@
  *
  * ## Scoping
  *
- * The client set comes from `listDerivedClients`, which already applies the viewer's
- * `ClientAssignment` scoping and the `clients.viewFinancials` gate. A restricted
- * developer therefore sees their own clients on this board and no others — the board
- * must not become a way around scoping that every other Portal surface applies.
+ * The client set comes from `listDerivedClients`, which applies the `clients.viewFinancials`
+ * gate but NOT the viewer's client scoping: that function takes no user. So this loader
+ * filters to `assignedClientIds` itself when the viewer can't see every client, exactly as
+ * `GET /api/clients` does (§430: it used to trust a comment saying the list did it, and a
+ * restricted developer saw every client here). The board must not become a way around
+ * scoping that every other Portal surface applies.
  */
 import { prisma } from "@/lib/prisma";
 import type { EffectiveUser } from "@/server/auth/effective-user";
-import { canViewClientFinancials } from "@/server/auth/effective-user";
+import { canSeeAllClients, canViewClientFinancials } from "@/server/auth/effective-user";
 import { computeDistinctDevCount } from "@/server/client-metrics";
 import { listDerivedClients } from "@/server/clients";
 import { buildSummaryBoard, type SummaryClientInput } from "@/lib/client-summary";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
+import { assignedClientIds } from "@/server/tasks";
 
 const WINDOW_DAYS = 7;
 
@@ -68,11 +71,17 @@ export async function loadClientSummaryBoard(
   now = new Date(),
 ): Promise<ClientSummaryBoard> {
   const workspaceId = await requestWorkspaceId(user);
-  const { clients } = await listDerivedClients(workspaceId, {
+  const listed = await listDerivedClients(workspaceId, {
     status: "ACTIVE",
     includePulse: true,
     includeFinancials: user ? canViewClientFinancials(user) : false,
   });
+  // §430: the same client scoping as GET /api/clients. Null user = trusted server caller.
+  let clients = listed.clients;
+  if (user && !canSeeAllClients(user)) {
+    const allowed = new Set(await assignedClientIds(user));
+    clients = clients.filter((c) => allowed.has(c.id));
+  }
   const ids = clients.map((c) => c.id);
   const since = new Date(now.getTime() - WINDOW_DAYS * 86_400_000);
 

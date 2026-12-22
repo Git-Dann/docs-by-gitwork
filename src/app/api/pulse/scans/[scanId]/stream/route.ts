@@ -92,20 +92,41 @@ export async function GET(
     };
   }
 
-  const stream = new ReadableStream({
-    async start(controller) {
-      let closed = false;
-      let poll: ReturnType<typeof setInterval> | undefined;
-      const close = () => {
-        if (closed) return;
-        closed = true;
-        if (poll) clearInterval(poll);
-        clearInterval(keepalive);
-        try { controller.close(); } catch { /* already closed */ }
-      };
+  // Hoisted out of `start` so `cancel()` can reach it: when the browser disconnects the
+  // stream is cancelled, and without this the 2s poll kept reading the scan forever
+  // (every enqueue threw into the swallowing catch, so close() was never reached).
+  let closed = false;
+  let poll: ReturnType<typeof setInterval> | undefined;
+  let keepalive: ReturnType<typeof setInterval> | undefined;
+  let streamController: ReadableStreamDefaultController<Uint8Array> | undefined;
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    if (poll) clearInterval(poll);
+    if (keepalive) clearInterval(keepalive);
+    try { streamController?.close(); } catch { /* already closed or cancelled */ }
+  };
+  /** Enqueue, and stop everything if the stream has gone (enqueue throws once cancelled). */
+  const send = (chunk: string): boolean => {
+    if (closed || !streamController) return false;
+    try {
+      streamController.enqueue(encoder.encode(chunk));
+      return true;
+    } catch {
+      close();
+      return false;
+    }
+  };
 
-      const keepalive = setInterval(() => {
-        if (!closed) controller.enqueue(encoder.encode(": ping\n\n"));
+  const stream = new ReadableStream<Uint8Array>({
+    cancel() {
+      close();
+    },
+    async start(controller) {
+      streamController = controller;
+
+      keepalive = setInterval(() => {
+        send(": ping\n\n");
       }, 15_000);
 
       async function tick() {
@@ -120,19 +141,18 @@ export async function GET(
           const fresh = scan.checks.filter((c) => !sent.has(c.checkKey));
           if (fresh.length > 0) {
             for (const c of fresh) sent.add(c.checkKey);
-            controller.enqueue(
-              encoder.encode(
-                sseEvent("checks", {
-                  checks: fresh.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
-                }),
-              ),
+            const ok = send(
+              sseEvent("checks", {
+                checks: fresh.map((c) => ({ ...c, createdAt: c.createdAt.toISOString() })),
+              }),
             );
+            if (!ok) return;
           }
 
-          controller.enqueue(encoder.encode(sseEvent("meta", { scan: scalars(scan), totalChecks: scan.checks.length })));
+          if (!send(sseEvent("meta", { scan: scalars(scan), totalChecks: scan.checks.length }))) return;
 
           if (scan.status !== "RUNNING") {
-            controller.enqueue(encoder.encode(sseEvent("complete", {})));
+            send(sseEvent("complete", {}));
             close();
           }
         } catch {

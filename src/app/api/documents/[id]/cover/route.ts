@@ -20,6 +20,7 @@ import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
 import { CoverRefused, insertCover } from "@/server/documents/press-cover";
 import { coverBrand } from "@/server/documents/press-theme";
+import { pressEditLock, pressVersion } from "@/server/documents/press-file";
 import { PRESS_COVERS, type PressCover } from "@/types/proposal";
 
 interface RouteContext {
@@ -53,6 +54,10 @@ export async function POST(request: NextRequest, context: RouteContext) {
     });
     if (!document) return apiError("Document not found", 404);
     if (document.documentType !== "PRESS") return apiError("Not a Press document", 400);
+    // A cover rewrites page one, so it is refused while the file is signed or out for signature,
+    // as any other write to it is (§430).
+    const locked = await pressEditLock(id);
+    if (locked) return apiError(locked, 423);
     // No bytes yet means the editor is showing a blank document that has never been saved. There
     // is nothing on disk to put a cover on, and silently creating one here would discard whatever
     // is on screen — so this asks for a save first rather than guessing.
@@ -89,6 +94,8 @@ export async function POST(request: NextRequest, context: RouteContext) {
       headers: {
         "Content-Type":
           "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+        // The new file's version, so the editor's next save is checked against it (§430).
+        "X-Press-Version": pressVersion(new Uint8Array(covered)),
       },
     });
   } catch (error) {

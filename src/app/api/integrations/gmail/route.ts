@@ -61,6 +61,11 @@ export async function GET(request: Request) {
 
     return apiOk({ connected: true, messages, connectedAs: authResult.email });
   } catch (error) {
+    // §430: a revoked or expired Google sign-in shows as "reconnect", like the other Google
+    // reads (backstage/calendar/events), not as a failed request.
+    if (/invalid_grant/i.test((error as Error)?.message ?? "")) {
+      return apiOk({ connected: false, messages: [], reason: "Google sign-in has expired. Sign out of Foundry and back in." });
+    }
     return fromError(error);
   }
 }

@@ -32,7 +32,9 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 vi.mock("@/server/documents", () => ({
-  allocateDocumentNumber: vi.fn(async () => "PROP-2026-999"),
+  createWithDocumentNumber: vi.fn(async (_ws: string, _type: string, make: (n: string) => Promise<unknown>) =>
+    make("PROP-2026-999"),
+  ),
 }));
 
 const getEffectiveUserOrNull = vi.fn();
@@ -364,5 +366,59 @@ describe("POST /api/proposals/[id]/duplicate — permission gate", () => {
         }),
       }),
     );
+  });
+});
+
+describe("POST /api/proposals/[id]/duplicate — what the copy keeps", () => {
+  it("drops the invoice marker, its dates and the client's acceptance, so a copied invoice isn't billed twice", async () => {
+    seed([
+      documentRow({
+        id: "invoice",
+        documentType: "PRESS",
+        metadata: {
+          owner: "Someone Else",
+          pressSuite: "invoice",
+          pressSuiteMoney: { items: [{ description: "Build", amount: 1000 }], vatRate: 20 },
+          pressSuitePaidAt: "2026-12-01T00:00:00.000Z",
+          pressSuiteDueAt: "2026-12-31T00:00:00.000Z",
+          pressSuiteFrom: "quote-1",
+          acceptance: { name: "Alice", at: "2026-12-01" },
+          notes: "keep me",
+        },
+      }),
+    ]);
+    getEffectiveUserOrNull.mockResolvedValue(
+      member({ id: "user-7", name: "Dan", role: "ADMIN", permissions: ["docs.manage", "docs.viewAdminTypes"] }),
+    );
+
+    const response = await callDuplicate("invoice");
+    expect(response.status).toBe(201);
+    const metadata = (create.mock.calls[0]![0] as { data: { metadata: Record<string, unknown> } }).data.metadata;
+    // Only the priced lines stay (§409); without `pressSuite` Money doesn't read the copy as billing.
+    expect(Object.keys(metadata).filter((k) => k.startsWith("pressSuite") || k === "acceptance")).toEqual(["pressSuiteMoney"]);
+    expect(metadata).toMatchObject({ notes: "keep me", owner: "Dan" });
+  });
+
+  it("blanks the copy's costs for someone without docs.viewCosts", async () => {
+    seed([
+      documentRow({
+        id: "priced",
+        costLineItems: [
+          { id: "c1", category: "Build", itemName: "Dev", description: null, quantity: 1, unitCost: 500, subtotal: 500, costKind: "ONE_OFF", sortOrder: 0 },
+        ],
+      }),
+    ]);
+    getEffectiveUserOrNull.mockResolvedValue(
+      member({ role: "ADMIN", permissions: ["docs.manage", "docs.viewAdminTypes"] }),
+    );
+    create.mockImplementationOnce(async ({ data }: { data: Record<string, unknown> }) =>
+      documentRow({ ...data, id: "doc-clone", sections: [], timelinePhases: [], assets: [], links: [], ctas: [],
+        costLineItems: [{ id: "c2", category: "Build", itemName: "Dev", description: null, quantity: 1, unitCost: 500, subtotal: 500, costKind: "ONE_OFF", sortOrder: 0 }] }),
+    );
+
+    const response = await callDuplicate("priced");
+    const payload = (await response.json()) as { proposal: { costLineItems: Array<{ unitCost: number }> } };
+    expect(response.status).toBe(201);
+    expect(payload.proposal.costLineItems).toEqual([]);
   });
 });

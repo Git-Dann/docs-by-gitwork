@@ -138,11 +138,39 @@ export function refundFields(o: Obj): RefundFields {
 
 type Tx = Prisma.TransactionClient;
 
+/**
+ * §430: the ledger finds a row by its Stripe id and creates it when missing, and those ids carry
+ * no unique constraint, so two deliveries at once (Stripe retries, and sends charge.succeeded and
+ * charge.refunded close together) could both miss and both create: a duplicate invoice, payment
+ * or refund, and a refund counted twice. A transaction-scoped advisory lock on the Stripe id
+ * makes the find-then-write one at a time per id; it is released when the transaction ends.
+ */
+export async function lockStripeId(db: Tx, kind: "invoice" | "charge" | "refund", stripeId: string): Promise<void> {
+  await db.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`billing:${kind}:${stripeId}`}::text))`;
+}
+
+/** An invoice in one of these states is finished: Stripe never moves it back to open or draft. */
+const FINAL_INVOICE_STATUSES = new Set(["paid", "void"]);
+const UNFINISHED_INVOICE_STATUSES = new Set(["open", "draft"]);
+
+/**
+ * Pure: would writing `next` over `current` move a finished invoice backwards? Stripe does not
+ * promise to deliver events in order, so a late `invoice.finalized` or `invoice.updated` (open)
+ * can arrive after `invoice.paid`. Exported for tests.
+ */
+export function isInvoiceRegression(current: string | null | undefined, next: string): boolean {
+  return !!current && FINAL_INVOICE_STATUSES.has(current) && UNFINISHED_INVOICE_STATUSES.has(next);
+}
+
 /** Upsert an invoice by its Stripe id. Returns our row's id and whether it was new. */
 export async function upsertInvoice(workspaceId: string, o: Obj, tx: Tx = prisma): Promise<{ id: string; created: boolean }> {
   const f = invoiceFields(o);
   const run = async (db: Tx) => {
-    const existing = await db.billingInvoice.findFirst({ where: { stripeInvoiceId: f.stripeInvoiceId }, select: { id: true } });
+    await lockStripeId(db, "invoice", f.stripeInvoiceId);
+    const existing = await db.billingInvoice.findFirst({ where: { stripeInvoiceId: f.stripeInvoiceId }, select: { id: true, status: true } });
+    // A late, older copy of a paid or void invoice is skipped whole: its other fields (amount
+    // paid, dates) are just as old as its status.
+    if (existing && isInvoiceRegression(existing.status, f.status)) return { id: existing.id, created: false };
     if (existing) {
       await db.billingInvoice.update({ where: { id: existing.id }, data: { ...f, workspaceId } });
       return { id: existing.id, created: false };
@@ -162,6 +190,7 @@ export async function upsertPayment(
 ): Promise<{ id: string; created: boolean }> {
   const { stripeInvoiceId, ...f } = paymentFields(o);
   const run = async (db: Tx) => {
+    await lockStripeId(db, "charge", f.stripeChargeId);
     const invoice = stripeInvoiceId
       ? await db.billingInvoice.findFirst({ where: { stripeInvoiceId }, select: { id: true } })
       : null;
@@ -189,8 +218,21 @@ export async function upsertRefund(
   extra: { note?: string | null; byUserId?: string | null } = {},
 ): Promise<{ id: string; created: boolean } | null> {
   const f = refundFields(o);
-  if (f.status === "failed" || f.status === "canceled") return null;
+  if (f.status === "failed" || f.status === "canceled") {
+    // A refund we stored while it was pending, that then failed, is no money back: remove it and
+    // recount, or the payment and its invoice go on showing it as refunded.
+    const drop = async (db: Tx) => {
+      await lockStripeId(db, "refund", f.stripeRefundId);
+      const existing = await db.billingRefund.findFirst({ where: { stripeRefundId: f.stripeRefundId }, select: { id: true, paymentId: true } });
+      if (!existing) return;
+      await db.billingRefund.delete({ where: { id: existing.id } });
+      await recountRefunds(db, existing.paymentId);
+    };
+    await (tx === prisma ? prisma.$transaction(drop) : drop(tx));
+    return null;
+  }
   const run = async (db: Tx) => {
+    await lockStripeId(db, "refund", f.stripeRefundId);
     const existing = await db.billingRefund.findFirst({ where: { stripeRefundId: f.stripeRefundId }, select: { id: true } });
     const data = {
       workspaceId,

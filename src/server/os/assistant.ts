@@ -22,6 +22,8 @@ import { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } from "@/server/mc
 import { addMemory as addOwnMemory, deleteMemory as deleteOwnMemory, forgetMemories, listMemories as listOwnMemories } from "@/server/dispatch/assistant/memory";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
+import { askerTimeZone } from "@/server/dispatch/assistant/time-zone";
+import { isDatabaseError } from "@/lib/api-response";
 
 type Block = Anthropic.Beta.BetaContentBlockParam;
 type Msg = Anthropic.Beta.BetaMessageParam;
@@ -153,9 +155,14 @@ export function toolList(allowWrites: boolean): Anthropic.Beta.BetaTool[] {
 const owner = (actor: OsActor) => ({ id: actor.userId, workspaceId: actor.workspaceId });
 
 export async function systemFor(actor: OsActor): Promise<Anthropic.Beta.BetaTextBlockParam[]> {
-  const memories = await listOwnMemories(owner(actor));
-  const now = new Date().toLocaleString("en-GB", { timeZone: "Europe/London", dateStyle: "full", timeStyle: "short" });
-  const about = [`Now: ${now} (UK time).`, `Talking to: ${actor.user.name ?? actor.user.email}.`];
+  // The person's own timezone, found the way Dispatch finds it (§174), not always London (§430).
+  // Reminders are set from this clock, so an hour out in Lisbon was a reminder an hour out.
+  const [memories, timeZone] = await Promise.all([
+    listOwnMemories(owner(actor)),
+    askerTimeZone({ id: actor.userId, workspaceId: actor.workspaceId, email: actor.user.email }).catch(() => "Europe/London"),
+  ]);
+  const now = new Date().toLocaleString("en-GB", { timeZone, dateStyle: "full", timeStyle: "short" });
+  const about = [`Now: ${now} (${timeZone}).`, `Talking to: ${actor.user.name ?? actor.user.email}.`];
   if (memories.length) about.push(`What they asked you to remember:\n${memories.map((m) => `- ${m.text}`).join("\n")}`);
   return [
     { type: "text", text: SYSTEM, cache_control: { type: "ephemeral" } },
@@ -213,6 +220,11 @@ async function runTool(actor: OsActor, name: string, input: unknown, phone: Phon
     const text = res.content.map((c) => c.text).join("\n");
     return { text: text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}\n[cut: ask for something narrower]` : text, isError: res.isError };
   } catch (err) {
+    // A Prisma message names tables and columns: log it, never hand it to the model (§430).
+    if (isDatabaseError(err)) {
+      console.error("[os-assistant] database error in a tool:", err);
+      return { text: "That lookup failed: something went wrong on our side.", isError: true };
+    }
     return { text: `That lookup failed: ${err instanceof Error ? err.message.slice(0, 200) : "unknown error"}`, isError: true };
   }
 }

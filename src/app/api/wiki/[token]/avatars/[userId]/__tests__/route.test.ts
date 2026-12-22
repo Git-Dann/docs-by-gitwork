@@ -6,14 +6,15 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const h = vi.hoisted(() => ({
   wiki: null as null | { id: string; clientId: string },
   wikiWhere: null as unknown,
-  session: null as null | { user: { id: string } },
+  /** What wikiStaffViewer answers: a member of THIS client's team, or null (§430). */
+  staff: null as null | { id: string; name: string },
   unlocked: false,
   productTeam: [] as string[],
   placed: 0,
   placedWhere: null as unknown,
 }));
 
-vi.mock("@/auth", () => ({ auth: async () => h.session }));
+vi.mock("@/server/wiki-board-access", () => ({ wikiStaffViewer: async () => h.staff }));
 vi.mock("@/server/wiki-access", () => ({
   wikiAccessCookieName: (id: string) => `wiki_${id}`,
   verifyWikiAccessCookie: async () => h.unlocked,
@@ -46,7 +47,7 @@ const call = (userId = "user1", token = "share1") =>
 
 beforeEach(() => {
   h.wiki = { id: "w1", clientId: "c1" };
-  h.session = null;
+  h.staff = null;
   h.unlocked = true;
   h.productTeam = ["user1"];
   h.placed = 0;
@@ -86,10 +87,18 @@ describe("GET /api/wiki/[token]/avatars/[userId]", () => {
     expect((await call()).status).toBe(401);
   });
 
-  it("a signed-in Foundry user doesn't need the access cookie", async () => {
+  it("a member of this client's team doesn't need the access cookie", async () => {
     h.unlocked = false;
-    h.session = { user: { id: "staff" } };
+    h.staff = { id: "staff", name: "Staff" };
     expect((await call()).status).toBe(200);
+  });
+
+  it("⚠️ any other Foundry session is not enough without the cookie (§430)", async () => {
+    // wikiStaffViewer answers null for a session from another business, a guest, or someone
+    // not on this client, so the route falls back to the access cookie like anyone else.
+    h.unlocked = false;
+    h.staff = null;
+    expect((await call()).status).toBe(401);
   });
 
   it("is 404 for an unknown token, and only share tokens are looked up", async () => {

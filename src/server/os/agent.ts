@@ -112,19 +112,42 @@ export async function listHosts(actor: OsActor) {
   }));
 }
 
+/**
+ * The session this person already made under this key, or null. The key is unique per person,
+ * not per workspace, so one made in another workspace is refused like createOrResumeUpload does
+ * (§430): it used to be returned to the caller whatever workspace it was in.
+ */
+async function existingSession(actor: OsActor, idempotencyKey: string) {
+  const existing = await prisma.osAgentSession.findUnique({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey } } });
+  if (existing && existing.workspaceId !== actor.workspaceId) {
+    throw new OsIngestError("This idempotencyKey is in use in another workspace.", 409);
+  }
+  return existing;
+}
+
 export async function createSession(actor: OsActor, b: { idempotencyKey: string; hostId: string; action: string; args: Record<string, string> }) {
-  const existing = await prisma.osAgentSession.findUnique({ where: { userId_idempotencyKey: { userId: actor.userId, idempotencyKey: b.idempotencyKey } } });
+  const existing = await existingSession(actor, b.idempotencyKey);
   if (existing) return { created: false, session: await sessionView(existing) };
   const host = await prisma.osAgentHost.findFirst({ where: { id: b.hostId, userId: actor.userId, workspaceId: actor.workspaceId, revokedAt: null } });
   if (!host) throw new OsIngestError("Unknown host.", 404);
   const actions = (host.actions ?? []) as unknown as Action[];
   if (!actions.some((a) => a.id === b.action)) throw new OsIngestError("That host does not offer this action.", 422);
-  const s = await prisma.osAgentSession.create({
-    data: {
-      workspaceId: actor.workspaceId, userId: actor.userId, hostId: host.id, idempotencyKey: b.idempotencyKey,
-      action: b.action, args: b.args, events: withEvent([], "QUEUED", `Queued ${b.action}`) as unknown as Prisma.InputJsonValue,
-    },
-  });
+  let s: SessionRow;
+  try {
+    s = await prisma.osAgentSession.create({
+      data: {
+        workspaceId: actor.workspaceId, userId: actor.userId, hostId: host.id, idempotencyKey: b.idempotencyKey,
+        action: b.action, args: b.args, events: withEvent([], "QUEUED", `Queued ${b.action}`) as unknown as Prisma.InputJsonValue,
+      },
+    });
+  } catch (err) {
+    // Two creates racing on one key (a phone retry): the loser gets the winner's session, not a
+    // 500 (§430).
+    if ((err as { code?: string }).code !== "P2002") throw err;
+    const winner = await existingSession(actor, b.idempotencyKey);
+    if (!winner) throw err;
+    return { created: false, reason: "replayed" as const, session: await sessionView(winner) };
+  }
   return { created: true, session: await sessionView(s) };
 }
 

@@ -64,7 +64,9 @@ export const proposalInclude = {
     },
   },
   template: true,
-  owner: true,
+  // Only what serializeProposal reads (ownerName), never the whole User row with its
+  // avatarImage (§430).
+  owner: { select: { id: true, name: true, email: true } },
   // Linked Portal client — used to auto-fill the cover's "Client × Gitwork" logo when the
   // document is tied to a WorkspaceClient that already has a logo (falls back to the name).
   client: { select: { id: true, name: true, logoUrl: true } },
@@ -129,7 +131,7 @@ export interface SerializeProposalOptions {
 }
 
 /** Blank the money out of the costing section's data (keeps narrative copy + currency). */
-function blankCostingData(data: unknown): unknown {
+export function blankCostingData(data: unknown): unknown {
   if (!data || typeof data !== "object") return data;
   return {
     ...(data as Record<string, unknown>),

@@ -2,7 +2,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { requireAuthedUser } from "@/server/auth/effective-user";
 import { addWikiLink, listWikiLinks } from "@/server/wiki-links";
 import { wikiLinkInputSchema } from "@/server/validators";
-import { assertClientWriter } from "@/server/client-write-access";
+import { assertClientReader, assertClientWriter } from "@/server/client-write-access";
 
 export const dynamic = "force-dynamic";
 
@@ -11,6 +11,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ slug: st
   try {
     const user = await requireAuthedUser(req);
     const { slug } = await params;
+    await assertClientReader(req, slug); // §430: only someone who can open this client
     return apiOk(await listWikiLinks(user, slug));
   } catch (e) {
     return fromError(e);

@@ -14,6 +14,13 @@ declare module "next-auth" {
       sessionVersion?: number;
     } & DefaultSession["user"];
   }
+
+  /** What a provider's `authorize` may hand the edge `jwt` callback (auth.config.ts). */
+  interface User {
+    role?: string;
+    permissions?: string[];
+    remember?: boolean;
+  }
 }
 
 // ════════════════════════════════════════════════════════════════════════════

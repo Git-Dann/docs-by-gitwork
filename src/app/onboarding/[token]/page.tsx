@@ -1,4 +1,6 @@
+import { headers } from "next/headers";
 import { notFound } from "next/navigation";
+import { isUnfurlBot } from "@/lib/unfurl-bots";
 import type { Metadata } from "next";
 import {
   getOnboardingByTokenPublic,
@@ -28,6 +30,8 @@ export async function generateMetadata({ params }: { params: Promise<{ token: st
     description,
     openGraph: { title, description, siteName: company, type: "website" },
     twitter: { card: "summary_large_image", title, description },
+    // §430: the URL token is the credential; never index it.
+    robots: { index: false, follow: false },
   };
 }
 
@@ -41,8 +45,11 @@ export default async function OnboardingPage({
   if (!session) notFound();
 
   // Record the first open (best-effort; never blocks render) so Portal can show
-  // whether the client has opened the link.
-  await recordOnboardingFirstView(token);
+  // whether the client has opened the link. Not for Slack/Teams/WhatsApp previewing the pasted
+  // link: that marked it opened before the client had seen it (§430).
+  if (!isUnfurlBot((await headers()).get("user-agent"))) {
+    await recordOnboardingFirstView(token);
+  }
 
   const { identity } = await loadWorkspaceBrand(await onboardingWorkspaceIdByToken(token));
   return (

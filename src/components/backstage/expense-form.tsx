@@ -12,6 +12,7 @@ import { useBackstageAccess } from "@/components/backstage/access";
 import { BackstageModal } from "@/components/backstage/modal";
 import { Button } from "@/components/ui/button";
 import type { ExpenseCategory } from "@/types/backstage";
+import { localToday } from "@/lib/my-work/views";
 
 const CATEGORIES: Array<{ value: ExpenseCategory; label: string }> = [
   { value: "TRAVEL", label: "Travel" },
@@ -33,7 +34,8 @@ const COMPRESSION_OPTS: Parameters<typeof imageCompression>[1] = {
 };
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  // §430: the person's own calendar day, not UTC's (which is yesterday before 1am in BST).
+  return localToday();
 }
 
 export function ExpenseForm({

@@ -3,6 +3,12 @@ import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import {
+  assertCan,
+  canManageCode,
+  canViewRates,
+  getEffectiveUserOrNull,
+} from "@/server/auth/effective-user";
+import {
   clampScore,
   codeClearDetailInclude,
   computeOverallScore,
@@ -103,6 +109,9 @@ function inferIdentityConfidence(run: {
 
 export async function POST(_request: NextRequest, context: RouteContext) {
   try {
+    // §430: applying an analysis rewrites the score draft and profile, gated like the run itself.
+    const effective = await getEffectiveUserOrNull(_request);
+    assertCan(effective, canManageCode, "apply a GitHub analysis");
     const { workspace, user } = await requestActor(_request);
     const { id, runId } = await context.params;
     const candidate = await prisma.candidate.findFirst({
@@ -223,7 +232,8 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     }
 
     return apiOk({
-      candidate: serializeCandidateDetails(refreshed),
+      // §430: rates blanked without `code.viewRates`, as GET (API_KEY-only → full).
+      candidate: serializeCandidateDetails(refreshed, { canViewRates: effective ? canViewRates(effective) : true }),
       run: normalizeGitHubAnalysisRun(run),
     });
   } catch (error) {

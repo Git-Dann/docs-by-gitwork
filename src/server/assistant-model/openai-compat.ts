@@ -252,7 +252,7 @@ export async function openAiCompatStep(flavour: Flavour, apiKey: string, args: S
   let finish: string | null = null;
   let usage: OpenAI.CompletionUsage | undefined;
   let model = args.model;
-  const calls = new Map<number, CallParts>();
+  const calls = toolCallCollector();
   for await (const chunk of stream) {
     if (chunk.model) model = chunk.model;
     if (chunk.usage) usage = chunk.usage;
@@ -264,17 +264,65 @@ export async function openAiCompatStep(flavour: Flavour, apiKey: string, args: S
       args.onText(d.content);
     }
     if (d.refusal) refusal += d.refusal;
-    for (const tc of d.tool_calls ?? []) {
-      const slot = calls.get(tc.index) ?? { name: "", arguments: "" };
-      if (tc.id) slot.id = tc.id;
+    for (const tc of d.tool_calls ?? []) calls.add(tc);
+    if (choice.finish_reason) finish = choice.finish_reason;
+  }
+  return { ...toBlocks(text, calls.calls(), finish, refusal || null), usage: usageFromOpenAI(usage), model, provider };
+}
+
+/** One streamed tool-call delta, as OpenAI or Gemini's compatibility layer sends it. */
+export interface ToolCallDelta {
+  index?: number;
+  id?: string;
+  function?: { name?: string; arguments?: string };
+}
+
+/**
+ * Puts streamed tool calls back together (§430). OpenAI numbers each call's pieces with `index`;
+ * Gemini can leave `index` out (or repeat it), which used to merge parallel calls into one with
+ * glued-together arguments. A piece goes to: its `index`'s call, unless it carries a new id (then
+ * a new call); else its id's call (a new id is a new call); else the call before it.
+ */
+export function toolCallCollector() {
+  const slots: Array<CallParts & { index?: number }> = [];
+  const byIndex = new Map<number, number>();
+  const byId = new Map<string, number>();
+  const open = (index: number | undefined) => {
+    slots.push({ name: "", arguments: "", ...(index !== undefined ? { index } : {}) });
+    return slots.length - 1;
+  };
+  return {
+    add(tc: ToolCallDelta) {
+      const index = typeof tc.index === "number" ? tc.index : undefined;
+      let at: number | undefined;
+      if (tc.id && byId.has(tc.id)) at = byId.get(tc.id);
+      else if (index !== undefined && byIndex.has(index)) {
+        at = byIndex.get(index)!;
+        // The same index under a different id is a second call, not more of the first.
+        if (tc.id && slots[at].id && slots[at].id !== tc.id) at = undefined;
+      } else if (index === undefined && !tc.id && slots.length) at = slots.length - 1;
+      if (at === undefined) at = open(index);
+      if (index !== undefined) byIndex.set(index, at);
+      const slot = slots[at];
+      if (tc.id) {
+        slot.id = tc.id;
+        byId.set(tc.id, at);
+      }
       if (tc.function?.name) slot.name += tc.function.name;
       if (tc.function?.arguments) slot.arguments += tc.function.arguments;
       const extra = (tc as { extra_content?: unknown }).extra_content;
       if (extra) slot.extra = extra;
-      calls.set(tc.index, slot);
-    }
-    if (choice.finish_reason) finish = choice.finish_reason;
-  }
-  const ordered = [...calls.entries()].sort((a, b) => a[0] - b[0]).map(([, c]) => c);
-  return { ...toBlocks(text, ordered, finish, refusal || null), usage: usageFromOpenAI(usage), model, provider };
+    },
+    /** The calls in the order they were made (by index where every piece had one). */
+    calls(): CallParts[] {
+      const ordered = slots.every((s) => s.index !== undefined)
+        ? [...slots].sort((a, b) => a.index! - b.index!)
+        : slots;
+      return ordered.map((s) => {
+        const { index, ...c } = s;
+        void index;
+        return c;
+      });
+    },
+  };
 }

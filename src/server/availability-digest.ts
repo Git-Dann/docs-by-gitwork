@@ -12,6 +12,7 @@ import {
   type DigestMode,
 } from "@/lib/availability-digest-format";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { isNonWorkingDay } from "@/server/backstage-holidays";
 
 const BOOTSTRAP_USER_EMAIL = "owner@gitwork.io";
 
@@ -55,11 +56,16 @@ export async function buildAvailabilityDigest(
 }
 
 // Cron entry: post the digest for every workspace that has a digest channel
-// configured. Monday → weekly roll-up; other weekdays → today; weekends skipped.
+// configured. Monday (or the week's first working day) → weekly roll-up; other weekdays →
+// today; weekends and bank holidays skipped.
 export async function runAvailabilityDigest(ref = new Date()): Promise<{ posted: number }> {
   const dow = ref.getUTCDay();
-  if (dow === 0 || dow === 6) return { posted: 0 }; // no weekend posts
-  const mode: DigestMode = dow === 1 ? "weekly" : "daily";
+  // No posts on a weekend or an England & Wales bank holiday (§430): it posted on Christmas Day.
+  if (isNonWorkingDay(ref, "GB")) return { posted: 0 };
+  // The week's roll-up goes out on its first working day, so a bank-holiday Monday moves it to
+  // Tuesday rather than skipping it.
+  const yesterday = new Date(ref.getTime() - 86_400_000);
+  const mode: DigestMode = dow === 1 || (dow === 2 && isNonWorkingDay(yesterday, "GB")) ? "weekly" : "daily";
 
   const workspaces = await prisma.workspace.findMany({
     // A suspended business gets no posts (§368).
@@ -74,15 +80,18 @@ export async function runAvailabilityDigest(ref = new Date()): Promise<{ posted:
 
   let posted = 0;
   for (const ws of workspaces) {
-    const token = getSlackBotToken(ws);
-    if (!token || !ws.availabilityDigestChannelId) continue;
-    const text = await buildAvailabilityDigest(ws.id, mode, ref);
-    if (!text) continue;
+    // All of one workspace's work inside its own try (§430): a bad stored token or a failed
+    // query used to throw out of the loop, so every workspace after it got no post.
     try {
+      const token = getSlackBotToken(ws);
+      if (!token || !ws.availabilityDigestChannelId) continue;
+      const text = await buildAvailabilityDigest(ws.id, mode, ref);
+      if (!text) continue;
       const res = await postMessage(token, { channel: ws.availabilityDigestChannelId, text });
       if (res.ok) posted += 1;
-    } catch {
-      // Skip this workspace on a network error; next run retries.
+    } catch (err) {
+      // Skip this workspace; next run retries.
+      console.warn(`[availability-digest] ${ws.id}: ${err instanceof Error ? err.message : String(err)}`);
     }
   }
   return { posted };

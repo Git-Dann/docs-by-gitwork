@@ -69,6 +69,25 @@ export function Field({
 // input to type; a drag past a few px takes over and scrubs instead.
 const SCRUB_PX_PER_STEP = 4;
 
+/** A typed number's draft, parsed for committing: clamped into range (rounded too if asked), or
+ *  null when the field is empty or not a number, which means "keep the old value". */
+export function commitNumberDraft(draft: string, min: number, max: number, opts?: { round?: boolean }): number | null {
+  if (draft.trim() === "") return null;
+  const n = Number(draft);
+  if (!Number.isFinite(n)) return null;
+  const v = opts?.round ? Math.round(n) : n;
+  return Math.min(max, Math.max(min, v));
+}
+
+/** The number to show live while someone is still typing: only a value already in range. Clamping
+ *  each keystroke turned "24" in a min-8 field into 84 (the "2" became 8 and the 4 was appended),
+ *  and an emptied field snapped straight back to the minimum. */
+export function liveNumberDraft(draft: string, min: number, max: number): number | null {
+  if (draft.trim() === "") return null;
+  const n = Number(draft);
+  return Number.isFinite(n) && n >= min && n <= max ? n : null;
+}
+
 export function FieldInput({
   value,
   onChange,
@@ -88,6 +107,8 @@ export function FieldInput({
 }) {
   const inputRef = useRef<HTMLInputElement>(null);
   const drag = useRef<{ x: number; v: number; active: boolean } | null>(null);
+  // What is typed, kept as text while the field has focus; clamped and committed on blur or Enter.
+  const [draft, setDraft] = useState<string | null>(null);
 
   const clampSnap = (v: number) => {
     const c = Math.min(max, Math.max(min, v));
@@ -139,13 +160,23 @@ export function FieldInput({
       <input
         ref={inputRef}
         type="number"
-        value={Number.isInteger(value) ? value : Number(value.toFixed(3))}
+        value={draft ?? (Number.isInteger(value) ? value : Number(value.toFixed(3)))}
         min={min}
         max={max}
         step={step}
         onChange={(e) => {
-          const n = Number(e.target.value);
-          if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+          setDraft(e.target.value);
+          const live = liveNumberDraft(e.target.value, min, max);
+          if (live !== null) onChange(live);
+        }}
+        onBlur={() => {
+          if (draft === null) return;
+          const n = commitNumberDraft(draft, min, max);
+          if (n !== null && n !== value) onChange(n);
+          setDraft(null);
+        }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") e.currentTarget.blur();
         }}
         onFocus={(e) => e.currentTarget.select()}
         className="min-w-0 flex-1 cursor-ew-resize bg-transparent text-[14px] tabular-nums text-[var(--text-1)] outline-none focus:cursor-text [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none"
@@ -181,17 +212,29 @@ export function NumberInput({
   min?: number;
   max?: number;
 }) {
+  // Same draft-then-commit as FieldInput: with min 100, clamping per keystroke made it impossible to
+  // type 1080 (the "1" snapped to 100 straight away).
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <input
       type="number"
       className="app-input w-full"
-      value={value}
+      value={draft ?? value}
       min={min}
       max={max}
       onChange={(e) => {
-        const n = Number(e.target.value);
-        if (Number.isFinite(n))
-          onChange(Math.min(max, Math.max(min, Math.round(n))));
+        setDraft(e.target.value);
+        const live = liveNumberDraft(e.target.value, min, max);
+        if (live !== null) onChange(Math.round(live));
+      }}
+      onBlur={() => {
+        if (draft === null) return;
+        const n = commitNumberDraft(draft, min, max, { round: true });
+        if (n !== null && n !== value) onChange(n);
+        setDraft(null);
+      }}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") e.currentTarget.blur();
       }}
     />
   );

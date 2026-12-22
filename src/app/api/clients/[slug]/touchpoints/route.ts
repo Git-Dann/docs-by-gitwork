@@ -1,6 +1,6 @@
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { addClientTouchpoint, listClientTouchpoints } from "@/server/clients";
+import { addClientTouchpoint, isLeadHiddenFrom, listClientTouchpoints } from "@/server/clients";
 import { touchpointCreateSchema } from "@/server/validators";
 import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { assertClientAccessBySlug } from "@/server/client-assignments";
@@ -16,8 +16,12 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { slug } = await context.params;
-    await assertClientAccessBySlug(await getEffectiveUserOrNull(request), slug);
-    const touchpoints = await listClientTouchpoints(await workspaceIdForRequest(request), slug);
+    const user = await getEffectiveUserOrNull(request);
+    await assertClientAccessBySlug(user, slug);
+    const workspaceId = await workspaceIdForRequest(request);
+    // §430: a lead's activity log is Super-Admin-only, like the lead itself.
+    if (await isLeadHiddenFrom(user, workspaceId, slug)) return apiError("Client not found", 404);
+    const touchpoints = await listClientTouchpoints(workspaceId, slug);
     if (!touchpoints) return apiError("Client not found", 404);
     return apiOk({ touchpoints });
   } catch (error) {

@@ -22,6 +22,11 @@ export async function POST(
     const existing = await getPulseScan(scanId, workspaceId);
     if (!existing) return apiError("Scan not found.", 404);
     if (existing.status === "RUNNING") return apiError("Scan is still running.", 409);
+    // Only a completed scan has checks to re-analyse. A FAILED one used to reach
+    // reanalysePulseScan, throw a plain Error, and surface as a 500 plus an ops alert.
+    if (existing.status !== "COMPLETED") {
+      return apiError("Only a completed scan can be re-analysed. Retry the scan first.", 409);
+    }
 
     const body = await request.json().catch(() => ({})) as Record<string, unknown>;
     const context = typeof body.context === "string" ? body.context.trim() : undefined;

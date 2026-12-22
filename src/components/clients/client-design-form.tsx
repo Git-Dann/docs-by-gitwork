@@ -86,7 +86,6 @@ export function ClientDesignFormModal({
                     onChange={(e) => set("name", e.target.value)}
                     className="app-input"
                     placeholder="Main App Design"
-                    // eslint-disable-next-line jsx-a11y/no-autofocus
                     autoFocus
                   />
                 </label>

@@ -16,8 +16,8 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { requireDocumentInWorkspace } from "@/server/documents-scope";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { requireViewableDocument } from "@/server/documents-load";
+import { canUseBusinessSuite, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -26,7 +26,11 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    await requireViewableDocument(id, user);
+    // A viewer's IP and a signing event's metadata are for Admins and Super Admins, the same bar
+    // as the per-page analytics in [id]/analytics (§338, §430). A workspace API key sees all.
+    const showVisitorDetail = !user || canUseBusinessSuite(user);
 
     const doc = await prisma.document.findUnique({
       where: { id },
@@ -43,8 +47,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
           id: true,
           createdAt: true,
           ip: true,
-          userAgent: true,
-          referer: true,
           origin: true,
           signer: { select: { name: true, role: true } },
         },
@@ -135,7 +137,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         origin: v.origin,
         signerName: v.signer?.name ?? null,
         signerRole: v.signer?.role ?? null,
-        ip: v.ip,
+        ip: showVisitorDetail ? v.ip : null,
       })),
       ...sigEvents.map<FeedItem>((e) => ({
         kind: "SIGNATURE_EVENT",
@@ -144,8 +146,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
         eventKind: e.kind,
         signerName: e.signer?.name ?? null,
         signerRole: e.signer?.role ?? null,
-        ip: e.ip,
-        metadata: e.metadata,
+        ip: showVisitorDetail ? e.ip : null,
+        metadata: showVisitorDetail ? e.metadata : null,
       })),
       ...comments.map<FeedItem>((c) => ({
         kind: "COMMENT",

@@ -206,3 +206,28 @@ describe("frame-ancestors — X-Frame-Options already restricts framing", () => 
     }
   });
 });
+
+// §430: two CSP headers arrive joined with ", ". The second policy's frame-ancestors
+// was swallowed into the first policy's default-src, so a page refusing every framer
+// was WARNed for having no frame-ancestors.
+describe("csp_frame_ancestors reads each policy of a joined CSP header (§430)", () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it("PASSes when the second of two joined policies restricts framing", async () => {
+    vi.stubGlobal("fetch", doh({}));
+    const headers = { "content-security-policy": "default-src 'self', frame-ancestors 'none'" };
+    expect(find(await runSecurityExtended(context("example.com", headers)), "csp_frame_ancestors")?.status).toBe("PASS");
+  });
+
+  it("PASSes when one policy is permissive and another restricts (every enforced policy applies)", async () => {
+    vi.stubGlobal("fetch", doh({}));
+    const headers = { "content-security-policy": "frame-ancestors *, frame-ancestors 'self'" };
+    expect(find(await runSecurityExtended(context("example.com", headers)), "csp_frame_ancestors")?.status).toBe("PASS");
+  });
+
+  it("still WARNs when every joined policy is permissive", async () => {
+    vi.stubGlobal("fetch", doh({}));
+    const headers = { "content-security-policy": "default-src 'self', frame-ancestors https:" };
+    expect(find(await runSecurityExtended(context("example.com", headers)), "csp_frame_ancestors")?.status).toBe("WARN");
+  });
+});
