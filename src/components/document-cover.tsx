@@ -97,6 +97,13 @@ export interface DocumentCoverProps {
    *  for a Gitwork-branded cover (see LogoQuickSwap in cover-editor.tsx / settings-panel.tsx). */
   logoUrl?: string;
   /**
+   * The business whose cover this is, when it isn't Gitwork (§427). The default "gitwork" theme
+   * prints a mono wordmark and a round mark; without this they read "Gitwork." and Gitwork's G,
+   * which is right for Gitwork and nobody else. With it, the wordmark is this name and the mark is
+   * `logoUrl` in the disc (or the name's initial when there's no logo of the business's own).
+   */
+  brandName?: string;
+  /**
    * `print` produces a full-page A4 cover (min-height: 100vh, full padding, page-break-after).
    * `screen` is a more compact card for web preview.
    * Default: `print`.
@@ -337,6 +344,7 @@ export function DocumentCover({
   callout,
   dated,
   logoUrl = "/foundry-logo.svg",
+  brandName,
   variant = "print",
   watermark,
   watermarkTone = "neutral",
@@ -356,6 +364,9 @@ export function DocumentCover({
 }: DocumentCoverProps) {
   const isPrint = variant === "print";
   const isGitwork = docTheme === "gitwork";
+  // Gitwork's covers pass no brandName and print exactly what they always have.
+  const wordmarkName = brandName?.trim() || "Gitwork";
+  const businessLogo = brandName?.trim() && logoUrl && logoUrl !== "/foundry-logo.svg" ? logoUrl : "";
   const callTone = callout ? TONE_PALETTE[callout.tone ?? "neutral"] : null;
   const watermarkAlpha = watermarkTone === "danger" ? "0.13" : watermarkTone === "warning" ? "0.14" : "0.10";
 
@@ -553,7 +564,7 @@ export function DocumentCover({
                 whiteSpace: "nowrap",
               }}
             >
-              Gitwork<span style={{ color: accent }}>.</span>
+              {wordmarkName}<span style={{ color: accent }}>.</span>
             </span>
             {classification && classification.length ? (
               <div style={{ display: "flex", flexDirection: "column", gap: 4, textAlign: "right" }}>
@@ -714,7 +725,7 @@ export function DocumentCover({
                     color: ink,
                   }}
                 >
-                  Gitwork<span style={{ color: accent }}>.</span>
+                  {wordmarkName}<span style={{ color: accent }}>.</span>
                 </span>
               </div>
             ) : null}
@@ -910,7 +921,11 @@ export function DocumentCover({
                 {/* The CIRCULAR mark. This was an inlined rounded-square copy of `GitworkMark`,
                     which the gap analysis found disagrees with both references — the brand mark is
                     a disc. Using the shared component means there is now exactly one G. mark. */}
-                <GitworkMark size={36} />
+                {brandName?.trim() ? (
+                  <BusinessMark name={brandName.trim()} logoUrl={businessLogo} ink={ink} panel={panel} />
+                ) : (
+                  <GitworkMark size={36} />
+                )}
                 {/* ONE line, dot-separated — not a stacked column.
                     Two mono lines stacked read as an address block and pull the eye down into the
                     page edge; the letterhead is one statement, so it sits on one line and uses the
@@ -1853,5 +1868,35 @@ export function DocumentVersionChip({
         {status}
       </span>
     </div>
+  );
+}
+
+/** The cover's round mark for a business that isn't Gitwork: its logo, or its initial (§427). */
+function BusinessMark({ name, logoUrl, ink, panel }: { name: string; logoUrl: string; ink: string; panel: string }) {
+  return (
+    <span
+      aria-hidden="true"
+      style={{
+        display: "inline-flex",
+        width: 36,
+        height: 36,
+        flexShrink: 0,
+        alignItems: "center",
+        justifyContent: "center",
+        overflow: "hidden",
+        borderRadius: "9999px",
+        background: logoUrl ? "#FFFFFF" : panel,
+        color: ink,
+        fontWeight: 600,
+        fontSize: 15,
+      }}
+    >
+      {logoUrl ? (
+        // eslint-disable-next-line @next/next/no-img-element -- a business's uploaded logo
+        <img src={logoUrl} alt="" width={28} height={28} style={{ width: 28, height: 28, objectFit: "contain" }} />
+      ) : (
+        (name[0] ?? "").toUpperCase()
+      )}
+    </span>
   );
 }

@@ -134,7 +134,13 @@ export default async function ConsentPage({
             // eslint-disable-next-line @next/next/no-img-element
             <img src={client.logoUri} alt="" className="h-10 w-10 shrink-0 rounded-md object-contain" width={40} height={40} />
           ) : (
-            <div aria-hidden className="h-10 w-10 shrink-0 rounded-md bg-[var(--surface-2)]" />
+            // No logo registered: the app's initial, so the pair never shows an empty box.
+            <div
+              aria-hidden
+              className="flex h-10 w-10 shrink-0 items-center justify-center rounded-md bg-[var(--surface-2)] text-base font-semibold text-[var(--text-2)]"
+            >
+              {(client.clientName.trim()[0] ?? "?").toUpperCase()}
+            </div>
           )}
         </div>
 

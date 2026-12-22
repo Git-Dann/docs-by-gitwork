@@ -302,7 +302,8 @@ export function PagedDocument({
   // unchanged). A white-label / demo workspace can blank it, so the header shows the client only.
   const branding = useWorkspaceBranding().data;
   const identity = useWorkspaceIdentity();
-  const agencyLabel = branding?.companyName ?? "GITWORK";
+  // A business without a letterhead name gets its own name, never Gitwork's (§427).
+  const agencyLabel = branding?.companyName ?? (identity.isGitwork ? "GITWORK" : identity.companyName.toUpperCase());
   // Per the reference NDA: header = `GITWORK.` wordmark (left) + `DOC TYPE · DOC NUMBER` (right);
   // footer = the company legal line (left) + `PAGE n OF N` (right). The wordmark carries the brand
   // period, so it reads as the mark rather than a bare word.

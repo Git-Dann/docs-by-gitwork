@@ -472,6 +472,8 @@ export const coverSection = defineSection<CoverSectionData>({
           companyFooter={companyFooter}
           parties={showElement("parties") && coverParties.length ? coverParties : undefined}
           logoUrl={brandLogoUrl}
+          // A business's own name on the wordmark and mark (§427); Gitwork passes none.
+          brandName={identity.isGitwork ? undefined : identity.companyName}
           boldPalette="navy"
           coBrand={
             data.brandLockup === "CLIENT_X_GITWORK" &&

@@ -18,18 +18,15 @@ folder's `screenshots/`, made by `scripts/marketplace-screenshots.ts` (see the t
 
 Captured from a local Foundry with the invented Demo Co data (December 2026):
 
-| Folder | Captured | Still to take |
+| Folder | Captured, in upload order | Still to take by hand |
 |---|---|---|
-| `claude/screenshots/` | consent screen, connectors page | optional: Claude answering from Foundry (take in claude.ai once connected) |
-| `chatgpt/screenshots/` | consent screen, connectors page | optional: ChatGPT answering from Foundry |
-| `slack/screenshots/` (1600×1000) | support page | HQ, a client page, Settings → Integrations, and a standup card in Slack |
-| `google-workspace/screenshots/` (1280×800) | support page | HQ (with the calendar card), a client page, a document, Settings → Integrations |
+| `claude/screenshots/` (1280×800) | consent screen, connectors page, HQ | optional: Claude answering from Foundry (take in claude.ai once connected) |
+| `chatgpt/screenshots/` (1280×800) | consent screen, connectors page, HQ | optional: ChatGPT answering from Foundry |
+| `slack/screenshots/` (1600×1000) | HQ, a client page, Settings → Integrations, support page | a standup card in Slack itself |
+| `google-workspace/screenshots/` (1280×800) | HQ, a client page, a document, Settings → Integrations, a Pulse scan, support page | none |
 
-The in-app screens could not be captured here: under `next dev` the server restarts itself for
-memory every few pages and the app pages come back blank, and a production build wasn't
-allowed on this machine. To take them, sign in to the **Foundry Review** business on production
-at the size in the table (browser window, device pixel ratio 1), or run the script against a
-local `next start`:
+All were taken from a production build (`next start`) against a scratch database. To take them
+again after the UI changes, follow the steps at the top of `scripts/marketplace-screenshots.ts`:
 
 ```bash
 npx tsx scripts/marketplace-screenshots.ts --base http://localhost:3000
