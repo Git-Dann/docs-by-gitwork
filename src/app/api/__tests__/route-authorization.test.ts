@@ -220,8 +220,8 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
   {
     prefix: "signup/",
     api: "/api/signup",
-    why: "Public sign-up (§272). A 404 unless SIGNUP_ENABLED and both Stripe secrets are set; rate limited per IP, with a honeypot and Turnstile. It only creates a business once a single-use emailed token is presented with the password chosen at the start.",
-    proof: /signupEnabled|assertWithinRateLimit|completeSignup/,
+    why: "Public sign-up (§272). A 404 unless SIGNUP_ENABLED and both Stripe secrets are set; rate limited per IP, with a honeypot and Turnstile. It only creates a business once a single-use emailed token is presented with the password chosen at the start. Sign up with Google (§424) creates one only from a single-use state matching this browser's cookie and a Google ID token carrying our nonce and a verified email.",
+    proof: /signupEnabled|assertWithinRateLimit|completeSignup|finishGoogleSignup/,
   },
   {
     prefix: "integration-connect/",

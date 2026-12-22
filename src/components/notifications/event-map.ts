@@ -61,6 +61,7 @@ export const EVENT_META: Record<NotificationEvent, EventMeta> = {
   "team.message": { icon: ChatBubbleLeftEllipsisIcon, label: "Message" },
   "system.ops_alert": { icon: ExclamationTriangleIcon, label: "Platform" },
   "ai.budget_alert": { icon: ExclamationTriangleIcon, label: "AI budget" },
+  "integrations.needs_reconnect": { icon: ExclamationTriangleIcon, label: "Connections" },
 };
 
 export function eventMeta(event: NotificationEvent): EventMeta {

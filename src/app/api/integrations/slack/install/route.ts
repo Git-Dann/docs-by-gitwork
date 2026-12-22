@@ -8,7 +8,7 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
-import { OAUTH_COOKIES, OAUTH_STATE_MINUTES, appBase, startOAuthState } from "@/server/connections/oauth-state";
+import { OAUTH_COOKIES, OAUTH_STATE_MINUTES, appBase, connectFrom, startOAuthState } from "@/server/connections/oauth-state";
 import { SlackInstallError, assertSlackInstallAllowed, slackAuthorizeUrl } from "@/server/slack/oauth";
 import { fromError } from "@/lib/api-response";
 
@@ -27,7 +27,14 @@ export async function GET(req: NextRequest) {
       if (err instanceof SlackInstallError) return back(`slack_error=${encodeURIComponent(err.message)}`);
       throw err;
     }
-    const state = await startOAuthState({ provider: "slack", workspaceId: user.workspaceId, userId: user.id, payload: { replace } });
+    // `from=welcome` brings them back to the welcome page when it's done (§424).
+    const from = connectFrom(req.nextUrl.searchParams.get("from"));
+    const state = await startOAuthState({
+      provider: "slack",
+      workspaceId: user.workspaceId,
+      userId: user.id,
+      payload: from ? { replace, from } : { replace },
+    });
     const res = NextResponse.redirect(slackAuthorizeUrl(state));
     const cookie = OAUTH_COOKIES.slack;
     res.cookies.set(cookie.name, state, {

@@ -42,6 +42,8 @@ export async function saveConnection(input: ConnectionWrite): Promise<WorkspaceC
     connectedAt: now,
     lastCheckedAt: now,
     lastError: input.lastError ?? null,
+    // Connected again: a later break alerts the business's Super Admins once more (§424).
+    alertedAt: null,
   } as const;
   const existing = await connectionRow(input.workspaceId, input.provider);
   const row = existing

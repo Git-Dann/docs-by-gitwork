@@ -4,6 +4,10 @@
  * /app/welcome (CLAUDE.md §274): a new business's first run, as six numbered cards. Each shows
  * done or not from real data (/api/workspace/welcome, built on src/lib/getting-started.ts),
  * and each can be skipped: nothing here blocks the next card or the rest of the app.
+ *
+ * The connect and AI steps are the same cards as Settings → Connections (§424), so a person
+ * connects Slack, Google, GitHub or an AI key right here, and a Slack or Google round trip comes
+ * back to this page.
  */
 
 import Link from "next/link";
@@ -17,6 +21,10 @@ import { buttonStyles } from "@/components/ui/button-styles";
 import { CompactBrandingFields } from "@/components/settings/branding-card";
 import type { WelcomeStep, WelcomeStepId } from "@/lib/getting-started";
 import { ROLES, canManageRole } from "@/types/auth";
+import { getConnectedServices } from "@/lib/connected-services-api";
+import { ConnectionCards } from "@/components/settings/connections/connection-cards";
+import { ReturnNotice, useReturnNotice } from "@/components/settings/connections/connections-page";
+import type { ConnectionCardId } from "@/lib/connection-cards";
 
 interface WelcomeState {
   businessName: string;
@@ -30,6 +38,7 @@ interface WelcomeState {
 }
 
 const STATE_KEY = ["workspace", "welcome"] as const;
+const SERVICES_KEY = ["settings", "connected-services"] as const;
 const INTEGRATIONS = "/app/settings/integrations";
 
 async function post<T>(body: Record<string, unknown>): Promise<T> {
@@ -50,7 +59,9 @@ export function WelcomeFlow() {
   const refresh = () => {
     void queryClient.invalidateQueries({ queryKey: STATE_KEY });
     void queryClient.invalidateQueries({ queryKey: ["workspace", "getting-started"] });
+    void queryClient.invalidateQueries({ queryKey: SERVICES_KEY });
   };
+  const notice = useReturnNotice();
   const settle = useMutation({
     mutationFn: (action: "complete" | "dismiss") => post<{ ok: true }>({ action }),
     onSuccess: () => {
@@ -79,6 +90,8 @@ export function WelcomeFlow() {
         ) : null}
       </div>
 
+      <ReturnNotice notice={notice} />
+
       <StepCard n={1} title="Welcome" done={done("welcome")}>
         <p className="text-sm leading-6 text-[var(--text-2)]">
           Foundry is where {data.businessName} runs its client work: your clients and their projects, the tasks
@@ -96,21 +109,11 @@ export function WelcomeFlow() {
       </StepCard>
 
       <StepCard n={4} title="Connect your tools" done={done("tools")}>
-        <ul className="divide-y divide-[var(--border-2)]">
-          <ToolRow name="Slack" line="Updates and Dispatch in your own Slack, with Add to Slack." />
-          <ToolRow name="Google" line="Each person connects their own calendar, with Connect Google." />
-          <ToolRow name="GitHub" line="A token, so code and releases can be read." />
-        </ul>
+        <WelcomeConnections only={["slack", "google", "github"]} onChanged={refresh} />
       </StepCard>
 
       <StepCard n={5} title="Turn on AI" done={done("ai")}>
-        <p className="text-sm leading-6 text-[var(--text-2)]">
-          AI features (writing proposals, summarising calls, Dispatch) stay off until you add a key from
-          Anthropic, OpenAI or Google. You pay that provider directly.
-        </p>
-        <Link href={INTEGRATIONS} className={cn(buttonStyles({ variant: "secondary", size: "sm" }), "mt-3")}>
-          Add an AI key
-        </Link>
+        <WelcomeConnections only={["ai"]} onChanged={refresh} />
       </StepCard>
 
       <StepCard n={6} title="Your first client" done={done("client")}>
@@ -166,18 +169,18 @@ function StepCard({ n, title, done, children }: { n: number; title: string; done
   );
 }
 
-function ToolRow({ name, line }: { name: string; line: string }) {
-  return (
-    <li className="flex flex-wrap items-center justify-between gap-2 py-2.5 first:pt-0 last:pb-0">
-      <div className="min-w-0">
-        <p className="text-sm font-medium text-[var(--text-1)]">{name}</p>
-        <p className="text-xs leading-5 text-[var(--text-3)]">{line}</p>
-      </div>
-      <Link href={INTEGRATIONS} className={buttonStyles({ variant: "secondary", size: "sm" })}>
-        Connect
+/** The Settings → Connections cards for one step; a link to Settings if they can't load. */
+function WelcomeConnections({ only, onChanged }: { only: readonly ConnectionCardId[]; onChanged: () => void }) {
+  const { data, isError } = useQuery({ queryKey: SERVICES_KEY, queryFn: getConnectedServices });
+  if (isError || (data && !data.extras)) {
+    return (
+      <Link href={INTEGRATIONS} className={cn(buttonStyles({ variant: "secondary", size: "sm" }))}>
+        Open Connections
       </Link>
-    </li>
-  );
+    );
+  }
+  if (!data?.extras) return <p className="text-sm text-[var(--text-3)]">Loading…</p>;
+  return <ConnectionCards services={data} extras={data.extras} onChanged={onChanged} only={only} from="welcome" />;
 }
 
 function InviteForm({ onInvited }: { onInvited: () => void }) {

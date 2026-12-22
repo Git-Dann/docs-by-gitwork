@@ -5,9 +5,10 @@
  * webhooks for other Slack workspaces) and outbound email. One integrations read feeds every
  * section; each section saves its own part and says so with a toast.
  *
- * A business other than Gitwork also gets "Connected services" (§273): its own Slack through the
- * shared Foundry app, Google per person and a GitHub token. Its Slack sections then show only the
- * channels and routing once Slack is added; Gitwork keeps its pasted app.
+ * A business other than Gitwork gets the Connections page instead (§424, connections-page.tsx):
+ * one card per service, then these same sections under "Advanced". Gitwork's layout below is
+ * unchanged, control for control. Until we know which it is, nothing is drawn, so a business never
+ * sees Gitwork's layout flash first; if that read fails, the layout below is shown, as before.
  *
  * The "Branded share domain" section (`custom-hostname-section.tsx`) is deliberately not
  * rendered: its instructions are for Vercel, which is retired, and following them breaks share
@@ -17,8 +18,8 @@
 import { useCallback, useEffect, useState } from "react";
 import { getIntegrations, type IntegrationsResponse } from "@/lib/api";
 import { Button } from "@/components/ui/button";
-import { ConnectedServicesSection } from "@/components/settings/connected-services";
 import { getConnectedServices, type ConnectedServicesResponse } from "@/lib/connected-services-api";
+import { ConnectionsPage } from "@/components/settings/connections/connections-page";
 import { AiProviderSection } from "./ai-provider-section";
 import { EmailSection } from "./email-section";
 import { GoogleWorkspaceSection } from "./google-workspace-section";
@@ -29,6 +30,7 @@ export function IntegrationsTab() {
   const [config, setConfig] = useState<IntegrationsResponse | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [services, setServices] = useState<ConnectedServicesResponse | null>(null);
+  const [servicesSettled, setServicesSettled] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -40,7 +42,10 @@ export function IntegrationsTab() {
   }, []);
 
   const loadServices = useCallback(() => {
-    getConnectedServices().then(setServices).catch(() => {});
+    getConnectedServices()
+      .then(setServices)
+      .catch(() => {})
+      .finally(() => setServicesSettled(true));
   }, []);
 
   const refreshServices = useCallback(() => {
@@ -53,7 +58,7 @@ export function IntegrationsTab() {
     loadServices();
   }, [load, loadServices]);
 
-  if (!config) {
+  if (!config || !servicesSettled) {
     return loadError ? (
       <div className="flex flex-wrap items-center gap-3">
         <p className="text-sm text-[var(--danger-500)]">Couldn&apos;t load integrations. {loadError}</p>
@@ -66,11 +71,21 @@ export function IntegrationsTab() {
     );
   }
 
+  // A business: the Connections page (§424). Gitwork never gets here (isGitwork, and no extras).
+  if (services && !services.isGitwork && services.extras) {
+    return (
+      <ConnectionsPage
+        config={config}
+        onSaved={setConfig}
+        services={{ ...services, extras: services.extras }}
+        onChanged={refreshServices}
+      />
+    );
+  }
+
   return (
     <div className="space-y-6">
       <AiProviderSection config={config} onSaved={setConfig} />
-      {/* A business's own Slack, Google and GitHub (§273). Gitwork keeps its own setup. */}
-      {services && !services.isGitwork ? <ConnectedServicesSection services={services} onChanged={refreshServices} /> : null}
       <GoogleWorkspaceSection config={config} onSaved={setConfig} />
       {/* Slack: Gitwork's pasted app, or a business's channels once it has added Slack. */}
       {!services || services.isGitwork ? (

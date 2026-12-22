@@ -9,14 +9,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { requireAuthedUser } from "@/server/auth/effective-user";
 import { assertNotGitworkGoogle } from "@/server/google-business-access";
-import { OAUTH_COOKIES, OAuthStateError, appBase, consumeOAuthState } from "@/server/connections/oauth-state";
+import { CONNECT_RETURN_PATHS, OAUTH_COOKIES, OAuthStateError, appBase, connectReturnPath, consumeOAuthState } from "@/server/connections/oauth-state";
 import { exchangeBusinessGoogleCode, saveBusinessGoogle } from "@/server/google-business-oauth";
 import { recordAuditEntry } from "@/server/audit-log";
 
 export const dynamic = "force-dynamic";
 
-function back(query: string) {
-  const res = NextResponse.redirect(`${appBase()}/app/settings/integrations?${query}`);
+function back(query: string, path: string = CONNECT_RETURN_PATHS.settings) {
+  const res = NextResponse.redirect(`${appBase()}${path}?${query}`);
   res.cookies.set(OAUTH_COOKIES.google.name, "", { path: OAUTH_COOKIES.google.path, maxAge: 0 });
   return res;
 }
@@ -34,7 +34,7 @@ export async function GET(req: NextRequest) {
   if (url.searchParams.get("error")) return back(`google_error=${encodeURIComponent("Google wasn't connected: access wasn't allowed.")}`);
 
   try {
-    const { workspaceId } = await consumeOAuthState({
+    const { workspaceId, payload } = await consumeOAuthState({
       provider: "google",
       state: url.searchParams.get("state"),
       cookie: req.cookies.get(OAUTH_COOKIES.google.name)?.value,
@@ -51,7 +51,7 @@ export async function GET(req: NextRequest) {
       target: user.id,
       metadata: { scopes: tokens.scopes },
     });
-    return back("google_connected=1");
+    return back("google_connected=1", connectReturnPath(payload));
   } catch (err) {
     if (err instanceof OAuthStateError) return back(`google_error=${encodeURIComponent(err.message)}`);
     console.error("[integrations] google callback failed", { error: (err as Error).message });

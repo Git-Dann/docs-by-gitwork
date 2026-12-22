@@ -370,6 +370,8 @@ model Workspace {
   onboardingDismissedAt       DateTime?
   /// The sample client the welcome page added, so it can be removed in one click.
   onboardingSampleClientId    String?
+  /// HQ's "Getting set up" checklist was dismissed (§424). Never read for Gitwork.
+  setupChecklistDismissedAt   DateTime?
   /// Suspended by a platform admin (§368): set, the business is refused everywhere the workspace
   /// gate applies (src/server/workspaces/gate.ts), its members see "This business is suspended",
   /// and its scheduled jobs skip it. Gitwork's workspace can never be suspended.
@@ -7772,6 +7774,9 @@ model WorkspaceConnection {
   connectedAt   DateTime?
   lastCheckedAt DateTime?
   lastError     String?                     @db.Text
+  /// When the business's Super Admins were told this connection needs reconnecting (§424).
+  /// Cleared when it is connected again, so a second break alerts once more.
+  alertedAt     DateTime?
   createdAt     DateTime                    @default(now())
   updatedAt     DateTime                    @updatedAt
 

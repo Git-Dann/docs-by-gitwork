@@ -7,13 +7,13 @@
  */
 import { NextRequest, NextResponse } from "next/server";
 import { assertAtLeastAdmin, requireAuthedUser } from "@/server/auth/effective-user";
-import { OAUTH_COOKIES, OAuthStateError, appBase, consumeOAuthState } from "@/server/connections/oauth-state";
+import { CONNECT_RETURN_PATHS, OAUTH_COOKIES, OAuthStateError, appBase, connectReturnPath, consumeOAuthState } from "@/server/connections/oauth-state";
 import { SlackInstallError, completeSlackInstall, exchangeSlackCode } from "@/server/slack/oauth";
 
 export const dynamic = "force-dynamic";
 
-function back(query: string) {
-  const res = NextResponse.redirect(`${appBase()}/app/settings/integrations?${query}`);
+function back(query: string, path: string = CONNECT_RETURN_PATHS.settings) {
+  const res = NextResponse.redirect(`${appBase()}${path}?${query}`);
   res.cookies.set(OAUTH_COOKIES.slack.name, "", { path: OAUTH_COOKIES.slack.path, maxAge: 0 });
   return res;
 }
@@ -44,7 +44,7 @@ export async function GET(req: NextRequest) {
     const replace = Boolean(payload && typeof payload === "object" && (payload as { replace?: unknown }).replace === true);
     const install = await exchangeSlackCode(code);
     await completeSlackInstall({ workspaceId, actorId: user.id, install, replace });
-    return back("slack_connected=1");
+    return back("slack_connected=1", connectReturnPath(payload));
   } catch (err) {
     const message = err instanceof OAuthStateError || err instanceof SlackInstallError ? err.message : "Couldn't finish adding Slack.";
     if (!(err instanceof OAuthStateError || err instanceof SlackInstallError)) {

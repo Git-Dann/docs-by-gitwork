@@ -18,7 +18,7 @@ import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { renderWelcomeEmail } from "@/server/welcome-email";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
-import { hasOwnBranding, welcomeSteps, type GettingStartedFacts, type WelcomeStep } from "@/lib/getting-started";
+import { hasOwnBranding, welcomeSteps, type GettingStartedFacts, type SetupFacts, type WelcomeStep } from "@/lib/getting-started";
 import { canOpenWelcome, onboardingEligible, offerWelcome, SAMPLE_PREFIX, WELCOME_PATH } from "@/lib/welcome";
 import { workspaceHasModule, resolveWorkspaceModules } from "@/lib/workspace-modules";
 import type { RoleId } from "@/types/auth";
@@ -82,6 +82,57 @@ export async function loadGettingStartedFacts(workspaceId: string, userId: strin
     clients,
     toolsConnected: Boolean(ws.slackBotTokenEncrypted || ws.slackBotToken) || googleConnected > 0 || githubConnected > 0,
   };
+}
+
+/** The facts behind HQ's "Getting set up" checklist (§424). */
+export async function loadSetupFacts(workspaceId: string, userId: string): Promise<SetupFacts> {
+  const ws = await prisma.workspace.findUniqueOrThrow({
+    where: { id: workspaceId },
+    select: {
+      slug: true,
+      branding: true,
+      setupChecklistDismissedAt: true,
+      slackBotToken: true,
+      slackBotTokenEncrypted: true,
+      modulesRestricted: true,
+      enabledModules: true,
+      disabledModules: true,
+    },
+  });
+  const [otherPeople, pendingInvites, clients, documents, googlePeople] = await Promise.all([
+    prisma.workspaceMember.count({ where: { workspaceId, userId: { not: userId }, ...ACTIVE_MEMBER } }),
+    prisma.workspaceInvite.count({ where: { workspaceId, status: "PENDING" } }),
+    prisma.workspaceClient.count({ where: { workspaceId } }),
+    prisma.document.count({ where: { workspaceId } }),
+    prisma.workspaceMember.count({
+      where: {
+        workspaceId,
+        ...ACTIVE_MEMBER,
+        user: { OR: [{ googleBusinessRefreshToken: { not: null } }, { googleOAuthRefreshToken: { not: null } }] },
+      },
+    }),
+  ]);
+  const modules = resolveWorkspaceModules(ws);
+  return {
+    isHome: ws.slug === HOME_WORKSPACE_SLUG,
+    dismissed: Boolean(ws.setupChecklistDismissedAt),
+    hasLogo: hasOwnBranding(ws.branding),
+    otherPeople,
+    pendingInvites,
+    slackConnected: Boolean(ws.slackBotTokenEncrypted || ws.slackBotToken),
+    googleConnected: googlePeople > 0,
+    clients,
+    documents,
+    hasClientsModule: workspaceHasModule("clients", modules),
+    hasDocsModule: workspaceHasModule("proposals", modules),
+  };
+}
+
+/** Dismiss HQ's "Getting set up" checklist for the whole business. Never Gitwork (404). */
+export async function dismissSetupChecklist(user: EffectiveUser): Promise<void> {
+  const ws = await prisma.workspace.findUnique({ where: { id: user.workspaceId }, select: { slug: true } });
+  if (!ws || ws.slug === HOME_WORKSPACE_SLUG) throw new NotFoundError();
+  await prisma.workspace.update({ where: { id: user.workspaceId }, data: { setupChecklistDismissedAt: new Date() } });
 }
 
 /** The welcome page's owner, or a 404: Gitwork and pre-existing workspaces never get past it. */

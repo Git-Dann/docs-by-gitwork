@@ -78,6 +78,9 @@ export const NOTIFICATION_EVENTS = [
   "system.ops_alert",
   // AI spend has crossed 50/80/95% of the budget in Dispatch → Settings (src/server/dispatch/assistant/budget.ts)
   "ai.budget_alert",
+  // A business's own Slack or GitHub stopped accepting Foundry's access: once per break, to its
+  // Super Admins (src/server/connections/health-alerts.ts, §424). Never Gitwork.
+  "integrations.needs_reconnect",
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
@@ -144,6 +147,9 @@ export const DEFAULT_EVENT_ROUTING: Record<NotificationEvent, NotificationChanne
   "system.ops_alert": ["inApp", "push"],
   // To Super Admins only (spend is theirs to see), once per level per budget period.
   "ai.budget_alert": ["inApp", "push"],
+  // In-app + push, and an email sent directly by the health check (the dispatcher's email channel
+  // is still deferred, so "email" is not listed here, or it would one day send twice).
+  "integrations.needs_reconnect": ["inApp", "push"],
   // Directed at one person, by name, in a conversation a client may be waiting on —
   // the same weight as being @mentioned on a task.
   "wiki.request_mention": ["inApp", "push"],
