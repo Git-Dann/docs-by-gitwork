@@ -120,38 +120,92 @@ function daysAgo(n: number): Date {
 
 // ─── Uptime + DTO ─────────────────────────────────────────────────────────────
 
-/** Uptime % over a window: (checks that were reachable) / (total). DEGRADED counts
+/** Uptime % from a window's counts: (checks that were reachable) / (total). DEGRADED counts
  *  as up (the service answered); UNKNOWN is ignored. Null when the window is empty. */
-async function uptimeForWindow(monitorId: string, since: Date): Promise<number | null> {
-  const [total, down] = await Promise.all([
-    prisma.wikiMonitorCheck.count({
-      where: { monitorId, checkedAt: { gte: since }, status: { not: "UNKNOWN" } },
+function uptimePercent(counts: { total: number; down: number } | undefined): number | null {
+  if (!counts || counts.total === 0) return null;
+  return Math.round(((counts.total - counts.down) / counts.total) * 1000) / 10; // one decimal place
+}
+
+/**
+ * Each monitor's non-UNKNOWN and DOWN check counts since `since`, in one groupBy for every
+ * monitor (§430) — the same two counts `uptimeForWindow` used to run per monitor.
+ */
+async function uptimeCounts(monitorIds: string[], since: Date): Promise<Map<string, { total: number; down: number }>> {
+  const rows = await prisma.wikiMonitorCheck.groupBy({
+    by: ["monitorId", "status"],
+    where: { monitorId: { in: monitorIds }, checkedAt: { gte: since }, status: { not: "UNKNOWN" } },
+    _count: { _all: true },
+  });
+  const out = new Map<string, { total: number; down: number }>();
+  for (const row of rows) {
+    const u = out.get(row.monitorId) ?? { total: 0, down: 0 };
+    u.total += row._count._all;
+    if (row.status === "DOWN") u.down += row._count._all;
+    out.set(row.monitorId, u);
+  }
+  return out;
+}
+
+/**
+ * Monitors as the wiki shows them, in the order given (§430).
+ *
+ * The uptime windows and the 24h average latency are read for every monitor at once — one
+ * groupBy per window, like the monitor board (wiki-monitor-board.ts) — where each monitor
+ * used to run six counts and an aggregate of its own. The last HISTORY_POINTS checks are
+ * still read per monitor: a "latest N per monitor" has no Prisma equivalent.
+ */
+async function buildMonitorDTOs(monitors: WikiMonitor[]): Promise<WikiMonitorDTO[]> {
+  if (monitors.length === 0) return [];
+  const ids = monitors.map((m) => m.id);
+  const day = daysAgo(1);
+  const [w1, w7, w30, latency, recents] = await Promise.all([
+    uptimeCounts(ids, day),
+    uptimeCounts(ids, daysAgo(7)),
+    uptimeCounts(ids, daysAgo(RETENTION_DAYS)),
+    prisma.wikiMonitorCheck.groupBy({
+      by: ["monitorId"],
+      where: { monitorId: { in: ids }, checkedAt: { gte: day }, latencyMs: { not: null } },
+      _avg: { latencyMs: true },
     }),
-    prisma.wikiMonitorCheck.count({
-      where: { monitorId, checkedAt: { gte: since }, status: "DOWN" },
-    }),
+    Promise.all(
+      monitors.map((m) =>
+        prisma.wikiMonitorCheck.findMany({
+          where: { monitorId: m.id },
+          orderBy: { checkedAt: "desc" },
+          take: HISTORY_POINTS,
+          select: { status: true, latencyMs: true, checkedAt: true },
+        }),
+      ),
+    ),
   ]);
-  if (total === 0) return null;
-  return Math.round(((total - down) / total) * 1000) / 10; // one decimal place
+  const avgLatency = new Map(latency.map((row) => [row.monitorId, row._avg.latencyMs ?? null] as const));
+  return monitors.map((m, i) =>
+    toMonitorDTO(m, {
+      uptime: { d1: uptimePercent(w1.get(m.id)), d7: uptimePercent(w7.get(m.id)), d30: uptimePercent(w30.get(m.id)) },
+      avgLatency: avgLatency.get(m.id) ?? null,
+      recent: recents[i],
+    }),
+  );
 }
 
 async function buildMonitorDTO(m: WikiMonitor): Promise<WikiMonitorDTO> {
-  const [d1, d7, d30, latencyAgg, recent] = await Promise.all([
-    uptimeForWindow(m.id, daysAgo(1)),
-    uptimeForWindow(m.id, daysAgo(7)),
-    uptimeForWindow(m.id, daysAgo(RETENTION_DAYS)),
-    prisma.wikiMonitorCheck.aggregate({
-      where: { monitorId: m.id, checkedAt: { gte: daysAgo(1) }, latencyMs: { not: null } },
-      _avg: { latencyMs: true },
-    }),
-    prisma.wikiMonitorCheck.findMany({
-      where: { monitorId: m.id },
-      orderBy: { checkedAt: "desc" },
-      take: HISTORY_POINTS,
-      select: { status: true, latencyMs: true, checkedAt: true },
-    }),
-  ]);
+  const [dto] = await buildMonitorDTOs([m]);
+  return dto;
+}
 
+function toMonitorDTO(
+  m: WikiMonitor,
+  {
+    uptime,
+    avgLatency,
+    recent,
+  }: {
+    uptime: WikiMonitorDTO["uptime"];
+    avgLatency: number | null;
+    recent: Array<{ status: string; latencyMs: number | null; checkedAt: Date }>;
+  },
+): WikiMonitorDTO {
   return {
     id: m.id,
     name: m.name,
@@ -170,9 +224,8 @@ async function buildMonitorDTO(m: WikiMonitor): Promise<WikiMonitorDTO> {
     latencyMs: m.lastLatencyMs,
     statusCode: m.lastStatusCode,
     error: m.lastError,
-    uptime: { d1, d7, d30 },
-    avgLatencyMs:
-      latencyAgg._avg.latencyMs != null ? Math.round(latencyAgg._avg.latencyMs) : null,
+    uptime,
+    avgLatencyMs: avgLatency != null ? Math.round(avgLatency) : null,
     stale: isStale(m, new Date()),
     heartbeat:
       m.type === "HEARTBEAT"
@@ -275,7 +328,7 @@ export async function loadWikiMonitors(clientId: string): Promise<WikiMonitorsSe
   });
   if (!wiki) return { enabled: false, monitors: [], incidents: [] };
   const [monitors, incidents] = await Promise.all([
-    Promise.all(wiki.monitors.map(buildMonitorDTO)),
+    buildMonitorDTOs(wiki.monitors),
     loadWikiIncidents([wiki.id]),
   ]);
   return { enabled: wiki.monitorsEnabled, monitors, incidents: incidents.slice(0, 20) };

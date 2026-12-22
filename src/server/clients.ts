@@ -27,7 +27,7 @@ import type {
   WorkspaceClientStatus,
 } from "@/types/client";
 import { proofDocumentInclude, serializeProofDocument } from "@/server/proof";
-import { serializeProposalListItem } from "@/server/proposals";
+import { proposalListSelect, serializeProposalListItem } from "@/server/proposals";
 import { rowVisibleTo, type DocsViewer } from "@/lib/document-access";
 import {
   computeClientDevTeams,
@@ -52,27 +52,23 @@ const onboardings = (prisma as unknown as {
   clientOnboarding: Prisma.ClientOnboardingDelegate;
 }).clientOnboarding;
 
-const clientProposalInclude = {
-  template: {
-    select: {
-      name: true,
-    },
-  },
-  owner: {
-    select: {
-      name: true,
-    },
-  },
+// A select, not an include (§430): the client page reads list fields only, and an include
+// brought every column of every document, the Press .docx bytes (pressDoc) among them.
+const clientProposalSelect = {
+  ...proposalListSelect,
+  // mergeClients, the lifecycle and the doc-actions popup.
+  createdAt: true,
+  clientId: true,
+  acceptedAt: true,
+  isShared: true,
+  shareToken: true,
   signatureRequests: {
     select: { status: true, sentAt: true, completedAt: true },
     orderBy: { updatedAt: "desc" },
   },
-  // Visible-block count for the Docs list-item serializer (card meta readout), and how many
-  // people each is shared with (§279).
-  _count: { select: { sections: true, members: true } },
   // Who it's shared with, so the docs list can be cut to what the viewer may see (§279).
   members: { select: { userId: true } },
-} satisfies Prisma.DocumentInclude;
+} satisfies Prisma.DocumentSelect;
 
 const workspaceClients = (prisma as unknown as {
   workspaceClient: Prisma.WorkspaceClientDelegate;
@@ -1464,7 +1460,7 @@ export async function getDerivedClientDetail(
       documentType: { in: ["PROPOSAL", "SOW", "MSA", "NDA", "DSA"] },
       OR: [{ clientName: { not: null } }, { clientId: { not: null } }],
     },
-    include: clientProposalInclude,
+    select: clientProposalSelect,
     orderBy: {
       updatedAt: "desc",
     },

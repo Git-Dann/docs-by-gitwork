@@ -15,6 +15,7 @@ import { useAccount } from "@/hooks/use-account";
 import { useStaffingAlerts } from "@/hooks/use-backstage";
 import { isAtLeast, isExternalRole, isSuperAdmin } from "@/types/auth";
 import { HqHeader, greetingPart, hqPlaces, type HqPlace } from "./hq-header";
+import { localToday } from "@/lib/my-work/views";
 
 export function hqPlaceForPath(pathname: string | null): HqPlace {
   if (!pathname) return "dashboard";
@@ -52,7 +53,8 @@ export function HqLayoutHeader() {
 /** "N off today: names", from the staffing alerts; nothing if everyone's in. */
 function WhoIsOffToday() {
   const { data } = useStaffingAlerts();
-  const ymd = new Date().toISOString().slice(0, 10);
+  // §430: the person's own calendar day, not UTC's (a day behind 00:00–01:00 BST).
+  const ymd = localToday();
   const names = Array.from(
     new Set(
       (data?.alerts ?? [])

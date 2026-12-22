@@ -377,7 +377,8 @@ export async function rotateRefreshToken(input: {
 
 export type ValidatedToken = {
   tokenId: string;
-  user: User;
+  /** Only the identity fields (§430): never the whole row, which carries avatarImage (up to ~8MB). */
+  user: Pick<User, "id" | "email" | "name">;
   scope: string[];
   oauthClientId: string;
 };
@@ -391,7 +392,8 @@ export async function validateAccessToken(token: string): Promise<ValidatedToken
   const tokenHash = sha256Hex(token);
   const row = await prisma.oAuthToken.findUnique({
     where: { tokenHash },
-    include: { user: true },
+    // Runs on every MCP and Foundry OS call: select the user's identity, never its avatarImage (§430).
+    include: { user: { select: { id: true, email: true, name: true } } },
   });
   if (!row || row.type !== "ACCESS" || row.revokedAt) return null;
   if (row.expiresAt.getTime() < Date.now()) return null;

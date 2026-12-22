@@ -11,6 +11,7 @@ import { SkeletonRows } from "@/components/ui/motion/skeleton";
 import { StatusDot } from "@/components/ui/motion/status-dot";
 import { TileHeader } from "@/components/dashboard/tile-header";
 import { nowOrNext, startsIn } from "@/lib/hq-calendar";
+import { localToday } from "@/lib/my-work/views";
 
 function formatTime(iso: string): string {
   if (!iso.includes("T")) return "All day";
@@ -25,10 +26,11 @@ function formatDate(iso: string): string {
   try {
     const eventDay = iso.includes("T") ? iso.slice(0, 10) : iso;
     const today = new Date();
-    const todayStr = today.toISOString().slice(0, 10);
+    // §430: the person's own calendar day, not UTC's (a day behind 00:00–01:00 BST).
+    const todayStr = localToday(today);
     const tomorrow = new Date(today);
     tomorrow.setDate(today.getDate() + 1);
-    const tomorrowStr = tomorrow.toISOString().slice(0, 10);
+    const tomorrowStr = localToday(tomorrow);
 
     if (eventDay === todayStr) return "Today";
     if (eventDay === tomorrowStr) return "Tomorrow";

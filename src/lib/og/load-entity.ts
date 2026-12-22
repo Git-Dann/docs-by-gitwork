@@ -8,7 +8,7 @@
 // title + bottom-right label.
 
 import { prisma } from "@/lib/prisma";
-import { resolvePublicWiki } from "@/server/wiki";
+import { resolvePublicWikiTarget } from "@/server/wiki";
 
 // Wrap a loader so a transient DB blip / missing env doesn't crash the OG
 // image render — caller falls back to a generic card.
@@ -145,8 +145,8 @@ export function loadClientBySlug(slug: string): Promise<ClientCardData | null> {
 // Wiki: top-level wiki carries a client name. The same `/wiki/[token]` route
 // also accepts per-section share tokens (Design System / documentation pages /
 // Changelog / Course Requests).
-// Reuse `resolvePublicWiki` so the precedence (whole-wiki then section) stays
-// in lockstep with the page itself.
+// `resolvePublicWikiTarget` applies resolvePublicWiki's token rules (whole-wiki
+// then section) without building the wiki, so it stays in lockstep with the page (§430).
 const WIKI_SECTION_LABEL: Record<string, string> = {
   timeline: "Timeline",
   monitors: "Monitors",
@@ -177,10 +177,11 @@ export interface WikiCardData {
 export function loadWikiByToken(token: string): Promise<WikiCardData | null> {
   return safe(async () => {
     if (!token) return null;
-    const resolved = await resolvePublicWiki(token);
+    // The same token rules as resolvePublicWiki, without building the wiki (§430).
+    const resolved = await resolvePublicWikiTarget(token);
     if (!resolved) return null;
     return {
-      clientName: resolved.wiki.clientName,
+      clientName: resolved.clientName,
       section: resolved.onlySection ? WIKI_SECTION_LABEL[resolved.onlySection] ?? null : null,
     };
   });

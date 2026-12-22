@@ -88,3 +88,40 @@ describe("NumberInput typing", () => {
     expect(input.value).toBe("1080");
   });
 });
+
+// §430: the Slider's readout box clamped on every keystroke, so typing 48 into a min-24 slider
+// went 24 → 248 → the max. It now holds the text while focused and clamps on blur or Enter.
+describe("Slider readout typing", () => {
+  it("typing 48 into a min-24 slider gives 48", async () => {
+    const { Slider } = await import("../controls");
+    const seen: number[] = [];
+    const input = mount(
+      <Slider label="Size" value={60} min={24} max={160} step={1} onChange={(n) => seen.push(n)} />,
+    );
+    act(() => input.focus());
+    typeInto(input, "4");
+    expect(seen).toEqual([]);
+    expect(input.value).toBe("4");
+    typeInto(input, "48");
+    expect(seen).toEqual([48]);
+  });
+
+  it("an out-of-range value clamps on Enter, and an emptied box keeps the value", async () => {
+    const { Slider } = await import("../controls");
+    const seen: number[] = [];
+    const input = mount(
+      <Slider label="Size" value={60} min={24} max={160} step={1} onChange={(n) => seen.push(n)} />,
+    );
+    act(() => input.focus());
+    typeInto(input, "900");
+    act(() => {
+      input.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true }));
+    });
+    expect(seen).toEqual([160]);
+    act(() => input.focus());
+    typeInto(input, "");
+    act(() => input.blur());
+    expect(seen).toEqual([160]);
+    expect(input.value).toBe("60");
+  });
+});

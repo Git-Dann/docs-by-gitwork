@@ -2609,7 +2609,8 @@ export async function listWorkspaceMembers(
 ): Promise<{ id: string; name: string; email: string; role: string }[]> {
   const rows = await prisma.workspaceMember.findMany({
     where: { workspaceId, user: seedAccountUserWhere(), ...ACTIVE_MEMBER },
-    include: { user: true },
+    // Only the fields the picker reads, never avatarImage (§430).
+    include: { user: { select: { id: true, name: true, email: true } } },
   });
   const all = rows
     .filter((m) => !isSeedAccount({ email: m.user.email, name: m.user.name }))

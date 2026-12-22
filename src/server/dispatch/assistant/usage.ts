@@ -20,28 +20,34 @@ export interface DispatchUsage {
 }
 
 export async function getDispatchUsage(workspaceId: string, from: Date, to: Date): Promise<DispatchUsage> {
-  const [calls, questions] = await Promise.all([
+  // This business's conversations first (§430): the message scan used to read every
+  // business's questions in the window and only then drop the others. A message bumps its
+  // conversation's updatedAt (store.ts), so a chat with a question in the window was updated
+  // in it or since.
+  const [calls, convs] = await Promise.all([
     prisma.aiUsageLog.findMany({
       where: { workspaceId, module: "DISPATCH", createdAt: { gte: from, lte: to } },
       select: { userId: true, costUsd: true, inputTokens: true, cachedInputTokens: true, cacheWriteTokens: true, createdAt: true },
     }),
-    // A question is the person's own message (tool results are stored as user messages too,
-    // without the `question` mark).
-    prisma.dispatchMessage.findMany({
-      where: { role: "user", createdAt: { gte: from, lte: to }, usage: { path: ["question"], equals: true } },
-      select: { createdAt: true, conversationId: true },
+    prisma.dispatchConversation.findMany({
+      where: { workspaceId, updatedAt: { gte: from } },
+      select: { id: true, userId: true, surface: true },
     }),
   ]);
-
-  const convIds = [...new Set(questions.map((q) => q.conversationId))];
-  const convs = convIds.length
-    ? await prisma.dispatchConversation.findMany({
-        where: { id: { in: convIds }, workspaceId },
-        select: { id: true, userId: true, surface: true },
+  const convById = new Map(convs.map((c) => [c.id, c]));
+  // A question is the person's own message (tool results are stored as user messages too,
+  // without the `question` mark).
+  const ownQuestions = convs.length
+    ? await prisma.dispatchMessage.findMany({
+        where: {
+          conversationId: { in: [...convById.keys()] },
+          role: "user",
+          createdAt: { gte: from, lte: to },
+          usage: { path: ["question"], equals: true },
+        },
+        select: { createdAt: true, conversationId: true },
       })
     : [];
-  const convById = new Map(convs.map((c) => [c.id, c]));
-  const ownQuestions = questions.filter((q) => convById.has(q.conversationId));
 
   const day = (d: Date) => d.toISOString().slice(0, 10);
   const byDay = new Map<string, { questions: number; costUsd: number }>();

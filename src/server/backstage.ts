@@ -178,7 +178,55 @@ function leaveRowToDTO(row: LeaveRow, countryCode: string): LeaveRequestDTO {
   };
 }
 
-function expenseRowToDTO(row: ExpenseRow): ExpenseDTO {
+// The DTO only needs to know whether each receipt column holds bytes, so a list can pass
+// booleans instead of the bytes themselves (§430).
+type ExpenseDTOSource = Omit<ExpenseRow, "receiptImage" | "receiptThumb"> & {
+  receiptImage: unknown;
+  receiptThumb: unknown;
+};
+
+/** Every Expense column except the two receipt byte columns (§430). */
+const EXPENSE_FIELDS_WITHOUT_BYTES = {
+  id: true,
+  workspaceId: true,
+  userId: true,
+  amount: true,
+  currency: true,
+  category: true,
+  vendor: true,
+  occurredOn: true,
+  notes: true,
+  receiptMime: true,
+  status: true,
+  reviewedById: true,
+  reviewedAt: true,
+  reviewNote: true,
+  createdAt: true,
+  updatedAt: true,
+  user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+  reviewedBy: { select: { id: true, name: true, email: true } },
+} satisfies Prisma.ExpenseSelect;
+
+/**
+ * Load expenses without their receipt bytes (§430): a list of 50 used to carry every full
+ * receipt image. Which rows hold an image or a thumb is asked separately, by id only.
+ */
+async function findExpensesWithoutBytes(
+  args: Omit<Prisma.ExpenseFindManyArgs, "select" | "include">,
+): Promise<ExpenseDTOSource[]> {
+  const rows = await prisma.expense.findMany({ ...args, select: EXPENSE_FIELDS_WITHOUT_BYTES });
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const [withImage, withThumb] = await Promise.all([
+    prisma.expense.findMany({ where: { id: { in: ids }, receiptImage: { not: null } }, select: { id: true } }),
+    prisma.expense.findMany({ where: { id: { in: ids }, receiptThumb: { not: null } }, select: { id: true } }),
+  ]);
+  const imageIds = new Set(withImage.map((r) => r.id));
+  const thumbIds = new Set(withThumb.map((r) => r.id));
+  return rows.map((r) => ({ ...r, receiptImage: imageIds.has(r.id), receiptThumb: thumbIds.has(r.id) }));
+}
+
+function expenseRowToDTO(row: ExpenseDTOSource): ExpenseDTO {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
@@ -743,14 +791,10 @@ export async function listExpenses(
   if (scope === "me") where.userId = user.id;
   if (opts.status) where.status = opts.status;
 
-  const rows = await prisma.expense.findMany({
+  const rows = await findExpensesWithoutBytes({
     where,
     orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }],
     take: opts.limit ?? 50,
-    include: {
-      user: { select: { id: true, name: true, email: true, avatarUrl: true } },
-      reviewedBy: { select: { id: true, name: true, email: true } },
-    },
   });
 
   return rows.map(expenseRowToDTO);
@@ -758,13 +802,7 @@ export async function listExpenses(
 
 export async function getExpense(user: EffectiveUser, id: string): Promise<ExpenseDTO> {
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
-  const row = await prisma.expense.findFirst({
-    where: { id, workspaceId: user.workspaceId },
-    include: {
-      user: { select: { id: true, name: true, email: true, avatarUrl: true } },
-      reviewedBy: { select: { id: true, name: true, email: true } },
-    },
-  });
+  const [row] = await findExpensesWithoutBytes({ where: { id, workspaceId: user.workspaceId }, take: 1 });
   if (!row) throw new ForbiddenError("Expense not found");
   if (row.userId !== user.id && !canReviewExpenses(user)) {
     throw new ForbiddenError("Cannot view another user's expense");
@@ -876,6 +914,7 @@ export async function updateExpense(
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
@@ -907,6 +946,7 @@ export async function deleteExpense(user: EffectiveUser, id: string): Promise<vo
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
@@ -930,6 +970,7 @@ export async function attachReceipt(
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id: expenseId, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {

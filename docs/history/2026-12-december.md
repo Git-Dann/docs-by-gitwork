@@ -8529,6 +8529,33 @@ the infrastructure.
       `get_document` returned costs to people who can't see them; `list_monitors` gave guests
       heartbeat ping URLs (a credential); `list_members` answered guests; `list_documents` didn't
       need Docs.
+33. **Things people typed, and pressed twice.**
+    - The wiki Costs editor turned 49.99 into 4999 (each keystroke went through `Number()`, so
+      the dot vanished) and "1,200" into nothing. It keeps the text while editing and parses on
+      Save, refusing what doesn't parse.
+    - Studio's slider boxes clamped on every keystroke, so 48 couldn't be typed into a box whose
+      minimum is 24.
+    - Enter pressed twice made two clients (with two sets of Slack channels), two invites, two
+      API keys (one never shown), two subtasks, two notes with two Slack pings, two lead actions.
+      Each now has a synchronous guard.
+    - Starting a new Dispatch chat mid-answer poured the old answer's cards into the new chat;
+      the old stream is aborted now.
+    - HQ's "off today", the calendar's Today and Tomorrow, the overdue highlight and a new
+      project's start date were a day behind between midnight and 1am in summer time.
+34. **Heavy reads.**
+    - `/api/team`, every MCP and phone call (`validateAccessToken`) and every document open
+      loaded whole User rows, avatar image (up to ~8MB) included.
+    - The expenses list loaded every receipt image; the client page loaded every document's
+      .docx bytes.
+    - Each wiki token action (a Launchpad edit, a blocker reply, a link preview) built the whole
+      wiki to check the token; a narrow lookup with the same rules does it now.
+    - The wiki's light load still read every code file's contents; monitors cost ~8 queries
+      each per wiki load (now a few batched queries).
+    - The Dispatch usage report scanned every business's messages. `@@index([createdAt])` on
+      `DispatchMessage` (additive).
+    - **Not done:** knowledge search has no text or vector index (`tsv`, `embedding`). The
+      columns are `Unsupported`, so an index made by hand may be dropped by `prisma db push`;
+      it needs the migrate stage.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.

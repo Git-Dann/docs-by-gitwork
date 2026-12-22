@@ -7520,6 +7520,8 @@ model DispatchMessage {
   createdAt      DateTime @default(now())
 
   @@index([conversationId, createdAt])
+  /// Additive (§430): date-window scans over messages (Analytics → AI usage).
+  @@index([createdAt])
 }
 
 /// Something Dispatch proposed that waits for the asker's click (create tasks, update a task,

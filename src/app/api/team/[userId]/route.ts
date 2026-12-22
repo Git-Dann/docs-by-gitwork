@@ -55,7 +55,7 @@ export async function PATCH(
 
     const member = await prisma.workspaceMember.findUniqueOrThrow({
       where: { workspaceId_userId: { workspaceId: actor.workspaceId, userId } },
-      include: { user: true },
+      include: { user: { select: { name: true, email: true } } }, // never avatarImage (§430)
     });
     return apiOk({
       userId: member.userId,

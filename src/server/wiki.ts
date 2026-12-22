@@ -1277,7 +1277,7 @@ async function buildDTO(
     updatedAt: Date;
   }>;
   },
-  opts?: { includeUsers?: boolean },
+  opts?: { includeUsers?: boolean; code?: boolean },
 ): Promise<WikiDTO> {
   // These 13 loaders are independent — run them together instead of one round-trip
   // after another (this ran on every wiki page load with zero caching).
@@ -1335,7 +1335,12 @@ async function buildDTO(
     ),
     settle("designSystem", () => loadWikiDesignSystem(wiki.clientId), null),
     settle("monitors", () => loadWikiMonitors(wiki.clientId), { enabled: false, monitors: [], incidents: [] }),
-    settle("codeHandover", () => loadWikiCodeHandover(wiki.clientId), { enabled: false, modules: [] }),
+    // `code: false` is the light copy withLiteParts sends: skip reading the file contents it would
+    // blank anyway (§430). Everyone else still gets them.
+    settle("codeHandover", () => loadWikiCodeHandover(wiki.clientId, { content: opts?.code !== false }), {
+      enabled: false,
+      modules: [],
+    }),
     settle("team", () => loadWikiTeam(wiki.clientId), []),
     settle("productTeam", () => loadWikiProductTeam(wiki.clientId), []),
     settle("headerLinks", () => loadWikiHeaderLinks(wiki.clientId), {
@@ -1613,7 +1618,10 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
       include: { ...WIKI_INCLUDE, courseRequests: false },
     });
     if (lite) {
-      const [dto, counts] = await Promise.all([buildDTO(lite, { includeUsers: true }), courseRequestCountsFor(lite.id)]);
+      const [dto, counts] = await Promise.all([
+        buildDTO(lite, { includeUsers: true, code: opts.code }),
+        courseRequestCountsFor(lite.id),
+      ]);
       return { ...dto, courseRequestCounts: counts };
     }
   }
@@ -1621,13 +1629,13 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
     where: { clientId },
     include: WIKI_INCLUDE,
   });
-  if (existing) return buildDTO(existing, { includeUsers: true });
+  if (existing) return buildDTO(existing, { includeUsers: true, code: opts.code });
 
   const wiki = await prisma.clientWiki.create({
     data: { clientId },
     include: WIKI_INCLUDE,
   });
-  return buildDTO(wiki, { includeUsers: true });
+  return buildDTO(wiki, { includeUsers: true, code: opts.code });
 }
 
 /** Fetch by slug — resolves clientId via the client record. */
@@ -3850,7 +3858,9 @@ export async function resolvePublicWiki(
     where: { shareToken: token, shareEnabled: true },
     include,
   });
-  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole)), token)), onlySection: null };
+  // `code` only stops the file contents being read when withLiteParts would blank them (§430).
+  const dtoOpts = { code: opts.code };
+  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts)), token)), onlySection: null };
 
   // Otherwise look for a per-section token.
   const bySection = await prisma.clientWiki.findFirst({
@@ -3865,7 +3875,7 @@ export async function resolvePublicWiki(
   const section = Object.keys(map).find((k) => map[k] === token) ?? null;
   if (!section) return null;
   return {
-    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection)), token), section)),
+    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts)), token), section)),
     onlySection: section,
   };
 }
@@ -3889,6 +3899,63 @@ export async function resolvePublicWikiMeta(
   return section
     ? { clientName: bySection.client.name, onlySection: section, workspaceId: bySection.client.workspaceId }
     : null;
+}
+
+/** What a token route needs to know about the wiki a public token opens, and nothing else. */
+export interface PublicWikiTarget {
+  wikiId: string;
+  clientId: string;
+  clientSlug: string;
+  clientName: string;
+  /** Null for a whole-wiki link; the section's key for a per-section link. */
+  onlySection: string | null;
+}
+
+/**
+ * The same token rules as `resolvePublicWiki`, without building the wiki (§430).
+ *
+ * The launchpad, changelog-approval, blocker-reply and link-preview routes only need the
+ * wiki's id, its client and which section the link is for, but they called
+ * `resolvePublicWiki`, which loads the whole WIKI_INCLUDE and runs every section loader
+ * on each request. The checks are word for word the ones `resolvePublicWiki` makes: a
+ * whole-wiki token needs `shareEnabled`, and takes precedence; otherwise the token must
+ * be in `pageShareTokens` AND name a section in `pageShares`, or there is no wiki.
+ */
+export async function resolvePublicWikiTarget(token: string): Promise<PublicWikiTarget | null> {
+  const select = {
+    id: true,
+    clientId: true,
+    pageShares: true,
+    client: { select: { name: true, slug: true } },
+  } as const satisfies Prisma.ClientWikiSelect;
+  const target = (
+    row: { id: string; clientId: string; client: { name: string; slug: string } },
+    onlySection: string | null,
+  ): PublicWikiTarget => ({
+    wikiId: row.id,
+    clientId: row.clientId,
+    clientSlug: row.client.slug,
+    clientName: row.client.name,
+    onlySection,
+  });
+  const whole = await prisma.clientWiki.findFirst({ where: { shareToken: token, shareEnabled: true }, select });
+  if (whole) return target(whole, null);
+  const bySection = await prisma.clientWiki.findFirst({ where: { pageShareTokens: { has: token } }, select });
+  if (!bySection) return null;
+  const map =
+    bySection.pageShares && typeof bySection.pageShares === "object"
+      ? (bySection.pageShares as Record<string, string>)
+      : {};
+  const section = Object.keys(map).find((k) => map[k] === token) ?? null;
+  return section ? target(bySection, section) : null;
+}
+
+/**
+ * A client's current blockers, exactly as the wiki DTO carries them (`blockers`), for a
+ * token route that only needs those (§430). A failure reads as none, as `settle` makes it.
+ */
+export async function loadPublicWikiBlockers(clientId: string): Promise<WikiBlockerRecord[]> {
+  return settle("blockers", () => loadWikiBlockers(clientId), []);
 }
 
 /**

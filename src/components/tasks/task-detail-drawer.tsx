@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowTopRightOnSquareIcon,
   PencilIcon,
@@ -645,16 +645,26 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
       ].filter((f): f is string => Boolean(f))
     : [];
 
+  // §430: synchronous in-flight guards, so a second Enter / Cmd+Enter before the first request
+  // lands can't post the subtask or the note twice (isPending lags a render).
+  const addingSubtaskRef = useRef(false);
+  const submittingNoteRef = useRef(false);
+
   async function addSubtask() {
-    if (!subtaskTitle.trim() || !task) return;
-    await createSub.mutateAsync({
-      clientId: task.client.id,
-      title: subtaskTitle.trim(),
-      parentId: task.id,
-      featureBlockId: task.featureBlock?.id ?? null,
-      releaseId: task.release?.id ?? null,
-    });
-    setSubtaskTitle("");
+    if (!subtaskTitle.trim() || !task || addingSubtaskRef.current) return;
+    addingSubtaskRef.current = true;
+    try {
+      await createSub.mutateAsync({
+        clientId: task.client.id,
+        title: subtaskTitle.trim(),
+        parentId: task.id,
+        featureBlockId: task.featureBlock?.id ?? null,
+        releaseId: task.release?.id ?? null,
+      });
+      setSubtaskTitle("");
+    } finally {
+      addingSubtaskRef.current = false;
+    }
   }
 
   // Which save is in flight, so the control that started it shows a spinner (the dev team's
@@ -674,9 +684,14 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   }
 
   async function submitNote() {
-    if (!note.trim() || !task) return;
-    await addComment.mutateAsync({ id: task.id, body: note.trim() });
-    setNote("");
+    if (!note.trim() || !task || submittingNoteRef.current) return;
+    submittingNoteRef.current = true;
+    try {
+      await addComment.mutateAsync({ id: task.id, body: note.trim() });
+      setNote("");
+    } finally {
+      submittingNoteRef.current = false;
+    }
   }
 
   async function handleDelete() {
