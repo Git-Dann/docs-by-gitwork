@@ -188,7 +188,7 @@ const nextConfig: NextConfig = {
       // repo can't verify gitwork.co.uk's own route names.
       { source: "/products", destination: "https://gitwork.co.uk", permanent: true },
       { source: "/products/:slug", destination: "https://gitwork.co.uk", permanent: true },
-      { source: "/pricing", destination: "https://gitwork.co.uk", permanent: true },
+      // /pricing is Foundry's own page again (§422), so it no longer redirects here.
       { source: "/company", destination: "https://gitwork.co.uk", permanent: true },
       { source: "/customers", destination: "https://gitwork.co.uk", permanent: true },
       // Legal lives on gitwork.co.uk — one set of policies for the company, owned and

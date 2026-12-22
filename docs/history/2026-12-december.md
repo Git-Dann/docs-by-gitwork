@@ -8062,3 +8062,9 @@ kept its existing connections and could still connect new ones. Now `mcpEnabledF
 (src/server/mcp/auth.ts) is checked for the connection's own business on every MCP call, at
 `/api/oauth/authorize` and on the consent screen. Switching it off cuts that business off at once
 and nobody else. Tested both ways in `mcp-access.test.ts`.
+
+**`/pricing` could not be opened.** §422 built `/pricing`, but `next.config.ts` still carried the
+July 2026 redirect sending `/pricing` to gitwork.co.uk, and redirects run before pages. The build
+listed the page and every test passed, but production answered 308. The redirect is gone, and
+`src/__tests__/redirects-shadow.test.ts` fails for any literal redirect source that a page also
+serves (checked: it fails with the old line back in).
