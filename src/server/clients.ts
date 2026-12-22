@@ -42,6 +42,7 @@ import { brandColourFromTokens } from "@/lib/client-colour";
 import { recordAuditEntry } from "@/server/audit-log";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { withoutClientFinancials } from "@/server/client-financials";
 
 const clientBankAccounts = (prisma as unknown as {
   clientBankAccount: Prisma.ClientBankAccountDelegate;
@@ -740,7 +741,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
   /** Include Pulse-derived health fields/cards. The caller should pass false when the
    *  viewer lacks the Pulse module permission. */
   includePulse?: boolean;
-  /** Compute + include the sensitive monthlyCost/workingDays fields. The caller MUST have
+  /** Compute + include the sensitive monthlyCost/workingDays, retainer and lead-value fields. The caller MUST have
    *  verified `clients.viewFinancials` (or Super Admin) first. Default false. */
   includeFinancials?: boolean;
 }): Promise<{ clients: ClientListItem[] }> {
@@ -878,7 +879,8 @@ export async function listDerivedClients(workspaceId: string, filters?: {
     ),
   );
 
-  // Lead (LEAD) + paused (INACTIVE) fields by client id — manual-only, attached ungated.
+  // Lead (LEAD) + paused (INACTIVE) fields by client id — manual-only, attached ungated except
+  // the lead's value.
   const leadInfoByClient = new Map(
     manualClients.map(
       (c) =>
@@ -888,8 +890,9 @@ export async function listDerivedClients(workspaceId: string, filters?: {
             leadSource: c.leadSource,
             leadStage: c.leadStage,
             leadFollowUpAt: c.leadFollowUpAt ? c.leadFollowUpAt.toISOString() : null,
-            leadValue: c.leadValue,
-            leadValueCurrency: c.leadValueCurrency,
+            // A lead's value is money, gated like the retainer (§428).
+            leadValue: includeFinancials ? c.leadValue : null,
+            leadValueCurrency: includeFinancials ? c.leadValueCurrency : null,
             resumeAt: c.resumeAt ? c.resumeAt.toISOString() : null,
             pauseNote: c.pauseNote,
           },
@@ -1424,6 +1427,12 @@ export async function getDerivedClientDetail(
   workspaceId: string,
   slug: string,
   viewer?: DocsViewer,
+  options?: {
+    /** Return the retainer, lead value and bank summary. The caller MUST have checked
+     *  `canViewClientFinancials` first, as for `listDerivedClients`. Default false, so a new
+     *  caller gets the safe answer (§428). */
+    includeFinancials?: boolean;
+  },
 ): Promise<ClientDetailRecord | null> {
   const { workspace, manualClients, hiddenSlugs } = await loadClientCollections(workspaceId);
 
@@ -1651,11 +1660,11 @@ export async function getDerivedClientDetail(
       )
     : [];
 
+  const fullClient = { ...toClientListItem(client), ...contactFields };
+
   return {
-    client: {
-      ...toClientListItem(client),
-      ...contactFields,
-    },
+    // The money fields are blanked here, not by each caller, so forgetting is the safe mistake.
+    client: options?.includeFinancials ? fullClient : withoutClientFinancials(fullClient),
     touchpoints,
     lifecycle: buildClientLifecycle({
       client,

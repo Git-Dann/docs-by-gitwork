@@ -8096,3 +8096,47 @@ waited for the network to go quiet, which never happens because the app polls, a
 *visible* heading. Its seed records the reviewer's acceptance of the current Terms, so the review
 banner (§425) stays out of the shots. The header lists the placeholder app keys that make Settings →
 Integrations show Slack, Google and Jira as connectable, as they are in production.
+
+## §428 — A client's retainer, lead value and bank summary only reach people who can see money
+
+**The leak.** `GET /api/clients/[slug]`, the endpoint the Portal client page reads, returned
+`getDerivedClientDetail(...)`, whose record carried `retainerDays`, `retainerDaysUsed`, `leadValue`,
+`leadValueCurrency` and `bank` (on file, currency, last four digits of the account) with no
+financial check. Anyone who could open the client got them, so a developer assigned to a client
+could read its retainer and the end of its bank account number. Portal's list already blanked the
+retainer for anyone without `canViewClientFinancials` (Super Admin, or `clients.viewFinancials`,
+§19/§20); `leadValue` was unchecked in both the list and the detail. Found in a review after §390.
+
+**The fix.**
+- `src/server/client-financials.ts` names the five money fields once, with
+  `withoutClientFinancials` (blank them on a record) and `withoutClientFinancialInput` (drop them
+  from an update body). Pure, so the route, the MCP and the tests share one list.
+- `getDerivedClientDetail` takes `{ includeFinancials }` and **defaults to false**: a new caller
+  gets the safe answer. The route passes `canViewClientFinancials(viewer)`; no identity (an API
+  key) gets none, as on the list. MCP `get_client` passes the same check (it already only put the
+  retainer in its answer for financial viewers); `list_platforms` and the Starters merge never
+  read these fields and keep the default.
+- `listDerivedClients` blanks `leadValue` and `leadValueCurrency` unless `includeFinancials`, the
+  same switch as the retainer. Leads are Super-Admin-only anyway, so nobody loses a figure they saw.
+
+**The save that would have wiped it.** Edit client (§351) sends `retainerDays` and
+`retainerDaysUsed` on every save, as null when the field is empty. Once a non-financial Admin with
+`clients.manage` was sent null, their next save would have written null over the real retainer.
+`PATCH /api/clients/[slug]` now drops the five fields from anyone signed in without
+`canViewClientFinancials` (dropped, not refused, so their save still works). A trusted API-key
+caller writes as before. On the page, the Retainer block in Edit client and the bank row of the
+pending-review checklist show only to financial viewers, and the payload leaves the retainer out
+for anyone else. Everything else on the page already coped with null: the Bank details button and
+modal render only when `bank.onFile`, the lead card and Lead CRM only reach Super Admins.
+
+`src/app/api/clients/__tests__/client-detail-financials.test.ts` drives the real route and the
+real `getDerivedClientDetail` over a stubbed Prisma: a developer and an API key get nulls, a
+`clients.viewFinancials` holder and a Super Admin get the figures, a non-financial editor's save
+drops the fields and a financial editor's keeps them, and the list blanks `leadValue`. Checked by
+putting the old code back: three of them fail.
+
+**Not changed.** `POST /api/clients/[slug]/bank` (reveal the full account) is still gated on
+`clients.manage`, not on financials; the button that opens it is now hidden from non-financial
+viewers, but the route itself is a separate decision. MCP `update_client` still lets a
+`clients.manage` holder set the retainer: it is an explicit write, not a save that echoes a
+blanked form.
