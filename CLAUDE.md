@@ -1210,3 +1210,4 @@ be resolved by reading. Do not renumber either one.
 - **§426** — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace
 - **§427** — A business's document cover carries its own name, and the listings get their screenshots
 - **§428** — The rest of the security review: client scope, money fields, sign-in limits, and side doors
+- **§429** — A Care email connector's mail servers must be public addresses
