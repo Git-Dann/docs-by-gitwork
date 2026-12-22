@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   lastWhere: null as unknown,
   revoked: [] as string[],
   connectionWorkspace: "w1",
+  mcpOff: [] as string[],
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
@@ -37,6 +38,10 @@ vi.mock("@/lib/prisma", () => ({
     oAuthToken: { findUnique: vi.fn(async () => ({ userId: "u2", oauthClientId: "c" })) },
     // The workspace each connection was approved in.
     mcpConnection: { findUnique: vi.fn(async () => ({ workspaceId: state.connectionWorkspace, revokedAt: null })) },
+    // Each business's own MCP switch (§426).
+    workspace: {
+      findUnique: vi.fn(async (args: { where: { id: string } }) => ({ mcpEnabled: !state.mcpOff.includes(args.where.id) })),
+    },
   },
 }));
 vi.mock("@/server/oauth", async (orig) => ({
@@ -85,6 +90,7 @@ beforeEach(() => {
   state.lastWhere = null;
   state.revoked = [];
   state.connectionWorkspace = "w1";
+  state.mcpOff = [];
 });
 
 describe("every MCP call", () => {
@@ -98,6 +104,16 @@ describe("every MCP call", () => {
     expect(state.lastWhere).toMatchObject({ userId: "u2", workspaceId: "w1", archivedAt: null });
     state.member = member({ archivedAt: new Date() });
     expect(await resolveMcpActor("u2", "w1")).toBeNull();
+  });
+
+  it("refuses a connection whose business has switched MCP off (§426)", async () => {
+    state.mcpOff = ["w1"];
+    expect(await validateMcpBearer(bearer())).toBeNull();
+  });
+
+  it("another business switching MCP off doesn't cut this one off (§426)", async () => {
+    state.mcpOff = ["w-other"];
+    expect(await validateMcpBearer(bearer())).not.toBeNull();
   });
 
   it("a connection approved in another workspace never resolves here", async () => {

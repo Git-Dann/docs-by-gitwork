@@ -163,6 +163,7 @@ import { formatMoney } from "@/lib/money";
 import { findReleaseByVersion, releaseLabel } from "@/lib/tasks/releases";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { mcpToolAllowed, mcpToolRefusal, mcpToolUse, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
+import { listedTool } from "@/server/mcp/tool-annotations";
 import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
@@ -4195,11 +4196,9 @@ export async function dispatch(
         // Only the tools for modules this workspace has (§270); Gitwork is unrestricted.
         const modules = await mcpWorkspaceModules(user.workspaceId);
         return rpcResult(id, {
-          tools: TOOLS.filter((t) => mcpToolAllowed(t.name, modules)).map((t) => ({
-            name: t.name,
-            description: t.description,
-            inputSchema: t.inputSchema,
-          })),
+          // Each with a title and its hints (read-only, destructive, idempotent, open world), which
+          // the clients and the connector directories read (src/server/mcp/tool-annotations.ts).
+          tools: TOOLS.filter((t) => mcpToolAllowed(t.name, modules)).map(listedTool),
         });
       }
       case "tools/call":

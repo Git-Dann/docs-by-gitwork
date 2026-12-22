@@ -285,8 +285,10 @@ The sidebar uses different labels from the URL routes — mapping below.
 > **The agency marketing pages are gone (July 2026).** `/products`, `/products/[slug]`,
 > `/pricing`, `/company` and `/customers` duplicated gitwork.co.uk — which is the site that
 > links *here* — and were removed along with the whole of `src/components/marketing/`, their
-> only consumer. All five 308 to gitwork.co.uk. `/design-system` went too: a stale, indexable
-> HTML mirror of `DESIGN.md` with zero inbound links.
+> only consumer. They 308 to gitwork.co.uk, except `/pricing`, which is Foundry's own pricing page
+> again since §422 (its redirect was removed in §426: a redirect hides any page at the same path,
+> and `src/__tests__/redirects-shadow.test.ts` now fails if one does). `/design-system` went too:
+> a stale, indexable HTML mirror of `DESIGN.md` with zero inbound links.
 
 | Route | Description |
 |---|---|
@@ -1205,3 +1207,4 @@ be resolved by reading. Do not renumber either one.
 - **§425** — Foundry's own legal pages, cookie consent, and people's data rights
 - **§424** — Connecting a business's services in one click, and an easier first week
 - **§422** — Buying Foundry: a pricing page, pay-then-create sign-up, licence codes, and upgrading from inside the app
+- **§426** — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace
