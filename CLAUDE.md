@@ -1212,3 +1212,4 @@ be resolved by reading. Do not renumber either one.
 - **§428** — The rest of the security review: client scope, money fields, sign-in limits, and side doors
 - **§429** — A Care email connector's mail servers must be public addresses
 - **§431** — `/api/me`: the iOS app reads who you are with its own token
+- **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria

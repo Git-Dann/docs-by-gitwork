@@ -8212,3 +8212,43 @@ name in this business, live permissions, the products switched on, the dashboard
 
 **Not changed.** Nothing the web shows. The existing source tests for the dashboard fields
 (`hq-layout.test.ts`) now look for them in the shared profile.
+
+## §433 — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
+
+Dan asked for a task on the Timeline to open on click, showing the task's title, who's on it and
+its acceptance criteria, "and any other details a client would need to see". A task bar used to
+carry only the browser's one-line tooltip (title · behind · sign-off). Clicking a bar or a name
+opened the full card dialog, but only for cards the viewer could act on. For the team's dev
+tasks, clicking did nothing.
+
+**What changed.**
+- **The card.** `src/components/clients/wiki/wiki-board-timeline-peek.tsx` shows:
+  - what kind of work it is, and its title;
+  - **Assignee(s)**, or "Not assigned yet";
+  - its status and sign-off;
+  - its release, with that release's dates;
+  - its due date, and "overdue" when it has passed;
+  - when it was done;
+  - its estimate and priority (only when not Medium);
+  - progress across its linked tasks, its checklist, what it waits on, and its area;
+  - **its acceptance criteria**, rendered as markdown, or "None written yet.";
+  - the start of its description.
+
+  The facts come from `peekFacts`, which is pure and tested.
+- **How it opens.** Pointing at a bar shows the card at the pointer. Clicking a bar, or a task's
+  name in the rail, keeps it open. Esc, a click elsewhere or a scroll closes it. **Open card**
+  opens the full dialog, and only appears for a card the viewer may open. Every task opens its
+  card now, the team's dev tasks included. The bar's `title` is gone, so one tooltip doesn't
+  draw over the other; its full name moved to `data-full-text`, as on the Gantt (§237). The card
+  renders through a portal with `position: fixed` and stays inside the window.
+- **Acceptance criteria reach the board.** `WikiBoardCard.acceptanceCriteria` is read from
+  `Task.acceptanceCriteria`. The client's copy carries it for product cards and for the
+  client's own cards. It also carries it for the team's dev tasks when "Client sees" includes
+  them, because it is the brief the work is checked against, not internal notes. A dev task's
+  description, which holds the team's notes, still never goes. The card dialog shows the
+  criteria too, read-only.
+
+Tests: `src/components/clients/wiki/__tests__/wiki-board-timeline-peek.test.tsx` covers the
+facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the viewer can't open.
+`src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
+task's included, without its notes.
