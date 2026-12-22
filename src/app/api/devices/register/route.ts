@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { getRequestUser } from "@/server/auth/request-user";
+import { requireAuthedUser } from "@/server/auth/effective-user";
 import { registerDeviceToken } from "@/server/push/devices";
 import { isApnsConfigured } from "@/server/push/apns";
 
@@ -25,10 +26,13 @@ const registerSchema = z.object({
 // device tokens.
 export async function POST(req: NextRequest) {
   try {
-    const user = getRequestUser(req);
-    if (!user) {
+    if (!getRequestUser(req)) {
       return apiError("Sign in required", 401);
     }
+    // The JWT alone is not enough (§430): it outlives an archived or removed person, who could
+    // then register (or take over) a device token and keep getting pushes. requireAuthedUser
+    // re-reads the active membership and runs the workspace gate on every call.
+    const user = await requireAuthedUser(req);
 
     const body = registerSchema.parse(await req.json());
     const record = await registerDeviceToken({

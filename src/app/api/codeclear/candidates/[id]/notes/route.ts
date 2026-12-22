@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
+import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { candidateNoteSchema } from "@/server/validators";
 import { requestActor } from "@/server/workspaces/scope";
 
@@ -12,6 +13,8 @@ type RouteContext = {
 
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
+    // §430: a note is a write to a staff record, gated like every other candidate write.
+    assertCan(await getEffectiveUserOrNull(request), canManageCode, "add notes to staff records");
     const { workspace, user } = await requestActor(request);
     const { id } = await context.params;
     const body = candidateNoteSchema.parse(await request.json());

@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { recordMessageActivity } from "@/server/support";
 import type { ChannelAdapter, SyncResult, SyncContext, FilterReasons } from "./types";
 import { normalizeKeywords, lookbackSeconds, extractGmailBodyText } from "./shared";
-import { resolveCustomer, derivePreview } from "./identity";
+import { resolveCustomer, derivePreview, parseAddressLabel } from "./identity";
 import { readSecret } from "@/server/stored-secret";
 
 /**
@@ -199,7 +199,7 @@ async function runGmail(ctx: SyncContext): Promise<SyncResult> {
 
             const msgHdrs = (msg.payload?.headers ?? []) as Array<{ name?: string | null; value?: string | null }>;
             const msgFrom = msgHdrs.find((h) => h.name === "From")?.value ?? "";
-            const isOutbound = impersonateEmail ? msgFrom.includes(impersonateEmail) : false;
+            const isOutbound = isFromMailbox(msgFrom, impersonateEmail);
             const createdAt = msg.internalDate ? new Date(parseInt(msg.internalDate)) : receivedAt;
 
             await prisma.supportMessage.create({
@@ -250,6 +250,17 @@ async function runGmail(ctx: SyncContext): Promise<SyncResult> {
   } catch (err) {
     return { fetched: 0, ingested: 0, filtered: 0, errors: [`Gmail sync failed: ${err instanceof Error ? err.message : String(err)}`] };
   }
+}
+
+/**
+ * Was this message sent by the mailbox itself? §430: compared on the parsed From ADDRESS,
+ * exactly and lowercased. A substring test counted `bob.support@x.com` or `"support@x.com via
+ * Form" <noreply@form.io>` as ours, so a customer's message was stored as our own reply.
+ */
+export function isFromMailbox(fromHeader: string, mailbox: string | null | undefined): boolean {
+  const own = (mailbox ?? "").trim().toLowerCase();
+  if (!own) return false;
+  return parseAddressLabel(fromHeader).address === own;
 }
 
 export const gmailAdapter: ChannelAdapter = {

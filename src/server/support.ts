@@ -1523,6 +1523,12 @@ export async function createMessage(
     direction: "inbound" | "outbound";
     authorLabel: string;
     body: string;
+    /**
+     * The provider's id for a reply Care sent (Gmail message id, SMTP Message-ID). §430: stored
+     * without one, the next sync saw the same message come back from the provider and imported
+     * it a second time, because the sync dedupes on exactly this id.
+     */
+    externalId?: string | null;
   },
 ): Promise<Message> {
   const row = await prisma.supportMessage.create({
@@ -1531,6 +1537,7 @@ export async function createMessage(
       direction: data.direction,
       authorLabel: data.authorLabel,
       body: data.body,
+      ...(data.externalId ? { externalId: data.externalId } : {}),
     },
   });
 

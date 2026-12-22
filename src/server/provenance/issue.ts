@@ -5,7 +5,8 @@ import { randomBytes } from "node:crypto";
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import type { CheckConfidence } from "@/server/pulse-checks/confidence";
-import { computeDigest, computeSeal } from "./digest";
+import { computeDigest, computeSeal, verifyAttestation } from "./digest";
+import { sameSubjectWhere } from "./subject";
 import { evaluateStandard, type ProvenanceCheckEvidence } from "./evaluate";
 import { expiryFor, countermarkStatus } from "./lapse";
 import { DEFAULT_STANDARD_ID, getStandard } from "./standard";
@@ -235,10 +236,12 @@ export async function issueCountermark(input: {
     // Supersede the previous live mark for the same subject. Scoped to marks that are still
     // asserting: re-pointing an already-lapsed or revoked mark would overwrite the more
     // specific reason it stopped counting.
+    // §430: scoped to the same client and the same repo/URL too. Keyed on the name alone, a
+    // mark for one client's "Website" superseded every other client's "Website".
     await tx.countermark.updateMany({
       where: {
         workspaceId: input.workspaceId,
-        subjectName: row.subjectName,
+        ...sameSubjectWhere(row),
         id: { not: row.id },
         revokedAt: null,
         supersededById: null,
@@ -265,6 +268,33 @@ export async function issueCountermark(input: {
   });
 
   return serializeCountermark({ ...created, client: scan.client ?? null });
+}
+
+/**
+ * Re-derive a stored mark's payload and verify it against its digest and seal — the same check
+ * the public certificate page runs. §430: the badge said "sealed" whenever the seal column was
+ * set, so a tampered or mis-keyed mark still drew the padlock.
+ */
+export function verifyCountermarkRecord(mark: CountermarkRecord) {
+  const payload = buildPayload({
+    countermarkId: mark.id,
+    issuedAt: new Date(mark.issuedAt),
+    expiresAt: new Date(mark.expiresAt),
+    issuerName: mark.issuerName,
+    subjectName: mark.subjectName,
+    subjectRepo: mark.subjectRepo,
+    subjectCommit: mark.subjectCommit,
+    subjectUrl: mark.subjectUrl,
+    standardId: mark.standardId,
+    standardVersion: mark.standardVersion,
+    grade: mark.grade,
+    clauses: mark.clauses,
+    blindSpots: mark.blindSpots,
+    scanId: mark.scanId,
+    scanVersion: mark.scanVersion,
+    checkCount: mark.checkCount,
+  });
+  return verifyAttestation(payload, mark.digest, mark.seal);
 }
 
 type CountermarkRow = Prisma.CountermarkGetPayload<{ include: { client: { select: { id: true; name: true } } } }>;

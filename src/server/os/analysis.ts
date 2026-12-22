@@ -103,9 +103,16 @@ export async function analyseOsMeeting(meetingId: string): Promise<AnalysisOutco
     select: {
       aiProvider: true, anthropicApiKey: true, platformAiKeysAllowed: true, anthropicModel: true,
       openaiApiKey: true, openaiModel: true, geminiApiKey: true, geminiModel: true,
-      localLlmUrl: true, localLlmModel: true,
+      localLlmUrl: true, localLlmModel: true, suspendedAt: true,
     },
   });
+  // A suspended business gets no AI call (§368, §430). ERROR without spending an attempt, so the
+  // worker's retry (which skips suspended businesses) analyses it once the business is lifted.
+  if (ws?.suspendedAt) {
+    const reason = "This business is suspended.";
+    await prisma.meeting.update({ where: { id: meetingId }, data: { status: "ERROR", summaryError: reason, summaryAttemptedAt: new Date() } });
+    return { ok: false, reason };
+  }
   const config = ws ? resolveAiConfig(ws as WorkspaceAiFields) : null;
   if (!config?.apiKey) return fail(meetingId, "AI is off for this workspace. Add a key in Settings → Integrations.");
 

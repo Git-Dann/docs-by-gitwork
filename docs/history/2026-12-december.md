@@ -8470,6 +8470,46 @@ the infrastructure.
 26. **Studio.** One brand font without a weight dropped every brand font (each is fetched on its
     own now); Save to Drive could pick "Creative brief" over "Creatives"; two MCP edits to one
     design could lose one.
+27. **Staff and Backstage.**
+    - **Any member, guests included, could read every Staff and hiring record** (notes, analysis
+      runs, scores) through `GET /api/codeclear/candidates`. Both GETs now need Staff, and adding
+      a note or applying a GitHub analysis needs `canManageCode` (and no longer returns rates to
+      people who can't see them).
+    - The Backstage calendar, team, alerts, absences and team-events GETs answered guests. They
+      are internal-only now, and a leave's type (Sick, say) is shown only to the person, HR and
+      approvers; everyone else sees Other.
+    - HR's Drive copy fell back to any member's Google account, so a passport could land in a
+      colleague's Drive. It uses only the backup account or a Super Admin's now.
+    - A receipt could be replaced after the expense was decided, wiping the reviewed one.
+28. **Billing.**
+    - Starting a free trial while paying through Checkout cancelled the paid sign-up: the
+      business was never made.
+    - The payments ledger could record one invoice, payment or refund twice (a refund then
+      counted double). Each write now takes a lock on its Stripe id.
+    - Two Checkouts for one business both billed. Opening a new one expires the old, and a second
+      subscription no longer replaces the first: it raises an alert instead.
+    - An in-app Checkout made a business ACTIVE before a delayed payment (Bacs, SEPA) cleared.
+      `checkout.session.async_payment_succeeded` is handled now; **add it to the Stripe webhook**
+      (`docs/setup/stripe.md`).
+    - A business waiting to be deleted is suspended, which also stopped its members downloading
+      their own data or asking for help. Those two are allowed during a deletion suspension.
+    - A Stripe event is claimed before it is applied, so two deliveries can't both apply it.
+29. **Foundry OS and devices.**
+    - Two `complete` calls at once made two meetings.
+    - A worker whose claim had been taken over could still write its late transcript. Claims now
+      carry a token (`X-Foundry-OS-Claim`), which `deploy/os-worker/worker.py` sends.
+    - Agent host tokens kept working after the person left, their phone was disconnected or the
+      business was suspended; disconnecting now revokes the hosts and push subscriptions.
+    - Recordings of a suspended business were still transcribed and analysed.
+    - A session key reused in another workspace returned that workspace's session.
+    - Registering a device token needs an active member.
+30. **Provenance.** Issuing a mark withdrew another client's mark for a project of the same name
+    (and linked its reader to the new certificate); any member could list every mark without the
+    `provenance` permission; the badge said "sealed" without checking the seal.
+31. **Care connectors.** Replies sent from Care came back on the next sync as a second copy;
+    Gmail replies went to a display name with no address and failed; mail from
+    `nosupport@acme.com` counted as our own; a webhook without an id opened a new conversation on
+    every re-delivery; IMAP read any size of message into memory (over 10 MB is skipped now).
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.
@@ -8536,5 +8576,13 @@ the infrastructure.
 - **The "Developer rates" switch only hides money in the browser**; the API still returns it.
   Decide whether it is a display switch or a permission.
 - **Team cost ignores `allocationPercent`**, so someone at 50% on two clients costs both in full.
+- **Privacy requests aren't verified.** Anyone can ask, by the public form, for someone else's
+  account to be erased, and nothing checks they own the address. It needs a confirmation email
+  and a `verifiedAt` on the request before Erase is allowed.
+- **Phone tokens can't be revoked** (30 days, stateless), and the phone and Mac POSTs have no
+  idempotency key, so a retried leave request or to-do is made twice. Both need a column.
+- **"Who HR looks after" doesn't narrow HR's view of personal details and HR documents.** Decide
+  whether it should.
+- **Provenance's register** still matches a schedule to a mark by project name on screen.
 - **Foundry OS recordings filed under a client** still show in the client's meeting list and
   Dispatch's evidence pack. Only the recording's owner can file one there now.

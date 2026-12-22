@@ -3,7 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { recordMessageActivity } from "@/server/support";
 import { apiError, fromError } from "@/lib/api-response";
 import { assertWorkspaceUsable } from "@/server/workspaces/gate";
-import { parseWebhookReceivedAt, webhookMessageExternalId } from "@/server/support-webhook";
+import { parseWebhookReceivedAt, webhookConversationExternalId, webhookMessageExternalId } from "@/server/support-webhook";
 
 // Public endpoint — authenticated by the per-connection webhookToken in scraperConfig.
 // No API_KEY header required; the token in the URL is the secret.
@@ -73,7 +73,17 @@ export async function POST(
   const now = new Date();
   const receivedAt = parseWebhookReceivedAt(payload.receivedAt, now);
   if (!receivedAt) return apiError("receivedAt must be an ISO 8601 date", 400);
-  const externalId = payload.externalId?.trim() || `webhook:${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  // §430: no externalId → derived from the message, not random, so a re-delivery joins the
+  // conversation it already opened instead of starting another.
+  const externalId =
+    payload.externalId?.trim() ||
+    webhookConversationExternalId({
+      messageId: payload.messageId,
+      customerLabel: payload.customerLabel,
+      subject: payload.subject,
+      body,
+      receivedAt: payload.receivedAt,
+    });
   const subject = payload.subject?.trim() || "Webhook message";
   const customerLabel = payload.customerLabel?.trim() || "anonymous";
   const tags = ["webhook", ...(payload.tags ?? [])];
@@ -113,7 +123,12 @@ export async function POST(
   }
 
   // Upsert message (idempotent on re-delivery).
-  const msgExternalId = webhookMessageExternalId(externalId, { messageId: payload.messageId, body, receivedAt });
+  const msgExternalId = webhookMessageExternalId(externalId, {
+    messageId: payload.messageId,
+    body,
+    // `now` is returned only when the sender gave no receivedAt (parseWebhookReceivedAt).
+    receivedAt: receivedAt === now ? null : receivedAt,
+  });
   const already = await prisma.supportMessage.findFirst({
     where: { conversationId: conv.id, externalId: msgExternalId },
     select: { id: true },

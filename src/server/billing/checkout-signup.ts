@@ -33,7 +33,9 @@ function str(v: unknown): string | null {
 
 /** Pure: is this the event that finishes a card-first sign-up? Exported for tests. */
 export function isSignupCheckoutEvent(event: StripeEventLike): boolean {
-  if (event.type !== "checkout.session.completed") return false;
+  // §430: a card-first sign-up paid by a delayed method completes unpaid (provisionCheckoutSignup
+  // waits) and is made when its payment arrives.
+  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return false;
   const metadata = (event.data.object.metadata ?? {}) as Record<string, unknown>;
   return metadata.kind === SIGNUP_CHECKOUT_KIND;
 }
@@ -51,7 +53,7 @@ export async function provisionCheckoutSignup(event: StripeEventLike, now: Date 
   }
   if (row.usedAt || payload.workspaceId) return "unchanged";
   // Only a session that was actually paid for (or needs no payment yet, a trial) makes a business.
-  const paid = o.payment_status === "paid" || o.payment_status === "no_payment_required";
+  const paid = event.type === "checkout.session.async_payment_succeeded" || o.payment_status === "paid" || o.payment_status === "no_payment_required";
   if (!paid) return "unchanged";
 
   const claimed = await prisma.signupVerification.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });

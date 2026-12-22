@@ -32,9 +32,17 @@ export type DeviceTokenRecord = {
  * Upsert by token. The (userId, token) pair shouldn't really change on the
  * same device (APNs tokens are stable for the lifetime of an install) but a
  * sign-out + sign-in with a different user on the same device is possible —
- * in that case we move the token to the new user.
+ * in that case we move the token to the new user. The caller must have checked the user is an
+ * active member (POST /api/devices/register uses requireAuthedUser, §430).
  */
 export async function registerDeviceToken(input: DeviceTokenInput): Promise<DeviceTokenRecord> {
+  // Moving a token is the intended flow (sign out, sign in as someone else on the same phone), so
+  // it stays allowed for a caller the route has checked is an active member (§430). It is logged,
+  // without the token, so a takeover can be traced.
+  const previous = await prisma.deviceToken.findUnique({ where: { token: input.token }, select: { userId: true } });
+  if (previous && previous.userId !== input.userId) {
+    console.info("[devices] device token moved to another user", { from: previous.userId, to: input.userId });
+  }
   const row = await prisma.deviceToken.upsert({
     where: { token: input.token },
     update: {

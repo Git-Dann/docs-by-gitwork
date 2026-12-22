@@ -62,6 +62,8 @@ vi.mock("@/lib/prisma", async () => {
   };
   const prisma: Record<string, unknown> = { ...db.tables };
   prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
+  // §430: the ledger takes an advisory lock per Stripe id inside each write.
+  prisma.$executeRaw = async () => 1;
   return { prisma };
 });
 

@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Upload = { id: string; status: string; claimedAt: Date | null; attempts: number; meetingId: string | null; audioDeletedAt: Date | null; error?: string | null };
+type Upload = { id: string; status: string; claimedAt: Date | null; attempts: number; meetingId: string | null; audioDeletedAt: Date | null; error?: string | null; suspended?: boolean };
 
 const db = vi.hoisted(() => ({
   uploads: [] as Upload[],
@@ -15,6 +15,8 @@ const db = vi.hoisted(() => ({
 
 function matches(row: Record<string, unknown>, where: Record<string, unknown>): boolean {
   return Object.entries(where).every(([k, v]) => {
+    // `workspace: ACTIVE_WORKSPACE` — a row is in a suspended business only when it says so.
+    if (k === "workspace") return !row.suspended;
     if (k === "OR") return (v as Record<string, unknown>[]).some((w) => matches(row, w));
     if (v && typeof v === "object" && !(v instanceof Date)) {
       const op = v as Record<string, number | Date>;
@@ -48,14 +50,22 @@ vi.mock("@/lib/prisma", () => ({
       }),
     },
     meeting: {
+      update: vi.fn(async ({ where, data }: { where: { id: string }; data: Record<string, unknown> }) => {
+        const m = db.meetings.find((r) => r.id === where.id)!;
+        Object.assign(m, data);
+        return m;
+      }),
       updateMany: vi.fn(async ({ where, data }: { where: Record<string, unknown>; data: Record<string, unknown> }) => {
         const hit = db.meetings.filter((m) => matches(m, where));
         for (const m of hit) Object.assign(m, data);
         return { count: hit.length };
       }),
     },
+    // Interactive only; nothing here needs a rollback.
+    $transaction: vi.fn(async (fn: (tx: unknown) => Promise<unknown>) => fn((await import("@/lib/prisma")).prisma)),
   },
 }));
+vi.mock("@/server/os/analysis", () => ({ analyseOsMeeting: vi.fn(async () => ({ ok: true })) }));
 vi.mock("@/server/mcp/handler", () => ({ mcpToolByName: () => undefined }));
 vi.mock("@/server/dispatch/assistant/memory", async (orig) => ({
   ...(await orig<typeof import("@/server/dispatch/assistant/memory")>()),
@@ -63,7 +73,7 @@ vi.mock("@/server/dispatch/assistant/memory", async (orig) => ({
 }));
 vi.mock("@/server/dispatch/assistant/time-zone", () => ({ askerTimeZone: vi.fn(async () => "America/New_York") }));
 
-import { OS_MAX_ATTEMPTS, claimNext, failUpload } from "@/server/os/worker";
+import { OS_MAX_ATTEMPTS, claimNext, failUpload, submitTranscript } from "@/server/os/worker";
 import { systemFor } from "@/server/os/assistant";
 import type { OsActor } from "@/server/os/auth";
 
@@ -91,6 +101,33 @@ describe("a dead claim", () => {
     expect(db.uploads[0].attempts).toBe(OS_MAX_ATTEMPTS);
     expect(db.meetings[0].status).toBe("ERROR");
     expect(db.meetings[0].summaryError).toMatch(/Transcription failed/);
+  });
+});
+
+describe("a claim that was taken again (§430)", () => {
+  it("refuses the first worker's late transcript and failure, and lets the new claim finish", async () => {
+    db.uploads = [{ id: "u1", status: "PROCESSING", claimedAt: LONG_AGO, attempts: 1, meetingId: "m1", audioDeletedAt: null }];
+    db.meetings = [{ id: "m1", status: "AWAITING_TRANSCRIPT", summaryError: null }];
+    const oldToken = LONG_AGO.toISOString();
+    const retaken = await claimNext(NOW);
+    expect(retaken?.claimToken).toBe(NOW.toISOString());
+
+    const status = (p: Promise<unknown>) => p.then(() => 0, (e: { status?: number }) => e.status ?? -1);
+    expect(await status(failUpload("u1", "late crash", oldToken))).toBe(409);
+    expect(await status(submitTranscript("u1", { segments: [], turns: [] }, oldToken))).toBe(409);
+    expect(db.uploads[0]).toMatchObject({ status: "PROCESSING", claimedAt: NOW });
+    expect(db.meetings[0].status).toBe("AWAITING_TRANSCRIPT");
+
+    await submitTranscript("u1", { segments: [], turns: [] }, retaken!.claimToken);
+    expect(db.uploads[0].status).toBe("COMPLETED");
+  });
+});
+
+describe("a suspended business (§430)", () => {
+  it("has its queued recordings left alone", async () => {
+    db.uploads = [{ id: "u1", status: "QUEUED", claimedAt: null, attempts: 0, meetingId: "m1", audioDeletedAt: null, suspended: true }];
+    expect(await claimNext(NOW)).toBeNull();
+    expect(db.uploads[0].status).toBe("QUEUED");
   });
 });
 

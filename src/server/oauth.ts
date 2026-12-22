@@ -475,10 +475,28 @@ export async function revokeConnection(input: {
       where: { userId: input.userId, oauthClientId: input.oauthClientId, revokedAt: null },
       data: { revokedAt: now },
     });
+    // The Foundry OS phone's connection also issued agent-host tokens and push subscriptions in
+    // its workspace. Revoking the phone ends them too (§430); they used to outlive it.
+    const osWorkspaces =
+      input.oauthClientId === FOUNDRY_OS_CLIENT_ID
+        ? (
+            await tx.mcpConnection.findMany({
+              where: { userId: input.userId, oauthClientId: input.oauthClientId, revokedAt: null },
+              select: { workspaceId: true },
+            })
+          ).map((c) => c.workspaceId)
+        : [];
     await tx.mcpConnection.updateMany({
       where: { userId: input.userId, oauthClientId: input.oauthClientId, revokedAt: null },
       data: { revokedAt: now },
     });
+    if (osWorkspaces.length) {
+      await tx.osAgentHost.updateMany({
+        where: { userId: input.userId, workspaceId: { in: osWorkspaces }, revokedAt: null },
+        data: { revokedAt: now },
+      });
+      await tx.osPushSubscription.deleteMany({ where: { userId: input.userId, workspaceId: { in: osWorkspaces } } });
+    }
   });
 }
 

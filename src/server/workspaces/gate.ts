@@ -59,6 +59,10 @@ export const WORKSPACE_GATE_SELECT = {
   pastDueSince: true,
   licensedUntil: true,
   suspendedAt: true,
+  // §430: a business suspended because it asked to be deleted still lets its people download
+  // their own data and ask for help (DELETION_ALLOWED_PREFIXES).
+  suspendedReason: true,
+  deletionScheduledFor: true,
 } as const satisfies Prisma.WorkspaceSelect;
 
 /**
@@ -83,7 +87,7 @@ export function assertWorkspaceStateUsable(
   if (!verdict.ok) refuse(verdict);
 }
 
-export async function loadWorkspaceGateState(workspaceId: string): Promise<WorkspaceGateState | null> {
+export async function loadWorkspaceGateState(workspaceId: string): Promise<RequestGateState | null> {
   return prisma.workspace.findUnique({ where: { id: workspaceId }, select: WORKSPACE_GATE_SELECT });
 }
 
@@ -117,6 +121,39 @@ export async function workspaceRefusal(workspaceId: string, use: WorkspaceUse): 
  */
 export const SUSPENDED_ALLOWED_PREFIXES = ["/api/auth"] as const;
 
+/**
+ * The reason a deletion request suspends a business with. Must equal DELETION_SUSPENSION_REASON
+ * in src/server/platform/deletion.ts (a test checks); not imported, because that module pulls in
+ * the platform console and this one is on every request's path.
+ */
+export const DELETION_SUSPENSION_REASON_TEXT = "Deletion requested";
+
+/**
+ * §430: while a business waits out its 30 days before deletion it is suspended, but its people
+ * keep the rights the deletion notice promises them: downloading their own data and asking a
+ * privacy question (/api/account/privacy), and asking Foundry for help (/api/help). Only for that
+ * suspension: one a platform admin made for any other reason still refuses these too.
+ */
+export const DELETION_ALLOWED_PREFIXES = ["/api/account/privacy", "/api/help"] as const;
+
+/** The gate's columns, plus why the business is suspended, where the caller read it. */
+export type RequestGateState = WorkspaceGateState & {
+  suspendedReason?: string | null;
+  deletionScheduledFor?: Date | string | null;
+};
+
+/**
+ * Pure: is this business suspended only because it asked to be deleted? The reason is the
+ * deletion one when the caller read it; a caller that read only the deletion date (the membership
+ * select) is trusted on that, since a restore clears it. Exported for tests.
+ */
+export function isDeletionSuspension(ws: RequestGateState): boolean {
+  if (!ws.suspendedAt || !ws.deletionScheduledFor) return false;
+  return ws.suspendedReason === undefined || ws.suspendedReason === DELETION_SUSPENSION_REASON_TEXT;
+}
+
+const matchesPrefix = (path: string, prefixes: readonly string[]) => prefixes.some((p) => path === p || path.startsWith(p + "/"));
+
 function pathOf(req: Request): string | null {
   try {
     return new URL(req.url).pathname;
@@ -133,13 +170,14 @@ function pathOf(req: Request): string | null {
  */
 export function assertRequestUsable(
   req: Request,
-  ws: WorkspaceGateState | null | undefined,
+  ws: RequestGateState | null | undefined,
   forApp: boolean,
   now: Date = new Date(),
 ): void {
   if (!ws) return;
   const path = pathOf(req);
-  if (path && SUSPENDED_ALLOWED_PREFIXES.some((p) => path === p || path.startsWith(p + "/"))) return;
+  if (path && matchesPrefix(path, SUSPENDED_ALLOWED_PREFIXES)) return;
+  if (path && matchesPrefix(path, DELETION_ALLOWED_PREFIXES) && isDeletionSuspension(ws)) return;
   const use: WorkspaceUse = path && isBlockedWrite(req.method, path) ? "write" : "read";
   assertWorkspaceStateUsable(ws, use, { forApp, now });
 }

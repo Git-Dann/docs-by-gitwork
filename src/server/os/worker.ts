@@ -11,6 +11,7 @@ import { readStoredUpload } from "@/server/blob-storage";
 import { summaryRetryDue, SUMMARY_RETRY_MAX } from "@/lib/meeting-summary";
 import { analyseOsMeeting } from "@/server/os/analysis";
 import { OsIngestError } from "@/server/os/ingest";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { flattenTranscript, mergeSpeakers, type SpeakerTurn, type WhisperSegment } from "@/server/os/transcript";
 
 export const OS_MAX_ATTEMPTS = 3;
@@ -30,6 +31,14 @@ type Manifest = { index: number; bytes: number; sha256: string }[];
 
 export type Claim = {
   uploadId: string;
+  /**
+   * Names this claim (its `claimedAt`, as ISO). The worker sends it back as the
+   * `X-Foundry-OS-Claim` header on segment, transcript and fail calls, and a call naming an
+   * older claim is refused (§430): a worker whose claim went stale and was retaken can no longer
+   * land its late transcript or failure over the new one. Optional while deploy/os-worker does
+   * not send it yet; without it the write is still a compare-and-set on the claim it read.
+   */
+  claimToken: string;
   mode: string | null;
   format: unknown;
   segments: Manifest;
@@ -43,6 +52,9 @@ export async function claimNext(now = new Date()): Promise<Claim> {
     const next = await prisma.osUpload.findFirst({
       where: {
         audioDeletedAt: null,
+        // A suspended business's recordings wait (§368, §430): nothing is transcribed or sent to
+        // its AI until it is lifted.
+        workspace: ACTIVE_WORKSPACE,
         // A dead claim is retaken only while it has attempts left (§430). Before, an upload
         // that crashed the worker every time was retaken every three hours, for ever.
         OR: [{ status: "QUEUED" }, { status: "PROCESSING", claimedAt: { lt: stale }, attempts: { lt: OS_MAX_ATTEMPTS } }],
@@ -57,7 +69,7 @@ export async function claimNext(now = new Date()): Promise<Claim> {
       data: { status: "PROCESSING", claimedAt: now, attempts: { increment: 1 } },
     });
     if (taken.count === 1) {
-      return { uploadId: next.id, mode: next.mode, format: next.format, segments: next.manifest as unknown as Manifest };
+      return { uploadId: next.id, claimToken: now.toISOString(), mode: next.mode, format: next.format, segments: next.manifest as unknown as Manifest };
     }
   }
   return null;
@@ -97,17 +109,33 @@ async function failMeeting(meetingId: string | null, error: string) {
   });
 }
 
-async function claimed(uploadId: string) {
+/** The header the worker echoes its claim in (§430). */
+export const OS_CLAIM_HEADER = "x-foundry-os-claim";
+
+export function claimTokenOf(req: Request): string | null {
+  return req.headers.get(OS_CLAIM_HEADER)?.trim() || null;
+}
+
+async function claimed(uploadId: string, claimToken: string | null = null) {
   const upload = await prisma.osUpload.findUnique({
     where: { id: uploadId },
-    select: { id: true, status: true, meetingId: true, attempts: true, audioDeletedAt: true },
+    select: { id: true, status: true, claimedAt: true, meetingId: true, attempts: true, audioDeletedAt: true },
   });
   if (!upload || upload.status !== "PROCESSING") throw new OsIngestError("Not claimed.", 409);
+  // A worker that names its claim may only act on that claim, not one retaken since (§430).
+  if (claimToken && upload.claimedAt?.toISOString() !== claimToken) {
+    throw new OsIngestError("This claim has been taken again.", 409);
+  }
   return upload;
 }
 
-export async function segmentBytes(uploadId: string, index: number): Promise<Buffer> {
-  await claimed(uploadId);
+/** Ties a write to the claim `claimed()` read, so a retake in between makes it match nothing. */
+function sameClaim(upload: { id: string; claimedAt: Date | null }) {
+  return { id: upload.id, status: "PROCESSING" as const, claimedAt: upload.claimedAt };
+}
+
+export async function segmentBytes(uploadId: string, index: number, claimToken: string | null = null): Promise<Buffer> {
+  await claimed(uploadId, claimToken);
   const seg = await prisma.osUploadSegment.findUnique({
     where: { uploadId_index: { uploadId, index } },
     select: { storageKey: true, data: true },
@@ -123,32 +151,37 @@ export type TranscriptSubmission = {
   turns: SpeakerTurn[];
 };
 
-export async function submitTranscript(uploadId: string, body: TranscriptSubmission) {
-  const upload = await claimed(uploadId);
-  if (!upload.meetingId) throw new OsIngestError("Upload has no meeting.", 409);
+export async function submitTranscript(uploadId: string, body: TranscriptSubmission, claimToken: string | null = null) {
+  const upload = await claimed(uploadId, claimToken);
+  const meetingId = upload.meetingId;
+  if (!meetingId) throw new OsIngestError("Upload has no meeting.", 409);
   const entries = mergeSpeakers(body.segments, body.turns);
-  await prisma.$transaction([
-    prisma.meeting.update({
-      where: { id: upload.meetingId },
+  await prisma.$transaction(async (tx) => {
+    // The upload first, as a compare-and-set on the claim (§430): if it was retaken since
+    // `claimed()`, nothing is written and the meeting is left to the new claim.
+    const done = await tx.osUpload.updateMany({ where: sameClaim(upload), data: { status: "COMPLETED", error: null } });
+    if (done.count !== 1) throw new OsIngestError("This claim has been taken again.", 409);
+    await tx.meeting.update({
+      where: { id: meetingId },
       data: {
         transcriptData: entries as unknown as object,
         transcriptText: entries.length ? flattenTranscript(entries) : null,
         status: entries.length ? "TRANSCRIBED" : "NO_TRANSCRIPT",
       },
-    }),
-    prisma.osUpload.update({ where: { id: uploadId }, data: { status: "COMPLETED", error: null } }),
-  ]);
-  const analysis = entries.length ? await analyseOsMeeting(upload.meetingId) : { ok: false as const, reason: "Nothing was said." };
+    });
+  });
+  const analysis = entries.length ? await analyseOsMeeting(meetingId) : { ok: false as const, reason: "Nothing was said." };
   return { lines: entries.length, analysis };
 }
 
-export async function failUpload(uploadId: string, error: string) {
-  const upload = await claimed(uploadId);
+export async function failUpload(uploadId: string, error: string, claimToken: string | null = null) {
+  const upload = await claimed(uploadId, claimToken);
   const final = upload.attempts >= OS_MAX_ATTEMPTS;
-  await prisma.osUpload.update({
-    where: { id: uploadId },
+  const set = await prisma.osUpload.updateMany({
+    where: sameClaim(upload),
     data: { status: final ? "FAILED" : "QUEUED", claimedAt: null, error: error.slice(0, 300) },
   });
+  if (set.count !== 1) throw new OsIngestError("This claim has been taken again.", 409);
   if (final) await failMeeting(upload.meetingId, error);
   return { final };
 }
@@ -156,7 +189,13 @@ export async function failUpload(uploadId: string, error: string) {
 /** Called by the worker when idle: retry analyses that failed, backed off like Scribe's. */
 export async function retryOsAnalyses(now = new Date()) {
   const failed = await prisma.meeting.findMany({
-    where: { source: "FOUNDRY_OS", status: "ERROR", transcriptText: { not: null }, summaryAttempts: { lt: SUMMARY_RETRY_MAX } },
+    where: {
+      source: "FOUNDRY_OS",
+      status: "ERROR",
+      transcriptText: { not: null },
+      summaryAttempts: { lt: SUMMARY_RETRY_MAX },
+      workspace: ACTIVE_WORKSPACE, // never retry a suspended business's analyses (§430)
+    },
     select: { id: true, summaryAttempts: true, summaryAttemptedAt: true },
     take: 20,
   });

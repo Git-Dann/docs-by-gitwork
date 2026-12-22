@@ -7,6 +7,7 @@ import {
   assertCan,
   canManageCode,
   canViewRates,
+  canViewStaff,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
 import { normalizeToMonthly } from "@/server/rate-card";
@@ -21,6 +22,9 @@ type RouteContext = {
 
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
+    // §430: the same rule as the /app/staff page (the `codeclear` module); see the list route.
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canViewStaff, "view Staff");
     const workspace = { id: await workspaceIdForRequest(request) };
     const { id } = await context.params;
     const candidate = await prisma.candidate.findFirst({
@@ -36,7 +40,6 @@ export async function GET(request: NextRequest, context: RouteContext) {
     }
 
     // Field gate: blank rates for users without `code.viewRates` (API_KEY-only → full).
-    const user = await getEffectiveUserOrNull(request);
     const showRates = user ? canViewRates(user) : true;
     return apiOk({ candidate: serializeCandidateDetails(candidate, { canViewRates: showRates }) });
   } catch (error) {

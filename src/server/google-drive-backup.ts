@@ -231,13 +231,23 @@ export async function resolveBackupAuth(workspace: {
  */
 export async function resolveWorkspaceGoogleAccount(
   workspaceId: string,
+  opts: {
+    /**
+     * §430: write only with the business's backup account or a Super Admin's Google, never
+     * "any member with Google connected". HR copies (src/server/hr/documents-drive.ts) pass
+     * this: employee files must not land in whichever colleague connected Google first.
+     * Without one, the caller records the error and stops. Other callers keep the fallback.
+     */
+    superAdminOnly?: boolean;
+  } = {},
 ): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
+  const superAdminOnly = opts.superAdminOnly === true;
   // An ACTIVE member only: someone archived keeps their membership row (and their Google
   // token), but their Drive must not go on receiving the business's documents, HR files included.
   const ofThisWorkspace = { memberships: { some: { workspaceId, archivedAt: null } } };
   const gitwork = await isGitworkWorkspace(workspaceId);
   if (!gitwork) {
-    const business = await businessBackupAccount(workspaceId);
+    const business = await businessBackupAccount(workspaceId, superAdminOnly);
     if (business) return business;
   }
   // Gitwork's owner accounts first for Gitwork, as before; another business's own Super Admin
@@ -254,10 +264,16 @@ export async function resolveWorkspaceGoogleAccount(
     orderBy: { createdAt: "asc" },
   });
 
+  // The last resort: any active member's Google. Never for superAdminOnly (§430), where the
+  // only further candidate is a Super Admin of this workspace (Gitwork's owner accounts above
+  // may have no token).
+  const lastResort: Prisma.UserWhereInput = superAdminOnly
+    ? { memberships: { some: { workspaceId, role: "SUPER_ADMIN", archivedAt: null } } }
+    : ofThisWorkspace;
   const account =
     owner ??
     (await prisma.user.findFirst({
-      where: { googleOAuthRefreshToken: { not: null }, ...ofThisWorkspace },
+      where: { googleOAuthRefreshToken: { not: null }, ...lastResort },
       select: { googleOAuthRefreshToken: true, googleOAuthEmail: true },
       orderBy: { createdAt: "asc" },
     }));
@@ -272,7 +288,10 @@ export async function resolveWorkspaceGoogleAccount(
 }
 
 /** A business's own Connect Google with `drive.file` (or `drive.readonly`, which covers it): Super Admin first. */
-async function businessBackupAccount(workspaceId: string): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
+async function businessBackupAccount(
+  workspaceId: string,
+  superAdminOnly = false,
+): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
   const { GOOGLE_SCOPES } = await import("@/server/google-business-oauth");
   const { GOOGLE_CONNECTION_SELECT, googleAuthFromRow } = await import("@/server/google-auth");
   const connected: Prisma.UserWhereInput = {
@@ -280,10 +299,9 @@ async function businessBackupAccount(workspaceId: string): Promise<{ client: OAu
     googleBusinessScopes: { hasSome: [GOOGLE_SCOPES.driveFile, GOOGLE_SCOPES.driveRead] },
   };
   const active = { workspaceId, archivedAt: null };
-  for (const where of [
-    { ...connected, memberships: { some: { ...active, role: "SUPER_ADMIN" as const } } },
-    { ...connected, memberships: { some: active } },
-  ]) {
+  const superAdmins = { ...connected, memberships: { some: { ...active, role: "SUPER_ADMIN" as const } } };
+  // §430: superAdminOnly stops at the Super Admins; any member's connection is not tried.
+  for (const where of superAdminOnly ? [superAdmins] : [superAdmins, { ...connected, memberships: { some: active } }]) {
     const user = await prisma.user.findFirst({ where, select: GOOGLE_CONNECTION_SELECT, orderBy: { createdAt: "asc" } });
     if (!user) continue;
     const g = googleAuthFromRow(user, { gitwork: false, needs: ["driveFile"] });

@@ -253,6 +253,20 @@ export function listCustomerInvoices(customerId: string): Promise<StripeObject[]
   return listAll("/invoices", customerId);
 }
 
+/**
+ * §430: a customer's Checkout sessions still open (not completed, not expired). One page: a
+ * business has at most a handful, since each new Checkout expires the ones before it.
+ */
+export async function listOpenCheckoutSessions(customerId: string): Promise<StripeObject[]> {
+  const list = await stripeRequest<StripeList<StripeObject>>("GET", "/checkout/sessions", { customer: customerId, status: "open", limit: 100 });
+  return list.data ?? [];
+}
+
+/** §430: close an open Checkout session, so it can no longer be paid. Stripe's POST /v1/checkout/sessions/{id}/expire. */
+export async function expireCheckoutSession(sessionId: string): Promise<void> {
+  await stripePost<unknown>(`/checkout/sessions/${encodeURIComponent(sessionId)}/expire`, {});
+}
+
 export function listCustomerCharges(customerId: string): Promise<StripeObject[]> {
   // A charge's refunds aren't included unless asked for.
   return listAll("/charges", customerId, { expand: ["data.refunds"] });

@@ -10,7 +10,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
  * own change not repeated; the trial email; and Gitwork (complimentary) is never touched.
  */
 
-const db = vi.hoisted(() => ({ tables: {} as Record<string, ReturnType<typeof import("./fake-db").makeTable>> }));
+const db = vi.hoisted(() => ({ tables: {} as Record<string, ReturnType<typeof import("./fake-db").makeTable>>, locks: [] as string[] }));
 const sent = vi.hoisted(() => ({ trial: [] as Array<{ workspaceId: string; endsAt: Date }> }));
 
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
@@ -32,12 +32,34 @@ vi.mock("@/lib/prisma", async () => {
     plan: makeTable("plan"),
   };
   const prisma: Record<string, unknown> = { ...db.tables };
-  prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
+  // §430: pg_advisory_xact_lock, faked: a lock per key, held until its transaction ends, so two
+  // writes in flight at once really do queue (the fake tables await between find and create).
+  const held = new Map<string, Promise<void>>();
+  prisma.$transaction = async (fn: (tx: unknown) => unknown) => {
+    const releases: Array<() => void> = [];
+    const tx: Record<string, unknown> = {
+      ...prisma,
+      $executeRaw: async (_sql: TemplateStringsArray, ...values: unknown[]) => {
+        const key = String(values[0]);
+        db.locks.push(key);
+        while (held.has(key)) await held.get(key);
+        let release!: () => void;
+        held.set(key, new Promise<void>((r) => (release = () => { held.delete(key); r(); })));
+        releases.push(release);
+        return 1;
+      },
+    };
+    try {
+      return await fn(tx);
+    } finally {
+      releases.forEach((r) => r());
+    }
+  };
   return { prisma };
 });
 
 import { handleStripeEvent, StripeEventNotReadyError, subscriptionChangeSummaries, type StripeEventLike } from "../workspace-billing";
-import { invoiceFields, paymentFields, refundFields } from "../ledger";
+import { invoiceFields, paymentFields, refundFields, upsertInvoice, upsertPayment, upsertRefund } from "../ledger";
 
 const fixture = (name: string): StripeEventLike => JSON.parse(readFileSync(join(__dirname, "fixtures", `${name}.json`), "utf8"));
 const NOW = new Date("2026-12-22T12:00:00Z");
@@ -55,6 +77,7 @@ function seed() {
 beforeEach(() => {
   seed();
   sent.trial = [];
+  db.locks = [];
 });
 
 describe("the mappers read Stripe's payloads", () => {
@@ -232,7 +255,7 @@ describe("events that arrive out of turn", () => {
       id: "evt_inapp_checkout",
       type: "checkout.session.completed",
       created: nowSecs,
-      data: { object: { id: "cs_1", object: "checkout.session", client_reference_id: "w-acme", customer: "cus_AcmeLtd000001", subscription: "sub_AcmeLtd000001", metadata: { workspaceId: "w-acme", planId: "plan-studio" } } },
+      data: { object: { id: "cs_1", object: "checkout.session", client_reference_id: "w-acme", customer: "cus_AcmeLtd000001", subscription: "sub_AcmeLtd000001", payment_status: "paid", metadata: { workspaceId: "w-acme", planId: "plan-studio" } } },
     };
     expect(await handleStripeEvent(checkout, NOW)).toBe("updated");
     expect(t().workspace.rows.find((w) => w.id === "w-acme")).toMatchObject({ planId: "plan-studio", billingStatus: "ACTIVE" });
@@ -282,5 +305,24 @@ describe("events that arrive out of turn", () => {
     expect(t().billingRefund.rows).toHaveLength(0);
     expect(t().billingPayment.rows[0]).toMatchObject({ amountRefunded: 0, status: "succeeded" });
     expect(t().billingInvoice.rows[0].amountRefunded).toBe(0);
+  });
+});
+
+describe("two deliveries of one Stripe object at once (§430)", () => {
+  it("make one invoice, one payment and one refund, counted once", async () => {
+    const invoice = fixture("invoice.paid").data.object;
+    const charge = fixture("charge.succeeded").data.object;
+    const refund = fixture("refund.created").data.object;
+    await Promise.all([upsertInvoice("w-acme", invoice), upsertInvoice("w-acme", invoice)]);
+    const [a, b] = await Promise.all([upsertPayment("w-acme", charge), upsertPayment("w-acme", charge)]);
+    expect(a.id).toBe(b.id);
+    await Promise.all([upsertRefund("w-acme", a.id, refund), upsertRefund("w-acme", a.id, refund)]);
+    expect(t().billingInvoice.rows).toHaveLength(1);
+    expect(t().billingPayment.rows).toHaveLength(1);
+    expect(t().billingRefund.rows).toHaveLength(1);
+    expect(t().billingPayment.rows[0].amountRefunded).toBe(Number(refund.amount));
+    expect(db.locks).toContain(`billing:invoice:${String(invoice.id)}`);
+    expect(db.locks).toContain(`billing:charge:${String(charge.id)}`);
+    expect(db.locks).toContain(`billing:refund:${String(refund.id)}`);
   });
 });

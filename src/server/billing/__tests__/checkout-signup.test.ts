@@ -211,6 +211,18 @@ describe("Stripe says it was paid for", () => {
     expect(isSignupCheckoutEvent({ ...completed(row.id), type: "invoice.paid" } as StripeEventLike)).toBe(false);
   });
 
+  it("a delayed payment: nothing when it completes unpaid, the business when the payment arrives (§430)", async () => {
+    const row = await start();
+    const unpaid = completed(row.id, { id: "evt_unpaid" });
+    (unpaid.data.object as Record<string, unknown>).payment_status = "unpaid";
+    expect(await handleStripeEvent(unpaid, NOW)).toBe("unchanged");
+    expect(t().workspace.rows).toHaveLength(1);
+    const paid = { ...completed(row.id, { id: "evt_async" }), type: "checkout.session.async_payment_succeeded" } as StripeEventLike;
+    expect(isSignupCheckoutEvent(paid)).toBe(true);
+    expect(await handleStripeEvent(paid, NOW)).toBe("updated");
+    expect(t().workspace.rows.filter((w) => w.slug !== "gitwork")).toHaveLength(1);
+  });
+
   it("makes nothing for a pending sign-up it can't find, or one that isn't a checkout", async () => {
     expect(await handleStripeEvent(completed("sv-missing"), NOW)).toBe("no_workspace");
     await t().signupVerification.create({ data: { email: "x@y.test", tokenHash: "h", payload: { businessName: "X", ownerName: "X", passwordHash: "p" }, expiresAt: NOW } });

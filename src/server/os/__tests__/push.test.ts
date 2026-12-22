@@ -10,11 +10,13 @@ const db = vi.hoisted(() => ({
   subs: [] as { id: string; endpoint: string; p256dh: string; auth: string }[],
   updates: [] as { id: string; data: Record<string, unknown> }[],
   upserts: 0,
+  member: true,
 }));
 const net = vi.hoisted(() => ({ status: 201, calls: [] as { url: string; init: RequestInit; opts: unknown }[], rejectHost: false }));
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    workspaceMember: { findFirst: vi.fn(async () => (db.member ? { userId: "u" } : null)) },
     osPushSubscription: {
       findMany: vi.fn(async (q: { skip?: number }) => (q.skip ? [] : db.subs)),
       upsert: vi.fn(async () => { db.upserts += 1; return {}; }),
@@ -49,6 +51,7 @@ beforeEach(() => {
   db.subs = [];
   db.updates = [];
   db.upserts = 0;
+  db.member = true;
   net.calls = [];
   net.status = 201;
   net.rejectHost = false;
@@ -85,5 +88,12 @@ describe("pushToOsUser", () => {
     net.status = 410;
     expect(await pushToOsUser("u", "w", { type: "approval_needed", id: "a1", title: "Deploy" })).toBe(0);
     expect(db.updates[0]).toMatchObject({ id: "s1", data: { failedAt: expect.any(Date) } });
+  });
+
+  it("sends nothing to someone who is no longer an active member (§430)", async () => {
+    db.subs = [{ id: "s1", endpoint: "https://ntfy.example/up", ...keys }];
+    db.member = false;
+    expect(await pushToOsUser("u", "w", { type: "meeting_ready", id: "m1", title: "Kick-off" })).toBe(0);
+    expect(net.calls).toHaveLength(0);
   });
 });

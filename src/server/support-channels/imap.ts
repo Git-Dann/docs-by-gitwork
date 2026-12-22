@@ -74,6 +74,25 @@ const MAX_MESSAGES_PER_RUN = 300;
  * conversations, and each message still costs a full BODY.PEEK[] fetch + MIME parse.
  */
 const SENT_MESSAGES_PER_RUN = 150;
+
+/**
+ * §430: the largest message whose full source is fetched and parsed. The source was fetched with
+ * no limit, so one message carrying a big attachment was read whole into memory (and parsed) on
+ * every run. Sizes are read first and anything over this is skipped and counted.
+ */
+export const MAX_MESSAGE_BYTES = 10 * 1024 * 1024;
+
+/** Split fetched `{uid, size}` rows into the uids to read and the count left out as too large. */
+export function partitionBySize(rows: Array<{ uid: number; size?: number | null }>, max = MAX_MESSAGE_BYTES) {
+  const keep: number[] = [];
+  let skipped = 0;
+  for (const r of rows) {
+    // An unknown size is read: the server gave nothing to judge by, and that is the old behaviour.
+    if (typeof r.size === "number" && r.size > max) skipped += 1;
+    else keep.push(r.uid);
+  }
+  return { keep, skipped };
+}
 const DEFAULT_LOOKBACK_DAYS = 30;
 /**
  * Ceiling on the automatic Sent catch-up. Fetch volume is already bounded by
@@ -288,9 +307,21 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
       const slice = uids.slice(-cap);
       if (slice.length === 0) return;
 
+      // §430: sizes first (RFC822.SIZE, no body), so an oversized message is never downloaded.
+      const sized: Array<{ uid: number; size?: number | null }> = [];
+      for await (const m of client.fetch(slice, { uid: true, size: true }, { uid: true })) {
+        sized.push({ uid: m.uid, size: m.size });
+      }
+      const { keep, skipped } = partitionBySize(sized);
+      if (skipped > 0) {
+        reasons.too_large = (reasons.too_large ?? 0) + skipped;
+        console.warn(`[imap] ${mailbox}: skipped ${skipped} message(s) over ${MAX_MESSAGE_BYTES} bytes`);
+      }
+      if (keep.length === 0) return;
+
       // `source: true` uses BODY.PEEK[] — reading never sets the \Seen flag (leaves the
       // client's inbox exactly as we found it).
-      for await (const msg of client.fetch(slice, { source: true, uid: true }, { uid: true })) {
+      for await (const msg of client.fetch(keep, { source: true, uid: true }, { uid: true })) {
         fetched++;
         try {
           const parsed = await simpleParser(msg.source as Buffer);
@@ -415,8 +446,12 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
   // is derived from the data rather than a stored cursor.
 }
 
-/** Send a reply over SMTP, threaded onto the original message. */
-export async function sendImapReply(ctx: SyncContext, externalId: string, body: string): Promise<void> {
+/**
+ * Send a reply over SMTP, threaded onto the original message. Resolves to the Message-ID
+ * nodemailer generated, in the same `<id@host>` form the sync stores as a message's externalId
+ * (mailparser's `messageId`), so the copy read back from Sent dedupes against it (§430).
+ */
+export async function sendImapReply(ctx: SyncContext, externalId: string, body: string): Promise<string | undefined> {
   const cfg = (ctx.connection.scraperConfig ?? {}) as ImapConnectionConfig;
   if (!cfg.smtpHost || !cfg.username || !cfg.password) {
     throw new Error("SMTP not configured on this connector (host / username / password).");
@@ -446,7 +481,7 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
     auth: { user: cfg.username, pass: cfg.password },
   });
 
-  await transport.sendMail({
+  const info = await transport.sendMail({
     from,
     to,
     subject,
@@ -455,6 +490,7 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
     inReplyTo: externalId,
     references: externalId,
   });
+  return typeof info?.messageId === "string" && info.messageId ? info.messageId : undefined;
 }
 
 export const imapAdapter: ChannelAdapter = {

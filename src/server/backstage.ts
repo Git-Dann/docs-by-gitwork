@@ -935,6 +935,13 @@ export async function attachReceipt(
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
     throw new ForbiddenError("Cannot attach receipt to another user's expense");
   }
+  // §430: the receipt is the evidence a decision was made on. Once an expense is reviewed it
+  // can't be swapped (the same rule as editing or deleting it); 409, not a server error.
+  if (existing.status !== "SUBMITTED") {
+    throw Object.assign(new Error("This expense has been reviewed, so its receipt can no longer be changed."), {
+      status: 409,
+    });
+  }
 
   let storedBytes = bytes;
   let storedMime = mime;
@@ -1168,7 +1175,7 @@ export async function getStaffingAlerts(
       kind: "leave",
       startDate: toIsoDate(lr.startDate),
       endDate: toIsoDate(lr.endDate),
-      type: lr.type as LeaveType,
+      type: visibleLeaveType(user, lr.user.id, lr.type as LeaveType), // §430
       user: { id: lr.user.id, name: lr.user.name ?? "Unknown" },
     });
   }
@@ -1286,6 +1293,18 @@ export async function setBackstageApprover(
 
 // ─── Calendar (Timetastic-style month grid) ──────────────────────────────
 
+/**
+ * §430: the kind of someone's leave (sick, unpaid) is theirs, HR's and an approver's to know.
+ * Everyone else on the calendar and the staffing alerts sees that they are off, not why:
+ * the same rule as the profile's upcoming leave (src/server/hr/activity.ts), widened to
+ * approvers, who decide the request and see its type there anyway. "OTHER" is the neutral
+ * kind the UI already labels "Leave"/"Other", so no client needs a new value.
+ */
+export function visibleLeaveType(viewer: EffectiveUser, ownerId: string, type: LeaveType): LeaveType {
+  if (viewer.id === ownerId || canManageHr(viewer) || canApproveBackstage(viewer)) return type;
+  return "OTHER";
+}
+
 // Returns a fully-baked 6×7 grid for the given month, with approved-leave
 // bars per cell and a deduplicated holiday list per cell (resolved from each
 // workspace member's countryCode). One round-trip per month view — same
@@ -1397,7 +1416,7 @@ export async function getCalendarMonth(
           leaveRequestId: lr.id,
           userId: lr.user.id,
           userName: lr.user.name?.trim() ? lr.user.name : lr.user.email,
-          type: lr.type as LeaveType,
+          type: visibleLeaveType(user, lr.user.id, lr.type as LeaveType),
           halfDayStart: lr.halfDayStart,
           halfDayEnd: lr.halfDayEnd,
           isStartOfLeave,

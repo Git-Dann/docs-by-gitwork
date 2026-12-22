@@ -44,7 +44,15 @@ export async function POST(
       }
     }
 
-    const message = await createMessage(convId, body as Parameters<typeof createMessage>[1]);
+    // §430: keep the provider's id for what was sent, so the next sync recognises the reply
+    // coming back from the mailbox instead of importing it again. Built field by field so a
+    // caller can't supply an externalId of its own.
+    const message = await createMessage(convId, {
+      direction: body.direction as "inbound" | "outbound",
+      authorLabel: body.authorLabel,
+      body: body.body,
+      externalId: reply?.sent ? reply.externalId : null,
+    });
     return apiOk({ message, reply }, { status: 201 });
   } catch (error) {
     return fromError(error);

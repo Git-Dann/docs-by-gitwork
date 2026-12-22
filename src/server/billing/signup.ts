@@ -172,8 +172,15 @@ export async function requestSignup(input: SignupRequest): Promise<void> {
     termsVersion: TERMS_VERSION,
     termsAcceptedAt: new Date().toISOString(),
   };
-  // A new request replaces any earlier link for the same address.
-  await prisma.signupVerification.updateMany({ where: { email: checked.email, usedAt: null }, data: { usedAt: new Date() } });
+  // A new request replaces any earlier link for the same address. Never a card-first "checkout"
+  // row (§430): that is a sign-up someone may be paying for right now in Stripe, and marking it
+  // used would make their completed Checkout provision nothing (checkout-signup.ts sees usedAt).
+  // Filtered here rather than with a JSON path filter, which skips rows with no `kind` at all.
+  const earlier = await prisma.signupVerification.findMany({ where: { email: checked.email, usedAt: null }, select: { id: true, payload: true } });
+  const replaced = earlier.filter((r) => (r.payload as { kind?: unknown } | null)?.kind !== "checkout").map((r) => r.id);
+  if (replaced.length) {
+    await prisma.signupVerification.updateMany({ where: { id: { in: replaced }, usedAt: null }, data: { usedAt: new Date() } });
+  }
   await prisma.signupVerification.create({
     data: {
       email: checked.email,

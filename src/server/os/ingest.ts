@@ -194,6 +194,9 @@ export async function putSegment(
 
 // ── complete ───────────────────────────────────────────────────────────────
 
+/** Thrown inside the complete transaction to roll back a meeting another complete beat (§430). */
+class LostCompleteRace extends Error {}
+
 export async function completeUpload(actor: OsActor, uploadId: string): Promise<{ jobId: string }> {
   const upload = await ownUpload(actor, uploadId);
   if (upload.meetingId) return { jobId: upload.id };
@@ -209,34 +212,42 @@ export async function completeUpload(actor: OsActor, uploadId: string): Promise<
   const startedAt = upload.capturedAt ?? upload.createdAt;
   const title = upload.title || `Recording, ${startedAt.toISOString().slice(0, 16).replace("T", " ")} UTC`;
 
-  await prisma.$transaction(async (tx) => {
-    // Re-read inside the transaction: a second complete that raced this one must not make a
-    // second meeting.
-    const fresh = await tx.osUpload.findUnique({ where: { id: upload.id }, select: { meetingId: true } });
-    if (fresh?.meetingId) return;
-    const meeting = await tx.meeting.create({
-      data: {
-        workspaceId: upload.workspaceId,
-        source: "FOUNDRY_OS",
-        title,
-        startedAt,
-        endedAt: upload.durationMs != null ? new Date(startedAt.getTime() + upload.durationMs) : null,
-        durationMs: upload.durationMs,
-        ownerUserId: upload.userId,
-        status: "AWAITING_TRANSCRIPT",
-      },
-      select: { id: true },
+  try {
+    await prisma.$transaction(async (tx) => {
+      const fresh = await tx.osUpload.findUnique({ where: { id: upload.id }, select: { meetingId: true } });
+      if (fresh?.meetingId) return;
+      const meeting = await tx.meeting.create({
+        data: {
+          workspaceId: upload.workspaceId,
+          source: "FOUNDRY_OS",
+          title,
+          startedAt,
+          endedAt: upload.durationMs != null ? new Date(startedAt.getTime() + upload.durationMs) : null,
+          durationMs: upload.durationMs,
+          ownerUserId: upload.userId,
+          status: "AWAITING_TRANSCRIPT",
+        },
+        select: { id: true },
+      });
+      // Compare-and-set on `meetingId: null` (§430). The re-read above is not enough: two
+      // concurrent completes both read null under READ COMMITTED and each made a meeting. The
+      // second updateMany waits on the first's row lock, then finds meetingId set and matches
+      // nothing, so it throws and its meeting rolls back.
+      const set = await tx.osUpload.updateMany({
+        where: { id: upload.id, meetingId: null },
+        data: {
+          meetingId: meeting.id,
+          status: "QUEUED",
+          completedAt: now,
+          audioDeleteAfter: new Date(now.getTime() + AUDIO_RETENTION_DAYS * DAY_MS),
+        },
+      });
+      if (set.count !== 1) throw new LostCompleteRace();
     });
-    await tx.osUpload.update({
-      where: { id: upload.id },
-      data: {
-        meetingId: meeting.id,
-        status: "QUEUED",
-        completedAt: now,
-        audioDeleteAfter: new Date(now.getTime() + AUDIO_RETENTION_DAYS * DAY_MS),
-      },
-    });
-  });
+  } catch (err) {
+    // The other complete won: the job exists, so this is the same idempotent answer.
+    if (!(err instanceof LostCompleteRace)) throw err;
+  }
 
   return { jobId: upload.id };
 }
