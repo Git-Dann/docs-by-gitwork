@@ -8055,3 +8055,10 @@ destructive rule failed 3, removing the limiter call failed 2.
   listing flags it.
 - Playwright must not be imported statically in `scripts/`: `tsconfig` includes every `.ts`, and
   it isn't installed in the repo.
+
+**Each business's own MCP switch now counts.** Before this, `assertMcpEnabled` and the consent
+screen only asked whether *any* business had MCP switched on, so a business that switched it off
+kept its existing connections and could still connect new ones. Now `mcpEnabledFor(workspaceId)`
+(src/server/mcp/auth.ts) is checked for the connection's own business on every MCP call, at
+`/api/oauth/authorize` and on the consent screen. Switching it off cuts that business off at once
+and nobody else. Tested both ways in `mcp-access.test.ts`.

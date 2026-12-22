@@ -12,7 +12,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { auth } from "@/auth";
 import { findClientById, isAllowedRedirectUri, parseScope } from "@/server/oauth";
-import { resolveEffectiveUserById } from "@/server/mcp/auth";
+import { mcpEnabledFor, resolveEffectiveUserById } from "@/server/mcp/auth";
 import { canConnectMcp } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
@@ -108,6 +108,15 @@ export default async function ConsentPage({
   // The business this connection will act in: the one the approval binds to
   // (src/app/api/oauth/authorize/route.ts resolves the same way). Display only.
   const bound = await resolveEffectiveUserById(session.user.id, session.user.workspaceId ?? null);
+  // This business's own MCP switch (§426), not just "some business has it on".
+  if (!(await mcpEnabledFor(bound?.workspaceId ?? actor.workspaceId))) {
+    return (
+      <ErrorScreen
+        title="MCP is switched off"
+        body="A Super Admin of this business needs to switch MCP on in Settings → MCP before Claude can connect."
+      />
+    );
+  }
   const identity = await loadWorkspaceIdentity(bound?.workspaceId ?? actor.workspaceId);
   const businessLogo = identity.markUrl ?? identity.logoLightUrl ?? "/foundry-mark.png";
   const who = session.user.email ?? session.user.name ?? "this account";
