@@ -5886,6 +5886,23 @@ model TeamMessageRecipient {
 
 // ── Data lifecycle: durable job queue + retention/cold-storage ───────────────
 
+// One short-lived, encrypted, single-use Dispatch request per workspace and pilot user.
+model DispatchPilotSlot {
+  id          String   @id
+  workspaceId String
+  userId      String
+  clientId    String
+  worker      String
+  stamp       String
+  sealed      String?  @db.Text
+  phase       String   @default("waiting")
+  selected    Int[]    @default([])
+  expiresAt   DateTime
+
+  @@unique([workspaceId, userId])
+  @@index([expiresAt])
+}
+
 model BackgroundJob {
   id          String              @id @default(cuid())
   workspaceId String?

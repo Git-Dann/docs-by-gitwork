@@ -359,7 +359,10 @@ export default auth(async (req) => {
 
     // Anchor on a path-segment boundary so an entry like "/api/onboarding" can't make a
     // sibling such as "/api/onboarding-forms" public. Exact match, or the entry followed by "/".
-    const isPublic = isPublicApiPath(pathname);
+    // Like the MCP transport, this exact endpoint authenticates separately in its handler.
+    const workerRequest = pathname === "/api/dispatch/local/worker" && req.method === "POST" &&
+      !!process.env.DISPATCH_PILOT_WORKER_SHA256 && /^Bearer [a-f0-9]{64}$/.test(req.headers.get("authorization") ?? "");
+    const isPublic = isPublicApiPath(pathname) || workerRequest;
     let mobileClaims: MobileTokenClaims | null = null;
 
     // Every non-public /api call needs a caller, whether or not API_KEY is set (§353). This used

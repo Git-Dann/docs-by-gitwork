@@ -1,6 +1,7 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { assertCron } from "@/server/auth/cron";
+import { prisma } from "@/lib/prisma";
 import { forEachWorkspace } from "@/server/workspaces/for-each";
 import { indexWorkspace } from "@/server/knowledge/index";
 import { EMBEDDER_SELECT, chooseEmbedder } from "@/server/knowledge/embed";
@@ -21,6 +22,9 @@ export const maxDuration = 300;
 export async function GET(request: NextRequest) {
   try {
     assertCron(request);
+    // An unavailable pilot table must not block the ordinary knowledge index.
+    await prisma.dispatchPilotSlot.deleteMany({ where: { expiresAt: { lte: new Date() } } })
+      .catch(() => console.warn("Dispatch pilot cleanup unavailable"));
     const runs = await forEachWorkspace({ select: EMBEDDER_SELECT }, async (ws) => {
       const stopped = await budgetStopReason(ws.id);
       const embedder = stopped ? null : chooseEmbedder(ws);
