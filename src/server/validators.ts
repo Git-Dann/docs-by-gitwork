@@ -375,6 +375,16 @@ export const clientDocumentLinkUpdateSchema = clientDocumentLinkCreateSchema
     message: "At least one field is required.",
   });
 
+/** §430: PATCH /api/study/studies/[id]. No `status`: only the runner moves a study's status. */
+export const studyUpdateSchema = z.object({
+  title: z.string().trim().min(1).max(300).optional(),
+  problemStatement: z.string().max(20_000).optional(),
+  researchGoals: z.array(z.string().max(2_000)).max(50).optional(),
+  sessionMode: z.enum(["ONE_ON_ONE", "GROUP"]).optional(),
+  selectedPersonaIds: z.array(z.string().min(1).max(100)).max(50).optional(),
+  workspaceClientId: z.string().trim().min(1).nullable().optional(),
+});
+
 export const proofCreateSchema = z.object({
   title: z.string().trim().min(1),
   markdown: z.string().optional(),

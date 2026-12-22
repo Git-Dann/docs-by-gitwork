@@ -25,12 +25,16 @@ vi.mock("@/server/workspaces/scope", () => ({ workspaceIdForRequest: vi.fn(async
 const runBrowserAgent = vi.fn();
 vi.mock("@/server/pulse-agents/browser-agent", () => ({ runBrowserAgent: (...a: unknown[]) => runBrowserAgent(...a) }));
 const createMany = vi.fn(async () => ({ count: 0 }));
-vi.mock("@/lib/prisma", () => ({
-  prisma: {
-    pulseScan: { findFirst: vi.fn(async () => ({ agentData: {} })), update: vi.fn(async () => ({})) },
+const executeRaw = vi.fn(async () => 0);
+const scanFindFirst = vi.fn();
+vi.mock("@/lib/prisma", () => {
+  const client = {
+    pulseScan: { findFirst: (...a: unknown[]) => scanFindFirst(...a), update: vi.fn(async () => ({})) },
     pulseScanCheck: { createMany: (...a: unknown[]) => createMany(...(a as [])) },
-  },
-}));
+    $executeRaw: (...a: unknown[]) => executeRaw(...(a as [])),
+  };
+  return { prisma: { ...client, $transaction: (fn: (tx: typeof client) => unknown) => fn(client) } };
+});
 
 import { POST as reanalyse } from "../reanalyse/route";
 import { POST as runBrowser } from "../run-browser/route";
@@ -41,7 +45,10 @@ const req = () => new Request("https://x.test/api", { method: "POST", body: "{}"
 beforeEach(() => {
   reanalysePulseScan.mockClear();
   createMany.mockClear();
+  executeRaw.mockClear();
   runBrowserAgent.mockReset();
+  // Inside the lock the route re-reads the scan's checks: the latest rows, not the stale list.
+  scanFindFirst.mockReset().mockImplementation(async () => ({ agentData: {}, checks: (state.scan?.checks as unknown[]) ?? [] }));
 });
 
 describe("re-analyse", () => {
@@ -76,5 +83,35 @@ describe("run-browser", () => {
     const res = await runBrowser(req(), { params: Promise.resolve({ scanId: "s1" }) });
     expect(res.status).toBe(200);
     expect((await res.json()).checksAdded).toBe(1);
+  });
+
+  // §430: two runs at once both computed new rows from a stale list and both wrote agentData.
+  it("takes a per-scan advisory lock and adds only what is missing at that moment", async () => {
+    state.user = { id: "u1", role: "DEVELOPER", permissions: ["pulse.manage"], workspaceId: "ws1" };
+    state.scan = { id: "s1", status: "COMPLETED", inputType: "URL", inputUrl: "https://example.com", checks: [] };
+    // A concurrent run has added "a" since this request first read the scan.
+    scanFindFirst.mockResolvedValue({ agentData: { other: 1 }, checks: [{ checkKey: "a" }] });
+    runBrowserAgent.mockResolvedValue({
+      insights: { ok: true },
+      checks: [
+        { checkKey: "a", category: "x", label: "A", status: "PASS" },
+        { checkKey: "b", category: "x", label: "B", status: "PASS" },
+      ],
+    });
+    const res = await runBrowser(req(), ctx);
+    expect((await res.json()).checksAdded).toBe(1);
+    const [strings, key] = executeRaw.mock.calls[0] as unknown as [TemplateStringsArray, string];
+    expect(strings.join("?")).toMatch(/pg_advisory_xact_lock\(hashtext\(/);
+    expect(key).toBe("pulse-run-browser:s1");
+    expect(executeRaw.mock.invocationCallOrder[0]).toBeLessThan(scanFindFirst.mock.invocationCallOrder[0]);
+  });
+
+  it("says why it failed instead of guessing the URL is unreachable", async () => {
+    state.user = { id: "u1", role: "DEVELOPER", permissions: ["pulse.manage"], workspaceId: "ws1" };
+    state.scan = { id: "s1", status: "COMPLETED", inputType: "URL", inputUrl: "https://example.com", checks: [] };
+    runBrowserAgent.mockResolvedValue({ insights: null, checks: [], collectorError: "PageSpeed Insights returned HTTP 429" });
+    const res = await runBrowser(req(), ctx);
+    expect(res.status).toBe(502);
+    expect(JSON.stringify(await res.json())).toContain("HTTP 429");
   });
 });

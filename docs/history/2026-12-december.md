@@ -8556,6 +8556,24 @@ the infrastructure.
     - **Not done:** knowledge search has no text or vector index (`tsv`, `embedding`). The
       columns are `Unsupported`, so an index made by hand may be dropped by `prisma db push`;
       it needs the migrate stage.
+35. **Study, Proof and the Pulse agents.**
+    - A study whose AI calls all failed (the budget's hard stop, a bad key) ended COMPLETED with
+      empty interviews and no report; an error mid-run left it RUNNING for ever. Failures are
+      FAILED now and the budget stop surfaces. Two clicks on Run ran it twice, each deleting the
+      other's sessions; the run and plan claims are conditional (409). A study could be tied to
+      another business's client, and PATCH could set any status.
+    - Proof documents could be created without Docs edit, and linked to another business's
+      proposal.
+    - **The fix agent read other repositories with the business's GitHub token**: a file path
+      from the model (so from a prompt-injected repo) like `../../other-org/private/…` was
+      normalised by `fetch`. Every path is checked segment by segment and encoded now. The
+      agent also checks the AI budget before each model call and stops at six fixes.
+    - Gitwork's own Vercel token answered every business's scans of `*.vercel.app` URLs. It is
+      used for Gitwork's scans only.
+    - PageSpeed categories that couldn't be measured were scored FAIL (now inconclusive); two
+      "run browser checks" at once duplicated rows.
+    - Curator and Foreman cached an unreadable AI reply as "nothing found", so the same inputs
+      never asked again; Curator lost one of two proposals applied at once.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.

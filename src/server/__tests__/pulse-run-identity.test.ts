@@ -51,6 +51,8 @@ vi.mock("@/lib/prisma", () => ({
     workspace: {
       findFirst: vi.fn(async () => ({ id: "ws1", aiProvider: "ANTHROPIC" })),
       findUniqueOrThrow: vi.fn(async () => ({ id: "ws1", aiProvider: "ANTHROPIC" })),
+      // isGitworkWorkspace (§430: only Gitwork's scans use the env Vercel token).
+      findUnique: vi.fn(async () => null),
     },
   },
 }));

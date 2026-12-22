@@ -13,7 +13,7 @@ import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { recordAuditEntry } from "@/server/audit-log";
 import { dispatchNotification } from "@/server/notifications";
-import type { WorkspaceAiFields } from "@/server/ai-provider";
+import { UnreadableAiReplyError, type WorkspaceAiFields } from "@/server/ai-provider";
 import { resolveForemanConfig } from "./config";
 import { gatherWorkspace, detectFindings, countDevelopers } from "./scan";
 import { runNarrative } from "./narrate";
@@ -115,12 +115,19 @@ export async function runForeman(opts: RunForemanOptions): Promise<ForemanRunRes
     let narrative: ForemanNarrative | null = null;
     let aiModel: string | null = null;
     let aiSkipped = true;
+    let aiError: string | null = null;
     // §376: with the AI budget's hard stop in force, the findings still run; only the write-up waits.
     if (wantLLM && riskFindings.length > 0 && !(await skipForAiBudget(ws.id, "foreman"))) {
-      const res = await runNarrative({ workspaceId: ws.id, aiFields: ws as WorkspaceAiFields, findings: visible });
-      narrative = res.narrative;
-      aiModel = res.aiModel;
-      aiSkipped = false;
+      try {
+        const res = await runNarrative({ workspaceId: ws.id, aiFields: ws as WorkspaceAiFields, findings: visible });
+        narrative = res.narrative;
+        aiModel = res.aiModel;
+        aiSkipped = false;
+      } catch (error) {
+        // §430: an unreadable reply is recorded on the run and not cached; the findings stand.
+        if (!(error instanceof UnreadableAiReplyError)) throw error;
+        aiError = error.message;
+      }
     }
 
     const stats: ForemanStats = {
@@ -173,6 +180,7 @@ export async function runForeman(opts: RunForemanOptions): Promise<ForemanRunRes
         findings: findings as unknown as Prisma.InputJsonValue,
         narrative: (narrative ?? undefined) as unknown as Prisma.InputJsonValue | undefined,
         aiModel,
+        error: aiError,
       },
     });
 

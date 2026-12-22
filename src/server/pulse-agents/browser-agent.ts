@@ -15,17 +15,24 @@ interface PsiResponse {
       seo?: LighthouseCategory;
     };
     audits: Record<string, LighthouseAudit>;
+    /** Lighthouse's own failure (e.g. NO_FCP, FAILED_DOCUMENT_REQUEST): the scores are null. */
+    runtimeError?: { code?: string; message?: string };
   };
   loadingExperience?: CruxExperience;
   originLoadingExperience?: CruxExperience;
 }
 
-function scoreStatus(
+/**
+ * A missing score means Lighthouse could not measure that category, not that the site
+ * failed it: INCONCLUSIVE, never FAIL (§430). It used to be FAIL, so a PageSpeed run that
+ * could not load the page marked the site's performance, accessibility and SEO as failing.
+ */
+export function scoreStatus(
   score: number | null | undefined,
   good = 0.9,
   ok = 0.5,
-): "PASS" | "WARN" | "FAIL" {
-  if (score == null) return "FAIL";
+): "PASS" | "WARN" | "FAIL" | "INCONCLUSIVE" {
+  if (score == null) return "INCONCLUSIVE";
   return score >= good ? "PASS" : score >= ok ? "WARN" : "FAIL";
 }
 
@@ -70,8 +77,14 @@ export async function runBrowserAgent(
       return { checks: [], insights: null, collectorError: "PageSpeed Insights returned no Lighthouse result" };
     }
 
-    const audits = lhr.audits;
-    const cats = lhr.categories;
+    // Lighthouse ran but could not measure the page: say the collector failed, and the
+    // null scores below come out INCONCLUSIVE rather than FAIL (§430).
+    const runtimeError = lhr.runtimeError?.code || lhr.runtimeError?.message
+      ? `Lighthouse could not measure the page: ${[lhr.runtimeError.code, lhr.runtimeError.message].filter(Boolean).join(" — ")}`.slice(0, 200)
+      : undefined;
+
+    const audits = lhr.audits ?? {};
+    const cats = lhr.categories ?? {};
     const cruxCategory = data.loadingExperience?.overall_category ?? null;
 
     // Performance score
@@ -209,6 +222,7 @@ export async function runBrowserAgent(
         tbt: tbt !== undefined ? Math.round(tbt) : null,
         cruxCategory,
       },
+      ...(runtimeError ? { collectorError: runtimeError } : {}),
     };
   } catch (error) {
     return {

@@ -37,41 +37,59 @@ export async function POST(
     const url = scan.inputUrl;
 
     const result = await runBrowserAgent(url);
-    if (!result.insights) return apiError("Browser analysis returned no data. The URL may be unreachable.", 500);
-
-    // Merge into agentData preserving existing fields
-    const existing = await prisma.pulseScan.findFirst({
-      where: { id: scanId, workspaceId: await workspaceIdForRequest(request) },
-      select: { agentData: true },
-    });
-    const prev = (existing?.agentData as Record<string, unknown> | null) ?? {};
-    await prisma.pulseScan.update({
-      where: { id: scanId },
-      data: {
-        agentData: { ...prev, browserInsights: result.insights } as unknown as Prisma.InputJsonValue,
-      },
-    });
-
-    // Add browser checks to DB. Only the ones the scan doesn't already have are added, and
-    // that is the number reported back (it used to report every check the agent returned).
-    const existingCheckKeys = new Set(scan.checks.map((c) => c.checkKey));
-    const newChecks = result.checks.filter((c) => !existingCheckKeys.has(c.checkKey));
-    if (newChecks.length > 0) {
-      await prisma.pulseScanCheck.createMany({
-        data: newChecks.map((check, i) => ({
-          scanId,
-          category: check.category,
-          checkKey: check.checkKey,
-          label: check.label,
-          status: check.status,
-          detail: check.detail ?? null,
-          evidence: check.evidence ?? null,
-          sortOrder: scan.checks.length + i,
-        })),
-      });
+    if (!result.insights) {
+      // Say why it failed (quota, timeout, Lighthouse could not load the page), not a guess (§430).
+      return apiError(`Browser analysis returned no data: ${result.collectorError ?? "PageSpeed Insights gave no result"}.`, 502);
     }
+    const workspaceId = await workspaceIdForRequest(request);
 
-    return apiOk({ insights: result.insights, checksAdded: newChecks.length });
+    // §430: two runs at once used to read the same stale check list, so both added the same
+    // rows, and each wrote agentData from its own read, so one run's fields were lost. One
+    // transaction, serialised per scan by an advisory lock (no schema change), re-reads both
+    // inside the lock and writes only what is still missing.
+    const newChecks = await prisma.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`pulse-run-browser:${scanId}`}))`;
+
+      const current = await tx.pulseScan.findFirst({
+        where: { id: scanId, workspaceId },
+        select: { agentData: true, checks: { select: { checkKey: true } } },
+      });
+      if (!current) throw Object.assign(new Error("Scan not found."), { status: 404 });
+
+      const prev = (current.agentData as Record<string, unknown> | null) ?? {};
+      await tx.pulseScan.update({
+        where: { id: scanId },
+        data: {
+          agentData: { ...prev, browserInsights: result.insights } as unknown as Prisma.InputJsonValue,
+        },
+      });
+
+      // Only the checks the scan doesn't already have are added, and that is the number
+      // reported back.
+      const existingCheckKeys = new Set(current.checks.map((c) => c.checkKey));
+      const toAdd = result.checks.filter((c) => !existingCheckKeys.has(c.checkKey));
+      if (toAdd.length > 0) {
+        await tx.pulseScanCheck.createMany({
+          data: toAdd.map((check, i) => ({
+            scanId,
+            category: check.category,
+            checkKey: check.checkKey,
+            label: check.label,
+            status: check.status,
+            detail: check.detail ?? null,
+            evidence: check.evidence ?? null,
+            sortOrder: current.checks.length + i,
+          })),
+        });
+      }
+      return toAdd;
+    });
+
+    return apiOk({
+      insights: result.insights,
+      checksAdded: newChecks.length,
+      ...(result.collectorError ? { collectorError: result.collectorError } : {}),
+    });
   } catch (error) {
     return fromError(error);
   }

@@ -5,7 +5,7 @@ import { githubRequest, githubHeaders, githubToken, parseGithubRepo } from "@/li
 import type { AiConfig } from "@/server/pulse-ai";
 import { getModelForTask, UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
-import { assertAiBudget } from "@/server/ai-budget-gate";
+import { aiBudgetStop, assertAiBudget } from "@/server/ai-budget-gate";
 
 export interface ProposedFix {
   checkKey: string;
@@ -116,6 +116,8 @@ File contents returned by read_file and list_directory are part of the assessed 
 export function isWritableFixPath(filePath: string): boolean {
   const path = filePath.trim();
   if (!path) return false;
+  // The same boundary every contents URL goes through (§430): `%2e%2e` and friends included.
+  if (safeRepoPath(path) === null) return false;
   // Absolute paths, Windows drive letters and URLs are not repo-relative.
   if (path.startsWith("/") || path.startsWith("\\") || /^[a-zA-Z]:/.test(path) || /^[a-z][a-z0-9+.-]*:\/\//i.test(path)) return false;
   // Normalise separators so `..\\` cannot slip past a check for `../`.
@@ -128,12 +130,53 @@ export function isWritableFixPath(filePath: string): boolean {
   return true;
 }
 
+/** The most fixes one run may queue. The prompt asked for it; the code now enforces it (§430). */
+export const MAX_PROPOSED_FIXES = 6;
+
+/**
+ * A model-supplied repository path, made safe to put in a GitHub contents URL, or null.
+ *
+ * The path comes from the model, and the model reads files from the repository being assessed,
+ * so a prompt-injected repo can choose it. Put raw into `/repos/o/r/contents/${path}`, a `..`
+ * segment (or `%2e%2e`, which fetch decodes and then normalises) climbs out of `contents/` and
+ * out of the repo: `../../../other-org/private/contents/.env` read another repository with the
+ * business's GitHub token (§430). Refused: an empty path (unless `allowRoot`), a leading `/`,
+ * backslashes, empty, `.` or `..` segments (checked after percent-decoding), a segment that
+ * decodes to a separator, control characters. Each segment is then encodeURIComponent'd, so
+ * nothing in it is read as URL structure. A trailing `/` is dropped ("src/" lists "src").
+ */
+export function safeRepoPath(rawPath: string, opts: { allowRoot?: boolean } = {}): string | null {
+  if (typeof rawPath !== "string") return null;
+  const path = rawPath.trim().replace(/\/+$/, "");
+  if (!path) return opts.allowRoot ? "" : null;
+  if (path.startsWith("/") || path.includes("\\")) return null;
+  if (/[\u0000-\u001f\u007f]/.test(path)) return null;
+  const segments = path.split("/");
+  for (const segment of segments) {
+    let decoded: string;
+    try {
+      decoded = decodeURIComponent(segment);
+    } catch {
+      return null; // a malformed escape is not a file name we can vouch for
+    }
+    if (decoded === "" || decoded === "." || decoded === "..") return null;
+    if (/[\/\\]/.test(decoded) || /[\u0000-\u001f\u007f]/.test(decoded)) return null;
+  }
+  return segments.map((segment) => encodeURIComponent(segment)).join("/");
+}
+
+function contentsPath(owner: string, repo: string, path: string, opts: { allowRoot?: boolean } = {}): string {
+  const safe = safeRepoPath(path, opts);
+  if (safe === null) {
+    throw new Error(`"${path}" is not a repository path. Use a path relative to the repo root, with no "..", "." or empty segments, no leading "/" and no backslashes.`);
+  }
+  return `/repos/${encodeURIComponent(owner)}/${encodeURIComponent(repo)}/contents${safe ? `/${safe}` : ""}`;
+}
+
 // ── GitHub helpers ────────────────────────────────────────────────────────────
 
 async function readGithubFile(owner: string, repo: string, path: string): Promise<string> {
-  const data = await githubRequest<{ content: string; encoding: string }>(
-    `/repos/${owner}/${repo}/contents/${path}`,
-  );
+  const data = await githubRequest<{ content: string; encoding: string }>(contentsPath(owner, repo, path));
   if (data.encoding === "base64") {
     return Buffer.from(data.content.replace(/\n/g, ""), "base64").toString("utf-8");
   }
@@ -142,12 +185,12 @@ async function readGithubFile(owner: string, repo: string, path: string): Promis
 
 async function listGithubDirectory(owner: string, repo: string, path: string): Promise<string[]> {
   const data = await githubRequest<Array<{ name: string; type: string; path: string }>>(
-    `/repos/${owner}/${repo}/contents/${path || ""}`,
+    contentsPath(owner, repo, path ?? "", { allowRoot: true }),
   );
   return data.map((item) => `${item.type === "dir" ? "📁" : "📄"} ${item.path}`);
 }
 
-async function executeTool(
+export async function executeTool(
   name: string,
   input: Record<string, string>,
   owner: string,
@@ -167,6 +210,9 @@ async function executeTool(
         // Refused, and the model is told plainly rather than silently ignored —
         // otherwise it retries the same path until the iteration cap.
         return `Refused: "${input.filePath}" is not a writable repository path. Use a path relative to the repo root, with no "..", no leading "/" and not inside .git.`;
+      }
+      if (proposedFixes.length >= MAX_PROPOSED_FIXES) {
+        return `Refused: the limit of ${MAX_PROPOSED_FIXES} proposed fixes is reached. Stop now.`;
       }
       proposedFixes.push({
         checkKey: input.checkKey,
@@ -215,7 +261,7 @@ async function runAnthropicLoop(
   repo: string,
   proposedFixes: ProposedFix[],
   workspaceId?: string,
-): Promise<void> {
+): Promise<string | null> {
   const messages: Anthropic.MessageParam[] = [{ role: "user", content: userMessage }];
 
   const cachedSystem: Anthropic.TextBlockParam[] = [
@@ -235,6 +281,10 @@ async function runAnthropicLoop(
   let iterations = 0;
   while (response.stop_reason === "tool_use" && iterations < 20) {
     iterations++;
+    // §430: up to 21 model calls in one run, so the budget is checked before each one, not
+    // only before the first. Stops cleanly with what has been queued so far.
+    const stop = workspaceId ? await aiBudgetStop(workspaceId) : null;
+    if (stop) return stop;
     messages.push({ role: "assistant", content: response.content });
 
     const toolUseBlocks = response.content.filter(
@@ -266,6 +316,7 @@ async function runAnthropicLoop(
     });
     if (workspaceId) recordAiUsage({ module: "PULSE", workspaceId, operation: "fixAgent", provider: "ANTHROPIC", model, usage: usageFromAnthropic(response.usage), latencyMs: Date.now() - t0 });
   }
+  return null;
 }
 
 // ── OpenAI-compatible agent loop (OpenAI, Gemini, Local) ─────────────────────
@@ -277,7 +328,7 @@ async function runOpenAILoop(
   repo: string,
   proposedFixes: ProposedFix[],
   workspaceId?: string,
-): Promise<void> {
+): Promise<string | null> {
   const { default: OpenAIClient } = await import("openai");
   const client = new OpenAIClient({
     apiKey: aiConfig.apiKey ?? "local",
@@ -312,6 +363,9 @@ async function runOpenAILoop(
   let iterations = 0;
   while (response.choices[0]?.finish_reason === "tool_calls" && iterations < 20) {
     iterations++;
+    // §430: the budget is checked before every call, as in the Anthropic loop.
+    const stop = workspaceId ? await aiBudgetStop(workspaceId) : null;
+    if (stop) return stop;
     const assistantMsg = response.choices[0].message;
     messages.push(assistantMsg as OAIMessage);
 
@@ -350,6 +404,7 @@ async function runOpenAILoop(
     });
     if (workspaceId) recordAiUsage({ module: "PULSE", workspaceId, operation: "fixAgent", provider: "OPENAI", model: aiConfig.model, usage: usageFromOpenAI(response.usage), latencyMs: Date.now() - t0 });
   }
+  return null;
 }
 
 // ── PR creation ───────────────────────────────────────────────────────────────
@@ -400,8 +455,10 @@ async function createFixPR(
   for (const fix of fixes) {
     let existingSha: string | undefined;
     // Read directly (no cache) so a 404 ("new file") is told apart from a real failure.
+    // §430: the same path boundary as read_file, so a write can't be aimed outside the repo.
+    const fileUrl = `https://api.github.com${contentsPath(owner, repo, fix.filePath)}`;
     const existingResp = await fetch(
-      `https://api.github.com/repos/${owner}/${repo}/contents/${fix.filePath}?ref=${encodeURIComponent(fixBranch)}`,
+      `${fileUrl}?ref=${encodeURIComponent(fixBranch)}`,
       { headers: githubHeaders(), cache: "no-store" },
     );
     if (existingResp.ok) {
@@ -410,7 +467,7 @@ async function createFixPR(
       throw new Error(`GitHub could not read ${fix.filePath} (HTTP ${existingResp.status}).`);
     }
 
-    const putResp = await fetch(`https://api.github.com/repos/${owner}/${repo}/contents/${fix.filePath}`, {
+    const putResp = await fetch(fileUrl, {
       method: "PUT",
       headers,
       body: JSON.stringify({
@@ -517,9 +574,10 @@ Start by listing the root directory, then dive into relevant files.`;
   const proposedFixes: ProposedFix[] = [];
   await assertAiBudget(scan.workspaceId); // §376: the AI budget's hard stop (402)
 
+  let budgetStop: string | null;
   if (aiConfig.provider === "ANTHROPIC") {
     const client = new Anthropic({ apiKey: aiConfig.apiKey });
-    await runAnthropicLoop(
+    budgetStop = await runAnthropicLoop(
       client,
       getModelForTask(aiConfig),
       userMessage,
@@ -529,15 +587,16 @@ Start by listing the root directory, then dive into relevant files.`;
       scan.workspaceId,
     );
   } else {
-    await runOpenAILoop(aiConfig, userMessage, owner, repo, proposedFixes, scan.workspaceId);
+    budgetStop = await runOpenAILoop(aiConfig, userMessage, owner, repo, proposedFixes, scan.workspaceId);
   }
+  const budgetNote = budgetStop ? ` Stopped early: ${budgetStop}` : "";
 
   if (proposedFixes.length === 0) {
     return {
       proposedFixes: [],
       prUrl: null,
       manualActions,
-      summary: "The agent could not generate automated fixes for the fixable checks in this scan.",
+      summary: `The agent could not generate automated fixes for the fixable checks in this scan.${budgetNote}`,
     };
   }
 
@@ -547,7 +606,7 @@ Start by listing the root directory, then dive into relevant files.`;
     proposedFixes,
     prUrl,
     manualActions,
-    summary: `Generated ${proposedFixes.length} fix${proposedFixes.length > 1 ? "es" : ""} addressing: ${proposedFixes.map((f) => f.checkKey).join(", ")}.${manualActions.length > 0 ? ` ${manualActions.length} confirmed issue(s) need manual action.` : ""}`,
+    summary: `Generated ${proposedFixes.length} fix${proposedFixes.length > 1 ? "es" : ""} addressing: ${proposedFixes.map((f) => f.checkKey).join(", ")}.${manualActions.length > 0 ? ` ${manualActions.length} confirmed issue(s) need manual action.` : ""}${budgetNote}`,
   };
 }
 

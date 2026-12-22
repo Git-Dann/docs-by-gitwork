@@ -5,7 +5,12 @@ import { fetchScannableUrl } from "@/server/pulse-lite/url-guard";
 const VERCEL_API = "https://api.vercel.com";
 const FETCH_TIMEOUT_MS = 8_000;
 
-async function vercelFetch<T>(path: string, token: string): Promise<T | null> {
+/**
+ * The data, or the reason there is none. It used to return null for both a failed call and
+ * "no data", so a Vercel outage or a revoked token read as a project with no deployments and
+ * the collector was recorded as having run cleanly (§430).
+ */
+async function vercelFetch<T>(path: string, token: string): Promise<{ data: T } | { error: string }> {
   try {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
@@ -15,10 +20,10 @@ async function vercelFetch<T>(path: string, token: string): Promise<T | null> {
       cache: "no-store",
     });
     clearTimeout(timer);
-    if (!res.ok) return null;
-    return res.json() as Promise<T>;
-  } catch {
-    return null;
+    if (!res.ok) return { error: `Vercel API returned HTTP ${res.status}` };
+    return { data: (await res.json()) as T };
+  } catch (error) {
+    return { error: error instanceof Error ? error.message : "Vercel API request failed" };
   }
 }
 
@@ -107,10 +112,21 @@ function detectPlatformFromHeaders(
   return null;
 }
 
+export interface DeployAgentOptions {
+  /**
+   * Use the server's VERCEL_TOKEN. That token is Gitwork's own Vercel account, so it is only
+   * for a scan in Gitwork's workspace: any other business (or the anonymous public scan)
+   * scanning a Gitwork `*.vercel.app` host would otherwise be handed Gitwork's deployment
+   * history and build logs (§430). Default false.
+   */
+  useEnvVercelToken?: boolean;
+}
+
 export async function runDeployAgent(
   urlOrAppName: string,
+  options: DeployAgentOptions = {},
 ): Promise<{ checks: PulseScanCheckInput[]; insights: DeployAgentInsights; collectorError?: string }> {
-  const token = process.env.VERCEL_TOKEN?.trim();
+  const token = options.useEnvVercelToken ? process.env.VERCEL_TOKEN?.trim() : undefined;
   const checks: PulseScanCheckInput[] = [];
 
   const rawUrl = urlOrAppName.startsWith("http") ? urlOrAppName : `https://${urlOrAppName}`;
@@ -148,12 +164,26 @@ export async function runDeployAgent(
 
   const appName = hostname.replace(/\.vercel\.app$/, "");
 
-  const deploymentsData = await vercelFetch<VercelDeploymentsResponse>(
+  const deploymentsResult = await vercelFetch<VercelDeploymentsResponse>(
     `/v6/deployments?app=${encodeURIComponent(appName)}&limit=15`,
     token,
   );
+  if ("error" in deploymentsResult) {
+    return {
+      checks: [],
+      insights: {
+        platform: "vercel",
+        recentDeployments: null,
+        failedDeployments: null,
+        avgBuildMs: null,
+        buildWarnings: [],
+        recentErrorPatterns: [],
+      },
+      collectorError: `Vercel deployments could not be read: ${deploymentsResult.error}`,
+    };
+  }
 
-  const deployments = deploymentsData?.deployments ?? [];
+  const deployments = deploymentsResult.data.deployments ?? [];
   const recentDeployments = deployments.length;
   const failedDeployments = deployments.filter((d) => d.state === "ERROR").length;
   const readyDeployments = deployments.filter((d) => d.state === "READY" && d.ready && d.buildingAt);
@@ -191,14 +221,17 @@ export async function runDeployAgent(
 
   // Fetch build logs from the most recent successful deployment
   let buildWarnings: string[] = [];
+  let logsError: string | undefined;
   const latestReady = deployments.find((d) => d.state === "READY");
   if (latestReady) {
-    const logsData = await vercelFetch<VercelBuildLogsResponse>(
-      `/v2/deployments/${latestReady.uid}/events`,
+    const logsResult = await vercelFetch<VercelBuildLogsResponse>(
+      `/v2/deployments/${encodeURIComponent(latestReady.uid)}/events`,
       token,
     );
-    if (logsData?.logs) {
-      buildWarnings = extractWarnings(logsData.logs);
+    if ("error" in logsResult) {
+      logsError = `Vercel build logs could not be read: ${logsResult.error}`;
+    } else if (logsResult.data.logs) {
+      buildWarnings = extractWarnings(logsResult.data.logs);
     }
 
     if (buildWarnings.length > 0) {
@@ -223,5 +256,6 @@ export async function runDeployAgent(
       buildWarnings,
       recentErrorPatterns: [],
     },
+    ...(logsError ? { collectorError: logsError } : {}),
   };
 }

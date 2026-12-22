@@ -64,6 +64,7 @@ import { aiKeyFor } from "@/server/ai-keys";
 import { loadCheckPolicy } from "@/server/check-config";
 import { assertScannableUrl } from "@/server/pulse-lite/url-guard";
 import { readSecret } from "@/server/stored-secret";
+import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export const pulseInclude = {
   client: {
@@ -1261,6 +1262,8 @@ async function runAnalysisAsWorkspace(
         platform,
         includePageSpeed: true,
         checkPolicy,
+        // §430: Gitwork's VERCEL_TOKEN reads deployments only for Gitwork's own scans.
+        useEnvVercelToken: await isGitworkWorkspace(workspaceId),
         targetMarkets: declaredMarkets.length > 0 ? declaredMarkets : undefined,
         onChecks: persistChecks,
       });
