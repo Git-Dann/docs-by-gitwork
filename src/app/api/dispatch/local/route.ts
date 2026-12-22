@@ -2,7 +2,8 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { encrypt } from "@/lib/encryption";
-import { denied, digest, evidence, json, scopeFor, tidy } from "@/server/dispatch/local-pilot";
+import { requireAuthedUser } from "@/server/auth/effective-user";
+import { canAskPilot, denied, digest, evidence, json, pilotConfig, scopeFor, tidy } from "@/server/dispatch/local-pilot";
 
 export const dynamic = "force-dynamic";
 const schema=z.discriminatedUnion("action",[
@@ -13,8 +14,12 @@ const schema=z.discriminatedUnion("action",[
 export async function POST(req: Request) {
   try {
     if(req.headers.get("content-type")!=="application/json"||Number(req.headers.get("content-length"))>4096) return denied();
-    const b=schema.parse(await req.json());
-    const ctx=await scopeFor(req,b.client);
+    const cfg = pilotConfig();
+    if (!cfg) return denied();
+    const user = await requireAuthedUser(req);
+    if (!canAskPilot(req, user, cfg)) return denied();
+    const b = schema.parse(await req.json());
+    const ctx = await scopeFor(user, cfg, b.client);
     const {workspaceId,userId,clientId,worker}=ctx.cfg;
     const owner={workspaceId,userId,clientId,worker};
     const question=tidy(b.question);

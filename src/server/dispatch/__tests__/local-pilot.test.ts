@@ -12,7 +12,9 @@ vi.mock("@/server/dispatch/assistant/access-gate", () => ({ assertAssistantAvail
 vi.mock("@/server/dispatch/assistant/scope", () => ({ openScope: mocks.open }));
 vi.mock("@/server/knowledge/ask", () => ({ findInKnowledge: mocks.search }));
 
-import { evidence, pilotConfig, recheckForWorker, scopeFor } from "../local-pilot";
+import { evidence, pilotConfig, recheckForWorker } from "../local-pilot";
+import { POST as ask } from "@/app/api/dispatch/local/route";
+import { POST as collect } from "@/app/api/dispatch/local/worker/route";
 
 const origin = "https://example.invalid";
 const actor = { id: "reader", workspaceId: "workspace" };
@@ -25,7 +27,10 @@ const hit = {
   teamOnly: false, snippet: page.content,
 };
 function request(site = "same-origin") {
-  return new Request(origin, { method: "POST", headers: { origin, "sec-fetch-site": site } });
+  return new Request(origin, { method: "POST",
+    headers: { origin, "sec-fetch-site": site, "content-type": "application/json" },
+    body: JSON.stringify({ action: "ask", question: "retest", client: "example" }),
+  });
 }
 
 describe("Dispatch local evidence", () => {
@@ -49,20 +54,28 @@ describe("Dispatch local evidence", () => {
   it("stays disabled without a reviewed list of Pages", async () => {
     vi.stubEnv("DISPATCH_PILOT_PAGES", "");
     expect(pilotConfig()).toBeNull();
-    await expect(scopeFor(request(), "example")).rejects.toThrow();
+    expect((await ask(request())).status).toBe(403);
   });
 
   it("refuses cross-origin requests, other accounts and preview identities", async () => {
-    await expect(scopeFor(request("cross-site"), "example")).rejects.toThrow();
+    expect((await ask(request("cross-site"))).status).toBe(403);
     for (const change of [{ id: "other" }, { workspaceId: "other" }, { previewedBy: "other" }]) {
       mocks.current.mockResolvedValueOnce({ ...actor, ...change });
-      await expect(scopeFor(request(), "example")).rejects.toThrow();
+      expect((await ask(request())).status).toBe(403);
     }
     expect(mocks.search).not.toHaveBeenCalled();
   });
 
+  it("denies a browser session or missing worker credential before reading a job", async () => {
+    expect((await collect(request())).status).toBe(403);
+    const missing = new Request(origin, { method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ action: "claim" }) });
+    expect((await collect(missing)).status).toBe(403);
+    expect(mocks.membership).not.toHaveBeenCalled();
+  });
+
   it("rechecks current workspace membership when the worker collects a request", async () => {
-    const { cfg } = await scopeFor(request(), "example");
+    const cfg = pilotConfig()!;
     mocks.membership.mockResolvedValue(null);
     await expect(recheckForWorker(cfg)).rejects.toThrow();
     expect(mocks.membership).toHaveBeenCalledWith(actor.id, actor.workspaceId, { onlyThisWorkspace: true });
@@ -70,7 +83,7 @@ describe("Dispatch local evidence", () => {
   });
 
   it("uses keyword search within the approved Pages and drops changed or out-of-scope content", async () => {
-    const ctx = await scopeFor(request(), "example");
+    const ctx = await recheckForWorker(pilotConfig()!);
     mocks.search.mockResolvedValue({ hits: [hit, { ...hit, sourceId: "different" },
       { ...hit, teamOnly: true }, { ...hit, clientId: "other" }, { ...hit, sourceType: "task" }] });
     const hits = await evidence(ctx, "retest");

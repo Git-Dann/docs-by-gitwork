@@ -1,8 +1,7 @@
-import { timingSafeEqual } from "node:crypto";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { decrypt } from "@/lib/encryption";
-import { denied, digest, json, pilotConfig, recheckForWorker, evidence } from "@/server/dispatch/local-pilot";
+import { canProcessPilot, denied, digest, json, pilotConfig, recheckForWorker, evidence } from "@/server/dispatch/local-pilot";
 
 export const dynamic="force-dynamic";
 const action=z.discriminatedUnion("action",[
@@ -13,10 +12,10 @@ const action=z.discriminatedUnion("action",[
 
 export async function POST(req:Request){
   try{
-    const cfg=pilotConfig(), key=/^Bearer ([a-f0-9]{64})$/.exec(req.headers.get("authorization")??"")?.[1];
-    if(!cfg||!key||req.headers.has("origin")||req.headers.has("cookie")||req.headers.get("content-type")!=="application/json"||
-      Number(req.headers.get("content-length"))>512||
-      !timingSafeEqual(Buffer.from(digest(key)),Buffer.from(cfg.worker)))return denied();
+    const cfg = pilotConfig();
+    if (!cfg || !canProcessPilot(req, cfg)) return denied();
+    if (req.headers.get("content-type") !== "application/json" ||
+        Number(req.headers.get("content-length")) > 512) return denied();
     const b=action.parse(await req.json());
     const {workspaceId,userId,clientId,worker}=cfg;
     const owner={workspaceId,userId,clientId,worker};

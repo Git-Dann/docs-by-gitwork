@@ -1,6 +1,6 @@
-import { createHash } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { prisma } from "@/lib/prisma";
-import { requireAuthedUser } from "@/server/auth/effective-user";
+import type { EffectiveUser } from "@/server/auth/effective-user";
 import { resolveEffectiveUserById } from "@/server/mcp/auth";
 import { assertAssistantAvailable } from "@/server/dispatch/assistant/access-gate";
 import { openScope } from "@/server/dispatch/assistant/scope";
@@ -24,25 +24,36 @@ export const denied = () => json({ error: "Local pilot unavailable." }, 403);
 export const digest = (s: string) => createHash("sha256").update(s).digest("hex");
 export const tidy = (s: string) => redactMoney(redactSecrets(s)).replace(/\s+/g, " ").trim();
 
-export async function scopeFor(req: Request, slug: string) {
-  const cfg = pilotConfig();
-  if (!cfg || req.headers.get("origin") !== cfg.origin || req.headers.has("authorization") ||
-      req.headers.get("sec-fetch-site") !== "same-origin") throw Error();
-  const user = await requireAuthedUser(req);
+type PilotConfiguration = NonNullable<ReturnType<typeof pilotConfig>>;
+
+/** The browser must have its own same-origin session, never an API key or a preview identity. */
+export function canAskPilot(req: Request, user: EffectiveUser, cfg: PilotConfiguration) {
+  return req.headers.get("origin") === cfg.origin &&
+    req.headers.get("sec-fetch-site") === "same-origin" &&
+    !req.headers.has("authorization") &&
+    !user.previewedBy && user.id === cfg.userId && user.workspaceId === cfg.workspaceId;
+}
+
+/** The dedicated worker credential has no access to browser or regular Dispatch actions. */
+export function canProcessPilot(req: Request, cfg: PilotConfiguration) {
+  if (req.headers.has("origin") || req.headers.has("cookie")) return false;
+  const key = /^Bearer ([a-f0-9]{64})$/.exec(req.headers.get("authorization") ?? "")?.[1];
+  return !!key && timingSafeEqual(Buffer.from(digest(key)), Buffer.from(cfg.worker));
+}
+
+/** Check both the current role and the current client assignment for each side of the relay. */
+export async function scopeFor(user: EffectiveUser, cfg: PilotConfiguration, slug?: string) {
   if (user.previewedBy || user.id !== cfg.userId || user.workspaceId !== cfg.workspaceId) throw Error();
   await assertAssistantAvailable(user);
-  const scope = await openScope(user, {slug}, "web");
+  const scope = await openScope(user, slug === undefined ? { id: cfg.clientId } : { slug }, "web");
   if (scope.company || scope.client.id !== cfg.clientId) throw Error();
   return { scope, cfg };
 }
 
-export async function recheckForWorker(cfg: NonNullable<ReturnType<typeof pilotConfig>>) {
-  const user = await resolveEffectiveUserById(cfg.userId, cfg.workspaceId, {onlyThisWorkspace:true});
-  if (!user || user.previewedBy || user.workspaceId!==cfg.workspaceId || user.id!==cfg.userId) throw Error();
-  await assertAssistantAvailable(user);
-  const scope = await openScope(user, {id:cfg.clientId}, "web");
-  if(scope.company || scope.client.id!==cfg.clientId) throw Error();
-  return {scope,cfg};
+export async function recheckForWorker(cfg: PilotConfiguration) {
+  const user = await resolveEffectiveUserById(cfg.userId, cfg.workspaceId, { onlyThisWorkspace: true });
+  if (!user) throw Error();
+  return scopeFor(user, cfg);
 }
 
 // One reviewed set of Pages. Read the current text to reject obsolete index entries.
