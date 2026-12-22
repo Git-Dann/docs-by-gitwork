@@ -32,6 +32,7 @@ import type {
   FilterReasons,
 } from "./types";
 import { floorDate } from "./ingest-window";
+import { assertImapHostsPublic } from "./imap-hosts";
 
 export interface ImapConnectionConfig {
   imapHost?: string;
@@ -217,6 +218,21 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
         filterReasons: reasons,
         hints: [],
         errors: ["IMAP not configured — set host, username and app password on this connector."],
+      },
+    };
+  }
+
+  // A host saved before the save-time check existed is still refused here (§429).
+  try {
+    await assertImapHostsPublic(cfg, ctx.workspace.id, "imap");
+  } catch (err) {
+    return {
+      items: [],
+      diagnostics: {
+        fetched: 0,
+        filterReasons: reasons,
+        hints: [],
+        errors: [err instanceof Error ? err.message : "The IMAP server isn't allowed."],
       },
     };
   }
@@ -407,6 +423,7 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
   if (!cfg.smtpHost || !cfg.username || !cfg.password) {
     throw new Error("SMTP not configured on this connector (host / username / password).");
   }
+  await assertImapHostsPublic(cfg, ctx.workspace.id, "smtp");
 
   // Resolve the recipient + subject from the conversation this externalId belongs to.
   const { prisma } = await import("@/lib/prisma");
