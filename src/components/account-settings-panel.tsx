@@ -14,6 +14,7 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { Modal } from "@/components/ui/modal";
 import { useToast } from "@/components/ui/toast";
 import { SettingsProfile } from "@/components/settings/settings-profile";
+import { YourDataCard } from "@/components/settings/your-data-card";
 
 /**
  * Settings → Profile. Where a business has Staff, a person's photo, name, password and public
@@ -30,6 +31,7 @@ export function AccountSettingsPanel() {
     return (
       <div className="proposal-form-theme space-y-6">
         <SettingsProfile />
+        <YourDataCard />
       </div>
     );
   }
@@ -50,6 +52,8 @@ export function AccountSettingsPanel() {
           <PasswordBody />
         </SettingsCard>
       ) : null}
+      {/* §425: download my data, delete my account. Renders nothing in Gitwork's workspace. */}
+      <YourDataCard />
     </div>
   );
 }

@@ -15,6 +15,8 @@
 
 import { cache } from "react";
 import type { Metadata } from "next";
+import { headers } from "next/headers";
+import { after } from "next/server";
 import { auth } from "@/auth";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
@@ -33,6 +35,8 @@ import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { findSessionMembership } from "@/server/auth/home-membership";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { accentCssFor, loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { TermsReviewBanner } from "@/components/legal/terms-review-banner";
+import { gpcToRecord, recordGpcSignal, shouldShowTermsBanner } from "@/server/legal/app-legal";
 
 export const dynamic = "force-dynamic";
 
@@ -122,6 +126,11 @@ export default async function AppGroupLayout({ children }: { children: React.Rea
   // A platform admin's support view (§420): the read-only banner, or, when the view has just
   // ended, the same component closing it. Null for everyone else, at the cost of a cookie read.
   const support = await supportViewForPage(userId).catch(() => null);
+  // §425, other businesses only (Gitwork sees no change): record a Global Privacy Control signal
+  // once, after the response, and ask anyone who hasn't accepted the current Terms to review them.
+  const gpc = gpcToRecord(await headers(), userId, member);
+  if (gpc) after(() => recordGpcSignal(gpc.userId, gpc.workspaceId));
+  const termsBanner = await shouldShowTermsBanner(userId, member?.workspace.slug);
   return (
     <WorkspaceIdentityProvider identity={identity} publicHost={publicHost}>
       <BrandAccentStyle css={accentCssFor(identity)} />
@@ -133,6 +142,7 @@ export default async function AppGroupLayout({ children }: { children: React.Rea
           expiresAt={support.status === "live" ? support.grant.expiresAt.toISOString() : null}
         />
       ) : null}
+      {termsBanner ? <TermsReviewBanner /> : null}
     </WorkspaceIdentityProvider>
   );
 }

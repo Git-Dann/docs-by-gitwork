@@ -26,6 +26,7 @@ import { escapeHtml, sendWorkspaceEmail } from "@/server/email";
 import { createBusinessWorkspace } from "@/server/platform/workspaces";
 import { getDefaultPlan } from "@/server/billing/plans";
 import { sendWelcomeEmail } from "@/server/welcome";
+import { TERMS_VERSION } from "@/lib/legal";
 
 export const SIGNUP_LINK_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -48,6 +49,9 @@ interface SignupPayload {
   businessName: string;
   ownerName: string;
   passwordHash: string;
+  /** The Terms version the owner agreed to on the form (§425), stored on them and the business. */
+  termsVersion?: string;
+  termsAcceptedAt?: string;
 }
 
 export interface SignupRequest {
@@ -55,6 +59,8 @@ export interface SignupRequest {
   name: string;
   email: string;
   password: string;
+  /** "I agree to the Terms and have read the Privacy notice" (§425). Required. */
+  acceptTerms?: boolean;
 }
 
 /** Pure: a checked sign-up, or a SignupError naming what to fix. Exported for tests. */
@@ -73,6 +79,7 @@ export function checkSignup(input: SignupRequest): { businessName: string; owner
   }
   if (input.password.length < MIN_PASSWORD_LENGTH) throw new SignupError(`Use at least ${MIN_PASSWORD_LENGTH} characters.`);
   if (input.password.length > 200) throw new SignupError("Use at most 200 characters.");
+  if (input.acceptTerms !== true) throw new SignupError("Tick the box to agree to the Terms and confirm you have read the Privacy notice.");
   return { businessName: plan.name, ownerName: plan.ownerName, email: plan.ownerEmail };
 }
 
@@ -97,6 +104,8 @@ export async function requestSignup(input: SignupRequest): Promise<void> {
     businessName: checked.businessName,
     ownerName: checked.ownerName,
     passwordHash: await bcrypt.hash(input.password, 12),
+    termsVersion: TERMS_VERSION,
+    termsAcceptedAt: new Date().toISOString(),
   };
   // A new request replaces any earlier link for the same address.
   await prisma.signupVerification.updateMany({ where: { email: checked.email, usedAt: null }, data: { usedAt: new Date() } });
@@ -154,6 +163,7 @@ export async function completeSignup(token: string, password: string, now: Date 
     return { ok: false, status: 409, error: "That email already has a Foundry account. Sign in instead." };
   }
 
+  const acceptedAt = payload.termsAcceptedAt ? new Date(payload.termsAcceptedAt) : now;
   const plan = await getDefaultPlan();
   const trialEndsAt = trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS);
   const workspace = await createBusinessWorkspace({
@@ -168,9 +178,18 @@ export async function completeSignup(token: string, password: string, now: Date 
       name: payload.ownerName,
       passwordHash: payload.passwordHash,
       memberships: { create: { workspaceId: workspace.id, role: "SUPER_ADMIN", permissions: [] } },
+      ...(payload.termsVersion ? { termsAcceptedVersion: payload.termsVersion, termsAcceptedAt: acceptedAt } : {}),
     },
     select: { id: true, email: true, memberships: { select: { id: true } } },
   });
+  // The business accepted the Terms through its owner (§425).
+  if (payload.termsVersion) {
+    await prisma.workspace.update({
+      where: { id: workspace.id },
+      data: { termsAcceptedVersion: payload.termsVersion, termsAcceptedAt: acceptedAt, termsAcceptedById: user.id },
+      select: { id: true },
+    });
+  }
   for (const m of user.memberships) await recomputeMember(m.id).catch(() => undefined);
   await recordAuditEntry({
     workspaceId: workspace.id,

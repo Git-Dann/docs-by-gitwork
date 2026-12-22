@@ -159,6 +159,13 @@ export type AuditAction =
   // Privacy
   | "workspace.data_exported"
   | "workspace.deleted"
+  // §425: a person's own data rights and Foundry's Terms. Never carries the person's email or name.
+  | "privacy.request.created"
+  | "privacy.export.downloaded"
+  | "platform.privacy.updated"
+  | "platform.privacy.logged"
+  | "platform.privacy.erased"
+  | "legal.terms.accepted"
   // Curator (background maintenance agent)
   | "curator.run.completed"
   | "curator.proposal.applied"

@@ -114,6 +114,11 @@ prints the same without shell access.
 - **`purge-businesses`** (04:15) deletes each business whose 30 days' grace after a deletion
   request has run out, then the people it leaves with no business (§420). If it doesn't run,
   nothing is deleted early: those businesses just stay suspended until it does.
+- **`privacy-retention`** (03:15) deletes sign-up links, password reset links and MCP sign-in
+  codes 7 days after they were used or expired, OAuth round trips once expired, and rate-limit
+  counters older than 7 days, never a `system:` bucket (§425). Every row it deletes is already
+  unusable, so a missed run only keeps data a little longer. The windows are in
+  `src/server/privacy/retention.ts` and docs/legal/data-retention-schedule.md.
 - **`crm-sync`** (hourly, working hours) covers leads nobody opens (§59.8).
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
   its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.

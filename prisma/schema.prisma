@@ -270,6 +270,13 @@ model User {
   /// The scopes Google actually granted, so a feature can say "not available yet" instead of failing.
   googleBusinessScopes       String[] @default([])
   googleBusinessConnectedAt  DateTime?
+  /// The Terms version this person last accepted (TERMS_VERSION in src/lib/legal.ts, §425), and when.
+  /// Null: never accepted through Foundry (Gitwork's own staff are never asked).
+  termsAcceptedVersion       String?
+  termsAcceptedAt            DateTime?
+  /// First time a signed-in request from this person carried Global Privacy Control (Sec-GPC: 1),
+  /// recorded as an opt-out of sale and sharing (§425). Foundry sells and shares nothing anyway.
+  privacyGpcAt               DateTime?
   teamMessagesAuthored  TeamMessage[]          @relation("TeamMessageAuthor")
   teamMessagesReceived  TeamMessageRecipient[] @relation("TeamMessageRecipient")
   // §420: platform admins' notes about a business, and help requests and their replies
@@ -379,6 +386,11 @@ model Workspace {
   /// The business's owner, when a platform admin has named one (§420). Null: the earliest
   /// active Super Admin is the owner. Never read for Gitwork.
   ownerUserId                 String?
+  /// The Terms version the business accepted when it signed up (§425), when, and by whom (a loose
+  /// User id). Null for Gitwork and for any business made before acceptance was recorded.
+  termsAcceptedVersion        String?
+  termsAcceptedAt             DateTime?
+  termsAcceptedById           String?
   anthropicApiKey             String?
   anthropicModel              String?
   aiProvider                  String                     @default("ANTHROPIC")
@@ -7895,4 +7907,37 @@ model SupportRequestReply {
   createdAt    DateTime       @default(now())
 
   @@index([requestId, createdAt])
+}
+
+/// A person's data-protection request (§425): access, deletion, correction, an opt-out, or anything
+/// else. Made from Settings → Account (Delete my account), the public form at
+/// /foundry/legal/privacy-request, a Global Privacy Control signal, or logged by hand from an email.
+/// Worked by platform admins at /app/platform/privacy. `dueAt` is one month (UK/EU GDPR); the CCPA
+/// allows 45 days, so the shorter one is used for everyone. Kept after it is closed, as the record
+/// that it was answered. Loose ids, no relations; kind/source/status are checked in
+/// src/lib/privacy-requests.ts.
+model PrivacyRequest {
+  id          String    @id @default(cuid())
+  userId      String?
+  email       String
+  workspaceId String?
+  /// ACCESS | DELETE | CORRECT | OPT_OUT | OTHER
+  kind        String
+  /// ACCOUNT | FORM | GPC | EMAIL
+  source      String
+  /// OPEN | IN_PROGRESS | DONE | REFUSED
+  status      String    @default("OPEN")
+  dueAt       DateTime
+  details     String?   @db.Text
+  /// The platform admin's notes: what was done, or why it was refused.
+  resolution  String?   @db.Text
+  handledById String?
+  closedAt    DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+
+  @@index([status, dueAt])
+  @@index([userId])
+  @@index([email])
+  @@index([workspaceId])
 }

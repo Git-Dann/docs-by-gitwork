@@ -1,5 +1,6 @@
 import type { MetadataRoute } from "next";
 import { LAST_UPDATED, PAGE_URL } from "./production-ready/content";
+import { LEGAL_BASE_PATH, LEGAL_DOCUMENTS, LEGAL_LAST_UPDATED, PRIVACY_CHOICES_PATH, legalPath } from "@/lib/legal";
 
 const BASE = "https://foundry.gitwork.co.uk";
 
@@ -41,5 +42,13 @@ export default function sitemap(): MetadataRoute.Sitemap {
       changeFrequency: "monthly",
       priority: 0.5,
     },
+    // Foundry's own legal pages (§425). Dated by LEGAL_LAST_UPDATED, not deploy time. The
+    // privacy request form is left out: it is a form, not something to find by searching.
+    ...[LEGAL_BASE_PATH, PRIVACY_CHOICES_PATH, ...LEGAL_DOCUMENTS.map((d) => legalPath(d.slug))].map((path) => ({
+      url: `${BASE}${path}`,
+      lastModified: new Date(`${LEGAL_LAST_UPDATED}T00:00:00Z`),
+      changeFrequency: "yearly" as const,
+      priority: 0.3,
+    })),
   ];
 }

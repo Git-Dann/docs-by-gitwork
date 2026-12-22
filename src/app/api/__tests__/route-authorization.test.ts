@@ -179,6 +179,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /\btoken\b/,
   },
   {
+    prefix: "public/privacy-request/",
+    api: "/api/public/privacy-request",
+    why: "Anyone's data-protection request (§425). It only adds a row to the platform admins' queue and reads nothing back: the answer is the same for every valid request. Rate limited per IP, with a honeypot and Turnstile.",
+    proof: /assertWithinRateLimit|assertValidTurnstileToken/,
+  },
+  {
     prefix: "apply/",
     api: "/api/apply",
     why: "Gitwork's own careers page. The access cookie gates the content and there is no workspace data behind it.",

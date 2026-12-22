@@ -103,6 +103,9 @@ const PUBLIC_API_PATHS = [
   "/api/public/course-requests",
   // Inbound wiki bug / feedback / task API — per-wiki token in the URL path is the auth.
   "/api/public/wiki-items",
+  // A data-protection request from anyone (CLAUDE.md §425): Turnstile, a honeypot and a per-IP
+  // limit guard it inside the handler, which answers the same for every address.
+  "/api/public/privacy-request",
   // Heartbeat pings from client cron jobs — the token in the path is the credential.
   "/api/public/heartbeat",
   // Second check location for monitors: its own shared-secret check (wiki-monitors/remote.ts).

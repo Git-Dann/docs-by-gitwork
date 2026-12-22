@@ -46,6 +46,8 @@
 30 3 * * * /opt/apps/foundry/run-cron.sh member-purge >> /tmp/foundry-cron.log 2>&1
 # Businesses whose 30 days' grace has run out are deleted, then their orphaned people (§420).
 15 4 * * * /opt/apps/foundry/run-cron.sh purge-businesses >> /tmp/foundry-cron.log 2>&1
+# Privacy retention (CLAUDE.md §425): spent sign-up/reset links, sign-in codes, old rate-limit rows.
+15 3 * * * /opt/apps/foundry/run-cron.sh privacy-retention >> /tmp/foundry-cron.log 2>&1
 0 6 * * * /opt/apps/foundry/run-cron.sh analytics-snapshot >> /tmp/foundry-cron.log 2>&1
 0 7 * * * /opt/apps/foundry/run-cron.sh embed-conversations >> /tmp/foundry-cron.log 2>&1
 # Dispatch's test questions on what's live (CLAUDE.md §364); a failure reaches Needs you.

@@ -7,7 +7,7 @@ import { signupEnabled } from "@/server/billing/config";
 import { requestSignup } from "@/server/billing/signup";
 
 /**
- * POST /api/signup { businessName, name, email, password, turnstileToken?, website? } — start a
+ * POST /api/signup { businessName, name, email, password, acceptTerms, turnstileToken?, website? } — start a
  * free trial (CLAUDE.md §272). Public. 404 while the sign-up is off (SIGNUP_ENABLED and Stripe).
  * Answers the same for a new and an existing address, so it can't be used to find accounts.
  * `website` is a honeypot: a person never sees it, so a value means a bot, which gets the same
@@ -21,6 +21,8 @@ const schema = z
     name: z.string().max(200),
     email: z.string().max(320),
     password: z.string().max(200),
+    /** "I agree to the Terms and have read the Privacy notice" (§425); requestSignup refuses without it. */
+    acceptTerms: z.boolean().optional(),
     turnstileToken: z.string().max(4096).optional(),
     website: z.string().max(500).optional(),
   })

@@ -139,6 +139,9 @@ const nextConfig: NextConfig = {
       "./node_modules/tree-sitter-wasms/package.json",
       "./node_modules/tree-sitter-wasms/out/tree-sitter-{typescript,tsx,javascript,python,swift,kotlin,java,go,php,dart,ruby}.wasm",
     ],
+    // Foundry's legal pages (§425) read their Markdown from docs/legal. They are static, so this
+    // only matters if one is ever re-rendered at runtime. Never docs/legal/internal.
+    "/foundry/legal/*": ["./docs/legal/*.md"],
     "/api/proposals/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
     "/api/pulse/scans/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
     "/api/docs/*/pdf": ["./node_modules/@sparticuz/chromium/**/*"],
