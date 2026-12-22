@@ -10,6 +10,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { mayAnnotateTask, mayChangeTask, isDispatchActionKind } from "@/lib/dispatch/actions";
+import { applyActionEdits, type ActionEdits } from "@/lib/dispatch/action-edits";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { openScope } from "./scope";
 
@@ -39,6 +40,7 @@ export async function decideAction(
   user: EffectiveUser,
   actionId: string,
   decision: ActionDecision,
+  edits?: ActionEdits,
 ): Promise<ActionResult> {
   // Claim it: only a pending action of THIS person moves, and only once.
   const action = await prisma.dispatchAction.findFirst({
@@ -48,16 +50,25 @@ export async function decideAction(
   if (action.status !== "pending") {
     return { status: action.status === "done" ? "done" : action.status === "failed" ? "failed" : "cancelled", message: "Already decided." };
   }
+  // The person's edits, checked before the action is claimed, so a bad edit leaves it pending.
+  // Cancelling ignores them.
+  const stored = action.payload as Record<string, unknown>;
+  const payload = decision === "confirm" && edits ? applyActionEdits(action.kind, stored, edits, user.id) : stored;
+  const edited = payload !== stored;
   const claimed = await prisma.dispatchAction.updateMany({
     where: { id: action.id, status: "pending" },
-    data: { status: decision === "cancel" ? "cancelled" : "running" },
+    data: {
+      status: decision === "cancel" ? "cancelled" : "running",
+      // The record says what was actually done, not what was first proposed.
+      ...(edited ? { payload: payload as Prisma.InputJsonValue } : {}),
+    },
   });
   if (claimed.count === 0) return { status: "cancelled", message: "Already decided." };
   if (decision === "cancel") return { status: "cancelled", message: "Cancelled. Nothing was changed." };
 
   let result: ActionResult;
   try {
-    result = await execute(user, action.clientId, action.kind, action.payload as Record<string, unknown>);
+    result = await execute(user, action.clientId, action.kind, payload);
   } catch (err) {
     result = { status: "failed", message: err instanceof Error ? err.message : "That didn't work." };
   }
@@ -129,6 +140,7 @@ async function execute(
       const patch: Parameters<typeof tasks.updateTask>[2] = {};
       if (typeof payload.status === "string") patch.status = payload.status as typeof patch.status;
       if (typeof payload.dueDate === "string") patch.dueDate = payload.dueDate;
+      else if (payload.dueDate === null) patch.dueDate = null; // cleared in the review sheet
       if (typeof payload.title === "string") patch.title = payload.title.slice(0, 200);
       if (typeof payload.description === "string") patch.description = payload.description.slice(0, 5000);
       if (typeof payload.acceptanceCriteria === "string") patch.acceptanceCriteria = payload.acceptanceCriteria.slice(0, 5000);

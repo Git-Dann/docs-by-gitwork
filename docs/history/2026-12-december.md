@@ -8182,3 +8182,37 @@ removing the sync and reply checks: both of those tests failed.
 when they connect, so a name whose DNS changes in between could still reach a private address.
 Closing that means connecting to the checked address itself, which is a larger change to both
 libraries' setup.
+
+## §432 — A proposal Dispatch makes can be changed before it's confirmed
+
+The iOS app (rewrite, Dec 2026) shows a task Dispatch proposes as a short card: the task, whether
+the client will see it, Cancel and Create Task. Create Task opens a sheet with the title, owner
+and due date filled in, and the person can change them before the task is made. Until now the
+confirm call carried only `{decision}`, so anything changed in that sheet would have been lost.
+
+`POST /api/dispatch/actions/[id]` now takes an optional `edits` on confirm:
+
+```json
+{ "decision": "confirm",
+  "edits": { "tasks": [{ "title": "…", "dueDate": "2027-01-05", "assignToMe": true }] } }
+{ "decision": "confirm",
+  "edits": { "title": "…", "dueDate": null, "status": "IN_PROGRESS" } }
+```
+
+- **Which actions.** `create_tasks` and `create_subtasks` take `tasks`, one entry per proposed task
+  in the same order (a list of another length is refused). `update_task` takes `title`, `dueDate`
+  (`null` clears it) and `status`. Any other kind with edits is a 400 "This can't be edited".
+- **Nothing the proposal couldn't do.** There is no field for an assignee: `assignToMe` makes a new
+  task the asker's or nobody's, the rule Dispatch's own proposals follow, and the executor checks
+  it again. An edited update still goes through `mayChangeTask` when it runs.
+- **Checked first.** Edits are validated before the proposal is claimed, so a bad edit leaves it
+  pending and the person can try again. Cancelling ignores them.
+- **The record matches.** An edited proposal's stored `payload` is replaced with what was actually
+  done.
+
+The merge is pure, in `src/lib/dispatch/action-edits.ts`, with its tests beside it; the executor's
+tests (`decide-action.test.ts`) cover edits applied, a bad edit leaving the proposal pending,
+cancel ignoring edits, and an edited update still refused on someone else's task. Proved by
+letting `assignToMe` add a second person: three tests failed.
+
+§430 and §431 are used by open PRs #1176 and #1177.
