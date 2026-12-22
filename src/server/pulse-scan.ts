@@ -195,7 +195,7 @@ import {
   looksLikeOpenApi, looksLikeGraphqlEndpoint, looksLikeDebugTool, pageTitle, classifyTopicPage, combinePageStates,
   type PathProbe, type PageProbeState,
 } from "@/server/pulse-checks/path-probe";
-import { stripScriptsAndStyles, stripTags } from "@/lib/strip-tags";
+import { htmlToPlainText } from "@/lib/strip-tags";
 
 /**
  * Homepage-copy detectors corrected by audit pulse-scan-3 (2026-10-14). Each earlier
@@ -5789,7 +5789,7 @@ export async function runUrlChecks(
     // ─── A4: Content Quality (HTML analysis) ──────────────────────────────────
     // `</script >` and `</style >` close their element too, and tags come out until none are left
     // (§430). Plain text for a word count, never rendered.
-    const strippedText = stripTags(stripScriptsAndStyles(contentHtml), " ")
+    const strippedText = htmlToPlainText(contentHtml, " ")
       .replace(/\s+/g, " ")
       .trim();
     const wordCount = strippedText.split(/\s+/).filter((w) => w.length > 0).length;

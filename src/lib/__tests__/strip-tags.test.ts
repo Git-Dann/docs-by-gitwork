@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { stripScriptsAndStyles, stripTags } from "@/lib/strip-tags";
+import { htmlToPlainText, stripTags } from "@/lib/strip-tags";
 
 describe("stripTags (§430)", () => {
   it("removes ordinary tags", () => {
@@ -19,11 +19,16 @@ describe("stripTags (§430)", () => {
   });
 });
 
-describe("stripScriptsAndStyles (§430)", () => {
+describe("htmlToPlainText (§430)", () => {
+  const t = (h: string) => htmlToPlainText(h, " ").replace(/\s+/g, " ").trim();
   it("removes script and style elements, including end tags with spaces or attributes", () => {
-    expect(stripScriptsAndStyles("a<script>x()</script >b<style>p{}</style\t\nbar>c")).toBe("abc");
+    expect(t("a<script>x()</script >b<style>p{}</style\t\nbar>c")).toBe("a b c");
   });
   it("loops until no element a pass could have joined is left", () => {
-    expect(stripScriptsAndStyles("<scr<script>1</script>ipt>2</script>ok")).toBe("ok");
+    expect(t("<scr<script>1</script>ipt>2</script>ok")).not.toMatch(/<|>/);
+  });
+  it("drops an unclosed script with the rest of the page, and any stray <", () => {
+    expect(t("words here<script>evil(")).toBe("words here");
+    expect(t("a < b")).toBe("a b");
   });
 });

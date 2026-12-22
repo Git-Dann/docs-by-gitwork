@@ -17,19 +17,20 @@ export function stripTags(input: string, replacement = ""): string {
 }
 
 /**
- * `<script>` and `<style>` elements out, contents and all, repeated until none are left (§430).
- * The end tag is matched as `</script` followed by anything up to `>`, so `</script >` and
- * `</script\t\nbar>` close the element as browsers do. A pass can join two halves into a new
- * opening tag, hence the loop. For plain text only; never a way to make HTML safe.
+ * Visible text of an HTML page, for counting words (§430). `<script>` and `<style>` go with their
+ * contents (end tags matched as browsers do: `</script >`, `</script\t\nbar>`), an element left
+ * unclosed takes the rest of the page with it, the other tags come out, and any `<` still left is
+ * dropped, so no tag can survive in any form. Plain text only; never a way to make HTML safe.
  */
-export function stripScriptsAndStyles(input: string): string {
-  let out = input;
+export function htmlToPlainText(html: string, replacement = " "): string {
+  let out = html;
   let prev: string;
   do {
     prev = out;
     out = out
-      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, "")
-      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, "");
+      .replace(/<script\b[^>]*>[\s\S]*?<\/script\b[^>]*>/gi, replacement)
+      .replace(/<style\b[^>]*>[\s\S]*?<\/style\b[^>]*>/gi, replacement);
   } while (out !== prev);
-  return out;
+  out = out.replace(/<(?:script|style)\b[\s\S]*$/i, replacement);
+  return stripTags(out, replacement).replace(/</g, replacement);
 }
