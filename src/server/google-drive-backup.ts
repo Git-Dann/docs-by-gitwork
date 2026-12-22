@@ -13,6 +13,7 @@
  * docs inside it — never the rest of the account's Drive.
  */
 
+import { Readable } from "node:stream";
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -43,6 +44,27 @@ export function clientArchiveFolderNameFor(identity: WorkspaceIdentity): string 
 }
 const GOOGLE_DOC_MIME = "application/vnd.google-apps.document";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/**
+ * What a document's Drive copy is made from (§430). A PRESS document's content is its .docx, not
+ * sections: rendering it through the section HTML produced an empty Google Doc that was then
+ * stamped as backed up. Its .docx goes up instead and Drive converts it to a Google Doc. Null
+ * when there is nothing to copy yet (a Press document never saved), so nothing is stamped.
+ */
+export function backupMedia(
+  record: Parameters<typeof serializeProposal>[0],
+  brand: Parameters<typeof renderDocumentToHtml>[1],
+): { title: string; mimeType: string; body: () => string | Readable } | null {
+  if (record.documentType === "PRESS" && (!record.pressDoc || record.pressDoc.byteLength === 0)) return null;
+  // The title is worked out the same way for both, so a Press copy is named like any other.
+  const { title, html } = renderDocumentToHtml(serializeProposal(record), brand);
+  if (record.documentType === "PRESS" && record.pressDoc) {
+    const bytes = Buffer.from(record.pressDoc);
+    return { title, mimeType: DOCX_MIME, body: () => Readable.from([bytes]) };
+  }
+  return { title, mimeType: "text/html", body: () => html };
+}
 
 /** Build a Drive v3 client from an authenticated OAuth2 client. */
 export function driveFor(client: OAuth2Client): DriveClient {
@@ -111,7 +133,12 @@ export async function backupDocument(
 
   // The business's name and document theme in the copy (§423); Gitwork's HTML is unchanged.
   const { identity, docTheme } = await loadWorkspaceBrand(record.workspaceId);
-  const { title, html } = renderDocumentToHtml(serializeProposal(record), { identity, theme: docTheme });
+  const media = backupMedia(record, { identity, theme: docTheme });
+  if (!media) {
+    console.info(`[docs-gdrive-backup] ${documentId} is a Press document with no file yet; nothing to back up`);
+    return null;
+  }
+  const { title } = media;
 
   // Update the existing Doc in place when we have one. If Drive says it's gone (404 — deleted by
   // hand), fall through and recreate.
@@ -120,7 +147,7 @@ export async function backupDocument(
       const res = await drive.files.update({
         fileId: record.gdriveFileId,
         requestBody: { name: title },
-        media: { mimeType: "text/html", body: html },
+        media: { mimeType: media.mimeType, body: media.body() },
         fields: "id",
       });
       const fileId = res.data.id ?? record.gdriveFileId;
@@ -133,7 +160,7 @@ export async function backupDocument(
 
   const res = await drive.files.create({
     requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
-    media: { mimeType: "text/html", body: html },
+    media: { mimeType: media.mimeType, body: media.body() },
     fields: "id",
   });
   const fileId = res.data.id;
@@ -204,13 +231,23 @@ export async function resolveBackupAuth(workspace: {
  */
 export async function resolveWorkspaceGoogleAccount(
   workspaceId: string,
+  opts: {
+    /**
+     * §430: write only with the business's backup account or a Super Admin's Google, never
+     * "any member with Google connected". HR copies (src/server/hr/documents-drive.ts) pass
+     * this: employee files must not land in whichever colleague connected Google first.
+     * Without one, the caller records the error and stops. Other callers keep the fallback.
+     */
+    superAdminOnly?: boolean;
+  } = {},
 ): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
+  const superAdminOnly = opts.superAdminOnly === true;
   // An ACTIVE member only: someone archived keeps their membership row (and their Google
   // token), but their Drive must not go on receiving the business's documents, HR files included.
   const ofThisWorkspace = { memberships: { some: { workspaceId, archivedAt: null } } };
   const gitwork = await isGitworkWorkspace(workspaceId);
   if (!gitwork) {
-    const business = await businessBackupAccount(workspaceId);
+    const business = await businessBackupAccount(workspaceId, superAdminOnly);
     if (business) return business;
   }
   // Gitwork's owner accounts first for Gitwork, as before; another business's own Super Admin
@@ -227,10 +264,16 @@ export async function resolveWorkspaceGoogleAccount(
     orderBy: { createdAt: "asc" },
   });
 
+  // The last resort: any active member's Google. Never for superAdminOnly (§430), where the
+  // only further candidate is a Super Admin of this workspace (Gitwork's owner accounts above
+  // may have no token).
+  const lastResort: Prisma.UserWhereInput = superAdminOnly
+    ? { memberships: { some: { workspaceId, role: "SUPER_ADMIN", archivedAt: null } } }
+    : ofThisWorkspace;
   const account =
     owner ??
     (await prisma.user.findFirst({
-      where: { googleOAuthRefreshToken: { not: null }, ...ofThisWorkspace },
+      where: { googleOAuthRefreshToken: { not: null }, ...lastResort },
       select: { googleOAuthRefreshToken: true, googleOAuthEmail: true },
       orderBy: { createdAt: "asc" },
     }));
@@ -245,7 +288,10 @@ export async function resolveWorkspaceGoogleAccount(
 }
 
 /** A business's own Connect Google with `drive.file` (or `drive.readonly`, which covers it): Super Admin first. */
-async function businessBackupAccount(workspaceId: string): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
+async function businessBackupAccount(
+  workspaceId: string,
+  superAdminOnly = false,
+): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
   const { GOOGLE_SCOPES } = await import("@/server/google-business-oauth");
   const { GOOGLE_CONNECTION_SELECT, googleAuthFromRow } = await import("@/server/google-auth");
   const connected: Prisma.UserWhereInput = {
@@ -253,10 +299,9 @@ async function businessBackupAccount(workspaceId: string): Promise<{ client: OAu
     googleBusinessScopes: { hasSome: [GOOGLE_SCOPES.driveFile, GOOGLE_SCOPES.driveRead] },
   };
   const active = { workspaceId, archivedAt: null };
-  for (const where of [
-    { ...connected, memberships: { some: { ...active, role: "SUPER_ADMIN" as const } } },
-    { ...connected, memberships: { some: active } },
-  ]) {
+  const superAdmins = { ...connected, memberships: { some: { ...active, role: "SUPER_ADMIN" as const } } };
+  // §430: superAdminOnly stops at the Super Admins; any member's connection is not tried.
+  for (const where of superAdminOnly ? [superAdmins] : [superAdmins, { ...connected, memberships: { some: active } }]) {
     const user = await prisma.user.findFirst({ where, select: GOOGLE_CONNECTION_SELECT, orderBy: { createdAt: "asc" } });
     if (!user) continue;
     const g = googleAuthFromRow(user, { gitwork: false, needs: ["driveFile"] });
@@ -369,6 +414,26 @@ export async function uploadHtmlAsDoc(
   const res = await drive.files.create({
     requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
     media: { mimeType: "text/html", body: html },
+    fields: "id",
+  });
+  const id = res.data.id;
+  if (!id) throw new Error("Drive did not return a file id");
+  return id;
+}
+
+/**
+ * Upload a .docx as a native Google Doc under `folderId` (Drive converts it on import). Used for
+ * Press documents, whose content is the file rather than sections (§430). Returns the file id.
+ */
+export async function uploadDocxAsDoc(
+  drive: DriveClient,
+  folderId: string,
+  title: string,
+  docx: Uint8Array,
+): Promise<string> {
+  const res = await drive.files.create({
+    requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
+    media: { mimeType: DOCX_MIME, body: Readable.from([Buffer.from(docx)]) },
     fields: "id",
   });
   const id = res.data.id;

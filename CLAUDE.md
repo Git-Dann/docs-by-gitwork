@@ -713,6 +713,7 @@ npm run deck:verify  # Deck's own regression gate (see §30)
 | Proof is built but hidden | `src/components/app-shell.tsx` | Nav item commented out. Now gated on `proposals`. `src/server/proof.ts` hands out absolute `/app/proof?…` share URLs, so any relocation needs a query-preserving stub. |
 | `locals-settings` uses localStorage | `src/lib/local-settings.ts` | Account/workspace settings client-only — pre-auth artifact. |
 | Backstage receipts in Postgres `bytea` | `prisma/schema.prisma` (`Expense.receiptImage/Thumb`) | Fine for now. Migrate to object storage once volume exceeds ~100 expenses or any receipt routinely > 1MB. Lifecycle: full image dropped on review, ~20KB thumb retained for audit. |
+| `Document.documentNumber` is unique across every business | `prisma/schema.prisma` | Numbers are counted per business, so they collide across businesses. `createWithDocumentNumber` (`src/server/documents.ts`) retries past a taken number as a stopgap (§430). Real fix: `@@unique([workspaceId, documentNumber])`, applied by hand first because it drops a constraint (§2). |
 | Deleting a route is invisible to the gate | — | `npm run verify` and `next build` cannot see a removed API route: `audit:ui` walks `src/` dynamically, no test references `api/dev` or `api/cron`, and the "101 static pages" line in `checks.yml` is a comment, not an assertion. **Grep for callers by hand before deleting a route.** |
 
 ---
@@ -1211,5 +1212,6 @@ be resolved by reading. Do not renumber either one.
 - **§427** — A business's document cover carries its own name, and the listings get their screenshots
 - **§428** — The rest of the security review: client scope, money fields, sign-in limits, and side doors
 - **§429** — A Care email connector's mail servers must be public addresses
-- **§430** — A client's bank details and a lead's value only reach people who can see money, and the client detail blanks money unless asked
+- **§430** — A quality pass: forty-odd correctness fixes, CodeQL and Dependabot, and a README that describes Foundry
 - **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
+- **§434** — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked

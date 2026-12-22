@@ -15,7 +15,7 @@ import {
   launchpadAccessError,
   resolveLaunchpadWriter,
 } from "@/server/launchpad-access";
-import { resolvePublicWiki } from "@/server/wiki";
+import { resolvePublicWikiTarget } from "@/server/wiki";
 import { launchpadAnswersSchema } from "@/server/validators";
 
 export const dynamic = "force-dynamic";
@@ -23,13 +23,14 @@ export const dynamic = "force-dynamic";
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await params;
-    const resolved = await resolvePublicWiki(token);
+    // The token's wiki without building it: same rules as resolvePublicWiki (§430).
+    const resolved = await resolvePublicWikiTarget(token);
     if (!resolved) return apiError("Not found", 404);
     // A link shared for another section never reads the Launchpad: its answers hold account
     // and credential details.
     if (resolved.onlySection && resolved.onlySection !== "launchpad") return apiError("Not found", 404);
 
-    const launchpad = await getLaunchpadByWikiId(resolved.wiki.id);
+    const launchpad = await getLaunchpadByWikiId(resolved.wikiId);
     if (!launchpad?.enabled) {
       // Distinct from a bad token on purpose (§40.1): reporting a switched-off
       // section as an invalid link points the client at their credential when the

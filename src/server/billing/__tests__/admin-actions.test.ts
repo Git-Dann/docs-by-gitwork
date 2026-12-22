@@ -62,6 +62,8 @@ vi.mock("@/lib/prisma", async () => {
   };
   const prisma: Record<string, unknown> = { ...db.tables };
   prisma.$transaction = async (fn: (tx: unknown) => unknown) => fn(prisma);
+  // §430: the ledger takes an advisory lock per Stripe id inside each write.
+  prisma.$executeRaw = async () => 1;
   return { prisma };
 });
 
@@ -209,7 +211,8 @@ describe("with Stripe connected", () => {
     await runBillingAction("u-dan", "w-acme", { action: "one_off_discount", kind: "amount", amountOff: 500, note: "Sorry for the outage" }, NOW);
     expect(stripe.calls.map((c) => c.fn)).toEqual(["createCoupon", "updateSubscription"]);
     expect(stripe.calls[0].args[0]).toMatchObject({ amountOff: 500, currency: "gbp", duration: "once", maxRedemptions: 1 });
-    expect(stripe.calls[1].args[1]).toEqual({ couponId: "co_new" });
+    // Kept alongside any standing coupon, not in place of it.
+    expect(stripe.calls[1].args[1]).toEqual({ couponId: "co_new", keepDiscounts: true });
     expect(t().billingEvent.rows[0]).toMatchObject({ summary: "One-off discount on the next invoice: £5.00 off. Sorry for the outage", amount: 500 });
   });
 

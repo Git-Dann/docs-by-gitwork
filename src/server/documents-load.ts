@@ -23,6 +23,7 @@ import {
 } from "@/server/auth/effective-user";
 import { documentForViewerWhere } from "@/server/documents-scope";
 import { proposalInclude, serializeProposal } from "@/server/proposals";
+import type { DocumentType } from "@prisma/client";
 import type { ProposalDocument } from "@/types/proposal";
 
 /**
@@ -46,4 +47,23 @@ export async function loadDocumentForViewer(
 
   // Field gate: blank costs/margins without docs.viewCosts (an API-key caller gets full).
   return serializeProposal(document, { canViewCosts: user ? canViewCosts(user) : true });
+}
+
+/**
+ * The same two gates as `loadDocumentForViewer` (workspace + visibility, then document type),
+ * for a route that only needs to know the document may be reached (§430). Throws a 404 for both
+ * "not found" and "not allowed", so `fromError` answers it and an admin document can't be probed.
+ */
+export async function requireViewableDocument(
+  id: string,
+  user: EffectiveUser | null,
+): Promise<{ id: string; documentType: DocumentType }> {
+  const document = await prisma.document.findFirst({
+    where: await documentForViewerWhere(id, user),
+    select: { id: true, documentType: true },
+  });
+  if (!document || (user && !allowedDocTypesForUser(user).includes(document.documentType))) {
+    throw Object.assign(new Error("Document not found"), { status: 404 });
+  }
+  return document;
 }

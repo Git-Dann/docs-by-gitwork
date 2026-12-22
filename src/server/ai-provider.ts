@@ -311,6 +311,19 @@ function classifyAiError(err: unknown): string {
   return "unknown";
 }
 
+/**
+ * A model reply that could not be read. Thrown from inside a `cachedOrCompute` compute so the
+ * unreadable reply is never cached as an empty answer (§430): the Curator and Foreman cached
+ * `proposals: []` / `narrative: null` under the inputs hash, so later runs on the same inputs
+ * never asked again. Their run records it in its `error` column and carries on.
+ */
+export class UnreadableAiReplyError extends Error {
+  constructor(what: string) {
+    super(`${what}: the AI reply could not be read, so nothing was saved and the next run will ask again.`);
+    this.name = "UnreadableAiReplyError";
+  }
+}
+
 /** Best-effort extraction of a JSON object from a model response (handles ```json fences & truncated JSON). */
 export function parseJsonObject<T>(raw: string): T | null {
   if (!raw) return null;

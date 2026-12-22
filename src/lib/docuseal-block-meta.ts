@@ -70,12 +70,6 @@ export function getDocusealBlocksMeta(
       ? `Client Signature ${count}`
       : "Client Signature";
 
-    const defaultDateVar = isGitwork
-      ? "Gitwork Date"
-      : count > 1
-      ? `Client Date ${count}`
-      : "Client Date";
-
     // Honour an explicit variableName stored on the block, converting internal snake_case to Title Case
     let rawVar = block.variableName?.trim();
     if (!rawVar || rawVar === "gitwork_sig" || rawVar === "gitwork_signature") {

@@ -15,6 +15,7 @@ import {
   resolveAiConfig,
   completeText,
   parseJsonObject,
+  UnreadableAiReplyError,
   type WorkspaceAiFields,
 } from "@/server/ai-provider";
 import { cachedOrCompute, hashInputs } from "@/server/ai-cache";
@@ -156,8 +157,10 @@ export async function runConsolidation(opts: {
         usageContext: { module: "CURATOR", workspaceId: opts.workspaceId, operation: "consolidate" },
       });
       const parsed = parseJsonObject<{ proposals?: RawProposal[] }>(raw);
+      // §430: throw rather than cache an empty list, so an unreadable reply is retried next run.
+      if (!parsed || !Array.isArray(parsed.proposals)) throw new UnreadableAiReplyError("Curator suggestions");
       return {
-        response: { proposals: Array.isArray(parsed?.proposals) ? parsed!.proposals! : [], model: config.model },
+        response: { proposals: parsed.proposals, model: config.model },
         modelUsed: config.model,
       };
     },

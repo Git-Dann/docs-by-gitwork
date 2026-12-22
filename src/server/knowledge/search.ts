@@ -64,15 +64,21 @@ export async function searchKnowledge(q: KnowledgeQuery): Promise<Array<Knowledg
   if (!q.clientIds.length || q.sourceIds?.length === 0) return [];
   const limit = Math.min(Math.max(q.limit ?? 8, 1), 20);
   const tsq = tsQueryText(q.question);
+  const terms = tsQueryTerms(q.question);
   // How many of the question's words a passage holds comes first, then how densely
   // (ts_rank_cd): a passage with "loyalty" and "launch" beats one that says "loyalty" five times.
-  const matched = Prisma.join(
-    tsQueryTerms(q.question).map((t) => Prisma.sql`("tsv" @@ to_tsquery('english', ${t}))::int`),
-    " + ",
-  );
+  // Built only when there are terms (§430): Prisma.join([]) throws, and a question of only stop
+  // words or non-Latin script has none, which used to fail search_knowledge outright. With no
+  // terms the meaning search runs alone (or nothing is found without embeddings).
+  const matched = terms.length
+    ? Prisma.join(
+        terms.map((t) => Prisma.sql`("tsv" @@ to_tsquery('english', ${t}))::int`),
+        " + ",
+      )
+    : null;
 
   const [byWords, byMeaning] = await Promise.all([
-    tsq
+    tsq && matched
       ? prisma.$queryRaw<KnowledgeHit[]>(Prisma.sql`
           SELECT ${COLS} FROM "KnowledgeChunk", to_tsquery('english', ${tsq}) query
           WHERE ${filters(q)} AND "tsv" @@ query

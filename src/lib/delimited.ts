@@ -83,7 +83,7 @@ export function parseDelimited(text: string, forced?: Delimiter): DelimitedTable
           i++;
         } else inQuotes = false;
       } else field += c;
-    } else if (c === '"') inQuotes = true;
+    } else if (c === '"' && field === "") inQuotes = true; // RFC 4180: only a leading quote opens one (§430)
     else if (c === delimiter) {
       row.push(field);
       field = "";

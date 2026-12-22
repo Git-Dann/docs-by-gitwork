@@ -442,7 +442,7 @@ export function ClientDetail({ slug }: { slug: string }) {
     proposals,
     platforms,
     designs,
-    // The bank summary only reaches financial viewers (§430); for anyone else "Not on file" would be wrong.
+    // The bank summary only reaches financial viewers (§434); for anyone else "Not on file" would be wrong.
     showBank: canViewClientFinancials,
   });
 
@@ -499,7 +499,7 @@ export function ClientDetail({ slug }: { slug: string }) {
         slackChannelId: editForm.slackChannelId || undefined,
         slackInternalChannelId: editForm.slackInternalChannelId || undefined,
         slackExternalChannelId: editForm.slackExternalChannelId || undefined,
-        // Only someone shown the retainer sends it back (§430); the server drops it from anyone else.
+        // Only someone shown the retainer sends it back (§434); the server drops it from anyone else.
         ...(canViewClientFinancials
           ? {
               retainerDays: editForm.retainerDays.trim() === "" ? null : Number(editForm.retainerDays),
@@ -3899,7 +3899,7 @@ function ClientEditModal({
                 </label>
               </div>
 
-              {/* Financial viewers only (§430): anyone else is sent no retainer, so the switch would read off. */}
+              {/* Financial viewers only (§434): anyone else is sent no retainer, so the switch would read off. */}
               {canViewClientFinancials ? (
               <div className="mt-6 border-t border-[var(--border-2)] pt-5">
                 <div className="flex items-start justify-between gap-4">

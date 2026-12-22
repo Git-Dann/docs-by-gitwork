@@ -353,6 +353,31 @@ export async function deletePreflight(workspaceId: string, now = new Date(), opt
 }
 
 /**
+ * Delete every row that belongs to one business, children before parents, inside the caller's
+ * transaction. No checks: the callers make them (deletePlatformWorkspace's preflight, and Demo
+ * Co's reset, which names the demo by slug and `isDemo`, §430). `except` keeps whole models,
+ * e.g. the Workspace row a caller deletes itself under its own guard.
+ */
+export async function deleteWorkspaceRows(
+  tx: Prisma.TransactionClient,
+  workspaceId: string,
+  opts: { except?: readonly string[] } = {},
+): Promise<Record<string, number>> {
+  const order = deleteOrder(PLANS).filter((p) => !opts.except?.includes(p.model));
+  const whereOf = workspaceWhere(workspaceId, tx);
+  // Every filter before any delete: a loose-id filter reads its parents' ids, which a
+  // delete further up the list would otherwise have removed.
+  const wheres = new Map<string, Where>();
+  for (const plan of order) wheres.set(plan.model, await whereOf(plan.model));
+  const counts: Record<string, number> = {};
+  for (const plan of order) {
+    const res = await delegate(tx, plan).deleteMany({ where: wheres.get(plan.model) });
+    if (res.count) counts[plan.model] = res.count;
+  }
+  return counts;
+}
+
+/**
  * Delete one business and everything that is only its own. People keep their accounts (a person
  * can belong to several businesses); their membership of this one goes with it.
  */
@@ -383,22 +408,9 @@ export async function deletePlatformWorkspace(
     select: { id: true },
   });
 
-  const order = deleteOrder(PLANS);
   try {
     const deleted = await prisma.$transaction(
-      async (tx) => {
-        const whereOf = workspaceWhere(workspaceId, tx);
-        // Every filter before any delete: a loose-id filter reads its parents' ids, which a
-        // delete further up the list would otherwise have removed.
-        const wheres = new Map<string, Where>();
-        for (const plan of order) wheres.set(plan.model, await whereOf(plan.model));
-        const counts: Record<string, number> = {};
-        for (const plan of order) {
-          const res = await delegate(tx, plan).deleteMany({ where: wheres.get(plan.model) });
-          if (res.count) counts[plan.model] = res.count;
-        }
-        return counts;
-      },
+      (tx) => deleteWorkspaceRows(tx, workspaceId),
       { maxWait: 10_000, timeout: 10 * 60_000 },
     );
     await prisma.auditLog.update({ where: { id: audit.id }, data: { metadata: { stage: "done" }, after: { rows: deleted } } });

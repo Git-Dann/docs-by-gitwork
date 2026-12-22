@@ -1,10 +1,10 @@
 /**
- * The client page's own endpoint keeps a client's money from people who can't see it (§428, §430).
+ * The client page's own endpoint keeps a client's money from people who can't see it (§428, §434).
  *
  * `GET /api/clients/[slug]` used to return the retainer, the lead value and the bank summary
  * (last four digits, currency) to anyone who could open the client, a developer assigned to it
  * included, while Portal's list blanked the same figures. §428 blanked the retainer and lead value
- * in the route; §430 added the bank summary and made `getDerivedClientDetail` blank them unless
+ * in the route; §434 added the bank summary and made `getDerivedClientDetail` blank them unless
  * asked. This drives the real route and the real `getDerivedClientDetail` over a stubbed Prisma.
  */
 import { NextRequest } from "next/server";
@@ -70,6 +70,14 @@ vi.mock("next/cache", () => ({
 vi.mock("@/server/auth/effective-user", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/auth/effective-user")>()),
   getEffectiveUserOrNull: vi.fn(async () => h.viewer),
+  // The bank reveal asks for a named person: no identity is a 401, as the real one throws.
+  requireAuthedUser: vi.fn(async () => {
+    if (!h.viewer) {
+      const { UnauthorizedError } = await import("@/server/auth/effective-user");
+      throw new UnauthorizedError();
+    }
+    return h.viewer;
+  }),
 }));
 vi.mock("@/server/client-assignments", () => ({ assertClientAccessBySlug: vi.fn(async () => {}) }));
 vi.mock("@/server/workspaces/scope", () => ({

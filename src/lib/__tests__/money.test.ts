@@ -133,3 +133,41 @@ describe("summariseMoney", () => {
     expect(m.pipelineDeals).toBe(1);
   });
 });
+
+describe("summariseMoney: a team priced in more than one currency (§430)", () => {
+  const run = () =>
+    summariseMoney({
+      now: NOW,
+      fx: GBP,
+      won: [],
+      pipeline: [],
+      clients: [
+        {
+          id: "m",
+          name: "Mixed",
+          slug: "mixed",
+          // Dominant currency USD 3000; a second developer at GBP 1000 and one at JPY 50000 (no rate).
+          team: {
+            amount: 3000,
+            currency: "USD",
+            unpricedDevs: 0,
+            byCurrency: [
+              { currency: "USD", amount: 3000 },
+              { currency: "GBP", amount: 1000 },
+              { currency: "JPY", amount: 50000 },
+            ],
+          },
+          retainerDays: null,
+          retainerDaysUsed: null,
+        },
+      ],
+    });
+
+  it("converts every currency's cost, not only the dominant one", () => {
+    expect(run().clients[0].teamCost).toBe(2400 + 1000);
+  });
+
+  it("records a currency it can't convert instead of dropping it silently", () => {
+    expect(run().unconverted).toEqual({ JPY: 50000 });
+  });
+});

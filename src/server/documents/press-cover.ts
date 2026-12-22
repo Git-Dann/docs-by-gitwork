@@ -24,7 +24,6 @@ import {
   NS_PIC,
   NS_WP,
   OOXML_R,
-  OOXML_W,
   PAGE,
   effectiveTheme,
   themedPalette,

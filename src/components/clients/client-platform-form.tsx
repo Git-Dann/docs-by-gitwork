@@ -558,7 +558,6 @@ export function ClientPlatformFormModal({
                       onChange={(e) => set("name", e.target.value)}
                       className="app-input"
                       placeholder="App name (display)"
-                      // eslint-disable-next-line jsx-a11y/no-autofocus
                       autoFocus
                     />
                   </div>
@@ -599,7 +598,6 @@ export function ClientPlatformFormModal({
                           onChange={(e) => set("name", e.target.value)}
                           className="app-input"
                           placeholder="Admin Panel"
-                          // eslint-disable-next-line jsx-a11y/no-autofocus
                           autoFocus
                         />
                       </label>

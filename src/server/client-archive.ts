@@ -34,6 +34,7 @@ import {
   ensureChildFolder,
   ensureClientArchiveFolder,
   resolveBackupAuth,
+  uploadDocxAsDoc,
   uploadHtmlAsDoc,
   uploadJsonFile,
 } from "@/server/google-drive-backup";
@@ -320,14 +321,25 @@ export async function runClientArchive(clientId: string): Promise<ClientArchiveR
   await uploadHtmlAsDoc(drive, folderId, "Wiki", buildWikiHtml(client));
   sections.push("wiki");
 
-  // Per-document Google Docs.
-  const docs = await prisma.document.findMany({ where: { clientId }, include: proposalInclude });
+  // Per-document Google Docs. Loaded one at a time (§430): the full record carries a Press
+  // document's whole .docx, and loading every one at once held them all in memory together.
+  // A Press document goes up as its .docx (Drive converts it); the section HTML of one is empty.
+  const docIds = await prisma.document.findMany({ where: { clientId }, select: { id: true }, orderBy: { createdAt: "asc" } });
+  const serialized: ReturnType<typeof serializeProposal>[] = [];
   let documentCount = 0;
-  if (docs.length) {
+  if (docIds.length) {
     const docsFolderId = await createSubfolder(drive, folderId, "Documents");
-    for (const doc of docs) {
-      const { title, html } = renderDocumentToHtml(serializeProposal(doc), brand);
-      await uploadHtmlAsDoc(drive, docsFolderId, title || "Untitled document", html);
+    for (const { id } of docIds) {
+      const doc = await prisma.document.findUnique({ where: { id }, include: proposalInclude });
+      if (!doc) continue;
+      const proposal = serializeProposal(doc);
+      serialized.push(proposal);
+      const { title, html } = renderDocumentToHtml(proposal, brand);
+      if (doc.documentType === "PRESS" && doc.pressDoc && doc.pressDoc.byteLength > 0) {
+        await uploadDocxAsDoc(drive, docsFolderId, title || "Untitled document", doc.pressDoc);
+      } else {
+        await uploadHtmlAsDoc(drive, docsFolderId, title || "Untitled document", html);
+      }
       documentCount += 1;
     }
     sections.push("documents");
@@ -337,7 +349,7 @@ export async function runClientArchive(clientId: string): Promise<ClientArchiveR
   const snapshot = {
     exportedAt: new Date().toISOString(),
     client,
-    documents: docs.map((d) => serializeProposal(d)),
+    documents: serialized,
   };
   await uploadJsonFile(drive, folderId, "client-archive.json", JSON.stringify(snapshot, null, 2));
   sections.push("json");

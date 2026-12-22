@@ -27,7 +27,8 @@ export async function GET(req: NextRequest) {
     where: { id: actor.workspaceId },
     include: {
       members: {
-        include: { user: true },
+        // Only the fields the list reads, never avatarImage (§430).
+        include: { user: { select: { email: true, name: true } } },
         orderBy: { createdAt: "asc" },
       },
     },

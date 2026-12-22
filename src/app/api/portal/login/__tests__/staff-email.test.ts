@@ -44,8 +44,25 @@ describe("portal login with a Gitwork address", () => {
     const res = await POST(req("  Harry@Gitwork.co.uk "));
     const body = await res.json();
     expect(body.data ?? body).toMatchObject({ staff: true, wikis: [] });
-    expect(login).not.toHaveBeenCalled();
     expect(res.headers.get("set-cookie")).toBeNull();
+  });
+
+  // §430: membership was checked before the password, so `staff: true` enumerated the team.
+  it("never consults membership before a correct password", async () => {
+    isTeam.mockResolvedValue(true);
+    login.mockResolvedValue([]);
+    const member = await (await POST(req("harry@gitwork.co.uk"))).json();
+    isTeam.mockResolvedValue(false);
+    const stranger = await (await POST(req("nobody@gitwork.co.uk"))).json();
+    expect(member).toEqual(stranger);
+    expect(isTeam).not.toHaveBeenCalled();
+  });
+
+  it("gives a wrong password on any other domain the generic failure", async () => {
+    login.mockResolvedValue([]);
+    const res = await POST(req("ayesha@speakify.test"));
+    expect(res.status).toBe(401);
+    expect(isTeam).not.toHaveBeenCalled();
   });
 
   /**

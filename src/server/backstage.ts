@@ -88,18 +88,32 @@ function computeWorkingDays(
   countryCode: string,
 ): number {
   const days = eachDay(startDate, endDate);
-  let count = 0;
-  for (const d of days) {
-    if (!isNonWorkingDay(d, countryCode)) count += 1;
-  }
+  const working = days.map((d) => !isNonWorkingDay(d, countryCode));
+  let count = working.filter(Boolean).length;
   if (count === 0) return 0;
-  if (halfDayStart) count -= 0.5;
-  if (halfDayEnd && days.length > 1) count -= 0.5;
-  if (halfDayEnd && days.length === 1 && halfDayStart) {
-    // Single-day request with both half flags doesn't make sense; clamp at 0.
-    count = Math.max(count, 0);
+  if (days.length === 1) {
+    // One day: either half flag makes it a half day. Both flags on one day still means half a
+    // day, not none; and halfDayEnd alone used to be ignored here, counting a full day.
+    if (halfDayStart || halfDayEnd) count -= 0.5;
+    return Math.max(0, count);
   }
+  // A half day only comes off a day that was counted (§430): a "half day" on a Saturday start
+  // or a bank-holiday end used to take half a day from the next working day's allowance.
+  if (halfDayStart && working[0]) count -= 0.5;
+  if (halfDayEnd && working[working.length - 1]) count -= 0.5;
   return Math.max(0, count);
+}
+
+/** Exported only so the half-day arithmetic can be unit-tested. */
+export const computeWorkingDaysForTest = computeWorkingDays;
+
+/** A leave edit that makes no sense (the end before the start). `fromError` sends `status`. */
+export class LeaveInputError extends Error {
+  status = 400;
+  constructor(message: string) {
+    super(message);
+    this.name = "LeaveInputError";
+  }
 }
 
 function displayName(u: { name: string | null; email: string }): string {
@@ -164,7 +178,55 @@ function leaveRowToDTO(row: LeaveRow, countryCode: string): LeaveRequestDTO {
   };
 }
 
-function expenseRowToDTO(row: ExpenseRow): ExpenseDTO {
+// The DTO only needs to know whether each receipt column holds bytes, so a list can pass
+// booleans instead of the bytes themselves (§430).
+type ExpenseDTOSource = Omit<ExpenseRow, "receiptImage" | "receiptThumb"> & {
+  receiptImage: unknown;
+  receiptThumb: unknown;
+};
+
+/** Every Expense column except the two receipt byte columns (§430). */
+const EXPENSE_FIELDS_WITHOUT_BYTES = {
+  id: true,
+  workspaceId: true,
+  userId: true,
+  amount: true,
+  currency: true,
+  category: true,
+  vendor: true,
+  occurredOn: true,
+  notes: true,
+  receiptMime: true,
+  status: true,
+  reviewedById: true,
+  reviewedAt: true,
+  reviewNote: true,
+  createdAt: true,
+  updatedAt: true,
+  user: { select: { id: true, name: true, email: true, avatarUrl: true } },
+  reviewedBy: { select: { id: true, name: true, email: true } },
+} satisfies Prisma.ExpenseSelect;
+
+/**
+ * Load expenses without their receipt bytes (§430): a list of 50 used to carry every full
+ * receipt image. Which rows hold an image or a thumb is asked separately, by id only.
+ */
+async function findExpensesWithoutBytes(
+  args: Omit<Prisma.ExpenseFindManyArgs, "select" | "include">,
+): Promise<ExpenseDTOSource[]> {
+  const rows = await prisma.expense.findMany({ ...args, select: EXPENSE_FIELDS_WITHOUT_BYTES });
+  if (rows.length === 0) return [];
+  const ids = rows.map((r) => r.id);
+  const [withImage, withThumb] = await Promise.all([
+    prisma.expense.findMany({ where: { id: { in: ids }, receiptImage: { not: null } }, select: { id: true } }),
+    prisma.expense.findMany({ where: { id: { in: ids }, receiptThumb: { not: null } }, select: { id: true } }),
+  ]);
+  const imageIds = new Set(withImage.map((r) => r.id));
+  const thumbIds = new Set(withThumb.map((r) => r.id));
+  return rows.map((r) => ({ ...r, receiptImage: imageIds.has(r.id), receiptThumb: thumbIds.has(r.id) }));
+}
+
+function expenseRowToDTO(row: ExpenseDTOSource): ExpenseDTO {
   return {
     id: row.id,
     workspaceId: row.workspaceId,
@@ -410,6 +472,15 @@ export async function updateLeaveRequest(
     throw new ForbiddenError("Cannot change your own leave once it has been decided");
   }
 
+  // Check the dates as they'll be after the edit, not only what was sent: a PATCH of just
+  // the end date can otherwise put it before the existing start, and the request then counts
+  // as zero days.
+  const nextStart = input.startDate !== undefined ? new Date(input.startDate) : existing.startDate;
+  const nextEnd = input.endDate !== undefined ? new Date(input.endDate) : existing.endDate;
+  if (nextEnd.getTime() < nextStart.getTime()) {
+    throw new LeaveInputError("The end date can't be before the start date.");
+  }
+
   const row = await prisma.leaveRequest.update({
     where: { id },
     data: {
@@ -484,14 +555,22 @@ export async function approveLeaveRequest(
     throw new ForbiddenError("Only pending requests can be approved");
   }
 
-  const row = await prisma.leaveRequest.update({
-    where: { id },
+  // Only while it's still pending: two approvers deciding at once both pass the check above,
+  // and without this the second silently overwrites the first decision (and notifies twice).
+  const decided = await prisma.leaveRequest.updateMany({
+    where: { id, workspaceId: user.workspaceId, status: "PENDING" },
     data: {
       status: "APPROVED",
       approvedById: user.id,
       approvedAt: new Date(),
       rejectionNote: note ?? null,
     },
+  });
+  if (decided.count === 0) {
+    throw new ForbiddenError("This request has already been decided");
+  }
+  const row = await prisma.leaveRequest.findFirstOrThrow({
+    where: { id, workspaceId: user.workspaceId },
     include: {
       user: { select: { id: true, name: true, email: true, avatarUrl: true } },
       approvedBy: { select: { id: true, name: true, email: true } },
@@ -531,14 +610,22 @@ export async function rejectLeaveRequest(
     throw new ForbiddenError("Only pending requests can be rejected");
   }
 
-  const row = await prisma.leaveRequest.update({
-    where: { id },
+  // Only while it's still pending: two approvers deciding at once both pass the check above,
+  // and without this the second silently overwrites the first decision (and notifies twice).
+  const decided = await prisma.leaveRequest.updateMany({
+    where: { id, workspaceId: user.workspaceId, status: "PENDING" },
     data: {
       status: "REJECTED",
       approvedById: user.id,
       approvedAt: new Date(),
       rejectionNote: note ?? null,
     },
+  });
+  if (decided.count === 0) {
+    throw new ForbiddenError("This request has already been decided");
+  }
+  const row = await prisma.leaveRequest.findFirstOrThrow({
+    where: { id, workspaceId: user.workspaceId },
     include: {
       user: { select: { id: true, name: true, email: true, avatarUrl: true } },
       approvedBy: { select: { id: true, name: true, email: true } },
@@ -620,7 +707,15 @@ export async function getLeaveAllowance(
     // Clamp to the holiday year
     const start = r.startDate < yearStart ? yearStart : r.startDate;
     const end = r.endDate > yearEnd ? yearEnd : r.endDate;
-    const days = computeWorkingDays(start, end, r.halfDayStart, r.halfDayEnd, country);
+    // A half day belongs to the end it's on: once that end is clamped off into the other
+    // holiday year, its half day is that year's, not this one's.
+    const days = computeWorkingDays(
+      start,
+      end,
+      r.halfDayStart && r.startDate >= yearStart,
+      r.halfDayEnd && r.endDate <= yearEnd,
+      country,
+    );
     if (r.status === "APPROVED") used += days;
     else if (r.status === "PENDING") pending += days;
   }
@@ -696,14 +791,10 @@ export async function listExpenses(
   if (scope === "me") where.userId = user.id;
   if (opts.status) where.status = opts.status;
 
-  const rows = await prisma.expense.findMany({
+  const rows = await findExpensesWithoutBytes({
     where,
     orderBy: [{ occurredOn: "desc" }, { createdAt: "desc" }],
     take: opts.limit ?? 50,
-    include: {
-      user: { select: { id: true, name: true, email: true, avatarUrl: true } },
-      reviewedBy: { select: { id: true, name: true, email: true } },
-    },
   });
 
   return rows.map(expenseRowToDTO);
@@ -711,13 +802,7 @@ export async function listExpenses(
 
 export async function getExpense(user: EffectiveUser, id: string): Promise<ExpenseDTO> {
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
-  const row = await prisma.expense.findFirst({
-    where: { id, workspaceId: user.workspaceId },
-    include: {
-      user: { select: { id: true, name: true, email: true, avatarUrl: true } },
-      reviewedBy: { select: { id: true, name: true, email: true } },
-    },
-  });
+  const [row] = await findExpensesWithoutBytes({ where: { id, workspaceId: user.workspaceId }, take: 1 });
   if (!row) throw new ForbiddenError("Expense not found");
   if (row.userId !== user.id && !canReviewExpenses(user)) {
     throw new ForbiddenError("Cannot view another user's expense");
@@ -829,6 +914,7 @@ export async function updateExpense(
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
@@ -860,6 +946,7 @@ export async function deleteExpense(user: EffectiveUser, id: string): Promise<vo
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
@@ -883,10 +970,18 @@ export async function attachReceipt(
   if (!canManageExpenses(user)) throw new ForbiddenError("Expenses access required");
   const existing = await prisma.expense.findFirst({
     where: { id: expenseId, workspaceId: user.workspaceId },
+    select: { userId: true, status: true }, // never the receipt bytes (§430)
   });
   if (!existing) throw new ForbiddenError("Expense not found");
   if (existing.userId !== user.id && !canReviewExpenses(user)) {
     throw new ForbiddenError("Cannot attach receipt to another user's expense");
+  }
+  // §430: the receipt is the evidence a decision was made on. Once an expense is reviewed it
+  // can't be swapped (the same rule as editing or deleting it); 409, not a server error.
+  if (existing.status !== "SUBMITTED") {
+    throw Object.assign(new Error("This expense has been reviewed, so its receipt can no longer be changed."), {
+      status: 409,
+    });
   }
 
   let storedBytes = bytes;
@@ -1121,7 +1216,7 @@ export async function getStaffingAlerts(
       kind: "leave",
       startDate: toIsoDate(lr.startDate),
       endDate: toIsoDate(lr.endDate),
-      type: lr.type as LeaveType,
+      type: visibleLeaveType(user, lr.user.id, lr.type as LeaveType), // §430
       user: { id: lr.user.id, name: lr.user.name ?? "Unknown" },
     });
   }
@@ -1156,10 +1251,14 @@ export async function getStaffingAlerts(
 
   // 3) Conflict cards — 2+ members off on the same working day.
   const dayToUsers = new Map<string, Array<{ id: string; name: string }>>();
+  const countryByUser = new Map<string, string>(members.map((m) => [m.userId, m.countryCode] as const));
   for (const lr of approvedLeave) {
     const days = eachDay(lr.startDate, lr.endDate);
     for (const d of days) {
       if (d < fromDate || d > toDate) continue;
+      // Weekends and the person's own bank holidays aren't days they'd otherwise be working,
+      // so two people "off" on a Saturday is not a staffing conflict.
+      if (isNonWorkingDay(d, countryByUser.get(lr.userId) ?? "GB")) continue;
       const key = d.toISOString().slice(0, 10);
       const list = dayToUsers.get(key) ?? [];
       if (!list.find((u) => u.id === lr.user.id)) {
@@ -1234,6 +1333,18 @@ export async function setBackstageApprover(
 }
 
 // ─── Calendar (Timetastic-style month grid) ──────────────────────────────
+
+/**
+ * §430: the kind of someone's leave (sick, unpaid) is theirs, HR's and an approver's to know.
+ * Everyone else on the calendar and the staffing alerts sees that they are off, not why:
+ * the same rule as the profile's upcoming leave (src/server/hr/activity.ts), widened to
+ * approvers, who decide the request and see its type there anyway. "OTHER" is the neutral
+ * kind the UI already labels "Leave"/"Other", so no client needs a new value.
+ */
+export function visibleLeaveType(viewer: EffectiveUser, ownerId: string, type: LeaveType): LeaveType {
+  if (viewer.id === ownerId || canManageHr(viewer) || canApproveBackstage(viewer)) return type;
+  return "OTHER";
+}
 
 // Returns a fully-baked 6×7 grid for the given month, with approved-leave
 // bars per cell and a deduplicated holiday list per cell (resolved from each
@@ -1346,7 +1457,7 @@ export async function getCalendarMonth(
           leaveRequestId: lr.id,
           userId: lr.user.id,
           userName: lr.user.name?.trim() ? lr.user.name : lr.user.email,
-          type: lr.type as LeaveType,
+          type: visibleLeaveType(user, lr.user.id, lr.type as LeaveType),
           halfDayStart: lr.halfDayStart,
           halfDayEnd: lr.halfDayEnd,
           isStartOfLeave,

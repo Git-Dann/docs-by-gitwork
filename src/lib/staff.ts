@@ -8,6 +8,9 @@
  * share the same rules.
  */
 
+// One CSV rule for every export: quoted on " , \n \r, and formula-looking text neutralised (§430).
+import { csvCell } from "@/lib/payments-rules";
+
 export const EMPLOYMENT_TYPES = ["EMPLOYEE", "DIRECTOR", "CONTRACTOR", "FREELANCER"] as const;
 export type EmploymentType = (typeof EMPLOYMENT_TYPES)[number];
 
@@ -378,12 +381,6 @@ export function orgTiers(tree: OrgNode[], roles: readonly OrgRoleName[] = []): O
   return order.filter((o) => by.has(o.id)).map((o) => ({ ...o, nodes: by.get(o.id)! }));
 }
 
-/** One CSV cell: quoted when needed, and formula-looking text neutralised for spreadsheets. */
-function csvCell(v: string | null | undefined): string {
-  let s = v ?? "";
-  if (/^[=+\-@]/.test(s)) s = `'${s}`;
-  return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-}
 
 /** The roster as CSV (no rates, no personal details): what an accountant or a spreadsheet needs. */
 export function staffToCsv(people: StaffPerson[]): string {

@@ -82,6 +82,11 @@ describe("staffToCsv", () => {
     expect(row).toContain('"Lead, delivery"');
   });
 
+  it("quotes a carriage return so it can't split the row (§430)", () => {
+    const csv = staffToCsv([person("x", { jobTitle: "Lead\rdelivery" })]);
+    expect(csv.split("\n")[1]).toContain('"Lead\rdelivery"');
+  });
+
   it("never includes rates or personal details", () => {
     expect(staffToCsv([]).split("\n")[0]).toBe("Name,Email,Role,Job title,Department,Type,Started,Manager,Clients");
   });

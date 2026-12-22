@@ -9,7 +9,7 @@
  *   - Empty / corrupt buffers (surfacing fallback behavior)
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { describe, expect, it } from "vitest";
 import { extractIntakeText } from "@/server/file-intake";
 
 describe("File Intake Service (extractIntakeText)", () => {

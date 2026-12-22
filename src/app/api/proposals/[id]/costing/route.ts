@@ -1,8 +1,19 @@
-import { Prisma } from "@prisma/client";
+/**
+ * POST /api/proposals/[id]/costing — replace a document's cost lines and merge the costing
+ * block's own fields (currency, discount, payment schedule…).
+ *
+ * Nothing in the app calls this today (`saveCosting` in lib/api.ts has no UI caller), but it is
+ * part of the REST surface an API key can reach, so it is kept and routed through
+ * `updateDocument` rather than deleted (CLAUDE.md §11). That gives it the visibility and doc-type
+ * gates and the SENT / fully-signed edit locks it used to skip, and cost lines reconciled by id
+ * rather than deleted and recreated.
+ */
+
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { updateDocument } from "@/server/documents";
+import { loadDocumentForViewer } from "@/server/documents-load";
 import { proposalCostingSchema } from "@/server/validators";
 import {
   assertCan,
@@ -10,7 +21,6 @@ import {
   canViewCosts,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
-import { requireDocumentInWorkspace } from "@/server/documents-scope";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -23,31 +33,15 @@ export async function POST(request: NextRequest, context: RouteContext) {
     assertCan(actor, canManageDocs, "edit documents");
     assertCan(actor, canViewCosts, "edit costs");
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, actor);
     const payload = proposalCostingSchema.parse(await request.json());
 
-    const existing = await prisma.document.findUnique({ where: { id } });
-    if (!existing) {
-      return apiError("Proposal not found", 404);
-    }
+    // Gates, locks and the cost-line reconcile all happen in `updateDocument`; it throws 404 / 423
+    // as the PATCH does.
+    await updateDocument(actor, id, { costLineItems: payload.costLineItems });
 
+    // The costing block's own fields are merged into that one section only, never by resending
+    // every section (that would delete a block an autosave added in the meantime).
     await prisma.$transaction(async (tx) => {
-      await tx.costLineItem.deleteMany({ where: { documentId: id } });
-      await tx.costLineItem.createMany({
-        data: payload.costLineItems.map((item, index) => ({
-          id: item.id,
-          documentId: id,
-          category: item.category,
-          itemName: item.itemName,
-          description: item.description,
-          quantity: new Prisma.Decimal(item.quantity),
-          unitCost: new Prisma.Decimal(item.unitCost),
-          subtotal: new Prisma.Decimal(item.subtotal ?? item.quantity * item.unitCost),
-          costKind: item.costKind,
-          sortOrder: item.sortOrder ?? index,
-        })),
-      });
-
       const costingSection = await tx.documentSection.findFirst({
         where: {
           documentId: id,
@@ -98,18 +92,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
       }
     });
 
-    const updated = await prisma.document.findFirst({
-      where: {
-        id,
-      },
-      include: proposalInclude,
-    });
-
-    if (!updated) {
-      return apiError("Proposal not found", 404);
-    }
-
-    return apiOk({ proposal: serializeProposal(updated) });
+    const proposal = await loadDocumentForViewer(actor, id);
+    if (!proposal) return apiError("Proposal not found", 404);
+    return apiOk({ proposal });
   } catch (error) {
     return fromError(error);
   }

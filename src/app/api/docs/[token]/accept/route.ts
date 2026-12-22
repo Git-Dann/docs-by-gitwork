@@ -17,6 +17,8 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { dispatchNotification } from "@/server/notifications";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 
 const acceptSchema = z.object({
   action: z.enum(["accept", "decline"]),
@@ -33,6 +35,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params;
     if (!token || token.length < 16) return apiError("Bad token", 400);
+    // §430: every click posted to Slack and the bell, with no limit.
+    await assertWithinRateLimit({
+      bucket: `doc-accept:${clientIpFrom(request.headers) ?? "unknown"}:${token.slice(0, 64)}`,
+      max: 10,
+      windowMs: 10 * 60_000,
+    });
 
     const doc = await prisma.document.findFirst({
       where: { shareToken: token, isShared: true, archivedAt: null },
@@ -48,10 +56,19 @@ export async function POST(request: NextRequest, context: RouteContext) {
       },
     });
     if (!doc) return apiError("Not shared", 404);
+    // §368/§430: a suspended business takes nothing in through a public link. "read", not
+    // "write": a business that is only read-only for billing still lets its client act.
+    await assertWorkspaceUsable(doc.workspaceId, { use: "read" });
 
     const payload = acceptSchema.parse(await request.json());
     const now = new Date();
     const isAccept = payload.action === "accept";
+
+    // Changing one's mind is allowed (the latest decision stands), but the same decision again
+    // changes nothing (§430): it rewrote the audit record and re-fired Slack and the bell.
+    if (doc.status === (isAccept ? "ACCEPTED" : "DECLINED")) {
+      return apiOk({ ok: true, status: doc.status, unchanged: true });
+    }
 
     const metadata = {
       ...((doc.metadata as Record<string, unknown> | null) ?? {}),

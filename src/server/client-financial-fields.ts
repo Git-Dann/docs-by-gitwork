@@ -1,5 +1,5 @@
 /**
- * The money on a client record: the retainer, the lead's value and the bank summary (§430). Portal's list already blanks
+ * The money on a client record: the retainer, the lead's value and the bank summary (§434). Portal's list already blanks
  * the retainer for anyone without `clients.viewFinancials` (`includeFinancials`), but the detail
  * endpoint returned the whole record, so anyone who could open a client could read them there.
  *
@@ -13,7 +13,7 @@ export const CLIENT_FINANCIAL_FIELDS = [
   "retainerPeriodMonth",
   "leadValue",
   "leadValueCurrency",
-  // The bank summary (on file, currency, last four digits) the client page shows (§430).
+  // The bank summary (on file, currency, last four digits) the client page shows (§434).
   "bank",
 ] as const;
 

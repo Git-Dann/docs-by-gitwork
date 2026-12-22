@@ -15,6 +15,7 @@ import { Skeleton } from "@/components/ui/motion/skeleton";
 import { FadeIn } from "@/components/ui/motion/fade-in";
 import { HqTodayBand } from "@/components/dashboard/hq-today-band";
 import { HqHeader, greetingPart, type HqPlace } from "@/components/dashboard/hq-header";
+import { localToday } from "@/lib/my-work/views";
 
 const PAGE_SIZE = 5;
 
@@ -129,7 +130,8 @@ export function DevOverview({
       const db = b.dueDate ? Date.parse(b.dueDate) : Infinity;
       return da - db;
     });
-  const today = new Date().toISOString().slice(0, 10);
+  // §430: the person's own calendar day, not UTC's (a day behind 00:00–01:00 BST).
+  const today = localToday();
 
   const [clientsPage, setClientsPage] = useState(0);
 

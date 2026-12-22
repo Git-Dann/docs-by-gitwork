@@ -44,7 +44,7 @@ export async function readSitemaps(httpsUrl: string): Promise<SitemapRead> {
     bodies.push(res.body);
     if (/<sitemapindex\b/i.test(res.body)) {
       // News and image sitemaps first: they are what the checks below look for.
-      const children = [...res.body.matchAll(/<loc>\s*([^<\s]+)\s*<\/loc>/gi)].map((m) => m[1].replace(/&amp;/g, "&"))
+      const children = sitemapLocs(res.body)
         .sort((a, b) => Number(/news|image/i.test(b)) - Number(/news|image/i.test(a)));
       if (children.length > 4) incomplete = true;
       queue.unshift(...children.slice(0, 4));
@@ -52,6 +52,16 @@ export async function readSitemaps(httpsUrl: string): Promise<SitemapRead> {
   }
   if (queue.length > 0) incomplete = true;
   return { bodies, tried, incomplete };
+}
+
+/**
+ * Every <loc> URL in a sitemap body. §430: a CDATA-wrapped value
+ * (`<loc><![CDATA[https://x.example/news.xml]]></loc>`, valid XML that several CMSs
+ * emit) did not match, so that sitemap index's children were never read.
+ */
+export function sitemapLocs(body: string): string[] {
+  return [...body.matchAll(/<loc>\s*(?:<!\[CDATA\[\s*([^\]\s]+)\s*\]\]>|([^<\s]+))\s*<\/loc>/gi)]
+    .map((m) => (m[1] ?? m[2]).replace(/&amp;/g, "&"));
 }
 
 type Verdict = { status: "PASS" | "WARN" | "INCONCLUSIVE" | "NOT_APPLICABLE"; detail: string; evidence?: string };

@@ -1,10 +1,8 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { updateDocument } from "@/server/documents";
-import { documentForViewerWhere } from "@/server/documents-scope";
-import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { loadDocumentForViewer } from "@/server/documents-load";
 import { proposalUpdateSchema } from "@/server/validators";
 
 /**
@@ -23,17 +21,17 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    // In the caller's workspace AND visible to them (§279); a private doc reads as missing.
-    const document = await prisma.document.findFirst({
-      where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
-      include: proposalInclude,
-    });
-
+    const user = await getEffectiveUserOrNull(request);
+    // The same read as /api/proposals/[id] (§430): this route read the row and serialised it
+    // with no doc-type gate and no cost blanking, so a developer could open an MSA by id and
+    // anyone without docs.viewCosts read the full costing. No Docs-permission check, on purpose:
+    // the sibling route has none, and opening a document someone can see doesn't need one.
+    const document = await loadDocumentForViewer(user, id);
     if (!document) {
       return apiError("Document not found", 404);
     }
 
-    return apiOk({ proposal: serializeProposal(document) });
+    return apiOk({ proposal: document });
   } catch (error) {
     return fromError(error);
   }

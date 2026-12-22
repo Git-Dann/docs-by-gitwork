@@ -5,6 +5,7 @@ import { prisma } from "@/lib/prisma";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 import { drainJobs } from "@/server/jobs/runner";
 import { enqueueJob } from "@/server/jobs/queue";
+import { archiveDedupeKey, clientsDueForArchive } from "@/server/jobs/archive-reconcile";
 import { checkMonitorsWatchdog } from "@/server/wiki-monitors";
 import { checkMonitorExpiries } from "@/server/wiki-monitor-expiry";
 import { refreshRunningMonths } from "@/server/wiki-metrics";
@@ -44,21 +45,15 @@ export async function GET(request: NextRequest) {
       select: { id: true },
     });
     for (const ws of workspaces) {
-      const missing = await prisma.workspaceClient.findMany({
-        where: {
-          workspaceId: ws.id,
-          archivedToDriveAt: null,
-          OR: [{ status: "ARCHIVED" }, { hidden: true }],
-        },
-        select: { id: true },
-        take: RECONCILE_LIMIT,
-      });
+      // Not a client whose archive finished (or was skipped, or failed) in the last day, and
+      // oldest first, so one that can't be archived isn't queued every minute (§430).
+      const missing = await clientsDueForArchive(ws.id, RECONCILE_LIMIT);
       for (const client of missing) {
         const { deduped } = await enqueueJob({
           type: "CLIENT_ARCHIVE",
           payload: { clientId: client.id, reason: "archived" },
           workspaceId: ws.id,
-          dedupeKey: `client-archive:${client.id}`,
+          dedupeKey: archiveDedupeKey(client.id),
         });
         if (!deduped) reconciled += 1;
       }

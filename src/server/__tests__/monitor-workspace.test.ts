@@ -2,7 +2,7 @@
  * Pulse monitor re-scans used to borrow the Gitwork workspace's settings whoever owned the
  * monitor. They must use the workspace that owns it.
  */
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 const db = vi.hoisted(() => ({
   workspaces: {
@@ -10,6 +10,8 @@ const db = vi.hoisted(() => ({
     b: { id: "b", aiProvider: "ANTHROPIC", anthropicApiKey: "key-b", platformAiKeysAllowed: false },
   } as Record<string, Record<string, unknown>>,
   lastScanWhere: null as unknown,
+  scanRows: [] as Array<Record<string, unknown>>,
+  monitorUpdates: [] as Array<Record<string, unknown>>,
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -33,12 +35,14 @@ vi.mock("@/lib/prisma", () => ({
         inputGithubRepo: null,
         clientId: null,
       })),
-      update: vi.fn(),
+      update: vi.fn(async (args: { data: Record<string, unknown> }) => {
+        db.monitorUpdates.push(args.data);
+      }),
     },
     pulseScan: {
-      findFirst: vi.fn(async (args: { where: unknown }) => {
+      findMany: vi.fn(async (args: { where: unknown }) => {
         db.lastScanWhere = args.where;
-        return null;
+        return db.scanRows;
       }),
       findUnique: vi.fn(async () => ({ status: "FAILED", healthScore: null, checks: [] })),
     },
@@ -67,11 +71,19 @@ vi.mock("@/server/notifications", () => ({ dispatchNotification: vi.fn() }));
 vi.mock("@/server/email", () => ({ sendWorkspaceEmail: vi.fn(), listAdminEmails: vi.fn(), escapeHtml: (s: string) => s }));
 vi.mock("@/server/pulse-agents/monitor-digest", () => ({ MAX_DIGEST_RECIPIENTS: 10, maybeSendWeeklyDigest: vi.fn(), parseDigestEmails: () => [] }));
 
+// The module's first import is slow (it pulls in the AI, email and Slack layers). Done once
+// here with room to spare, so a loaded machine doesn't time the first test out.
+beforeAll(async () => {
+  await import("@/server/pulse-agents/monitor");
+}, 60_000);
+
 beforeEach(() => {
   createPulseScanRecord.mockClear();
   runAnalysis.mockClear();
   githubScopes.length = 0;
   delete db.workspaces.b.suspendedAt;
+  db.scanRows = [];
+  db.monitorUpdates = [];
 });
 
 describe("triggerMonitorScan", () => {
@@ -98,5 +110,26 @@ describe("triggerMonitorScan", () => {
     await triggerMonitorScan("mon-b");
     expect(createPulseScanRecord).not.toHaveBeenCalled();
     expect(runAnalysis).not.toHaveBeenCalled();
+  });
+});
+
+describe("a monitor run", () => {
+  it("stamps lastRunAt before anything can throw, so a broken monitor does not hog the cron", async () => {
+    runAnalysis.mockImplementationOnce(async () => {
+      throw new Error("scan crashed");
+    });
+    const { triggerMonitorScan } = await import("@/server/pulse-agents/monitor");
+    await expect(triggerMonitorScan("mon-b")).rejects.toThrow("scan crashed");
+    expect(db.monitorUpdates[0]).toMatchObject({ lastRunAt: expect.any(Date) });
+  });
+
+  it("finds the last platform by target, not by the exact URL string", async () => {
+    db.scanRows = [
+      { platform: "WEB_APP", inputUrl: "https://other.test", inputGithubRepo: null, projectName: "x" },
+      { platform: "IOS_APP", inputUrl: "https://WWW.B.test/", inputGithubRepo: null, projectName: "y" },
+    ];
+    const { triggerMonitorScan } = await import("@/server/pulse-agents/monitor");
+    await triggerMonitorScan("mon-b");
+    expect(createPulseScanRecord).toHaveBeenCalledWith(expect.objectContaining({ platform: "IOS_APP" }));
   });
 });

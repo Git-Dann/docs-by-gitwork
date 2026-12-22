@@ -28,6 +28,10 @@ export async function PATCH(
     if (!existing) {
       return apiError("Proof document not found.", 404);
     }
+    // §430: a proposal from another business can't be linked.
+    if (body.proposalId && !(await prisma.document.findFirst({ where: { id: body.proposalId, workspaceId: workspace.id }, select: { id: true } }))) {
+      return apiError("Proposal not found.", 404);
+    }
 
     const document = await prisma.proofDocument.update({
       where: {

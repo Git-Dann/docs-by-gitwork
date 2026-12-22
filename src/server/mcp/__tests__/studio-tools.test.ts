@@ -16,6 +16,7 @@ const store = vi.hoisted(() => ({
   getStudioTemplate: vi.fn(),
   listStudioDesigns: vi.fn(),
   updateStudioTemplate: vi.fn(),
+  StudioDesignConflictError: class StudioDesignConflictError extends Error {},
 }));
 vi.mock("@/server/studio-templates", () => ({ ...store, STUDIO_KINDS: ["canvas", "screenshots", "icons"] }));
 const brands = vi.hoisted(() => ({ listStudioBrands: vi.fn(), studioBrandForClientId: vi.fn() }));
@@ -225,5 +226,27 @@ describe("the catalogue", () => {
   it("keeps the browser-only brand context out of the server", () => {
     const core = readFileSync(join(process.cwd(), "src/components/studio/brand-core.ts"), "utf8");
     expect(core).not.toMatch(/use client|from "react"|window\.|document\./);
+  });
+});
+
+describe("a design saved by someone else in between (§430)", () => {
+  const design = { ...canvasDesign({ sizeId: "ig-square", background: { kind: "solid", color: "#fff" }, layers: [] } as unknown as CanvasDoc), updatedAt: "2026-12-22T10:00:00.000Z" };
+
+  it("saves only at the version it read, and runs the change once more on a clash", async () => {
+    store.getStudioTemplate.mockResolvedValue(design);
+    store.updateStudioTemplate
+      .mockRejectedValueOnce(new store.StudioDesignConflictError("clash"))
+      .mockImplementationOnce(async (_u, id: string) => ({ ...design, id, name: "New" }));
+    await tool("update_studio_design").handler(user, { design: ID, name: "New" });
+    expect(store.updateStudioTemplate).toHaveBeenCalledTimes(2);
+    expect(store.getStudioTemplate).toHaveBeenCalledTimes(2);
+    expect(store.updateStudioTemplate.mock.calls[0][2]).toMatchObject({ ifUpdatedAt: "2026-12-22T10:00:00.000Z", name: "New" });
+  });
+
+  it("reports a second clash instead of overwriting", async () => {
+    store.getStudioTemplate.mockResolvedValue(design);
+    store.updateStudioTemplate.mockRejectedValue(new store.StudioDesignConflictError("clash"));
+    await expect(tool("update_studio_design").handler(user, { design: ID, name: "New" })).rejects.toThrow("clash");
+    expect(store.updateStudioTemplate).toHaveBeenCalledTimes(2);
   });
 });

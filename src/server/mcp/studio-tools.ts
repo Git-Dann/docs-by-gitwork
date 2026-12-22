@@ -26,6 +26,7 @@ import {
   listStudioDesigns,
   STUDIO_KINDS,
   updateStudioTemplate,
+  StudioDesignConflictError,
   type StudioDesignDTO,
   type StudioKind,
 } from "@/server/studio-templates";
@@ -631,6 +632,23 @@ const SHOT_PROPS = {
 // ── The tools ────────────────────────────────────────────────────────────────────────────────────
 
 export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
+  // §430: every change is saved only if the design is still as it was read (ifUpdatedAt). When
+  // someone saved it in between, the whole tool runs once more against the fresh design; a second
+  // clash is reported as StudioDesignConflictError's plain message rather than overwriting.
+  return studioToolDefs(deps).map((tool) => ({
+    ...tool,
+    handler: async (user, args) => {
+      try {
+        return await tool.handler(user, args);
+      } catch (err) {
+        if (!(err instanceof StudioDesignConflictError)) throw err;
+        return tool.handler(user, args);
+      }
+    },
+  }));
+}
+
+function studioToolDefs(deps: StudioToolDeps): ToolDef[] {
   const { textResult } = deps;
 
   async function brandFor(user: EffectiveUser, client: { id: string } | null) {
@@ -638,7 +656,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
   }
 
   async function saveCanvasChange(user: EffectiveUser, design: StudioDesignDTO, doc: CanvasDoc, brand: StudioBrand, verb: string, extra?: Record<string, unknown>) {
-    const saved = await updateStudioTemplate(user, design.id, { doc });
+    const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, doc });
     const checks = checksFor("canvas", saved.doc, brand);
     return textResult(
       { ...designOut(saved, false), ...(extra ?? {}), checks: checks.length ? checks : "Nothing to fix." },
@@ -871,7 +889,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
           const state = { ...clone(DEFAULT_SCREENSHOT_STATE), ...clone(design.doc as Partial<ScreenshotState>) };
           if (p.scene) sceneAt(state, p.scene).bgOverride = { fill };
           else state.background = { fill };
-          const saved = await updateStudioTemplate(user, design.id, { doc: restoreImages(state, design.doc) });
+          const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, doc: restoreImages(state, design.doc) });
           return savedResult(deps, saved, "Set the background in", brand);
         }
         throw new Error("App Icons backgrounds are set with update_studio_icons (background, darkBackground).");
@@ -1003,7 +1021,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
         }
         for (const h of p.addScenes ?? []) state.scenes.push(newShotScene(state.layout, h, brand, state.background.fill));
         if (p.layout) relayout(state, p.layout);
-        const saved = await updateStudioTemplate(user, design.id, { doc: restoreImages(state, design.doc) });
+        const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, doc: restoreImages(state, design.doc) });
         return savedResult(deps, saved, "Changed", brand);
       },
     },
@@ -1034,7 +1052,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
           t.i18n = { ...(t.i18n ?? {}), [lang]: h.text };
         }
         if (!state.languages.includes(lang)) state.languages = [...state.languages, lang];
-        const saved = await updateStudioTemplate(user, design.id, { doc: restoreImages(state, design.doc) });
+        const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, doc: restoreImages(state, design.doc) });
         return savedResult(deps, saved, `Wrote the ${languageLabel(lang)} headlines in`, brand);
       },
     },
@@ -1072,7 +1090,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
         const { design: _d, ...changes } = p;
         void _d;
         const state = applyIconChanges({ ...clone(DEFAULT_ICON_STATE), ...clone(design.doc as Partial<IconState>) }, changes, brand);
-        const saved = await updateStudioTemplate(user, design.id, { doc: restoreImages(state, design.doc) });
+        const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, doc: restoreImages(state, design.doc) });
         return savedResult(deps, saved, "Changed", brand);
       },
     },
@@ -1101,7 +1119,7 @@ export function buildStudioTools(deps: StudioToolDeps): ToolDef[] {
         const p = updateSchema.parse(args);
         if (p.name === undefined && p.doc === undefined) throw new Error("Nothing to change: give a name or a doc.");
         const design = await findDesign(deps, user, p.design);
-        const saved = await updateStudioTemplate(user, design.id, { name: p.name, ...(p.doc ? { doc: restoreImages(p.doc, design.doc) } : {}) });
+        const saved = await updateStudioTemplate(user, design.id, { ifUpdatedAt: design.updatedAt, name: p.name, ...(p.doc ? { doc: restoreImages(p.doc, design.doc) } : {}) });
         const { brand } = await studioBrandForClientId(user, saved.clientId);
         return savedResult(deps, saved, p.doc ? "Saved" : "Renamed", brand);
       },

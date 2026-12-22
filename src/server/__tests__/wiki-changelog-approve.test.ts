@@ -23,9 +23,16 @@ vi.mock("@/lib/prisma", () => ({
         return { count: 1 };
       }),
       findUnique: vi.fn(async ({ where }: { where: { id: string } }) => db.rows.find((r) => r.id === where.id) ?? null),
+      create: vi.fn(async ({ data }: { data: Omit<Row, "id" | "approvedByName"> }) => {
+        const r = { id: "new", approvedByName: null, ...data } as Row;
+        db.rows.push(r);
+        return { body: null, releasedAt: null, createdAt: new Date(), updatedAt: new Date(), ...r };
+      }),
     },
+    clientWiki: { upsert: vi.fn(async () => ({ id: "wedge" })) },
   },
 }));
+vi.mock("@/server/release-changelog-sync", () => ({ ensureReleaseForChangelogEntry: vi.fn(async () => {}) }));
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
 vi.mock("@/server/wiki-slack-notify", async (orig) => ({
   ...(await orig<typeof import("@/server/wiki-slack-notify")>()),
@@ -33,7 +40,7 @@ vi.mock("@/server/wiki-slack-notify", async (orig) => ({
   notifyClientSlackChangelogPending: () => undefined,
 }));
 
-import { approveChangelogEntries } from "@/server/wiki";
+import { addChangelogEntry, approveChangelogEntries } from "@/server/wiki";
 import { changelogApprovedText } from "@/server/wiki-slack-notify";
 
 const row = (id: string, wikiId: string, status = "PENDING"): Row => ({
@@ -97,5 +104,17 @@ describe("the routes are guarded", () => {
     expect(route.indexOf("resolveChangelogApprover(")).toBeGreaterThan(-1);
     expect(route.indexOf("resolveChangelogApprover(")).toBeLessThan(route.indexOf("bodySchema.parse("));
     expect(route).toContain("assertApproveRate(");
+  });
+});
+
+describe("adding an entry that is already approved", () => {
+  it("stamps approvedAt, as approving it later would", async () => {
+    await addChangelogEntry("c1", { platform: "IOS", version: "2.0.4", title: "Fixes", status: "APPROVED" });
+    expect(db.rows.find((r) => r.id === "new")!.approvedAt).toBeInstanceOf(Date);
+  });
+
+  it("leaves a pending entry unapproved", async () => {
+    await addChangelogEntry("c1", { platform: "IOS", version: "2.0.5", title: "More" });
+    expect(db.rows.find((r) => r.id === "new")!.approvedAt).toBeNull();
   });
 });

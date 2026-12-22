@@ -6,7 +6,7 @@
 // The pieces with real weight live under ./team/: the members table, one member's Access
 // dialog, and Merge accounts.
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { CheckIcon, ClipboardDocumentIcon, PencilIcon } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
@@ -79,6 +79,8 @@ export function TeamSection() {
   const [inviteDeveloper, setInviteDeveloper] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
+  // §430: a synchronous guard (`creating` lags a render), so a double click can't mint two invites.
+  const creatingRef = useRef(false);
   const [copiedId, setCopiedId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingLabel, setEditingLabel] = useState("");
@@ -147,32 +149,43 @@ export function TeamSection() {
   }
 
   async function createInvite() {
+    if (creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
-    const res = await fetch("/api/team/invites", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        label: label.trim() || undefined,
-        email: inviteEmail.trim() || undefined,
-        role: inviteRole || undefined,
-        isDeveloper: inviteDeveloper,
-      }),
-    });
-    if (res.ok) {
-      setLabel("");
-      setInviteEmail("");
-      setInviteRole("");
-      setInviteDeveloper(false);
-      setInviteError(null);
-      toast.success("Invite link created", "Copy it from Invites below.");
-      await load();
-    } else {
-      const json = await res.json().catch(() => null);
-      const message = json?.error ?? "Could not create that invite.";
+    // §430: try/finally so a network throw can't leave the button stuck on "creating".
+    try {
+      const res = await fetch("/api/team/invites", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          label: label.trim() || undefined,
+          email: inviteEmail.trim() || undefined,
+          role: inviteRole || undefined,
+          isDeveloper: inviteDeveloper,
+        }),
+      });
+      if (res.ok) {
+        setLabel("");
+        setInviteEmail("");
+        setInviteRole("");
+        setInviteDeveloper(false);
+        setInviteError(null);
+        toast.success("Invite link created", "Copy it from Invites below.");
+        await load();
+      } else {
+        const json = await res.json().catch(() => null);
+        const message = json?.error ?? "Could not create that invite.";
+        setInviteError(message);
+        toast.error("Couldn't create the invite", message);
+      }
+    } catch (e) {
+      const message = e instanceof Error ? e.message : "Could not create that invite.";
       setInviteError(message);
       toast.error("Couldn't create the invite", message);
+    } finally {
+      creatingRef.current = false;
+      setCreating(false);
     }
-    setCreating(false);
   }
 
   /** Revoke a live invite, or take a used / revoked one off the list (same endpoint). */

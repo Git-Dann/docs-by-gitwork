@@ -173,7 +173,14 @@ export interface ClientMoneyInput {
   name: string;
   slug: string;
   /** What the team on the client costs Gitwork per month at rate-card rates (client-metrics.ts). The rate card is cost. */
-  team: { amount: number; currency: string; unpricedDevs: number } | null;
+  team: {
+    amount: number;
+    currency: string;
+    unpricedDevs: number;
+    /** Every currency's share when the team is priced in more than one (§430): `amount`
+     *  is then the dominant currency only, so each of these is converted instead. */
+    byCurrency?: Array<{ currency: string; amount: number }>;
+  } | null;
   retainerDays: number | null;
   retainerDaysUsed: number | null;
 }
@@ -328,12 +335,33 @@ export function summariseMoney(input: {
     }
   }
 
+  // A team priced in several currencies is converted currency by currency (§430): the
+  // dominant-currency `amount` alone dropped a second-currency developer's cost. A
+  // currency with no rate is recorded in `unconverted`; the rest still count.
+  const teamInBase = (t: NonNullable<ClientMoneyInput["team"]>): number | null => {
+    const parts = t.byCurrency && t.byCurrency.length > 0 ? t.byCurrency : [{ currency: t.currency, amount: t.amount }];
+    let sum = 0;
+    let any = false;
+    for (const p of parts) {
+      if (!(p.amount > 0)) {
+        any = true;
+        continue;
+      }
+      const v = conv(p.amount, p.currency);
+      if (v != null) {
+        sum += v;
+        any = true;
+      }
+    }
+    return any ? sum : null;
+  };
+
   let unpricedDevs = 0;
   let teamCostTotal = 0;
   let anyTeam = false;
   const clients: ClientMoneyRow[] = input.clients.map((c) => {
     const a = byClient.get(c.id);
-    const team = c.team ? (c.team.amount > 0 ? conv(c.team.amount, c.team.currency) : 0) : null;
+    const team = c.team ? teamInBase(c.team) : null;
     unpricedDevs += c.team?.unpricedDevs ?? 0;
     if (team != null) {
       anyTeam = true;

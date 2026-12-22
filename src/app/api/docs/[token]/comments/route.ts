@@ -13,6 +13,8 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { createPublicComment, listPublicCommentsForDocument } from "@/server/document-comments";
 import { notifyDocumentEvent } from "@/server/slack-notify";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 
 interface RouteContext {
   params: Promise<{ token: string }>;
@@ -59,8 +61,18 @@ export async function GET(_request: NextRequest, context: RouteContext) {
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params;
+    // §430: each comment posts to Slack; a public link must not be a way to flood it.
+    await assertWithinRateLimit({
+      bucket: `doc-comment:${clientIpFrom(request.headers) ?? "unknown"}:${token.slice(0, 64)}`,
+      max: 10,
+      windowMs: 10 * 60_000,
+      message: "Too many comments — please wait a few minutes.",
+    });
     const doc = await resolveSharedDocForNotification(token);
     if (!doc) return apiError("Document not found", 404);
+    // §368/§430: a suspended business takes nothing in through a public link. "read", not
+    // "write": a business that is only read-only for billing still lets its client act.
+    await assertWorkspaceUsable(doc.workspaceId, { use: "read" });
 
     const body = createSchema.parse(await request.json());
     const comment = await createPublicComment({

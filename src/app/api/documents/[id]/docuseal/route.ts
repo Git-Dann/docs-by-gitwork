@@ -13,7 +13,7 @@ import { originFrom } from "@/lib/request-origin";
 import { createDocuSealSubmission } from "@/server/docuseal";
 import { enableDocumentShare } from "@/server/documents";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
-import { createSignatureRequest } from "@/server/signatures";
+import { createSignatureRequest, revokeSignatureRequest } from "@/server/signatures";
 import { assertCan, canShareDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { getDocusealBlocksMeta } from "@/lib/docuseal-block-meta";
 import { computeSectionsHash } from "@/lib/docuseal-sections-hash";
@@ -253,19 +253,24 @@ export async function POST(request: NextRequest, context: RouteContext) {
       }
       const origin = originFrom(request);
       const targetUrl = `${origin}/docs/${shareToken}?print=1`;
+      // The browser is closed whatever happens: closing only the page (and skipping even that when
+      // `goto` timed out) left a whole Chromium process running after every send.
       const browser = await launchHeadlessBrowser();
-      const page = await browser.newPage();
-      await page.goto(targetUrl, { waitUntil: "networkidle0", timeout: 35_000 });
-      await page
-        .waitForFunction("window.__docPaginated === true", { timeout: 10_000 })
-        .catch(() => undefined);
-      const pdfBuffer = await page.pdf({
-        format: "A4",
-        printBackground: true,
-        margin: { top: "0mm", bottom: "0mm", left: "0mm", right: "0mm" },
-      });
-      await page.close().catch(() => undefined);
-      pdfBase64 = Buffer.from(pdfBuffer).toString("base64");
+      try {
+        const page = await browser.newPage();
+        await page.goto(targetUrl, { waitUntil: "networkidle0", timeout: 35_000 });
+        await page
+          .waitForFunction("window.__docPaginated === true", { timeout: 10_000 })
+          .catch(() => undefined);
+        const pdfBuffer = await page.pdf({
+          format: "A4",
+          printBackground: true,
+          margin: { top: "0mm", bottom: "0mm", left: "0mm", right: "0mm" },
+        });
+        pdfBase64 = Buffer.from(pdfBuffer).toString("base64");
+      } finally {
+        await browser.close().catch(() => undefined);
+      }
     } catch (pdfErr) {
       console.warn("Headless PDF generation warning, using HTML fallback:", pdfErr);
     }
@@ -285,31 +290,35 @@ export async function POST(request: NextRequest, context: RouteContext) {
       submitters: submittersInput,
     });
 
-    // Create or retrieve active SignatureRequest
-    let activeRequest = await prisma.signatureRequest.findFirst({
+    // One request per send, built from the signers on THIS send, as Press does (press-sign.ts).
+    // Reusing a DRAFT/SENT request kept its old signer rows, so a changed signer went to DocuSeal
+    // while the request (and the /sign links) still named the old people. Whatever was in flight
+    // is revoked, with an audit event, and a fresh request is made.
+    const inFlight = await prisma.signatureRequest.findMany({
       where: { documentId: id, status: { in: ["DRAFT", "SENT"] } },
-      include: { signers: true },
+      select: { id: true },
+    });
+    for (const previous of inFlight) {
+      await revokeSignatureRequest(previous.id, "Resent through DocuSeal");
+    }
+
+    const created = await createSignatureRequest({
+      documentId: id,
+      workspaceId: doc.workspaceId,
+      createdById: user?.id ?? doc.ownerId,
+      signers: submittersInput.map((s, index) => ({
+        name: s.name,
+        email: s.email,
+        role: s.role === "gitwork" ? "Gitwork Signatory" : "Client Signatory",
+        organization: doc.clientName ?? undefined,
+        signatureBlockId: rawBlocks[index]?.id,
+      })),
     });
 
-    if (!activeRequest) {
-      const created = await createSignatureRequest({
-        documentId: id,
-        workspaceId: doc.workspaceId,
-        createdById: user?.id ?? doc.ownerId,
-        signers: submittersInput.map((s, index) => ({
-          name: s.name,
-          email: s.email,
-          role: s.role === "gitwork" ? "Gitwork Signatory" : "Client Signatory",
-          organization: doc.clientName ?? undefined,
-          signatureBlockId: rawBlocks[index]?.id,
-        })),
-      });
-
-      activeRequest = await prisma.signatureRequest.findUniqueOrThrow({
-        where: { id: created.id },
-        include: { signers: true },
-      });
-    }
+    const activeRequest = await prisma.signatureRequest.findUniqueOrThrow({
+      where: { id: created.id },
+      include: { signers: true },
+    });
 
     // Update SignatureRequest with docusealSubmissionId
     await prisma.signatureRequest.update({

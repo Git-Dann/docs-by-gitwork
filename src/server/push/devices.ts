@@ -5,6 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { hasFeature, isExternalRole } from "@/types/auth";
 
 export type DeviceTokenInput = {
   userId: string;
@@ -31,9 +32,17 @@ export type DeviceTokenRecord = {
  * Upsert by token. The (userId, token) pair shouldn't really change on the
  * same device (APNs tokens are stable for the lifetime of an install) but a
  * sign-out + sign-in with a different user on the same device is possible —
- * in that case we move the token to the new user.
+ * in that case we move the token to the new user. The caller must have checked the user is an
+ * active member (POST /api/devices/register uses requireAuthedUser, §430).
  */
 export async function registerDeviceToken(input: DeviceTokenInput): Promise<DeviceTokenRecord> {
+  // Moving a token is the intended flow (sign out, sign in as someone else on the same phone), so
+  // it stays allowed for a caller the route has checked is an active member (§430). It is logged,
+  // without the token, so a takeover can be traced.
+  const previous = await prisma.deviceToken.findUnique({ where: { token: input.token }, select: { userId: true } });
+  if (previous && previous.userId !== input.userId) {
+    console.info("[devices] device token moved to another user", { from: previous.userId, to: input.userId });
+  }
   const row = await prisma.deviceToken.upsert({
     where: { token: input.token },
     update: {
@@ -82,6 +91,30 @@ export async function listActiveDeviceTokensForWorkspace(workspaceId: string): P
   });
   if (memberships.length === 0) return [];
   const userIds = memberships.map((m) => m.userId);
+  const rows = await prisma.deviceToken.findMany({
+    where: { userId: { in: userIds }, failedAt: null },
+    orderBy: { lastUsedAt: "desc" },
+  });
+  return rows as DeviceTokenRecord[];
+}
+
+/**
+ * Device tokens for the people who may see a workspace's Pulse scans (§430): active, internal
+ * members holding the `pulse` module (a Super Admin always does). A system-triggered scan push
+ * names the site and its score, so a guest or someone without Pulse must not get it.
+ */
+export async function listPulseDeviceTokensForWorkspace(workspaceId: string): Promise<DeviceTokenRecord[]> {
+  const memberships = await prisma.workspaceMember.findMany({
+    where: { workspaceId, ...ACTIVE_MEMBER },
+    select: { userId: true, role: true, permissions: true },
+  });
+  const userIds = memberships
+    .filter((m) => {
+      const permissions = Array.isArray(m.permissions) ? m.permissions.filter((p): p is string => typeof p === "string") : [];
+      return !isExternalRole(m.role) && hasFeature(m.role, permissions, "pulse");
+    })
+    .map((m) => m.userId);
+  if (userIds.length === 0) return [];
   const rows = await prisma.deviceToken.findMany({
     where: { userId: { in: userIds }, failedAt: null },
     orderBy: { lastUsedAt: "desc" },

@@ -16,7 +16,13 @@ vi.mock("@/lib/prisma", () => {
   return {
     prisma: {
       oAuthConnectState: {
-        deleteMany: vi.fn(async () => ({ count: 0 })),
+        deleteMany: vi.fn(async ({ where }: { where: Row }) => {
+          if (typeof where.id !== "string") return { count: 0 };
+          const i = db.states.findIndex((s) => s.id === where.id);
+          if (i < 0) return { count: 0 };
+          db.states.splice(i, 1);
+          return { count: 1 };
+        }),
         create: vi.fn(async ({ data }: { data: Row }) => {
           const row = { id: `s${db.states.length + 1}`, ...data };
           db.states.push(row);
@@ -152,6 +158,16 @@ describe("the callback", () => {
     await expect(finishGoogleSignup({ state, cookie: "other".padEnd(43, "x"), code: "c", now: NOW }, google(goodClaims(nonce)))).rejects.toThrow(/start again/);
     await finishGoogleSignup({ state, cookie: state, code: "c", now: NOW }, google(goodClaims(nonce)));
     await expect(finishGoogleSignup({ state, cookie: state, code: "c", now: NOW }, google(goodClaims(nonce)))).rejects.toThrow(/start again/);
+    expect(created).toHaveLength(1);
+  });
+
+  it("makes one business when the callback arrives twice at once (§430)", async () => {
+    const { state, nonce } = await started();
+    const results = await Promise.allSettled([
+      finishGoogleSignup({ state, cookie: state, code: "c", now: NOW }, google(goodClaims(nonce))),
+      finishGoogleSignup({ state, cookie: state, code: "c", now: NOW }, google(goodClaims(nonce))),
+    ]);
+    expect(results.map((r) => r.status).sort()).toEqual(["fulfilled", "rejected"]);
     expect(created).toHaveLength(1);
   });
 

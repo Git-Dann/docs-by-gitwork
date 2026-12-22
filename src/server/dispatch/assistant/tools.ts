@@ -881,9 +881,11 @@ const getMeetingTool = tool({
   schema: z.object({ meetingId: z.string().min(1).max(60) }).strict(),
   status: "Reading meeting notes",
   async run(scope, { meetingId }) {
-    const { getMeeting } = await import("@/server/meetings");
+    const { getMeeting, meetingOpenTo } = await import("@/server/meetings");
     const m = await getMeeting(scope.user.workspaceId, meetingId);
-    if (!m || m.clientId !== scope.client.id) return { text: "No meeting with that id on this client.", isError: true };
+    // A Foundry OS recording is read only by its owner, and never into a channel (§430).
+    const open = m && meetingOpenTo(m, scope.inChannel ? null : scope.user.id);
+    if (!m || !open || m.clientId !== scope.client.id) return { text: "No meeting with that id on this client.", isError: true };
     const decisions = Array.isArray(m.decisions) ? (m.decisions as unknown[]).filter((d): d is string => typeof d === "string") : [];
     const body = [
       `${m.title} · ${day(m.startedAt)}`,
@@ -956,8 +958,9 @@ const getDocument = tool({
       },
     });
     if (!doc) return { text: "No document with that id that you can open on this client.", isError: true };
-    const { canViewCosts } = await import("@/server/auth/effective-user");
-    const showPrices = canViewCosts(scope.user);
+    // The scope's own money flag (§430): false in a channel answer, which others read, whatever
+    // the asker may see.
+    const showPrices = scope.canSeeMoney;
     let hidden = 0;
     const body = doc.sections
       .filter((s) => {

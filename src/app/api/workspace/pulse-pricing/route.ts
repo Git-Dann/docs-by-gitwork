@@ -25,6 +25,9 @@ const patchSchema = z.object({
 
 export async function GET(request: Request) {
   try {
+    // §430: the day rate and FX behind every quote. No screen reads this (the pricing engine reads
+    // the workspace row itself), so it takes the PATCH's gate: Super Admins, as Costing does.
+    assertSuperAdminOrApiKey(await getEffectiveUserOrNull(request));
     const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: await workspaceIdForRequest(request) } });
     return apiOk({ config: resolvePricingConfig(workspace.pulsePricingConfig) });
   } catch (error) {

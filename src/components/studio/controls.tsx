@@ -4,8 +4,8 @@
 // hex ColorField, and the BackgroundEditor (preset swatches + solid/linear/radial fill editor).
 // Kept mode-agnostic so both workspaces reuse them without duplication.
 
-import { useRef, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { Field, Segmented, Toggle } from "./studio-ui";
+import { useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { Field, Segmented, Toggle, commitNumberDraft, liveNumberDraft } from "./studio-ui";
 import { BACKGROUND_PRESETS, DEFAULT_SPOTLIGHT, fillBase, resolveFill, type BackgroundTheme, type Fill, type Spotlight } from "./screenshots/config";
 
 export function Slider({
@@ -25,6 +25,10 @@ export function Slider({
   suffix?: string;
   onChange: (v: number) => void;
 }) {
+  // §430: the typed text, held while the box has focus (null = show the prop). Clamping each
+  // keystroke turned 48 in a min-24 slider into 24 → 248 → the max; now it clamps on blur/Enter,
+  // the FieldInput way, and a value already in range still moves the track live.
+  const [draft, setDraft] = useState<string | null>(null);
   return (
     <div>
       {label ? (
@@ -37,10 +41,20 @@ export function Slider({
               min={min}
               max={max}
               step={step}
-              value={Number.isInteger(value) ? value : Number(value.toFixed(2))}
+              value={draft ?? (Number.isInteger(value) ? value : Number(value.toFixed(2)))}
               onChange={(e) => {
-                const n = Number(e.target.value);
-                if (Number.isFinite(n)) onChange(Math.min(max, Math.max(min, n)));
+                setDraft(e.target.value);
+                const live = liveNumberDraft(e.target.value, min, max);
+                if (live !== null) onChange(live);
+              }}
+              onBlur={() => {
+                if (draft === null) return;
+                const n = commitNumberDraft(draft, min, max);
+                if (n !== null && n !== value) onChange(n);
+                setDraft(null);
+              }}
+              onKeyDown={(e) => {
+                if (e.key === "Enter") e.currentTarget.blur();
               }}
               onFocus={(e) => e.currentTarget.select()}
               aria-label={label}

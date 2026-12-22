@@ -3,6 +3,7 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getStudy, updateStudy, deleteStudy } from "@/server/study";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { assertCan, canManageStudy, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { studyUpdateSchema } from "@/server/validators";
 
 export const dynamic = "force-dynamic";
 
@@ -24,7 +25,8 @@ export async function PATCH(request: NextRequest, { params }: { params: Promise<
   try {
     assertCan(await getEffectiveUserOrNull(request), canManageStudy, "update studies");
     const { studyId } = await params;
-    const body = await request.json();
+    // §430: validated, and `status` is not accepted (unknown keys are dropped).
+    const body = studyUpdateSchema.parse(await request.json());
     const study = await updateStudy(studyId, await workspaceIdForRequest(request), body);
     if (!study) return apiError("Study not found", 404);
     return apiOk({ study });

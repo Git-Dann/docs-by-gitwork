@@ -267,6 +267,10 @@ export async function runJiraSync(connectionId: string, opts: { full?: boolean; 
 
     const seen: JiraIssue[] = [];
     let cursor: Date | null = null;
+    // §430: the earliest change that failed to sync. The next run must start no later than this,
+    // or the failed issue falls behind the cursor and is never tried again. `true` when a failed
+    // issue had no readable date: then the cursor doesn't move at all.
+    let failedFrom: Date | true | null = null;
     let page: string | null | undefined = undefined;
     do {
       const res = await api.searchIssues(jql, page ?? undefined);
@@ -284,6 +288,10 @@ export async function runJiraSync(connectionId: string, opts: { full?: boolean; 
             if (!Number.isNaN(u.getTime())) cursor = u;
           }
         } catch (err) {
+          if (failedFrom === null) {
+            const u = typeof issue.fields?.updated === "string" ? new Date(issue.fields.updated) : null;
+            failedFrom = u && !Number.isNaN(u.getTime()) ? u : true;
+          }
           stats.failed++;
           if (stats.failures.length < 5) stats.failures.push(`${issue.key}: ${(err as Error).message.slice(0, 200)}`);
         }
@@ -296,11 +304,15 @@ export async function runJiraSync(connectionId: string, opts: { full?: boolean; 
 
     // A finished run resumes from when it started; a partial one from the last issue it reached
     // (issues come oldest-change first, so everything before that is done).
-    const resumeFrom: Date = stats.partial ? (cursor ?? conn.lastSyncedAt ?? startedAt) : startedAt;
+    let resumeFrom: Date | null = stats.partial ? (cursor ?? conn.lastSyncedAt) : startedAt;
+    // …but never past an issue that failed (issues arrive oldest change first, so the first
+    // failure is the earliest).
+    if (failedFrom === true) resumeFrom = conn.lastSyncedAt;
+    else if (failedFrom && resumeFrom && failedFrom < resumeFrom) resumeFrom = failedFrom;
     await prisma.integrationConnection.update({
       where: { id: connectionId },
       data: {
-        lastSyncedAt: stats.partial && !cursor && !conn.lastSyncedAt ? null : resumeFrom,
+        lastSyncedAt: resumeFrom,
         lastSyncStats: stats as unknown as Prisma.InputJsonObject,
         lastSyncError: stats.failed ? `${stats.failed} issue${stats.failed === 1 ? "" : "s"} couldn't be synced: ${stats.failures[0] ?? ""}` : null,
       },

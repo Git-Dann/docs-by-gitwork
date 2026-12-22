@@ -9,6 +9,8 @@ interface RedditScraperConfig {
   maxItems?: number;
 }
 
+const REDDIT_OVERLAP_MS = 10 * 60 * 1000;
+
 export const redditAdapter: ChannelAdapter = {
   key: "REDDIT",
 
@@ -21,8 +23,10 @@ export const redditAdapter: ChannelAdapter = {
 
     // First sync / resync: ingest all posts (no date gate); incremental: only newer posts.
     const isFirstOrResync = !ctx.connection.lastSyncedAt;
+    // §430: re-read the last 10 minutes — a post can surface in the feed a little after its
+    // created time. Repeats are dropped by the ingest core's externalId dedupe.
     const afterUtc = ctx.connection.lastSyncedAt
-      ? Math.floor(ctx.connection.lastSyncedAt.getTime() / 1000)
+      ? Math.floor((ctx.connection.lastSyncedAt.getTime() - REDDIT_OVERLAP_MS) / 1000)
       : lookbackSeconds(config?.lookbackDays, 7, ctx.connection.ingestFrom);
 
     const include = normalizeKeywords(config?.keywords);

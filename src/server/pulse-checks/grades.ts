@@ -4,6 +4,7 @@
 // AI-free, computed on read from scan.checks (no persistence) — like effectiveTechStack.
 
 import type { PulseScanCheckInput, PulseScanCheckRecord } from "@/types/pulse";
+import { EXCLUDED_STATUSES, UNKNOWN_STATUSES } from "./score-breakdown";
 
 export type LetterGrade = "A+" | "A" | "B" | "C" | "D" | "F" | "—";
 
@@ -26,9 +27,20 @@ function letter(pct: number): LetterGrade {
   return "F";
 }
 
-/** Pass-ratio (0–100) over a set of check keys that actually ran (not SKIPPED). */
+/**
+ * §430: only a check with a verdict counts. SKIPPED and NOT_APPLICABLE were not
+ * applicable, and INCONCLUSIVE / ERROR / NOT_TESTED / EVIDENCE_REQUIRED were not
+ * established — yet all but SKIPPED sat in the denominator as if they had failed, so
+ * a site whose every measured header passed was graded down for what Pulse could not
+ * see. Same exclusions as the score (`score-breakdown.ts`).
+ */
+export function isGraded(check: Pick<AnyCheck, "status">): boolean {
+  return !EXCLUDED_STATUSES.has(check.status) && !UNKNOWN_STATUSES.has(check.status);
+}
+
+/** Pass-ratio (0–100) over a set of check keys that reached a verdict. */
 function passRatio(checks: AnyCheck[], keys: Set<string>): { pct: number; applicable: number; passed: number } {
-  const relevant = checks.filter((c) => keys.has(c.checkKey) && c.status !== "SKIPPED");
+  const relevant = checks.filter((c) => keys.has(c.checkKey) && isGraded(c));
   const passed = relevant.filter((c) => c.status === "PASS").length;
   return { pct: relevant.length === 0 ? 0 : Math.round((passed / relevant.length) * 100), applicable: relevant.length, passed };
 }
@@ -59,7 +71,7 @@ export function computeGrades(checks: AnyCheck[]): PulseGrade[] {
       basis: noSsl ? "HTTPS not working" : `HTTPS + HSTS + certificate health (${tls.passed}/${tls.applicable})` });
   }
 
-  const a11yChecks = checks.filter((c) => c.category === "Accessibility" && c.status !== "SKIPPED");
+  const a11yChecks = checks.filter((c) => c.category === "Accessibility" && isGraded(c));
   if (a11yChecks.length > 0) {
     const passed = a11yChecks.filter((c) => c.status === "PASS").length;
     const pct = Math.round((passed / a11yChecks.length) * 100);

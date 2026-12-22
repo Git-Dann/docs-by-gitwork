@@ -34,6 +34,7 @@ import { formatDateRange, formatDay } from "@/components/backstage/format";
 import { CalendarDaysIcon, GlobeAltIcon } from "@heroicons/react/24/solid";
 import { useEffect, useState } from "react";
 import { SkeletonBlock } from "@/components/ui/motion/skeleton";
+import { localToday } from "@/lib/my-work/views";
 
 const LEAVE_LABEL: Record<LeaveType, string> = {
   ANNUAL: "Annual leave",
@@ -92,7 +93,7 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
   // already; this card shows what's coming).
   const upcomingAlerts = (staffingAlerts.data?.alerts ?? []).filter((a) => {
     const startISO = a.kind === "conflict" ? a.date : a.kind === "holiday" ? a.date : a.startDate;
-    return startISO.slice(0, 10) >= new Date().toISOString().slice(0, 10);
+    return startISO.slice(0, 10) >= localToday(); // §430: local day, not UTC's
   });
 
   // Standup push to Slack — same `pushDailyUpdate` API the devs use, but

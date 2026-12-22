@@ -18,6 +18,7 @@ import {
 } from "@/hooks/use-backstage";
 import { usePermissions } from "@/hooks/use-permissions";
 import { cn } from "@/lib/format";
+import { localToday } from "@/lib/my-work/views";
 import type { AbsenceDTO, AbsenceKind } from "@/types/backstage";
 
 const LAST_CHANNEL_KEY = "backstage:absences:lastChannel";
@@ -48,10 +49,10 @@ function readLastChannel(): string {
   return window.localStorage.getItem(LAST_CHANNEL_KEY) ?? "";
 }
 
-// ISO day key `days` from today (UTC).
+// ISO day key `days` from today. §430: "today" is the person's own calendar day (it was UTC's);
+// the day arithmetic stays in UTC so it never trips over a clock change.
 function isoFromToday(days: number): string {
-  const d = new Date();
-  const utc = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+  const utc = new Date(`${localToday()}T00:00:00Z`);
   utc.setUTCDate(utc.getUTCDate() + days);
   return utc.toISOString().slice(0, 10);
 }

@@ -10,7 +10,13 @@ import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { docsWorkspaceId, templateVisibleWhere } from "@/server/documents-scope";
-import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import {
+  allowedDocTypesForUser,
+  assertCan,
+  canManageDocs,
+  canViewDocs,
+  getEffectiveUserOrNull,
+} from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -37,12 +43,17 @@ const patchSchema = z.object({
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    const workspaceId = await docsWorkspaceId(await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    // Docs' read permission and the doc-type gate (§430); an admin type reads as missing.
+    assertCan(user, canViewDocs, "view documents");
+    const workspaceId = await docsWorkspaceId(user);
     const template = await prisma.documentTemplate.findFirst({
       where: { id, ...templateVisibleWhere(workspaceId) },
       include: { _count: { select: { documents: true } } },
     });
-    if (!template) return apiError("Template not found", 404);
+    if (!template || !allowedDocTypesForUser(user).includes(template.documentType)) {
+      return apiError("Template not found", 404);
+    }
     return apiOk({
       template: {
         ...template,

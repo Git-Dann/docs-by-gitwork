@@ -27,7 +27,7 @@ import type {
   WorkspaceClientStatus,
 } from "@/types/client";
 import { proofDocumentInclude, serializeProofDocument } from "@/server/proof";
-import { serializeProposalListItem } from "@/server/proposals";
+import { proposalListSelect, serializeProposalListItem } from "@/server/proposals";
 import { rowVisibleTo, type DocsViewer } from "@/lib/document-access";
 import {
   computeClientDevTeams,
@@ -43,6 +43,7 @@ import { recordAuditEntry } from "@/server/audit-log";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { blankClientFinancials } from "@/server/client-financial-fields";
+import { isSuperAdmin } from "@/types/auth";
 
 const clientBankAccounts = (prisma as unknown as {
   clientBankAccount: Prisma.ClientBankAccountDelegate;
@@ -52,27 +53,23 @@ const onboardings = (prisma as unknown as {
   clientOnboarding: Prisma.ClientOnboardingDelegate;
 }).clientOnboarding;
 
-const clientProposalInclude = {
-  template: {
-    select: {
-      name: true,
-    },
-  },
-  owner: {
-    select: {
-      name: true,
-    },
-  },
+// A select, not an include (§430): the client page reads list fields only, and an include
+// brought every column of every document, the Press .docx bytes (pressDoc) among them.
+const clientProposalSelect = {
+  ...proposalListSelect,
+  // mergeClients, the lifecycle and the doc-actions popup.
+  createdAt: true,
+  clientId: true,
+  acceptedAt: true,
+  isShared: true,
+  shareToken: true,
   signatureRequests: {
     select: { status: true, sentAt: true, completedAt: true },
     orderBy: { updatedAt: "desc" },
   },
-  // Visible-block count for the Docs list-item serializer (card meta readout), and how many
-  // people each is shared with (§279).
-  _count: { select: { sections: true, members: true } },
   // Who it's shared with, so the docs list can be cut to what the viewer may see (§279).
   members: { select: { userId: true } },
-} satisfies Prisma.DocumentInclude;
+} satisfies Prisma.DocumentSelect;
 
 const workspaceClients = (prisma as unknown as {
   workspaceClient: Prisma.WorkspaceClientDelegate;
@@ -692,7 +689,7 @@ async function loadClientCollections(workspaceId: string) {
  * hazard rather than a feature, so the name is refused at creation instead.
  */
 // "deleted" backs /api/clients/deleted — a client with that slug would be shadowed by it.
-const RESERVED_CLIENT_SLUGS = new Set(["summary", "new", "api", "deleted"]);
+export const RESERVED_CLIENT_SLUGS: ReadonlySet<string> = new Set(["summary", "new", "api", "deleted"]);
 
 async function assertClientSlugAvailable(
   workspaceId: string,
@@ -879,8 +876,8 @@ export async function listDerivedClients(workspaceId: string, filters?: {
     ),
   );
 
-  // Lead (LEAD) + paused (INACTIVE) fields by client id — manual-only, attached ungated except
-  // the lead's value.
+  // Lead (LEAD) + paused (INACTIVE) fields by client id — manual-only, attached ungated
+  // except the lead value, which is money (§430).
   const leadInfoByClient = new Map(
     manualClients.map(
       (c) =>
@@ -890,7 +887,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
             leadSource: c.leadSource,
             leadStage: c.leadStage,
             leadFollowUpAt: c.leadFollowUpAt ? c.leadFollowUpAt.toISOString() : null,
-            // A lead's value is money, gated like the retainer (§430).
+            // §430: the lead value is money, blanked like the retainer without financials.
             leadValue: includeFinancials ? c.leadValue : null,
             leadValueCurrency: includeFinancials ? c.leadValueCurrency : null,
             resumeAt: c.resumeAt ? c.resumeAt.toISOString() : null,
@@ -1301,6 +1298,16 @@ export async function deleteClientRecord(workspaceId: string, slug: string): Pro
         data: { hidden: true },
       });
     }
+    // §430: a deleted client unassigns its team, as archiving and pausing do (setClientStatus):
+    // open placements close and ClientAssignment rows go, so its developers stop counting on it
+    // and restricted members stop reaching it. Restoring it does not bring either back.
+    await Promise.all([
+      prisma.placement.updateMany({
+        where: { clientId: existing.id, endDate: null },
+        data: { endDate: new Date() },
+      }),
+      prisma.clientAssignment.deleteMany({ where: { clientId: existing.id } }),
+    ]);
     // Bust the 60s collection cache so the deleted client disappears immediately — without
     // this the list keeps serving the stale snapshot and the card "doesn't go anywhere".
     revalidateTag("client-collections");
@@ -1423,6 +1430,24 @@ export async function addClientTouchpoint(
  * `viewer`, when given, cuts the client's documents list to the ones that person may see (§279).
  * Omitted, the list is unfiltered, for server-side callers with no person behind them.
  */
+/**
+ * §430: whether a client is a LEAD this viewer may not open. Mirrors `GET /api/clients`, which
+ * returns leads only to a Super Admin (or a trusted caller with no user): without this, any
+ * Portal user holding a lead's slug could open it, its touchpoints and its CRM state.
+ */
+export async function isLeadHiddenFrom(
+  viewer: EffectiveUser | null,
+  workspaceId: string,
+  slug: string,
+): Promise<boolean> {
+  if (!viewer || isSuperAdmin(viewer.role)) return false;
+  const row = await workspaceClients.findFirst({
+    where: { workspaceId, slug },
+    select: { status: true },
+  });
+  return row?.status === "LEAD";
+}
+
 export async function getDerivedClientDetail(
   workspaceId: string,
   slug: string,
@@ -1430,7 +1455,7 @@ export async function getDerivedClientDetail(
   options?: {
     /** Return the retainer, lead value and bank summary. The caller MUST have checked
      *  `canViewClientFinancials` first, as for `listDerivedClients`. Default false, so a new
-     *  caller gets the safe answer (§430). */
+     *  caller gets the safe answer (§434). */
     includeFinancials?: boolean;
   },
 ): Promise<ClientDetailRecord | null> {
@@ -1442,7 +1467,7 @@ export async function getDerivedClientDetail(
       documentType: { in: ["PROPOSAL", "SOW", "MSA", "NDA", "DSA"] },
       OR: [{ clientName: { not: null } }, { clientId: { not: null } }],
     },
-    include: clientProposalInclude,
+    select: clientProposalSelect,
     orderBy: {
       updatedAt: "desc",
     },

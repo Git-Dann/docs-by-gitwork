@@ -8,6 +8,8 @@ export interface FilterReasons {
   empty?: number;
   duplicate?: number;
   excluded?: number;
+  /** Left unread because the message was over the size limit (§430, IMAP). */
+  too_large?: number;
 }
 
 export interface SyncResult {
@@ -122,5 +124,7 @@ export interface ChannelAdapter {
   key: string;
   fetchItems?(ctx: SyncContext): Promise<ChannelFetchResult>;
   run?(ctx: SyncContext): Promise<SyncResult>;
-  sendReply?(ctx: SyncContext, externalId: string, body: string): Promise<void>;
+  /** Resolves to the provider's id for the sent message when it has one (§430), so it is stored
+   *  and the next sync dedupes the reply instead of importing it again. */
+  sendReply?(ctx: SyncContext, externalId: string, body: string): Promise<string | void>;
 }

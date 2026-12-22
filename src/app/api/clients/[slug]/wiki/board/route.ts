@@ -13,6 +13,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { loadWikiBoard, setWikiBoardEnabled, setWikiBoardShowAllTasks } from "@/server/wiki-board";
 import { requireClientIdForSlug } from "@/server/clients-scope";
 import { resolveInternalSheets } from "@/server/wiki-sheets-access";
+import { assertClientReader } from "@/server/client-write-access";
 
 const bodySchema = z
   .object({ enabled: z.boolean().optional(), showAllTasks: z.boolean().optional() })
@@ -23,6 +24,7 @@ const bodySchema = z
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     const { slug } = await params;
+    await assertClientReader(req, slug); // §430: only someone who can open this client
     return apiOk(await loadWikiBoard(await requireClientIdForSlug(slug, req)));
   } catch (err) {
     return fromError(err);

@@ -277,9 +277,9 @@ export interface RawSlackMessage {
 /** conversations.replies: a thread, oldest first. Needs the channel's `*:history` scope. */
 export function conversationReplies(
   token: string,
-  input: { channel: string; ts: string; limit?: number },
+  input: { channel: string; ts: string; limit?: number; cursor?: string },
 ): Promise<SlackResponse<{ messages?: RawSlackMessage[] }>> {
-  return call<{ messages?: RawSlackMessage[] }>(token, "conversations.replies", { channel: input.channel, ts: input.ts, limit: input.limit ?? 50 }, { form: true });
+  return call<{ messages?: RawSlackMessage[] }>(token, "conversations.replies", { channel: input.channel, ts: input.ts, limit: input.limit ?? 50, cursor: input.cursor }, { form: true });
 }
 
 /** conversations.history: a channel's latest messages before `latest`, newest first. */

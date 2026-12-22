@@ -97,7 +97,12 @@ export async function loadDeliveryTimeline(
   };
 
   const [done, started, blocked, open, changelog, requests, meetings, incidents, documents, releases] = await Promise.all([
-    read("tasks", () => prisma.task.findMany({ where: { ...base, completedAt: { gte: from } }, select: TASK_SELECT, take: 400 }), []),
+    // Newest first (§430): with no order, a busy client's cap kept an arbitrary 400 and could
+    // drop this week's work. Newest-first keeps the recent weeks whole; a tidy-up batch shares
+    // one instant, so only a batch straddling the cap's oldest edge can lose members.
+    read("tasks", () =>
+      prisma.task.findMany({ where: { ...base, completedAt: { gte: from } }, select: TASK_SELECT, orderBy: { completedAt: "desc" }, take: 400 }),
+    []),
     read("tasks", () =>
       prisma.task.findMany({ where: { ...base, startedAt: { gte: from }, status: { not: "DONE" } }, select: TASK_SELECT, take: 200 }),
     []),
@@ -161,7 +166,15 @@ export async function loadDeliveryTimeline(
     []),
     read("releases", () =>
       prisma.clientRelease.findMany({
-        where: { clientId, OR: [{ endDate: { gte: now } }, { endDate: null }] },
+        // §430: release dates are UTC midnight, so `endDate >= now` dropped a release due today
+        // (and every overdue one) while it still had open work; the next release went missing
+        // exactly when it mattered. Any release with open work counts (the done < total filter
+        // below), soonest first, and the client's copy skips releases hidden from the Timeline.
+        where: {
+          clientId,
+          tasks: { some: { archivedAt: null, parentId: null, status: { not: "DONE" } } },
+          ...(forClient ? { timelineHiddenAt: null } : {}),
+        },
         select: {
           version: true,
           name: true,
@@ -169,6 +182,7 @@ export async function loadDeliveryTimeline(
           endDate: true,
           tasks: { where: { archivedAt: null, parentId: null }, select: { status: true } },
         },
+        orderBy: [{ endDate: { sort: "asc", nulls: "last" } }],
         take: 50,
       }),
     []),

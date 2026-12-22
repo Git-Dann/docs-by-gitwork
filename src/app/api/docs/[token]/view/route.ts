@@ -16,7 +16,11 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { dispatchNotification } from "@/server/notifications";
-import { recordDocumentView } from "@/server/document-analytics";
+import { auth } from "@/auth";
+import { isUnfurlBot } from "@/lib/unfurl-bots";
+import { isClientDocumentView, recordDocumentView, viewerRoleInWorkspace } from "@/server/document-analytics";
+import { assertWorkspaceUsable } from "@/server/workspaces/gate";
+import { assertWithinRateLimit } from "@/server/rate-limit";
 import { clientIpFromRequest, geoFromRequest, parseUserAgent } from "@/server/visitor-context";
 import { resolveGeoForIp } from "@/server/ip-geo";
 
@@ -28,26 +32,44 @@ export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { token } = await context.params;
     if (!token || token.length < 16) return apiError("Bad token", 400);
+    // §430: each POST wrote a view, looked up geo and posted to Slack, with no limit. Per IP and
+    // link, before any query.
+    await assertWithinRateLimit({
+      bucket: `doc-view:${clientIpFromRequest(request) ?? "unknown"}:${token.slice(0, 64)}`,
+      max: 30,
+      windowMs: 10 * 60_000,
+    });
 
     const doc = await prisma.document.findFirst({
       where: { shareToken: token, isShared: true, archivedAt: null },
       select: { id: true, workspaceId: true, title: true, documentType: true },
     });
     if (!doc) return apiError("Not shared", 404);
+    // §368/§430: a suspended business records nothing through a public link.
+    await assertWorkspaceUsable(doc.workspaceId, { use: "read" });
+
+    const userAgent = request.headers.get("user-agent");
+    const ua = parseUserAgent(userAgent);
+    // §430: crawlers, link unfurlers and the business's own people are not the client opening
+    // it. Their opens were recorded and fired the one-time "first opened" alert. The membership
+    // lookup only runs for a signed-in visitor, so an anonymous client costs no query.
+    const session = ua.device === "bot" ? null : await auth().catch(() => null);
+    const viewerRole = await viewerRoleInWorkspace(doc.workspaceId, session?.user?.id);
+    if (!isClientDocumentView({ device: ua.device, unfurlBot: isUnfurlBot(userAgent), viewerRole })) {
+      return apiOk({ ok: true, ignored: true });
+    }
 
     const ip = clientIpFromRequest(request);
-    const userAgent = request.headers.get("user-agent");
     const referer = request.headers.get("referer");
     // Prefer geo from the edge/proxy; nginx doesn't provide it (unlike Vercel),
     // so fall back to resolving the IP. Fail-soft: nulls if it can't be found.
     const headerGeo = geoFromRequest(request);
     const geo = headerGeo.country ? headerGeo : await resolveGeoForIp(ip);
-    const ua = parseUserAgent(userAgent);
 
     const visitorId = request.nextUrl.searchParams.get("v")?.slice(0, 64) || null;
     const sessionId = request.nextUrl.searchParams.get("s")?.slice(0, 64) || null;
 
-    const { isFirstView } = await recordDocumentView({
+    const { isFirstView, isNewVisit } = await recordDocumentView({
       documentId: doc.id,
       sessionId,
       visitorId,
@@ -88,14 +110,18 @@ export async function POST(request: NextRequest, context: RouteContext) {
         groupKey: `docs.viewed:${doc.id}`,
       });
     }
-    void notifyDocumentEvent({
-      workspaceId: doc.workspaceId,
-      documentId: doc.id,
-      documentTitle: doc.title,
-      documentType: doc.documentType,
-      kind: "DOC_VIEWED",
-      detail: where ? `Opened from ${where}` : undefined,
-    });
+    // §430: once per visit (a new session from a visitor not seen in the last half hour), not on
+    // every page load.
+    if (isNewVisit) {
+      void notifyDocumentEvent({
+        workspaceId: doc.workspaceId,
+        documentId: doc.id,
+        documentTitle: doc.title,
+        documentType: doc.documentType,
+        kind: "DOC_VIEWED",
+        detail: where ? `Opened from ${where}` : undefined,
+      });
+    }
 
     return apiOk({ ok: true });
   } catch (error) {

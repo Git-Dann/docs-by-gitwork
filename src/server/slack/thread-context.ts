@@ -10,15 +10,47 @@ import { slackContextLines, type SlackMessage, SLACK_CONTEXT_MESSAGES } from "@/
 import { formatSlackText } from "@/server/slack-channel-updates";
 import { conversationHistory, conversationReplies, usersInfo, type RawSlackMessage } from "./client";
 
+/** Pages of a long thread read at most, so a huge thread can't hold up an answer (§430). */
+const MAX_THREAD_PAGES = 5;
+const THREAD_PAGE_SIZE = 200;
+
+/**
+ * A thread's messages up to the current one, keeping the last few. conversations.replies returns
+ * the thread oldest first, so reading one page gave a long thread's start, not what was just
+ * said (§430): page on until the current message (or the cap), then keep the newest.
+ */
+async function readThread(token: string, channel: string, threadTs: string, currentTs: string): Promise<RawSlackMessage[] | null> {
+  const all: RawSlackMessage[] = [];
+  let cursor: string | undefined;
+  for (let page = 0; page < MAX_THREAD_PAGES; page++) {
+    const res = await conversationReplies(token, { channel, ts: threadTs, limit: THREAD_PAGE_SIZE, cursor });
+    if (!res.ok) {
+      if (page === 0) return null;
+      break; // keep what the earlier pages gave
+    }
+    const messages = res.data.messages ?? [];
+    all.push(...messages);
+    cursor = res.response_metadata?.next_cursor || undefined;
+    if (!cursor || messages.some((m) => Number(m.ts) >= Number(currentTs))) break;
+  }
+  return all.filter((m) => Number(m.ts) <= Number(currentTs)).slice(-(SLACK_CONTEXT_MESSAGES + 20));
+}
+
 export async function readSlackMessages(
   token: string,
   where: { channel: string; threadTs: string | null; currentTs: string },
 ): Promise<SlackMessage[]> {
-  const res = where.threadTs
-    ? await conversationReplies(token, { channel: where.channel, ts: where.threadTs, limit: SLACK_CONTEXT_MESSAGES + 20 })
-    : await conversationHistory(token, { channel: where.channel, latest: where.currentTs, limit: 15 });
-  if (!res.ok) return [];
-  return (res.data.messages ?? [])
+  let raw: RawSlackMessage[];
+  if (where.threadTs) {
+    const thread = await readThread(token, where.channel, where.threadTs, where.currentTs);
+    if (!thread) return [];
+    raw = thread;
+  } else {
+    const res = await conversationHistory(token, { channel: where.channel, latest: where.currentTs, limit: 15 });
+    if (!res.ok) return [];
+    raw = res.data.messages ?? [];
+  }
+  return raw
     // Joins, topic changes and the like carry a subtype; a bot's own post carries bot_message.
     .filter((m: RawSlackMessage) => !m.subtype || m.subtype === "bot_message" || m.subtype === "thread_broadcast")
     .map((m) => ({ ts: m.ts, user: m.user, botId: m.bot_id, text: m.text ?? "" }));

@@ -29,6 +29,7 @@ import { useFeatureBlocks } from "@/hooks/use-tasks";
 import { useArchiveProject, useClientProject, useClientProjects, useCreateProject, useUpdateProject } from "@/hooks/use-projects";
 import { BurnChart } from "@/components/projects/burn-chart";
 import type { ProjectDTO, ProjectMoney } from "@/types/projects";
+import { localToday } from "@/lib/my-work/views";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
 const SERIF = { fontFamily: "var(--font-display)" } as const;
@@ -77,7 +78,7 @@ function draftFrom(p: ProjectDTO | null): Draft {
   return {
     name: p?.name ?? "",
     status: p?.status ?? "PLANNED",
-    startDate: p?.startDate.slice(0, 10) ?? new Date().toISOString().slice(0, 10),
+    startDate: p?.startDate.slice(0, 10) ?? localToday(), // §430: local day, not UTC's
     endDate: p?.endDate?.slice(0, 10) ?? "",
     documentId: p?.document?.id ?? "",
     budget: p?.money?.manualBudget ? String(p.money.manualBudget.amount) : "",

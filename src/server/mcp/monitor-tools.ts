@@ -26,6 +26,7 @@ import {
   type EffectiveUser,
 } from "@/server/auth/effective-user";
 import { isExternalRole } from "@/types/auth";
+import { assertClientAccess } from "@/server/client-assignments";
 import {
   acknowledgeIncident,
   addIncidentUpdate,
@@ -70,6 +71,17 @@ function assertMonitorsReader(user: EffectiveUser): void {
   if (isExternalRole(user.role) || !canViewMonitors(user)) {
     throw new ForbiddenError("You don't have access to Monitors. An admin can grant it in Settings → People & access.");
   }
+}
+
+/**
+ * Who may read or change ONE client's monitors, as `assertMonitorWriter` decides for every REST
+ * monitor route, the list included (§430): never an external role (the full list carries
+ * heartbeat ping URLs, which are credentials), and only on a client the caller may work on.
+ * `resolveClient` already narrows to visible clients; this is the same check the routes make.
+ */
+export async function assertMonitorWriterFor(user: EffectiveUser, clientId: string): Promise<void> {
+  if (isExternalRole(user.role)) throw new ForbiddenError("You can't change monitors.");
+  await assertClientAccess(user, clientId);
 }
 
 function assertTeam(user: EffectiveUser): void {
@@ -286,6 +298,7 @@ export function buildMonitorTools({ resolveClient, textResult }: MonitorToolDeps
         assertCan(user, canManageClients, "change monitors");
         const p = updateSchema.parse(args);
         const client = await resolveClient(user, p.client);
+        await assertMonitorWriterFor(user, client.id);
         const found = await findMonitor(client.id, client.name, p.monitor, p.environment);
         const input: Partial<MonitorInput> = {
           ...(p.name !== undefined ? { name: p.name } : {}),
@@ -332,6 +345,7 @@ export function buildMonitorTools({ resolveClient, textResult }: MonitorToolDeps
         assertCan(user, canManageClients, "check monitors");
         const p = monitorRefSchema.parse(args);
         const client = await resolveClient(user, p.client);
+        await assertMonitorWriterFor(user, client.id);
         const found = await findMonitor(client.id, client.name, p.monitor, p.environment);
         const fresh = await checkMonitorNow(client.id, found.id);
         if (!fresh) throw new Error(`Monitor "${p.monitor}" not found on ${client.name}.`);
@@ -363,6 +377,7 @@ export function buildMonitorTools({ resolveClient, textResult }: MonitorToolDeps
         assertCan(user, canManageClients, "remove monitors");
         const p = monitorRefSchema.parse(args);
         const client = await resolveClient(user, p.client);
+        await assertMonitorWriterFor(user, client.id);
         const found = await findMonitor(client.id, client.name, p.monitor, p.environment);
         const ok = await deleteMonitor(client.id, found.id);
         if (!ok) throw new Error(`Monitor "${p.monitor}" not found on ${client.name}.`);

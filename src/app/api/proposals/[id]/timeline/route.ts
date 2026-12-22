@@ -1,11 +1,22 @@
-import { Prisma } from "@prisma/client";
+/**
+ * POST /api/proposals/[id]/timeline — replace a document's timeline phases (and optionally the
+ * timeline block's view mode).
+ *
+ * Nothing in the app calls this today (`saveTimeline` in lib/api.ts has no UI caller), but it is
+ * part of the REST surface an API key can reach, so it is kept and routed through
+ * `updateDocument` rather than deleted (CLAUDE.md §11: a removed route is invisible to the gate).
+ * That gives it everything the editor's save has and this route used to skip: the visibility and
+ * doc-type gates, the SENT / fully-signed edit locks, and phases reconciled by id rather than
+ * deleted and recreated, which broke every payment-schedule row's `timelinePhaseId` link.
+ */
+
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { proposalInclude, serializeProposal } from "@/server/proposals";
+import { updateDocument } from "@/server/documents";
+import { loadDocumentForViewer } from "@/server/documents-load";
 import { proposalTimelineSchema } from "@/server/validators";
-import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
-import { requireDocumentInWorkspace } from "@/server/documents-scope";
+import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -13,70 +24,32 @@ interface RouteContext {
 
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageDocs, "edit documents");
+    const actor = await getEffectiveUserOrNull(request);
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
     const payload = proposalTimelineSchema.parse(await request.json());
 
-    const existing = await prisma.document.findUnique({ where: { id } });
-    if (!existing) {
-      return apiError("Proposal not found", 404);
-    }
+    // Gates, locks and the phase reconcile all happen here; it throws 404 / 423 as the PATCH does.
+    await updateDocument(actor, id, { timelinePhases: payload.timelinePhases });
 
-    await prisma.$transaction(async (tx) => {
-      await tx.timelinePhase.deleteMany({ where: { documentId: id } });
-      await tx.timelinePhase.createMany({
-        data: payload.timelinePhases.map((phase, index) => ({
-          documentId: id,
-          name: phase.name,
-          duration: phase.duration,
-          summary: phase.summary,
-          deliverables: phase.deliverables as unknown as Prisma.InputJsonValue,
-          sortOrder: phase.sortOrder ?? index,
-          viewMode: phase.viewMode,
-        })),
+    // The view mode lives on the timeline block's data. Merged into that one section only, never
+    // by resending every section (that would delete a block an autosave added in the meantime).
+    if (payload.viewMode) {
+      const timelineSection = await prisma.documentSection.findFirst({
+        where: { documentId: id, key: "timeline" },
+        orderBy: { sortOrder: "asc" },
       });
-
-      if (payload.viewMode) {
-        const timelineSection = await tx.documentSection.findFirst({
-          where: {
-            documentId: id,
-            key: "timeline",
-          },
-          orderBy: {
-            sortOrder: "asc",
-          },
+      if (timelineSection) {
+        const currentData = (timelineSection.data as Record<string, unknown>) ?? {};
+        await prisma.documentSection.update({
+          where: { id: timelineSection.id },
+          data: { data: { ...currentData, viewMode: payload.viewMode } },
         });
-
-        if (timelineSection) {
-          const currentData = (timelineSection.data as Record<string, unknown>) ?? {};
-          await tx.documentSection.update({
-            where: {
-              id: timelineSection.id,
-            },
-            data: {
-              data: {
-                ...currentData,
-                viewMode: payload.viewMode,
-              },
-            },
-          });
-        }
       }
-    });
-
-    const updated = await prisma.document.findFirst({
-      where: {
-        id,
-      },
-      include: proposalInclude,
-    });
-
-    if (!updated) {
-      return apiError("Proposal not found", 404);
     }
 
-    return apiOk({ proposal: serializeProposal(updated) });
+    const proposal = await loadDocumentForViewer(actor, id);
+    if (!proposal) return apiError("Proposal not found", 404);
+    return apiOk({ proposal });
   } catch (error) {
     return fromError(error);
   }

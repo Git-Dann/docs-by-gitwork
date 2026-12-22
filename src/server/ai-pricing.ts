@@ -12,13 +12,13 @@
  * them equal.
  *
  * Cache-token asymmetry (critical): Anthropic `input_tokens` EXCLUDES cache reads/writes (separate
- * counters); OpenAI `prompt_tokens` INCLUDES cached tokens. `estimateCostUsd` subtracts
- * `cachedInputTokens` from `inputTokens`, and the extractors in ai-usage.ts normalise so this is
- * correct for both providers.
+ * counters); OpenAI `prompt_tokens` INCLUDES cached tokens. `TokenUsage.inputTokens` always means
+ * INCLUDING cache reads: `usageFromAnthropic` adds `cache_read_input_tokens` back in, and
+ * `estimateCostUsd` subtracts `cachedInputTokens` to get the fresh input.
  */
 
 export interface TokenUsage {
-  inputTokens: number; // Anthropic: fresh input (excl. cache). OpenAI: prompt_tokens (incl. cached).
+  inputTokens: number; // every provider: input INCLUDING cache reads (excluding cache writes)
   outputTokens: number;
   cachedInputTokens: number; // billed at the cache-READ rate
   cacheWriteTokens?: number; // billed at the cache-WRITE rate (Anthropic only)
@@ -94,7 +94,8 @@ function resolvePrice(model: string): ModelPrice {
 /** Estimate the USD cost of one call from its normalised token usage. Rounded to 6dp. */
 export function estimateCostUsd(model: string, u: TokenUsage): number {
   const p = resolvePrice(model);
-  // Anthropic input_tokens already excludes cached; OpenAI includes it — subtracting handles both.
+  // inputTokens includes cache reads for every provider (normalised in ai-usage.ts), so this is
+  // the fresh, full-price input.
   const freshInput = Math.max(0, u.inputTokens - u.cachedInputTokens);
   const cost =
     (freshInput * p.input +

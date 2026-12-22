@@ -165,9 +165,10 @@ describe("wiring", () => {
   });
 
   it("every place that accepts an invite applies its developer flag", () => {
-    // An invite write that marks it accepted: workspaceInvite.update(...) carrying status "ACCEPTED".
+    // An invite write that marks it accepted: workspaceInvite.update(...) or the claim's
+    // updateMany(...) (§430) carrying status "ACCEPTED".
     // A fresh RegExp per use: a /g pattern's .test() keeps lastIndex between files.
-    const ACCEPT = () => /workspaceInvite\.update\(\{[\s\S]{0,200}?status: "ACCEPTED"/g;
+    const ACCEPT = () => /workspaceInvite\.update(?:Many)?\(\{[\s\S]{0,200}?status: "ACCEPTED"/g;
     const accepting = walk(join(process.cwd(), "src/server")).filter((f) => ACCEPT().test(readFileSync(f, "utf8")));
     expect(accepting.length).toBeGreaterThanOrEqual(2);
     for (const f of accepting) {

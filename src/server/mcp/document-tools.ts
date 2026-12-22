@@ -20,7 +20,15 @@ import { documentHref, isFileBacked } from "@/lib/document-href";
 import { docxText } from "@/lib/press-signature";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
 import { pressBodyOptionsFor } from "@/server/documents/press-theme";
-import { allowedDocTypesForUser, canManageDocs, canUseBusinessSuite, type EffectiveUser } from "@/server/auth/effective-user";
+import {
+  allowedDocTypesForUser,
+  assertCan,
+  canManageDocs,
+  canShareDocs,
+  canUseBusinessSuite,
+  canViewCosts,
+  type EffectiveUser,
+} from "@/server/auth/effective-user";
 import { getDocumentAnalytics, withoutPageDetail } from "@/server/document-analytics";
 import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
 import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
@@ -112,7 +120,9 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
         );
       }
       // An older Blocks document (or a deck): its sections, as before. These still open in Docs.
-      return textResult(serializeProposal(doc), line);
+      // Costs only for those who may see them, as loadDocumentForViewer does for the editor (§430):
+      // without the option the serializer returned every priced line to anyone who could reach it.
+      return textResult(serializeProposal(doc, { canViewCosts: canViewCosts(user) }), line);
     },
   },
   {
@@ -136,6 +146,9 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       const parsed = z.object({ documentId: z.string().min(1), shared: z.boolean().optional() }).parse(args);
       const doc = await reachable(user, parsed.documentId);
       assertCanManage(user, "share a document");
+      // A public, no-login link is the high-risk docs.share, as POST /api/documents/[id]/share
+      // checks (§430). 'Manage documents' alone never minted one in the app.
+      assertCan(user, canShareDocs, "share documents publicly");
 
       if (parsed.shared === false) {
         await disableDocumentShare(parsed.documentId);
@@ -183,6 +196,8 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
 
       // SHARE_LINK is not really an export: it is the share toggle wearing an export's name.
       if (format === "SHARE_LINK") {
+        // The same docs.share gate as share_document (§430), or this is its side door.
+        assertCan(user, canShareDocs, "share documents publicly");
         const { shareToken, url } = await enableDocumentShare(parsed.documentId);
         return textResult({ format, shareToken, url }, `${doc.title} is shared at a tokenised link.`);
       }

@@ -68,7 +68,6 @@ export function useUpdateMyWorkItem() {
               ...old,
               items: old.items.map((it) => {
                 if (it.id !== id) return it;
-                // eslint-disable-next-line @typescript-eslint/no-unused-vars
                 const { today: _today, ...fields } = patch;
                 const next: MyWorkItemDTO = { ...it, ...fields } as MyWorkItemDTO;
                 if (patch.dueDate === null) {

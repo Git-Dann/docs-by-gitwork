@@ -196,6 +196,19 @@ export async function isCuratorDue(workspaceId: string): Promise<{ enabled: bool
     select: { finishedAt: true },
   });
   if (!lastRun?.finishedAt) return { enabled: true, due: true };
-  const dueAt = lastRun.finishedAt.getTime() + config.intervalDays * 86_400_000;
-  return { enabled: true, due: Date.now() >= dueAt };
+  return { enabled: true, due: curatorDueByTime(lastRun.finishedAt, config.intervalDays) };
+}
+
+/**
+ * Slack before the interval is up. The cron fires at Mon 01:00 UTC, but a run finishes a few
+ * minutes later (queued, then worked), so last Monday's finishedAt + 7 days lands just AFTER
+ * this Monday's 01:00 call — which found it "not due", and the Curator ran fortnightly. Six
+ * hours absorbs any realistic run length and is far short of a day, so it can't double-run.
+ */
+export const CURATOR_DUE_SLACK_MS = 6 * 60 * 60 * 1000;
+
+/** Pure: is a run due, given when the last one finished? */
+export function curatorDueByTime(lastFinishedAt: Date, intervalDays: number, now: number = Date.now()): boolean {
+  const dueAt = lastFinishedAt.getTime() + intervalDays * 86_400_000;
+  return now >= dueAt - CURATOR_DUE_SLACK_MS;
 }

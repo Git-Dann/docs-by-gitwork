@@ -8,6 +8,8 @@
 //   - whether it is a half day ("½ day"), so a half day doesn't read as a whole one;
 //   - when they're back, for anything longer than a half day.
 
+import { slackEscape } from "@/lib/wiki-mentions";
+
 export type DigestMode = "daily" | "weekly";
 
 export interface DigestLeave {
@@ -94,7 +96,8 @@ function halfDayNotes(l: DigestLeave, yearOf: Date): string[] {
   return out;
 }
 
-/** One person's line in the weekly round-up. */
+/** One person's line in the weekly round-up. Names are escaped for mrkdwn (§430): a person
+ *  sets their own display name, so "<!channel>" in it must not ping the channel. */
 export function weeklyLine(l: DigestLeave, ref: Date): string {
   const kind = KIND[l.type] ?? "leave";
   const parts = [rangeLabel(l.startDate, l.endDate, ref)];
@@ -103,7 +106,7 @@ export function weeklyLine(l: DigestLeave, ref: Date): string {
   } else {
     parts.push(kind, ...halfDayNotes(l, ref), `back ${dayLabel(nextWorkingDay(l.endDate), ref)}`);
   }
-  return `• *${l.name}* — ${parts.join(" · ")}`;
+  return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
 }
 
 /** One person's line in the daily post, about `today`. */
@@ -111,7 +114,7 @@ export function dailyLine(l: DigestLeave, today: Date): string {
   const kind = KIND[l.type] ?? "leave";
   const halfToday =
     (l.halfDayStart && sameDay(today, l.startDate)) || (l.halfDayEnd && sameDay(today, l.endDate));
-  if (isSingleHalfDay(l)) return `• *${l.name}* — ½ day · ${kind}`;
+  if (isSingleHalfDay(l)) return `• *${slackEscape(l.name)}* — ½ day · ${kind}`;
 
   const parts = [halfToday ? `${kind} (½ day today)` : kind];
   if (sameDay(today, l.endDate)) {
@@ -121,7 +124,7 @@ export function dailyLine(l: DigestLeave, today: Date): string {
     parts.push(`until ${dayLabel(l.endDate, today)}`, `back ${dayLabel(nextWorkingDay(l.endDate), today)}`);
     if (left > 1) parts.push(`${left} working days left`);
   }
-  return `• *${l.name}* — ${parts.join(" · ")}`;
+  return `• *${slackEscape(l.name)}* — ${parts.join(" · ")}`;
 }
 
 /** The whole post, or null when nobody is off. `leave` must already be the approved rows in range. */

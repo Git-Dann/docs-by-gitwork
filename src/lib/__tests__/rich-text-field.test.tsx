@@ -5,7 +5,6 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { DocumentFormatBar } from "@/components/proposals/document-format-bar";
-import { CanvasActionsProvider } from "@/lib/sections/canvas-actions";
 import { FormatTargetProvider } from "@/lib/sections/format-target";
 import { isBlockMenuTrigger, RichTextField } from "@/lib/sections/rich-text-field";
 
@@ -21,7 +20,6 @@ import { isBlockMenuTrigger, RichTextField } from "@/lib/sections/rich-text-fiel
  */
 
 declare global {
-  // eslint-disable-next-line no-var
   var IS_REACT_ACT_ENVIRONMENT: boolean;
 }
 

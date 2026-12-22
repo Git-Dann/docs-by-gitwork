@@ -6,6 +6,7 @@ import {
   wikiAccessCookieOptions,
 } from "@/server/wiki-access";
 import { z } from "zod";
+import { isGitworkStaffEmail } from "@/lib/staff-email";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
 
 // A password guess per attempt: cap by address and by account, like the mobile sign-in.
@@ -40,23 +41,27 @@ export async function POST(req: NextRequest) {
     // leads with this CLIENT form, so a team member whose Google session had lapsed —
     // with a password manager that remembered a client login made for testing — was
     // logged into that client's wiki and landed on it every time they came back.
-    // Team members belong in the app; staff already see every wiki through it. Checked
-    // before the password, so no client cookie is ever set for a team address.
+    // Team members belong in the app; staff already see every wiki through it. No client
+    // cookie is ever set for a team address.
     //
-    // ⚠️ MEMBERSHIP, not the domain. This used to refuse anything ending
-    // @gitwork.co.uk, which also refused a client wiki account deliberately
-    // CREATED on that domain — `claude@gitwork.co.uk`, made to test the client
-    // portal, could never sign in anywhere, and the app reported it as a wiki
-    // that had not been shared. Nobody could tell the two apart, because by
-    // domain they are identical. A `ClientWikiUser` that is not a
-    // `WorkspaceMember` is not a team member, whatever its address says, and
-    // the original concern does not apply to it.
-    if (await isGitworkTeamLogin(email)) {
-      return apiOk({ staff: true, wikis: [] });
-    }
+    // ⚠️ MEMBERSHIP, not the domain, decides who is refused a wiki. This used to refuse
+    // anything ending @gitwork.co.uk, which also refused a client wiki account deliberately
+    // CREATED on that domain (`claude@gitwork.co.uk`, made to test the client portal). A
+    // `ClientWikiUser` that is not a `WorkspaceMember` is not a team member.
+    //
+    // §430: membership used to be checked BEFORE the password, so `{ staff: true }` told
+    // anyone, without a password, which @gitwork.co.uk addresses belong to the team. Now
+    // membership is only consulted after a correct password; a failed one on the team
+    // domain gets the same "use the team sign-in" answer whether or not the address is a
+    // member (the domain is public, the membership is not), and any other failure is the
+    // generic 401.
     const wikis = await loginPortalUser(email, password);
     if (wikis.length === 0) {
+      if (isGitworkStaffEmail(email)) return apiOk({ staff: true, wikis: [] });
       return apiError("No workspace found for that email and password", 401);
+    }
+    if (await isGitworkTeamLogin(email)) {
+      return apiOk({ staff: true, wikis: [] });
     }
 
     const res = apiOk({
