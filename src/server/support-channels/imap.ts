@@ -23,6 +23,7 @@ import { emailHtmlToText, isPlaintextStub } from "@/server/support-channels/shar
 import { ImapFlow } from "imapflow";
 import { simpleParser } from "mailparser";
 import nodemailer from "nodemailer";
+import { pinOutboundHost, UnsafeOutboundAddressError } from "@/server/outbound-url";
 import type {
   ChannelAdapter,
   ChannelFetchResult,
@@ -244,8 +245,19 @@ export async function fetchImapItems(ctx: SyncContext): Promise<ChannelFetchResu
     ctx.connection.ingestFrom ?? null,
   );
 
+  // A saved connector is checked again on every sync, not only when it was tested: the host may
+  // have been saved before the check existed, or its DNS may point somewhere else now.
+  let imapTarget: { host: string; servername?: string };
+  try {
+    imapTarget = await pinOutboundHost(cfg.imapHost, ctx.workspace.id, "The IMAP server");
+  } catch (err) {
+    if (!(err instanceof UnsafeOutboundAddressError)) throw err;
+    return { items: [], diagnostics: { fetched: 0, filterReasons: reasons, hints: [], errors: [err.message] } };
+  }
+
   const client = new ImapFlow({
-    host: cfg.imapHost,
+    host: imapTarget.host,
+    ...(imapTarget.servername ? { servername: imapTarget.servername } : {}),
     port: cfg.imapPort ?? 993,
     secure: cfg.imapSecure ?? true,
     auth: { user: cfg.username, pass: cfg.password },
@@ -422,8 +434,10 @@ export async function sendImapReply(ctx: SyncContext, externalId: string, body: 
   const from = cfg.fromName ? `${cfg.fromName} <${fromAddress}>` : fromAddress;
   const subject = conv.subject.toLowerCase().startsWith("re:") ? conv.subject : `Re: ${conv.subject}`;
 
+  const smtpTarget = await pinOutboundHost(cfg.smtpHost, ctx.workspace.id, "The SMTP server");
   const transport = nodemailer.createTransport({
-    host: cfg.smtpHost,
+    host: smtpTarget.host,
+    ...(smtpTarget.servername ? { servername: smtpTarget.servername } : {}),
     port: cfg.smtpPort ?? 465,
     secure: cfg.smtpSecure ?? (cfg.smtpPort ?? 465) === 465,
     auth: { user: cfg.username, pass: cfg.password },

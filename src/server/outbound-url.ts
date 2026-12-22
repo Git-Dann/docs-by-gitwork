@@ -11,6 +11,7 @@
  */
 
 import { assertPublicHost, UrlNotScannableError } from "@/server/pulse-lite/url-guard";
+import { isIP } from "node:net";
 import { isGitworkWorkspace } from "@/server/workspaces/home";
 
 export class UnsafeOutboundAddressError extends Error {
@@ -39,6 +40,32 @@ export async function assertOutboundHost(
     }
     throw err;
   }
+}
+
+/**
+ * Check a host and say what to connect to: the address that was checked, with the hostname kept
+ * for TLS. Connecting by the hostname again would resolve it a second time, and a DNS answer that
+ * changed in between (a rebinding) would reach the private address the check refused. Gitwork's
+ * own workspace connects to the host as typed, as `assertOutboundHost` allows.
+ */
+export async function pinOutboundHost(
+  host: string,
+  workspaceId: string,
+  what: string,
+  lookup?: Lookup,
+): Promise<{ host: string; servername?: string }> {
+  if (await isGitworkWorkspace(workspaceId)) return { host };
+  let checked: { hostname: string; addresses: string[] };
+  try {
+    checked = await assertPublicHost(host, lookup);
+  } catch (err) {
+    if (err instanceof UrlNotScannableError) {
+      throw new UnsafeOutboundAddressError(`${what} must be a public address on the internet, not one inside a private network.`);
+    }
+    throw err;
+  }
+  if (isIP(checked.hostname)) return { host: checked.hostname };
+  return { host: checked.addresses[0], servername: checked.hostname };
 }
 
 /** The same for a URL: http(s) only, then the host rule above. */
