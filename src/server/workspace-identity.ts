@@ -10,6 +10,7 @@
 import { cache } from "react";
 import { prisma } from "@/lib/prisma";
 import { brandStyleCss } from "@/lib/brand-scale";
+import { docAccentHex, docThemeFontCss, resolveDocTheme, type DocTheme } from "@/lib/doc-theme";
 import { EMPTY_WORKSPACE_BRANDING, parseWorkspaceBranding, type WorkspaceBranding } from "@/lib/workspace-branding";
 import {
   GITWORK_IDENTITY,
@@ -22,6 +23,8 @@ export interface WorkspaceBrand {
   identity: WorkspaceIdentity;
   /** The branding a document renders with (Gitwork: exactly what is stored). */
   documentBranding: WorkspaceBranding;
+  /** The document theme (§423). Always null for Gitwork. */
+  docTheme: DocTheme | null;
 }
 
 export const loadWorkspaceBrand = cache(async (workspaceId: string | null | undefined): Promise<WorkspaceBrand> => {
@@ -31,10 +34,10 @@ export const loadWorkspaceBrand = cache(async (workspaceId: string | null | unde
         select: { slug: true, name: true, branding: true },
       })
     : null;
-  if (!ws) return { identity: GITWORK_IDENTITY, documentBranding: { ...EMPTY_WORKSPACE_BRANDING } };
+  if (!ws) return { identity: GITWORK_IDENTITY, documentBranding: { ...EMPTY_WORKSPACE_BRANDING }, docTheme: null };
   const stored = parseWorkspaceBranding(ws.branding);
   const identity = workspaceIdentity({ slug: ws.slug, name: ws.name, branding: stored });
-  return { identity, documentBranding: documentBrandingFor(identity, stored) };
+  return { identity, documentBranding: documentBrandingFor(identity, stored), docTheme: resolveDocTheme(identity, stored) };
 });
 
 export async function loadWorkspaceIdentity(workspaceId: string | null | undefined): Promise<WorkspaceIdentity> {
@@ -45,4 +48,16 @@ export async function loadWorkspaceIdentity(workspaceId: string | null | undefin
 export function accentCssFor(identity: WorkspaceIdentity): string | null {
   if (identity.isGitwork || !identity.accentHex) return null;
   return brandStyleCss(identity.accentHex);
+}
+
+/**
+ * The `<style>` body for a page that shows one of a business's documents (§423): the accent
+ * follows the document primary colour when one is set, and the document's faces are applied
+ * inside `[data-business-theme]`. Null for Gitwork, so its pages render byte for byte as before.
+ */
+export function documentPageCssFor(identity: WorkspaceIdentity, theme: DocTheme | null): string | null {
+  if (identity.isGitwork) return null;
+  const accent = docAccentHex(identity, theme);
+  const parts = [accent ? brandStyleCss(accent) : null, docThemeFontCss(theme)].filter(Boolean);
+  return parts.length ? parts.join("") : null;
 }

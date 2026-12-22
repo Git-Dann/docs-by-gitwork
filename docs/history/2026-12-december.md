@@ -7586,3 +7586,75 @@ A developer's leave request was emailing every approver, and the email's link wa
 ## 412. A stretch of leave is one bar on the team calendar
 
 Each day of a leave drew its own chip, squared off where it carried on but stopping at the cell's padding, so three days off looked like three broken pieces with the name repeated. `LeavePill` (`src/components/backstage/calendar-tab.tsx`) now reaches over the padding and the 1px grid line on the side where the leave carries on, so the days join into one bar, rounded only where the leave (or the week row) starts and ends. The avatar and name show on the first day, and again at the start of each week row; the other days carry the name for screen readers only.
+
+## §423 — Documents carry the business's brand all the way through
+
+Another business could brand the app (§271), but its documents still leaked Gitwork in places,
+had no look of their own beyond the accent colour, started with no templates of their own, and
+handed out links on our domain even when it had verified its own. All four are fixed. Gitwork
+sees no change: every new behaviour keys off the workspace, and Gitwork never has a document
+theme.
+
+**1. The leftovers.** For a business other than Gitwork:
+
+- New signature blocks use the DocuSeal field "Supplier Signature" (`supplierSignatureVariable`).
+  The stored `type: "gitwork"` and the old "Gitwork Signature" key still work, so sent documents
+  are unaffected. `rebrandValue` maps the key in the contract blueprints, and now also turns any
+  Gitwork email or URL it cannot pair into the business's own (or a visible gap).
+- The sign-off strip says the business's name, not "Docs by Gitwork". The lockup labels read
+  "Your brand" / "Client × your brand" (the enum values stay). The supplier option in the
+  signature editor shows the business's name.
+- Settings → Documents placeholders, the Pulse report footer (`pulseReportFooter`), Care's reply
+  author (`supportAuthorLabel`), its forwarding address (`careIntakeAddress`: a plus-address on
+  the business's Branding email, or none) and its AI draft prompt (`support-draft-prompt.ts`).
+- Drive backup: the copy's closing line names the business, its folders are
+  "<Business> Docs Backup" and "<Business> Client Archives" (new folders only; an existing one is
+  found by its id), and a signature table no longer prints the raw `gitwork` type.
+
+**2. The document theme.** `WorkspaceBranding` gains `docHeadingFont`, `docBodyFont`,
+`docPrimaryHex`, `docSecondaryHex`, `coverStyle`, `coverImageUrl` and `letterhead`
+({ logoPosition, addressLines, footerLines }). `src/lib/doc-theme.ts` resolves them
+(`resolveDocTheme`, null for Gitwork always). Fonts are only the faces Press embeds (Inter,
+Fraunces, DM Serif Display), and a test fails if one isn't. Where it shows:
+
+- Press: the cover palette (primary as accent, secondary as the dark panel), faces, logo
+  alignment, letterhead address under the tagline, footer lines, and the default cover for a new
+  document. Threaded through every creator: the proposals route, the MCP, the cover route and the
+  Press suite (`press-theme.ts`, `pressBodyOptions`).
+- Blocks: the cover picture when a document has none, and the letterhead strip.
+- `/docs/[token]` and `/sign/[token]` (and so the PDF): the `--brand-*` scale follows the primary
+  colour and the faces apply inside `[data-business-theme]` (`documentPageCssFor`).
+- E-sign emails: the house violet is swapped for the primary, clamped for AA
+  (`EmailBrand.accentHex`).
+- Drive backup HTML: faces and heading colour inline, since Drive drops `<style>`.
+
+Settings → Branding has a Documents group with the controls, contrast warnings
+(`doc-theme-warnings.ts`) and a live cover and page (`document-theme-preview.tsx`).
+
+**3. Starter templates.** `createBusinessWorkspace` gives a new business its own proposal, SOW,
+SLA, MSA, NDA and change order (`src/server/documents/business-templates.ts`), written as the
+business, on slugs `<workspace>-<type>-starter` because `DocumentTemplate.slug` is globally
+unique. Create only, never Gitwork, and a failure never stops a business being made. For existing
+businesses: `npx tsx scripts/seed-business-templates.ts` (dry run) then `--apply`. Press starters
+are code, already built as the business, so there are none to seed.
+
+**4. Links on the business's own domain.** `src/lib/public-links.ts` (`publicLinkUrl`) and
+`src/server/public-links.ts` build every public link on the verified custom hostname, else the
+app's origin as before: document share (editor, Press), signing links (panel, Press, the send
+email), the scan report, the client timeline, onboarding and Jira connect links. The `(app)`
+layout passes the host to `usePublicLink()`. A document's link on a custom host is the short
+`/{token}`, which the middleware rewrites; every other kind keeps its path.
+
+**Traps.**
+- The custom host must serve every public path, not only `/{token}`: the reverse proxy and its
+  certificate have to route the whole host to the app. Check that before verifying a hostname.
+- The page renderers set faces inline, so the theme's font rules use `!important`, scoped to
+  `[data-business-theme]`. Nothing carries that attribute for Gitwork.
+- The completion email's fallback origin and Care's Slack digest link stay on the app's own host:
+  they are where the server fetches the PDF and where staff sign in, not client copy.
+
+Schema: none (the theme lives in the existing `Workspace.branding` JSON).
+
+Tests: `src/server/__tests__/white-label-sweep.test.ts` (every builder as "Acme Studio Ltd" has no
+Gitwork; as Gitwork, unchanged), `document-theme.test.ts` (incl. the Press golden hashes with a
+theme passed for Gitwork), `public-links.test.ts`, `documents/__tests__/business-templates.test.ts`.

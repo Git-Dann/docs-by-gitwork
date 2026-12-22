@@ -19,6 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { documentHref, isFileBacked } from "@/lib/document-href";
 import { docxText } from "@/lib/press-signature";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
+import { pressBodyOptionsFor } from "@/server/documents/press-theme";
 import { allowedDocTypesForUser, canManageDocs, canUseBusinessSuite, type EffectiveUser } from "@/server/auth/effective-user";
 import { getDocumentAnalytics, withoutPageDetail } from "@/server/document-analytics";
 import { disableDocumentShare, enableDocumentShare } from "@/server/documents";
@@ -247,7 +248,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
       "lines, `| … |` tables, `>` callouts, `[text](https://…)` links, and `**bold**` / `*italic*` / " +
       "`code` within a line. Images are not supported: add them in Press itself. To add to the end " +
       "instead, use append_press_content. " +
-      "Only works on a PRESS document made from the Gitwork template. Needs the 'Manage " +
+      "Only works on a PRESS document made from the Press template. Needs the 'Manage " +
       "documents' permission.",
     inputSchema: {
       type: "object",
@@ -283,7 +284,7 @@ export const DOCUMENT_TOOLS: ToolDef[] = [
 
       let bytes: Uint8Array;
       try {
-        bytes = setPressBody(new Uint8Array(stored.pressDoc), parsed.markdown);
+        bytes = setPressBody(new Uint8Array(stored.pressDoc), parsed.markdown, await pressBodyOptionsFor(user.workspaceId));
       } catch (refusal) {
         if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
         throw refusal;

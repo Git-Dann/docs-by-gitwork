@@ -6,6 +6,34 @@ import { FormInput, SimpleForm } from "@/lib/sections/_shared";
 import { MarkdownField } from "@/components/proposals/markdown-field";
 import { Markdown } from "@/lib/markdown";
 import type { SignoffFooterSectionData } from "@/types/proposal";
+import { useWorkspaceIdentity } from "@/components/brand/workspace-identity-context";
+import type { WorkspaceIdentity } from "@/lib/workspace-identity";
+
+/**
+ * The closing branding strip's text (§423). Gitwork's stays "Docs by Gitwork"; another business's
+ * document closes on its own name.
+ */
+export function signoffBrandLabel(identity: WorkspaceIdentity): string {
+  return identity.isGitwork ? "Docs by Gitwork" : identity.companyName;
+}
+
+/** The editor's label for the strip's switch, the same way. */
+export function signoffBrandToggleLabel(identity: WorkspaceIdentity): string {
+  return identity.isGitwork ? "Show Gitwork branding block" : `Show the ${identity.companyName} branding block`;
+}
+
+function BrandToggleLabel() {
+  return <>{signoffBrandToggleLabel(useWorkspaceIdentity())}</>;
+}
+
+function BrandStrip() {
+  const identity = useWorkspaceIdentity();
+  return (
+    <div className="rounded-[10px] bg-[var(--surface-brand)] px-4 py-3 text-xs font-medium uppercase tracking-[0.12em] text-[var(--brand-700)]">
+      {signoffBrandLabel(identity)}
+    </div>
+  );
+}
 
 const DEFAULT: SignoffFooterSectionData = {
   preparedBy: "",
@@ -83,7 +111,7 @@ export const signoffFooterSection = defineSection<SignoffFooterSectionData>({
             }
             className="app-checkbox"
           />
-          Show Gitwork branding block
+          <BrandToggleLabel />
           </label>
         </div>
       </div>
@@ -128,11 +156,7 @@ export const signoffFooterSection = defineSection<SignoffFooterSectionData>({
             </p>
           </div>
         </div>
-        {data.showBrandingBlock ? (
-          <div className="rounded-[10px] bg-[var(--surface-brand)] px-4 py-3 text-xs font-medium uppercase tracking-[0.12em] text-[var(--brand-700)]">
-            Docs by Gitwork
-          </div>
-        ) : null}
+        {data.showBrandingBlock ? <BrandStrip /> : null}
       </div>
     </div>
   ),

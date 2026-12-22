@@ -162,9 +162,13 @@ export function GeneralTab() {
         right={<SavedIndicator mutation={updateDefaults} />}
       >
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
-          <TextField label="Prepared by" placeholder="Gitwork" field={preparedBy} />
+          <TextField label="Prepared by" placeholder={identity.companyName} field={preparedBy} />
           <TextField label="Team" placeholder="Product & Delivery" field={team} />
-          <TextField label="Contact details" placeholder="hello@gitwork.co.uk" field={contactDetails} />
+          <TextField
+            label="Contact details"
+            placeholder={identity.isGitwork ? "hello@gitwork.co.uk" : identity.legal.email || "hello@example.com"}
+            field={contactDetails}
+          />
         </div>
       </SettingsCard>
 

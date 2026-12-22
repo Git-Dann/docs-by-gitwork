@@ -31,6 +31,7 @@ import { sendWorkspaceEmail } from "@/server/email";
 import { integrationHealthFor } from "@/server/connections/status";
 import { loadWorkspaceIdentity } from "@/server/workspace-identity";
 import { renderWelcomeEmail } from "@/server/welcome-email";
+import { seedBusinessTemplates } from "@/server/documents/business-templates";
 export { PlatformConflictError, PlatformInputError, planWorkspaceUpdate } from "@/lib/platform-rules";
 
 /** Every platform action is recorded under this prefix, in the target workspace's audit log. */
@@ -265,6 +266,11 @@ export async function createBusinessWorkspace(input: {
         : {}),
     },
     select: { id: true, slug: true },
+  });
+  // Its own starter templates (§423). A failure here never stops the business being made; the
+  // script `scripts/seed-business-templates.ts` can fill them in later.
+  await seedBusinessTemplates(prisma, workspace.id, { apply: true }).catch((error: unknown) => {
+    console.error("[business-templates] seeding failed", workspace.slug, error);
   });
   return { ...workspace, modules };
 }

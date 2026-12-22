@@ -18,6 +18,7 @@ import type { Metadata } from "next";
 import { auth } from "@/auth";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
+import { loadPublicHost } from "@/server/public-links";
 import { GITWORK_IDENTITY, type WorkspaceIdentity } from "@/lib/workspace-identity";
 import { AuthCard } from "@/components/auth/auth-card";
 import { SuspendedBusinessActions } from "@/components/platform/suspended-business";
@@ -82,8 +83,10 @@ export default async function AppGroupLayout({ children }: { children: React.Rea
     );
   }
   const identity = await sessionIdentity();
+  // The business's own domain for the links it shares (§423). Null keeps the app's origin.
+  const publicHost = member ? await loadPublicHost(member.workspaceId) : null;
   return (
-    <WorkspaceIdentityProvider identity={identity}>
+    <WorkspaceIdentityProvider identity={identity} publicHost={publicHost}>
       <BrandAccentStyle css={accentCssFor(identity)} />
       {children}
     </WorkspaceIdentityProvider>

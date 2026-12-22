@@ -1,9 +1,10 @@
 /**
- * Embedding Gitwork's faces into a Press document.
+ * Embedding the house faces into a Press document. They are the same four for every business;
+ * a business's document theme picks which of them its headings and body use (§423).
  *
  * WHY THIS EXISTS
  * A .docx carries font NAMES, not fonts. Name "Inter" and a reader without Inter installed sees
- * Word's substitute — so the document looks like Gitwork on our screens and like something else
+ * Word's substitute — so the document looks branded on our screens and like something else
  * on the client's, which is the opposite of the point of branding it. Embedding puts the actual
  * outlines in the file (ECMA-376 Part 1, §15.2.13).
  *

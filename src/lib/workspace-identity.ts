@@ -231,6 +231,20 @@ export function coverFooterFor(identity: WorkspaceIdentity): { left: string[]; r
 }
 
 /**
+ * The cover's letterhead strip for another business (§423): its own address and footer lines
+ * from the document theme's letterhead, else `coverFooterFor`. Never used for Gitwork.
+ */
+export function letterheadFooterFor(identity: WorkspaceIdentity, branding: WorkspaceBranding): { left: string[]; right: string[] } {
+  const base = coverFooterFor(identity);
+  const address = branding.letterhead?.addressLines ?? [];
+  const footer = branding.letterhead?.footerLines ?? [];
+  return {
+    left: address.length ? [...base.left.slice(0, 1), ...address.map((l) => l.toUpperCase())] : base.left,
+    right: footer.length ? footer.map((l) => l.toUpperCase()) : base.right,
+  };
+}
+
+/**
  * The branding a document renderer reads (cover, running header). Gitwork's comes back untouched,
  * so its documents render exactly as they did. Another business gets its own name, letterhead and
  * logo filled in wherever it has not set an explicit override.
@@ -241,7 +255,7 @@ export function documentBrandingFor(identity: WorkspaceIdentity, branding: Works
     ...branding,
     companyName:
       branding.companyName === "" ? "" : (branding.companyName?.trim() || identity.companyName).toUpperCase(),
-    companyFooter: branding.companyFooter ?? coverFooterFor(identity),
+    companyFooter: branding.companyFooter ?? letterheadFooterFor(identity, branding),
     brandLogoUrl: (branding.brandLogoUrl ?? "").trim() || identity.logoLightUrl || "",
   };
 }
@@ -261,6 +275,43 @@ export function poweredByLabel(identity: WorkspaceIdentity): string | null {
   return null;
 }
 
+/** Who a Care reply is from (§423): "Gitwork Support" for Gitwork, the business's name otherwise. */
+export function supportAuthorLabel(identity: WorkspaceIdentity): string {
+  return `${identity.companyName} Support`;
+}
+
+/**
+ * The address a client forwards their support inbox to (§423). Gitwork's is its own plus-address.
+ * Another business's is a plus-address on the email it gave in Branding, or null when it gave
+ * none: Care then shows no forwarding address rather than one at Gitwork.
+ */
+export function careIntakeAddress(identity: WorkspaceIdentity, clientSlug: string): string | null {
+  if (identity.isGitwork) return `support+${clientSlug}@gitwork.co.uk`;
+  const email = identity.legal.email.trim();
+  const at = email.lastIndexOf("@");
+  if (at <= 0 || at === email.length - 1) return null;
+  const local = email.slice(0, at).split("+")[0];
+  return `${local}+${clientSlug}${email.slice(at)}`;
+}
+
+/** The printed Pulse report's footer line (§423). Gitwork's is the line it always had. */
+export function pulseReportFooter(identity: WorkspaceIdentity): string {
+  if (identity.isGitwork) return "Confidential · Prepared by Gitwork · foundry.gitwork.co.uk";
+  return ["Confidential", `Prepared by ${identity.companyName}`, identity.legal.website]
+    .filter((part) => part && part.trim())
+    .join(" · ");
+}
+
+/**
+ * The DocuSeal field name a supplier's signature block uses. Gitwork's documents (and every
+ * document already sent) keep "Gitwork Signature"; another business's new ones get a neutral
+ * name. The name only has to match within one document, so the two never meet.
+ */
+export const SUPPLIER_SIGNATURE_VARIABLE = "Supplier Signature";
+export function supplierSignatureVariable(identity: WorkspaceIdentity): string {
+  return identity.isGitwork ? "Gitwork Signature" : SUPPLIER_SIGNATURE_VARIABLE;
+}
+
 /**
  * The text a contract blueprint names its supplier by, mapped to this business. Gitwork's map is
  * empty: its blueprints are written in its own name already.
@@ -271,6 +322,10 @@ export function supplierReplacements(identity: WorkspaceIdentity): Array<[string
   if (identity.isGitwork) return [];
   const { legal } = identity;
   const pairs: Array<[string, string]> = [
+    // §423: whole phrases first, so they read as the business rather than "Foundry by Acme".
+    ["Gitwork Signature", SUPPLIER_SIGNATURE_VARIABLE],
+    ["Foundry by Gitwork", identity.companyName],
+    ["Docs by Gitwork", identity.companyName],
     [registeredPartyDetailLines().join(" "), registeredPartyDetailLinesFor(identity).join(" ")],
     [GITWORK.registeredOffice, legal.address],
     [GITWORK.registeredOfficeShort, legal.addressShort],
@@ -286,6 +341,23 @@ export function supplierReplacements(identity: WorkspaceIdentity): Array<[string
   return pairs.sort((a, b) => b[0].length - a[0].length);
 }
 
+/**
+ * What the pairs cannot map (§423): a Gitwork address on another domain (`gitwork.io`,
+ * `privacy@gitwork.co.uk`) becomes the business's own email or a visible `[link]` gap, never a
+ * link to Gitwork. Only ever called for another business.
+ */
+function scrubGitworkEmails(text: string, identity: WorkspaceIdentity): string {
+  if (!/gitwork/i.test(text)) return text;
+  return text.replace(/[\w.+-]+@gitwork\.[a-z.]*[a-z]/gi, identity.legal.email || "[email]");
+}
+
+function scrubGitworkContacts(text: string, identity: WorkspaceIdentity): string {
+  if (!/gitwork/i.test(text)) return text;
+  return scrubGitworkEmails(text, identity)
+    .replace(/https?:\/\/(?:www\.)?gitwork\.[a-z.]*[a-z](?:\/[^\s)"'<>]*[^\s)"'<>.,;:])?/gi, identity.legal.url || "[link]")
+    .replace(/\b(?:www\.)?gitwork\.(?:co\.uk|io|com)\b/gi, identity.legal.website || "[website]");
+}
+
 /** Keys whose values are enums or theme ids that merely contain the word, never copy. */
 const ENUM_KEYS = new Set(["brandLockup", "defaultBrandLockup", "docTheme", "theme", "key", "id"]);
 
@@ -295,9 +367,10 @@ export function rebrandValue<T>(value: T, identity: WorkspaceIdentity): T {
   if (pairs.length === 0) return value;
   const walk = (v: unknown): unknown => {
     if (typeof v === "string") {
-      let s = v;
+      // Gitwork addresses first, so the domain pair below can't turn one into a guess.
+      let s = scrubGitworkEmails(v, identity);
       for (const [from, to] of pairs) s = s.split(from).join(to);
-      return s;
+      return scrubGitworkContacts(s, identity);
     }
     if (Array.isArray(v)) return v.map(walk);
     if (v && typeof v === "object") {

@@ -24,6 +24,10 @@ import { usePermissions } from "@/hooks/use-permissions";
 import { AA, DARK_CANVAS, LIGHT_CANVAS, accentNeedsClamp, brandScale, contrast } from "@/lib/brand-scale";
 import { HEX_COLOUR, type WorkspaceBranding, type WorkspaceLegalBranding } from "@/lib/workspace-branding";
 import { cn } from "@/lib/format";
+import { DOC_FONTS, DOC_LOGO_POSITIONS, LETTERHEAD_MAX_LINES, type DocLogoPosition } from "@/lib/doc-theme";
+import { docColourWarnings } from "@/lib/doc-theme-warnings";
+import { PRESS_COVER_CHOICES } from "@/types/proposal";
+import { DocumentThemePreview } from "@/components/settings/document-theme-preview";
 
 type Patch = Partial<WorkspaceBranding>;
 
@@ -163,6 +167,10 @@ export function BrandingCard() {
           </div>
         </Group>
 
+        <Group label="Documents">
+          <DocumentThemeFields stored={stored} save={save} companyName={identity.companyName} accentHex={identity.accentHex} />
+        </Group>
+
         <Group label="Emails and client pages">
           <TextAreaField
             label="Email footer"
@@ -236,6 +244,198 @@ export function CompactBrandingFields() {
         <AccentField value={stored?.accentHex ?? ""} onCommit={(accentHex) => save({ accentHex })} />
       </div>
     </div>
+  );
+}
+
+const LOGO_POSITION_LABELS: Record<DocLogoPosition, string> = { left: "Left", centre: "Centre", right: "Right" };
+
+/**
+ * The document theme (§423): faces, colours, cover and letterhead for every new document, with a
+ * live cover and page. Blank fields keep the house look, so a business that sets nothing here
+ * gets documents in its accent colour and nothing else changed.
+ */
+function DocumentThemeFields({
+  stored,
+  save,
+  companyName,
+  accentHex,
+}: {
+  stored: WorkspaceBranding | undefined;
+  save: (patch: Patch) => void;
+  companyName: string;
+  accentHex: string | null;
+}) {
+  // "" clears a choice; the API takes it, the stored type does not, hence the cast.
+  const clearable = (patch: Record<string, string>) => save(patch as Patch);
+  const letterhead = stored?.letterhead ?? {};
+  const toLines = (text: string) =>
+    text
+      .split("\n")
+      .map((line) => line.trim())
+      .filter(Boolean)
+      .slice(0, LETTERHEAD_MAX_LINES);
+  const warnings = docColourWarnings(stored?.docPrimaryHex, stored?.docSecondaryHex);
+
+  return (
+    <div className="space-y-6">
+      <p className="-mt-2 text-xs leading-5 text-[var(--text-4)]">
+        How new documents look: covers, headings, the letterhead and the signing emails. Leave a field blank for the house look.
+      </p>
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <SelectField
+          label="Heading font"
+          value={stored?.docHeadingFont ?? ""}
+          options={DOC_FONTS.map((f) => ({ value: f.id, label: `${f.label} (${f.kind.toLowerCase()})` }))}
+          blankLabel="House (Fraunces)"
+          onChange={(docHeadingFont) => clearable({ docHeadingFont })}
+        />
+        <SelectField
+          label="Body font"
+          value={stored?.docBodyFont ?? ""}
+          options={DOC_FONTS.filter((f) => f.body).map((f) => ({ value: f.id, label: `${f.label} (${f.kind.toLowerCase()})` }))}
+          blankLabel="House (Inter)"
+          onChange={(docBodyFont) => clearable({ docBodyFont })}
+        />
+        <SelectField
+          label="Cover style"
+          hint="The cover a new Press document gets."
+          value={stored?.coverStyle ?? ""}
+          options={PRESS_COVER_CHOICES.map((c) => ({ value: c.value, label: c.label }))}
+          blankLabel="Each template's own"
+          onChange={(coverStyle) => clearable({ coverStyle })}
+        />
+        <HexField
+          label="Primary colour"
+          hint="Headings, accents and the signing button. Blank uses your accent colour."
+          value={stored?.docPrimaryHex ?? ""}
+          onCommit={(docPrimaryHex) => clearable({ docPrimaryHex })}
+        />
+        <HexField
+          label="Secondary colour"
+          hint="The panel behind the title on a dark cover."
+          value={stored?.docSecondaryHex ?? ""}
+          onCommit={(docSecondaryHex) => clearable({ docSecondaryHex })}
+        />
+        <SelectField
+          label="Logo position"
+          hint="Where the logo sits on the cover and letterhead."
+          value={letterhead.logoPosition ?? ""}
+          options={DOC_LOGO_POSITIONS.map((p) => ({ value: p, label: LOGO_POSITION_LABELS[p] }))}
+          blankLabel="Left"
+          onChange={(logoPosition) => save({ letterhead: { logoPosition: (logoPosition || "left") as DocLogoPosition } })}
+        />
+      </div>
+      {warnings.length ? (
+        <div role="status" className="space-y-1 rounded-[10px] border border-[var(--border-2)] bg-[var(--surface-1)] px-4 py-3">
+          {warnings.map((w) => (
+            <p key={w} className="text-xs leading-5 text-[var(--text-2)]">
+              {w}
+            </p>
+          ))}
+        </div>
+      ) : null}
+      <div className="grid gap-4 sm:grid-cols-2">
+        <TextAreaField
+          label="Letterhead address"
+          hint={`A line each, up to ${LETTERHEAD_MAX_LINES}. On the cover's letterhead strip.`}
+          value={(letterhead.addressLines ?? []).join("\n")}
+          maxLength={500}
+          rows={3}
+          onCommit={(text) => save({ letterhead: { addressLines: toLines(text) } })}
+        />
+        <TextAreaField
+          label="Page footer"
+          hint={`A line each, up to ${LETTERHEAD_MAX_LINES}. Small print at the foot of every page.`}
+          value={(letterhead.footerLines ?? []).join("\n")}
+          maxLength={500}
+          rows={3}
+          onCommit={(text) => save({ letterhead: { footerLines: toLines(text) } })}
+        />
+      </div>
+      <div className="sm:max-w-sm">
+        <ImageField
+          label="Cover picture"
+          hint="On a document's cover when it has no picture of its own."
+          value={stored?.coverImageUrl ?? ""}
+          onChange={(coverImageUrl) => save({ coverImageUrl })}
+        />
+      </div>
+      <DocumentThemePreview stored={stored} companyName={companyName} accentHex={accentHex} />
+    </div>
+  );
+}
+
+function SelectField({
+  label,
+  hint,
+  value,
+  options,
+  blankLabel,
+  onChange,
+}: {
+  label: string;
+  hint?: string;
+  value: string;
+  options: Array<{ value: string; label: string }>;
+  blankLabel: string;
+  onChange: (value: string) => void;
+}) {
+  return (
+    <label className="block min-w-0 space-y-1.5">
+      <Label>{label}</Label>
+      <select className="app-select w-full" value={value} onChange={(event) => onChange(event.target.value)}>
+        <option value="">{blankLabel}</option>
+        {options.map((o) => (
+          <option key={o.value} value={o.value}>
+            {o.label}
+          </option>
+        ))}
+      </select>
+      {hint ? <span className="block text-xs leading-5 text-[var(--text-4)]">{hint}</span> : null}
+    </label>
+  );
+}
+
+/** A hex colour that saves on blur once it is valid, or blank. */
+function HexField({ label, hint, value, onCommit }: { label: string; hint: string; value: string; onCommit: (value: string) => void }) {
+  const { draft, setDraft, commit } = useDraft(value, onCommit);
+  const candidate = draft.trim();
+  const valid = candidate === "" || HEX_COLOUR.test(candidate);
+  return (
+    <label className="block min-w-0 space-y-1.5">
+      <Label>{label}</Label>
+      <div className="flex items-center gap-2">
+        <input
+          type="color"
+          aria-label={`Pick the ${label.toLowerCase()}`}
+          value={HEX_COLOUR.test(candidate) ? candidate : "#1D4ED8"}
+          onChange={(event) => setDraft(event.target.value.toUpperCase())}
+          onBlur={commit}
+          className="h-9 w-11 shrink-0 cursor-pointer rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-1)] p-1"
+        />
+        <input
+          className="app-input text-base sm:text-sm"
+          value={draft}
+          placeholder="#1D4ED8"
+          maxLength={7}
+          spellCheck={false}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={() => {
+            if (valid) commit();
+          }}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") event.currentTarget.blur();
+          }}
+        />
+      </div>
+      {!valid ? (
+        <span role="alert" className="block text-xs text-[var(--danger-700)]">
+          Use a six-digit hex colour, like #1D4ED8.
+        </span>
+      ) : (
+        <span className="block text-xs leading-5 text-[var(--text-4)]">{hint}</span>
+      )}
+    </label>
   );
 }
 

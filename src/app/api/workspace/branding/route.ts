@@ -24,6 +24,14 @@ import {
   type WorkspaceBranding,
 } from "@/lib/workspace-branding";
 import { documentBrandingFor, workspaceIdentity } from "@/lib/workspace-identity";
+import {
+  DOC_FONTS,
+  DOC_LOGO_POSITIONS,
+  LETTERHEAD_MAX_LINE,
+  LETTERHEAD_MAX_LINES,
+  type DocFontId,
+} from "@/lib/doc-theme";
+import { PRESS_COVERS } from "@/types/proposal";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 /**
@@ -43,6 +51,15 @@ const imageUrl = z
   );
 
 const shortText = (max: number) => z.string().trim().max(max);
+
+const optionalHex = (label: string) =>
+  z
+    .string()
+    .refine((v) => v === "" || HEX_COLOUR.test(v), `${label} must be a hex colour like #1D4ED8.`)
+    .optional();
+
+const DOC_FONT_IDS = DOC_FONTS.map((f) => f.id) as [DocFontId, ...DocFontId[]];
+const DOC_BODY_FONT_IDS = DOC_FONTS.filter((f) => f.body).map((f) => f.id) as [DocFontId, ...DocFontId[]];
 
 const brandingSchema = z.object({
   brandLogoUrl: z.string().max(2048).optional(),
@@ -83,6 +100,21 @@ const brandingSchema = z.object({
     .optional(),
   emailFooter: shortText(500).optional(),
   poweredByFoundry: z.boolean().optional(),
+  // §423 — the document theme. Fonts only from the vetted list Press can embed.
+  // "" clears a choice back to the house default; the parser drops it on read.
+  docHeadingFont: z.union([z.enum(DOC_FONT_IDS), z.literal("")]).optional(),
+  docBodyFont: z.union([z.enum(DOC_BODY_FONT_IDS), z.literal("")]).optional(),
+  docPrimaryHex: optionalHex("Primary colour"),
+  docSecondaryHex: optionalHex("Secondary colour"),
+  coverStyle: z.union([z.enum(PRESS_COVERS), z.literal("")]).optional(),
+  coverImageUrl: imageUrl.optional(),
+  letterhead: z
+    .object({
+      logoPosition: z.enum(DOC_LOGO_POSITIONS).optional(),
+      addressLines: z.array(shortText(LETTERHEAD_MAX_LINE)).max(LETTERHEAD_MAX_LINES).optional(),
+      footerLines: z.array(shortText(LETTERHEAD_MAX_LINE)).max(LETTERHEAD_MAX_LINES).optional(),
+    })
+    .optional(),
 });
 
 function brandingResponse(workspace: { slug: string; name: string }, stored: WorkspaceBranding) {
@@ -117,12 +149,16 @@ export async function PATCH(request: NextRequest) {
     }
 
     const current = parseWorkspaceBranding(workspace.branding);
+    // "" for a font or a cover style clears the choice; it is stored as "" and the parser reads
+    // it as unset, so the cast is only over that one transient shape.
     const next: WorkspaceBranding = {
       ...EMPTY_WORKSPACE_BRANDING,
       ...current,
-      ...parsed.data,
+      ...(parsed.data as Partial<WorkspaceBranding>),
       // Legal details merge field by field, so saving the VAT number keeps the address.
       ...(parsed.data.legal ? { legal: { ...current.legal, ...parsed.data.legal } } : {}),
+      // The letterhead merges the same way, so saving the footer keeps the address.
+      ...(parsed.data.letterhead ? { letterhead: { ...current.letterhead, ...parsed.data.letterhead } } : {}),
     };
 
     const updated = await prisma.workspace.update({

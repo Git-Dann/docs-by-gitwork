@@ -1,9 +1,10 @@
 import { prisma } from "@/lib/prisma";
+import { publicLinkForWorkspace } from "@/server/public-links";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { emailBrandFor, renderSignatureRequestEmailHtml } from "@/server/email-templates";
 import { sendSmtpEmail } from "@/server/smtp";
 import { sendWorkspaceEmail } from "@/server/email";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { originFrom } from "@/lib/request-origin";
 import { z } from "zod";
@@ -76,8 +77,8 @@ export async function POST(
     const clientFirstName = signer.name.trim().split(" ")[0] || signer.name;
     const documentTitle = doc.title?.trim() || doc.documentType || "Document";
     // Gitwork's email is exactly what it was; another business's carries its own name (§271).
-    const identity = await loadWorkspaceIdentity(doc.workspaceId);
-    const brand = emailBrandFor(identity, origin);
+    const { identity, docTheme } = await loadWorkspaceBrand(doc.workspaceId);
+    const brand = emailBrandFor(identity, origin, docTheme);
     const senderName =
       user?.name?.trim() ||
       doc.owner?.name?.trim() ||
@@ -86,7 +87,8 @@ export async function POST(
 
     // Always send the standard signature request email using the existing token.
     // Links are not single-use — the signer can open and re-open as needed.
-    const signingUrl = `${origin}/sign/${signer.accessToken}`;
+    // On the business's own domain once verified (§423).
+    const signingUrl = await publicLinkForWorkspace(doc.workspaceId, "sign", signer.accessToken, origin);
 
     const subject = `${documentTitle} for signature, from ${brand.name}`;
     const htmlContent = renderSignatureRequestEmailHtml({

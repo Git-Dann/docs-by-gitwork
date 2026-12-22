@@ -22,7 +22,8 @@ import {
   type WikiPageType,
   type Prisma as PrismaTypes,
 } from "@prisma/client";
-import { buildGitworkPressTemplate } from "@/server/documents/press-template";
+import { buildGitworkPressTemplate, pressBodyOptions } from "@/server/documents/press-template";
+import { pressCoverFor } from "@/lib/doc-theme";
 import { MAX_PRESS_BYTES, PressBodyRefused, setPressBody } from "@/server/documents/press-body";
 import { DOCUMENT_TYPES, PRESS_COVERS } from "@/types/proposal";
 import { documentHref } from "@/lib/document-href";
@@ -166,7 +167,7 @@ import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces
 import { workspaceHasModule } from "@/lib/workspace-modules";
 import { DEFAULT_PROPOSAL_METADATA } from "@/lib/default-template";
 import { resolveDocumentOwnerName } from "@/lib/document-owner";
-import { loadWorkspaceIdentity } from "@/server/workspace-identity";
+import { loadWorkspaceBrand } from "@/server/workspace-identity";
 import { LEAD_STAGES } from "@/lib/crm/lead-stage-engine";
 import { forgeApplyBodySchema, forgePlanBodySchema } from "@/lib/forge-import/schemas";
 import { renderForgePlanMarkdown } from "@/lib/forge-import/report";
@@ -3318,18 +3319,20 @@ const TOOLS: ToolDef[] = [
       const workspaceId = user.workspaceId;
       const { user: defaultUser } = await ensureBaseRecords();
       // Another business's document names it, not Gitwork (§271). No-op for Gitwork.
-      const identity = await loadWorkspaceIdentity(workspaceId);
+      const { identity, docTheme } = await loadWorkspaceBrand(workspaceId);
       const documentNumber = await allocateDocumentNumber(workspaceId, "PRESS");
       let bytes: Uint8Array = new Uint8Array(await buildGitworkPressTemplate({
         title: parsed.title,
         clientName,
         documentNumber,
-        cover: parsed.pressCover,
+        // The business's own cover style when the caller named none (§423). Gitwork has no theme.
+        cover: pressCoverFor(parsed.pressCover, docTheme),
         identity,
+        theme: docTheme,
       }));
       if (parsed.content?.trim()) {
         try {
-          bytes = setPressBody(new Uint8Array(bytes), parsed.content);
+          bytes = setPressBody(new Uint8Array(bytes), parsed.content, pressBodyOptions(identity, docTheme));
         } catch (refusal) {
           if (refusal instanceof PressBodyRefused) throw new Error(refusal.message);
           throw refusal;

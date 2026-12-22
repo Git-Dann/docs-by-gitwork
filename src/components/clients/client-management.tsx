@@ -1,5 +1,6 @@
 "use client";
 
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import {
   ArrowRightCircleIcon,
   BookOpenIcon,
@@ -619,10 +620,12 @@ function OnboardingLinksList({ links }: { links: OnboardingLinkRecord[] }) {
 function OnboardingLinkCard({ link }: { link: OnboardingLinkRecord }) {
   const [copied, setCopied] = useState(false);
   const deleteMutation = useDeleteOnboardingLink();
+  // On the business's own domain once verified (§423).
+  const publicLink = usePublicLink();
   const fullUrl = useMemo(() => {
     if (typeof window === "undefined") return `/onboarding/${link.accessToken}`;
-    return `${window.location.origin}/onboarding/${link.accessToken}`;
-  }, [link.accessToken]);
+    return publicLink("onboarding", link.accessToken);
+  }, [link.accessToken, publicLink]);
 
   const handleCopy = async () => {
     try {
@@ -1447,11 +1450,12 @@ function NewOnboardingLinkModal({ onClose }: { onClose: () => void }) {
   const forms = formsQuery.data?.forms ?? [];
   const defaultFormName = forms.find((f) => f.isDefault)?.name ?? "Standard onboarding";
 
+  const publicLink = usePublicLink();
   const fullUrl = useMemo(() => {
     if (!link) return "";
     if (typeof window === "undefined") return `/onboarding/${link.accessToken}`;
-    return `${window.location.origin}/onboarding/${link.accessToken}`;
-  }, [link]);
+    return publicLink("onboarding", link.accessToken);
+  }, [link, publicLink]);
 
   const handleCreate = async () => {
     const result = await createMutation.mutateAsync({

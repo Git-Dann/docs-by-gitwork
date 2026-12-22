@@ -1,5 +1,6 @@
 "use client";
 
+import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { useRouter } from "next/navigation";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useEffect, useRef, useState } from "react";
@@ -23,6 +24,7 @@ import { PRIMARY_OF, type PrimaryTab, type Tab, effectiveTechStack, groupChecksB
  */
 export function useScanView(scan: PulseScanRecord) {
   const router = useRouter();
+  const publicLink = usePublicLink();
   const { canRunFixAgent, isExternal, canManagePulse } = usePermissions();
   const [checksView, setChecksView] = useState<"findings" | "all">("findings");
   const { data: findingData } = usePulseFindings(scan.id, scan.status === "COMPLETED");
@@ -196,7 +198,8 @@ export function useScanView(scan: PulseScanRecord) {
     }
   }
 
-  const reportUrl = shareToken ? `${typeof window !== "undefined" ? window.location.origin : ""}/report/${shareToken}` : null;
+  // On the business's own domain once verified (§423).
+  const reportUrl = shareToken ? publicLink("report", shareToken) : null;
 
   async function handleShare() {
     setShareError(null);

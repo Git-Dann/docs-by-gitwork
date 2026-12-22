@@ -23,7 +23,7 @@ import { DownloadPdfButton } from "./download-pdf-button";
 import { PressShareViewer } from "./press-viewer";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
-import { accentCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
+import { documentPageCssFor, loadWorkspaceBrand } from "@/server/workspace-identity";
 import { poweredByLabel, type WorkspaceIdentity } from "@/lib/workspace-identity";
 
 export const dynamic = "force-dynamic";
@@ -99,7 +99,10 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
   // The document renders in ITS workspace's branding. The client hooks used to ask the API, which
   // answers for the viewer, and an anonymous viewer is Gitwork's: so every business's document
   // came out on Gitwork's letterhead. Resolved here from the record instead (§271).
-  const { identity, documentBranding } = await loadWorkspaceBrand(record.workspaceId);
+  const { identity, documentBranding, docTheme } = await loadWorkspaceBrand(record.workspaceId);
+  // The business's document colour and faces (§423). Null for Gitwork: its page is unchanged.
+  const pageCss = documentPageCssFor(identity, docTheme);
+  const themed = docTheme ? "" : undefined;
 
   // A Press document is a file, not sections (§338): it is drawn by the Press editor, read-only,
   // with each page tracked, and downloaded as the .docx it is. Print mode has nothing to print
@@ -108,7 +111,7 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
     if (printMode) notFound();
     return (
       <main className="min-h-screen bg-[var(--surface-canvas)]">
-        <BrandAccentStyle css={accentCssFor(identity)} />
+        <BrandAccentStyle css={pageCss} />
         <DocsTracker token={token} />
         <header className="flex h-16 items-center justify-between gap-3 border-b border-[var(--border-2)] bg-[var(--surface-0)] px-4 sm:px-6">
           <div className="min-w-0">
@@ -134,8 +137,8 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
     // print CSS supplies the page inset and paints the cream to every edge.
     return (
       <main className="min-h-screen bg-[#f0eee8]">
-        <BrandAccentStyle css={accentCssFor(identity)} />
-        <div className="px-4 py-8 sm:px-6 print:p-0">
+        <BrandAccentStyle css={pageCss} />
+        <div className="px-4 py-8 sm:px-6 print:p-0" data-business-theme={themed}>
           <WorkspaceIdentityProvider identity={identity} documentBranding={documentBranding}>
             <ProposalPreview
               proposal={proposal}
@@ -152,7 +155,7 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
 
   return (
     <main className="min-h-screen bg-[var(--surface-canvas)]">
-      <BrandAccentStyle css={accentCssFor(identity)} />
+      <BrandAccentStyle css={pageCss} />
       <DocsTracker token={token} />
       {/* Let the client download the document as a PDF straight from the share link (fixed,
           print-hidden button top-right). */}
@@ -163,7 +166,7 @@ export default async function PublicDocumentPage({ params, searchParams }: PageP
        * <DocumentCover/> inside the proposal sections — so we don't need a separate header
        * strip. The cover IS the header. The "Talk to Gitwork" CTA below closes the page.
        */}
-      <div className="px-4 py-8 sm:px-6 sm:py-12">
+      <div className="px-4 py-8 sm:px-6 sm:py-12" data-business-theme={themed}>
         <WorkspaceIdentityProvider identity={identity} documentBranding={documentBranding}>
           <ProposalPreview
             proposal={proposal}

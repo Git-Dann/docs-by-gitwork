@@ -10,6 +10,7 @@
 
 import { DEFAULT_BILLING, type BillingSettings, type SuiteItem, type SuiteMoney } from "@/lib/press-billing";
 import type { WorkspaceIdentity } from "@/lib/workspace-identity";
+import type { DocTheme } from "@/lib/doc-theme";
 import { registeredPartyDetailLinesFor } from "@/lib/workspace-identity";
 
 /** The client fields a template reads. All optional: an internal document has no client. */
@@ -36,6 +37,8 @@ export interface SuiteClient {
 
 export interface SuiteContext {
   identity: WorkspaceIdentity;
+  /** The business's document theme (§423). Null or absent for Gitwork. */
+  theme?: DocTheme | null;
   client: SuiteClient | null;
   documentNumber: string;
   date: Date;

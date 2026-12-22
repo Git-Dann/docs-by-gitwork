@@ -4,6 +4,8 @@
  * reads which roles the saved file asks for and does the sending.
  */
 
+import { publicLinkUrl } from "@/lib/public-links";
+import { loadPublicHost } from "@/server/public-links";
 import { strFromU8, unzipSync } from "fflate";
 import { prisma } from "@/lib/prisma";
 import { docxText, rolesInText, PRESS_SIGN_ROLES } from "@/lib/press-signature";
@@ -74,6 +76,8 @@ export async function pressSignatureInFlight(documentId: string, origin: string)
     include: { signers: { orderBy: { signingOrder: "asc" } } },
   });
   if (!req) return null;
+  // On the business's own domain once verified (§423); otherwise `origin`, as before.
+  const host = await loadPublicHost(req.workspaceId);
   return {
     id: req.id,
     status: req.status,
@@ -83,7 +87,7 @@ export async function pressSignatureInFlight(documentId: string, origin: string)
       name: s.name,
       email: s.email,
       status: s.status,
-      signUrl: `${origin}/sign/${s.accessToken}`,
+      signUrl: publicLinkUrl("sign", s.accessToken, { appOrigin: origin, host }),
     })),
   };
 }

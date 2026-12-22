@@ -26,7 +26,8 @@ import {
   OOXML_R,
   OOXML_W,
   PAGE,
-  PALETTES,
+  effectiveTheme,
+  themedPalette,
   type PressCover,
   type PressTemplateOptions,
   blankBand,
@@ -104,7 +105,8 @@ export type InsertCoverOptions = PressTemplateOptions & { cover?: PressCover };
  */
 export function insertCover(docx: ArrayBuffer, options: InsertCoverOptions): ArrayBuffer {
   const { title, cover = "dark", date = new Date() } = options;
-  const palette = PALETTES[cover];
+  // A business's colours on its cover (§423); exactly PALETTES[cover] for Gitwork.
+  const palette = themedPalette(cover, effectiveTheme(options));
   const zip = unzipSync(new Uint8Array(docx));
 
   const path = "word/document.xml";
