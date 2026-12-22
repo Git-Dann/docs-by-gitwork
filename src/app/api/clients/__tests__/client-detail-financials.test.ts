@@ -14,6 +14,8 @@ import type { EffectiveUser } from "@/server/auth/effective-user";
 const h = vi.hoisted(() => ({
   viewer: null as EffectiveUser | null,
   updateClientRecord: vi.fn(),
+  revealClientBank: vi.fn(),
+  recordAuditEntry: vi.fn(async () => {}),
 }));
 
 const CLIENT = {
@@ -77,9 +79,12 @@ vi.mock("@/server/workspaces/scope", () => ({
 vi.mock("@/server/clients", async (importOriginal) => ({
   ...(await importOriginal<typeof import("@/server/clients")>()),
   updateClientRecord: h.updateClientRecord,
+  revealClientBank: h.revealClientBank,
 }));
+vi.mock("@/server/audit-log", () => ({ recordAuditEntry: h.recordAuditEntry }));
 
 import { GET, PATCH } from "../[slug]/route";
+import { POST as revealBank } from "../[slug]/bank/route";
 
 function user(role: string, permissions: string[] = []): EffectiveUser {
   return {
@@ -201,5 +206,57 @@ describe("getDerivedClientDetail and listDerivedClients fail closed", () => {
     expect(shown.leadValue).toBe(18000);
     expect(shown.leadValueCurrency).toBe("GBP");
     expect(shown.retainerDays).toBe(6);
+  });
+});
+
+describe("POST /api/clients/[slug]/bank needs the financials permission too (§429)", () => {
+  const BANK = { accountHolder: "Fairway Club Ltd", sortCode: "12-34-56", accountNumber: "87654321", currency: "GBP" };
+
+  beforeEach(() => {
+    h.revealClientBank.mockReset();
+    h.revealClientBank.mockResolvedValue(BANK);
+    h.recordAuditEntry.mockClear();
+  });
+
+  async function reveal() {
+    return revealBank(new NextRequest("http://localhost/api/clients/fairway/bank", { method: "POST" }), {
+      params: Promise.resolve({ slug: "fairway" }),
+    });
+  }
+
+  it("refuses a client manager who can't see money, before anything is decrypted", async () => {
+    h.viewer = user("ADMIN", ["clients", "clients.manage"]);
+    const res = await reveal();
+    expect(res.status).toBe(403);
+    expect(h.revealClientBank).not.toHaveBeenCalled();
+    expect(h.recordAuditEntry).not.toHaveBeenCalled();
+  });
+
+  it("refuses a financial viewer who can't manage clients", async () => {
+    h.viewer = user("STAFF", ["clients", "clients.viewFinancials"]);
+    expect((await reveal()).status).toBe(403);
+    expect(h.revealClientBank).not.toHaveBeenCalled();
+  });
+
+  it("refuses a caller with no person behind it (the reveal is audited against who looked)", async () => {
+    h.viewer = null;
+    expect((await reveal()).status).toBe(401);
+    expect(h.revealClientBank).not.toHaveBeenCalled();
+  });
+
+  it("reveals to a financial client manager, and records who looked", async () => {
+    h.viewer = user("ADMIN", ["clients", "clients.manage", "clients.viewFinancials"]);
+    const res = await reveal();
+    expect(res.status).toBe(200);
+    const body = await res.json();
+    expect((body.data ?? body).bank).toEqual(BANK);
+    expect(h.recordAuditEntry).toHaveBeenCalledWith(
+      expect.objectContaining({ actorId: "u_ADMIN", action: "client.bank.revealed", target: "fairway" }),
+    );
+  });
+
+  it("reveals to a Super Admin", async () => {
+    h.viewer = user("SUPER_ADMIN");
+    expect((await reveal()).status).toBe(200);
   });
 });

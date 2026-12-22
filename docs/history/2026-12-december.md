@@ -8187,7 +8187,17 @@ editor's save drops the fields and a financial editor's keeps them, `getDerivedC
 by default, and the list blanks `leadValue`. Checked by putting the old code back: the protective
 cases fail.
 
-**Not changed.** `POST /api/clients/[slug]/bank` (reveal the full account) is still gated on
-`clients.manage`, not on financials; its button is now hidden from non-financial viewers, but the
-route itself is a separate decision. MCP `update_client` still lets a `clients.manage` holder set
-the retainer: it is an explicit write, not a save that echoes a blanked form.
+**Revealing the full account.** `POST /api/clients/[slug]/bank` decrypted the account number, sort
+code and IBAN for anyone with `clients.manage` and access to the client, so an Admin who could not
+see the last four digits could read all of them. It now also needs `canViewClientFinancials`,
+checked before anything is decrypted, the same rule as the button that opens it. It also needs a
+signed-in person: an API key with no person behind it got as far as decrypting the account and
+then failed with a 500 on the audit entry (`user!.workspaceId`), so that path never worked and is
+now a 401 before the read. The same test file covers it: a non-financial manager and a financial
+viewer without `clients.manage` get 403, no identity gets 401, and in each case nothing is
+decrypted; a financial manager and a Super Admin get the account, and the audit entry names them.
+Checked by removing the new check: the manager case fails.
+
+**Not changed.** MCP `update_client` still lets a `clients.manage` holder set the retainer: it is
+an explicit write, not a save that echoes a blanked form. Platform credentials
+(`revealClientPlatform`) are not money and keep their `clients.manage` gate.
