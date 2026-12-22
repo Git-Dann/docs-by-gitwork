@@ -21,6 +21,7 @@ import { apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
 import { syncSignerPayloadToDocumentSection } from "@/server/signatures";
 import { sendCompletionEmailsToAllSigners } from "@/server/send-completion-email";
+import type { SignatureRequestStatus } from "@prisma/client";
 
 // ─── Optional webhook signature verification ────────────────────────────────────────────────
 
@@ -61,6 +62,9 @@ async function verifySignature(request: NextRequest, rawBody: string): Promise<b
 }
 
 // ─── Signer lookup helpers ──────────────────────────────────────────────────────────────────
+
+/** A request the workspace has already closed: a late DocuSeal completion never reopens it. */
+const CLOSED_REQUEST: ReadonlySet<SignatureRequestStatus> = new Set<SignatureRequestStatus>(["REVOKED", "DECLINED", "EXPIRED"]);
 
 /** Primary lookup: by DocuSeal-assigned submitter ID or slug (most precise). */
 async function findSignerByDocuSealIds(submitterId: string, submitterSlug: string) {
@@ -147,15 +151,21 @@ export async function POST(request: NextRequest) {
         });
 
         if (activeRequest) {
-          if (activeRequest.status === "COMPLETED") {
+          if (CLOSED_REQUEST.has(activeRequest.status)) {
+            // Revoked, declined or expired here: DocuSeal finishing it later must not bring it
+            // back as signed. The workspace's decision stands.
+            console.warn(
+              `[DocuSeal Webhook] submission.completed: SignatureRequest ${activeRequest.id} is ${activeRequest.status} — ignored.`,
+            );
+          } else if (activeRequest.status === "COMPLETED") {
             console.log(
               `[DocuSeal Webhook] SignatureRequest ${activeRequest.id} already COMPLETED — skipping.`,
             );
           } else {
             const now = new Date();
             await prisma.$transaction([
-              prisma.signatureRequest.update({
-                where: { id: activeRequest.id },
+              prisma.signatureRequest.updateMany({
+                where: { id: activeRequest.id, status: { notIn: [...CLOSED_REQUEST] } },
                 data: { status: "COMPLETED", completedAt: now },
               }),
               prisma.signatureSigner.updateMany({
@@ -202,6 +212,13 @@ export async function POST(request: NextRequest) {
         return apiOk({ received: true, signerProcessed: false });
       }
 
+      if (CLOSED_REQUEST.has(signer.request.status)) {
+        console.warn(
+          `[DocuSeal Webhook] ${eventType}: SignatureRequest ${signer.requestId} is ${signer.request.status} — ignored.`,
+        );
+        return apiOk({ received: true, signerProcessed: false });
+      }
+
       // Idempotency: skip if signer is already in the target state
       if (signer.status === "SIGNED") {
         console.log(
@@ -241,8 +258,9 @@ export async function POST(request: NextRequest) {
         });
 
         if (remaining === 0) {
-          await tx.signatureRequest.update({
-            where: { id: signer.requestId },
+          await tx.signatureRequest.updateMany({
+            // Still open: a revoke that landed since the read above wins.
+            where: { id: signer.requestId, status: { notIn: [...CLOSED_REQUEST] } },
             data: { status: "COMPLETED", completedAt: now },
           });
           console.log(

@@ -10,7 +10,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-type Row = { id: string; workspaceId: string | null; purgedAt: Date | null; byteSize: number | null };
+type Row = { id: string; workspaceId: string | null; purgedAt: Date | null; byteSize: number | null; purgeEligibleAt?: Date | null };
 
 const db = vi.hoisted(() => ({
   rows: [] as Row[],
@@ -24,6 +24,12 @@ function match(row: Row, where: Record<string, unknown>): boolean {
   const id = where.id as { in?: string[] } | string | undefined;
   if (typeof id === "string" && row.id !== id) return false;
   if (id && typeof id === "object" && id.in && !id.in.includes(row.id)) return false;
+  const eligible = where.purgeEligibleAt as { lte?: Date } | undefined;
+  if (eligible?.lte) {
+    // Rows without the field are eligible (the fixtures predate it); null or future are not.
+    const at = row.purgeEligibleAt === undefined ? new Date(0) : row.purgeEligibleAt;
+    if (!at || at > eligible.lte) return false;
+  }
   return true;
 }
 
@@ -123,5 +129,13 @@ describe("approvePurge", () => {
     const out = await approvePurge("ws-a", ["a1", "b1"]);
     expect(out.purged).toBe(1);
     expect(db.purged).toEqual(["a1"]);
+  });
+
+  it("does not purge an archive still inside its retention window, even when its id is posted", async () => {
+    db.rows.push({ id: "a2", workspaceId: "ws-a", purgedAt: null, byteSize: 10, purgeEligibleAt: new Date(Date.now() + 86_400_000) });
+    const out = await approvePurge("ws-a", ["a2"]);
+    expect(out.purged).toBe(0);
+    expect(db.purged).toEqual([]);
+    expect(db.removedFromStore).toEqual([]);
   });
 });

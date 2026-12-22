@@ -21,7 +21,7 @@ import {
   listSignatureRequestsForDocument,
 } from "@/server/signatures";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canShareDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string }>;
@@ -55,7 +55,11 @@ export async function GET(request: NextRequest, context: RouteContext) {
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const actor = await getEffectiveUserOrNull(request);
+    // Sending for signature sends the document out, the same right as sharing it (as the
+    // DocuSeal and Press routes already require).
+    assertCan(actor, canShareDocs, "send documents for signature");
+    await requireDocumentInWorkspace(id, actor);
     const body = createSchema.parse(await request.json().catch(() => ({})));
     const { workspace, user } = await requestActor(request);
 

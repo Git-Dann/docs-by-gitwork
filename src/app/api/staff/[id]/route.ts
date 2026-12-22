@@ -12,7 +12,7 @@
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
 import { ForbiddenError, assertCan, canEditStaffDirectory, canManageCode, requireAuthedUser } from "@/server/auth/effective-user";
-import { updateStaffDetails } from "@/server/staff";
+import { assertMayAppointManager, updateStaffDetails } from "@/server/staff";
 import { deleteRecord, getStaffProfile } from "@/server/hr/profile";
 import { recordAuditEntry } from "@/server/audit-log";
 import { EMPLOYMENT_TYPES } from "@/lib/staff";
@@ -55,6 +55,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
       if (input.removeGithubHandle) throw new ForbiddenError("Removing a GitHub handle needs Edit staff records");
       delete input.isDeveloper;
     }
+    await assertMayAppointManager(user, input.managerRecordId, id);
     await updateStaffDetails(user.workspaceId, id, input);
     return apiOk({ ok: true });
   } catch (error) {

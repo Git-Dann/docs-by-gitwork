@@ -21,6 +21,7 @@ import {
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter, assertClientReader } from "@/server/client-write-access";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "view the intake webhook");
     const { slug } = await params;
+    await assertClientReader(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     return apiOk(await getIntakeWebhook(clientId));
@@ -42,6 +44,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "set the intake webhook");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const { url } = bodySchema.parse(await req.json());

@@ -6,10 +6,17 @@ import {
   wikiAccessCookieOptions,
 } from "@/server/wiki-access";
 import { z } from "zod";
+import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
+
+// A password guess per attempt: cap by address and by account, like the mobile sign-in.
+const WINDOW_MS = 15 * 60 * 1000;
+const MAX_PER_IP = 30;
+const MAX_PER_EMAIL = 10;
+const TOO_MANY = "Too many sign-in attempts. Please wait a few minutes and try again.";
 
 const bodySchema = z.object({
-  email: z.string().min(1),
-  password: z.string().min(1),
+  email: z.string().trim().min(1).max(320),
+  password: z.string().min(1).max(1024),
 });
 
 /**
@@ -21,6 +28,14 @@ const bodySchema = z.object({
 export async function POST(req: NextRequest) {
   try {
     const { email, password } = bodySchema.parse(await req.json());
+    const ip = clientIpFrom(req.headers) ?? "unknown";
+    await assertWithinRateLimit({ bucket: `portal-login:ip:${ip}`, max: MAX_PER_IP, windowMs: WINDOW_MS, message: TOO_MANY });
+    await assertWithinRateLimit({
+      bucket: `portal-login:email:${email.trim().toLowerCase()}`,
+      max: MAX_PER_EMAIL,
+      windowMs: WINDOW_MS,
+      message: TOO_MANY,
+    });
     // A Gitwork TEAM MEMBER never signs in here. The front door (`/` → /portal/login)
     // leads with this CLIENT form, so a team member whose Google session had lapsed —
     // with a password manager that remembered a client login made for testing — was

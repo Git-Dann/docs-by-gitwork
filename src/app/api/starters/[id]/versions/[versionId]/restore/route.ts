@@ -13,9 +13,10 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const user = await getEffectiveUserOrNull(request);
     assertCan(user, canManageStarters, "restore starter versions");
     const { id, versionId } = await params;
-    const ok = await restoreStarterVersion(id, versionId, user?.id ?? null);
+    const workspaceId = await workspaceIdForRequest(request);
+    const ok = await restoreStarterVersion(workspaceId, id, versionId, user?.id ?? null);
     if (!ok) return apiError("Starter or version not found", 404);
-    return apiOk({ starter: await getStarter(await workspaceIdForRequest(request), id) });
+    return apiOk({ starter: await getStarter(workspaceId, id) });
   } catch (error) {
     return fromError(error);
   }

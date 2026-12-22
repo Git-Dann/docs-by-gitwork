@@ -4,6 +4,7 @@ import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/au
 import { deleteWikiCostItem, updateWikiCostItem } from "@/server/wiki-costs";
 import { costItemSchema } from "@/server/validators";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 /** Replaces the line AND its whole tier ladder — see the note in wiki-costs.ts. */
 export async function PATCH(
@@ -13,6 +14,7 @@ export async function PATCH(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "edit a cost line");
     const { slug, itemId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const body = costItemSchema.parse(await req.json());
@@ -33,6 +35,7 @@ export async function DELETE(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "delete a cost line");
     const { slug, itemId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     return apiOk(await deleteWikiCostItem(clientId, itemId));

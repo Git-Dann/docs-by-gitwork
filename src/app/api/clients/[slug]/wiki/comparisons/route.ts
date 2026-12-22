@@ -21,11 +21,13 @@ import {
 } from "@/server/wiki-comparisons";
 import { comparisonOrderSchema, comparisonSchema } from "@/server/validators";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter, assertClientReader } from "@/server/client-write-access";
 
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "view comparisons");
     const { slug } = await params;
+    await assertClientReader(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     return apiOk(await loadWikiComparisons(clientId));
@@ -38,6 +40,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "add a comparison");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const body = comparisonSchema.parse(await req.json());
@@ -55,6 +58,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "manage comparisons");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const { enabled } = toggleSchema.parse(await req.json());
@@ -70,6 +74,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ slug
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "reorder comparisons");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const { order } = comparisonOrderSchema.parse(await req.json());

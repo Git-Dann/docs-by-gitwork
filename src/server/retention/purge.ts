@@ -88,8 +88,11 @@ export async function approvePurge(workspaceId: string, ids: string[]): Promise<
 
   // ⚠️ `workspaceId` first, and in the WHERE. An id the caller's workspace does not own simply
   // does not come back, so it is skipped exactly like one that never existed.
+  // ⚠️ And still eligible: past its retention window, now. The review list shows only those, but
+  // an id posted straight to the route was purged whatever its window said, so an archive still
+  // inside its retention period could be deleted early.
   const rows = await prisma.coldArchive.findMany({
-    where: { workspaceId, id: { in: ids }, purgedAt: null },
+    where: { workspaceId, id: { in: ids }, purgedAt: null, purgeEligibleAt: { not: null, lte: new Date() } },
     include: { workspace: { select: { id: true, docsBackupEnabled: true, coldStoreFolderId: true } } },
   });
 

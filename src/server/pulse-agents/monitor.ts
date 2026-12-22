@@ -10,6 +10,7 @@ import { MAX_DIGEST_RECIPIENTS, maybeSendWeeklyDigest, parseDigestEmails } from 
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 export type MonitorFrequency = "DAILY" | "WEEKLY" | "OFF";
 
@@ -156,7 +157,23 @@ export function verifyGithubSignature(body: string, secret: string, signature: s
 export async function triggerMonitorScan(monitorId: string): Promise<void> {
   const monitor = await prisma.pulseMonitor.findUnique({ where: { id: monitorId } });
   if (!monitor || !monitor.isActive) return;
+  // The webhook reaches here as well as the cron, and a push to a suspended business's repo
+  // must not start a scan, spend its AI or send alerts (§368).
+  const live = await prisma.workspace.findFirst({
+    where: { id: monitor.workspaceId, ...ACTIVE_WORKSPACE },
+    select: { id: true },
+  });
+  if (!live) return;
+  // Every GitHub read and the alert issue run as the monitor's business, never on Gitwork's
+  // server token for someone else (§353).
+  const { withWorkspaceGithub } = await import("@/server/github-scope");
+  await withWorkspaceGithub(monitor.workspaceId, () => runMonitorScan(monitorId, monitor));
+}
 
+async function runMonitorScan(
+  monitorId: string,
+  monitor: NonNullable<Awaited<ReturnType<typeof prisma.pulseMonitor.findUnique>>>,
+): Promise<void> {
   // The monitor's own workspace: its AI settings run the scan, and the scan is saved there.
   const workspace = await prisma.workspace.findUniqueOrThrow({ where: { id: monitor.workspaceId } });
   const p = (workspace.aiProvider ?? "ANTHROPIC") as "ANTHROPIC" | "OPENAI" | "GEMINI" | "LOCAL";
@@ -176,6 +193,7 @@ export async function triggerMonitorScan(monitorId: string): Promise<void> {
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,
   };
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   // A monitor has no platform of its own, so re-scan as the platform this target was last
   // scanned as — without it every monitored re-scan ran as "Other" and was graded on a

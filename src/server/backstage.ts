@@ -403,6 +403,12 @@ export async function updateLeaveRequest(
   if (existing.status !== "PENDING" && !canApproveBackstage(user)) {
     throw new ForbiddenError("Cannot edit a resolved leave request");
   }
+  // Amending resolved leave is an approver's power over OTHER people's leave. Used on your
+  // own approved leave it would extend it without anyone signing the new dates off. The same
+  // line as approving: Admins may (often nobody sits above them), other approvers may not.
+  if (existing.status !== "PENDING" && existing.userId === user.id && !isAtLeast(user.role, "ADMIN")) {
+    throw new ForbiddenError("Cannot change your own leave once it has been decided");
+  }
 
   const row = await prisma.leaveRequest.update({
     where: { id },

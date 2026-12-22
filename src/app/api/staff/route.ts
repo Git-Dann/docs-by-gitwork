@@ -10,7 +10,7 @@
 import { z } from "zod";
 import { apiOk, fromError } from "@/lib/api-response";
 import { ForbiddenError, assertCan, canEditStaffDirectory, canManageCode, canViewStaff, requireAuthedUser } from "@/server/auth/effective-user";
-import { createStaffRecord, listStaff } from "@/server/staff";
+import { assertMayAppointManager, createStaffRecord, listStaff } from "@/server/staff";
 import { EMPLOYMENT_TYPES } from "@/lib/staff";
 
 export const dynamic = "force-dynamic";
@@ -51,6 +51,7 @@ export async function POST(request: Request) {
     if (input.isDeveloper && !canManageCode(user)) {
       throw new ForbiddenError("Marking someone a developer needs Edit staff records");
     }
+    await assertMayAppointManager(user, input.managerRecordId);
     return apiOk(await createStaffRecord(user.workspaceId, input), { status: 201 });
   } catch (error) {
     return fromError(error);

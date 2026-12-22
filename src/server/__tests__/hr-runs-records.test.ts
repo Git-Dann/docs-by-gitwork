@@ -22,6 +22,8 @@ vi.mock("@/server/staff", () => ({
     return { recordId: "r-new" };
   }),
   listStaff: vi.fn(async () => ({ people: [] })),
+  // Tested on its own in staff-appoint-manager.test.ts.
+  assertMayAppointManager: vi.fn(async () => undefined),
 }));
 vi.mock("@/server/hr/profile", () => ({ deleteRecord: vi.fn(), getStaffProfile: vi.fn() }));
 vi.mock("@/server/audit-log", () => ({ recordAuditEntry: vi.fn() }));

@@ -12,6 +12,7 @@ import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { requireSupportClient, requireSupportRow } from "@/server/support-scope";
 import { assertAiBudget } from "@/server/ai-budget-gate";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -45,6 +46,7 @@ export async function POST(
       apiKey = readSecret(workspace.openaiApiKey) ?? "local";
       model = workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL;
       baseUrl = workspace.localLlmUrl ?? "http://localhost:11434/v1";
+      await assertSafeAiBaseUrl({ provider, baseUrl }, workspace.id);
     } else {
       apiKey = aiKeyFor("ANTHROPIC", workspace, "env");
       model = workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC;

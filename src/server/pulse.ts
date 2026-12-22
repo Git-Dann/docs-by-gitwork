@@ -1,4 +1,5 @@
 import type { CodeHealthReport } from "@/types/code-health";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 import { enrichCodeHealth } from "@/server/code-health/enrich";
 import { NotFoundError, canSeeAllClients, type EffectiveUser, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { Prisma } from "@prisma/client";
@@ -834,6 +835,7 @@ export async function createPulseScanRecord(input: {
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,
   };
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   // A store link decides the platform: an App Store link is an iOS app and a Google
   // Play link an Android app, whatever the picker was left on (it defaults to "Web
@@ -931,6 +933,7 @@ export async function retryPulseScan(scanId: string): Promise<{
              p === "LOCAL" ? (workspace.localLlmUrl ?? "http://localhost:11434/v1") :
              null,
   };
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   // Delete old checks so they get recreated cleanly
   await prisma.pulseScanCheck.deleteMany({ where: { scanId } });
@@ -995,6 +998,7 @@ export async function reanalysePulseScan(
            : p === "LOCAL"  ? (workspace.localLlmUrl ?? "http://localhost:11434/v1")
            : null,
   };
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   const healthScore = existing.healthScore ?? 0;
   const techStack = asJson<string[]>(existing.techStack, []);

@@ -4,6 +4,7 @@ import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/au
 import { deleteInsightBoard, updateInsightBoard } from "@/server/wiki-insights";
 import { boardSchema } from "@/server/validators";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 /** Replaces the board's meta AND its whole content — see the note in wiki-insights.ts. */
 export async function PATCH(
@@ -13,6 +14,7 @@ export async function PATCH(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "edit an insight board");
     const { slug, boardId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const body = boardSchema.parse(await req.json());
@@ -31,6 +33,7 @@ export async function DELETE(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "delete an insight board");
     const { slug, boardId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const ok = await deleteInsightBoard(clientId, boardId);

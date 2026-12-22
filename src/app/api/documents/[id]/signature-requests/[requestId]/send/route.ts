@@ -13,7 +13,7 @@ import { proposalInclude, serializeProposal } from "@/server/proposals";
 import { revokeSignatureRequest, sendSignatureRequest } from "@/server/signatures";
 import { notifyDocumentEvent } from "@/server/slack-notify";
 import { requireDocumentInWorkspace, requireRowOfDocument } from "@/server/documents-scope";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { getEffectiveUserOrNull, assertCan, canShareDocs } from "@/server/auth/effective-user";
 
 interface RouteContext {
   params: Promise<{ id: string; requestId: string }>;
@@ -22,7 +22,9 @@ interface RouteContext {
 export async function POST(request: NextRequest, context: RouteContext) {
   try {
     const { id, requestId } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const actor = await getEffectiveUserOrNull(request);
+    assertCan(actor, canShareDocs, "send documents for signature");
+    await requireDocumentInWorkspace(id, actor);
     await requireRowOfDocument("signatureRequest", requestId, id);
 
     // Freeze a snapshot of the document at send-time so subsequent edits don't change what
@@ -68,7 +70,9 @@ export async function POST(request: NextRequest, context: RouteContext) {
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
     const { id, requestId } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const actor = await getEffectiveUserOrNull(request);
+    assertCan(actor, canShareDocs, "revoke a signature request");
+    await requireDocumentInWorkspace(id, actor);
     await requireRowOfDocument("signatureRequest", requestId, id);
     const revoked = await revokeSignatureRequest(requestId);
     return apiOk({ request: revoked });

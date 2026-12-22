@@ -33,6 +33,7 @@ import {
   requireAuthedUser,
 } from "@/server/auth/effective-user";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter, assertClientReader } from "@/server/client-write-access";
 
 export const dynamic = "force-dynamic";
 
@@ -42,6 +43,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "view intake keys");
     const { slug } = await params;
+    await assertClientReader(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     return apiOk({ keys: await listIntakeKeys(clientId) });
@@ -56,6 +58,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     // Recorded so there's an answer to "who issued this key" later.
     const user = await requireAuthedUser(req);
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const { name } = mintSchema.parse(await req.json());
@@ -71,6 +74,7 @@ export async function DELETE(req: NextRequest, { params }: { params: Promise<{ s
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "revoke an intake key");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const id = req.nextUrl.searchParams.get("id");

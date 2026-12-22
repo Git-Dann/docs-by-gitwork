@@ -57,7 +57,8 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
         workspaceId,
         // An archived document is withdrawn: it's how a recorded deal is taken out.
         archivedAt: null,
-        status: { not: "ARCHIVED" },
+        // Declined after it was accepted is not won (older rows may still carry acceptedAt).
+        status: { notIn: ["ARCHIVED", "DECLINED"] },
         costLineItems: { some: {} },
         OR: [
           { acceptedAt: { gte: twoYearsAgo } },
