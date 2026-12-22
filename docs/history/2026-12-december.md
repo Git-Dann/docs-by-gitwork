@@ -8510,6 +8510,25 @@ the infrastructure.
     Gmail replies went to a display name with no address and failed; mail from
     `nosupport@acme.com` counted as our own; a webhook without an id opened a new conversation on
     every re-delivery; IMAP read any size of message into memory (over 10 MB is skipped now).
+32. **API routes that checked nothing themselves.** The middleware checks that there is a caller
+    and that the *business* has the module, never that the *person* may use it, so each `/api`
+    handler must gate itself. A sweep of all 838 route files found these gaps, each now given the
+    check its sibling route already had:
+    - `documents/[id]/pull-support-data` pulled any Care client's figures, even another
+      business's, into a document.
+    - `GET /api/documents/[id]` (and its snapshot, version, file and deck reads) skipped the
+      doc-type gate and cost blanking, so a developer could open an MSA by id. It reads through
+      `loadDocumentForViewer` like `/api/proposals/[id]` now.
+    - A document's activity showed viewers' IP addresses to anyone who could open it; AI apply
+      and re-sending signing emails had no permission check; templates listed admin types.
+    - Launchpad file downloads, a client's board, course requests, mentionables and links answered
+      anyone signed in, whatever their clients.
+    - Three more Backstage reads answered guests; the Pulse pricing config and every client's
+      brand colours answered any member.
+    - **MCP:** `share_document` (and `export_document`'s share link) didn't need `docs.share`;
+      `get_document` returned costs to people who can't see them; `list_monitors` gave guests
+      heartbeat ping URLs (a credential); `list_members` answered guests; `list_documents` didn't
+      need Docs.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.

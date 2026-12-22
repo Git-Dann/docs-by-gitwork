@@ -5,7 +5,7 @@ import { emailBrandFor, renderSignatureRequestEmailHtml } from "@/server/email-t
 import { sendSmtpEmail } from "@/server/smtp";
 import { sendWorkspaceEmail } from "@/server/email";
 import { loadWorkspaceBrand } from "@/server/workspace-identity";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canShareDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { originFrom } from "@/lib/request-origin";
 import { z } from "zod";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
@@ -22,9 +22,12 @@ export async function POST(
 ) {
   try {
     const { id: documentId } = await params;
-    await requireDocumentInWorkspace(documentId, await getEffectiveUserOrNull(req));
-    const body = sendEmailSchema.parse(await req.json());
     const user = await getEffectiveUserOrNull(req);
+    // Emailing a signer the signing link sends the document out: the same right as creating the
+    // signature request (signature-requests POST) or sharing it (§430).
+    assertCan(user, canShareDocs, "send documents for signature");
+    await requireDocumentInWorkspace(documentId, user);
+    const body = sendEmailSchema.parse(await req.json());
 
     // 1. Fetch document and workspace
     const doc = await prisma.document.findUnique({

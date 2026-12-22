@@ -8,8 +8,11 @@ vi.mock("@/server/auth/effective-user", () => ({
   canViewCosts: (u: { permissions: string[] }) => u.permissions.includes("docs.viewCosts"),
 }));
 vi.mock("@/server/documents-scope", () => ({
-  requireDocumentInWorkspace: vi.fn(async () => undefined),
   requireRowOfDocument: vi.fn(async () => undefined),
+}));
+// Workspace, visibility and doc type (§430) are proved in documents/[id]/__tests__/read-gates.
+vi.mock("@/server/documents-load", () => ({
+  requireViewableDocument: vi.fn(async () => ({ id: "d", documentType: "PROPOSAL" })),
 }));
 vi.mock("@/server/proposals", () => ({
   blankCostingData: (d: Record<string, unknown>) => ({ ...d, paymentSchedule: [], teamAllocations: [] }),

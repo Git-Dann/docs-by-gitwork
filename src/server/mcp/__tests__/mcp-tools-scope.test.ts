@@ -94,6 +94,12 @@ describe("list_members", () => {
     expect(res.content[0].text).toContain("Nasir");
   });
 
+  it("refuses an external role, as GET /api/team/members does (§430)", async () => {
+    const guest = { ...developer, role: "GUEST" } as unknown as EffectiveUser;
+    await expect(call("list_members", {}, guest)).rejects.toThrow(/Gitwork team/);
+    expect(store.memberWhere).toBeNull();
+  });
+
   it("includes email for an Admin", async () => {
     const res = await call("list_members", {}, admin);
     expect(res.content[0].text).toContain("nasir@gitwork.co.uk");
@@ -149,6 +155,12 @@ describe("list_documents", () => {
         },
       ],
     });
+  });
+
+  it("needs Docs itself, as GET /api/proposals does (§430)", async () => {
+    const noDocs = { ...developer, permissions: ["clients"] } as unknown as EffectiveUser;
+    await expect(call("list_documents", {}, noDocs)).rejects.toThrow(/view documents/);
+    expect(store.docWhere).toBeNull();
   });
 
   it("does not narrow a Super Admin", async () => {

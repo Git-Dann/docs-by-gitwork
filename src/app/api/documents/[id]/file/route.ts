@@ -18,6 +18,7 @@ import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { MAX_PRESS_BYTES } from "@/server/documents/press-body";
 import { prisma } from "@/lib/prisma";
 import {
+  allowedDocTypesForUser,
   assertCan,
   canManageDocs,
   getEffectiveUserOrNull,
@@ -39,13 +40,17 @@ interface RouteContext {
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
-    await requireDocumentInWorkspace(id, await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    await requireDocumentInWorkspace(id, user);
 
     const document = await prisma.document.findUnique({
       where: { id },
       select: { id: true, title: true, documentType: true, pressDoc: true },
     });
-    if (!document) return apiError("Document not found", 404);
+    // Type gate (§430): the same one the editor's own read applies, so this can't be a side door.
+    if (!document || (user && !allowedDocTypesForUser(user).includes(document.documentType))) {
+      return apiError("Document not found", 404);
+    }
 
     if (document.documentType === "PRESS") {
       const version = pressVersion(document.pressDoc);

@@ -41,7 +41,15 @@ vi.mock("@/server/wiki-monitor-board", () => ({
   })),
 }));
 
-import { buildMonitorTools } from "@/server/mcp/monitor-tools";
+const access = vi.hoisted(() => ({ allowed: new Set<string>(["c1"]), checked: [] as string[] }));
+vi.mock("@/server/client-assignments", () => ({
+  assertClientAccess: vi.fn(async (_u: unknown, clientId: string) => {
+    access.checked.push(clientId);
+    if (!access.allowed.has(clientId)) throw new Error("You don't have access to this client.");
+  }),
+}));
+
+import { assertMonitorWriterFor, buildMonitorTools } from "@/server/mcp/monitor-tools";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 
 const textResult = (payload: unknown, summary?: string) => ({
@@ -58,6 +66,8 @@ const user = (over: Partial<EffectiveUser> = {}): EffectiveUser => ({
 const text = (r: { content: { text: string }[] }) => r.content[0].text;
 
 beforeEach(() => {
+  access.allowed = new Set(["c1"]);
+  access.checked = [];
   state.updates = [];
   state.monitors = [
     { id: "p", name: "API", environment: "production" },
@@ -103,5 +113,29 @@ describe("addressing a monitor", () => {
     await expect(
       tool("delete_monitor").handler(user({ role: "DEVELOPER", permissions: [] }), { client: "fellas", monitor: "p" }),
     ).rejects.toThrow();
+  });
+});
+
+describe("monitor writers, as assertMonitorWriter decides for the REST routes (§430)", () => {
+  it.each(["update_monitor", "check_monitor", "delete_monitor"])("%s refuses an external role", async (name) => {
+    const guest = user({ role: "GUEST", permissions: ["clients.manage"] });
+    await expect(tool(name).handler(guest, { client: "fellas", monitor: "p", enabled: false })).rejects.toThrow(
+      /can't change monitors/,
+    );
+    expect(state.updates).toEqual([]);
+  });
+
+  it.each(["update_monitor", "check_monitor", "delete_monitor"])("%s checks the caller may work on the client", async (name) => {
+    access.allowed = new Set();
+    await expect(tool(name).handler(user(), { client: "fellas", monitor: "p", enabled: false })).rejects.toThrow(
+      /access to this client/,
+    );
+    expect(access.checked).toEqual(["c1"]);
+    expect(state.updates).toEqual([]);
+  });
+
+  it("the shared check passes a team member on their client", async () => {
+    await expect(assertMonitorWriterFor(user({ role: "DEVELOPER" }), "c1")).resolves.toBeUndefined();
+    await expect(assertMonitorWriterFor(user({ role: "GUEST" }), "c1")).rejects.toThrow(/can't change monitors/);
   });
 });

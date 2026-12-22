@@ -10,7 +10,8 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { getDocumentVersion } from "@/server/document-versions";
-import { requireDocumentInWorkspace, requireRowOfDocument } from "@/server/documents-scope";
+import { requireRowOfDocument } from "@/server/documents-scope";
+import { requireViewableDocument } from "@/server/documents-load";
 import { canViewCosts, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { blankCostingData } from "@/server/proposals";
 
@@ -34,7 +35,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id, versionId } = await context.params;
     const actor = await getEffectiveUserOrNull(request);
-    await requireDocumentInWorkspace(id, actor);
+    // Workspace, visibility and doc type (§430): a version is the document, so the same gates.
+    await requireViewableDocument(id, actor);
     await requireRowOfDocument("version", versionId, id);
     const version = await getDocumentVersion(versionId);
     if (!version) return apiError("Version not found", 404);

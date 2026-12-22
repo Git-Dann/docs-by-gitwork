@@ -45,6 +45,7 @@ import { seedAccountUserWhere } from "@/server/seed-accounts";
 import { canReachDocument, documentScopeWhere } from "@/server/mcp/document-scope";
 import {
   assertCan,
+  assertInternal,
   allowedDocTypesForUser,
   canManageClients,
   canManageCode,
@@ -55,6 +56,7 @@ import {
   canManageSupport,
   canSeeAllClients,
   canViewClientFinancials,
+  canViewDocs,
   ForbiddenError,
   UnauthorizedError,
 } from "@/server/auth/effective-user";
@@ -126,7 +128,7 @@ import {
 import { listConversations, listSupportClients } from "@/server/support";
 import { createMonitor, loadWikiMonitors } from "@/server/wiki-monitors";
 import { MONITOR_ENVIRONMENT_VALUES } from "@/lib/monitor-environment";
-import { buildMonitorTools } from "./monitor-tools";
+import { assertMonitorWriterFor, buildMonitorTools } from "./monitor-tools";
 import { buildRequestTools } from "./request-tools";
 import { buildResourceUpdateTools } from "./resource-update-tools";
 import { buildWikiContentTools } from "./wiki-content-tools";
@@ -1423,6 +1425,7 @@ const TOOLS: ToolDef[] = [
       assertCan(user, canManageClients, "add monitors");
       const parsed = addMonitorSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
+      await assertMonitorWriterFor(user, resolved.id); // as POST /api/clients/[slug]/wiki/monitors (§430)
       const monitor = await createMonitor(resolved.id, {
         name: parsed.name,
         type: parsed.type as WikiMonitorType,
@@ -1461,6 +1464,9 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       const parsed = listMonitorsSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
+      // Heartbeat ping URLs are credentials: the list is for monitor writers only, as the REST GET
+      // decides (§430). A guest who could resolve the client used to get every ping URL.
+      await assertMonitorWriterFor(user, resolved.id);
       const section = await loadWikiMonitors(resolved.id);
       return textResult(
         section,
@@ -3030,6 +3036,8 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     handler: async (user) => {
+      // The team list is internal, as GET /api/team/members decides with assertInternal (§430).
+      assertInternal(user);
       // Active members only — an archived person can't be assigned anything — and email only
       // for Admins: picking an assignee needs a name, not everyone's address.
       const members = await prisma.workspaceMember.findMany({
@@ -3978,6 +3986,8 @@ const TOOLS: ToolDef[] = [
       additionalProperties: false,
     },
     handler: async (user, args) => {
+      // Docs itself, as GET /api/proposals checks before listing anything (§430).
+      assertCan(user, canViewDocs, "view documents");
       const parsed = listDocumentsSchema.parse(args);
       const allowed = allowedDocTypesForUser(user);
       const allowedSet = new Set<string>(allowed);

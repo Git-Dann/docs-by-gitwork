@@ -1,7 +1,12 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import {
+  allowedDocTypesForUser,
+  assertCan,
+  canViewDocs,
+  getEffectiveUserOrNull,
+} from "@/server/auth/effective-user";
 import { docsWorkspaceId, templateVisibleWhere } from "@/server/documents-scope";
 
 /**
@@ -15,13 +20,20 @@ import { docsWorkspaceId, templateVisibleWhere } from "@/server/documents-scope"
  */
 export async function GET(request: NextRequest) {
   try {
-    const workspaceId = await docsWorkspaceId(await getEffectiveUserOrNull(request));
+    const user = await getEffectiveUserOrNull(request);
+    // Docs' read permission, and only the document types the caller may open (§430), as the
+    // document list applies them: a template is the body of a contract.
+    assertCan(user, canViewDocs, "view documents");
+    const workspaceId = await docsWorkspaceId(user);
     const typeFilter = request.nextUrl.searchParams.get("documentType");
 
     const templates = await prisma.documentTemplate.findMany({
       where: {
-        ...templateVisibleWhere(workspaceId),
-        ...(typeFilter ? { documentType: typeFilter as never } : {}),
+        AND: [
+          templateVisibleWhere(workspaceId),
+          { documentType: { in: allowedDocTypesForUser(user) } },
+          ...(typeFilter ? [{ documentType: typeFilter as never }] : []),
+        ],
       },
       orderBy: [{ documentType: "asc" }, { isDefault: "desc" }, { updatedAt: "desc" }],
       include: {

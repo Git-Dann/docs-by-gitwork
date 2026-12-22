@@ -316,8 +316,6 @@ const VERDICTS: Record<string, string> = {
     "The workspace's document defaults (preparedBy, confidentiality). Scoped to the caller's workspace, and every member writing a document needs them.",
   "GET workspace/pulse-embed/route.ts":
     "Reads the embed's own configuration for the caller's workspace. The PATCH beside it is Admin-gated; reading which checks the public widget shows is not a secret.",
-  "GET workspace/pulse-pricing/route.ts":
-    "The same, for the embed's pricing copy. Scoped to the caller's workspace; the PATCH is gated.",
   "GET codeclear/tech-stacks/route.ts":
     "A global technology-name catalogue (React, Swift). No workspaceId on the model, no customer data in it, and the POST beside it is Admin-gated.",
 
