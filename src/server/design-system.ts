@@ -241,8 +241,15 @@ export async function getPublicDesignSystem(token: string): Promise<PublicDesign
  * `cssVariables`. Emits colour/spacing/radius/shadow/font custom properties.
  */
 export function buildCssVariables(tokens: DesignTokens): string {
-  const slugify = (s: string) =>
-    s.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  // Hyphens trimmed by index, not `/^-+|-+$/`, which is polynomial on a long run of them (§430).
+  const slugify = (s: string) => {
+    const dashed = s.toLowerCase().replace(/[^a-z0-9]+/g, "-");
+    let start = 0;
+    let end = dashed.length;
+    while (start < end && dashed[start] === "-") start++;
+    while (end > start && dashed[end - 1] === "-") end--;
+    return dashed.slice(start, end);
+  };
   const lines: string[] = [":root {"];
   const push = (k: string, v: string) => lines.push(`  ${k}: ${v};`);
 
