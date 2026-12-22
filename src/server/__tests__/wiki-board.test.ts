@@ -539,7 +539,7 @@ describe("the client's copy of the board", () => {
     expect(forPublicBoard(board([devTask], false)).lanes[0].groups).toEqual([]);
   });
 
-  it("with Show all tasks on, a dev task goes as its title, column and people — nothing else", () => {
+  it("with Show all tasks on, a dev task goes as its title, column, people and criteria — nothing else", () => {
     const out = forPublicBoard(board([featureCard, devTask], true));
     const dev = out.lanes[0].groups[0].cards.find((c) => c.id === "d")!;
     expect(dev).toMatchObject({ title: "Backend: rounds endpoint", laneKey: "BACKLOG", people: ["Hassaan B."] });
@@ -548,6 +548,17 @@ describe("the client's copy of the board", () => {
     expect(JSON.stringify(out)).not.toContain("secret step");
     // The product card keeps everything.
     expect(out.lanes[0].groups[0].cards.find((c) => c.id === "f")).toMatchObject({ description: "Spec", feedbackCount: 2, signOff: "approved" });
+  });
+
+  it("carries the acceptance criteria for the Timeline's card (§433), a dev task's too, but never a dev task's notes", () => {
+    const f = { ...featureCard, acceptanceCriteria: "- Bags sort by date" };
+    const d = { ...devTask, acceptanceCriteria: "- Returns 200 with rounds" };
+    const out = forPublicBoard(board([f, d], true)).lanes[0].groups[0].cards;
+    expect(out.find((c) => c.id === "f")?.acceptanceCriteria).toBe("- Bags sort by date");
+    expect(out.find((c) => c.id === "d")).toMatchObject({ acceptanceCriteria: "- Returns 200 with rounds", description: null });
+    expect(JSON.stringify(out)).not.toContain("INTERNAL");
+    // With dev tasks hidden, the client gets none of theirs, criteria included.
+    expect(JSON.stringify(forPublicBoard(board([f, d], false)))).not.toContain("Returns 200");
   });
 
   it("a card the client added keeps its detail even without a type", () => {

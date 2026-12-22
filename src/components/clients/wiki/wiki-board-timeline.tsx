@@ -19,7 +19,7 @@
  * src/lib/wiki-board-timeline.ts.
  */
 
-import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type MouseEvent as ReactMouseEvent, type ReactNode } from "react";
 import { BugAntIcon, CalendarDaysIcon, CheckIcon, ChevronRightIcon, ExclamationTriangleIcon, EyeIcon, EyeSlashIcon } from "@heroicons/react/24/outline";
 import { Popover, PopoverButton, PopoverPanel } from "@headlessui/react";
 import { DndContext, KeyboardSensor, PointerSensor, useDraggable, useDroppable, useSensor, useSensors, type DragEndEvent } from "@dnd-kit/core";
@@ -53,6 +53,10 @@ import type { BoardReleaseForm } from "@/hooks/use-wiki-board";
 import { SIGN_OFF_LABELS } from "@/lib/wiki-board";
 import { STAGE_LABEL } from "@/lib/wiki-request-stage";
 import type { WikiBoardCard, WikiBoardRelease, WikiBoardRequest } from "@/types/wiki-board";
+import { TimelineCardPeek, type PeekAnchor, type TimelinePeek } from "@/components/clients/wiki/wiki-board-timeline-peek";
+
+/** Show a card's details (§433): pointed at (`pinned` false) or clicked (true). Null clears a pointed-at one. */
+type PeekFn = (card: WikiBoardCard, release: WikiBoardRelease | null, behind: boolean, anchor: PeekAnchor | null, pinned: boolean) => void;
 
 /** The sign-off chip on a Timeline row, short to fit (§234). */
 const SIGN_OFF_SHORT = { approved: "Approved", go_ahead: "Go ahead", changes_requested: "Changes" } as const;
@@ -168,6 +172,15 @@ export function WikiBoardTimeline({
   const [onlyBehind, setOnlyBehind] = useState(false);
   // Approved cards are signed off, so they're out of the way unless asked for.
   const [showApproved, setShowApproved] = useState(false);
+  // A task's card (§433): shown while a bar is pointed at, kept open when a task is clicked.
+  const [peek, setPeek] = useState<TimelinePeek | null>(null);
+  const onPeek: PeekFn = (card, release, behind, anchor, pinned) =>
+    setPeek((cur) => {
+      if (!anchor) return cur && !cur.pinned ? null : cur; // the pointer left a bar: a kept card stays
+      if (!pinned && cur?.pinned) return cur; // pointing elsewhere doesn't replace a kept card
+      return { card, release, behind, anchor, pinned };
+    });
+  const closePeek = () => setPeek(null);
   const approvedOpen = useMemo(() => approvedOpenByRelease(cards), [cards]);
   const stateOf = (r: WikiBoardRelease) => releaseState(r, today, approvedOpen.get(r.id) ?? 0);
   const counts = useMemo(() => timelineCounts(cards, releases, today), [cards, releases, today]);
@@ -436,8 +449,8 @@ export function WikiBoardTimeline({
                     card={row.card}
                     nested={row.nested}
                     behind={cardBehind(row.card, row.release, today)}
-                    readOnly={readOnly(row.card)}
-                    onOpen={onOpen}
+                    release={row.release}
+                    onPeek={onPeek}
                     draggable={canMove(row.card)}
                     onHide={editing.onHideCard && editing.canHideCard?.(row.card) ? editing.onHideCard : undefined}
                   />
@@ -496,8 +509,7 @@ export function WikiBoardTimeline({
                     behind={cardBehind(row.card, row.release, today)}
                     range={range}
                     scale={scale}
-                    readOnly={readOnly(row.card)}
-                    onOpen={onOpen}
+                    onPeek={onPeek}
                   />
                 ),
               )}
@@ -505,6 +517,7 @@ export function WikiBoardTimeline({
           </div>
         </div>
       </DndContext>
+      {peek ? <TimelineCardPeek peek={peek} onClose={closePeek} onOpen={readOnly(peek.card) ? undefined : onOpen} /> : null}
       <p className="text-[12px] text-[var(--text-4)]">
         Each card runs for its release&rsquo;s dates. A red release has passed its end date with cards still waiting (approved cards don&rsquo;t count).
         {editing.onSaveRelease ? " Change a release with the calendar beside its name." : ""}
@@ -548,16 +561,17 @@ function RailCard({
   card,
   nested,
   behind,
-  readOnly,
-  onOpen,
+  release,
+  onPeek,
   draggable,
   onHide,
 }: {
   card: WikiBoardCard;
   nested: boolean;
   behind: boolean;
-  readOnly: boolean;
-  onOpen: (id: string) => void;
+  release: WikiBoardRelease | null;
+  /** Clicking the name opens its card (§433); "Open card" there opens the full detail. */
+  onPeek: PeekFn;
   draggable: boolean;
   onHide?: (card: WikiBoardCard, hidden: boolean) => Promise<void>;
 }) {
@@ -605,21 +619,22 @@ function RailCard({
       style={{ height: ROW_H }}
       data-timeline-card={card.id}
     >
-      {readOnly ? (
-        <div className={cls} title={tip} {...(draggable ? { ...attributes, ...listeners } : {})}>
-          {inner}
-        </div>
-      ) : (
-        <button
-          type="button"
-          className={cn(cls, "hover:bg-[var(--surface-1)]", draggable && "cursor-grab active:cursor-grabbing")}
-          title={tip}
-          onClick={() => onOpen(card.id)}
-          {...(draggable ? { ...attributes, ...listeners } : {})}
-        >
-          {inner}
-        </button>
-      )}
+      {/* Every task opens its card, the team's dev tasks too: the card says what the client
+          may know, and only cards the viewer may open offer "Open card" (§433). */}
+      <button
+        type="button"
+        className={cn(cls, "hover:bg-[var(--surface-1)]", draggable && "cursor-grab active:cursor-grabbing")}
+        aria-label={tip}
+        aria-haspopup="dialog"
+        data-timeline-card-open
+        onClick={(e) => {
+          const r = e.currentTarget.getBoundingClientRect();
+          onPeek(card, release, behind, { x: r.left + Math.min(r.width, 340) / 2, top: r.top, bottom: r.bottom }, true);
+        }}
+        {...(draggable ? { ...attributes, ...listeners } : {})}
+      >
+        {inner}
+      </button>
       {onHide ? (
         <button
           type="button"
@@ -706,16 +721,15 @@ function CardRow({
   behind,
   range,
   scale,
-  readOnly,
-  onOpen,
+  onPeek,
 }: {
   card: WikiBoardCard;
   release: WikiBoardRelease | null;
   behind: boolean;
   range: { start: number; end: number };
   scale: TimelineScale;
-  readOnly: boolean;
-  onOpen: (id: string) => void;
+  /** Pointing at the bar shows its card; clicking keeps it open (§433). */
+  onPeek: PeekFn;
 }) {
   const span = release ? spanX(release.startDate, release.endDate, range, scale) : null;
   const t = typeKey(card);
@@ -739,29 +753,34 @@ function CardRow({
   return (
     <div className="relative border-b border-[var(--border-2)]" style={{ height: ROW_H }}>
       {span ? (
-        readOnly ? (
-          <div className={cls} style={{ left: span.x, width: span.width }} title={tip} data-timeline-card-behind={behind || undefined}>
-            {mark}
-            <span className="truncate">{span.width >= 60 ? card.title : ""}</span>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={cn(cls, "text-left hover:brightness-95")}
-            style={{ left: span.x, width: span.width }}
-            title={tip}
-            onClick={() => onOpen(card.id)}
-            data-timeline-card-behind={behind || undefined}
-          >
-            {mark}
-            <span className="truncate">{span.width >= 60 ? card.title : ""}</span>
-          </button>
-        )
+        // No `title`: the card replaces the browser's one-line tooltip, which drew on top of it.
+        <button
+          type="button"
+          className={cn(cls, "text-left hover:brightness-95")}
+          style={{ left: span.x, width: span.width }}
+          aria-label={tip}
+          aria-haspopup="dialog"
+          data-full-text={card.title}
+          data-timeline-card-bar={card.id}
+          onMouseEnter={(e) => onPeek(card, release, behind, pointer(e), false)}
+          onMouseLeave={() => onPeek(card, release, behind, null, false)}
+          onClick={(e) => onPeek(card, release, behind, pointer(e), true)}
+          data-timeline-card-behind={behind || undefined}
+        >
+          {mark}
+          <span className="truncate">{span.width >= 60 ? card.title : ""}</span>
+        </button>
       ) : (
         <span className="absolute left-3 top-1/2 -translate-y-1/2 text-[11px] text-[var(--text-4)]">No dates yet</span>
       )}
     </div>
   );
+}
+
+/** Where a card opens from a bar: across from the pointer, above or below the bar. */
+function pointer(e: ReactMouseEvent<HTMLElement>): PeekAnchor {
+  const r = e.currentTarget.getBoundingClientRect();
+  return { x: e.clientX || r.left + r.width / 2, top: r.top, bottom: r.bottom };
 }
 
 /** Behind (red) or Done (green) beside a release's name. An open release needs no tag. */

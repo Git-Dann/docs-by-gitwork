@@ -37,6 +37,12 @@ export interface WikiBoardCard {
   feedbackCount: number;
   description: string | null;
   /**
+   * What "done" means for it (`Task.acceptanceCriteria`, markdown), shown on the Timeline's card
+   * (§433). Unlike the description it goes for the team's dev tasks too: it is the brief the work
+   * is checked against, not internal notes. Optional only for fixtures written before it existed.
+   */
+  acceptanceCriteria?: string | null;
+  /**
    * Its child tasks, in order. `isItem` marks a product SUB-ITEM (itemType "subitem" under a
    * top-level feature card): those open in the card popup and are edited there. The rest are the
    * team's checklist items, listed only; in the client's copy those carry no id (null).
