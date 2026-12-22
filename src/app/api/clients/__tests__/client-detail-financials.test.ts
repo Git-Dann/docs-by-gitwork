@@ -1,10 +1,10 @@
 /**
- * The client page's own endpoint keeps a client's money from people who can't see it (§428, §429).
+ * The client page's own endpoint keeps a client's money from people who can't see it (§428, §430).
  *
  * `GET /api/clients/[slug]` used to return the retainer, the lead value and the bank summary
  * (last four digits, currency) to anyone who could open the client, a developer assigned to it
  * included, while Portal's list blanked the same figures. §428 blanked the retainer and lead value
- * in the route; §429 added the bank summary and made `getDerivedClientDetail` blank them unless
+ * in the route; §430 added the bank summary and made `getDerivedClientDetail` blank them unless
  * asked. This drives the real route and the real `getDerivedClientDetail` over a stubbed Prisma.
  */
 import { NextRequest } from "next/server";
@@ -209,7 +209,7 @@ describe("getDerivedClientDetail and listDerivedClients fail closed", () => {
   });
 });
 
-describe("POST /api/clients/[slug]/bank needs the financials permission too (§429)", () => {
+describe("POST /api/clients/[slug]/bank needs the financials permission too (§430)", () => {
   const BANK = { accountHolder: "Fairway Club Ltd", sortCode: "12-34-56", accountNumber: "87654321", currency: "GBP" };
 
   beforeEach(() => {

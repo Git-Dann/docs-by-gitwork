@@ -237,6 +237,7 @@ import {
   decryptScraperConfig,
 } from "@/server/support-scraper-config";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { assertImapHostsPublic } from "@/server/support-channels/imap-hosts";
 
 export { SENSITIVE_SCRAPER_KEYS, encryptScraperConfig, decryptScraperConfig };
 
@@ -2241,6 +2242,10 @@ export async function createConnection(
     ingestFrom?: Date | string | null;
   },
 ): Promise<Connection> {
+  if (data.scraperConfig) {
+    const owner = await prisma.supportClient.findUnique({ where: { id: clientId }, select: { workspaceId: true } });
+    if (owner) await assertImapHostsPublic(data.scraperConfig as Record<string, unknown>, owner.workspaceId);
+  }
   const row = await prisma.accountConnection.create({
     data: {
       clientId,
@@ -2280,8 +2285,12 @@ export async function updateConnection(
   if (data.scraperConfig !== undefined) {
     const existing = await prisma.accountConnection.findUnique({
       where: { id: connId },
-      select: { scraperConfig: true },
+      select: { scraperConfig: true, client: { select: { workspaceId: true } } },
     });
+    // Only the hosts this update sets: changing the sync interval doesn't re-check the rest (§429).
+    if (existing) {
+      await assertImapHostsPublic(data.scraperConfig as Record<string, unknown>, existing.client.workspaceId);
+    }
     const merged = {
       ...(decryptScraperConfig(existing?.scraperConfig as Record<string, unknown> | null) ?? {}),
       ...(data.scraperConfig as Record<string, unknown>),

@@ -19,7 +19,7 @@ export const dynamic = "force-dynamic";
  *
  * Needs a signed-in person (the reveal is audit-logged against who looked), `clients.manage`,
  * access to this client, and `canViewClientFinancials`: the page only shows the Bank details
- * button to financial viewers, and the route asks the same (§429).
+ * button to financial viewers, and the route asks the same (§430).
  */
 export async function POST(
   request: NextRequest,

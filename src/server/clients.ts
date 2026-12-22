@@ -890,7 +890,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
             leadSource: c.leadSource,
             leadStage: c.leadStage,
             leadFollowUpAt: c.leadFollowUpAt ? c.leadFollowUpAt.toISOString() : null,
-            // A lead's value is money, gated like the retainer (§429).
+            // A lead's value is money, gated like the retainer (§430).
             leadValue: includeFinancials ? c.leadValue : null,
             leadValueCurrency: includeFinancials ? c.leadValueCurrency : null,
             resumeAt: c.resumeAt ? c.resumeAt.toISOString() : null,
@@ -1430,7 +1430,7 @@ export async function getDerivedClientDetail(
   options?: {
     /** Return the retainer, lead value and bank summary. The caller MUST have checked
      *  `canViewClientFinancials` first, as for `listDerivedClients`. Default false, so a new
-     *  caller gets the safe answer (§429). */
+     *  caller gets the safe answer (§430). */
     includeFinancials?: boolean;
   },
 ): Promise<ClientDetailRecord | null> {

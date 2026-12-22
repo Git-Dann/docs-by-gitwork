@@ -24,7 +24,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const viewer = await getEffectiveUserOrNull(request);
     // The viewer cuts the client's documents list to the ones they may see (§279). The
     // retainer, lead value and bank summary are money: they go only to people with
-    // clients.viewFinancials, as on Portal's list (null = trusted API-key caller) (§428, §429).
+    // clients.viewFinancials, as on Portal's list (null = trusted API-key caller) (§428, §430).
     const client = await getDerivedClientDetail(await workspaceIdForRequest(request), slug, viewer, {
       includeFinancials: !viewer || canViewClientFinancials(viewer),
     });
