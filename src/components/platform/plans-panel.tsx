@@ -27,6 +27,13 @@ const EMPTY: PlanDraft = {
   isDefault: false,
   priceMonthly: null,
   currency: "gbp",
+  public: false,
+  description: null,
+  features: [],
+  displayPrice: null,
+  requiresCard: true,
+  sortOrder: 0,
+  highlight: false,
 };
 
 /** The draft's problem in the server's own words, or null. */
@@ -54,8 +61,17 @@ function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: ()
           isDefault: plan.isDefault,
           priceMonthly: plan.priceMonthly,
           currency: plan.currency,
+          public: plan.public,
+          description: plan.description,
+          features: plan.features,
+          displayPrice: plan.displayPrice,
+          requiresCard: plan.requiresCard,
+          sortOrder: plan.sortOrder,
+          highlight: plan.highlight,
         },
   );
+  // One feature a line, as typed; trimmed and emptied lines dropped when it's read.
+  const [featuresText, setFeaturesText] = useState(plan === "new" ? "" : plan.features.join("\n"));
   // The price as typed ("15" or "15.00"); stored in pence. Blank is no price.
   const [priceText, setPriceText] = useState(
     plan !== "new" && plan.priceMonthly != null ? minorToDecimal(plan.priceMonthly, plan.currency) : "",
@@ -211,6 +227,69 @@ function PlanDialog({ plan, onClose }: { plan: PlatformPlan | "new"; onClose: ()
             ))}
           </ul>
         </fieldset>
+        <fieldset className="space-y-3 border-t border-[var(--border-3)] pt-4">
+          <legend className={label}>On the pricing page</legend>
+          <label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
+            <input type="checkbox" className="app-checkbox mt-0.5 shrink-0" checked={draft.public} onChange={(e) => set({ public: e.target.checked })} />
+            <span>Show on /pricing and in Settings &rarr; Billing</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
+            <input
+              type="checkbox"
+              className="app-checkbox mt-0.5 shrink-0"
+              checked={draft.requiresCard}
+              onChange={(e) => set({ requiresCard: e.target.checked })}
+            />
+            <span>Ask for a card at sign-up (Stripe Checkout). Off: a free trial with no card</span>
+          </label>
+          <label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
+            <input type="checkbox" className="app-checkbox mt-0.5 shrink-0" checked={draft.highlight} onChange={(e) => set({ highlight: e.target.checked })} />
+            <span>Mark as recommended</span>
+          </label>
+          <label className="block space-y-1.5">
+            <span className={label}>Description</span>
+            <input
+              className={field}
+              value={draft.description ?? ""}
+              maxLength={300}
+              placeholder="For small teams getting started"
+              onChange={(e) => set({ description: e.target.value || null })}
+            />
+          </label>
+          <label className="block space-y-1.5">
+            <span className={label}>Features (one a line)</span>
+            <textarea
+              className={cn(field, "min-h-[96px]")}
+              value={featuresText}
+              onChange={(e) => {
+                setFeaturesText(e.target.value);
+                set({ features: e.target.value.split("\n").map((l) => l.trim()).filter(Boolean) });
+              }}
+            />
+          </label>
+          <div className="grid gap-4 sm:grid-cols-[minmax(0,1fr)_120px]">
+            <label className="block space-y-1.5">
+              <span className={label}>Price as shown</span>
+              <input
+                className={field}
+                value={draft.displayPrice ?? ""}
+                maxLength={60}
+                placeholder="From the monthly price"
+                onChange={(e) => set({ displayPrice: e.target.value || null })}
+              />
+            </label>
+            <label className="block space-y-1.5">
+              <span className={label}>Order</span>
+              <input
+                className={field}
+                type="number"
+                inputMode="numeric"
+                value={draft.sortOrder}
+                onChange={(e) => set({ sortOrder: e.target.value === "" ? 0 : Number(e.target.value) })}
+              />
+            </label>
+          </div>
+        </fieldset>
         <label className="flex items-start gap-2 text-sm text-[var(--text-2)]">
           <input type="checkbox" className="app-checkbox mt-0.5 shrink-0" checked={draft.isDefault} onChange={(e) => set({ isDefault: e.target.checked })} />
           <span>Default for sign-ups (a new sign-up starts its trial on this plan)</span>
@@ -292,7 +371,7 @@ export function PlansPanelBody() {
                 <span className="font-mono text-[11px] text-[var(--text-4)]">
                   {p.priceModel === "PER_SEAT" ? "Per seat" : "Flat"}
                   {p.priceMonthly != null ? ` ${formatMinor(p.priceMonthly, p.currency)} a month` : ""} · {p.stripePriceId ?? "no price"} · {p.modules.length} modules ·{" "}
-                  {p.trialDays}-day trial{p.seatLimit ? ` · up to ${p.seatLimit} seats` : ""} · {p.workspaces} business
+                  {p.trialDays}-day trial{p.seatLimit ? ` · up to ${p.seatLimit} seats` : ""}{p.public ? (p.requiresCard ? " · on /pricing, card first" : " · on /pricing, no card") : ""} · {p.workspaces} business
                   {p.workspaces === 1 ? "" : "es"}
                 </span>
               </button>

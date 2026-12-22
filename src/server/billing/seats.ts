@@ -19,7 +19,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { seatLimitRefusal } from "@/lib/billing-rules";
+import { effectiveSeatLimit, seatLimitRefusal } from "@/lib/billing-rules";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 
 /** 409: the plan's seats are all taken. `fromError` maps the status. */
@@ -36,13 +36,20 @@ export async function countActiveSeats(workspaceId: string): Promise<number> {
   return prisma.workspaceMember.count({ where: { workspaceId, ...ACTIVE_MEMBER } });
 }
 
-/** The business's seat limit and how many are in use; `limit` null means none. */
+/**
+ * The business's seat limit and how many are in use; `limit` null means none. A LICENSED business
+ * with seats on its licence is held to those instead of the plan's (§422, `effectiveSeatLimit`).
+ */
 export async function seatUsage(workspaceId: string): Promise<{ limit: number | null; active: number }> {
-  const ws = await prisma.workspace.findUnique({ where: { id: workspaceId }, select: { slug: true, planId: true } });
+  const ws = await prisma.workspace.findUnique({
+    where: { id: workspaceId },
+    select: { slug: true, planId: true, billingStatus: true, billingSeats: true },
+  });
   if (!ws || ws.slug === HOME_WORKSPACE_SLUG || !ws.planId) return { limit: null, active: 0 };
   const plan = await prisma.plan.findUnique({ where: { id: ws.planId }, select: { seatLimit: true } });
-  if (plan?.seatLimit == null) return { limit: null, active: 0 };
-  return { limit: plan.seatLimit, active: await countActiveSeats(workspaceId) };
+  const limit = effectiveSeatLimit(ws.billingStatus, ws.billingSeats, plan?.seatLimit);
+  if (limit === null) return { limit: null, active: 0 };
+  return { limit, active: await countActiveSeats(workspaceId) };
 }
 
 /** The refusal for adding `adding` active members to this business, or null when they fit. */

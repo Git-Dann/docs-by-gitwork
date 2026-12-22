@@ -11,6 +11,7 @@ import type {
   LedgerTab,
   PaymentsOverview,
   PlatformCoupon,
+  PlatformLicence,
 } from "@/lib/payments-types";
 
 const ROOT = ["platform", "payments"] as const;
@@ -108,5 +109,40 @@ export function useArchiveCoupon() {
         body: JSON.stringify({ archived: true }),
       }),
     onSettled: () => void qc.invalidateQueries({ queryKey: ROOT }),
+  });
+}
+
+/** Licence codes (§422). */
+export function useLicences() {
+  return useQuery({
+    queryKey: [...ROOT, "licences"],
+    queryFn: () => apiFetch<{ licences: PlatformLicence[] }>("/api/platform/billing/licences"),
+  });
+}
+
+/** Make a batch of codes. The answer is the only time the codes are ever shown. */
+export function useCreateLicences() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async (draft: Record<string, unknown>) =>
+      apiFetch<{ codes: string[]; csv: string }>("/api/platform/billing/licences", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(draft),
+      }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: [...ROOT, "licences"] }),
+  });
+}
+
+export function useArchiveLicence() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) =>
+      apiFetch<{ archived: boolean }>(`/api/platform/billing/licences/${encodeURIComponent(id)}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ archived: true }),
+      }),
+    onSettled: () => void qc.invalidateQueries({ queryKey: [...ROOT, "licences"] }),
   });
 }

@@ -75,6 +75,8 @@ export interface BusinessBillingDetail {
     priceModel: "PER_SEAT" | "FLAT" | null;
     trialEndsAt: string | null;
     pastDueSince: string | null;
+    /** LICENSED only (§422). Null: for good. */
+    licensedUntil: string | null;
     billingSeats: number | null;
     stripeCustomerId: string | null;
     stripeSubscriptionId: string | null;
@@ -137,4 +139,22 @@ export interface PlatformCoupon {
   expiresAt: string | null;
   archivedAt: string | null;
   createdAt: string;
+}
+
+/** A licence code in Platform → Payments → Licences (§422). The code itself is never kept. */
+export interface PlatformLicence {
+  id: string;
+  codePrefix: string;
+  planId: string;
+  planName: string;
+  seats: number | null;
+  months: number | null;
+  maxRedemptions: number;
+  redemptions: number;
+  expiresAt: string | null;
+  note: string | null;
+  archivedAt: string | null;
+  createdAt: string;
+  /** The businesses that redeemed it, newest first. */
+  redeemedBy: { workspaceId: string; name: string; at: string }[];
 }

@@ -354,8 +354,11 @@ model Workspace {
   pastDueSince                DateTime?
   stripeCustomerId            String?
   stripeSubscriptionId        String?
-  /// Seats last sent to Stripe for a per-seat plan.
+  /// Seats last sent to Stripe for a per-seat plan. For a LICENSED business (§422), the seats its
+  /// licence code allows, which is then its seat limit.
   billingSeats                Int?
+  /// A LICENSED business's licence runs until here (§422). Null with LICENSED: for good.
+  licensedUntil               DateTime?
   /// Onboarding (CLAUDE.md §274). false for every workspace that existed before it, Gitwork
   /// included, so none of them ever sees the welcome page, its emails or the member panel.
   /// Set true only by createBusinessWorkspace (the public sign-up and Platform → Add business).
@@ -7112,6 +7115,9 @@ enum WorkspaceBillingStatus {
   ACTIVE
   PAST_DUE
   CANCELED
+  /// Paid for by a licence code (§422): full access until `Workspace.licensedUntil` (or for good
+  /// when that is null), then 14 days' grace, then read-only.
+  LICENSED
 }
 
 /// A plan businesses can be on (Platform → Plans, CLAUDE.md §272). Global, managed by
@@ -7133,9 +7139,64 @@ model Plan {
   currency      String         @default("gbp")
   /// The plan a public sign-up starts on. One at most, enforced in code (no unique, §2).
   isDefault     Boolean        @default(false)
+  /// Shown on /pricing and in Settings → Billing's plan picker (§422).
+  public        Boolean        @default(false)
+  /// One or two sentences under the name on /pricing.
+  description   String?
+  /// The bullet points on /pricing, in order.
+  features      String[]       @default([])
+  /// Free text that replaces the worked-out price on /pricing, like "£12 per person a month".
+  displayPrice  String?
+  /// Sign-up for this plan goes through Stripe Checkout (card first). False: the no-card trial.
+  requiresCard  Boolean        @default(true)
+  /// Left to right on /pricing, lowest first.
+  sortOrder     Int            @default(0)
+  /// Drawn as the recommended plan on /pricing.
+  highlight     Boolean        @default(false)
   archivedAt    DateTime?
   createdAt     DateTime       @default(now())
   updatedAt     DateTime       @updatedAt
+}
+
+/// A licence code (CLAUDE.md §422, docs/setup/licences.md): sold outside Stripe, for example on a
+/// marketplace, and redeemed at sign-up or in Settings → Billing for a plan without a card. Only
+/// the SHA-256 of the code is stored; the code itself is shown once, when it is made.
+/// Foundry's own, like Plan: it belongs to no business until it is redeemed.
+model LicenceCode {
+  id             String    @id @default(cuid())
+  /// SHA-256 of the normalised code (upper case, no spaces). One per code, enforced in code (no unique, §2).
+  codeHash       String
+  /// The first four characters after FNDY-, so a code can be recognised in a list.
+  codePrefix     String
+  planId         String
+  /// Seats the licence allows. Null: the plan's own seat limit.
+  seats          Int?
+  /// How long a redemption lasts. Null: for good.
+  months         Int?
+  maxRedemptions Int       @default(1)
+  redemptions    Int       @default(0)
+  /// The code can't be redeemed after this.
+  expiresAt      DateTime?
+  note           String?
+  createdById    String
+  archivedAt     DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@index([codeHash])
+  @@index([createdAt])
+}
+
+/// One use of a licence code by a business (§422).
+model LicenceRedemption {
+  id            String    @id @default(cuid())
+  codeId        String
+  workspaceId   String
+  redeemedById  String?
+  licensedUntil DateTime?
+  createdAt     DateTime  @default(now())
+
+  @@index([codeId])
+  @@index([workspaceId])
 }
 
 /// A Stripe webhook event already handled. The id is Stripe's own event id, so a retried

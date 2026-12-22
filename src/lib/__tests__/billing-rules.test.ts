@@ -141,6 +141,14 @@ describe("showsBilling, seats and plans", () => {
       isDefault: false,
       priceMonthly: null,
       currency: "gbp",
+      // §422: the pricing-page fields, off and empty unless set.
+      public: false,
+      description: null,
+      features: [],
+      displayPrice: null,
+      requiresCard: true,
+      sortOrder: 0,
+      highlight: false,
     });
     const bad = [
       { name: "x", priceModel: "PER_SEAT", modules: ["docs"] },

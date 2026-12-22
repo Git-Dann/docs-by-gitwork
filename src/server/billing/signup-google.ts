@@ -27,7 +27,9 @@ import { hashToken, looksLikeToken, newToken } from "@/server/integrations/token
 import { OAUTH_STATE_MINUTES, appBase } from "@/server/connections/oauth-state";
 import { GOOGLE_TIER1_SCOPES, businessGoogleClientConfigured, saveBusinessGoogle } from "@/server/google-business-oauth";
 import { signupEnabled } from "@/server/billing/config";
-import { SignupError, checkSignupIdentity, createSignupBusiness } from "@/server/billing/signup";
+import { SignupError, checkSignupIdentity, createSignupBusiness, termsFromPayload } from "@/server/billing/signup";
+import { getDefaultPlan } from "@/server/billing/plans";
+import { trialEndFrom, DEFAULT_TRIAL_DAYS } from "@/lib/billing-rules";
 import { TERMS_VERSION } from "@/lib/legal";
 
 export const SIGNUP_GOOGLE_PROVIDER = "signup-google";
@@ -172,17 +174,20 @@ export async function finishGoogleSignup(
   }
   const ownerName = who.name ?? who.email.split("@")[0];
   checkSignupIdentity({ businessName: payload.businessName, name: ownerName, email: who.email });
-  const made = await createSignupBusiness({
-    email: who.email,
-    ownerName,
-    businessName: payload.businessName,
-    passwordHash: null,
-    via: "signup-google",
+  const plan = await getDefaultPlan();
+  const made = await createSignupBusiness(
+    {
+      email: who.email,
+      ownerName,
+      businessName: payload.businessName,
+      passwordHash: null,
+      plan: plan ? { id: plan.id, modules: plan.modules } : null,
+      billing: { status: "TRIALING", trialEndsAt: trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS) },
+      via: "signup-google",
+      terms: termsFromPayload(payload, now),
+    },
     now,
-    terms: payload.termsVersion
-      ? { version: payload.termsVersion, acceptedAt: payload.termsAcceptedAt ? new Date(payload.termsAcceptedAt) : now }
-      : null,
-  });
+  );
   // Their Google is connected from the start (calendar, Drive copies), as Connect Google would.
   if (body.refresh_token) {
     await saveBusinessGoogle(made.userId, {

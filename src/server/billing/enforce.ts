@@ -21,6 +21,7 @@ export interface WorkspaceBillingState {
   billingStatus?: BillingStatus | string | null;
   trialEndsAt?: Date | string | null;
   pastDueSince?: Date | string | null;
+  licensedUntil?: Date | string | null;
   suspendedAt?: Date | string | null;
 }
 

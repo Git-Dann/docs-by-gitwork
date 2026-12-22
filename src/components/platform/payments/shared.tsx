@@ -14,6 +14,7 @@ export const BILLING_STATUS_LABEL: Record<string, string> = {
   ACTIVE: "Active",
   PAST_DUE: "Payment overdue",
   CANCELED: "Cancelled",
+  LICENSED: "Licensed",
 };
 
 type Tone = "blue" | "green" | "amber" | "red" | "neutral";
@@ -42,6 +43,7 @@ const STATUS_TONE: Record<string, Tone> = {
   draft: "neutral",
   pending: "neutral",
   TRIALING: "blue",
+  LICENSED: "green",
   COMPLIMENTARY: "neutral",
   void: "neutral",
   CANCELED: "neutral",

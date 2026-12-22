@@ -100,6 +100,7 @@ const BILLING_LABELS: Record<string, string> = {
   ACTIVE: "Active",
   PAST_DUE: "Payment overdue",
   CANCELED: "Cancelled",
+  LICENSED: "Licensed",
 };
 
 export function billingLabel(status: string): string {

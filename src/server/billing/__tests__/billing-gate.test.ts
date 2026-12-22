@@ -110,6 +110,38 @@ describe("a lapsed trial is read-only", () => {
   });
 });
 
+describe("a lapsed licence is read-only, with or without Stripe (§422)", () => {
+  beforeEach(() => {
+    state.workspace = { slug: "acme", billingStatus: "LICENSED", licensedUntil: new Date(Date.now() - 30 * 86_400_000) };
+  });
+
+  it("refuses a write with a 402, even while Stripe is off", async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    const err = await requireAuthedUser(post()).catch((e) => e);
+    expect(err).toBeInstanceOf(PaymentRequiredError);
+    expect(err.message).toMatch(/licence has ended/);
+  });
+
+  it("still lets the owner enter a new code, and read", async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    await expect(requireAuthedUser(post("/api/billing/licence"))).resolves.toMatchObject({ id: "u1" });
+    await expect(requireAuthedUser(get())).resolves.toMatchObject({ id: "u1" });
+  });
+
+  it("lets a licence that never ends, or is still running, write", async () => {
+    state.workspace = { slug: "acme", billingStatus: "LICENSED", licensedUntil: null };
+    await expect(requireAuthedUser(post())).resolves.toMatchObject({ id: "u1" });
+    state.workspace = { slug: "acme", billingStatus: "LICENSED", licensedUntil: new Date(Date.now() + 86_400_000) };
+    await expect(requireAuthedUser(post())).resolves.toMatchObject({ id: "u1" });
+  });
+
+  it("never applies to Gitwork, whatever its columns say", async () => {
+    vi.stubEnv("STRIPE_WEBHOOK_SECRET", "");
+    state.workspace = { slug: "gitwork", billingStatus: "LICENSED", licensedUntil: new Date(0) };
+    await expect(requireAuthedUser(post())).resolves.toMatchObject({ id: "u1" });
+  });
+});
+
 describe("a suspended business is refused everywhere but signing in and out (§368)", () => {
   beforeEach(() => {
     state.workspace = { slug: "acme", billingStatus: "ACTIVE", suspendedAt: new Date() };

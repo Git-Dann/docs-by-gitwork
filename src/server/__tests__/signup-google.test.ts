@@ -46,6 +46,9 @@ vi.mock("@/server/billing/signup", async (importActual) => {
     }),
   };
 });
+vi.mock("@/server/billing/plans", () => ({
+  getDefaultPlan: vi.fn(async () => ({ id: "plan-trial", modules: ["proposals"], trialDays: 14 })),
+}));
 const savedGoogle = vi.hoisted(() => [] as Row[]);
 vi.mock("@/server/google-business-oauth", async (importActual) => {
   const actual = await importActual<typeof import("@/server/google-business-oauth")>();

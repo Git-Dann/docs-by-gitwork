@@ -66,6 +66,8 @@ export const PUBLIC_PATHS = [
   "/production-ready.md",
   "/llms.txt",
   "/llms-full.txt",
+  // What Foundry costs (§422).
+  "/pricing",
 ] as const;
 
 /** AI answer engines and search crawlers, named so they are allowed on purpose. */

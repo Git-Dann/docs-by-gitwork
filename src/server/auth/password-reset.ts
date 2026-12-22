@@ -61,6 +61,24 @@ export async function requestPasswordReset(email: string): Promise<void> {
   if (!result.ok) console.error("[password-reset] email not sent:", result.error);
 }
 
+/** How long the set-password link a business bought through Checkout gets (§422) stays usable. */
+export const SET_PASSWORD_LINK_TTL_MS = 72 * 60 * 60 * 1000;
+
+/**
+ * A one-use link for an account with no password yet to choose one (§422: the owner of a business
+ * bought through Stripe Checkout, which never asked for a password). The same token table and the
+ * same /reset-password page as a reset, so it is checked exactly as a reset is; it only lasts
+ * longer. Cancels any earlier link. The caller emails it.
+ */
+export async function issueSetPasswordLink(userId: string, now: Date = new Date()): Promise<string> {
+  const token = randomBytes(32).toString("base64url");
+  await prisma.passwordResetToken.updateMany({ where: { userId, usedAt: null }, data: { usedAt: now } });
+  await prisma.passwordResetToken.create({
+    data: { userId, tokenHash: hashResetToken(token), expiresAt: new Date(now.getTime() + SET_PASSWORD_LINK_TTL_MS) },
+  });
+  return `${appUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+}
+
 export type ResetResult = { ok: true; email: string } | { ok: false; error: string };
 
 /** Use a reset link. Refused when unknown, used, expired, or the account can't use a password. */

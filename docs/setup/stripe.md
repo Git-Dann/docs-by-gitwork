@@ -1,7 +1,18 @@
 # Set up Stripe billing
 
-Foundry charges other businesses through Stripe. A new business gets a **14-day free trial with
-no card**; to carry on after that, the owner adds a card through Stripe.
+Foundry charges other businesses through Stripe. There are three ways a business starts:
+
+- **Buy online, card first** (the main route, §422): `/pricing` → choose a plan and seats →
+  Stripe Checkout → the business is made when Stripe says it was paid for → the owner gets an
+  email to set their password. A plan with a Stripe trial charges the card when the trial ends.
+- **A free trial with no card** (§272): for a plan set to not ask for a card, or when no plan is
+  chosen. To carry on after the trial, the owner adds a card in Settings → Billing.
+- **A licence code**, for marketplace and deal sales, with no card at all. See
+  [licences.md](licences.md).
+
+Owners choose or change a plan, update their card, see invoices and cancel in **Settings →
+Billing**. Cancelling is a button there, at the end of the paid period, with no need to contact
+anyone (California's auto-renewal law asks for this).
 
 **Gitwork is never billed.** Gitwork and every workspace that existed before billing are marked
 "Complimentary" and never see a billing screen.
@@ -60,7 +71,11 @@ Copy each price's ID (starts `price_`).
 - Allow customers to update payment methods: **on**
 - Allow customers to view invoices: **on**
 - Allow customers to cancel subscriptions: **on**, at end of billing period
-- Allow customers to switch plans: off (plans are changed from Foundry)
+- Allow customers to switch plans: **on**. Under **Products**, add the Foundry product and tick
+  every price that is on a public plan. A business already paying by card changes plan here
+  (Settings → Billing → Manage card and invoices); Foundry moves the business onto the plan
+  whose price Stripe now bills, with that plan's modules.
+- Allow customers to update quantities: **on** (per-seat plans)
 - Business information: headline "Manage your Foundry subscription"
 - Default redirect link: `https://foundry.gitwork.co.uk/app/settings/billing`
 
@@ -103,7 +118,7 @@ In the GitHub repo, **Settings → Secrets and variables → Actions → New rep
 |---|---|
 | `STRIPE_SECRET_KEY` | The secret key |
 | `STRIPE_WEBHOOK_SECRET` | The webhook signing secret |
-| `SIGNUP_ENABLED` | `1` (only when you want the public `/signup` page live) |
+| `SIGNUP_ENABLED` | `1` (only when you want the public `/signup` page live). Without it, `/pricing` still lists the plans but each button says "Talk to us" |
 
 Optional: set `TURNSTILE_SECRET_KEY` and `NEXT_PUBLIC_TURNSTILE_SITE_KEY` (from Cloudflare
 Turnstile) to protect `/signup` from bots. Without them it is rate limited and has a hidden
@@ -119,9 +134,33 @@ Run **Actions → Build, Push & Deploy → Run workflow** on `main`.
    trial to 14 days.
 3. Fill in **Monthly price (per seat)** and **Currency** with the same figures as the Stripe price.
    Payments works out MRR and ARR from these, so a plan without one is counted as "no price set".
-4. Mark one plan as **Default for sign-ups**.
+4. Mark one plan as **Default for sign-ups** (a no-card trial with no plan chosen starts on it).
+5. Under **On the pricing page** (§422):
+   - **Show on /pricing and in Settings → Billing**: tick for every plan you sell online.
+   - **Ask for a card at sign-up**: on for the card-first route (Stripe Checkout); off for a
+     no-card trial. A card plan needs its `price_` ID, or it falls back to the no-card trial.
+   - **Description**, **Features** (one a line, up to 12) and **Mark as recommended** are what the
+     plan's card on `/pricing` shows. **Price as shown** overrides the price text ("From £99");
+     leave it blank to use the monthly price. **Order** sorts the plans, lowest first.
+   - The trial length is used for Stripe's trial on the card-first route too (0 for none).
+
+With no public plan, `/pricing` says "Talk to us" with hello@gitwork.co.uk.
 
 ## 7. Test it (test mode)
+**Card first (§422).**
+1. Open `https://foundry.gitwork.co.uk/pricing` in a private window. Each public plan shows its
+   price, features and trial, with "Renews monthly until cancelled" under the button.
+2. Click **Start** on a card plan, fill in the business, your name, a new email and the seats, and
+   pay with `4242 4242 4242 4242`, any future date, any CVC.
+3. Stripe sends you to `/signup/welcome`, which says the business is ready within a few seconds
+   and to check your email. The email's **Set your password** link works for 72 hours.
+4. Sign in. **Settings → Billing** shows the plan, Active, the renewal date and **Cancel
+   subscription**. **Platform** shows the business as Active with its seats.
+5. Try the same email again on `/pricing`: it is refused before Checkout.
+6. In Settings → Billing, **Cancel subscription** and confirm: Stripe shows "Cancels on …".
+   **Keep my subscription** takes it back.
+
+**No-card trial (§272).**
 1. Open `https://foundry.gitwork.co.uk/signup` in a private window and fill in the form. Open
    the confirmation email, follow the link, enter the same password again, and you are signed in
    to the new business.
@@ -161,5 +200,5 @@ sends events. Then, for the test business, from a row on Payments or its **Billi
 Every change is written to the platform activity as `platform.billing.<what>`, with the amount.
 
 ## 8. Go live
-Switch Stripe to **live mode**, redo steps 2 to 5 there (with all 20 webhook events) (live prices, live webhook, `sk_live_`
+Switch Stripe to **live mode**, redo steps 2 to 5 there (including the portal's plan switching) (with all 20 webhook events) (live prices, live webhook, `sk_live_`
 key, live webhook secret), update the plans' price IDs in **Platform → Plans**, and redeploy.
