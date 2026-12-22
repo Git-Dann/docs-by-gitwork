@@ -244,12 +244,14 @@ export function useMoveTask() {
       status,
       orderKey,
       boardColumnId = null,
+      beforeId = null,
     }: {
       id: string;
       status: TaskStatus;
       orderKey: number;
       boardColumnId?: string | null;
-    }) => moveTask(id, { status, orderKey, boardColumnId }),
+      beforeId?: string | null;
+    }) => moveTask(id, { status, orderKey, boardColumnId, beforeId }),
     onMutate: async ({ id, status, orderKey, boardColumnId = null }) => {
       await qc.cancelQueries(TASK_LIST_FILTER);
       const prev = patchTaskLists(qc, (tasks) =>

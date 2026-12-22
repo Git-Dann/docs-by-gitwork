@@ -75,8 +75,34 @@ export function fmtDate(d: Date): string {
   return d.toLocaleDateString("en-GB", { day: "numeric", month: "long", year: "numeric", timeZone: "Europe/London" });
 }
 
+/** How far London's wall clock is ahead of UTC at `t`, in ms (0 in GMT, an hour in BST). */
+function londonOffsetMs(t: Date): number {
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-GB", {
+      timeZone: "Europe/London",
+      hourCycle: "h23",
+      year: "numeric",
+      month: "numeric",
+      day: "numeric",
+      hour: "numeric",
+      minute: "numeric",
+      second: "numeric",
+    })
+      .formatToParts(t)
+      .map((p) => [p.type, Number(p.value)]),
+  ) as Record<string, number>;
+  const wall = Date.UTC(parts.year, parts.month - 1, parts.day, parts.hour, parts.minute, parts.second);
+  return wall - Math.floor(t.getTime() / 1000) * 1000;
+}
+
+/**
+ * `days` calendar days later in London, at the same London time of day. Adding 24-hour blocks
+ * then formatting in Europe/London put a due date a day early when the span crossed the clocks
+ * going back (e.g. 00:30 BST + 14 days read as the 13th day) (§430).
+ */
 export function addDays(d: Date, days: number): Date {
-  return new Date(d.getTime() + days * 86_400_000);
+  const naive = new Date(d.getTime() + days * 86_400_000);
+  return new Date(naive.getTime() + londonOffsetMs(d) - londonOffsetMs(naive));
 }
 
 export function gbp(n: number): string {

@@ -245,7 +245,9 @@ async function handleDispatchDecision(
     outcome =
       result.status === "done"
         ? `Done: ${result.message}`
-        : result.status === "cancelled"
+        : result.status === "running"
+          ? result.message
+          : result.status === "cancelled"
           ? result.message === "Already decided." ? "Already decided." : "Cancelled. Nothing was changed."
           : `Not done: ${result.message}`;
   } catch (err) {

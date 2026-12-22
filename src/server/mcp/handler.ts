@@ -152,7 +152,7 @@ import {
 import { listFeatureBlocks, createFeatureBlock, updateFeatureBlock, deleteFeatureBlock } from "@/server/feature-blocks";
 import { parseBoardColumns } from "@/lib/tasks/board-columns";
 import { proposalListSelectFor, serializeProposalListItem } from "@/server/proposals";
-import { listClientMeetings, reassignMeetingClient } from "@/server/meetings";
+import { listClientMeetings, meetingOpenTo, reassignMeetingClient } from "@/server/meetings";
 import { assertClientAccess } from "@/server/client-assignments";
 import { clientTeam } from "@/server/client-team";
 import { createWithDocumentNumber, updateDocument } from "@/server/documents";
@@ -3157,15 +3157,20 @@ const TOOLS: ToolDef[] = [
       const parsed = moveMeetingSchema.parse(args);
       const meeting = await prisma.meeting.findFirst({
         where: { id: parsed.meeting, workspaceId: user.workspaceId },
-        select: { id: true, title: true, clientId: true },
+        select: { id: true, title: true, clientId: true, source: true, ownerUserId: true },
       });
       if (!meeting) return textResult({ error: "Meeting not found." }, "Meeting not found.");
+      // Someone else's Foundry OS recording is private to them, filed or not (§430).
+      if (!meetingOpenTo(meeting, user.id)) {
+        return textResult({ error: "Only the person who recorded it can move a Foundry OS recording." }, "Only the person who recorded it can move a Foundry OS recording.");
+      }
       // The meeting's notes are the current client's: moving one you can't see would read it out.
       if (meeting.clientId) await assertClientAccess(user, meeting.clientId);
       else if (!canSeeAllClients(user)) throw new ForbiddenError("Only someone who sees every client can file an unfiled meeting.");
       const none = parsed.client.trim().toLowerCase() === "none";
       const target = none ? null : await resolveClient(user, parsed.client);
-      await reassignMeetingClient(user.workspaceId, meeting.id, target?.id ?? null);
+      const moved = await reassignMeetingClient(user.workspaceId, meeting.id, target?.id ?? null, user.id);
+      if (!moved) return textResult({ error: "Meeting not found." }, "Meeting not found.");
       return textResult(
         { id: meeting.id, title: meeting.title, client: target ? { id: target.id, slug: target.slug, name: target.name } : null },
         target ? `"${meeting.title}" is now filed under ${target.name}.` : `"${meeting.title}" is no longer filed under a client.`,

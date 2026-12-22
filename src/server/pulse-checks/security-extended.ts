@@ -1,7 +1,7 @@
 import { findSecrets } from "./secret-formats";
 import { certificateExpiryCheck, readCertificate } from "./tls-certificate";
 import { CATEGORIES } from "./categories";
-import { restrictsFraming } from "./csp-sources";
+import { effectiveFrameAncestors, restrictsFraming } from "./csp-sources";
 import { organizationalDomainCandidates } from "@/server/pulse-lite/registrable-domain";
 import { type ExtendedCheckContext, type PulseScanCheckInput, fetchWithTimeout, verifyFileExposure, resolveDnsRecord, probeInconclusive, siteOrigin, skip, platformIs } from "./_types";
 import { type PathProbe, fetchSnippet, looksLikeOpenApi, looksLikeGraphqlEndpoint } from "./path-probe";
@@ -1224,7 +1224,9 @@ export async function runSecurityExtended(ctx: ExtendedCheckContext): Promise<Pu
 
   // CSP frame-ancestors. Header-only on purpose: frame-ancestors is ignored when a
   // policy is delivered by <meta http-equiv>, so a meta policy cannot satisfy it.
-  const frameAncestorSources = parseCspDirectives(csp).get("frame-ancestors");
+  // §430: a header sent twice arrives as "policy-a, policy-b"; each enforced policy is
+  // read on its own, and a frame-ancestors restriction in any of them applies.
+  const frameAncestorSources = effectiveFrameAncestors(csp);
   const hasCspFrameAncestors = !!frameAncestorSources;
   const hasXfo = !!h["x-frame-options"];
   if (hasCspFrameAncestors) {

@@ -5,6 +5,7 @@
 
 import { prisma } from "@/lib/prisma";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { hasFeature, isExternalRole } from "@/types/auth";
 
 export type DeviceTokenInput = {
   userId: string;
@@ -82,6 +83,30 @@ export async function listActiveDeviceTokensForWorkspace(workspaceId: string): P
   });
   if (memberships.length === 0) return [];
   const userIds = memberships.map((m) => m.userId);
+  const rows = await prisma.deviceToken.findMany({
+    where: { userId: { in: userIds }, failedAt: null },
+    orderBy: { lastUsedAt: "desc" },
+  });
+  return rows as DeviceTokenRecord[];
+}
+
+/**
+ * Device tokens for the people who may see a workspace's Pulse scans (§430): active, internal
+ * members holding the `pulse` module (a Super Admin always does). A system-triggered scan push
+ * names the site and its score, so a guest or someone without Pulse must not get it.
+ */
+export async function listPulseDeviceTokensForWorkspace(workspaceId: string): Promise<DeviceTokenRecord[]> {
+  const memberships = await prisma.workspaceMember.findMany({
+    where: { workspaceId, ...ACTIVE_MEMBER },
+    select: { userId: true, role: true, permissions: true },
+  });
+  const userIds = memberships
+    .filter((m) => {
+      const permissions = Array.isArray(m.permissions) ? m.permissions.filter((p): p is string => typeof p === "string") : [];
+      return !isExternalRole(m.role) && hasFeature(m.role, permissions, "pulse");
+    })
+    .map((m) => m.userId);
+  if (userIds.length === 0) return [];
   const rows = await prisma.deviceToken.findMany({
     where: { userId: { in: userIds }, failedAt: null },
     orderBy: { lastUsedAt: "desc" },

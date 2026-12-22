@@ -1471,7 +1471,15 @@ function ChatItem({
   return (
     <div className="rounded-[10px] border border-[var(--brand-300)] bg-[var(--surface-brand)] p-3">
       <p className="text-[10px] font-semibold uppercase tracking-[0.8px] text-[var(--brand-700)]" style={MONO}>
-        {pending || working ? "Waiting for you" : item.status === "done" ? "Done" : item.status === "cancelled" ? "Cancelled" : "Didn't happen"}
+        {pending || working
+          ? "Waiting for you"
+          : item.status === "done"
+            ? "Done"
+            : item.status === "running"
+              ? "Being carried out"
+              : item.status === "cancelled"
+                ? "Cancelled"
+                : "Didn't happen"}
       </p>
       <p className="mt-1 text-sm font-medium text-[var(--text-1)]">{item.title}</p>
       {item.lines.length > 0 ? (

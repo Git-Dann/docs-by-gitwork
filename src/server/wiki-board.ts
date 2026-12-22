@@ -1155,9 +1155,6 @@ export async function updateBoardCard(writer: BoardWriter, taskId: string, patch
   });
   if (!phrases.length) return cardFor(writer, task.id);
 
-  const meta = metaObject(task.metadata);
-  if (after.dependsOn.length) meta.dependsOn = after.dependsOn;
-  else delete meta.dependsOn;
   // What a client's edit replaced, kept for the team (never sent to the client).
   const previous: { title?: string | null; description?: string | null } = {};
   if (after.title !== before.title) previous.title = before.title;
@@ -1165,6 +1162,16 @@ export async function updateBoardCard(writer: BoardWriter, taskId: string, patch
   const sentence = changeSentence(writer.name, phrases);
   const notify = await withBoardLock(writer, async (tx) => {
     if (isClientWriter(writer)) await consumeBoardQuota(tx, writer.wikiId, "edit");
+    // §430: the metadata was read before the lock and written back whole, so a Plan hide (or any
+    // other metadata write) landing in between was lost. Lock the row, re-read, and change only
+    // the key this edit owns.
+    await tx.$executeRaw`SELECT 1 FROM "Task" WHERE "id" = ${task.id} FOR UPDATE`;
+    const fresh = await tx.task.findFirst({ where: { id: task.id }, select: { metadata: true } });
+    const meta = metaObject(fresh ? fresh.metadata : task.metadata);
+    if (patch.dependsOn !== undefined) {
+      if (after.dependsOn.length) meta.dependsOn = after.dependsOn;
+      else delete meta.dependsOn;
+    }
     const { count } = await tx.task.updateMany({
     where: { id: task.id, clientId: writer.clientId, parentId: task.parentId, archivedAt: null },
     data: {
@@ -1723,6 +1730,8 @@ export async function setWikiBoardEnabled(clientId: string, enabled: boolean): P
 async function applyPlanHidden(writer: BoardWriter, taskId: string, hidden: boolean): Promise<boolean> {
   return withBoardLock(writer, async (tx) => {
     // Read inside the lock, so a write that landed meanwhile isn't overwritten with old metadata.
+    // The row lock covers the team, who take no advisory lock, against a card edit (§430).
+    await tx.$executeRaw`SELECT 1 FROM "Task" WHERE "id" = ${taskId} FOR UPDATE`;
     const now = await tx.task.findFirst({ where: { id: taskId, clientId: writer.clientId, archivedAt: null }, select: { metadata: true } });
     if (!now) throw new BoardError("This card has just been deleted. Refresh to see the plan now.", 409);
     if (planHidden(now.metadata) === hidden) return false;

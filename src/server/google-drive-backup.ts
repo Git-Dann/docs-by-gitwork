@@ -13,6 +13,7 @@
  * docs inside it — never the rest of the account's Drive.
  */
 
+import { Readable } from "node:stream";
 import { google } from "googleapis";
 import { prisma } from "@/lib/prisma";
 import type { Prisma } from "@prisma/client";
@@ -43,6 +44,27 @@ export function clientArchiveFolderNameFor(identity: WorkspaceIdentity): string 
 }
 const GOOGLE_DOC_MIME = "application/vnd.google-apps.document";
 const FOLDER_MIME = "application/vnd.google-apps.folder";
+const DOCX_MIME = "application/vnd.openxmlformats-officedocument.wordprocessingml.document";
+
+/**
+ * What a document's Drive copy is made from (§430). A PRESS document's content is its .docx, not
+ * sections: rendering it through the section HTML produced an empty Google Doc that was then
+ * stamped as backed up. Its .docx goes up instead and Drive converts it to a Google Doc. Null
+ * when there is nothing to copy yet (a Press document never saved), so nothing is stamped.
+ */
+export function backupMedia(
+  record: Parameters<typeof serializeProposal>[0],
+  brand: Parameters<typeof renderDocumentToHtml>[1],
+): { title: string; mimeType: string; body: () => string | Readable } | null {
+  if (record.documentType === "PRESS" && (!record.pressDoc || record.pressDoc.byteLength === 0)) return null;
+  // The title is worked out the same way for both, so a Press copy is named like any other.
+  const { title, html } = renderDocumentToHtml(serializeProposal(record), brand);
+  if (record.documentType === "PRESS" && record.pressDoc) {
+    const bytes = Buffer.from(record.pressDoc);
+    return { title, mimeType: DOCX_MIME, body: () => Readable.from([bytes]) };
+  }
+  return { title, mimeType: "text/html", body: () => html };
+}
 
 /** Build a Drive v3 client from an authenticated OAuth2 client. */
 export function driveFor(client: OAuth2Client): DriveClient {
@@ -111,7 +133,12 @@ export async function backupDocument(
 
   // The business's name and document theme in the copy (§423); Gitwork's HTML is unchanged.
   const { identity, docTheme } = await loadWorkspaceBrand(record.workspaceId);
-  const { title, html } = renderDocumentToHtml(serializeProposal(record), { identity, theme: docTheme });
+  const media = backupMedia(record, { identity, theme: docTheme });
+  if (!media) {
+    console.info(`[docs-gdrive-backup] ${documentId} is a Press document with no file yet; nothing to back up`);
+    return null;
+  }
+  const { title } = media;
 
   // Update the existing Doc in place when we have one. If Drive says it's gone (404 — deleted by
   // hand), fall through and recreate.
@@ -120,7 +147,7 @@ export async function backupDocument(
       const res = await drive.files.update({
         fileId: record.gdriveFileId,
         requestBody: { name: title },
-        media: { mimeType: "text/html", body: html },
+        media: { mimeType: media.mimeType, body: media.body() },
         fields: "id",
       });
       const fileId = res.data.id ?? record.gdriveFileId;
@@ -133,7 +160,7 @@ export async function backupDocument(
 
   const res = await drive.files.create({
     requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
-    media: { mimeType: "text/html", body: html },
+    media: { mimeType: media.mimeType, body: media.body() },
     fields: "id",
   });
   const fileId = res.data.id;
@@ -369,6 +396,26 @@ export async function uploadHtmlAsDoc(
   const res = await drive.files.create({
     requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
     media: { mimeType: "text/html", body: html },
+    fields: "id",
+  });
+  const id = res.data.id;
+  if (!id) throw new Error("Drive did not return a file id");
+  return id;
+}
+
+/**
+ * Upload a .docx as a native Google Doc under `folderId` (Drive converts it on import). Used for
+ * Press documents, whose content is the file rather than sections (§430). Returns the file id.
+ */
+export async function uploadDocxAsDoc(
+  drive: DriveClient,
+  folderId: string,
+  title: string,
+  docx: Uint8Array,
+): Promise<string> {
+  const res = await drive.files.create({
+    requestBody: { name: title, mimeType: GOOGLE_DOC_MIME, parents: [folderId] },
+    media: { mimeType: DOCX_MIME, body: Readable.from([Buffer.from(docx)]) },
     fields: "id",
   });
   const id = res.data.id;

@@ -1190,6 +1190,8 @@ export const taskMoveSchema = z.object({
   orderKey: z.number().finite(),
   /** A custom board column inside `status`, or null/absent for the status column itself. */
   boardColumnId: z.string().max(40).nullish(),
+  /** The card it was dropped in front of, if any: places it when the lane's keys must be re-spaced (§430). */
+  beforeId: z.string().max(64).nullish(),
 });
 
 export const boardColumnsSchema = z.object({

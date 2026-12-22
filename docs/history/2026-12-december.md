@@ -8368,6 +8368,66 @@ the infrastructure.
     - The uptime cron pruned 30 days of checks every minute with no usable index. It now
       prunes hourly, with `@@index([checkedAt])`, which is additive.
     - The two 15-minute crons (`purge-businesses`, `dispatch-tests`) run one at a time.
+18. **Pulse gave wrong answers.** No check was removed or renamed; each fix has a test built on
+    the input that used to be wrong (`pulse-checks/__tests__/audit-430-quality-pass.test.ts`).
+    - The `.env` and `.git/HEAD` probes joined onto the scanned URL, so a query or fragment
+      (`/?utm_source=x#top/.env`) fetched the homepage and passed. They now probe the site root
+      (§256 had missed these two).
+    - Any `X-Frame-Options` value passed, including `ALLOWALL` and `ALLOW-FROM`, which browsers
+      ignore. Only `DENY` and `SAMEORIGIN` count now.
+    - Two CSP headers arrive joined by a comma, and `frame-ancestors` in the second was lost. Each
+      policy is now read on its own.
+    - Grades counted not-applicable and inconclusive checks as failures, so no site could reach
+      A+ on accessibility.
+    - `no_mixed_content` matched ordinary links (`http://www.cssdesignawards.com/`) and missed
+      `http://` images. It now looks only at `src=` and `<link href>`.
+    - Unquoted attributes from minified HTML failed `og_tags` and `canonical_url`.
+    - `meta_robots` failed on `noindex` in any meta tag (such as `googlebot-news`), not only
+      `robots`.
+    - `Strict-Transport-Security: max-age=0`, which turns HSTS off, passed. It now warns.
+    - `http_redirect` read one hop, so http → http://www → https warned. It follows up to five.
+    - Sitemap `<loc>` values in CDATA are read.
+19. **Press.**
+    - Two tabs or two people saving one document: the last save won silently. The editor now
+      sends the version it loaded (a hash of the file) and gets 409 if the file changed, with a
+      banner to reload. Saves without a version (the gallery, the MCP) work as before.
+    - Switching light or dark remounted the editor with the file it opened with, losing recent
+      edits and then saving the old copy. It no longer remounts.
+    - Insert → Cover saves first, so unsaved typing isn't lost.
+    - A failed load opened a blank editor that could autosave over the real file. It now shows
+      an error with Retry, and nothing can save until the file has loaded.
+    - A signed or out-for-signature Press document could still be edited (423 now, as Blocks).
+    - "Open a .docx" accepted any zip; it now needs a real Word file (415), and a body over
+      25MB is refused before it is read.
+    - Due dates were a day out across the clocks changing.
+    - Drive backup stored Press documents as an empty page and marked them backed up. It now
+      uploads the .docx (Drive converts it). The client archive loads one document at a time.
+20. **Dispatch and knowledge.**
+    - A question of only short or common words (or not in Latin script) broke `search_knowledge`.
+    - **Privacy:** a private Foundry OS recording filed under a client was indexed, fed into
+      client facts and readable through Dispatch. It is now left out of both, passages already
+      indexed are removed, only its owner can move it, and Dispatch's `get_meeting` refuses it
+      for anyone else (and in any channel).
+    - `get_document` showed priced sections in a Slack channel answer.
+    - Gemini's streamed tool calls without an `index` were merged into one.
+    - A second Confirm while the first was running said "cancelled"; it now says it's being
+      carried out.
+21. **Tasks and the wiki.**
+    - The "next release" left out the release due today and every overdue one with open work,
+      and the client saw releases hidden from their Timeline.
+    - The weekly update's completed tasks are read newest first.
+    - A deleted client's tasks still counted in My tasks, HQ and the standup.
+    - Two cards with the same order key made a drop do nothing. The server now re-spaces the
+      lane when that happens.
+    - Editing a card could undo a hide from the Plan made at the same moment.
+22. **HQ and the rest.**
+    - People with `starters.manage` saw Version history but got 403 on every version.
+    - Foreman flagged a feature block as slipped for ever when it held an archived, unfinished
+      task, and named leavers in overdue findings.
+    - Monitor-triggered Pulse pushes went to every member's phone, guests included. They now go
+      to internal members who have Pulse.
+    - Ticking a repeating to-do from the Mac twice at once could make two next copies.
+    - Acting on a commitment in Needs you left the Commitments page stale.
 
 **Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
 "still open" note is closed.
@@ -8416,3 +8476,14 @@ the infrastructure.
   months. Decide whether that is intended.
 - **Subscription event order.** Stripe events can arrive out of order. Ordering them needs a
   stored "last applied" time on the workspace (a schema change).
+- **A deleted client's wiki stays open** to its users, and its share isn't turned off. Decide
+  whether deleting a client should end their access.
+- **Renaming a client changes its slug**, so links already sent (notifications, Slack, bookmarks)
+  stop working. Keep the slug, or record old ones and redirect.
+- **Invoice numbers can be reused after a delete.** The next number is the highest that still
+  exists plus one. Either refuse to delete a sent invoice (credit note instead) or keep a
+  counter that never goes back.
+- **A turned-off share link works again** if sharing is turned back on, because the token is
+  kept. Decide whether turning sharing off should revoke the link.
+- **Foundry OS recordings filed under a client** still show in the client's meeting list and
+  Dispatch's evidence pack. Only the recording's owner can file one there now.

@@ -9,7 +9,8 @@
  * channel, one source per thread (or per channel-day), dated by its latest message, with the
  * channel's client as `clientId`. Nothing else changes.
  *
- * Only Foundry's own records. Never My work (§291), never a client-less Foundry OS recording.
+ * Only Foundry's own records. Never My work (§291), never a Foundry OS recording, even one
+ * filed under a client (§430).
  */
 
 import { Prisma } from "@prisma/client";
@@ -112,7 +113,9 @@ export async function existingFactSourceIds(type: FactSourceType, workspaceId: s
   const select = { id: true } as const;
   const rows: Array<{ id: string }> =
     type === "meeting"
-      ? await prisma.meeting.findMany({ where: { workspaceId, id: { in: ids }, clientId: { not: null } }, select })
+      ? // A Foundry OS recording counts as gone (§430): the meetings loader (the knowledge one)
+        // returns it with text null, and the daily sweep removes facts pulled before that.
+        await prisma.meeting.findMany({ where: { workspaceId, id: { in: ids }, clientId: { not: null }, source: { not: "FOUNDRY_OS" } }, select })
       : await prisma.clientWikiIntakeItem.findMany({ where: { wiki: { client: { workspaceId } }, id: { in: ids } }, select });
   return new Set(rows.map((r) => r.id));
 }

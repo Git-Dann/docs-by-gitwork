@@ -3242,7 +3242,7 @@ export function deleteTaskAttachment(taskId: string, attachmentId: string): Prom
 
 export function moveTask(
   id: string,
-  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null },
+  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null; beforeId?: string | null },
 ): Promise<TaskDTO> {
   return apiFetch(`/api/tasks/${id}/move`, {
     method: "POST",

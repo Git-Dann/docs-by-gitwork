@@ -535,9 +535,21 @@ export async function removeMeetingDecision(workspaceId: string, meetingId: stri
 }
 
 /** Re-attribute a meeting to a different client (manual override for missed attribution). */
-export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null) {
-  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true } });
-  if (!meeting) return null;
+/**
+ * Whether `actorUserId` may open or move this meeting (§430): a Foundry OS recording is its
+ * owner's private record, even once filed under a client, so only its owner reads or moves it.
+ * Any other meeting: anyone with access to its client.
+ */
+export function meetingOpenTo(meeting: { source: string; ownerUserId: string | null }, actorUserId: string | null): boolean {
+  if (meeting.source !== "FOUNDRY_OS") return true;
+  return Boolean(actorUserId && meeting.ownerUserId === actorUserId);
+}
+
+export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null, actorUserId: string | null) {
+  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true, source: true, ownerUserId: true } });
+  // Someone else's Foundry OS recording reads as not found: filing it under a client would put
+  // a private recording on that client's page (§430).
+  if (!meeting || !meetingOpenTo(meeting, actorUserId)) return null;
   // Only onto a client of the same business (§369). A Super Admin passes `assertClientAccess`
   // for any id, so without this a meeting could be moved onto another business's client page.
   if (clientId !== null) {

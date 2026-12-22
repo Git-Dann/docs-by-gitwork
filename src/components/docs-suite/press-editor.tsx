@@ -21,6 +21,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { DocxEditorRef } from "@casualoffice/docs";
 
 import { useTheme } from "@/components/providers/theme-provider";
+import { Button } from "@/components/ui/button";
 import { houseBlockHtml, PRESS_HOUSE_BLOCKS, type PressHouseBlock } from "@/lib/press-house-blocks";
 import { PRESS_SIGNATURE_CHOICES, signatureBlockHtml, type PressSignatureChoice } from "@/lib/press-signature";
 import { textWithPositions, type TextNodeLike } from "@/lib/press-style-check";
@@ -48,6 +49,9 @@ import "./docs-suite.css";
  * the bridge silently stops working and Press goes back to following the OS.
  */
 export const EDITOR_THEME_KEY = "casual-editor:color-theme";
+
+/** The header the file route carries the stored file's version in (§430). */
+export const PRESS_VERSION_HEADER = "X-Press-Version";
 
 const DocxEditor = dynamic(
   () => import("@casualoffice/docs").then((m) => ({ default: m.DocxEditor })),
@@ -84,10 +88,22 @@ export function PressEditor({
 }) {
   const [buffer, setBuffer] = useState<ArrayBuffer | null>(null);
   const [status, setStatus] = useState<"idle" | "saving" | "saved" | "error">("idle");
-  // Press follows Foundry's theme, not the OS's (§215). The editor has no appearance prop the way
-  // the grid does; it reads its own preference out of localStorage ONCE, at mount, so the bridge
-  // is to write that key before it boots and then remount it (via `key`) whenever Foundry's theme
-  // changes. `resolved` is the theme Foundry actually applied — `system` is already folded in.
+  // Loading the stored file (§430). The editor is not mounted until this is "ready": a failed GET
+  // used to leave a blank, editable document that autosaved over the real file.
+  const [load, setLoad] = useState<"loading" | "ready" | "error">(documentId ? "loading" : "ready");
+  const [loadAttempt, setLoadAttempt] = useState(0);
+  // Saving stops for good once the server refuses a write on principle (§430): "conflict" when
+  // the file changed elsewhere since this tab loaded it, "locked" when it is signed or out for
+  // signature. Mirrored in a ref because the save callback is registered once.
+  const [blocked, setBlocked] = useState<{ kind: "conflict" | "locked"; message: string } | null>(null);
+  const blockedRef = useRef(false);
+  // The version of the stored file this tab last loaded or saved, sent back as `If-Match`.
+  const versionRef = useRef<string | null>(null);
+  // Press follows Foundry's theme, not the OS's (§215). The editor reads its own preference out
+  // of localStorage once, at mount, and applies it as `data-theme` on <html> — the same attribute
+  // Foundry's theme provider sets on every change. So writing the key before it boots is enough;
+  // it is NOT remounted on a theme change any more (§430): a remount reloaded the buffer it was
+  // opened with, dropping every edit since, and the next save wrote that stale file back.
   const { resolved } = useTheme();
   useEffect(() => {
     try {
@@ -105,41 +121,82 @@ export function PressEditor({
   useEffect(() => {
     if (!documentId) return;
     let cancelled = false;
+    setLoad("loading");
     void (async () => {
-      const response = await fetch(`/api/documents/${documentId}/file`);
-      if (!response.ok || cancelled) return;
-      // A brand-new Press document has no bytes yet and answers with JSON `{ press: null }`
-      // rather than a .docx, which is a blank document, not a failure.
-      const type = response.headers.get("content-type") ?? "";
-      if (type.includes("application/json")) return;
-      const bytes = await response.arrayBuffer();
-      if (!cancelled) setBuffer(bytes);
+      try {
+        const response = await fetch(`/api/documents/${documentId}/file`);
+        if (cancelled) return;
+        if (!response.ok) throw new Error(`Press file ${response.status}`);
+        versionRef.current = response.headers.get(PRESS_VERSION_HEADER);
+        // A brand-new Press document has no bytes yet and answers with JSON `{ press: null }`
+        // rather than a .docx, which is a blank document, not a failure.
+        const type = response.headers.get("content-type") ?? "";
+        if (type.includes("application/json")) {
+          const body = (await response.json().catch(() => ({}))) as { version?: string };
+          versionRef.current = versionRef.current ?? body.version ?? null;
+          if (!cancelled) setLoad("ready");
+          return;
+        }
+        const bytes = await response.arrayBuffer();
+        if (cancelled) return;
+        setBuffer(bytes);
+        setLoad("ready");
+      } catch {
+        if (!cancelled) setLoad("error");
+      }
     })();
     return () => {
       cancelled = true;
     };
-  }, [documentId]);
+  }, [documentId, loadAttempt]);
 
-  // The last save in flight, so Send for signature can wait for the file it is about to read.
-  const lastSaveRef = useRef<Promise<void>>(Promise.resolve());
-  const handleSave = useCallback((next: ArrayBuffer) => {
-    const id = idRef.current;
-    // No document behind this editor — let the package do its own blob download.
-    if (!id) return;
-    setStatus("saving");
-    lastSaveRef.current = (async () => {
-      try {
-        const response = await fetch(`/api/documents/${id}/file`, {
-          method: "PUT",
-          headers: { "Content-Type": "application/octet-stream" },
-          body: next,
-        });
-        setStatus(response.ok ? "saved" : "error");
-      } catch {
-        setStatus("error");
-      }
-    })();
+  const stopSaving = useCallback((kind: "conflict" | "locked", message: string) => {
+    blockedRef.current = true;
+    setBlocked({ kind, message });
   }, []);
+
+  // The last save in flight, so Send for signature and Cover can wait for the file they are about
+  // to read. Saves are chained, not concurrent: each sends the version the one before it got back,
+  // so two in flight would otherwise refuse each other (§430). Resolves true when it saved.
+  const lastSaveRef = useRef<Promise<boolean>>(Promise.resolve(true));
+  const handleSave = useCallback(
+    (next: ArrayBuffer) => {
+      const id = idRef.current;
+      // No document behind this editor — let the package do its own blob download.
+      if (!id) return;
+      if (blockedRef.current) return;
+      setStatus("saving");
+      lastSaveRef.current = lastSaveRef.current.then(async () => {
+        if (blockedRef.current) return false;
+        try {
+          const headers: Record<string, string> = { "Content-Type": "application/octet-stream" };
+          if (versionRef.current) headers["If-Match"] = versionRef.current;
+          const response = await fetch(`/api/documents/${id}/file`, { method: "PUT", headers, body: next });
+          if (response.ok) {
+            versionRef.current = response.headers.get(PRESS_VERSION_HEADER) ?? versionRef.current;
+            setStatus("saved");
+            return true;
+          }
+          if (response.status === 409 || response.status === 423) {
+            const body = (await response.json().catch(() => ({}))) as { error?: string };
+            stopSaving(
+              response.status === 409 ? "conflict" : "locked",
+              body.error ??
+                (response.status === 409
+                  ? "This document changed elsewhere. Reload it to see the latest version."
+                  : "This document is locked for signature."),
+            );
+          }
+          setStatus("error");
+          return false;
+        } catch {
+          setStatus("error");
+          return false;
+        }
+      });
+    },
+    [stopSaving],
+  );
 
   // The editor's own handle (§344). Signatures and house blocks go in at the cursor through the
   // editor's paste path, so they become ordinary styled runs and nothing unsaved is lost, which
@@ -151,10 +208,15 @@ export function PressEditor({
     view.focus();
     view.pasteHTML(html);
   }, []);
-  const saveNow = useCallback(async () => {
+  // Serialise what is on screen, hand it to `handleSave`, and wait for that PUT. True when the
+  // stored file now matches the screen.
+  const flush = useCallback(async (): Promise<boolean> => {
     await editorRef.current?.save();
-    await lastSaveRef.current;
+    return lastSaveRef.current;
   }, []);
+  const saveNow = useCallback(async () => {
+    await flush();
+  }, [flush]);
   const readText = useCallback(() => {
     const view = editorRef.current?.getEditorRef()?.getView();
     return view ? textWithPositions(view.state.doc as unknown as TextNodeLike) : null;
@@ -168,7 +230,10 @@ export function PressEditor({
   // `insertMenuExtras` is the hook added for it.
   const applyCover = useCallback(async (cover: PressCover) => {
     const id = idRef.current;
-    if (!id) return;
+    if (!id || blockedRef.current) return;
+    // The cover is put on the STORED file, so what is on screen is saved first (§430). Without
+    // this, edits since the last autosave were discarded when the covered file came back.
+    if (!(await flush())) return;
     setStatus("saving");
     try {
       const response = await fetch(`/api/documents/${id}/cover`, {
@@ -176,16 +241,21 @@ export function PressEditor({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ cover }),
       });
+      if (response.status === 423) {
+        const body = (await response.json().catch(() => ({}))) as { error?: string };
+        stopSaving("locked", body.error ?? "This document is locked for signature.");
+      }
       if (!response.ok) {
         setStatus("error");
         return;
       }
+      versionRef.current = response.headers.get(PRESS_VERSION_HEADER) ?? versionRef.current;
       setBuffer(await response.arrayBuffer());
       setStatus("saved");
     } catch {
       setStatus("error");
     }
-  }, []);
+  }, [flush, stopSaving]);
 
   // Foundry's own Insert entries, under one heading and each set behind an arrow, so the menu
   // stays short (it was twelve flat rows). Cover needs a document behind the editor (a scratch
@@ -227,9 +297,39 @@ export function PressEditor({
   // inert, because the editor asks the host to do it rather than doing it itself.
   const handleNew = useCallback(() => setBuffer(null), []);
 
+  if (load !== "ready") {
+    return (
+      <div className="flex h-full items-center justify-center p-10">
+        {load === "loading" ? (
+          <p className="font-mono text-[11px] uppercase tracking-[0.12em] text-[var(--text-4)]">Loading Press…</p>
+        ) : (
+          <div role="alert" className="flex flex-col items-center gap-3 text-center">
+            <p className="text-[14px] text-[var(--text-2)]">This document couldn&apos;t be loaded.</p>
+            <Button onClick={() => setLoadAttempt((n) => n + 1)}>Retry</Button>
+          </div>
+        )}
+      </div>
+    );
+  }
+
   return (
     <div className="relative h-full min-h-0 w-full">
-      {documentId && status !== "idle" ? (
+      {blocked ? (
+        <div
+          role="alert"
+          className="absolute left-1/2 top-3 z-20 flex -translate-x-1/2 items-center gap-3 rounded-[8px] border border-[var(--border-2)] bg-[var(--surface-0)] px-3 py-2 text-[13px] text-[var(--text-2)] shadow-sm"
+        >
+          <span>
+            {blocked.message} Changes made here are not being saved.
+          </span>
+          {blocked.kind === "conflict" ? (
+            <Button size="sm" onClick={() => window.location.reload()}>
+              Reload
+            </Button>
+          ) : null}
+        </div>
+      ) : null}
+      {documentId && status !== "idle" && !blocked ? (
         <span
           role="status"
           className="absolute right-3 top-3 z-10 rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-0)] px-2 py-1 font-mono text-[10px] font-semibold uppercase tracking-[0.12em] text-[var(--text-4)]"
@@ -239,7 +339,6 @@ export function PressEditor({
       ) : null}
       <DocxEditor
         ref={editorRef}
-        key={resolved}
         documentBuffer={buffer}
         author={author}
         onSave={documentId ? handleSave : undefined}

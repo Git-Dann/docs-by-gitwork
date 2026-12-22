@@ -4,7 +4,7 @@
  * archived, deleted or has no client comes back with `text: null`, and its passages are removed.
  *
  * Only Foundry's own records are read here. My work is never read (§291), nor any private
- * Foundry OS recording without a client.
+ * Foundry OS recording, with or without a client (§430).
  */
 
 import { strFromU8, unzipSync } from "fflate";
@@ -61,6 +61,7 @@ const meetings: Loader = async (workspaceId, since, take) => {
     where: { workspaceId, ...after(since) },
     select: {
       id: true,
+      source: true,
       clientId: true,
       title: true,
       startedAt: true,
@@ -75,6 +76,11 @@ const meetings: Loader = async (workspaceId, since, take) => {
     take,
   });
   return rows.map((m) => {
+    // A Foundry OS recording is its owner's private record even once filed under a client
+    // (§430): never indexed, and any passages it already has are removed (text: null).
+    if (m.source === "FOUNDRY_OS") {
+      return { sourceId: m.id, clientId: m.clientId, title: m.title, sourceDate: m.startedAt ?? m.createdAt, updatedAt: m.updatedAt, text: null };
+    }
     const decisions = Array.isArray(m.decisions) ? m.decisions.filter((d): d is string => typeof d === "string") : [];
     const text = [
       m.summary ? `Summary: ${m.summary}` : "",
@@ -211,7 +217,9 @@ export async function existingIds(type: RowKnowledgeType, workspaceId: string, i
   const select = { id: true } as const;
   const rows: Array<{ id: string }> =
     type === "meeting"
-      ? await prisma.meeting.findMany({ where: { workspaceId, id: { in: ids } }, select })
+      ? // Foundry OS recordings count as gone (§430), so the daily sweep removes any passages
+        // indexed before they were excluded, without waiting for the row to change.
+        await prisma.meeting.findMany({ where: { workspaceId, id: { in: ids }, source: { not: "FOUNDRY_OS" } }, select })
       : type === "wiki"
         ? await prisma.clientWikiPage.findMany({ where: { wiki: { client: { workspaceId } }, id: { in: ids } }, select })
         : type === "page"

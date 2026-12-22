@@ -19,6 +19,7 @@
 import type { TaskStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { isStuck } from "@/lib/tasks/stuck";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { recommendationFor } from "./recommend";
 import type {
   ForemanConfig,
@@ -104,7 +105,7 @@ export async function gatherWorkspace(workspaceId: string): Promise<WorkspaceSca
   const clientIds = clientRows.map((c) => c.id);
   if (clientIds.length === 0) return { clients: [], tasks: [], blocks: [], milestones: [], recentDone: [] };
 
-  const [taskRows, blockRows, milestoneRows, recentDoneRows] = await Promise.all([
+  const [taskRows, blockRows, milestoneRows, recentDoneRows, memberRows] = await Promise.all([
     prisma.task.findMany({
       where: {
         workspaceId,
@@ -136,7 +137,13 @@ export async function gatherWorkspace(workspaceId: string): Promise<WorkspaceSca
         name: true,
         startDate: true,
         endDate: true,
-        tasks: { select: { status: true } },
+        // Top-level tasks only, and not ones archived unfinished (§430): an archived open task
+        // is shelved work and would keep the block "slipped" forever. Done tasks auto-archive,
+        // so a DONE row counts whether or not it has been archived.
+        tasks: {
+          where: { parentId: null, OR: [{ archivedAt: null }, { status: "DONE" }] },
+          select: { status: true },
+        },
       },
     }),
     prisma.milestone.findMany({
@@ -154,12 +161,18 @@ export async function gatherWorkspace(workspaceId: string): Promise<WorkspaceSca
       },
       select: { clientId: true, featureBlockId: true, releaseId: true },
     }),
+    // Who is still here (§430): a task left assigned to someone who has been archived reads as
+    // unassigned, so nobody gets an overdue finding in the name of a person who has left.
+    prisma.workspaceMember.findMany({ where: { workspaceId, ...ACTIVE_MEMBER }, select: { userId: true } }),
   ]);
+  const activeUserIds = new Set(memberRows.map((m) => m.userId));
 
   const tasks: RawTask[] = taskRows.map((t) => {
     // Prefer the many-to-many assignees; fall back to the legacy single assignee, exactly
     // like getTaskAttention / listTasks so counts line up with the rest of the app.
-    const assignees = t.assignees.length > 0 ? t.assignees : t.assignee ? [t.assignee] : [];
+    const assignees = (t.assignees.length > 0 ? t.assignees : t.assignee ? [t.assignee] : []).filter((a) =>
+      activeUserIds.has(a.id),
+    );
     return {
       id: t.id,
       clientId: t.clientId,

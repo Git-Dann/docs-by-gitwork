@@ -341,6 +341,26 @@ describe("Foundry for Mac's to-dos are My work (§370)", () => {
     await expect(mw.deleteMacTodo(ME, "i1")).rejects.toThrow(/dismissed, not deleted/);
     expect(calls.some((c) => c.op === "item.deleteMany")).toBe(false);
   });
+
+  it("completing a repeating to-do from the Mac adds the next one, only if this write completed it (§430)", async () => {
+    const updatedAt = new Date("2026-12-10T09:00:00Z");
+    state.found = { ...ROW, dueDate: "2026-12-07", repeat: "DAILY", status: "TODO", updatedAt };
+    await mw.updateMacTodo(ME, "i1", { state: "done" });
+    const tick = calls.find((c) => c.op === "item.updateMany")!.args as { where: Record<string, unknown> };
+    expect(tick.where).toMatchObject({ id: "i1", userId: "u1", workspaceId: "w1", status: "TODO", updatedAt });
+    expect(calls.filter((c) => c.op === "item.create")).toHaveLength(1);
+
+    // A second completion at the same moment: its conditional update matches nothing.
+    calls.length = 0;
+    alreadyTicked = true;
+    try {
+      const { next } = await mw.updateMacTodo(ME, "i1", { state: "done" });
+      expect(next).toBeNull();
+    } finally {
+      alreadyTicked = false;
+    }
+    expect(calls.filter((c) => c.op === "item.create")).toHaveLength(0);
+  });
 });
 
 describe("nothing else reads My work's tables", () => {

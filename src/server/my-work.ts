@@ -532,18 +532,25 @@ async function applyMacPlan(
 ): Promise<{ commitment: CommitmentDTO; next: CommitmentDTO | null; item: MyWorkItemDTO }> {
   await assertOwnMacList(user, plan.columns.listId);
   const data = { ...plan.columns, extras: jsonOrNull(plan.extras) };
-  const update = prisma.myWorkItem.updateMany({ where: { id: row.id, ...own(user) }, data });
   let next: ItemRecord | null = null;
   if (plan.next) {
-    const [, created] = await prisma.$transaction([
-      update,
-      prisma.myWorkItem.create({
-        data: { ...own(user), ...plan.next.columns, dueTime: null, status: "TODO", source: "MANUAL", extras: jsonOrNull(plan.next.extras) },
-      }),
-    ]);
-    next = created;
+    const planNext = plan.next;
+    next = await prisma.$transaction(async (tx) => {
+      // Only the write that actually completes it adds the next one (§430): two completions at
+      // once (a double click, web and Mac together) both read the row as it was, so the update
+      // is conditional on that row being unchanged. Status first, which settles open → done;
+      // updatedAt too, because dismissed → done starts from a row that is already DONE.
+      const ticked = await tx.myWorkItem.updateMany({
+        where: { id: row.id, ...own(user), status: row.status, updatedAt: row.updatedAt },
+        data,
+      });
+      if (ticked.count !== 1) return null;
+      return tx.myWorkItem.create({
+        data: { ...own(user), ...planNext.columns, dueTime: null, status: "TODO", source: "MANUAL", extras: jsonOrNull(planNext.extras) },
+      });
+    });
   } else {
-    const res = await update;
+    const res = await prisma.myWorkItem.updateMany({ where: { id: row.id, ...own(user) }, data });
     if (res.count === 0) throw new NotFoundError("Commitment not found.");
   }
   const updated = await prisma.myWorkItem.findFirstOrThrow({ where: { id: row.id, ...own(user) } });
