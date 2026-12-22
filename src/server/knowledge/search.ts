@@ -31,6 +31,8 @@ export interface KnowledgeQuery {
   clientIds: string[];
   question: string;
   types?: KnowledgeType[];
+  /** Restrict candidates before ranking. An empty list matches nothing. */
+  sourceIds?: string[];
   /** False for someone who can't see costs: passages that carry prices are left out. */
   allowPrices: boolean;
   /** The question's embedding, when the workspace has a key; null searches words only. */
@@ -48,6 +50,7 @@ const COLS = Prisma.sql`"id", "sourceType", "sourceId", "clientId", "title", "so
 function filters(q: KnowledgeQuery) {
   return Prisma.sql`"workspaceId" = ${q.workspaceId}
     AND "clientId" IN (${Prisma.join(q.clientIds)})
+    ${q.sourceIds?.length ? Prisma.sql`AND "sourceId" IN (${Prisma.join(q.sourceIds)})` : Prisma.empty}
     ${q.types?.length ? Prisma.sql`AND "sourceType" IN (${Prisma.join(q.types)})` : Prisma.empty}
     ${q.allowPrices ? Prisma.empty : Prisma.sql`AND coalesce(("meta"->>'price')::boolean, false) = false`}`;
 }
@@ -58,7 +61,7 @@ export function sameModel(model: string) {
 }
 
 export async function searchKnowledge(q: KnowledgeQuery): Promise<Array<KnowledgeHit & { score: number }>> {
-  if (!q.clientIds.length) return [];
+  if (!q.clientIds.length || q.sourceIds?.length === 0) return [];
   const limit = Math.min(Math.max(q.limit ?? 8, 1), 20);
   const tsq = tsQueryText(q.question);
   // How many of the question's words a passage holds comes first, then how densely

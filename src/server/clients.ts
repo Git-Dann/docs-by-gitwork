@@ -42,7 +42,7 @@ import { brandColourFromTokens } from "@/lib/client-colour";
 import { recordAuditEntry } from "@/server/audit-log";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
-import { withoutClientFinancials } from "@/server/client-financials";
+import { blankClientFinancials } from "@/server/client-financial-fields";
 
 const clientBankAccounts = (prisma as unknown as {
   clientBankAccount: Prisma.ClientBankAccountDelegate;
@@ -890,7 +890,7 @@ export async function listDerivedClients(workspaceId: string, filters?: {
             leadSource: c.leadSource,
             leadStage: c.leadStage,
             leadFollowUpAt: c.leadFollowUpAt ? c.leadFollowUpAt.toISOString() : null,
-            // A lead's value is money, gated like the retainer (§428).
+            // A lead's value is money, gated like the retainer (§429).
             leadValue: includeFinancials ? c.leadValue : null,
             leadValueCurrency: includeFinancials ? c.leadValueCurrency : null,
             resumeAt: c.resumeAt ? c.resumeAt.toISOString() : null,
@@ -1430,7 +1430,7 @@ export async function getDerivedClientDetail(
   options?: {
     /** Return the retainer, lead value and bank summary. The caller MUST have checked
      *  `canViewClientFinancials` first, as for `listDerivedClients`. Default false, so a new
-     *  caller gets the safe answer (§428). */
+     *  caller gets the safe answer (§429). */
     includeFinancials?: boolean;
   },
 ): Promise<ClientDetailRecord | null> {
@@ -1664,7 +1664,7 @@ export async function getDerivedClientDetail(
 
   return {
     // The money fields are blanked here, not by each caller, so forgetting is the safe mistake.
-    client: options?.includeFinancials ? fullClient : withoutClientFinancials(fullClient),
+    client: options?.includeFinancials ? fullClient : blankClientFinancials(fullClient),
     touchpoints,
     lifecycle: buildClientLifecycle({
       client,

@@ -1209,4 +1209,5 @@ be resolved by reading. Do not renumber either one.
 - **§422** — Buying Foundry: a pricing page, pay-then-create sign-up, licence codes, and upgrading from inside the app
 - **§426** — Ready for the marketplaces: Slack, Claude, ChatGPT and Google Workspace
 - **§427** — A business's document cover carries its own name, and the listings get their screenshots
-- **§428** — A client's retainer, lead value and bank summary only reach people who can see money
+- **§428** — The rest of the security review: client scope, money fields, sign-in limits, and side doors
+- **§429** — A client's bank summary and a lead's value only reach people who can see money, and the client detail blanks money unless asked

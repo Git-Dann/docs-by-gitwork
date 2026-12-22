@@ -205,7 +205,9 @@ export async function resolveBackupAuth(workspace: {
 export async function resolveWorkspaceGoogleAccount(
   workspaceId: string,
 ): Promise<{ client: OAuth2Client; ownerEmail: string | null } | null> {
-  const ofThisWorkspace = { memberships: { some: { workspaceId } } };
+  // An ACTIVE member only: someone archived keeps their membership row (and their Google
+  // token), but their Drive must not go on receiving the business's documents, HR files included.
+  const ofThisWorkspace = { memberships: { some: { workspaceId, archivedAt: null } } };
   const gitwork = await isGitworkWorkspace(workspaceId);
   if (!gitwork) {
     const business = await businessBackupAccount(workspaceId);

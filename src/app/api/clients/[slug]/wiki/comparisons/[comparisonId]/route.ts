@@ -4,6 +4,7 @@ import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/au
 import { deleteWikiComparison, updateWikiComparison } from "@/server/wiki-comparisons";
 import { comparisonSchema } from "@/server/validators";
 import { clientIdForSlug } from "@/server/clients-scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 /** Replaces the table's title, description, columns AND rows — see wiki-comparisons.ts. */
 export async function PATCH(
@@ -13,6 +14,7 @@ export async function PATCH(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "edit a comparison");
     const { slug, comparisonId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const body = comparisonSchema.parse(await req.json());
@@ -29,6 +31,7 @@ export async function DELETE(
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "delete a comparison");
     const { slug, comparisonId } = await params;
+    await assertClientWriter(req, slug);
     const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     await deleteWikiComparison(clientId, comparisonId);

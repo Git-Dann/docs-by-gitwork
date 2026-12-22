@@ -1,10 +1,11 @@
 /**
- * The client page's own endpoint keeps a client's money from people who can't see it (§428).
+ * The client page's own endpoint keeps a client's money from people who can't see it (§428, §429).
  *
  * `GET /api/clients/[slug]` used to return the retainer, the lead value and the bank summary
  * (last four digits, currency) to anyone who could open the client, a developer assigned to it
- * included, while Portal's list blanked the same figures. This drives the real route and the real
- * `getDerivedClientDetail` over a stubbed Prisma, as a developer and as a financial viewer.
+ * included, while Portal's list blanked the same figures. §428 blanked the retainer and lead value
+ * in the route; §429 added the bank summary and made `getDerivedClientDetail` blank them unless
+ * asked. This drives the real route and the real `getDerivedClientDetail` over a stubbed Prisma.
  */
 import { NextRequest } from "next/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -138,12 +139,11 @@ describe("GET /api/clients/[slug] keeps a client's money from non-financial view
     expect(client.bank).not.toBeNull();
   });
 
-  it("no identity (an API key) gets none, as on the list", async () => {
+  it("no identity (a trusted API-key caller) gets the figures, as §428 decided", async () => {
     h.viewer = null;
     const client = await readClient();
-    expect(client.retainerDays).toBeNull();
-    expect(client.leadValue).toBeNull();
-    expect(client.bank).toBeNull();
+    expect(client.retainerDays).toBe(6);
+    expect(client.bank).not.toBeNull();
   });
 });
 
@@ -179,7 +179,17 @@ describe("PATCH /api/clients/[slug] doesn't let a blanked retainer wipe the real
   });
 });
 
-describe("listDerivedClients gates a lead's value like the retainer", () => {
+describe("getDerivedClientDetail and listDerivedClients fail closed", () => {
+  it("the detail blanks the money unless the caller asks for it", async () => {
+    const { getDerivedClientDetail } = await import("@/server/clients");
+    const hidden = (await getDerivedClientDetail("ws_1", "fairway"))!.client;
+    expect(hidden.retainerDays).toBeNull();
+    expect(hidden.leadValue).toBeNull();
+    expect(hidden.bank).toBeNull();
+    const shown = (await getDerivedClientDetail("ws_1", "fairway", undefined, { includeFinancials: true }))!.client;
+    expect(shown.bank).toEqual({ onFile: true, currency: "GBP", accountNumberLast4: "4321" });
+  });
+
   it("blanks leadValue unless includeFinancials", async () => {
     const { listDerivedClients } = await import("@/server/clients");
     const hidden = (await listDerivedClients("ws_1", { status: "ALL" })).clients[0];

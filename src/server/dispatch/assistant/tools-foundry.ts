@@ -105,6 +105,11 @@ const foundry = tool({
     const { mcpToolByName } = await import("@/server/mcp/handler");
     const t = mcpToolByName(action);
     if (!t) return { text: `There's no Foundry action called ${action}. Use foundry_find.`, isError: true };
+    // The same module check the MCP makes (§270): not a tool for a product this business lacks.
+    const { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } = await import("@/server/mcp/tool-modules");
+    if (!mcpToolAllowed(action, await mcpWorkspaceModules(scope.user.workspaceId))) {
+      return { text: mcpToolRefusal(action), isError: true };
+    }
     const args = input ?? {};
 
     if (isReadAction(action)) {

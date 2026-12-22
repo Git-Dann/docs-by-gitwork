@@ -22,6 +22,9 @@ import { originFrom } from "@/lib/request-origin";
 import { assertWorkspaceUsable, isWorkspaceGateError } from "@/server/workspaces/gate";
 import { bearerToken, MCP_RATE_LIMIT, mcpRateLimited } from "@/server/mcp/rate-limit";
 
+/** The most JSON-RPC messages one batch may carry. */
+const MAX_BATCH = 20;
+
 export const dynamic = "force-dynamic";
 
 const COMMON_HEADERS = {
@@ -117,6 +120,18 @@ export async function POST(request: Request) {
   // common when Claude sends initialize + the notifications/initialized
   // follow-up in the same call. Respond with an array iff the input was one.
   if (Array.isArray(body)) {
+    // A batch is a handful of messages (initialize + its notification), not a way to run
+    // hundreds of tool calls at once past every per-request limit.
+    if (body.length > MAX_BATCH) {
+      return new NextResponse(
+        JSON.stringify({
+          jsonrpc: "2.0",
+          id: null,
+          error: { code: -32600, message: `A batch can hold at most ${MAX_BATCH} requests.` },
+        }),
+        { status: 400, headers: COMMON_HEADERS },
+      );
+    }
     const responses = await Promise.all(body.map((b) => dispatch(user, b)));
     const filtered = responses.filter((r): r is NonNullable<typeof r> => r !== null);
     if (filtered.length === 0) {

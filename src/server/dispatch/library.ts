@@ -28,6 +28,7 @@ import {
 import { htmlToText, linkName, WEB_REFRESH_DAYS } from "@/lib/dispatch/web-page";
 import { readLibraryFile } from "./library-read";
 import { fetchSource, SourceFetchError } from "./library-web";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 /** One row of the library, as the Settings table shows it. Never the file or its text. */
 export interface LibraryRow {
@@ -362,8 +363,18 @@ export async function refreshLink(workspaceId: string, id: string, opts: { force
  */
 export async function refreshStaleLinks(limit = 25): Promise<{ checked: number; changed: number; failed: number }> {
   const before = new Date(Date.now() - WEB_REFRESH_DAYS * 24 * 60 * 60 * 1000);
+  // A suspended business's links wait until it is lifted (§368). LibraryFile has no workspace
+  // relation to nest ACTIVE_WORKSPACE under, so the suspended ids are left out instead.
+  const suspended = await prisma.workspace.findMany({
+    where: { NOT: ACTIVE_WORKSPACE },
+    select: { id: true },
+  });
   const due = await prisma.libraryFile.findMany({
-    where: { sourceUrl: { not: null }, OR: [{ fetchedAt: null }, { fetchedAt: { lt: before } }] },
+    where: {
+      sourceUrl: { not: null },
+      OR: [{ fetchedAt: null }, { fetchedAt: { lt: before } }],
+      ...(suspended.length ? { workspaceId: { notIn: suspended.map((w) => w.id) } } : {}),
+    },
     select: { id: true, workspaceId: true },
     orderBy: { fetchedAt: "asc" },
     take: limit,

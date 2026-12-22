@@ -10,6 +10,7 @@ import { prisma } from "@/lib/prisma";
 import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { setWikiTeamChart, setWikiTeamEnabled } from "@/server/wiki-support";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 const KEY = z.string().regex(/^[uc]:[A-Za-z0-9_-]{1,64}$/);
 /** A person, or "+person" for their second lead (§361). */
@@ -27,6 +28,7 @@ export async function PATCH(req: NextRequest, { params }: { params: Promise<{ sl
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "manage the team section");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const workspaceId = await workspaceIdForRequest(req);
     const client = await prisma.workspaceClient.findUnique({
       where: { workspaceId_slug: { workspaceId, slug } },

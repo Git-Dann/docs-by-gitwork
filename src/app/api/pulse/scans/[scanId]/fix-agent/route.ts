@@ -10,6 +10,7 @@ import { assertCan, canRunFixAgent, getEffectiveUserOrNull } from "@/server/auth
 import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 90;
@@ -47,6 +48,7 @@ export async function POST(
              : p === "LOCAL"  ? (workspace.localLlmUrl ?? "http://localhost:11434/v1")
              : null,
     };
+    await assertSafeAiBaseUrl(aiConfig, workspace.id);
     if (!aiConfig.apiKey) return apiError("No AI API key configured — add one in Settings → Integrations.", 400);
     // §353: the fix agent opens a pull request as whoever owns the token, so it only ever runs
     // with this workspace's own GitHub access: Gitwork's server token for Gitwork, the business's

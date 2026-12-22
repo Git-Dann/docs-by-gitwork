@@ -20,6 +20,8 @@ vi.mock("@/lib/prisma", () => ({
       findFirst: (...args: unknown[]) => findFirstRequest(...args),
       findUnique: (...args: unknown[]) => findFirstRequest(...args),
       update: (...args: unknown[]) => updateRequest(...args),
+      // Completion only applies while the request is still open (§428).
+      updateMany: (...args: unknown[]) => updateRequest(...args),
     },
     signatureSigner: {
       findFirst: (...args: unknown[]) => findFirstSigner(...args),
@@ -143,7 +145,7 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
     });
 
     expect(updateRequest).toHaveBeenCalledWith({
-      where: { id: "req_100" },
+      where: { id: "req_100", status: { notIn: ["REVOKED", "DECLINED", "EXPIRED"] } },
       data: { status: "COMPLETED", completedAt: expect.any(Date) },
     });
   });
@@ -193,6 +195,30 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
 
   // ── form.completed: idempotency — already-SIGNED signer is skipped ───────────────────────
 
+  it("ignores a completion for a request the workspace already revoked", async () => {
+    findFirstSigner.mockResolvedValueOnce({
+      id: "signer_1",
+      requestId: "req_100",
+      status: "PENDING",
+      name: "Muhammad Usman",
+      signedAt: null,
+      request: { documentId: "doc_100", status: "REVOKED" },
+    });
+    const response = await POST(makeRequest({ event_type: "form.completed", data: { id: "sub_123", slug: "slug_gitwork" } }));
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ received: true, signerProcessed: false });
+    expect(updateSigner).not.toHaveBeenCalled();
+    expect(updateRequest).not.toHaveBeenCalled();
+  });
+
+  it("ignores submission.completed for a revoked request", async () => {
+    findFirstRequest.mockResolvedValueOnce({ id: "req_100", status: "REVOKED", signers: [{ id: "signer_1" }] });
+    const response = await POST(makeRequest({ event_type: "submission.completed", data: { id: "submission_999" } }));
+    expect(response.status).toBe(200);
+    expect(updateRequest).not.toHaveBeenCalled();
+    expect(updateManySigners).not.toHaveBeenCalled();
+  });
+
   it("is idempotent: skips update when signer is already SIGNED", async () => {
     const payload = {
       event_type: "form.completed",
@@ -209,6 +235,7 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
       status: "SIGNED", // ← already signed
       name: "Muhammad Usman",
       signedAt: new Date("2026-08-10T10:00:00Z"),
+      request: { documentId: "doc_100", status: "SENT" },
     });
 
     const response = await POST(makeRequest(payload));
@@ -252,7 +279,7 @@ describe("DocuSeal Webhook Endpoint (POST)", () => {
     expect(json).toEqual({ received: true, status: "completed" });
 
     expect(updateRequest).toHaveBeenCalledWith({
-      where: { id: "req_100" },
+      where: { id: "req_100", status: { notIn: ["REVOKED", "DECLINED", "EXPIRED"] } },
       data: { status: "COMPLETED", completedAt: expect.any(Date) },
     });
 

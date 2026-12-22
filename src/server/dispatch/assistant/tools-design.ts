@@ -174,7 +174,7 @@ const capturePage = tool({
   async run(scope, { url, device }, ctx) {
     const hosts = await clientHosts(scope);
     if (!hosts.size) return { text: "This client has no website address on its platforms, so there's nothing I can screenshot.", isError: true };
-    const { assertScannableUrl } = await import("@/server/pulse-lite/url-guard");
+    const { assertScannableUrl, assertPublicHost } = await import("@/server/pulse-lite/url-guard");
     let target: { url: string; hostname: string };
     try {
       target = await assertScannableUrl(url);
@@ -192,20 +192,36 @@ const capturePage = tool({
     try {
       const page = await browser.newPage();
       await page.setRequestInterception(true);
-      page.on("request", (req) => {
+      // Each host is checked by DNS, once, with the same rule as the first address: a regex
+      // on the name let a public name that resolves privately (or a numeric IP form) through.
+      const hostVerdicts = new Map<string, Promise<boolean>>();
+      const publicHost = (host: string) => {
+        let v = hostVerdicts.get(host);
+        if (!v) {
+          v = assertPublicHost(host).then(() => true, () => false);
+          hostVerdicts.set(host, v);
+        }
+        return v;
+      };
+      page.on("request", async (req) => {
+        const raw = req.url();
+        if (/^(data|blob):/i.test(raw)) return void req.continue().catch(() => undefined);
         let host = "";
         try {
-          const u = new URL(req.url());
-          if (!/^https?:$/.test(u.protocol) && !/^data:|^blob:/.test(req.url())) return void req.abort();
-          host = u.hostname.toLowerCase();
+          const u = new URL(raw);
+          if (!/^https?:$/.test(u.protocol)) return void req.abort().catch(() => undefined);
+          host = u.hostname.toLowerCase().replace(/^\[|\]$/g, "");
         } catch {
-          return void req.abort();
+          return void req.abort().catch(() => undefined);
         }
         // The page (and any redirect) must stay on the client's sites; nothing may reach a
         // private address.
-        if (host && PRIVATE_HOST.test(host)) return void req.abort();
-        if (req.isNavigationRequest() && req.frame() === page.mainFrame() && !hosts.has(host)) return void req.abort();
-        void req.continue();
+        if (PRIVATE_HOST.test(host)) return void req.abort().catch(() => undefined);
+        if (req.isNavigationRequest() && req.frame() === page.mainFrame() && !hosts.has(host)) {
+          return void req.abort().catch(() => undefined);
+        }
+        if (!(await publicHost(host))) return void req.abort().catch(() => undefined);
+        void req.continue().catch(() => undefined);
       });
       const res = await page.goto(target.url, { waitUntil: "networkidle2", timeout: 25_000 }).catch(() => null);
       if (!res) return { text: "The page didn't load in time, or it tried to go somewhere else.", isError: true };

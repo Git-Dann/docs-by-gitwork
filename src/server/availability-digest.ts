@@ -11,6 +11,7 @@ import {
   mondayOf,
   type DigestMode,
 } from "@/lib/availability-digest-format";
+import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
 
 const BOOTSTRAP_USER_EMAIL = "owner@gitwork.io";
 
@@ -61,7 +62,8 @@ export async function runAvailabilityDigest(ref = new Date()): Promise<{ posted:
   const mode: DigestMode = dow === 1 ? "weekly" : "daily";
 
   const workspaces = await prisma.workspace.findMany({
-    where: { availabilityDigestChannelId: { not: null } },
+    // A suspended business gets no posts (§368).
+    where: { availabilityDigestChannelId: { not: null }, ...ACTIVE_WORKSPACE },
     select: {
       id: true,
       availabilityDigestChannelId: true,

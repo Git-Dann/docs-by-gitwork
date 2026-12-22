@@ -22,6 +22,7 @@ import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/au
 import { intakeCommonFields } from "@/server/wiki-intake-vocab";
 import { IMPORT_MAX_ROWS, IMPORT_MAX_TITLE } from "@/lib/wiki-intake-import-limits";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 const itemSchema = z.object({
   ...intakeCommonFields,
@@ -47,6 +48,8 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
     assertCan(user, canManageClients, "import requests");
 
     const { slug } = await params;
+
+    await assertClientWriter(req, slug);
     const workspaceId = await workspaceIdForRequest(req);
     const client = await prisma.workspaceClient.findUnique({
       where: { workspaceId_slug: { workspaceId, slug } },

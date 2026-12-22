@@ -14,6 +14,7 @@ import {
   setClientSummaryNote,
 } from "@/server/client-summary";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
+import { assertClientAccess } from "@/server/client-assignments";
 
 const bodySchema = z.object({
   /** The short line the card shows. Empty string clears it. */
@@ -32,6 +33,8 @@ export async function PATCH(
     assertCan(user, canManageClients, "edit the client summary");
     const workspaceId = await requestWorkspaceId(user);
     const { clientId } = await params;
+    // Holding clients.manage is not the same as being able to open THIS client.
+    await assertClientAccess(user, clientId);
     const body = bodySchema.parse(await req.json());
     if (body.note === undefined && body.detail === undefined && body.hidden === undefined) {
       return apiError("Nothing to update", 400);

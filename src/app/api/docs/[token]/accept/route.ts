@@ -68,8 +68,12 @@ export async function POST(request: NextRequest, context: RouteContext) {
       where: { id: doc.id },
       data: {
         status: isAccept ? "ACCEPTED" : "DECLINED",
-        // First action of each kind wins, so the audit timestamp is stable on re-clicks.
-        ...(isAccept ? { acceptedAt: doc.acceptedAt ?? now } : { declinedAt: doc.declinedAt ?? now }),
+        // First action of each kind wins, so the audit timestamp is stable on re-clicks. The
+        // other one is cleared: the latest decision stands, and a document accepted and then
+        // declined must stop counting as won (Money reads acceptedAt).
+        ...(isAccept
+          ? { acceptedAt: doc.acceptedAt ?? now, declinedAt: null }
+          : { declinedAt: doc.declinedAt ?? now, acceptedAt: null }),
         metadata: metadata as object,
       },
     });

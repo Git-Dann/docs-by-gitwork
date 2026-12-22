@@ -8097,46 +8097,97 @@ waited for the network to go quiet, which never happens because the app polls, a
 banner (§425) stays out of the shots. The header lists the placeholder app keys that make Settings →
 Integrations show Slack, Google and Jira as connectable, as they are in production.
 
-## §428 — A client's retainer, lead value and bank summary only reach people who can see money
+## §428 — The rest of the security review: client scope, money fields, sign-in limits, and side doors
 
-**The leak.** `GET /api/clients/[slug]`, the endpoint the Portal client page reads, returned
-`getDerivedClientDetail(...)`, whose record carried `retainerDays`, `retainerDaysUsed`, `leadValue`,
-`leadValueCurrency` and `bank` (on file, currency, last four digits of the account) with no
-financial check. Anyone who could open the client got them, so a developer assigned to a client
-could read its retainer and the end of its bank account number. Portal's list already blanked the
-retainer for anyone without `canViewClientFinancials` (Super Admin, or `clients.viewFinancials`,
-§19/§20); `leadValue` was unchecked in both the list and the detail. Found in a review after §390.
+PR #1174 fixed the review's top ten. This is everything else it confirmed. Each was re-read on
+`main` before it was changed; all ten still held.
 
-**The fix.**
-- `src/server/client-financials.ts` names the five money fields once, with
-  `withoutClientFinancials` (blank them on a record) and `withoutClientFinancialInput` (drop them
-  from an update body). Pure, so the route, the MCP and the tests share one list.
-- `getDerivedClientDetail` takes `{ includeFinancials }` and **defaults to false**: a new caller
-  gets the safe answer. The route passes `canViewClientFinancials(viewer)`; no identity (an API
-  key) gets none, as on the list. MCP `get_client` passes the same check (it already only put the
-  retainer in its answer for financial viewers); `list_platforms` and the Starters merge never
-  read these fields and keep the default.
-- `listDerivedClients` blanks `leadValue` and `leadValueCurrency` unless `includeFinancials`, the
-  same switch as the retainer. Leads are Super-Admin-only anyway, so nobody loses a figure they saw.
+1. **`clients.manage` was the only check on 44 client handlers.** Running costs, estimates,
+   comparisons, insights, metrics, meetings, intake keys and webhook, launchpad, delivery,
+   platforms, roundup, support, team, golf-data jobs, Slack provisioning, restore and the summary
+   board note checked the permission but never asked about THIS client. An Admin with
+   `clients.manage` and no `seeAllClients` could edit (and read) clients they were never
+   assigned to. Each now calls `assertClientWriter` / `assertClientReader` (or
+   `assertClientAccess` for `summary/[clientId]`). A second test in
+   `client-writes-check-access.test.ts` fails for any `[slug]` handler gated on
+   `canManageClients` with no client-access call: `canManageClients` no longer counts as one.
+2. **The client detail returned the retainer and the lead value** to anyone who could open the
+   client; Portal's list already blanked them without `clients.viewFinancials`. The GET blanks
+   them now (`src/server/client-financial-fields.ts`). ⚠️ The PATCH drops them from someone who
+   can't see them: the edit form sends every field back on save, so a blanked field would
+   otherwise clear the real one.
+3. **Portal login had no limit.** 30 tries per address and 10 per email per 15 minutes, as the
+   mobile password sign-in does.
+4. **`PUT /api/codeclear/candidates/[id]/score` had no permission check.** It needs
+   `code.manage`, like editing the candidate.
+5. **Staff and leave.** Someone with the right to edit Staff details could name themselves a
+   colleague's manager, which opens that person's profile and documents to them. Only HR or a
+   Super Admin may now (`assertMayAppointManager`); re-saving a manager HR already set is not
+   refused. An approver below Admin could change their own leave after it was decided (extend
+   approved leave); that now follows the same line as approving your own.
+6. **Suspended businesses (§368).** The availability digest and the Dispatch library's link
+   refresh skip them, and are in the entry-point test's list. A GitHub push webhook reached
+   `triggerMonitorScan` without the gate: it now returns for a suspended business, and the whole
+   run (scan and the alert issue) runs inside `withWorkspaceGithub`, so a monitor alert no longer
+   opens an issue with Gitwork's token on another business's repository.
+7. **Outbound addresses.** Pulse (scan, rescan, AI write-up, monitor, fix agent, discovery),
+   Study, the meeting summary and the Care AI draft built their own AI client from the saved
+   local AI URL without `safeLocalLlmUrl`; they call `assertSafeAiBaseUrl` now. The IMAP/SMTP
+   connection test checks both hosts with `assertOutboundHost`. `capture_page` checked only the
+   first address by DNS: the browser's redirects and sub-resources were matched against a
+   hostname regex, so a public name resolving privately got through. Each new host is now
+   checked by DNS, once.
+8. **Dispatch and Foundry OS** ran MCP tools without `mcpToolAllowed`, so a product a business
+   switched off was still reachable through them; both check it now (Dispatch on read and on the
+   confirmed write). An MCP batch is capped at 20 messages. The phone's read-only briefing no
+   longer offers `remember`, and its loop runs only the tools it offered.
+9. **Signing.** A DocuSeal completion for a request already revoked, declined or expired is
+   ignored, and the completing write applies only while the request is still open. A document
+   accepted and then declined kept `acceptedAt` and counted as won: the latest decision now
+   clears the other timestamp, and Money leaves declined documents out of won. Creating,
+   sending and revoking through `/signature-requests` needs `docs.share`, like DocuSeal and Press.
+10. **Odds and ends.** Starter history and restore are scoped to the caller's workspace (own or
+    built-in). The meeting summary reads only Slack channels the business chose for summaries.
+    The Drive account fallback (used for HR documents and backups) skips archived members.
+    `approvePurge` rechecks that an archive is past its retention window (a posted id was purged
+    regardless); the test for it was proved by removing the check.
 
-**The save that would have wiped it.** Edit client (§351) sends `retainerDays` and
-`retainerDaysUsed` on every save, as null when the field is empty. Once a non-financial Admin with
-`clients.manage` was sent null, their next save would have written null over the real retainer.
-`PATCH /api/clients/[slug]` now drops the five fields from anyone signed in without
-`canViewClientFinancials` (dropped, not refused, so their save still works). A trusted API-key
-caller writes as before. On the page, the Retainer block in Edit client and the bank row of the
-pending-review checklist show only to financial viewers, and the payload leaves the retainer out
-for anyone else. Everything else on the page already coped with null: the Bank details button and
-modal render only when `bank.onFile`, the lead card and Lead CRM only reach Super Admins.
+**Not done.** The saved IMAP connector's sync (`support-channels/imap.ts`) still connects to its
+stored host without the outbound check: its sync context carries no workspace id. The same check
+belongs on saving the connector.
+
+## §429 — A client's bank summary and a lead's value only reach people who can see money, and the client detail blanks money unless asked
+
+§428 (item 2) blanked the retainer and the lead value on `GET /api/clients/[slug]` and dropped them
+from a non-financial editor's PATCH. Three things it left open, found in the same review:
+
+- **The bank summary still went to anyone who could open the client.** The record's `bank` (on
+  file, currency, last four digits of the account) is now in `CLIENT_FINANCIAL_FIELDS`
+  (`src/server/client-financial-fields.ts`), so it is blanked and dropped with the rest.
+- **Portal's list sent every lead's value unchecked.** `listDerivedClients` blanks `leadValue` and
+  `leadValueCurrency` unless `includeFinancials`, the switch the retainer already used. Leads are
+  Super-Admin-only, so nobody loses a figure they saw.
+- **The blanking lived in one route.** `getDerivedClientDetail` now takes `{ includeFinancials }`
+  and **defaults to false**, so a new caller gets the safe answer. The detail route passes
+  `!viewer || canViewClientFinancials(viewer)` (§428's rule: no identity is a trusted API-key
+  caller) and no longer blanks on its own. MCP `get_client` passes `canViewClientFinancials(user)`
+  (it already put the retainer in its answer only for financial viewers); `list_platforms` and the
+  Starters merge never read these fields and keep the default.
+
+**On the page.** The Retainer block in Edit client (§351) shows only to financial viewers, and the
+payload leaves the retainer out for anyone else; the pending-review checklist's Bank details row is
+left out for them too (it would have said "Not on file"). Everything else already coped with null:
+the Bank details button and modal render only when `bank.onFile`, and the lead card and Lead CRM
+only reach Super Admins.
 
 `src/app/api/clients/__tests__/client-detail-financials.test.ts` drives the real route and the
-real `getDerivedClientDetail` over a stubbed Prisma: a developer and an API key get nulls, a
-`clients.viewFinancials` holder and a Super Admin get the figures, a non-financial editor's save
-drops the fields and a financial editor's keeps them, and the list blanks `leadValue`. Checked by
-putting the old code back: three of them fail.
+real `getDerivedClientDetail` over a stubbed Prisma: a developer gets nulls, a
+`clients.viewFinancials` holder, a Super Admin and an API key get the figures, a non-financial
+editor's save drops the fields and a financial editor's keeps them, `getDerivedClientDetail` blanks
+by default, and the list blanks `leadValue`. Checked by putting the old code back: the protective
+cases fail.
 
 **Not changed.** `POST /api/clients/[slug]/bank` (reveal the full account) is still gated on
-`clients.manage`, not on financials; the button that opens it is now hidden from non-financial
-viewers, but the route itself is a separate decision. MCP `update_client` still lets a
-`clients.manage` holder set the retainer: it is an explicit write, not a save that echoes a
-blanked form.
+`clients.manage`, not on financials; its button is now hidden from non-financial viewers, but the
+route itself is a separate decision. MCP `update_client` still lets a `clients.manage` holder set
+the retainer: it is an explicit write, not a save that echoes a blanked form.

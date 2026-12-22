@@ -83,6 +83,8 @@ describe("scheduled work skips a suspended business", () => {
     "src/server/crm/service.ts",
     "src/server/ai-answers.ts",
     "src/server/hr/digest.ts",
+    "src/server/availability-digest.ts",
+    "src/server/dispatch/library.ts",
   ]) {
     it(file, () => {
       expect(read(file)).toMatch(/ACTIVE_WORKSPACE/);

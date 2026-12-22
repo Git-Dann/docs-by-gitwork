@@ -16,6 +16,7 @@ import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 import { assertAiBudget } from "@/server/ai-budget-gate";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -25,7 +26,7 @@ const bodySchema = z.object({
   eventTitle: z.string(),
   eventDate: z.string(),
   attendees: z.array(z.string()).default([]),
-  channelIds: z.array(z.string()).optional(),
+  channelIds: z.array(z.string().max(32)).max(50).optional(),
   // Pass `force: true` to regenerate even when a cached summary exists.
   force: z.boolean().optional(),
 });
@@ -75,6 +76,7 @@ export async function POST(req: NextRequest) {
       apiKey = readSecret(workspace.openaiApiKey) ?? "local";
       model = workspace.localLlmModel ?? DEFAULT_MODELS.LOCAL;
       baseUrl = workspace.localLlmUrl ?? "http://localhost:11434/v1";
+      await assertSafeAiBaseUrl({ provider, baseUrl }, workspace.id);
     } else {
       apiKey = aiKeyFor("ANTHROPIC", workspace, "env");
       model = workspace.anthropicModel ?? DEFAULT_MODELS.ANTHROPIC;
@@ -208,8 +210,17 @@ export async function POST(req: NextRequest) {
         // 2. Fall back to all saved channels on workspace
         // 3. Fall back to legacy single-channel setting
         const savedChannels = (workspace.slackChannels as Array<{ id: string; name: string }> | null) ?? [];
-        let targetIds: string[] = body.channelIds ?? savedChannels.map((c) => c.id);
-        if (targetIds.length === 0 && workspace.slackSummaryChannelId) {
+        // A requested channel must be one the business chose for summaries. The bot can read
+        // any channel it was ever added to, so an id passed straight through let anyone who
+        // can ask for a summary read a channel (a private one included) into the prompt.
+        const allowed = new Set([
+          ...savedChannels.map((c) => c.id),
+          ...(workspace.slackSummaryChannelId ? [workspace.slackSummaryChannelId] : []),
+        ]);
+        let targetIds: string[] = body.channelIds
+          ? body.channelIds.filter((id) => allowed.has(id))
+          : savedChannels.map((c) => c.id);
+        if (targetIds.length === 0 && !body.channelIds && workspace.slackSummaryChannelId) {
           targetIds = [workspace.slackSummaryChannelId];
         }
 
@@ -225,7 +236,7 @@ export async function POST(req: NextRequest) {
             targetIds.map(async (channelId) => {
               try {
                 const res = await fetch(
-                  `https://slack.com/api/conversations.history?channel=${channelId}&oldest=${windowStart}&latest=${windowEnd}&limit=50`,
+                  `https://slack.com/api/conversations.history?channel=${encodeURIComponent(channelId)}&oldest=${windowStart}&latest=${windowEnd}&limit=50`,
                   { headers: { Authorization: `Bearer ${slackBotToken}` } },
                 );
                 const data = (await res.json()) as { ok: boolean; messages?: Array<{ text: string; ts: string }> };

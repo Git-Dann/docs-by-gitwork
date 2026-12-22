@@ -10,6 +10,7 @@ import type { PulseScanCheckInput } from "@/types/pulse";
 import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { aiKeyFor } from "@/server/ai-keys";
 import { readSecret } from "@/server/stored-secret";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -48,6 +49,7 @@ export async function POST(
              : p === "LOCAL"  ? (workspace.localLlmUrl ?? "http://localhost:11434/v1")
              : null,
     };
+    await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
     if (!aiConfig.apiKey) return apiError("No AI API key configured — add one in Settings → Integrations.", 400);
 

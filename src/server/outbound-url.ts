@@ -70,3 +70,21 @@ export async function safeLocalLlmUrl(stored: string | null | undefined, workspa
     throw err;
   }
 }
+
+/**
+ * For AI calls that don't go through `completeText` (Pulse, Study and the fix agent build their
+ * own client from the config): a LOCAL provider's URL is the business's own setting, so it is
+ * re-checked here, where the workspace is known, before anything is sent to it (§353).
+ */
+export async function assertSafeAiBaseUrl(
+  config: { provider: string; baseUrl?: string | null },
+  workspaceId: string,
+): Promise<void> {
+  if (config.provider !== "LOCAL") return;
+  if (!(await safeLocalLlmUrl(config.baseUrl, workspaceId))) {
+    throw Object.assign(
+      new Error("The local AI server must be a public address on the internet. Change it in Settings → Integrations."),
+      { status: 400 },
+    );
+  }
+}

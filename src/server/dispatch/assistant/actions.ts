@@ -176,6 +176,10 @@ async function runFoundryAction(user: EffectiveUser, payload: Record<string, unk
   const { isReadAction } = await import("@/lib/dispatch/foundry-actions");
   const t = mcpToolByName(action);
   if (!t || isReadAction(action)) return { status: "failed", message: "That isn't a Foundry change I can run." };
+  const { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } = await import("@/server/mcp/tool-modules");
+  if (!mcpToolAllowed(action, await mcpWorkspaceModules(user.workspaceId))) {
+    return { status: "failed", message: mcpToolRefusal(action) };
+  }
   const res = await t.handler(user, input);
   const text = res.content.map((c) => c.text).join("\n");
   const { recordAuditEntry } = await import("@/server/audit-log");

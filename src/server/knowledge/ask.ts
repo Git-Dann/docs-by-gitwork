@@ -33,7 +33,11 @@ export interface KnowledgeAsker {
 
 export interface KnowledgeRequest {
   query: string;
+  /** The local pilot must never request a cloud embedding. */
+  wordsOnly?: boolean;
   types?: KnowledgeType[];
+  /** Restrict candidates before ranking. An empty list matches nothing. */
+  sourceIds?: string[];
   /** The clients to search, id → name. Empty: nothing is searched. */
   clients: ReadonlyMap<string, string>;
   /** Hits returned, best first (at most 20). */
@@ -116,11 +120,12 @@ export async function findInKnowledge(asker: KnowledgeAsker, req: KnowledgeReque
 
   // The question is embedded only with this business's OWN key, never another's (§364), and
   // compared only with passages the same model embedded (§373).
-  const embedder = chooseEmbedder(row);
+  const embedder = req.wordsOnly ? null : chooseEmbedder(row);
   const embedding = embedder && (await hasEmbeddings(ws, embedder.model)) ? await embedQuestion(ws, embedder, req.query) : null;
   const raw = await searchKnowledge({
     workspaceId: ws,
     clientIds: [...req.clients.keys()],
+    sourceIds: req.sourceIds,
     question: req.query,
     types,
     allowPrices: asker.canSeeMoney,
