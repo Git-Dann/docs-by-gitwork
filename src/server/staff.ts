@@ -10,6 +10,7 @@
 
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { isSuperAdmin } from "@/types/auth";
 import { mergeStaffClients, productTeamClientsByUser } from "@/server/staff-clients";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { normaliseDeveloperSelfDetails, type DeveloperSelfDetails, type OwnDeveloperDetails } from "@/lib/developer-self-details";
@@ -491,5 +492,35 @@ export async function updateOwnDeveloperDetails(
       });
     }
     throw err;
+  }
+}
+
+/**
+ * Naming someone's manager gives the manager a view of that person's profile and documents
+ * (`relationTo` → "manager"). So the right to edit Staff details must not let someone appoint
+ * THEMSELVES a colleague's manager: that is HR's call (or a Super Admin's, who holds every
+ * permission). Naming anyone else is the ordinary edit it always was.
+ */
+export async function assertMayAppointManager(
+  user: { workspaceId: string; membershipId: string; role: string; permissions: string[] },
+  managerRecordId: string | null | undefined,
+  /** The record being edited, so re-saving a manager HR already set is not refused. */
+  recordId?: string,
+): Promise<void> {
+  if (!managerRecordId) return;
+  if (isSuperAdmin(user.role) || user.permissions.includes("hr.manage")) return;
+  if (recordId) {
+    const current = await prisma.candidate.findFirst({
+      where: { id: recordId, workspaceId: user.workspaceId },
+      select: { managerId: true },
+    });
+    if (current?.managerId === managerRecordId) return;
+  }
+  const own = await prisma.candidate.findFirst({
+    where: { id: managerRecordId, workspaceId: user.workspaceId, memberId: user.membershipId },
+    select: { id: true },
+  });
+  if (own) {
+    throw Object.assign(new Error("Only HR can make you someone's manager"), { status: 403 });
   }
 }

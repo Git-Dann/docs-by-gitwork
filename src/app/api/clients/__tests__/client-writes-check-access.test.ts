@@ -49,3 +49,32 @@ describe("client write routes check access to the client", () => {
     expect(missing, `write handlers with no client-access check:\n${missing.join("\n")}`).toEqual([]);
   });
 });
+
+/**
+ * `clients.manage` says what someone may do to clients in general, not which clients. An Admin
+ * holding it but not `seeAllClients` could edit the running costs, estimates, metrics and intake
+ * keys of clients they were never assigned to. A handler that leans on it must also ask about
+ * THIS client.
+ */
+describe("clients.manage is never the only client check", () => {
+  const SCOPE =
+    /assertClientWriter\(|assertClientReader\(|assertClientAccessBySlug\(|assertClientAccess\(|assertClientInScope\(|assertMonitorWriter\(|resolveInternal\w*\(/;
+  const files = routes(ROOT);
+
+  it("every handler gated on canManageClients also checks access to the client", () => {
+    const missing: string[] = [];
+    for (const f of files) {
+      const src = readFileSync(f, "utf8");
+      const re = /export async function (GET|POST|PUT|PATCH|DELETE)\b/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(src))) {
+        const next = src.indexOf("\nexport async function ", m.index + 1);
+        const body = src.slice(m.index, next === -1 ? src.length : next);
+        if (/\bcanManageClients\b/.test(body) && !SCOPE.test(body)) {
+          missing.push(`${m[1]} ${f.replace(ROOT, "[slug]")}`);
+        }
+      }
+    }
+    expect(missing, `handlers gated only on clients.manage:\n${missing.join("\n")}`).toEqual([]);
+  });
+});

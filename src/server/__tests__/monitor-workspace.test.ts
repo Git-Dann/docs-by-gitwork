@@ -16,6 +16,11 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     workspace: {
       findUniqueOrThrow: vi.fn(async ({ where }: { where: { id: string } }) => db.workspaces[where.id]),
+      // The suspension check (§368): a suspended business is not found.
+      findFirst: vi.fn(async ({ where }: { where: { id: string } }) => {
+        const ws = db.workspaces[where.id];
+        return ws && !ws.suspendedAt ? { id: ws.id } : null;
+      }),
     },
     pulseMonitor: {
       findUnique: vi.fn(async () => ({
@@ -41,6 +46,14 @@ vi.mock("@/lib/prisma", () => ({
 }));
 
 vi.mock("@/auth", () => ({ auth: vi.fn(async () => null) }));
+// GitHub reads run as the monitor's own business (§353, §428).
+const githubScopes: unknown[] = [];
+vi.mock("@/server/github-scope", () => ({
+  withWorkspaceGithub: vi.fn(async (workspaceId: unknown, fn: () => Promise<unknown>) => {
+    githubScopes.push(workspaceId);
+    return fn();
+  }),
+}));
 
 const createPulseScanRecord = vi.fn(async () => ({ scan: { id: "scan-1" } }));
 const runAnalysis = vi.fn(async () => undefined);
@@ -57,6 +70,8 @@ vi.mock("@/server/pulse-agents/monitor-digest", () => ({ MAX_DIGEST_RECIPIENTS: 
 beforeEach(() => {
   createPulseScanRecord.mockClear();
   runAnalysis.mockClear();
+  githubScopes.length = 0;
+  delete db.workspaces.b.suspendedAt;
 });
 
 describe("triggerMonitorScan", () => {
@@ -69,5 +84,19 @@ describe("triggerMonitorScan", () => {
     expect(aiConfig.apiKey).toBe("key-b");
     // The platform it last ran as is looked up within the same workspace only.
     expect(db.lastScanWhere).toMatchObject({ workspaceId: "b" });
+  });
+
+  it("runs GitHub as the monitor's business, not on Gitwork's token", async () => {
+    const { triggerMonitorScan } = await import("@/server/pulse-agents/monitor");
+    await triggerMonitorScan("mon-b");
+    expect(githubScopes).toEqual(["b"]);
+  });
+
+  it("does nothing for a suspended business, whoever pushed", async () => {
+    db.workspaces.b.suspendedAt = new Date();
+    const { triggerMonitorScan } = await import("@/server/pulse-agents/monitor");
+    await triggerMonitorScan("mon-b");
+    expect(createPulseScanRecord).not.toHaveBeenCalled();
+    expect(runAnalysis).not.toHaveBeenCalled();
   });
 });

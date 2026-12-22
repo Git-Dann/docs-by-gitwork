@@ -5,6 +5,7 @@ import { requireAuthedUser, assertCan, canManageClients } from "@/server/auth/ef
 import { prisma } from "@/lib/prisma";
 import { hasGolfData } from "@/server/workspaces/home";
 import { z } from "zod";
+import { assertClientWriter } from "@/server/client-write-access";
 
 export const maxDuration = 60;
 
@@ -24,6 +25,7 @@ export async function POST(
 ) {
   try {
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const user = await requireAuthedUser(req);
     assertCan(user, canManageClients, "run course enrichment jobs");
 

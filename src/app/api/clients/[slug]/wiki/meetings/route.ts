@@ -17,6 +17,7 @@ import {
   setWikiMeetingsEnabled,
   wikiMeetingsEnabled,
 } from "@/server/wiki-meetings";
+import { assertClientReader, assertClientWriter } from "@/server/client-write-access";
 
 const patchSchema = z.union([
   z.object({ enabled: z.boolean() }),
@@ -26,7 +27,9 @@ const patchSchema = z.union([
 export async function GET(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "manage the meetings section");
-    const clientId = await clientIdForSlug((await params).slug, req);
+    const { slug } = await params;
+    await assertClientReader(req, slug);
+    const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     // `enabled` lets Portal say "shared, but the wiki's Meetings section is off" (§197).
     const [meetings, enabled] = await Promise.all([listShareableMeetings(clientId), wikiMeetingsEnabled(clientId)]);
@@ -39,7 +42,9 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
 export async function PATCH(req: NextRequest, { params }: { params: Promise<{ slug: string }> }) {
   try {
     assertCan(await getEffectiveUserOrNull(req), canManageClients, "manage the meetings section");
-    const clientId = await clientIdForSlug((await params).slug, req);
+    const { slug } = await params;
+    await assertClientWriter(req, slug);
+    const clientId = await clientIdForSlug(slug, req);
     if (!clientId) return apiError("Client not found", 404);
     const body = patchSchema.parse(await req.json());
     if ("enabled" in body) {

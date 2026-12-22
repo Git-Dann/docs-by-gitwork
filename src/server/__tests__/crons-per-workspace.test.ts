@@ -83,7 +83,8 @@ describe("resolveBackupAuth", () => {
     await resolveBackupAuth({ id: "gw", docsBackupEnabled: true });
     const [gitworkFirst] = db.userFindFirst.mock.calls[0];
     expect(gitworkFirst.where.OR).toEqual([{ email: "owner@gitwork.io" }, { email: "dan@gitwork.co.uk" }]);
-    expect(gitworkFirst.where.memberships).toEqual({ some: { workspaceId: "gw" } });
+    // An archived member is no longer the business's to back up through (§428).
+    expect(gitworkFirst.where.memberships).toEqual({ some: { workspaceId: "gw", archivedAt: null } });
 
     db.userFindFirst.mockClear();
     await resolveBackupAuth({ id: "b", docsBackupEnabled: true });

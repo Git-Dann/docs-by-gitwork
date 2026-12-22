@@ -17,6 +17,7 @@ import { prisma } from "@/lib/prisma";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
 import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { provisionClientChannels } from "@/server/slack/provisioning";
+import { assertClientWriter } from "@/server/client-write-access";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -37,6 +38,7 @@ export async function POST(
     const user = await getEffectiveUserOrNull(request);
     assertCan(user, canManageClients, "provision Slack channels");
     const { slug } = await params;
+    await assertClientWriter(request, slug);
 
     const client = await prisma.workspaceClient.findFirst({
       where: { slug, workspaceId: await requestWorkspaceId(user) },

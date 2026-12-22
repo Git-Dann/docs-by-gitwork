@@ -8096,3 +8096,62 @@ waited for the network to go quiet, which never happens because the app polls, a
 *visible* heading. Its seed records the reviewer's acceptance of the current Terms, so the review
 banner (§425) stays out of the shots. The header lists the placeholder app keys that make Settings →
 Integrations show Slack, Google and Jira as connectable, as they are in production.
+
+## §428 — The rest of the security review: client scope, money fields, sign-in limits, and side doors
+
+PR #1174 fixed the review's top ten. This is everything else it confirmed. Each was re-read on
+`main` before it was changed; all ten still held.
+
+1. **`clients.manage` was the only check on 44 client handlers.** Running costs, estimates,
+   comparisons, insights, metrics, meetings, intake keys and webhook, launchpad, delivery,
+   platforms, roundup, support, team, golf-data jobs, Slack provisioning, restore and the summary
+   board note checked the permission but never asked about THIS client. An Admin with
+   `clients.manage` and no `seeAllClients` could edit (and read) clients they were never
+   assigned to. Each now calls `assertClientWriter` / `assertClientReader` (or
+   `assertClientAccess` for `summary/[clientId]`). A second test in
+   `client-writes-check-access.test.ts` fails for any `[slug]` handler gated on
+   `canManageClients` with no client-access call: `canManageClients` no longer counts as one.
+2. **The client detail returned the retainer and the lead value** to anyone who could open the
+   client; Portal's list already blanked them without `clients.viewFinancials`. The GET blanks
+   them now (`src/server/client-financial-fields.ts`). ⚠️ The PATCH drops them from someone who
+   can't see them: the edit form sends every field back on save, so a blanked field would
+   otherwise clear the real one.
+3. **Portal login had no limit.** 30 tries per address and 10 per email per 15 minutes, as the
+   mobile password sign-in does.
+4. **`PUT /api/codeclear/candidates/[id]/score` had no permission check.** It needs
+   `code.manage`, like editing the candidate.
+5. **Staff and leave.** Someone with the right to edit Staff details could name themselves a
+   colleague's manager, which opens that person's profile and documents to them. Only HR or a
+   Super Admin may now (`assertMayAppointManager`); re-saving a manager HR already set is not
+   refused. An approver below Admin could change their own leave after it was decided (extend
+   approved leave); that now follows the same line as approving your own.
+6. **Suspended businesses (§368).** The availability digest and the Dispatch library's link
+   refresh skip them, and are in the entry-point test's list. A GitHub push webhook reached
+   `triggerMonitorScan` without the gate: it now returns for a suspended business, and the whole
+   run (scan and the alert issue) runs inside `withWorkspaceGithub`, so a monitor alert no longer
+   opens an issue with Gitwork's token on another business's repository.
+7. **Outbound addresses.** Pulse (scan, rescan, AI write-up, monitor, fix agent, discovery),
+   Study, the meeting summary and the Care AI draft built their own AI client from the saved
+   local AI URL without `safeLocalLlmUrl`; they call `assertSafeAiBaseUrl` now. The IMAP/SMTP
+   connection test checks both hosts with `assertOutboundHost`. `capture_page` checked only the
+   first address by DNS: the browser's redirects and sub-resources were matched against a
+   hostname regex, so a public name resolving privately got through. Each new host is now
+   checked by DNS, once.
+8. **Dispatch and Foundry OS** ran MCP tools without `mcpToolAllowed`, so a product a business
+   switched off was still reachable through them; both check it now (Dispatch on read and on the
+   confirmed write). An MCP batch is capped at 20 messages. The phone's read-only briefing no
+   longer offers `remember`, and its loop runs only the tools it offered.
+9. **Signing.** A DocuSeal completion for a request already revoked, declined or expired is
+   ignored, and the completing write applies only while the request is still open. A document
+   accepted and then declined kept `acceptedAt` and counted as won: the latest decision now
+   clears the other timestamp, and Money leaves declined documents out of won. Creating,
+   sending and revoking through `/signature-requests` needs `docs.share`, like DocuSeal and Press.
+10. **Odds and ends.** Starter history and restore are scoped to the caller's workspace (own or
+    built-in). The meeting summary reads only Slack channels the business chose for summaries.
+    The Drive account fallback (used for HR documents and backups) skips archived members.
+    `approvePurge` rechecks that an archive is past its retention window (a posted id was purged
+    regardless); the test for it was proved by removing the check.
+
+**Not done.** The saved IMAP connector's sync (`support-channels/imap.ts`) still connects to its
+stored host without the outbound check: its sync context carries no workspace id. The same check
+belongs on saving the connector.

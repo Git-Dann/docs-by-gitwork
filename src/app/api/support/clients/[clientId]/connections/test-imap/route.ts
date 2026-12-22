@@ -3,6 +3,7 @@ import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { ImapFlow } from "imapflow";
 import nodemailer from "nodemailer";
 import { requireSupportClient } from "@/server/support-scope";
+import { assertOutboundHost } from "@/server/outbound-url";
 
 export const dynamic = "force-dynamic";
 export const maxDuration = 30;
@@ -17,7 +18,7 @@ export async function POST(
 ) {
   try {
     const { clientId } = await params;
-    await requireSupportClient(request, clientId, "manage");
+    const workspaceId = await requireSupportClient(request, clientId, "manage");
     const body = (await request.json().catch(() => ({}))) as {
       config?: {
         imapHost?: string;
@@ -34,6 +35,11 @@ export async function POST(
     if (!cfg.username || !cfg.password) {
       return apiError("username and password are required to test", 400);
     }
+
+    // The server connects to whatever host is typed here and reports back what answered, so
+    // an address inside the box (the database, a metadata endpoint) is refused (§353).
+    if (cfg.imapHost) await assertOutboundHost(cfg.imapHost, workspaceId, "The IMAP server");
+    if (cfg.smtpHost) await assertOutboundHost(cfg.smtpHost, workspaceId, "The SMTP server");
 
     // ── IMAP login ──
     let imap: { ok: boolean; error?: string } = { ok: false };

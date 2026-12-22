@@ -7,6 +7,7 @@ import { synthesizeTurn, synthesizeSession, generateReport } from "@/server/stud
 import type { StudyTurn, SessionTranscript, SessionSynthesis, ResearchPlanOutput } from "@/server/study-agents/types";
 import type { AiConfig } from "@/server/pulse-ai";
 import { resolveAiConfig as resolveWorkspaceAiConfig } from "@/server/ai-provider";
+import { assertSafeAiBaseUrl } from "@/server/outbound-url";
 
 // ── Serialization ─────────────────────────────────────────────────────────────
 
@@ -301,6 +302,7 @@ export async function triggerPlanGeneration(studyId: string): Promise<void> {
 
   const aiConfig = resolveAiConfig(workspace);
   if (!aiConfig.apiKey) throw new Error(`No ${aiConfig.provider} API key configured. Add it in Settings → Integrations.`);
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   // Set status to PLAN_GENERATING and ensure plan row exists
   await prisma.study.update({ where: { id: studyId }, data: { status: "PLAN_GENERATING" } });
@@ -394,6 +396,7 @@ export async function runStudy(studyId: string): Promise<void> {
   const workspace = await getWorkspace(study.workspaceId);
   const aiConfig = resolveAiConfig(workspace);
   if (!aiConfig.apiKey) throw new Error(`No ${aiConfig.provider} API key configured. Add it in Settings → Integrations.`);
+  await assertSafeAiBaseUrl(aiConfig, workspace.id);
 
   if (!study.plan || study.plan.questions.length === 0) {
     throw new Error("Study has no plan questions. Generate and lock a plan first.");

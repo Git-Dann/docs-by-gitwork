@@ -18,6 +18,7 @@ import { DEFAULT_MODELS } from "@/server/ai-provider";
 import { ASSISTANT_MODELS, NO_ASSISTANT_KEY, assistantModel, chooseAssistantProvider, type ModelTool } from "@/server/assistant-model";
 import { recordAiUsage } from "@/server/ai-usage";
 import { mcpToolByName } from "@/server/mcp/handler";
+import { mcpToolAllowed, mcpToolRefusal, mcpWorkspaceModules } from "@/server/mcp/tool-modules";
 import { addMemory as addOwnMemory, deleteMemory as deleteOwnMemory, forgetMemories, listMemories as listOwnMemories } from "@/server/dispatch/assistant/memory";
 import type { OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
@@ -130,13 +131,18 @@ async function clientFor(actor: OsActor) {
   return { ai: assistantModel(chosen), model };
 }
 
+/** The phone's own tools that change something; never offered (or run) in a read-only loop. */
+const OWN_WRITE_TOOLS: readonly string[] = ["remember", "forget", "set_reminder", "start_recording"];
+
 export function toolList(allowWrites: boolean): Anthropic.Beta.BetaTool[] {
   const names: readonly string[] = allowWrites ? [...READ_TOOLS, ...WRITE_TOOLS] : READ_TOOLS;
   const mcp = names
     .map((n) => mcpToolByName(n))
     .filter((t): t is NonNullable<typeof t> => !!t)
     .map((t) => ({ name: t.name, description: t.description.slice(0, 1000), input_schema: t.inputSchema as Anthropic.Beta.BetaTool.InputSchema }));
-  const all = [...mcp, ...OWN_TOOLS.filter((t) => allowWrites || !["set_reminder", "start_recording", "forget"].includes(t.name))];
+  // The briefing reads only: saving a memory is a change too, and a briefing reads meeting
+  // transcripts, which could otherwise talk it into remembering something.
+  const all = [...mcp, ...OWN_TOOLS.filter((t) => allowWrites || !OWN_WRITE_TOOLS.includes(t.name))];
   // With the whole wiki's tools (§242) the definitions are the biggest part of every request and
   // identical every time: cache them, so each round reads them at a tenth of the price.
   const last = all.length - 1;
@@ -199,6 +205,10 @@ async function runTool(actor: OsActor, name: string, input: unknown, phone: Phon
     }
     const tool = mcpToolByName(name);
     if (!tool) return { text: `Tool ${name} is not available.`, isError: true };
+    // The same module check the MCP makes (§270): a tool for a product the business switched off.
+    if (!mcpToolAllowed(name, await mcpWorkspaceModules(actor.workspaceId))) {
+      return { text: mcpToolRefusal(name), isError: true };
+    }
     const res = await tool.handler(actor.user, args);
     const text = res.content.map((c) => c.text).join("\n");
     return { text: text.length > MAX_TOOL_TEXT ? `${text.slice(0, MAX_TOOL_TEXT)}\n[cut: ask for something narrower]` : text, isError: res.isError };
@@ -282,8 +292,14 @@ async function loop(actor: OsActor, messages: Msg[], opts: { allowWrites: boolea
     const calls = final.content.filter((b): b is Anthropic.Beta.BetaToolUseBlockParam => b.type === "tool_use");
     const write = opts.allowWrites ? calls.find((c) => (WRITE_TOOLS as readonly string[]).includes(c.name)) : undefined;
     const results: Block[] = [];
+    // Only what this loop offered runs: a model can name a tool it wasn't given.
+    const offered = new Set(tools.map((t) => t.name));
     for (const c of calls) {
       if (c === write) continue;
+      if (!offered.has(c.name)) {
+        results.push({ type: "tool_result", tool_use_id: c.id, content: `Not available here: ${c.name}.`, is_error: true });
+        continue;
+      }
       if ((WRITE_TOOLS as readonly string[]).includes(c.name)) {
         results.push({ type: "tool_result", tool_use_id: c.id, content: "Not run: one change at a time. Ask again after this one.", is_error: true });
         continue;

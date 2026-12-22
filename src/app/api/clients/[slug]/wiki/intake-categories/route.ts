@@ -6,6 +6,7 @@ import { requireAuthedUser, assertCan, canManageClients } from "@/server/auth/ef
 import { setWikiIntakeCategories } from "@/server/wiki";
 import { MAX_CATEGORY_LABEL, MAX_INTAKE_CATEGORIES } from "@/lib/wiki-intake-categories";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { assertClientWriter } from "@/server/client-write-access";
 
 /**
  * The client's own Requests categories. Staff-only: a client PICKS from this
@@ -29,6 +30,7 @@ export async function PUT(req: NextRequest, { params }: { params: Promise<{ slug
     const user = await requireAuthedUser(req);
     assertCan(user, canManageClients, "change this client's request categories");
     const { slug } = await params;
+    await assertClientWriter(req, slug);
     const workspaceId = await workspaceIdForRequest(req);
     const client = await prisma.workspaceClient.findUnique({
       where: { workspaceId_slug: { workspaceId, slug } },
