@@ -701,6 +701,15 @@ function CardDialogBody(props: BodyProps) {
               onSave={(v) => change("description", v, "description")}
             />
 
+            {/* What "done" means, as the Timeline's card shows it (§433). Written by the team. */}
+            {!isAdd && local?.acceptanceCriteria ? (
+              <Block label="Acceptance criteria">
+                <div className="text-[14px]" data-card-criteria>
+                  <Markdown compact>{local.acceptanceCriteria}</Markdown>
+                </div>
+              </Block>
+            ) : null}
+
             {imagesAllowed || (local?.images.length ?? 0) > 0 ? (
               <Block label="Screenshots">
                 <div className="grid grid-cols-3 gap-2 sm:grid-cols-4" data-card-images>

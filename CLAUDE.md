@@ -1212,3 +1212,4 @@ be resolved by reading. Do not renumber either one.
 - **§428** — The rest of the security review: client scope, money fields, sign-in limits, and side doors
 - **§429** — A Care email connector's mail servers must be public addresses
 - **§432** — A proposal Dispatch makes can be changed before it's confirmed (`edits` on the confirm call, for the iOS review sheet)
+- **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria

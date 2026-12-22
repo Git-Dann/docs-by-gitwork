@@ -105,6 +105,9 @@ const TASK_SELECT = {
   dueDate: true,
   updatedAt: true,
   completedAt: true,
+  // The brief the work is checked against, for the Timeline's card (§433). Not notes: those are
+  // the description, which stays out (below).
+  acceptanceCriteria: true,
   // No `description` here. A dev task's description holds internal notes, so it is never
   // loaded for the board at all; cards' descriptions are read separately (`descriptionsFor`).
   itemType: true,
@@ -243,6 +246,7 @@ function toCard(row: TaskRow, ctx: CardContext): WikiBoardCard {
     signOff: deriveSignOff(entries, { status: row.status }),
     feedbackCount: entries.length,
     description: ctx.descriptions.get(row.id) ?? null,
+    acceptanceCriteria: row.acceptanceCriteria?.trim() || null,
     subtasks: row.subtasks.map((s) => ({
       id: s.id,
       title: s.title,
@@ -624,6 +628,7 @@ function publicCard(c: WikiBoardCard, visible: ReadonlySet<string>): WikiBoardCa
     signOff: c.signOff,
     feedbackCount: c.feedbackCount,
     description: c.description,
+    acceptanceCriteria: c.acceptanceCriteria ?? null,
     // A checklist item or a dev subtask reaches the client as its words and tick only: the id is
     // for opening a sub-item, and only a real sub-item opens.
     subtasks: c.subtasks.map((t) => (t.isItem ? t : { id: null, title: t.title, done: t.done, isItem: false })),
@@ -640,7 +645,7 @@ function publicCard(c: WikiBoardCard, visible: ReadonlySet<string>): WikiBoardCa
   };
 }
 
-/** A team dev task, when the team shows them: where it is and who's on it, nothing else. */
+/** A team dev task, when the team shows them: where it is, who's on it, and its acceptance criteria (§433). */
 function titleOnlyCard(c: WikiBoardCard): WikiBoardCard {
   return {
     id: c.id,
@@ -661,6 +666,9 @@ function titleOnlyCard(c: WikiBoardCard): WikiBoardCard {
     signOff: null,
     feedbackCount: 0,
     description: null,
+    // What the client is getting: the brief the dev task is checked against (§433). Its
+    // description (the team's notes) still never goes.
+    acceptanceCriteria: c.acceptanceCriteria ?? null,
     subtasks: [],
     images: [],
     removedImages: [],
