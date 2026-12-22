@@ -8068,3 +8068,31 @@ July 2026 redirect sending `/pricing` to gitwork.co.uk, and redirects run before
 listed the page and every test passed, but production answered 308. The redirect is gone, and
 `src/__tests__/redirects-shadow.test.ts` fails for any literal redirect source that a page also
 serves (checked: it fails with the old line back in).
+
+## §427 — A business's document cover carries its own name, and the listings get their screenshots
+
+**The leak.** The default Docs cover theme (`docTheme: "gitwork"`, the navy cover) printed a mono
+`Gitwork.` wordmark, `Gitwork.` again on a "Client × your brand" lockup, and Gitwork's round G
+mark, all hard-coded in `src/components/document-cover.tsx`. Every new document in every business
+starts on that theme, so Demo Co's proposals went out under Gitwork's name. §423's guard test
+renders document builders and emails, not this component, so it never saw it. The paged running
+header had the same fallback (`branding?.companyName ?? "GITWORK"`). Found by looking at the
+marketplace screenshot of a Demo Co proposal.
+
+**The fix.** `DocumentCover` takes `brandName`. With it, the wordmark is the business's name and the
+mark is its uploaded logo in the disc, or its initial when it has none. `src/lib/sections/cover.tsx`
+passes `identity.companyName` for any business but Gitwork; Gitwork passes nothing, so its covers
+print exactly what they did. The running header falls back to the business's name.
+`src/components/__tests__/document-cover-brand.test.tsx` checks both sides, and fails three ways
+with the old hard-coded wordmark put back.
+
+**The consent screen** showed an empty grey box when the connecting app registered no logo (Claude
+and ChatGPT don't). It now shows the app's initial.
+
+**Screenshots.** All 16 listing screenshots are in `docs/marketplaces/*/screenshots/`, taken from a
+production build against a scratch database with `scripts/marketplace-screenshots.ts`. The script
+waited for the network to go quiet, which never happens because the app polls, and for the first
+`h1`, which on app pages is a hidden mobile header. It now waits for the page's load event and a
+*visible* heading. Its seed records the reviewer's acceptance of the current Terms, so the review
+banner (§425) stays out of the shots. The header lists the placeholder app keys that make Settings →
+Integrations show Slack, Google and Jira as connectable, as they are in production.

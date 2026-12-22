@@ -9,8 +9,14 @@
 //      npx prisma db push --skip-generate
 // 2. Seed Demo Co and a reviewer who signs in with a password:
 //      npx tsx scripts/marketplace-screenshots.ts --seed
-// 3. Start Foundry against it (another terminal, same DATABASE_URL):
-//      AUTH_SECRET=shots AUTH_TRUST_HOST=true NEXTAUTH_URL=http://localhost:3000 npx next dev
+// 3. Start Foundry against it (another terminal, same DATABASE_URL). The placeholder app keys
+//    only make Settings → Integrations show Slack, Google and Jira as connectable, as they are in
+//    production; nothing is ever sent to those services from the screenshots:
+//      export AUTH_SECRET=shots AUTH_TRUST_HOST=true NEXTAUTH_URL=http://localhost:3000 \
+//        SLACK_CLIENT_ID=shots SLACK_CLIENT_SECRET=shots SLACK_SIGNING_SECRET=shots \
+//        AUTH_GOOGLE_BUSINESS_ID=shots AUTH_GOOGLE_BUSINESS_SECRET=shots \
+//        ATLASSIAN_CLIENT_ID=shots ATLASSIAN_CLIENT_SECRET=shots
+//      npx next build && npx next start
 // 4. Capture (needs Playwright's Chromium; Playwright is not a dependency of this repo):
 //      npx tsx scripts/marketplace-screenshots.ts --base http://localhost:3000
 //    Add --only consent,connectors,support to take just those. Under `next dev` the app pages can
@@ -62,8 +68,16 @@ async function seed() {
     select: { id: true },
   });
   const { id: workspaceId } = await ensureDemoWorkspace(user.id);
-  // The consent screen needs the connection switched on somewhere on this server.
+  // The consent screen needs MCP switched on for this business (§426).
   await prisma.workspace.update({ where: { id: workspaceId }, data: { mcpEnabled: true } });
+  // The reviewer has accepted the current Terms, so the review banner (§425) stays out of the shots.
+  const { TERMS_VERSION } = await import("../src/lib/legal");
+  const acceptedAt = new Date();
+  await prisma.user.update({ where: { id: user.id }, data: { termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt } });
+  await prisma.workspace.update({
+    where: { id: workspaceId },
+    data: { termsAcceptedVersion: TERMS_VERSION, termsAcceptedAt: acceptedAt, termsAcceptedById: user.id },
+  });
 
   const client = await prisma.workspaceClient.findFirst({
     where: { workspaceId, status: "ACTIVE" },
@@ -154,7 +168,7 @@ async function capture(base: string) {
   const failed: string[] = [];
 
   // Sign in with the password form on /login.
-  await page.goto(`${base}/login?callbackUrl=%2Fapp`, { waitUntil: "networkidle", timeout: 180_000 });
+  await page.goto(`${base}/login?callbackUrl=%2Fapp`, { waitUntil: "load", timeout: 180_000 });
   await page.click("text=Not at Gitwork?");
   await page.fill('input[name="email"]', REVIEWER.email);
   await page.fill('input[name="password"]', REVIEWER.password);
@@ -230,10 +244,11 @@ async function capture(base: string) {
       let lastError = "";
       for (let attempt = 1; attempt <= 4; attempt += 1) {
         try {
-          await page.goto(`${base}${path}`, { waitUntil: "networkidle", timeout: 240_000 });
-          // A blank page is not a screenshot: wait for a visible heading, then let entrance
-          // motion and count-ups settle.
-          await page.waitForSelector("h1, h2", { state: "visible", timeout: 120_000 });
+          await page.goto(`${base}${path}`, { waitUntil: "load", timeout: 240_000 });
+          // A blank page is not a screenshot: wait for a VISIBLE heading or main area, then let
+          // entrance motion and count-ups settle. `:visible` matters: Playwright waits on the
+          // first match, and app pages carry a hidden mobile-header h1 ahead of the real one.
+          await page.waitForSelector("h1:visible, h2:visible, main:visible", { timeout: 60_000 });
           await page.waitForTimeout(2500);
           await page.evaluate(HIDE_DEV_CHROME);
           const file = join(dir, `${String(n).padStart(2, "0")}-${name}.png`);
