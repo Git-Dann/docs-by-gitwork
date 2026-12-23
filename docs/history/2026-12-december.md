@@ -8725,3 +8725,16 @@ Tests: `src/components/clients/wiki/__tests__/wiki-board-timeline-peek.test.tsx`
 facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the viewer can't open.
 `src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
 task's included, without its notes.
+
+## §437 — Production, CI and the engines move to Node 26 together, and the component tests run on it
+
+Dependabot's #1184 moved the Docker image to `node:26-alpine`, but CI ran on Node 22, so the
+runtime production would run was never what the tests ran on. `checks.yml` (all three jobs),
+`package.json` `engines` and the lockfile now say 26 as well, and `.npmrc`'s `engine-strict`
+makes a dependency that refuses 26 fail `npm ci` rather than install.
+
+Node 25+ has a global `localStorage` (Web Storage) that, without `--localstorage-file`, is an
+empty getter shadowing jsdom's, which failed 19 component tests on Node 26 with "Cannot read
+properties of undefined (reading 'clear')". `vitest.config.ts` passes
+`--no-experimental-webstorage`, which Node 22 also accepts, so jsdom's storage is used again.
+Rollback, if production misbehaves on 26: Actions → VPS ops → `rollback`, then revert this.
