@@ -202,7 +202,8 @@ describe("workspace module switch — enforcement order", () => {
 
   it("is refreshed on the session recheck, not only at sign-in", () => {
     const auth = readFileSync(join(root, "src/auth.ts"), "utf8");
-    expect(auth.match(/token\.workspaceModules = /g)?.length).toBe(2);
+    // The app's wiki sign-in (§442), the recheck, and the sign-in itself.
+    expect(auth.match(/token\.workspaceModules = /g)?.length).toBe(3);
   });
 
   it("guards /edge, which is outside the middleware's /app branch", () => {

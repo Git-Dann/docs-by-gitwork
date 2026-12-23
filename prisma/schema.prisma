@@ -7369,6 +7369,24 @@ model PasswordResetToken {
   @@index([userId])
 }
 
+/// A single-use code that opens one wiki page signed in, for the iOS app (CLAUDE.md §442). The
+/// app's token can't open a web page, so it swaps it for one of these. Only a SHA-256 of the code
+/// is stored; it lasts a minute, works once, and carries the page it opens so the link has no
+/// redirect address to tamper with. Loose ids, no relations, no unique constraint (CLAUDE.md §2).
+model WebSessionCode {
+  id          String    @id @default(cuid())
+  userId      String
+  workspaceId String
+  codeHash    String
+  nextPath    String
+  expiresAt   DateTime
+  usedAt      DateTime?
+  createdAt   DateTime  @default(now())
+
+  @@index([codeHash])
+  @@index([userId])
+}
+
 /// A promise one person has made: typed in by hand, or suggested from their own sent Gmail,
 /// Slack messages, Scribe action items or calendar. Suggestions are never acted on and never
 /// become open until the person accepts them. Per-user and private to them. Loose ids.

@@ -8996,3 +8996,30 @@ dev task's notes; the file's header said "no assignees" and now says what does g
 load the cards serves the share without them. RoundUp reads the cards already on
 `wiki.timeline`. The lookup the three charts share is `useTimelineTaskCard`
 (`src/components/tasks/use-timeline-task-card.ts`).
+
+## §442 — The iOS app opens a client's wiki on the web already signed in
+
+The wiki sections the iOS app doesn't draw itself (Launchpad, Charts, Code Handover and so on) open
+in a Safari view inside the app, which has its own cookies, so it asked for a sign-in. The app's
+token works only on `/api`, and nothing turned it into a web session.
+
+- `POST /api/me/web-session { path }` (`src/app/api/me/web-session/route.ts`) gives the app a link.
+  Only the app's own token may ask: an API key or a browser session gets 403. `path` must be a
+  client's wiki (`wikiPathForAppSession`, `src/lib/app-web-session.ts`), judged after it is
+  resolved, so `/wiki/../app` is refused.
+- `GET /api/auth/web-session?code=…` uses the code up, signs that browser in through the
+  `app-web-session` provider in `src/auth.ts`, and goes to the page. The page is stored with the
+  code (`WebSessionCode`), so the link has no redirect address in it.
+- The code is 32 random bytes, stored as a SHA-256, lasts a minute, works once, and re-checks that
+  the person is still an active member (`src/server/auth/web-session-code.ts`). A refused code
+  still opens the page, which asks for a sign-in as before.
+- The session ends after 8 hours whatever happens (`appSessionEndsAt`, checked in both jwt
+  callbacks). Auth.js renews a session whenever it is read, so without that it would roll on.
+- A link followed from another website never signs anyone in, and a browser already signed in
+  keeps its session: otherwise a link could sign someone in to an account that isn't theirs.
+
+⚠️ The session is a full one, not limited to the wiki: the wiki sends a team login into Portal,
+which is the ordinary app. The path limit is about where a link can land, not what it can reach.
+The app clears the Safari view's cookies when someone signs out of it.
+
+New table, additive only. Spent codes are swept with the reset links (`privacy-retention`).
