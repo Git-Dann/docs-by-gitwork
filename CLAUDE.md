@@ -1218,3 +1218,4 @@ be resolved by reading. Do not renumber either one.
 - **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
 - **§434** — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
 - **§435** — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
+- **§436** — Every MCP tool asserts authority, reaches a gate the test has read, or says why it needs none

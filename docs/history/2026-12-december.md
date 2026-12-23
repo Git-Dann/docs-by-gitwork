@@ -8902,3 +8902,28 @@ shared helper that passes on each feature's own prompt.
 for small fixes), the Prisma migrate stage, the knowledge-search GIN/HNSW indexes and the hashed
 Care webhook token (both need SQL applied by hand), the Stripe
 `checkout.session.async_payment_succeeded` webhook event, and the decisions listed in §430.
+
+## §436 — Every MCP tool asserts authority, reaches a gate the test has read, or says why it needs none
+
+§435 made the API route guard read what it trusts. The MCP tools had no guard as a whole: the
+scope tests (`mcp-tools-scope`, `document-tools-scope`, `pulse-tools-scope` and the per-module
+tests) run named handlers on mocks, and `tool-catalog-parity` greps about a dozen writers for
+`assertCan(`. A new tool that handed the caller to a function that only scoped by workspace
+passed all of them.
+
+`src/server/mcp/__tests__/mcp-tool-authorization.test.ts` splits every tool out of
+`src/server/mcp/*.ts` (276) and fails one that neither asserts authority itself nor calls an
+entry on `GATED_CALLEES` (35 functions, keyed `name@file`, with the call resolved to that file:
+defined there, imported, or handed in from `handler.ts`). A second test reads each listed
+function's own source and fails unless it asserts authority or calls another listed gate; a
+third fails on entries nothing reaches. `isExternalRole` only counts as a gate in the form
+`if (isExternalRole(user.role)`, because `actorFor` uses it to label a change, not to refuse one.
+Two tools have verdicts: `list_studio_options` (a fixed catalogue) and
+`delete_dispatch_conversation` (the caller's own chat, as its REST route).
+
+No tool needed fixing. The workspace gate (§368) was confirmed on every way into the tools:
+`/api/mcp`, Dispatch's tool loop and confirmed actions, and the Foundry OS phone.
+
+**For Dan:** the wiki's own `GET .../wiki/costs`, `/comparisons`, `/estimates` and `/insights`
+routes need Manage clients, but the whole-wiki route serves the same sections to anyone who can
+see the client. Whether to tighten the whole-wiki route is a product call.
