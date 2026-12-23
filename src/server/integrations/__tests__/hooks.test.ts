@@ -33,7 +33,7 @@ import { runConnectionSync, runWaiting } from "@/server/integrations/engine";
 import { askToBeTold, HOOK_PROVIDERS, hookInUse, receiveHook } from "@/server/integrations/hooks";
 import { syncWaiting } from "@/server/integrations/sync";
 import { hashToken } from "@/server/integrations/tokens";
-import { asana, clickup, github, gitlab, json, linear, monday, trello, type FakeTool } from "./two-way-tools";
+import { asana, clickup, json, linear, monday, trello, type FakeTool } from "./two-way-tools";
 
 const T = () => h.db.tables;
 const scope = { workspaceId: "ws1", clientId: "c1" };
@@ -60,23 +60,6 @@ let asked: { method: string; path: string; body: Row }[] = [];
 let handshake: { status: number; headers?: Record<string, string> } | null = null;
 
 const TOOLS: Hooked[] = [
-  {
-    tool: github(),
-    answer: (m, u) => (/\/hooks(\/|$)/.test(u.pathname) ? (m === "POST" ? json({ id: 77 }, 201) : json(null, 204)) : null),
-    address: (b) => String((b.config as Row).url),
-    call: (id, secret) => {
-      const body = JSON.stringify({ action: "edited", issue: { id: 5000 + Number(id), number: Number(id) } });
-      return { body, headers: { "x-hub-signature-256": `sha256=${hmac(secret, body)}` } };
-    },
-    signs: true,
-  },
-  {
-    tool: gitlab(),
-    answer: (m, u) => (/\/hooks(\/|$)/.test(u.pathname) ? (m === "POST" ? json({ id: 77 }, 201) : json(null, 204)) : null),
-    address: (b) => String(b.url),
-    call: (id, secret) => ({ body: JSON.stringify({ object_kind: "issue", object_attributes: { id: gitlabId(id), iid: Number(id) } }), headers: { "x-gitlab-token": secret } }),
-    signs: true,
-  },
   {
     tool: linear(),
     answer: (_m, _u, b) => (gql(b).includes("webhookCreate") ? json({ data: { webhookCreate: { success: true, webhook: { id: "hook-1" } } } }) : gql(b).includes("webhookDelete") ? json({ data: { webhookDelete: { success: true } } }) : null),
@@ -129,7 +112,6 @@ const TOOLS: Hooked[] = [
 ];
 
 const externalId = (_n: string) => String(T().links.find((l) => l.localId === first)!.externalId);
-const gitlabId = externalId;
 
 let calls: string[] = [];
 function connect(t: Hooked) {
@@ -170,6 +152,11 @@ afterEach(() => {
   delete process.env.NEXTAUTH_URL;
   vi.unstubAllGlobals();
   vi.useRealTimers();
+});
+
+it("never asks GitHub or GitLab, where it would be a webhook on the client's repo", () => {
+  expect(HOOK_PROVIDERS).not.toContain("GITHUB");
+  expect(HOOK_PROVIDERS).not.toContain("GITLAB");
 });
 
 it("covers every tool that offers it", () => {

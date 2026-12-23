@@ -37,7 +37,8 @@ a project is picked, the link is spent.
 | | Changed here | Changed in the tool |
 |---|---|---|
 | monday.com | within 5 minutes | within 5 minutes, if it agrees to tell us; otherwise 30 |
-| Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp | within a minute | seconds, if the tool agrees to tell us; otherwise the regular check |
+| Jira, Linear, Trello, Asana, ClickUp | within a minute | seconds, if the tool agrees to tell us; otherwise the regular check |
+| GitHub, GitLab | within a minute | within 5 minutes: being told would mean adding a webhook to the client's repo, and we don't |
 | Notion | within a minute | up to 5 minutes |
 | Airtable | within 5 minutes | up to 3 hours |
 
@@ -50,7 +51,7 @@ AI collector runs when you press **Read again**.
 A tool is only asked to tell us when **Send changes** is on: otherwise the client has been told
 nothing of theirs is touched. The row says "tells us as things change" once one has really arrived.
 If it never does, the connected account probably isn't allowed to ask: Linear wants a workspace
-admin, GitLab a Maintainer, GitHub a token with Webhooks set to Read and write. Jira allows five
+admin. Jira allows five
 for each person on a site. The reason is kept in `IntegrationConnection.hookError`, and it's asked
 again weekly, or straight after a reconnect.
 

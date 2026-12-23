@@ -4,8 +4,7 @@ import { asArray, httpUrl, itemFields, moment, priorityFromName, prop, text, typ
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { planLabels, type LabelPlan } from "@/lib/integrations/write-back";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import { hookId, signed, splitHookId } from "@/server/integrations/adapters/hook-parts";
-import type { ProviderAdapter, ProviderHooks, ProviderScope } from "@/server/integrations/adapters/types";
+import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter, type Job } from "@/server/integrations/adapters/writer";
 
 const API = "https://api.github.com";
@@ -165,29 +164,10 @@ async function milestoneNumber(key: string, scopeKey: string, id: string): Promi
   return undefined;
 }
 
-const githubHooks: ProviderHooks = {
-  async subscribe({ secrets, scopeKey }, url, secret) {
-    const made = await apiJson("GitHub", `${API}/repos/${repoPath(scopeKey)}/hooks`, { headers: headers(secrets.apiKey), write: true, once: true, method: "POST", body: { name: "web", active: true, events: ["issues", "milestone"], config: { url, content_type: "json", secret } } });
-    return { id: `${scopeKey}#${hookId("GitHub", prop(made, "id"))}` };
-  },
-  async unsubscribe({ secrets }, id) {
-    const [repo, n] = splitHookId(id);
-    await orGone(apiJson("GitHub", `${API}/repos/${repoPath(repo)}/hooks/${encodeURIComponent(n)}`, { headers: headers(secrets.apiKey), method: "DELETE" }));
-  },
-  genuine: ({ headers: h, body, secret }) => signed(h.get("x-hub-signature-256")?.replace(/^sha256=/, ""), body, secret),
-  about(payload) {
-    const issue = prop(payload, "issue");
-    const id = text(prop(issue, "id"), 100);
-    const number = text(prop(issue, "number"), 20);
-    if (id && number) return [{ id, key: `#${number}` }];
-    return prop(payload, "milestone") ? "all" : [];
-  },
-};
-
 export const githubAdapter: ProviderAdapter = {
   provider: "GITHUB",
   writer: githubWriter,
-  hooks: githubHooks,
+  // No hooks: Foundry never adds anything to a repo but issues, and a webhook is a repo setting (§480).
   oldestFirst: true,
   async account({ secrets }) {
     return text(prop(await apiJson("GitHub", `${API}/user`, { headers: headers(secrets.apiKey) }), "login"), 200);

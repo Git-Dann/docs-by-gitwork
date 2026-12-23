@@ -9446,7 +9446,7 @@ A client moving a card used to wait up to five minutes to show on our board (30 
 an edit here waited as long to be sent.
 
 - **The tool tells us** (`src/server/integrations/hooks.ts`, `hooks` on an adapter): Jira, Linear,
-  GitHub, GitLab, Trello, Asana, ClickUp and monday.com. A call to `/api/integration-hook/<key>`
+  Trello, Asana, ClickUp and monday.com. A call to `/api/integration-hook/<key>`
   only names items; what they say is read from the tool with the connection's own key. So a forged
   one could at worst have us look twice. Signatures are checked where there are any (Trello and
   monday.com sign nothing we can check with a pasted key, so there it's the 32-byte key alone).
@@ -9473,6 +9473,9 @@ an edit here waited as long to be sent.
   having asked.
 - Schema: `lastPulledAt`, `waitUntil` and six `hook…` columns on `IntegrationConnection`, and `IntegrationNudge`.
   All additive.
+
+- ⚠️ **Never GitHub or GitLab.** There it would be a webhook on the client's repo, and we don't touch
+  repos (§470). Their changes still arrive on the five-minute check; edits here go out within a minute.
 
 Not built: Notion (its notifications are set up by hand on its own site) and Airtable (each one
 costs calls from a small monthly allowance). Not tested on live accounts.

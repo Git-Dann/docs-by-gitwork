@@ -37,9 +37,3 @@ export function hookId(label: string, id: unknown): string {
   if (!v) throw new ProviderError(`${label} didn't say what it made.`);
   return v;
 }
-
-/** "acme/web#12": where it was made, and its number there. */
-export function splitHookId(id: string): [string, string] {
-  const at = id.lastIndexOf("#");
-  return [id.slice(0, at), id.slice(at + 1)];
-}
