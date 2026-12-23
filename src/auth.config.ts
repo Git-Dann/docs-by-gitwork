@@ -1,5 +1,6 @@
 import type { NextAuthConfig } from "next-auth";
 import { sameOriginRedirect } from "@/lib/safe-redirect";
+import { appSessionEnded } from "@/lib/app-web-session";
 
 // Edge-safe config — no Prisma, used by middleware
 const REMEMBER_ME_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
@@ -48,6 +49,8 @@ export const authConfig = {
       return sameOriginRedirect(url, baseUrl);
     },
     jwt({ token, user }) {
+      // A session the iOS app opened ends at its own time; reading it must not renew it (§442).
+      if (appSessionEnded(token)) return null;
       if (user) {
         token.id = user.id;
         token.role = user.role;

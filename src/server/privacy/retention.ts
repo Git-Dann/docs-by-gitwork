@@ -9,6 +9,8 @@
  *     were used or expired. A link lives 24 hours.
  *   - Password reset links (PasswordResetToken) 7 days after they were used or expired. A link
  *     lives one hour.
+ *   - The iOS app's page-opening codes (WebSessionCode) 7 days after they were used or expired. A
+ *     code lives one minute.
  *   - MCP sign-in codes (OAuthAuthCode) 7 days after they were used or expired. A code lives
  *     minutes.
  *   - Half-finished OAuth round trips (OAuthConnectState) once expired (they live 15 minutes).
@@ -27,6 +29,7 @@ const DAY = 24 * 60 * 60 * 1000;
 export const PRIVACY_RETENTION_DAYS = {
   signupVerification: 7,
   passwordResetToken: 7,
+  webSessionCode: 7,
   oauthAuthCode: 7,
   rateLimitHit: 7,
 } as const;
@@ -56,6 +59,8 @@ export async function runPrivacyRetention(now: Date = new Date()): Promise<Reten
       prisma.signupVerification.deleteMany({ where: spentBefore(retentionCutoff(now, PRIVACY_RETENTION_DAYS.signupVerification)) }),
     passwordResetToken: () =>
       prisma.passwordResetToken.deleteMany({ where: spentBefore(retentionCutoff(now, PRIVACY_RETENTION_DAYS.passwordResetToken)) }),
+    webSessionCode: () =>
+      prisma.webSessionCode.deleteMany({ where: spentBefore(retentionCutoff(now, PRIVACY_RETENTION_DAYS.webSessionCode)) }),
     oauthAuthCode: () =>
       prisma.oAuthAuthCode.deleteMany({ where: spentBefore(retentionCutoff(now, PRIVACY_RETENTION_DAYS.oauthAuthCode)) }),
     oauthConnectState: () => prisma.oAuthConnectState.deleteMany({ where: { expiresAt: { lt: now } } }),

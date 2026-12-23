@@ -531,6 +531,12 @@ const VERDICTS: Record<string, string> = {
   "GET me/route.ts":
     "The signed-in person's own profile and their own business's public identity (name, colour, logos), every read keyed on user.id, their own membership and user.workspaceId from requireAuthedUser. It takes no id from the request, so the only person it can describe is the one asking.",
 
+  // --- The iOS app opening a wiki page signed in (§442). ---
+  "POST me/web-session/route.ts":
+    "Issues a one-minute, single-use code for the caller themselves: user.id and user.workspaceId from requireAuthedUser, never an id from the request. Refused unless the caller came with the app's own token (getRequestUser), so an API key can't become a browser session, and the page must be a client's wiki.",
+  "GET auth/web-session/route.ts":
+    "A sign-in route: there is no caller yet, the code is the credential. redeemWebSessionCode uses it up in one conditional write and re-reads the ACTIVE membership it was issued for. A link followed from another site, or a browser already signed in, starts no session.",
+
   // --- Billing (§272): the caller and the authority both live one call down. ---
   "GET billing/route.ts":
     "requireWebBillingUser is requireAuthedUser with the iOS app refused, and getBillingOverview's requireBillingManager admits only a Super Admin of the caller's own business, 404 for a complimentary one (Gitwork included).",
