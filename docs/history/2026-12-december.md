@@ -8984,3 +8984,15 @@ description over 1,000 characters shortened. A failure loses the cards, not the 
 rows stay, as text. `WikiTimelineTask.id` is optional, so the linked clients' charts and older
 payloads keep plain rows. Not yet on the public `/timeline/[token]` share or RoundUp's chart,
 which build their tasks separately (`client-timeline.ts`).
+
+## §440 — The public timeline share and RoundUp open a task's card too
+
+The two other client-facing Gantts §439 left out now open a task's card the same way: the public
+`/timeline/[token]` share and RoundUp's work timeline. `getPublicTimeline`
+(`src/server/client-timeline.ts`) carries task ids and the client's copy of each listed task's
+card from `loadTimelineCards`, as the wiki Timeline does, so the share now says who is on a task
+(by short name), its status and its acceptance criteria. It still sends no emails and never a
+dev task's notes; the file's header said "no assignees" and now says what does go. A failure to
+load the cards serves the share without them. RoundUp reads the cards already on
+`wiki.timeline`. The lookup the three charts share is `useTimelineTaskCard`
+(`src/components/tasks/use-timeline-task-card.ts`).

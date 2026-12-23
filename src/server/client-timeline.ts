@@ -1,7 +1,8 @@
 // Client timeline — public Gantt share management + the public (no-auth) read.
 //
-// The public timeline is client-facing: feature blocks + task names + progress
-// only. No assignees, notes, priorities, or internal status chatter.
+// The public timeline is client-facing: feature blocks + task names + progress, and each
+// task's card in the client's copy (§439): who's on it by short name, status, acceptance
+// criteria. Never emails, a dev task's notes, or internal status chatter.
 
 import { blockSpan } from "@/lib/gantt-span";
 import { projectProgress } from "@/lib/wiki-delivery";
@@ -12,6 +13,7 @@ import { workspaceRefusal } from "@/server/workspaces/gate";
 import { type EffectiveUser, ForbiddenError } from "@/server/auth/effective-user";
 import { assertClientInScope } from "@/server/tasks";
 import { buildTaskStatusCounts } from "@/types/tasks";
+import { loadTimelineCards } from "@/server/wiki-board";
 import type {
   TimelineShareDTO,
   PublicTimelineDTO,
@@ -102,7 +104,7 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
   // Sections render once they have a span — explicit dates, or derived from the
   // date range of their tasks' due dates (so undated sections still appear).
   const publicBlocks: PublicTimelineBlock[] = blocks
-    .map((b) => {
+    .map((b): PublicTimelineBlock | null => {
       const span = blockSpan(b, b.tasks.map((t) => t.dueDate));
       if (!span) return null;
       const taskCount = b.tasks.length;
@@ -116,7 +118,7 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
         estimated: span.estimated,
         color: b.color,
         progress: taskCount === 0 ? 0 : Math.round((doneCount / taskCount) * 100),
-        tasks: b.tasks.map((t) => ({ title: t.title, done: t.status === "DONE" })),
+        tasks: b.tasks.map((t) => ({ id: t.id, title: t.title, done: t.status === "DONE" })),
         statusCounts: buildTaskStatusCounts(b.tasks),
       };
     })
@@ -139,7 +141,7 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
       client: { select: { releasesUseChangelog: true } },
       tasks: {
         where: { parentId: null, archivedAt: null },
-        select: { title: true, status: true, dueDate: true },
+        select: { id: true, title: true, status: true, dueDate: true },
         orderBy: { orderKey: "asc" },
       },
     },
@@ -157,7 +159,7 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
         estimated: span.estimated,
         color: null,
         progress: releaseProgress(r.tasks),
-        tasks: r.tasks.map((t) => ({ title: t.title, done: t.status === "DONE" })),
+        tasks: r.tasks.map((t) => ({ id: t.id, title: t.title, done: t.status === "DONE" })),
         statusCounts: releaseStatusCounts(r.tasks),
         docUrl: safeReleaseDocUrl(r.docUrl),
       };
@@ -168,6 +170,13 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
     where: { clientId: client.id },
     orderBy: { date: "asc" },
     select: { id: true, name: true, date: true, color: true },
+  });
+
+  // Each listed task's card (§439). A failure costs the cards, not the page.
+  const listed = [...publicBlocks, ...publicReleases].flatMap((b) => b.tasks.flatMap((t) => (t.id ? [t.id] : [])));
+  const cardData = await loadTimelineCards(client.id, listed).catch((err) => {
+    console.error("[timeline] cards failed", err);
+    return null;
   });
 
   return {
@@ -182,5 +191,6 @@ export async function getPublicTimeline(shareToken: string): Promise<PublicTimel
       date: m.date.toISOString(),
       color: m.color,
     })),
+    ...(cardData ? { cards: cardData.cards, cardReleases: cardData.releases } : {}),
   };
 }

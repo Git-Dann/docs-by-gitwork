@@ -467,7 +467,8 @@ export type PublicTimelineBlock = {
   estimated: boolean;
   color: string | null;
   progress: number;
-  tasks: { title: string; done: boolean }[];
+  /** `id` opens the task's card (`PublicTimelineDTO.cards`, §439). */
+  tasks: { id?: string; title: string; done: boolean }[];
   statusCounts: Record<TaskStatus, number>;
   /** Releases only: the release document. The client's own doc, so client-safe. */
   docUrl?: string | null;
@@ -489,4 +490,10 @@ export type PublicTimelineDTO = {
   /** The same view grouped by release, client-safe fields only. Empty when there are none. */
   releases: PublicTimelineBlock[];
   milestones: PublicTimelineMilestone[];
+  /**
+   * The client's copy of each listed task's card, by id (§439): the same copy their wiki Board
+   * gets (`loadTimelineCards`), so a dev task carries no description. Absent if it failed to load.
+   */
+  cards?: Record<string, import("@/types/wiki-board").WikiBoardCard>;
+  cardReleases?: import("@/types/wiki-board").WikiTimelineRelease[];
 };

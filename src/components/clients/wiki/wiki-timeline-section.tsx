@@ -1,10 +1,11 @@
 "use client";
 
-import { useCallback, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { GanttChart, type GanttBlock, type GanttMilestone } from "@/components/tasks/gantt-chart";
 import { projectProgress } from "@/lib/wiki-delivery";
 import type { WikiLinkedWork, WikiTimeline } from "@/server/wiki";
+import { useTimelineTaskCard } from "@/components/tasks/use-timeline-task-card";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
 
@@ -49,18 +50,8 @@ export function WikiTimelineSection({
     statusCounts: b.statusCounts,
     docUrl: b.docUrl ?? null,
   }));
-  // A task's card (§439): the client's copy, loaded with the timeline. A task without one (an
-  // older payload, or the cards failed to load) stays plain text.
-  const { cards, cardReleases } = timeline;
-  const taskCard = useCallback(
-    (taskId: string) => {
-      const card = cards?.[taskId];
-      if (!card) return null;
-      const release = card.release ? (cardReleases ?? []).find((r) => r.id === card.release!.id) ?? null : null;
-      return { card, release };
-    },
-    [cards, cardReleases],
-  );
+  // A task's card (§439): the client's copy, loaded with the timeline.
+  const taskCard = useTimelineTaskCard(timeline.cards, timeline.cardReleases);
   const milestones: GanttMilestone[] = timeline.milestones.map((m) => ({
     id: m.id,
     name: m.name,
