@@ -9326,3 +9326,6 @@ clears one in GitLab and in ClickUp, and the exact error Linear gives a read-onl
   (200, soonest due first), `PATCH /api/os/v1/tasks/{id}` moves one of them through `moveTask` and
   says where it was, for Undo, and `GET /api/os/v1/calendar` is their calendar for a fortnight.
   Somebody else's task is a 404 even to an admin: the phone only lists your own.
+- ⚠️ **A failed summary was never retried** though the page said it would be: only the transcription
+  worker asked, and it isn't running. The minute job does it now (`retryOsAnalyses`), and picks up a
+  recording left on "Writing summary" for 20 minutes, which a deploy part way through used to strand.

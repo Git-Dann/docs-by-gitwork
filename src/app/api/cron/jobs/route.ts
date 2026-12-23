@@ -16,6 +16,7 @@ import { syncDueCommitments } from "@/server/commitments";
 import { startDueRechecks } from "@/server/provenance/recheck";
 import { checkCronWatchdog } from "@/server/cron-watchdog";
 import { checkDiskAndDatabase } from "@/server/disk-watch";
+import { retryOsAnalyses } from "@/server/os/worker";
 import { checkAiBudgets } from "@/server/dispatch/assistant/budget";
 
 export const dynamic = "force-dynamic";
@@ -130,6 +131,12 @@ export async function GET(request: NextRequest) {
       return null;
     });
 
+    // ── Phone recordings ── (a summary that failed or was cut off, §453)
+    const recordings = await retryOsAnalyses().catch((err) => {
+      console.error("[jobs] phone recording summaries failed", err);
+      return null;
+    });
+
     // ── AI budget ── (hourly; tells Super Admins once at 50/80/95% of the budget, §156)
     const aiBudget = await checkAiBudgets().catch((err) => {
       console.error("[jobs] AI budget check failed", err);
@@ -141,6 +148,7 @@ export async function GET(request: NextRequest) {
       cronWatch,
       disk,
       aiBudget,
+      recordings,
       ...drain,
       staleMonitors: monitors.stale,
       monitorExpiries: expiries,
