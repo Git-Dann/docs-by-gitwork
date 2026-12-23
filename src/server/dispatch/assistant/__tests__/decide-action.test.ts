@@ -5,6 +5,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 
 const actionRow = vi.fn();
+const claim = vi.fn(async (_args: unknown) => ({ count: 1 }));
 const taskRow = vi.fn();
 const createTask = vi.fn(async (_u: unknown, input: { title: string }) => ({ id: `new-${input.title}` }));
 const updateTask = vi.fn(async () => ({}));
@@ -14,7 +15,7 @@ vi.mock("@/lib/prisma", () => ({
   prisma: {
     dispatchAction: {
       findFirst: (args: unknown) => actionRow(args),
-      updateMany: vi.fn(async () => ({ count: 1 })),
+      updateMany: (args: unknown) => claim(args),
       update: vi.fn(async () => ({})),
     },
     task: { findFirst: () => taskRow() },
@@ -30,7 +31,6 @@ vi.mock("../scope", () => ({
 }));
 
 const { decideAction } = await import("../actions");
-const { prisma } = await import("@/lib/prisma");
 
 const me = { id: "me", name: "Nasir", workspaceId: "ws1", role: "DEVELOPER", permissions: [] } as unknown as EffectiveUser;
 
@@ -86,6 +86,35 @@ describe("decideAction", () => {
     expect(res.status).toBe("cancelled");
     expect(createTask).not.toHaveBeenCalled();
   });
+
+  it("applies the person's edits before creating, and records what was done", async () => {
+    pending("create_tasks", { tasks: [{ title: "A", assigneeIds: [] }] });
+    const res = await decideAction(me, "a1", "confirm", { tasks: [{ title: "A, edited", assignToMe: true, dueDate: "2027-01-05" }] });
+    expect(res.status).toBe("done");
+    expect(createTask.mock.calls[0][1]).toMatchObject({ title: "A, edited", assigneeIds: ["me"], dueDate: "2027-01-05" });
+    expect(claim.mock.calls[0][0]).toMatchObject({ data: { status: "running", payload: { tasks: [{ title: "A, edited" }] } } });
+  });
+
+  it("an edit that doesn't fit is refused before the proposal is claimed, so it stays pending", async () => {
+    pending("comment", { taskId: "t1", body: "hi" });
+    await expect(decideAction(me, "a1", "confirm", { title: "x" })).rejects.toThrow("This can't be edited.");
+    expect(claim).not.toHaveBeenCalled();
+  });
+
+  it("cancelling ignores any edits", async () => {
+    pending("comment", { taskId: "t1", body: "hi" });
+    const res = await decideAction(me, "a1", "cancel", { title: "x" });
+    expect(res.status).toBe("cancelled");
+    expect(claim.mock.calls[0][0]).not.toMatchObject({ data: { payload: expect.anything() } });
+  });
+
+  it("an edited update still runs the ownership check", async () => {
+    pending("update_task", { taskId: "t1", status: "BLOCKED" });
+    taskRow.mockResolvedValueOnce({ clientId: "c1", assigneeId: "ali", assignees: [{ id: "ali" }] });
+    const res = await decideAction(me, "a1", "confirm", { status: "DONE" });
+    expect(res.status).toBe("failed");
+    expect(updateTask).not.toHaveBeenCalled();
+  });
 });
 
 describe("a proposal already decided (§430)", () => {
@@ -96,7 +125,7 @@ describe("a proposal already decided (§430)", () => {
 
   it("losing the claim reports what the winner did", async () => {
     pending("create_tasks", { tasks: [{ title: "A" }] });
-    vi.mocked(prisma.dispatchAction.updateMany).mockResolvedValueOnce({ count: 0 });
+    claim.mockResolvedValueOnce({ count: 0 });
     actionRow.mockResolvedValueOnce({ status: "done" });
     await expect(decideAction(me, "a1", "confirm")).resolves.toEqual({ status: "done", message: "Already decided." });
     expect(createTask).not.toHaveBeenCalled();
@@ -104,7 +133,7 @@ describe("a proposal already decided (§430)", () => {
 
   it("losing the claim to a confirm still running says it's being carried out", async () => {
     pending("create_tasks", { tasks: [{ title: "A" }] });
-    vi.mocked(prisma.dispatchAction.updateMany).mockResolvedValueOnce({ count: 0 });
+    claim.mockResolvedValueOnce({ count: 0 });
     actionRow.mockResolvedValueOnce({ status: "running" });
     await expect(decideAction(me, "a1", "cancel")).resolves.toMatchObject({ status: "running" });
   });

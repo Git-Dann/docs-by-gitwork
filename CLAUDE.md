@@ -1214,6 +1214,7 @@ be resolved by reading. Do not renumber either one.
 - **§429** — A Care email connector's mail servers must be public addresses
 - **§430** — A quality pass: forty-odd correctness fixes, CodeQL and Dependabot, and a README that describes Foundry
 - **§431** — `/api/me`: the iOS app reads who you are with its own token
+- **§432** — A proposal Dispatch makes can be changed before it's confirmed (`edits` on the confirm call, for the iOS review sheet)
 - **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
 - **§434** — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
 - **§435** — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
