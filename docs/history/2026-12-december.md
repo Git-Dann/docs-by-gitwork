@@ -9232,6 +9232,14 @@ to tick off, and, when something is missing, why.
 
 No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
 
+## §450 — Client cards show people's account photos
+
+A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
+developer whose photo is on their account showed as initials on the card and as a face on the
+client's page. `computeClientDevTeams` (`src/server/client-metrics.ts`) now picks the photo the way
+the page does: the account's, then the record's (`placementAvatarUrl`). Portal and the iOS app both
+read it.
+
 ## §451 — Social: the next post up front, a guide for posting it, and a calendar
 
 Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among
