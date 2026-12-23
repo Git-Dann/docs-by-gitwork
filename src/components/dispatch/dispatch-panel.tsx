@@ -50,6 +50,7 @@ import { useClientList } from "@/hooks/use-proposals";
 import { briefQuery, useDispatchAvailable, useDispatchBrief, type DispatchBrief } from "@/hooks/use-dispatch";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { AtlasPanel } from "./atlas-panel";
 import { LocalPilot } from "./local-pilot";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { Skeleton } from "@/components/ui/motion/skeleton";
@@ -621,6 +622,9 @@ export function DispatchPanel() {
 
         {/* Body */}
         <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto">
+          {available && !inChat && clientSlug && pilotClient !== clientSlug ? (
+            <AtlasPanel key={clientSlug} client={clientSlug} company={clientSlug === COMPANY_SLUG} />
+          ) : null}
           {available && !inChat && clientSlug && pilotClient === clientSlug && clientSlug !== COMPANY_SLUG ? (
             <LocalPilot key={clientSlug} client={clientSlug} />
           ) : null}

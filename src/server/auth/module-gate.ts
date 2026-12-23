@@ -109,6 +109,7 @@ export const UNGATED_APP_PREFIXES = [
  * we are happy for a client's contractor to open it.
  */
 export const INTERNAL_ONLY_PREFIXES = [
+  "/app/work-intelligence", // Shared counts for staff. The API checks active membership and client scope.
   // Configuration for OUR public scanner widget — nothing to do with a guest's own
   // scans, and it sits under /app/pulse so the module grant would otherwise cover it.
   "/app/pulse/embed",
