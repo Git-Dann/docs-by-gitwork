@@ -7,6 +7,7 @@
  */
 
 import { mapJiraPriority, mapJiraStatus, type JiraMappingConfig } from "@/lib/integrations/jira-map";
+import { chooseStatus, statusLabel } from "@/lib/integrations/write-back";
 
 export interface JiraTransition {
   id: string;
@@ -18,44 +19,16 @@ export interface JiraTransition {
 
 export type StatusPlan = { kind: "move"; transitionId: string } | { kind: "nothing" } | { kind: "refused"; why: string };
 
-type Category = "new" | "indeterminate" | "done";
-const CATEGORY: Record<string, Category> = { BACKLOG: "new", TODO: "new", DOING: "indeterminate", IN_REVIEW: "indeterminate", UI_DONE: "indeterminate", DONE: "done" };
-const LABEL: Record<string, string> = { BACKLOG: "Backlog", TODO: "To do", DOING: "Doing", IN_REVIEW: "In review", UI_DONE: "UI done", DONE: "Done" };
-/** What teams call each one, best first, for when a workflow has several. */
-const USUAL: Record<string, string[]> = {
-  BACKLOG: ["backlog"],
-  TODO: ["to do", "todo", "open", "selected for development", "ready"],
-  DOING: ["in progress", "doing", "in development"],
-  IN_REVIEW: ["in review", "review", "code review"],
-  UI_DONE: ["ui done"],
-  DONE: ["done", "complete", "completed", "closed", "resolved"],
-};
-/** Finished, but not because it was done. Never chosen for someone. */
-const GIVEN_UP = /won.?t|cancel|reject|declin|duplicate|abandon|invalid|obsolete/i;
-
 const nameOf = (s: Record<string, unknown>) => (typeof s.name === "string" ? s.name : "");
 
 export function planStatus(current: Record<string, unknown>, desired: string, transitions: readonly JiraTransition[], config: JiraMappingConfig = {}): StatusPlan {
   const now = mapJiraStatus(current, config);
-  if (now === desired) return { kind: "nothing" };
-  const usable = transitions.filter((t) => desired !== "DONE" || !GIVEN_UP.test(nameOf(t.to)));
-  let options = usable.filter((t) => mapJiraStatus(t.to, config) === desired);
-  if (!options.length) {
-    // The workflow has no such step. "In review" on a To do / In progress / Done board is still
-    // In progress, so if Jira is already there, there's nothing to say.
-    if (CATEGORY[now] === CATEGORY[desired]) return { kind: "nothing" };
-    options = usable.filter((t) => CATEGORY[mapJiraStatus(t.to, config)] === CATEGORY[desired]);
-  }
-  const from = nameOf(current) || "where it is";
-  const target = LABEL[desired] ?? desired;
-  if (!options.length) return { kind: "refused", why: `Jira's workflow can't move this from ${from} to ${target} in one step.` };
-
-  const names = [...new Set(options.map((t) => nameOf(t.to).toLowerCase()))];
-  const wanted = names.length === 1 ? names[0] : [...(USUAL[desired] ?? []), ...Object.values(USUAL).flat()].find((n) => names.includes(n));
-  if (wanted === undefined) {
-    return { kind: "refused", why: `Jira has more than one status for ${target} (${[...new Set(options.map((t) => nameOf(t.to)))].slice(0, 4).join(", ")}). Move it in Jira.` };
-  }
-  const steps = options.filter((t) => nameOf(t.to).toLowerCase() === wanted);
+  const target = statusLabel(desired);
+  const choice = chooseStatus(now, desired, transitions.map((t) => ({ name: nameOf(t.to), status: mapJiraStatus(t.to, config) })));
+  if (choice.kind === "nothing") return choice;
+  if (choice.kind === "none") return { kind: "refused", why: `Jira's workflow can't move this from ${nameOf(current) || "where it is"} to ${target} in one step.` };
+  if (choice.kind === "several") return { kind: "refused", why: `Jira has more than one status for ${target} (${choice.names.join(", ")}). Move it in Jira.` };
+  const steps = transitions.filter((t) => nameOf(t.to).toLowerCase() === choice.name);
   const free = steps.find((t) => !t.needs.length);
   if (!free) return { kind: "refused", why: `Jira asks for ${steps[0].needs.slice(0, 3).join(", ")} when moving this to ${nameOf(steps[0].to)}. Move it in Jira.` };
   return { kind: "move", transitionId: free.id };
