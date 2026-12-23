@@ -125,8 +125,19 @@ async function render(art: SocialArt, page: number, pages: number, forId: string
   return drawArt(art, { ...kit, own, photos: Object.fromEntries(names.map((n, i) => [n, photos[i] as HTMLImageElement | undefined])) }, { page, pages });
 }
 
+/** The canvas is emptied once its file is made: at 7MB each, a phone runs out if a page of them linger. */
 const toBlob = (cv: HTMLCanvasElement, type: string, quality?: number) =>
-  new Promise<Blob>((done, fail) => cv.toBlob((b) => (b ? done(b) : fail(new Error("The image couldn't be made."))), type, quality));
+  new Promise<Blob>((done, fail) =>
+    cv.toBlob(
+      (b) => {
+        cv.width = cv.height = 0;
+        if (b) done(b);
+        else fail(new Error("The image couldn't be made."));
+      },
+      type,
+      quality,
+    ),
+  );
 
 const made = new Map<string, Promise<Blob>>();
 const KEEP = 40;

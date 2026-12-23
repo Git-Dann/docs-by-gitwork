@@ -18,3 +18,26 @@ export function nextPostingDates(today: string, days: readonly number[], taken: 
   }
   return out;
 }
+
+export type DueState = "none" | "late" | "today" | "ahead";
+
+/** A post's day in the words someone would use: "Today", "Tomorrow", "Was due Tue 5 Jan". */
+export function dueWords(date: string | null, today: string): { label: string; state: DueState } {
+  if (!date) return { label: "No day yet", state: "none" };
+  if (date === today) return { label: "Today", state: "today" };
+  const day = new Intl.DateTimeFormat("en-GB", { weekday: "short", day: "numeric", month: "short" }).format(new Date(`${date}T12:00:00`));
+  if (date < today) return { label: `Was due ${day}`, state: "late" };
+  const next = new Date(`${today}T12:00:00`);
+  next.setDate(next.getDate() + 1);
+  return { label: date === iso(next) ? "Tomorrow" : day, state: "ahead" };
+}
+
+/**
+ * The one post to put in front of someone: today's; else the one they missed most recently; else
+ * the next one coming; else anything with no day. Never a posted one.
+ */
+export function nextUp<T extends { date: string | null; postedAt: string | null }>(posts: readonly T[], today: string): T | null {
+  const open = posts.filter((p) => !p.postedAt);
+  const dated = open.filter((p) => p.date).sort((a, b) => a.date!.localeCompare(b.date!));
+  return dated.find((p) => p.date === today) ?? dated.filter((p) => p.date! < today).at(-1) ?? dated.find((p) => p.date! > today) ?? open[0] ?? null;
+}
