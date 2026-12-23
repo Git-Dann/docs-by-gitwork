@@ -4,12 +4,15 @@
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  addCardToTool,
   addClientIntegration,
   decideIntegrationReviews,
   disconnectClientIntegration,
+  getCardIntegration,
   getClientIntegrations,
   getIntegrationReviews,
   removeClientIntegration,
+  setIntegrationSending,
   syncClientIntegration,
   type AddIntegrationBody,
 } from "@/lib/api";
@@ -47,6 +50,25 @@ export function useAddIntegration(slug: string) {
 
 export function useSyncIntegration(slug: string) {
   return useMutation({ mutationFn: (id: string) => syncClientIntegration(slug, id), onSettled: useRefresh(slug, true) });
+}
+
+export function useIntegrationSending(slug: string) {
+  return useMutation({ mutationFn: (v: { id: string; sendChanges: boolean }) => setIntegrationSending(slug, v.id, v.sendChanges), onSuccess: useRefresh(slug, false) });
+}
+
+/** What a card is linked to in the client's own tool (§447). */
+export function useCardIntegration(taskId: string) {
+  return useQuery({ queryKey: ["tasks", "integration", taskId], queryFn: () => getCardIntegration(taskId), staleTime: 30_000 });
+}
+
+export function useAddCardToTool(taskId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (connectionId: string) => addCardToTool(taskId, connectionId),
+    // Never by itself: the app retries a failed save once, and here that could be a second issue.
+    retry: false,
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["tasks"] }),
+  });
 }
 
 export function useDisconnectIntegration(slug: string) {

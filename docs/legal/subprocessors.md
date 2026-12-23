@@ -42,7 +42,7 @@ When a business connects one of these, Foundry exchanges data with the business'
 | Google LLC (Calendar, Drive, Meet notes, Gmail) | Calendar, files, meeting notes and email the business connects | Calendar events, file contents, meeting notes, email | United States and global | If connected |
 | Slack Technologies, LLC | Notifications and Dispatch, the Slack assistant | Messages, names, Slack user IDs | United States | If connected |
 | GitHub, Inc. | Reading code for Pulse scans and tasks | Repository content, commit authors | United States | If connected |
-| Atlassian (Jira) | Mirroring a client's Jira board | Issue content, names | [[LOCATION: the client's own Jira site region]] | If connected |
+| Atlassian (Jira) | Keeping a client's Jira board and their Foundry board in step | Issue content, names | [[LOCATION: the client's own Jira site region]] | If connected |
 | Figma, Inc. | Reading designs for Dispatch | Design files, names | United States | If connected |
 | DocuSeal [[CONFIRM: legal entity]] | Electronic signatures | Signers' names, email addresses, signatures | [[LOCATION]] | If used |
 

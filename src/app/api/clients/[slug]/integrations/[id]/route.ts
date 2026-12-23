@@ -1,14 +1,27 @@
 /**
  * Switch off one of a client's integrations (CLAUDE.md §193). Its cards stay, still linked, so
  * connecting again picks up where it left off. With ?remove=1 the connection goes altogether
- * (§445); its cards stay on the board, no longer linked.
+ * (§445); its cards stay on the board, no longer linked. PATCH { sendChanges } switches two-way
+ * sync on or off (§447).
  */
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { requireIntegrationAdmin } from "@/server/integrations/access";
-import { disconnectConnection, removeConnection } from "@/server/integrations/connections";
+import { integrationSettingsSchema } from "@/server/validators";
+import { disconnectConnection, removeConnection, setSendChanges } from "@/server/integrations/connections";
 
 export const dynamic = "force-dynamic";
+
+export async function PATCH(req: NextRequest, { params }: { params: Promise<{ slug: string; id: string }> }) {
+  try {
+    const { slug, id } = await params;
+    const { user, clientId } = await requireIntegrationAdmin(req, slug);
+    const { sendChanges } = integrationSettingsSchema.parse(await req.json().catch(() => ({})));
+    return apiOk({ connection: await setSendChanges({ workspaceId: user.workspaceId, clientId, connectionId: id, actorId: user.id, sendChanges }) });
+  } catch (err) {
+    return fromError(err);
+  }
+}
 
 export async function DELETE(req: NextRequest, { params }: { params: Promise<{ slug: string; id: string }> }) {
   try {

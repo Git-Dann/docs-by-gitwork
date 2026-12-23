@@ -61,6 +61,8 @@ export const BODIES: Record<string, Make> = {
   // Integrations (§445)
   "POST /api/clients/[slug]/integrations": () => json({ provider: "LINEAR" }),
   "POST /api/clients/[slug]/integrations/[id]/reviews": (_attacker, victim) => json({ decisions: [{ id: victim.integrationReview, action: "create" }] }),
+  "PATCH /api/clients/[slug]/integrations/[id]": () => json({ sendChanges: true }),
+  "POST /api/tasks/[id]/integration": (_a, v) => json({ connectionId: v.integrationConnection }),
   "POST /api/integration-connect/[token]/credentials": () => json({ fields: { apiKey: "iso-key" } }),
   "POST /api/integration-connect/[token]/scopes": () => json({ groupId: "g", scopeId: "s" }),
   "DELETE /api/clients/[slug]/permanent": (_a, v) => json({ confirmName: v.clientSlug }),

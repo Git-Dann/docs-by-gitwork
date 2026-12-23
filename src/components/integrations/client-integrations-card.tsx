@@ -9,17 +9,19 @@
  */
 
 import { useState } from "react";
+import Link from "next/link";
 import { ArrowPathIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { cn, formatRelative } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { Pager } from "@/components/ui/pager";
+import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { AddIntegrationDialog } from "@/components/integrations/add-integration-dialog";
 import { IntegrationReviewsDialog } from "@/components/integrations/integration-reviews-dialog";
 import { ProviderMark } from "@/components/integrations/provider-mark";
-import { useAddIntegration, useClientIntegrations, useDisconnectIntegration, useRemoveIntegration, useSyncIntegration } from "@/hooks/use-integrations";
-import { runsOnSchedule, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { useAddIntegration, useClientIntegrations, useDisconnectIntegration, useIntegrationSending, useRemoveIntegration, useSyncIntegration } from "@/hooks/use-integrations";
+import { providerInfo, runsOnSchedule, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
 import type { IntegrationConnectionDTO, IntegrationStatusId, IntegrationSyncStats } from "@/types/integrations";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
@@ -35,7 +37,7 @@ const STATUS: Record<IntegrationStatusId, { label: string; tone: string; dot: st
 
 /** What a run did, in a few words. */
 export function runSummary(s: Partial<IntegrationSyncStats> | null | undefined): string {
-  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
+  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.sent && `${s.sent} sent back`, s?.refused && `${s.refused} not taken`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
   return parts.join(" · ");
 }
 
@@ -55,6 +57,7 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
   const sync = useSyncIntegration(slug);
   const disconnect = useDisconnectIntegration(slug);
   const remove = useRemoveIntegration(slug);
+  const sending = useIntegrationSending(slug);
   const { success, error } = useToast();
   const st = STATUS[c.status];
   const name = connectionName(c);
@@ -62,6 +65,7 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
   const reads = !runsOnSchedule(c.provider);
   // Nothing to switch off: it never went live, or already is, or it's a one-off read.
   const removable = c.status === "DISCONNECTED" || reads || (c.status === "PENDING" && !c.scopeKey);
+  const tool = providerInfo(c.provider).label;
   const note = c.lastSyncError ?? c.lastSyncStats?.notes?.[0] ?? null;
   const failed = (what: string) => (e: unknown) => error(what, e instanceof Error ? e.message : undefined);
 
@@ -91,6 +95,22 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
       </div>
       <div className="min-w-0 text-[12px] text-[var(--text-3)]">
         <p>{syncLine(c)}</p>
+        {c.stuckCount ? (
+          <div className="mb-1" data-integration-stuck>
+            <p className="text-[var(--warning-500)]">
+              {c.stuckCount} {c.stuckCount === 1 ? "card has a change" : "cards have changes"} {tool} wouldn&apos;t take
+            </p>
+            <ul className="mt-0.5 space-y-0.5 text-[11px]">
+              {c.stuck.map((s) => (
+                <li key={s.taskId} className="truncate" title={s.reasons.join("\n")}>
+                  <Link href={`/app/portal/${slug}/tasks?task=${s.taskId}`} className="hover:underline">
+                    {[s.key, s.title].filter(Boolean).join(" ")}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+        ) : null}
         {c.linkedCount ? (
           <p className="text-[var(--text-4)]">
             {c.linkedCount} {c.linkedCount === 1 ? "card" : "cards"} linked
@@ -100,6 +120,20 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
           <p className={cn("mt-1 line-clamp-3 [overflow-wrap:anywhere]", c.lastSyncError ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")} title={note}>
             {note}
           </p>
+        ) : null}
+        {live && c.sendChanges !== null ? (
+          <div className="mt-1.5 flex items-start gap-2">
+            <Switch
+              checked={c.sendChanges}
+              disabled={sending.isPending}
+              label={`Send changes to ${tool}`}
+              onChange={(sendChanges) => {
+                if (sendChanges && !window.confirm(`Send changes to ${tool}? From now on, editing a linked card's title, description, status, priority or due date here also changes it in the client's ${tool}. What already differs is left alone.`)) return;
+                sending.mutate({ id: c.id, sendChanges }, { onError: failed("Couldn't change that") });
+              }}
+            />
+            <span>Send changes to {tool}</span>
+          </div>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2 @2xl:justify-end">

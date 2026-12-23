@@ -9119,8 +9119,7 @@ their redirects from `req.url`, which behind the proxy is the container's own ad
 `src/server/integrations/urls.ts`. **Never build a redirect a browser follows from `req.url`.**
 Tests in `connections.test.ts` send the routes the container's address and check where they lead.
 
-Not built: writing back to any tool. Changes made in Foundry stay in Foundry and are counted as
-waiting. Each tool's adapter is tested against replies shaped like its API's, not a live account.
+Not built here: writing back to any tool (Jira's came in §447). Each tool's adapter is tested against replies shaped like its API's, not a live account.
 
 ## §446 — Social: a post that names someone not in the facts is rewritten, then flagged
 
@@ -9130,3 +9129,37 @@ compares every post, comment and image with what the writer was given and finds 
 that aren't there. One found means one rewrite that lists the words to drop; one that survives puts
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
+
+## §447 — Jira is two-way: a change made in Foundry is made in Jira
+
+Editing a linked card's title, description, status, priority or due date in Foundry now changes the
+issue in the client's Jira, on the next five-minute sync. The client still wins a clash. The guide
+is [`docs/integrations.md`](../integrations.md).
+
+- **Finding the edits.** No outbox and no hooks in the forty or so places that write a card: every
+  one moves `Task.updatedAt`, and `IntegrationLink.localSeenAt` holds what it was when the link
+  last looked (`touchedLinks`, `engine.ts`). ⚠️ A raw SQL `UPDATE "Task"` that doesn't set
+  `updatedAt` would be missed. There are none.
+- **Sending one.** Read the issue afresh, run the normal merge (so Jira wins on anything the client
+  touched), send what's left, and store what Jira will now say as the base. Pushes run before the
+  pull, for at most half the time budget.
+- ⚠️ **Jira's search lags behind its issues.** Straight after an edit it can answer with the old
+  values, which reads as the client undoing us. So the link keeps the issue's own `updated` from
+  after the edit, and an older answer is ignored.
+- **`holds`** (`src/lib/integrations/holds.ts`) is what is deliberately not sent, per field: what
+  already differed when the two were linked, what Jira words differently (it has no "In review"),
+  and what it refused, with the reason. A hold lasts until somebody edits that field.
+- **Status is a transition**, one step at most (`jira-write.ts`). Two that fit equally, one asking
+  for a field, or only "Won't do" for Done: refused, with the reason, never guessed.
+- **Descriptions** go as ADF (`markdown-adf.ts`). If Jira's has something Foundry can't hold (a
+  table, a picture, a mention), ours isn't sent: it would delete it.
+- **What's refused** gets one note on the card, shows in the card's drawer and on the connection
+  (`stuck`), and is tried again by Sync now. A timeout or 5xx is retried by the next run instead.
+- **Add to Jira** in the task drawer (Admin+, `POST /api/tasks/[id]/integration`) is the only way a
+  Foundry card becomes a Jira issue. Notes, assignees, subtasks and deletions never go.
+- **`sendChanges`** on the connection: on for a new Jira connection, whose connect page says so; off
+  for any that already existed. Switching it on starts from that moment.
+- **For the next tool**: give its adapter a `writer` and set `writes: true` in `providers.ts`.
+
+Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
+Jira.

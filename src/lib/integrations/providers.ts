@@ -39,6 +39,8 @@ export interface ProviderInfo {
   /** Where the client finds the key, step by step. */
   steps: string[];
   helpUrl: string | null;
+  /** Changes made in Foundry can go back to it (§447). Its adapter has a `writer`. */
+  writes: boolean;
   /** How the client stops it from their side. */
   revoke: string;
 }
@@ -55,6 +57,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [],
     steps: [],
     helpUrl: null,
+    writes: true,
     revoke: "remove “Foundry by Gitwork” under Connected apps in your Atlassian account settings",
   },
   {
@@ -68,6 +71,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "Personal API key", placeholder: "lin_api_…", secret: true }],
     steps: ["Open Linear's settings, then Security & access.", "Under Personal API keys, make a new key. Read access is enough.", "Copy it here."],
     helpUrl: "https://linear.app/settings/account/security",
+    writes: false,
     revoke: "delete the key in Linear's settings, under Security & access",
   },
   {
@@ -85,6 +89,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
       "Copy it here.",
     ],
     helpUrl: "https://github.com/settings/personal-access-tokens/new",
+    writes: false,
     revoke: "delete the token in GitHub's Developer settings",
   },
   {
@@ -105,6 +110,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
       "Beside the key, open the Token link, allow access, and copy the token here.",
     ],
     helpUrl: "https://trello.com/power-ups/admin",
+    writes: false,
     revoke: "revoke the token in your Trello account settings, under Applications",
   },
   {
@@ -118,6 +124,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "Personal access token", placeholder: "2/1200…", secret: true }],
     steps: ["Open Asana's developer console.", "Under Personal access tokens, make a new token.", "Copy it here."],
     helpUrl: "https://app.asana.com/0/my-apps",
+    writes: false,
     revoke: "delete the token in Asana's developer console",
   },
   {
@@ -131,6 +138,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "API token", placeholder: "pk_…", secret: true }],
     steps: ["Open your ClickUp settings, then Apps.", "Under API Token, choose Generate (or Copy).", "Paste it here."],
     helpUrl: "https://app.clickup.com/settings/apps",
+    writes: false,
     revoke: "regenerate the API token in your ClickUp settings, under Apps",
   },
   {
@@ -151,6 +159,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
       "For a Google Sheet, use File, Share, Publish to web, and pick CSV.",
     ],
     helpUrl: null,
+    writes: false,
     revoke: "take the address down or change its key",
   },
   {
@@ -164,6 +173,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [],
     steps: [],
     helpUrl: null,
+    writes: false,
     revoke: "",
   },
 ];
