@@ -787,6 +787,26 @@ export async function listMyDueTasks(user: EffectiveUser, take = 12) {
   return { tasks, overdue };
 }
 
+const MY_OPEN_TASKS = 200;
+
+/** A task that is this person's, open or not: theirs to move from the phone. */
+const mineWhere = (user: EffectiveUser): Prisma.TaskWhereInput => ({
+  parentId: null,
+  archivedAt: null,
+  OR: [{ assignees: { some: { id: user.id } } }, { assigneeId: user.id }],
+});
+
+/** Every open task of one person's, soonest due first and undated last (§453, the phone). */
+export async function listMyOpenTasks(user: EffectiveUser) {
+  const rows = await prisma.task.findMany({
+    where: { ...(await clientScopeWhere(user)), ...mineWhere(user), status: { not: "DONE" } },
+    orderBy: [{ dueDate: { sort: "asc", nulls: "last" } }, { createdAt: "desc" }],
+    take: MY_OPEN_TASKS + 1,
+    select: { id: true, title: true, status: true, priority: true, blockedReason: true, dueDate: true, client: { select: { name: true, slug: true } } },
+  });
+  return { tasks: rows.slice(0, MY_OPEN_TASKS), more: rows.length > MY_OPEN_TASKS };
+}
+
 // ─── Write ─────────────────────────────────────────────────────────────────
 
 /** Ensure a feature block exists under the given client + workspace. */
@@ -1496,6 +1516,20 @@ export async function moveTask(
 
   const [moved] = await attachCardInfo(user.workspaceId, [taskRowToDTO(row)]);
   return moved;
+}
+
+/**
+ * Move one of the caller's own tasks to the end of another status, with everything `moveTask`
+ * does. Returns the status it was in, or null when it isn't theirs (§453).
+ */
+export async function moveMyTask(user: EffectiveUser, id: string, status: TaskStatus): Promise<TaskStatus | null> {
+  const task = await prisma.task.findFirst({
+    where: { ...(await clientScopeWhere(user)), ...mineWhere(user), id },
+    select: { clientId: true, status: true },
+  });
+  if (!task) return null;
+  if (task.status !== status) await moveTask(user, id, { status, orderKey: await nextOrderKey(user.workspaceId, task.clientId, status) });
+  return task.status as TaskStatus;
 }
 
 /**

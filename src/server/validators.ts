@@ -3116,6 +3116,7 @@ export const osRecordingPatchSchema = z
 export const osUploadPatchSchema = z
   .object({ title: z.string().trim().min(1).max(200).optional(), speakers: osSpeakerNames.optional() })
   .refine((b) => b.title !== undefined || b.speakers !== undefined, "Nothing to change.");
+export const osTaskPatchSchema = z.object({ status: z.enum(["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"]) }).strict();
 export const osActionItemPatchSchema = z.object({ done: z.boolean() });
 export const osChatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(20_000) })).min(1).max(100),
