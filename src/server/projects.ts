@@ -64,6 +64,7 @@ const DOC_BASE_SELECT = {
   archivedAt: true,
   status: true,
   acceptedAt: true,
+  declinedAt: true,
   updatedAt: true,
   signatureRequests: { where: { status: "COMPLETED" }, select: { status: true, completedAt: true, sentAt: true }, orderBy: { completedAt: "asc" }, take: 1 },
 } as const satisfies Prisma.DocumentSelect;
@@ -98,8 +99,13 @@ const PLACEMENT_SELECT = {
   },
 } as const satisfies Prisma.PlacementSelect;
 
-/** Accepted, signed through DocuSeal, or (a Press quote) invoiced: the same "won" Money uses. */
+/**
+ * Accepted, signed through DocuSeal, or (a Press quote) invoiced: the same "won" Money uses. A
+ * declined document is never won, even with an `acceptedAt` left over from before (§430), as
+ * Money leaves DECLINED out.
+ */
 function isWon(d: DocRow): boolean {
+  if (d.status === "DECLINED" || d.declinedAt) return false;
   return Boolean(d.acceptedAt) || d.status === "ACCEPTED" || d.signatureRequests.length > 0 || Boolean(d.invoicedAt);
 }
 

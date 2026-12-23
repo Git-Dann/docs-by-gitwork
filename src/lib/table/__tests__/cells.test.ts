@@ -183,6 +183,21 @@ describe("export", () => {
     expect(tsv.split("\n")[1]).toBe("two lines and tab\t");
   });
 
+  it("TSV for the clipboard neutralises formulas too (§430)", () => {
+    const tsv = exportSheet(cols, [{ cells: { t: '=IMPORTXML("https://x.test","//a")' } }], "\t");
+    expect(tsv.split("\n")[1]).toBe(`'=IMPORTXML("https://x.test","//a")\t`);
+  });
+
+  it("a leading quote that never closes is literal, not a field that swallows the rest (§430)", () => {
+    expect(parseDelimited('Title\tOwner\n"12 inch\tAnn\nNext\tBob')).toEqual([
+      ["Title", "Owner"],
+      ['"12 inch', "Ann"],
+      ["Next", "Bob"],
+    ]);
+    // A quote that does close still quotes.
+    expect(parseDelimited('A\tB\n"x\ty"\tz')).toEqual([["A", "B"], ["x\ty", "z"]]);
+  });
+
   it("can append the board stage as a column", () => {
     const csv = exportSheet(cols, [{ cells: {}, stage: "DONE" }], ",", { stageLabel: (s) => s ?? "" });
     expect(csv.split("\r\n")[0]).toBe("Title,Done,Board");

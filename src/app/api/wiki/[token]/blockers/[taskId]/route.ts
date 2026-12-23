@@ -1,7 +1,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
-import { resolvePublicWiki } from "@/server/wiki";
+import { loadPublicWikiBlockers, resolvePublicWikiTarget } from "@/server/wiki";
 import { respondToWikiBlocker } from "@/server/tasks";
 import { wikiAccessCookieName, verifyWikiAccessCookie } from "@/server/wiki-access";
 
@@ -23,9 +23,10 @@ export async function POST(
 ) {
   try {
     const { token, taskId } = await params;
-    const resolved = await resolvePublicWiki(token);
-    if (!resolved) return apiError("Not found", 404);
-    const { wiki } = resolved;
+    // The token's wiki without building it: same rules as resolvePublicWiki (§430).
+    const target = await resolvePublicWikiTarget(token);
+    if (!target) return apiError("Not found", 404);
+    const wiki = { id: target.wikiId };
 
     // Must be unlocked for this wiki (client access cookie) — no anonymous writes.
     const cookieValue = req.cookies.get(wikiAccessCookieName(wiki.id))?.value;
@@ -33,7 +34,9 @@ export async function POST(
     if (!unlocked) return apiError("Unauthorized", 401);
 
     // The task must be one of this wiki's current blockers.
-    if (!wiki.blockers.some((b) => b.taskId === taskId)) return apiError("Not found", 404);
+    // Only the blockers are loaded, the same list the wiki DTO carries (§430).
+    const blockers = await loadPublicWikiBlockers(target.clientId);
+    if (!blockers.some((b) => b.taskId === taskId)) return apiError("Not found", 404);
 
     const { response } = bodySchema.parse(await req.json());
     await respondToWikiBlocker(taskId, response ?? null);

@@ -6,7 +6,7 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 type Row = Record<string, unknown> & { id: string };
-const db = vi.hoisted(() => ({ meetings: [] as Row[] }));
+const db = vi.hoisted(() => ({ meetings: [] as Row[], items: [] as Row[] }));
 const ai = vi.hoisted(() => ({ complete: vi.fn(), key: "sk-test" as string | null }));
 const drive = vi.hoisted(() => ({ find: vi.fn() }));
 
@@ -55,7 +55,17 @@ vi.mock("@/lib/prisma", () => {
     prisma: {
       meeting,
       workspace: { findUnique: async () => ({ aiProvider: "ANTHROPIC" }) },
-      meetingActionItem: { deleteMany: async () => ({}), createMany: async () => ({}) },
+      meetingActionItem: {
+        findMany: async ({ where }: { where: { meetingId: string } }) => db.items.filter((i) => i.meetingId === where.meetingId),
+        deleteMany: async ({ where }: { where: { meetingId: string } }) => {
+          db.items = db.items.filter((i) => i.meetingId !== where.meetingId);
+          return {};
+        },
+        createMany: async ({ data }: { data: Row[] }) => {
+          for (const d of data) db.items.push({ done: false, taskId: null, ...d, id: d.id ?? `i${db.items.length + 1}` });
+          return {};
+        },
+      },
       user: { findMany: async () => [] },
       $transaction: async (ops: Promise<unknown>[]) => Promise.all(ops),
     },
@@ -106,6 +116,7 @@ function stored(over: Partial<Row> = {}): Row {
 
 beforeEach(() => {
   db.meetings = [];
+  db.items = [];
   ai.complete.mockReset();
   ai.key = "sk-test";
   drive.find.mockReset();
@@ -213,5 +224,51 @@ describe("the cron's retry pass", () => {
     ai.complete.mockResolvedValue(GOOD);
     expect(await retryFailedSummaries("w")).toMatchObject({ due: 0 });
     expect(ai.complete).not.toHaveBeenCalled();
+  });
+});
+
+describe("re-reading the notes of a meeting already in Foundry (§430)", () => {
+  const ingest = (over: { clientId?: string; ownerUserId?: string | null } = {}) =>
+    ingestMeeting({ workspaceId: "w", clientId: over.clientId ?? "c", ownerUserId: over.ownerUserId ?? "u1", client: {} as never, calendarEventId: "ev1", title: "Weekly", meetingCode: "abc" });
+
+  it("keeps a meeting someone moved to another client, and its owner", async () => {
+    db.meetings = [stored({ clientId: "moved", ownerUserId: "owner", status: "SUMMARISED" })];
+    drive.find.mockResolvedValue(null);
+    await ingest({ clientId: "c", ownerUserId: "u1" });
+    expect(db.meetings[0]).toMatchObject({ clientId: "moved", ownerUserId: "owner" });
+  });
+
+  it("still fills in a client and owner that were never set", async () => {
+    db.meetings = [stored({ clientId: null, ownerUserId: null, status: "NO_TRANSCRIPT", transcriptText: null })];
+    drive.find.mockResolvedValue(null);
+    await ingest();
+    expect(db.meetings[0]).toMatchObject({ clientId: "c", ownerUserId: "u1" });
+  });
+
+  it("does not summarise the same notes again, so ticked items stay ticked", async () => {
+    db.meetings = [stored({ status: "SUMMARISED", transcriptText: "Notes by Gemini: …" })];
+    db.items = [{ id: "i1", meetingId: "m1", text: "Send the plan", done: true, taskId: "t1" }];
+    drive.find.mockResolvedValue({ docId: "doc1", text: "Notes by Gemini: …" });
+    await ingest();
+    expect(ai.complete).not.toHaveBeenCalled();
+    expect(db.meetings[0].status).toBe("SUMMARISED");
+    expect(db.items).toEqual([expect.objectContaining({ done: true, taskId: "t1" })]);
+  });
+
+  it("summarises changed notes, carrying over done and the task for items worded the same", async () => {
+    db.meetings = [stored({ status: "SUMMARISED", transcriptText: "old notes" })];
+    db.items = [
+      { id: "i1", meetingId: "m1", text: "Send the plan", done: true, taskId: "t1" },
+      { id: "i2", meetingId: "m1", text: "Dropped item", done: true, taskId: null },
+    ];
+    drive.find.mockResolvedValue({ docId: "doc1", text: "new notes" });
+    ai.complete.mockResolvedValue(
+      JSON.stringify({ summary: "s", decisions: [], actionItems: [{ text: "send the  plan" }, { text: "Something new" }] }),
+    );
+    await ingest();
+    expect(ai.complete).toHaveBeenCalledTimes(1);
+    expect(db.items).toHaveLength(2);
+    expect(db.items[0]).toMatchObject({ text: "send the  plan", done: true, taskId: "t1" });
+    expect(db.items[1]).toMatchObject({ text: "Something new", done: false, taskId: null });
   });
 });

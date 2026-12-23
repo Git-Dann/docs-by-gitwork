@@ -1,6 +1,7 @@
-import { NextResponse } from "next/server";
+import { NextResponse, type NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { attachWikiIntakeItemImageByToken, getWikiIntakeItemImageBytesByToken } from "@/server/wiki";
+import { resolveRequestsAccess } from "@/server/wiki-requests-access";
 
 export const dynamic = "force-dynamic";
 
@@ -14,9 +15,16 @@ const ALLOWED_MIMES = new Set([
 ]);
 const MAX_BYTES = 8 * 1024 * 1024; // 8MB ceiling — clients should pre-compress screenshots
 
-export async function POST(req: Request, { params }: { params: Promise<{ token: string; id: string }> }) {
+/**
+ * Attach a screenshot. A signed-in client or this client's team on the wiki link, OR an
+ * integrator with the client's intake token: docs/client-intake-api.md documents this exact
+ * route for that token (the only /api/wiki route that still takes it, §430).
+ */
+export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string; id: string }> }) {
   try {
     const { token, id } = await params;
+    const access = await resolveRequestsAccess(req, token, { write: true, allowIngest: true });
+    if (!access.ok) return apiError(access.error, access.status);
     const form = await req.formData();
     const file = form.get("file");
     if (!(file instanceof File)) {
@@ -42,9 +50,12 @@ export async function POST(req: Request, { params }: { params: Promise<{ token: 
   }
 }
 
-export async function GET(req: Request, { params }: { params: Promise<{ token: string; id: string }> }) {
+/** Read a screenshot: signed-in viewers of the wiki only, never the bare link (§430). */
+export async function GET(req: NextRequest, { params }: { params: Promise<{ token: string; id: string }> }) {
   try {
     const { token, id } = await params;
+    const access = await resolveRequestsAccess(req, token);
+    if (!access.ok) return apiError(access.error, access.status);
     const thumb = new URL(req.url).searchParams.get("thumb") === "1";
     const result = await getWikiIntakeItemImageBytesByToken(token, id, thumb ? "thumb" : "full");
     if (!result) return apiError("No image attached", 404);

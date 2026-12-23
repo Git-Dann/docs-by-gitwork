@@ -13,7 +13,8 @@
  * Idempotent three ways: the event id (StripeEvent, in handleStripeEvent), the pending row's
  * `usedAt` (claimed with a conditional update, so a second delivery can't make a second business),
  * and the row's `workspaceId`. If making the business fails, the claim is given back and the
- * error rethrown, so Stripe retries the delivery rather than the payment being lost.
+ * error rethrown, so Stripe retries the delivery rather than the payment being lost. Once the
+ * business exists the claim is kept whatever fails after, so a retry can never make a second one.
  *
  * Never touches an existing workspace: the only workspace it writes is the one it has just made.
  */
@@ -32,7 +33,9 @@ function str(v: unknown): string | null {
 
 /** Pure: is this the event that finishes a card-first sign-up? Exported for tests. */
 export function isSignupCheckoutEvent(event: StripeEventLike): boolean {
-  if (event.type !== "checkout.session.completed") return false;
+  // §430: a card-first sign-up paid by a delayed method completes unpaid (provisionCheckoutSignup
+  // waits) and is made when its payment arrives.
+  if (event.type !== "checkout.session.completed" && event.type !== "checkout.session.async_payment_succeeded") return false;
   const metadata = (event.data.object.metadata ?? {}) as Record<string, unknown>;
   return metadata.kind === SIGNUP_CHECKOUT_KIND;
 }
@@ -50,18 +53,18 @@ export async function provisionCheckoutSignup(event: StripeEventLike, now: Date 
   }
   if (row.usedAt || payload.workspaceId) return "unchanged";
   // Only a session that was actually paid for (or needs no payment yet, a trial) makes a business.
-  const paid = o.payment_status === "paid" || o.payment_status === "no_payment_required";
+  const paid = event.type === "checkout.session.async_payment_succeeded" || o.payment_status === "paid" || o.payment_status === "no_payment_required";
   if (!paid) return "unchanged";
 
   const claimed = await prisma.signupVerification.updateMany({ where: { id: row.id, usedAt: null }, data: { usedAt: now } });
   if (claimed.count !== 1) return "unchanged";
 
+  const { createSignupBusiness, termsFromPayload } = await import("@/server/billing/signup");
+  let plan: { id: string; name: string; modules: string[] } | null;
+  let made: Awaited<ReturnType<typeof createSignupBusiness>>;
   try {
-    const { createSignupBusiness, termsFromPayload } = await import("@/server/billing/signup");
-    const { recordBillingEvent } = await import("@/server/billing/ledger");
-    const { recordAuditEntry } = await import("@/server/audit-log");
-    const plan = await prisma.plan.findUnique({ where: { id: payload.planId }, select: { id: true, name: true, modules: true } });
-    const made = await createSignupBusiness(
+    plan = await prisma.plan.findUnique({ where: { id: payload.planId }, select: { id: true, name: true, modules: true } });
+    made = await createSignupBusiness(
       {
         businessName: payload.businessName,
         ownerName: payload.ownerName,
@@ -74,10 +77,24 @@ export async function provisionCheckoutSignup(event: StripeEventLike, now: Date 
       },
       now,
     );
+  } catch (error) {
+    // No business was made: createSignupBusiness makes the workspace and its owner in one
+    // transaction (§430), so a throw means neither exists. Give the claim back for Stripe's retry.
+    await prisma.signupVerification.updateMany({ where: { id: row.id }, data: { usedAt: null } });
+    throw error;
+  }
+
+  // The business exists from here on, so the claim is NEVER given back: a retry that found it
+  // free would make a second business for the same payment. Record the business on the pending
+  // row first, then add its timeline line and audit entry; if those fail they are logged, not
+  // retried, because a retry can only see "already made" and do nothing.
+  try {
     await prisma.signupVerification.update({
       where: { id: row.id },
       data: { payload: { ...payload, workspaceId: made.workspaceId } as unknown as Prisma.InputJsonValue },
     });
+    const { recordBillingEvent } = await import("@/server/billing/ledger");
+    const { recordAuditEntry } = await import("@/server/audit-log");
     await recordBillingEvent({
       workspaceId: made.workspaceId,
       kind: "status",
@@ -92,10 +109,8 @@ export async function provisionCheckoutSignup(event: StripeEventLike, now: Date 
       target: `workspace.${made.slug}`,
       after: { planId: plan?.id ?? null, seats: payload.seats, session: o.id ?? null },
     });
-    return "updated";
   } catch (error) {
-    // Give the claim back so Stripe's retry can make the business.
-    await prisma.signupVerification.updateMany({ where: { id: row.id }, data: { usedAt: null } });
-    throw error;
+    console.error("[signup] the business was made, but recording it failed", { event: event.id, workspaceId: made.workspaceId, error });
   }
+  return "updated";
 }

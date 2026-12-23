@@ -49,20 +49,24 @@ export async function sendCompletionEmailsToAllSigners(requestId: string, origin
 
     if (!pdfBuffer && req.document.shareToken && req.document.isShared) {
       try {
+        // Closed in `finally`: a `goto` timeout used to skip the close and leave Chromium running.
         const browser = await launchHeadlessBrowser();
-        const page = await browser.newPage();
-        const printUrl = `${appOrigin}/docs/${req.document.shareToken}?print=1`;
-        await page.goto(printUrl, { waitUntil: "networkidle0", timeout: 30_000 });
-        await page
-          .waitForFunction("window.__docPaginated === true", { timeout: 10_000 })
-          .catch(() => undefined);
-        const rawPdf = await page.pdf({
-          format: "A4",
-          printBackground: true,
-          margin: { top: "0mm", bottom: "0mm", left: "0mm", right: "0mm" },
-        });
-        await browser.close();
-        pdfBuffer = Buffer.from(rawPdf);
+        try {
+          const page = await browser.newPage();
+          const printUrl = `${appOrigin}/docs/${req.document.shareToken}?print=1`;
+          await page.goto(printUrl, { waitUntil: "networkidle0", timeout: 30_000 });
+          await page
+            .waitForFunction("window.__docPaginated === true", { timeout: 10_000 })
+            .catch(() => undefined);
+          const rawPdf = await page.pdf({
+            format: "A4",
+            printBackground: true,
+            margin: { top: "0mm", bottom: "0mm", left: "0mm", right: "0mm" },
+          });
+          pdfBuffer = Buffer.from(rawPdf);
+        } finally {
+          await browser.close().catch(() => undefined);
+        }
       } catch (pdfErr) {
         console.warn("[Completion Email PDF Warn] Failed to render headless PDF, sending email without attachment:", pdfErr);
       }

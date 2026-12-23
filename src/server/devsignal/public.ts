@@ -97,6 +97,42 @@ async function loadByToken(token: string): Promise<LoadedAssessment | null> {
   });
 }
 
+/** A stage the candidate has already submitted: 409 via `fromError` (§430). */
+export class StageAlreadySubmittedError extends Error {
+  status = 409;
+  constructor(message = "You've already submitted this step.") {
+    super(message);
+    this.name = "StageAlreadySubmittedError";
+  }
+}
+
+/**
+ * One submission per candidate-supplied stage (§430). The stage result was an upsert, so a
+ * candidate could resubmit until the link expired, and each Starter Fluency or video resubmit
+ * was another AI call. The session already treats "has a row" as "submitted", so refuse here.
+ */
+async function assertStageOpen(assessmentId: string, stageId: DevSignalStageId): Promise<void> {
+  const existing = await prisma.devSignalStageResult.findFirst({
+    where: { assessmentId, stageId },
+    select: { id: true },
+  });
+  if (existing) throw new StageAlreadySubmittedError();
+}
+
+/**
+ * The tests a challenge attempt counts (§430). The total comes from the challenge definition
+ * when it has tests, never from the candidate, and passed is clamped to 0..total, so a POST of
+ * 999/1 can't score above 100%.
+ */
+export function challengeTestCounts(
+  submitted: { testsPassed: number; testsTotal: number },
+  definitionTests: number,
+): { testsPassed: number; testsTotal: number } {
+  const total = definitionTests > 0 ? definitionTests : Math.max(0, Math.floor(submitted.testsTotal || 0));
+  const passed = Math.max(0, Math.min(total, Math.floor(submitted.testsPassed || 0)));
+  return { testsPassed: passed, testsTotal: total };
+}
+
 function isExpired(a: LoadedAssessment): boolean {
   return Boolean(a.tokenExpiresAt && a.tokenExpiresAt.getTime() < Date.now());
 }
@@ -236,17 +272,20 @@ export async function submitChallenge(
   if (!a || isExpired(a)) return { ok: false };
   assertConsent(a);
 
+  const stageId: DevSignalStageId = "coding_challenge";
+  await assertStageOpen(a.id, stageId);
+
   const challenge = (await getChallengeBySlug(a.workspace.id, submission.challengeId)) ?? defaultChallenge();
   const telemetry = summarizeTelemetry(submission.telemetry ?? []);
+  const counts = challengeTestCounts(submission, challenge.tests.length);
   const evalResult = evaluateChallenge({
-    testsPassed: submission.testsPassed,
-    testsTotal: submission.testsTotal || challenge.tests.length,
+    testsPassed: counts.testsPassed,
+    testsTotal: counts.testsTotal,
     timeTakenSec: submission.timeTakenSec,
     timeLimitSec: challenge.timeLimitSec,
     telemetry,
   });
 
-  const stageId: DevSignalStageId = "coding_challenge";
   await applyStageResult(a.workspace.id, a.id, {
     stageId,
     stageName: DEV_SIGNAL_STAGE_NAMES[stageId],
@@ -275,6 +314,9 @@ export async function submitStarterFluency(
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return { ok: false };
   assertConsent(a);
+
+  // Before the AI call: a resubmit used to score (and pay for) another response (§430).
+  await assertStageOpen(a.id, "starter_fluency");
 
   const fixture = await pickStarterFixtureFor(a.workspace.id, { primaryStack: a.candidate.primaryStack });
   if (!fixture) return { ok: false };
@@ -315,6 +357,8 @@ export async function submitVideo(token: string, submission: VideoSubmission): P
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return { ok: false };
   assertConsent(a);
+
+  await assertStageOpen(a.id, "video_assessment");
 
   // 1) Obtain a transcript. Audio is transcribed then DISCARDED — never stored.
   let transcript = submission.transcript?.trim() ?? "";
@@ -388,6 +432,8 @@ export async function submitIdentity(token: string): Promise<{ ok: boolean }> {
   const a = await loadByToken(token);
   if (!a || isExpired(a)) return { ok: false };
   assertConsent(a);
+
+  await assertStageOpen(a.id, "identity_verification");
 
   const provider = new MockIdentityProvider();
   const result = await provider.verify({ candidateId: a.candidateId, email: a.candidate.email });

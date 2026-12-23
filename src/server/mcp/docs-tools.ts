@@ -13,7 +13,7 @@ import { prisma } from "@/lib/prisma";
 import { documentHref } from "@/lib/document-href";
 import { resolveDocumentOwnerName } from "@/lib/document-owner";
 import { allowedDocTypesForUser, canManageClients, type EffectiveUser } from "@/server/auth/effective-user";
-import { allocateDocumentNumber } from "@/server/documents";
+import { createWithDocumentNumber } from "@/server/documents";
 import { requireDocumentManager } from "@/server/documents-scope";
 import { assertCanManage, reachable } from "@/server/mcp/document-tools";
 import type { ToolDef } from "@/server/mcp/tool-kit";
@@ -33,7 +33,9 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
       name: "duplicate_document",
       description:
         "Copy a Press (Word) document into a new DRAFT with its own number: the whole Word file, its labels and " +
-        "its priced lines, but not its share link, signatures, views or an invoice's paid date. Pass `client` to " +
+        "its priced lines, but not its share link, signatures, views or an invoice's paid date. A copied quote is a " +
+        "new quote; a copied invoice is a plain Press document, so it never counts as a second invoice in Money " +
+        "(raise a new one with create_press_follow_up). Pass `client` to " +
         "make the copy for another client, and `title` to name it (default: the original's title with \"(Copy)\"). " +
         "Older Blocks documents are copied in Docs. Needs the 'Manage documents' permission.",
       inputSchema: {
@@ -69,9 +71,9 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
           clientName = c.name;
         }
         if (!allowedDocTypesForUser(user).includes("PRESS")) throw new Error("Document not found.");
-        const documentNumber = await allocateDocumentNumber(original.workspaceId, "PRESS");
         const owner = resolveDocumentOwnerName(user, null);
-        const copy = await prisma.document.create({
+        // Retried past a number another business holds (see `createWithDocumentNumber`).
+        const copy = await createWithDocumentNumber(original.workspaceId, "PRESS", (documentNumber) => prisma.document.create({
           data: {
             workspaceId: original.workspaceId,
             ownerId: user.id ?? original.ownerId,
@@ -90,7 +92,7 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
             version: "v1.0",
           },
           select: { id: true, title: true, documentNumber: true, documentType: true, status: true },
-        });
+        }));
         return textResult(
           { ...copy, editUrl: documentHref(copy) },
           `Copied ${doc.title} as ${copy.documentNumber}: "${copy.title}"${clientName && p.client ? ` for ${clientName}` : ""}.`,

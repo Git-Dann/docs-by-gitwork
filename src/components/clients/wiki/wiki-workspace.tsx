@@ -92,7 +92,6 @@ import {
   useSetWikiMeetingsEnabled,
   useSetWikiPlatformsEnabled,
 } from "@/hooks/use-wiki";
-import { useAccount } from "@/hooks/use-account";
 import type { BigWedgeSyncResult } from "@/lib/api";
 import type { ChangelogEntryPayload, ChangelogEditInitial } from "./changelog-entry-form";
 import type { CourseRequestRecord } from "@/lib/api";
@@ -1020,8 +1019,6 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   const updateMetrics = useUpdateWikiMetrics(slug);
   const setMeetingsEnabled = useSetWikiMeetingsEnabled(slug);
   const setPlatformsEnabled = useSetWikiPlatformsEnabled(slug);
-  // Attribution for requests logged internally — see WikiIntakeSection.
-  const account = useAccount();
   const setCodeEnabled = useSetWikiCodeEnabled(slug);
   const addEntry = useAddChangelogEntry(slug);
   const deleteEntry = useDeleteChangelogEntry(slug);

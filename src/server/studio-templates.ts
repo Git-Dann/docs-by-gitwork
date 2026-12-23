@@ -209,17 +209,46 @@ export async function getStudioTemplate(user: EffectiveUser, id: string): Promis
   return toDesignDTO(row);
 }
 
-/** Rename a design and/or replace what it holds. The new doc passes the same checks as a new save. */
-export async function updateStudioTemplate(user: EffectiveUser, id: string, input: { name?: unknown; doc?: unknown }): Promise<StudioDesignDTO> {
+/** The design changed between being read and being saved (§430): someone else saved it first. */
+export class StudioDesignConflictError extends Error {
+  readonly status = 409;
+  constructor() {
+    super("This design was changed by someone else while it was being edited. Open it again and redo the change.");
+  }
+}
+
+/**
+ * Rename a design and/or replace what it holds. The new doc passes the same checks as a new save.
+ *
+ * §430: `ifUpdatedAt` (the `updatedAt` the caller read the design at) makes the write conditional,
+ * so a read-modify-write (the MCP's Studio tools) can't silently overwrite a save made in between.
+ * The row is written only if it is still at that version; otherwise StudioDesignConflictError.
+ */
+export async function updateStudioTemplate(
+  user: EffectiveUser,
+  id: string,
+  input: { name?: unknown; doc?: unknown; ifUpdatedAt?: string },
+): Promise<StudioDesignDTO> {
   assertStudio(user);
   await ownTemplate(user, id);
   const current = await prisma.studioTemplate.findUniqueOrThrow({ where: { id }, select: { kind: true } });
-  const data: Prisma.StudioTemplateUpdateInput = {};
+  const data: Prisma.StudioTemplateUpdateManyMutationInput = {};
   if (input.name !== undefined) data.name = cleanTemplateName(input.name);
   if (input.doc !== undefined) {
     const problem = validateTemplateDoc(input.doc, parseKind(current.kind));
     if (problem) throw Object.assign(new Error(problem), { status: 400 });
     data.doc = input.doc as Prisma.InputJsonValue;
+  }
+  if (input.ifUpdatedAt !== undefined) {
+    const at = new Date(input.ifUpdatedAt);
+    if (Number.isNaN(at.getTime())) throw new StudioDesignConflictError();
+    // updateMany so the version check and the write are one statement; @updatedAt still moves.
+    const { count } = await prisma.studioTemplate.updateMany({
+      where: { id, workspaceId: user.workspaceId, updatedAt: at },
+      data: { ...data, updatedAt: new Date() },
+    });
+    if (count === 0) throw new StudioDesignConflictError();
+    return toDesignDTO(await prisma.studioTemplate.findUniqueOrThrow({ where: { id } }));
   }
   const row = await prisma.studioTemplate.update({ where: { id }, data });
   return toDesignDTO(row);

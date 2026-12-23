@@ -36,6 +36,7 @@ vi.mock("@/server/billing/plans", () => ({
   getDefaultPlan: vi.fn(async () => ({ id: "plan-team", modules: ["portal", "docs"], trialDays: 21 })),
 }));
 vi.mock("@/server/platform/workspaces", () => ({
+  seedNewBusinessTemplates: vi.fn(async () => undefined),
   createBusinessWorkspace: vi.fn(async (input: Record<string, unknown>) => {
     db.created.push(input);
     return { id: "w-new", slug: "acme", modules: input.modules };
@@ -43,6 +44,10 @@ vi.mock("@/server/platform/workspaces", () => ({
 }));
 vi.mock("@/lib/prisma", () => ({
   prisma: {
+    // The workspace and its owner are made in one transaction (§430); the fake runs it in place.
+    async $transaction(this: unknown, fn: (tx: unknown) => unknown) {
+      return fn(this);
+    },
     user: {
       findUnique: vi.fn(async ({ where }: { where: { email: string } }) => db.users.find((u) => u.email === where.email) ?? null),
       create: vi.fn(async ({ data }: { data: { email: string } }) => {
@@ -62,8 +67,10 @@ vi.mock("@/lib/prisma", () => ({
       create: vi.fn(async ({ data }: { data: Omit<Row, "id" | "usedAt"> }) => {
         db.rows.push({ id: `s${db.rows.length + 1}`, usedAt: null, ...data });
       }),
-      updateMany: vi.fn(async ({ where, data }: { where: { id?: string; email?: string }; data: { usedAt: Date } }) => {
-        const hit = db.rows.filter((r) => r.usedAt === null && (where.id ? r.id === where.id : r.email === where.email));
+      findMany: vi.fn(async ({ where }: { where: { email: string } }) => db.rows.filter((r) => r.usedAt === null && r.email === where.email)),
+      updateMany: vi.fn(async ({ where, data }: { where: { id?: string | { in: string[] }; email?: string }; data: { usedAt: Date } }) => {
+        const idMatch = (id: string) => (typeof where.id === "object" ? where.id.in.includes(id) : id === where.id);
+        const hit = db.rows.filter((r) => r.usedAt === null && (where.id ? idMatch(r.id) : r.email === where.email));
         hit.forEach((r) => (r.usedAt = data.usedAt));
         return { count: hit.length };
       }),
@@ -176,6 +183,18 @@ describe("the sign-up flow", () => {
     expect(await completeSignup(token, FORM.password)).toMatchObject({ ok: true });
     expect(await completeSignup(token, FORM.password)).toMatchObject({ ok: false });
     expect(db.created).toHaveLength(1);
+  });
+
+  it("a new request replaces an earlier link, but never a card-first Checkout row (§430)", async () => {
+    const future = new Date(Date.now() + 86_400_000);
+    db.rows.push(
+      { id: "s-link", email: "ada@acme.test", tokenHash: "old", payload: { businessName: "Acme Studio" }, expiresAt: future, usedAt: null },
+      { id: "s-checkout", email: "ada@acme.test", tokenHash: "cs", payload: { kind: "checkout", businessName: "Acme Studio" }, expiresAt: future, usedAt: null },
+    );
+    await requestSignup(FORM);
+    expect(db.rows.find((r) => r.id === "s-link")?.usedAt).not.toBeNull();
+    // Still free, so the paid Checkout's webhook can make the business.
+    expect(db.rows.find((r) => r.id === "s-checkout")?.usedAt).toBeNull();
   });
 
   it("an address that already has an account gets a notice, not a link, and nothing is stored", async () => {

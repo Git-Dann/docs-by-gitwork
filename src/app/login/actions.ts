@@ -1,6 +1,7 @@
 "use server";
 
 import { signIn } from "@/auth";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { businessGoogleConfigured } from "@/server/auth/business-google";
 import { signupEnabled } from "@/server/billing/config";
 
@@ -9,7 +10,7 @@ import { signupEnabled } from "@/server/billing/config";
 // handler, which throws a Configuration error on next-auth 5.0.0-beta.31.
 // Driving it from a server action avoids that broken path entirely.
 export async function signInWithGoogle(formData: FormData) {
-  const callbackUrl = (formData.get("callbackUrl") as string) || "/app";
+  const callbackUrl = safeRedirectPath(formData.get("callbackUrl")); // §430: a path on this site only
   await signIn("google", { redirectTo: callbackUrl });
 }
 
@@ -25,7 +26,7 @@ export async function signInWithPassword(
   _prev: { error: string } | null,
   formData: FormData,
 ): Promise<{ error: string } | null> {
-  const callbackUrl = (formData.get("callbackUrl") as string) || "/app";
+  const callbackUrl = safeRedirectPath(formData.get("callbackUrl")); // §430: a path on this site only
   try {
     await signIn("guest-password", {
       email: String(formData.get("email") ?? ""),
@@ -51,7 +52,7 @@ export async function businessGoogleAvailable(): Promise<boolean> {
 
 /** Google sign-in for people at other businesses (src/server/auth/business-google.ts). */
 export async function signInWithBusinessGoogle(formData: FormData) {
-  const callbackUrl = (formData.get("callbackUrl") as string) || "/app";
+  const callbackUrl = safeRedirectPath(formData.get("callbackUrl")); // §430: a path on this site only
   await signIn("google-business", { redirectTo: callbackUrl });
 }
 

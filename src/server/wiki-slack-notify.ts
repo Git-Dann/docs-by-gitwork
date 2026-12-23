@@ -14,6 +14,12 @@
 import { prisma } from "@/lib/prisma";
 import { getSlackBotToken, postMessage } from "@/server/slack/client";
 import { effectiveInternalChannel } from "@/server/slack/provisioning";
+import { slackEscape } from "@/lib/wiki-mentions";
+
+// §430: titles, approver names and client names can be written by a client (wiki requests, the
+// public intake API, the changelog), so they are escaped before going into Slack mrkdwn. Without
+// this, a title like "<!channel>" or "<https://evil|Click>" pinged the channel or forged a link.
+const esc = (s: string) => slackEscape(s);
 
 async function resolveClientSlackTarget(
   wikiId: string,
@@ -114,14 +120,14 @@ export function createCoalescer<T>(
 export function changelogPendingText(clientName: string, pings: ChangelogPing[]): string {
   const { version, title } = pings[0];
   const on = platformList(pings.map((p) => p.platform));
-  return `:memo: *${clientName}* changelog *v${version}* added${on ? ` for ${on}` : ""} — "${title}" is awaiting approval.`;
+  return `:memo: *${esc(clientName)}* changelog *v${esc(version)}* added${on ? ` for ${on}` : ""} — "${esc(title)}" is awaiting approval.`;
 }
 
 export function changelogApprovedText(clientName: string, pings: ChangelogPing[]): string {
   const { version, title } = pings[0];
   const on = platformList(pings.map((p) => p.platform));
   const by = pings.find((p) => p.approvedBy)?.approvedBy;
-  return `:white_check_mark: *${clientName}* changelog *v${version}* approved${on ? ` for ${on}` : ""}${by ? ` by ${by}` : ""} — "${title}"`;
+  return `:white_check_mark: *${esc(clientName)}* changelog *v${esc(version)}* approved${on ? ` for ${on}` : ""}${by ? ` by ${esc(by)}` : ""} — "${esc(title)}"`;
 }
 
 const pingKey = (p: ChangelogPing) => `${p.wikiId}\u0000${p.version}`;
@@ -163,6 +169,13 @@ export function notifyClientSlackChangelogApproved(entry: ChangelogPing): void {
   queueApproved(pingKey(entry), entry);
 }
 
+/** The new-requests ping, escaped (§430): a request title is client-written. */
+export function newRequestsText(clientName: string, items: { title: string }[]): string {
+  return items.length === 1
+    ? `:inbox_tray: New request on *${esc(clientName)}*'s wiki: "${esc(items[0].title)}"`
+    : `:inbox_tray: ${items.length} new requests on *${esc(clientName)}*'s wiki, incl. "${esc(items[0].title)}"`;
+}
+
 /** One or more new requests landed in the wiki's Requests (intake) list. */
 export async function notifyClientSlackNewRequests(
   wikiId: string,
@@ -171,9 +184,6 @@ export async function notifyClientSlackNewRequests(
   if (items.length === 0) return;
   const target = await resolveClientSlackTarget(wikiId);
   if (!target) return;
-  const text =
-    items.length === 1
-      ? `:inbox_tray: New request on *${target.clientName}*'s wiki: "${items[0].title}"`
-      : `:inbox_tray: ${items.length} new requests on *${target.clientName}*'s wiki, incl. "${items[0].title}"`;
+  const text = newRequestsText(target.clientName, items);
   await postMessage(target.botToken, { channel: target.channel, text }).catch(() => undefined);
 }

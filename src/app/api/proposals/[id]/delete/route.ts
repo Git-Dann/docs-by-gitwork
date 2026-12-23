@@ -1,7 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { prisma } from "@/lib/prisma";
 import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
 import { docsWorkspaceId } from "@/server/documents-scope";

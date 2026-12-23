@@ -19,7 +19,11 @@
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
 import { prisma } from "@/lib/prisma";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import {
+  allowedDocTypesForUser,
+  canUseBusinessSuite,
+  getEffectiveUserOrNull,
+} from "@/server/auth/effective-user";
 import { documentForViewerWhere } from "@/server/documents-scope";
 
 interface RouteContext {
@@ -31,9 +35,10 @@ const PRESENCE_TTL_MS = 30_000;
 export async function GET(request: NextRequest, context: RouteContext) {
   try {
     const { id } = await context.params;
+    const user = await getEffectiveUserOrNull(request);
     const doc = await prisma.document.findFirst({
       // In the caller's workspace AND visible to them (§279).
-      where: await documentForViewerWhere(id, await getEffectiveUserOrNull(request)),
+      where: await documentForViewerWhere(id, user),
       select: {
         id: true,
         title: true,
@@ -62,7 +67,13 @@ export async function GET(request: NextRequest, context: RouteContext) {
         },
       },
     });
-    if (!doc) return apiError("Document not found", 404);
+    // Type gate (§430), as the editor's own read applies it: an admin type reads as missing.
+    if (!doc || (user && !allowedDocTypesForUser(user).includes(doc.documentType))) {
+      return apiError("Document not found", 404);
+    }
+    // A viewer's IP and a signing event's metadata are for Admins and Super Admins, the same bar
+    // as the per-page analytics (§338, §430). A workspace API key is the business and sees all.
+    const showVisitorDetail = !user || canUseBusinessSuite(user);
 
     const presenceCutoff = new Date(Date.now() - PRESENCE_TTL_MS);
 
@@ -188,7 +199,7 @@ export async function GET(request: NextRequest, context: RouteContext) {
         origin: v.origin,
         signerName: v.signer?.name ?? null,
         signerRole: v.signer?.role ?? null,
-        ip: v.ip,
+        ip: showVisitorDetail ? v.ip : null,
       })),
       ...sigEvents.map<ActivityItem>((e) => ({
         kind: "SIGNATURE_EVENT",
@@ -197,8 +208,8 @@ export async function GET(request: NextRequest, context: RouteContext) {
         eventKind: e.kind,
         signerName: e.signer?.name ?? null,
         signerRole: e.signer?.role ?? null,
-        ip: e.ip,
-        metadata: e.metadata,
+        ip: showVisitorDetail ? e.ip : null,
+        metadata: showVisitorDetail ? e.metadata : null,
       })),
       ...topLevel.map<ActivityItem>((c) => ({
         kind: "COMMENT",

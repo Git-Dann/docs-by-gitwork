@@ -1,7 +1,7 @@
 /**
  * A small in-memory stand-in for the Prisma delegates billing uses (§421 tests). Enough of
  * `where` for these modules: equality, not, in, gte/lte/gt (dates or numbers); `data` with
- * `{ increment }` or `{ decrement }`; and updateMany (§422).
+ * `{ increment }` or `{ decrement }`; updateMany (§422); and delete.
  * Not a general Prisma fake: add operators here when a test needs one.
  */
 
@@ -56,6 +56,11 @@ export function makeTable(prefix: string, defaults: Record<string, unknown> = {}
       const hit = rows.filter((r) => matches(r, where));
       hit.forEach((r) => apply(r, data));
       return { count: hit.length };
+    },
+    delete: async ({ where }: { where: Record<string, unknown> }) => {
+      const i = rows.findIndex((r) => matches(r, where));
+      if (i < 0) throw new Error(`${prefix}: no row to delete`);
+      return rows.splice(i, 1)[0];
     },
     reset() {
       rows.length = 0;

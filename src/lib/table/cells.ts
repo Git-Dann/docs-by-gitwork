@@ -507,8 +507,19 @@ export function parseDelimited(text: string, delimiter?: "\t" | ","): string[][]
   let row: string[] = [];
   let field = "";
   let quoted = false;
+  // A leading quote that never closes is literal text (a cell like `"12 inch`), not the start of
+  // a field that swallows every row after it: lex again from there with that quote as text (§430).
+  let quoteStart = -1;
+  let literalQuoteAt = -1;
   let i = 0;
-  while (i < src.length) {
+  while (i < src.length || quoted) {
+    if (i >= src.length) {
+      literalQuoteAt = quoteStart;
+      i = quoteStart;
+      field = "";
+      quoted = false;
+      continue;
+    }
     const ch = src[i];
     if (quoted) {
       if (ch === '"') {
@@ -525,8 +536,9 @@ export function parseDelimited(text: string, delimiter?: "\t" | ","): string[][]
       i += 1;
       continue;
     }
-    if (ch === '"' && field === "") {
+    if (ch === '"' && field === "" && i !== literalQuoteAt) {
       quoted = true;
+      quoteStart = i;
       i += 1;
       continue;
     }
@@ -668,8 +680,9 @@ function neutralise(value: string): string {
 function escapeField(value: string, delimiter: string): string {
   if (delimiter === "\t") {
     // A TSV for the clipboard: tabs and newlines inside a value would split it, so they
-    // become spaces. Google Sheets reads that back as one cell.
-    return value.replace(/[\t\r\n]+/g, " ");
+    // become spaces. Google Sheets reads that back as one cell. Neutralised too: a pasted
+    // "=IMPORTXML(...)" is a live formula in Sheets just as an opened CSV is (§430).
+    return neutralise(value.replace(/[\t\r\n]+/g, " "));
   }
   const safe = neutralise(value);
   return /[",\r\n]/.test(safe) ? `"${safe.replace(/"/g, '""')}"` : safe;

@@ -28,6 +28,7 @@ import {
   withinDailyCap,
 } from "./recheck-rules";
 import { issueCountermark, ProvenanceError, ProvenanceNotEstablishedError } from "./issue";
+import { isSameSubject } from "./subject";
 
 const MS_PER_DAY = 86_400_000;
 const CHAIN_LIMIT = 50;
@@ -553,10 +554,21 @@ export async function setSchedule(input: {
     throw new ProvenanceError("A revoked countermark can't be kept current. Strike a new mark first.", 409);
   }
 
-  const existing = await prisma.countermarkSchedule.findFirst({
+  // §430: a schedule has no client column, so candidates found by name are narrowed to the
+  // ones whose mark is for the same client and repo/URL. Keyed on the name alone, switching
+  // on "Website" for one client took over another client's "Website" schedule.
+  const candidates = await prisma.countermarkSchedule.findMany({
     where: { workspaceId: input.workspaceId, subjectName: mark.subjectName },
     orderBy: { createdAt: "asc" },
   });
+  let existing: (typeof candidates)[number] | null = null;
+  for (const c of candidates) {
+    const theirs = await currentMarkFor(input.workspaceId, c.countermarkId);
+    if (theirs && (theirs.id === mark.id || isSameSubject(theirs, mark))) {
+      existing = c;
+      break;
+    }
+  }
   const due = nextDueAt(mark, input.cadenceDays, now);
 
   if (!existing) {
@@ -594,7 +606,7 @@ export async function setSchedule(input: {
     });
   }
   const all = await listSchedules(input.workspaceId);
-  return all.find((s) => s.subjectName === mark.subjectName)!;
+  return (existing ? all.find((s) => s.id === existing.id) : undefined) ?? all.find((s) => s.countermarkId === mark.id)!;
 }
 
 /** The mark a re-examination superseded, and the newest mark that supersedes this one — for the

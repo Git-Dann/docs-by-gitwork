@@ -19,13 +19,6 @@ import { SOURCE_LABEL, SourceIcon } from "./care-constants";
 
 // ─── add connector modal ──────────────────────────────────────────────────────
 
-const AUTH_MODE_LABEL: Record<Connection["authMode"], string> = {
-  oauth: "OAuth",
-  bot_token: "Bot token",
-  manual: "No auth required",
-  api_key: "API key",
-};
-
 function sourceAuthMode(s: SupportSource): Connection["authMode"] {
   if (s === "discord") return "bot_token";
   if (s === "reddit" || s === "gmail" || s === "app_reviews" || s === "webhook") return "manual";
@@ -2060,7 +2053,7 @@ export function ConnectorsView({
                         {errorText.length > 120 && (
                           <button
                             type="button"
-                            onClick={() => setExpandedErrors((prev) => { const n = new Set(prev); n.has(conn.id) ? n.delete(conn.id) : n.add(conn.id); return n; })}
+                            onClick={() => setExpandedErrors((prev) => { const n = new Set(prev); if (n.has(conn.id)) n.delete(conn.id); else n.add(conn.id); return n; })}
                             className="mt-0.5 text-[10px] font-medium text-[var(--text-4)] hover:text-[var(--text-2)]"
                           >
                             {isExpanded ? "Show less" : "Show more"}

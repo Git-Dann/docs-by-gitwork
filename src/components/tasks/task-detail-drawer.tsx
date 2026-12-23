@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   ArrowTopRightOnSquareIcon,
   PencilIcon,
@@ -241,7 +241,12 @@ function FollowUpRow({ task }: { task: TaskDTO }) {
           onChange={(e) => setNote(e.target.value)}
           onKeyDown={(e) => {
             if (e.key === "Enter") void save({ note });
-            if (e.key === "Escape") setEditing(false);
+            if (e.key === "Escape") {
+              // §430: cancel the note only; don't let it reach the drawer's Escape-to-close.
+              e.preventDefault();
+              e.stopPropagation();
+              setEditing(false);
+            }
           }}
           placeholder="Why? (optional)"
           aria-label="Follow-up note"
@@ -609,7 +614,8 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = "hidden";
     function onKey(e: KeyboardEvent) {
-      if (e.key === "Escape" && !editing && !editingSubtask) onClose();
+      // §430: an Escape something inside already handled (an @-list, an inline note) isn't ours.
+      if (e.key === "Escape" && !e.defaultPrevented && !editing && !editingSubtask) onClose();
     }
     document.addEventListener("keydown", onKey);
     return () => {
@@ -639,16 +645,26 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
       ].filter((f): f is string => Boolean(f))
     : [];
 
+  // §430: synchronous in-flight guards, so a second Enter / Cmd+Enter before the first request
+  // lands can't post the subtask or the note twice (isPending lags a render).
+  const addingSubtaskRef = useRef(false);
+  const submittingNoteRef = useRef(false);
+
   async function addSubtask() {
-    if (!subtaskTitle.trim() || !task) return;
-    await createSub.mutateAsync({
-      clientId: task.client.id,
-      title: subtaskTitle.trim(),
-      parentId: task.id,
-      featureBlockId: task.featureBlock?.id ?? null,
-      releaseId: task.release?.id ?? null,
-    });
-    setSubtaskTitle("");
+    if (!subtaskTitle.trim() || !task || addingSubtaskRef.current) return;
+    addingSubtaskRef.current = true;
+    try {
+      await createSub.mutateAsync({
+        clientId: task.client.id,
+        title: subtaskTitle.trim(),
+        parentId: task.id,
+        featureBlockId: task.featureBlock?.id ?? null,
+        releaseId: task.release?.id ?? null,
+      });
+      setSubtaskTitle("");
+    } finally {
+      addingSubtaskRef.current = false;
+    }
   }
 
   // Which save is in flight, so the control that started it shows a spinner (the dev team's
@@ -668,9 +684,14 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
   }
 
   async function submitNote() {
-    if (!note.trim() || !task) return;
-    await addComment.mutateAsync({ id: task.id, body: note.trim() });
-    setNote("");
+    if (!note.trim() || !task || submittingNoteRef.current) return;
+    submittingNoteRef.current = true;
+    try {
+      await addComment.mutateAsync({ id: task.id, body: note.trim() });
+      setNote("");
+    } finally {
+      submittingNoteRef.current = false;
+    }
   }
 
   async function handleDelete() {

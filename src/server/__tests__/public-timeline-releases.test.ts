@@ -28,6 +28,8 @@ vi.mock("@/lib/prisma", () => ({
 }));
 vi.mock("@/server/tasks", () => ({ assertClientInScope: async () => undefined }));
 vi.mock("@/server/auth/effective-user", () => ({ ForbiddenError: class extends Error {} }));
+// §430: the share asks the workspace gate first; this business is usable.
+vi.mock("@/server/workspaces/gate", () => ({ workspaceRefusal: async () => null }));
 
 import { getPublicTimeline } from "../client-timeline";
 

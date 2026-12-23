@@ -116,3 +116,25 @@ describe("decideAction", () => {
     expect(updateTask).not.toHaveBeenCalled();
   });
 });
+
+describe("a proposal already decided (§430)", () => {
+  it("one still being carried out says so, not that it was cancelled", async () => {
+    actionRow.mockResolvedValueOnce({ id: "a1", userId: "me", workspaceId: "ws1", clientId: "c1", kind: "create_tasks", payload: {}, status: "running" });
+    await expect(decideAction(me, "a1", "confirm")).resolves.toEqual({ status: "running", message: "Already being carried out." });
+  });
+
+  it("losing the claim reports what the winner did", async () => {
+    pending("create_tasks", { tasks: [{ title: "A" }] });
+    claim.mockResolvedValueOnce({ count: 0 });
+    actionRow.mockResolvedValueOnce({ status: "done" });
+    await expect(decideAction(me, "a1", "confirm")).resolves.toEqual({ status: "done", message: "Already decided." });
+    expect(createTask).not.toHaveBeenCalled();
+  });
+
+  it("losing the claim to a confirm still running says it's being carried out", async () => {
+    pending("create_tasks", { tasks: [{ title: "A" }] });
+    claim.mockResolvedValueOnce({ count: 0 });
+    actionRow.mockResolvedValueOnce({ status: "running" });
+    await expect(decideAction(me, "a1", "cancel")).resolves.toMatchObject({ status: "running" });
+  });
+});

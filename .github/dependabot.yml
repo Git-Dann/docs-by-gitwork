@@ -1,0 +1,41 @@
+# Dependency updates, opened as PRs for a person to review and merge. Nothing here
+# merges on its own; CI runs the full `verify` gate on each PR, as on any other.
+version: 2
+updates:
+  - package-ecosystem: npm
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "06:00"
+      timezone: Europe/London
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: chore(deps)
+    groups:
+      # One PR for every minor and patch bump, so the deploy feed gets one line a week.
+      minor-and-patch:
+        update-types: [minor, patch]
+    ignore:
+      # Major versions are planned upgrades, not weekly chores.
+      - dependency-name: "*"
+        update-types: ["version-update:semver-major"]
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Europe/London
+    commit-message:
+      prefix: chore(ci)
+    groups:
+      actions:
+        patterns: ["*"]
+
+  - package-ecosystem: docker
+    directory: /
+    schedule:
+      interval: monthly
+      timezone: Europe/London
+    commit-message:
+      prefix: chore(docker)

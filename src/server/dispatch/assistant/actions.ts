@@ -17,7 +17,8 @@ import { openScope } from "./scope";
 export type ActionDecision = "confirm" | "cancel";
 
 export interface ActionResult {
-  status: "done" | "cancelled" | "failed";
+  /** "running": someone (another tab, Slack) confirmed it and it is still being carried out (§430). */
+  status: "done" | "cancelled" | "failed" | "running";
   message: string;
   /** Tasks created or changed, for links in the panel. */
   taskIds?: string[];
@@ -47,9 +48,7 @@ export async function decideAction(
     where: { id: actionId, userId: user.id, workspaceId: user.workspaceId },
   });
   if (!action) throw new ActionNotFoundError("That proposal isn't yours, or doesn't exist.");
-  if (action.status !== "pending") {
-    return { status: action.status === "done" ? "done" : action.status === "failed" ? "failed" : "cancelled", message: "Already decided." };
-  }
+  if (action.status !== "pending") return alreadyDecided(action.status);
   // The person's edits, checked before the action is claimed, so a bad edit leaves it pending.
   // Cancelling ignores them.
   const stored = action.payload as Record<string, unknown>;
@@ -63,7 +62,11 @@ export async function decideAction(
       ...(edited ? { payload: payload as Prisma.InputJsonValue } : {}),
     },
   });
-  if (claimed.count === 0) return { status: "cancelled", message: "Already decided." };
+  if (claimed.count === 0) {
+    // Lost the race: report what the winner did, not "cancelled" (§430).
+    const now = await prisma.dispatchAction.findFirst({ where: { id: action.id }, select: { status: true } });
+    return alreadyDecided(now?.status ?? "running");
+  }
   if (decision === "cancel") return { status: "cancelled", message: "Cancelled. Nothing was changed." };
 
   let result: ActionResult;
@@ -77,6 +80,16 @@ export async function decideAction(
     data: { status: result.status, result: result as unknown as Prisma.InputJsonValue, executedAt: new Date() },
   });
   return result;
+}
+
+/**
+ * What a proposal someone already decided says now (§430). A confirmed one still being carried
+ * out used to read "cancelled", which told the asker nothing was changed while it was changing.
+ */
+export function alreadyDecided(status: string): ActionResult {
+  if (status === "running") return { status: "running", message: "Already being carried out." };
+  if (status === "done" || status === "failed") return { status, message: "Already decided." };
+  return { status: "cancelled", message: "Already decided." };
 }
 
 async function execute(

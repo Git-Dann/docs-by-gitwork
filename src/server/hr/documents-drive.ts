@@ -61,8 +61,11 @@ export async function copyDocumentToDrive(documentId: string): Promise<void> {
       select: { hrDocumentSettings: true, hrDriveFolderId: true },
     });
     if (!workspace || !parseHrDocumentSettings(workspace.hrDocumentSettings).driveEnabled) return;
-    const account = await resolveWorkspaceGoogleAccount(doc.workspaceId);
-    if (!account) throw new Error("Nobody in this workspace has connected Google, so there's no Drive to copy to.");
+    // §430: the business's backup account or a Super Admin's Google only, never any member's.
+    const account = await resolveWorkspaceGoogleAccount(doc.workspaceId, { superAdminOnly: true });
+    if (!account) {
+      throw new Error("No Super Admin has connected Google, so there's no Drive to copy HR documents to.");
+    }
 
     const drive = driveFor(account.client);
     const root = await ensureHrRoot(drive, doc.workspaceId, workspace.hrDriveFolderId);
@@ -99,7 +102,8 @@ export async function copyDocumentToDrive(documentId: string): Promise<void> {
 export async function trashDriveCopy(workspaceId: string, driveFileId: string | null): Promise<void> {
   if (!driveFileId) return;
   try {
-    const account = await resolveWorkspaceGoogleAccount(workspaceId);
+    // §430: the same account the copy was written with (copyDocumentToDrive).
+    const account = await resolveWorkspaceGoogleAccount(workspaceId, { superAdminOnly: true });
     if (!account) return;
     await driveFor(account.client).files.update({ fileId: driveFileId, requestBody: { trashed: true } });
   } catch (err) {

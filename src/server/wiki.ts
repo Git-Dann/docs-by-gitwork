@@ -19,6 +19,7 @@ import { loadClientStandups } from "@/server/wiki-standups";
 import type { StandupFeed } from "@/lib/wiki-standups";
 import { bytesForPrisma } from "@/lib/prisma-bytes";
 import { dispatchNotification } from "@/server/notifications";
+import { assertAssigneesInWorkspace } from "@/server/tasks";
 import type {
   WikiPageType,
   WikiPlatform,
@@ -1276,7 +1277,7 @@ async function buildDTO(
     updatedAt: Date;
   }>;
   },
-  opts?: { includeUsers?: boolean },
+  opts?: { includeUsers?: boolean; code?: boolean },
 ): Promise<WikiDTO> {
   // These 13 loaders are independent — run them together instead of one round-trip
   // after another (this ran on every wiki page load with zero caching).
@@ -1334,7 +1335,12 @@ async function buildDTO(
     ),
     settle("designSystem", () => loadWikiDesignSystem(wiki.clientId), null),
     settle("monitors", () => loadWikiMonitors(wiki.clientId), { enabled: false, monitors: [], incidents: [] }),
-    settle("codeHandover", () => loadWikiCodeHandover(wiki.clientId), { enabled: false, modules: [] }),
+    // `code: false` is the light copy withLiteParts sends: skip reading the file contents it would
+    // blank anyway (§430). Everyone else still gets them.
+    settle("codeHandover", () => loadWikiCodeHandover(wiki.clientId, { content: opts?.code !== false }), {
+      enabled: false,
+      modules: [],
+    }),
     settle("team", () => loadWikiTeam(wiki.clientId), []),
     settle("productTeam", () => loadWikiProductTeam(wiki.clientId), []),
     settle("headerLinks", () => loadWikiHeaderLinks(wiki.clientId), {
@@ -1612,7 +1618,10 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
       include: { ...WIKI_INCLUDE, courseRequests: false },
     });
     if (lite) {
-      const [dto, counts] = await Promise.all([buildDTO(lite, { includeUsers: true }), courseRequestCountsFor(lite.id)]);
+      const [dto, counts] = await Promise.all([
+        buildDTO(lite, { includeUsers: true, code: opts.code }),
+        courseRequestCountsFor(lite.id),
+      ]);
       return { ...dto, courseRequestCounts: counts };
     }
   }
@@ -1620,13 +1629,13 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
     where: { clientId },
     include: WIKI_INCLUDE,
   });
-  if (existing) return buildDTO(existing, { includeUsers: true });
+  if (existing) return buildDTO(existing, { includeUsers: true, code: opts.code });
 
   const wiki = await prisma.clientWiki.create({
     data: { clientId },
     include: WIKI_INCLUDE,
   });
-  return buildDTO(wiki, { includeUsers: true });
+  return buildDTO(wiki, { includeUsers: true, code: opts.code });
 }
 
 /** Fetch by slug — resolves clientId via the client record. */
@@ -1762,6 +1771,9 @@ export async function addChangelogEntry(
       body: input.body ?? null,
       releasedAt: input.releasedAt ? new Date(input.releasedAt) : null,
       status: input.status ?? "PENDING",
+      // Added already approved: stamp when, as approving it later would (markApprovedOnce),
+      // so the client's Changelog doesn't show an approved release with no approval date.
+      approvedAt: input.status === "APPROVED" ? new Date() : null,
     },
   });
 
@@ -2206,27 +2218,72 @@ function wikiItemPrefix(type: "BUG" | "FEEDBACK" | "TASK" | "DESIGN"): string {
  * Requests filed internally were unaffected, which is why it stayed hidden.
  *
  * Order mirrors `resolvePublicWiki`: whole-wiki share first, then a per-section
- * token. `courseIngestToken` is tried last purely so anything that happened to
- * work against this route before keeps working.
+ * token (which must name a section in `pageShares`, as `resolvePublicWikiTarget`
+ * requires). `courseIngestToken` is tried last, and reported as `via: "ingest"`
+ * so a caller can refuse it: the two credentials are not interchangeable (§430).
  */
-export async function resolveWikiIdByPublicToken(token: string): Promise<string | null> {
+export async function lookupPublicWikiToken(token: string): Promise<PublicWikiTokenTarget | null> {
   const t = token?.trim();
   if (!t) return null;
   const whole = await prisma.clientWiki.findFirst({
     where: { shareToken: t, shareEnabled: true },
     select: { id: true },
   });
-  if (whole) return whole.id;
+  if (whole) return { wikiId: whole.id, onlySection: null, via: "share" };
   const bySection = await prisma.clientWiki.findFirst({
     where: { pageShareTokens: { has: t } },
-    select: { id: true },
+    select: { id: true, pageShares: true },
   });
-  if (bySection) return bySection.id;
+  if (bySection) {
+    const map =
+      bySection.pageShares && typeof bySection.pageShares === "object"
+        ? (bySection.pageShares as Record<string, string>)
+        : {};
+    const section = Object.keys(map).find((k) => map[k] === t) ?? null;
+    return section ? { wikiId: bySection.id, onlySection: section, via: "section" } : null;
+  }
   const byIngest = await prisma.clientWiki.findUnique({
     where: { courseIngestToken: t },
     select: { id: true },
   });
-  return byIngest?.id ?? null;
+  return byIngest ? { wikiId: byIngest.id, onlySection: null, via: "ingest" } : null;
+}
+
+/** What a public token opens: the wiki, the one section a per-section link is for, and which credential it was. */
+export interface PublicWikiTokenTarget {
+  wikiId: string;
+  /** Null for a whole-wiki link (and the ingest token); the section's key for a per-section link. */
+  onlySection: string | null;
+  via: "share" | "section" | "ingest";
+}
+
+/**
+ * The wiki section Requests is (`WikiSection` "intake"). It is not in SHAREABLE_SECTIONS, so
+ * today only a whole-wiki link reaches Requests; a per-section link for any other page doesn't.
+ */
+export const WIKI_REQUESTS_SECTION = "intake";
+
+/**
+ * The wiki id behind a public token, for one purpose (§430).
+ *
+ * Before §430 any per-section link opened the whole wiki here (a link shared for the Board
+ * could file, edit and delete Requests), and the integrator's `courseIngestToken` opened the
+ * client-facing routes too. Now:
+ *  · a whole-wiki link resolves (only while `shareEnabled`);
+ *  · a per-section link resolves only for its own section (`section`), or for `anySection`
+ *    callers that are about the signed-in person rather than a page (device registration);
+ *  · `courseIngestToken` resolves only where the intake API documents it (`allowIngest`:
+ *    attaching a screenshot, docs/client-intake-api.md).
+ */
+export async function resolveWikiIdByPublicToken(
+  token: string,
+  opts: { section?: string; anySection?: boolean; allowIngest?: boolean } = {},
+): Promise<string | null> {
+  const found = await lookupPublicWikiToken(token);
+  if (!found) return null;
+  if (found.via === "ingest") return opts.allowIngest ? found.wikiId : null;
+  if (found.onlySection && !opts.anySection && found.onlySection !== opts.section) return null;
+  return found.wikiId;
 }
 
 /**
@@ -2463,7 +2520,7 @@ async function findClientMutableItem(
   | { ok: true; wikiId: string; categories: IntakeCategory[]; item: { id: string; type: WikiIntakeItemType } }
   | { ok: false; reason: "not_found" | "locked" }
 > {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return { ok: false, reason: "not_found" };
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -2572,7 +2629,7 @@ export async function deleteWikiIntakeItemByShareToken(
 export async function publicWikiIntakeState(
   token: string,
 ): Promise<"ok" | "unknown" | "intake_disabled"> {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return "unknown";
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -2585,7 +2642,7 @@ export async function addWikiIntakeItemByToken(
   token: string,
   item: WikiItemIngestItem,
 ): Promise<WikiIntakeItemRecord | null> {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
   const result = await ingestWikiItemsIntoWiki(wikiId, [
     { ...item, requestedBy: item.requestedBy ?? "Client wiki" },
@@ -2989,7 +3046,7 @@ export async function addWikiIntakeCommentByToken(
   const body = input.body.trim();
   if (!authorName || (!body && !input.image)) return null;
 
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
   const wiki = await prisma.clientWiki.findUnique({ where: { id: wikiId }, select: { intakeEnabled: true } });
   if (!wiki?.intakeEnabled) return null;
@@ -3061,7 +3118,7 @@ async function findScopedComment(scope: CommentScope, itemId: string, commentId:
   if ("slug" in scope) {
     wikiWhere = { wiki: { client: { slug: scope.slug, workspaceId: scope.workspaceId } } };
   } else {
-    const wikiId = await resolveWikiIdByPublicToken(scope.token);
+    const wikiId = await resolveWikiIdByPublicToken(scope.token, { section: WIKI_REQUESTS_SECTION });
     if (!wikiId) return null;
     wikiWhere = { wikiId, wiki: { intakeEnabled: true } };
   }
@@ -3169,15 +3226,6 @@ export async function getWikiIntakeCommentImageBytes(
   return readIntakeImage(row, variant);
 }
 
-async function nextWikiPromotedTaskOrderKey(workspaceId: string, clientId: string): Promise<number> {
-  const top = await prisma.task.findFirst({
-    where: { workspaceId, clientId, status: "BACKLOG" },
-    orderBy: { orderKey: "desc" },
-    select: { orderKey: true },
-  });
-  return (top?.orderKey ?? 0) + 1;
-}
-
 export async function promoteWikiIntakeItemToTask(
   itemId: string,
   userId: string,
@@ -3190,68 +3238,105 @@ export async function promoteWikiIntakeItemToTask(
   if (!item) throw new Error("Wiki intake item not found");
   if (item.taskId) return { item: serializeWikiIntakeItem(item), taskId: item.taskId };
 
-  const task = await prisma.task.create({
-    data: {
-      workspaceId: item.wiki.client.workspaceId,
-      clientId: item.wiki.client.id,
-      createdById: userId,
-      title: `${wikiItemPrefix(item.type)} ${item.title}`,
-      description: item.description,
-      status: "BACKLOG",
-      priority: item.priority,
-      // Carry the client's chosen label straight onto the board, so a promoted
-      // request arrives already categorised the way devs filter — no re-triage.
-      label: item.label,
-      // The request's release goes with it (§239), if it's still one of this client's.
-      releaseId: item.releaseId
-        ? ((await prisma.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
-        : null,
-      orderKey: await nextWikiPromotedTaskOrderKey(item.wiki.client.workspaceId, item.wiki.client.id),
-      metadata: {
-        wikiIntake: {
-          itemId: item.id,
-          type: item.type,
-          requestedBy: item.requestedBy,
-          externalRef: item.externalRef,
-          promotedAt: new Date().toISOString(),
-        },
-      },
-      ...(opts.assigneeIds && opts.assigneeIds.length > 0
-        ? { assignees: { connect: opts.assigneeIds.map((id) => ({ id })) } }
-        : {}),
-    },
-    select: { id: true },
-  });
+  // Every assignee must belong to this client's business (§355). The MCP tool checks its own
+  // input, but the Portal route passed any user id straight into the task's assignees, so a
+  // person from another business could be put on the task and sent its notification.
+  await assertAssigneesInWorkspace(item.wiki.client.workspaceId, opts.assigneeIds);
 
-  // Carry the request's screenshot over to the task so the dev picking it up
-  // sees it immediately, instead of having to go dig it up in the wiki.
-  // Task attachments stay in Postgres, so an image in object storage is fetched and
-  // copied in rather than shared by key (deleting the request must not break the task).
-  if ((item.image || item.storageKey) && item.mime) {
-    const [image, thumb] = item.storageKey
-      ? await Promise.all([
-          readStoredUpload({ storageKey: item.storageKey, bytes: null }),
-          readStoredUpload({ storageKey: item.storageKey, bytes: null }, "thumb"),
-        ])
-      : [item.image, item.thumb];
-    if (image) {
-      await prisma.taskAttachment.create({
-        data: {
-          taskId: task.id,
-          uploadedById: userId,
-          image: bytesForPrisma(image),
-          thumb: thumb ? bytesForPrisma(thumb) : null,
-          mime: item.mime,
-          filename: item.filename,
-        },
+  // Read a bucket-stored screenshot before the transaction, so the transaction holds no
+  // network call. Task attachments stay in Postgres, so an image in object storage is fetched
+  // and copied in rather than shared by key (deleting the request must not break the task).
+  const [image, thumb] =
+    (item.image || item.storageKey) && item.mime
+      ? item.storageKey
+        ? await Promise.all([
+            readStoredUpload({ storageKey: item.storageKey, bytes: null }),
+            readStoredUpload({ storageKey: item.storageKey, bytes: null }, "thumb"),
+          ])
+        : [item.image, item.thumb]
+      : [null, null];
+
+  // Two promotes at once (a double-click, the Portal and the MCP together) used to make two
+  // tasks. Now the task, its screenshot and the request's link to it are one transaction, and
+  // the link is only written while the request still has no task. The second caller's guarded
+  // update waits for the first to commit, matches nothing, and rolls its own task back, so only
+  // one task exists and a failure part-way leaves the request exactly as it was.
+  const lostRace = Symbol("lost-race");
+  const result = await prisma
+    .$transaction(async (tx) => {
+      const top = await tx.task.findFirst({
+        where: { workspaceId: item.wiki.client.workspaceId, clientId: item.wiki.client.id, status: "BACKLOG" },
+        orderBy: { orderKey: "desc" },
+        select: { orderKey: true },
       });
-    }
-  }
+      const task = await tx.task.create({
+        data: {
+          workspaceId: item.wiki.client.workspaceId,
+          clientId: item.wiki.client.id,
+          createdById: userId,
+          title: `${wikiItemPrefix(item.type)} ${item.title}`,
+          description: item.description,
+          status: "BACKLOG",
+          priority: item.priority,
+          // Carry the client's chosen label straight onto the board, so a promoted
+          // request arrives already categorised the way devs filter — no re-triage.
+          label: item.label,
+          // The request's release goes with it (§239), if it's still one of this client's.
+          releaseId: item.releaseId
+            ? ((await tx.clientRelease.findFirst({ where: { id: item.releaseId, clientId: item.wiki.client.id }, select: { id: true } }))?.id ?? null)
+            : null,
+          orderKey: (top?.orderKey ?? 0) + 1,
+          metadata: {
+            wikiIntake: {
+              itemId: item.id,
+              type: item.type,
+              requestedBy: item.requestedBy,
+              externalRef: item.externalRef,
+              promotedAt: new Date().toISOString(),
+            },
+          },
+          ...(opts.assigneeIds && opts.assigneeIds.length > 0
+            ? { assignees: { connect: opts.assigneeIds.map((id) => ({ id })) } }
+            : {}),
+        },
+        select: { id: true },
+      });
 
-  const updated = await prisma.clientWikiIntakeItem.update({
-    where: { id: item.id },
-    data: { status: "PROMOTED", taskId: task.id },
-  });
+      // Carry the request's screenshot over to the task so the dev picking it up
+      // sees it immediately, instead of having to go dig it up in the wiki.
+      if (image && item.mime) {
+        await tx.taskAttachment.create({
+          data: {
+            taskId: task.id,
+            uploadedById: userId,
+            image: bytesForPrisma(image),
+            thumb: thumb ? bytesForPrisma(thumb) : null,
+            mime: item.mime,
+            filename: item.filename,
+          },
+        });
+      }
+
+      const claimed = await tx.clientWikiIntakeItem.updateMany({
+        where: { id: item.id, taskId: null },
+        data: { status: "PROMOTED", taskId: task.id },
+      });
+      // Someone else linked a task first: throw so this transaction's task is rolled back.
+      if (claimed.count === 0) throw lostRace;
+      const updated = await tx.clientWikiIntakeItem.findUniqueOrThrow({ where: { id: item.id } });
+      return { task, updated };
+    })
+    .catch((err: unknown) => {
+      if (err === lostRace) return null;
+      throw err;
+    });
+  if (!result) {
+    // The other promote won: hand back its task, as an already-promoted request always has.
+    const current = await prisma.clientWikiIntakeItem.findUnique({ where: { id: item.id } });
+    if (!current?.taskId) throw new Error("This request is being promoted already. Try again in a moment.");
+    return { item: serializeWikiIntakeItem(current), taskId: current.taskId };
+  }
+  const { task, updated } = result;
 
   // This path builds the task with raw prisma.create (not createTask), so emit the
   // assignment notification here too, to whoever it was handed to (minus the promoter).
@@ -3429,7 +3514,9 @@ export async function attachWikiIntakeItemImageByToken(
   // Same public route as the create above, so the same share-token resolution:
   // this was looking up courseIngestToken, so attaching a screenshot to a
   // request could never work from a client's wiki either.
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  // The ingest token is also accepted HERE ONLY: docs/client-intake-api.md tells integrators
+  // (Big Wedge among them) to upload a screenshot to this route with their intake token (§430).
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION, allowIngest: true });
   if (!wikiId) return null;
   const wiki = await prisma.clientWiki.findUnique({
     where: { id: wikiId },
@@ -3474,11 +3561,10 @@ export async function getWikiIntakeItemImageBytesByToken(
 ): Promise<{ bytes: Buffer; mime: string } | null> {
   // Share-token resolution, as above — otherwise an image attached to a client
   // request renders as a broken thumbnail on their own wiki.
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  const wikiId = await resolveWikiIdByPublicToken(token, { section: WIKI_REQUESTS_SECTION });
   if (!wikiId) return null;
-  const wiki = { id: wikiId };
   const row = await prisma.clientWikiIntakeItem.findFirst({
-    where: { id: itemId, wikiId: wiki.id },
+    where: { id: itemId, wikiId, wiki: { intakeEnabled: true } },
     select: INTAKE_IMAGE_SELECT,
   });
   return readIntakeImage(row, variant);
@@ -3818,7 +3904,9 @@ export async function resolvePublicWiki(
     where: { shareToken: token, shareEnabled: true },
     include,
   });
-  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole)), token)), onlySection: null };
+  // `code` only stops the file contents being read when withLiteParts would blank them (§430).
+  const dtoOpts = { code: opts.code };
+  if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts)), token)), onlySection: null };
 
   // Otherwise look for a per-section token.
   const bySection = await prisma.clientWiki.findFirst({
@@ -3833,7 +3921,7 @@ export async function resolvePublicWiki(
   const section = Object.keys(map).find((k) => map[k] === token) ?? null;
   if (!section) return null;
   return {
-    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection)), token), section)),
+    wiki: await finish(bySection, scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts)), token), section)),
     onlySection: section,
   };
 }
@@ -3857,6 +3945,63 @@ export async function resolvePublicWikiMeta(
   return section
     ? { clientName: bySection.client.name, onlySection: section, workspaceId: bySection.client.workspaceId }
     : null;
+}
+
+/** What a token route needs to know about the wiki a public token opens, and nothing else. */
+export interface PublicWikiTarget {
+  wikiId: string;
+  clientId: string;
+  clientSlug: string;
+  clientName: string;
+  /** Null for a whole-wiki link; the section's key for a per-section link. */
+  onlySection: string | null;
+}
+
+/**
+ * The same token rules as `resolvePublicWiki`, without building the wiki (§430).
+ *
+ * The launchpad, changelog-approval, blocker-reply and link-preview routes only need the
+ * wiki's id, its client and which section the link is for, but they called
+ * `resolvePublicWiki`, which loads the whole WIKI_INCLUDE and runs every section loader
+ * on each request. The checks are word for word the ones `resolvePublicWiki` makes: a
+ * whole-wiki token needs `shareEnabled`, and takes precedence; otherwise the token must
+ * be in `pageShareTokens` AND name a section in `pageShares`, or there is no wiki.
+ */
+export async function resolvePublicWikiTarget(token: string): Promise<PublicWikiTarget | null> {
+  const select = {
+    id: true,
+    clientId: true,
+    pageShares: true,
+    client: { select: { name: true, slug: true } },
+  } as const satisfies Prisma.ClientWikiSelect;
+  const target = (
+    row: { id: string; clientId: string; client: { name: string; slug: string } },
+    onlySection: string | null,
+  ): PublicWikiTarget => ({
+    wikiId: row.id,
+    clientId: row.clientId,
+    clientSlug: row.client.slug,
+    clientName: row.client.name,
+    onlySection,
+  });
+  const whole = await prisma.clientWiki.findFirst({ where: { shareToken: token, shareEnabled: true }, select });
+  if (whole) return target(whole, null);
+  const bySection = await prisma.clientWiki.findFirst({ where: { pageShareTokens: { has: token } }, select });
+  if (!bySection) return null;
+  const map =
+    bySection.pageShares && typeof bySection.pageShares === "object"
+      ? (bySection.pageShares as Record<string, string>)
+      : {};
+  const section = Object.keys(map).find((k) => map[k] === token) ?? null;
+  return section ? target(bySection, section) : null;
+}
+
+/**
+ * A client's current blockers, exactly as the wiki DTO carries them (`blockers`), for a
+ * token route that only needs those (§430). A failure reads as none, as `settle` makes it.
+ */
+export async function loadPublicWikiBlockers(clientId: string): Promise<WikiBlockerRecord[]> {
+  return settle("blockers", () => loadWikiBlockers(clientId), []);
 }
 
 /**

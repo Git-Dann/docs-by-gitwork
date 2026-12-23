@@ -2,6 +2,7 @@ import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { assertCan, canManageClients, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { assertClientAccessBySlug } from "@/server/client-assignments";
+import { isLeadHiddenFrom } from "@/server/clients";
 import { getLeadCrmStatus, updateLeadCrmSettings } from "@/server/crm/service";
 import { crmSettingsSchema } from "@/server/validators";
 import { requestWorkspaceId } from "@/server/workspaces/scope";
@@ -18,7 +19,10 @@ export async function GET(request: NextRequest, context: RouteContext) {
     const { slug } = await context.params;
     const user = await getEffectiveUserOrNull(request);
     await assertClientAccessBySlug(user, slug);
-    const status = await getLeadCrmStatus(await requestWorkspaceId(user), slug, user);
+    const workspaceId = await requestWorkspaceId(user);
+    // §430: a lead's CRM state is Super-Admin-only, like the lead itself.
+    if (await isLeadHiddenFrom(user, workspaceId, slug)) return apiError("Client not found", 404);
+    const status = await getLeadCrmStatus(workspaceId, slug, user);
     if (!status) return apiError("Client not found", 404);
     return apiOk({ crm: status });
   } catch (error) {

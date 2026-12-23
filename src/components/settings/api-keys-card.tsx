@@ -6,7 +6,7 @@
  * person is archived or the key is revoked. The token is shown exactly once.
  */
 
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { apiFetch } from "@/lib/api";
 import { formatDate } from "@/lib/format";
 import { Button } from "@/components/ui/button";
@@ -32,6 +32,8 @@ export function ApiKeysCard() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [name, setName] = useState("");
   const [creating, setCreating] = useState(false);
+  // §430: a synchronous guard; `creating` lags a render, so a fast double Enter made two keys.
+  const creatingRef = useRef(false);
   const [fresh, setFresh] = useState<{ name: string; token: string } | null>(null);
   const [confirmRevoke, setConfirmRevoke] = useState<ApiKeySummary | null>(null);
   const [revoking, setRevoking] = useState(false);
@@ -51,7 +53,8 @@ export function ApiKeysCard() {
   }, [load]);
 
   async function create() {
-    if (!name.trim()) return;
+    if (!name.trim() || creatingRef.current) return;
+    creatingRef.current = true;
     setCreating(true);
     try {
       const res = await apiFetch<{ key: ApiKeySummary; token: string }>("/api/settings/api-keys", {
@@ -65,6 +68,7 @@ export function ApiKeysCard() {
     } catch (e) {
       toast.error("Couldn't create the key", errorText(e));
     } finally {
+      creatingRef.current = false;
       setCreating(false);
     }
   }

@@ -75,9 +75,7 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
 
     return apiOk({ member: updated });
   } catch (e) {
-    if (e instanceof Error && e.message.includes("last Super Admin")) {
-      return apiError(e.message, 400);
-    }
+    // The last-Super-Admin refusal carries status 400, which fromError answers (§430).
     return fromError(e);
   }
 }

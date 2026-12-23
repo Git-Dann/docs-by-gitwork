@@ -150,8 +150,9 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
       "Content-Type": "image/svg+xml; charset=utf-8",
       // A score only moves when the scan is re-run, and the cache tag above
       // handles unsharing, so a short TTL with a long stale window keeps this
-      // cheap without letting a revoked badge linger.
-      "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=86400",
+      // cheap without letting a revoked badge linger. The stale window was a day, so a CDN could
+      // keep serving a revoked badge for 24 hours; five minutes now (§430).
+      "Cache-Control": "public, max-age=300, s-maxage=300, stale-while-revalidate=300",
       // Hotlinked from client sites by design.
       "Access-Control-Allow-Origin": "*",
       "X-Content-Type-Options": "nosniff",

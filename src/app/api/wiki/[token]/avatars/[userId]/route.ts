@@ -1,8 +1,8 @@
 import { NextRequest } from "next/server";
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import { avatarResponse } from "@/server/avatar-response";
 import { verifyWikiAccessCookie, wikiAccessCookieName } from "@/server/wiki-access";
+import { wikiStaffViewer } from "@/server/wiki-board-access";
 
 export const dynamic = "force-dynamic";
 
@@ -13,8 +13,9 @@ export const dynamic = "force-dynamic";
  * Three gates, each answering 404 so the route can't be used to probe who exists:
  *  1. the token is a live SHARE token (whole wiki or one section) — never the
  *     intake/ingest credential;
- *  2. the viewer can open that wiki: a signed-in Foundry user, or a valid access cookie,
- *     exactly as `GET /api/wiki/[token]` checks;
+ *  2. the viewer can open that wiki: a member of this client's team (`wikiStaffViewer`), or a
+ *     valid access cookie, exactly as `GET /api/wiki/[token]` checks. A Foundry session from
+ *     any business used to be enough (§430);
  *  3. the user is on that wiki's team — its product team, or a developer currently
  *     placed on the client whose card uses this photo or who is that user.
  */
@@ -34,8 +35,7 @@ export async function GET(
     });
     if (!wiki) return notFound();
 
-    const session = await auth();
-    if (!session?.user?.id) {
+    if (!(await wikiStaffViewer(wiki.id))) {
       const unlocked = await verifyWikiAccessCookie(
         wiki.id,
         req.cookies.get(wikiAccessCookieName(wiki.id))?.value,

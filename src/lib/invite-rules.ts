@@ -12,8 +12,12 @@ export interface InviteFacts {
   role: string | null;
 }
 
-/** `seats_full` is never returned by `inviteRefusal`: the server adds it when the plan's seats are taken (§368). */
-export type InviteRefusal = "not_pending" | "expired" | "wrong_email" | "seats_full";
+/**
+ * `seats_full` and `archived_member` are never returned by `inviteRefusal`: the server adds
+ * them, when the plan's seats are taken (§368) or the person's membership here is archived
+ * (§430: restoring them is an admin's decision, so an invite must not quietly stand in for it).
+ */
+export type InviteRefusal = "not_pending" | "expired" | "wrong_email" | "seats_full" | "archived_member";
 
 export function normaliseEmail(email: string | null | undefined): string {
   return (email ?? "").trim().toLowerCase();
@@ -43,4 +47,5 @@ export const INVITE_REFUSAL_MESSAGE: Record<InviteRefusal, string> = {
   expired: "This invite has expired. Ask whoever sent it for a new one.",
   wrong_email: "This invite was sent to a different email address.",
   seats_full: "This business has no free seats on its plan right now. Ask whoever sent the invite to make room.",
+  archived_member: "Your access to this business was archived. Ask an admin to restore you from Settings → Team.",
 };

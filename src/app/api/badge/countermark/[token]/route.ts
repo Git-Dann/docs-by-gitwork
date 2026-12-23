@@ -4,7 +4,7 @@ import {
   renderCountermarkBadge,
   type CountermarkStyle,
 } from "@/lib/badge/countermark-badge";
-import { getCountermarkByToken } from "@/server/provenance/issue";
+import { getCountermarkByToken, verifyCountermarkRecord } from "@/server/provenance/issue";
 import type { BadgeTheme } from "@/lib/badge/svg-kit";
 
 /**
@@ -78,7 +78,8 @@ export async function GET(request: NextRequest, { params }: { params: Promise<{ 
     status: mark.status,
     daysRemaining: mark.daysRemaining,
     validityDays,
-    sealed: mark.seal !== null,
+    // §430: verified as the certificate page does, not "the seal column is set".
+    sealed: verifyCountermarkRecord(mark).verdict === "SEALED",
     subject: mark.subjectName,
     standard: `${mark.standardId} v${mark.standardVersion}`,
     style: parseStyle(q.get("style")),

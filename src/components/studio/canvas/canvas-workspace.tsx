@@ -17,7 +17,7 @@ import { fillBase } from "../screenshots/config";
 import type { ExportFormat, ExportScale } from "../config";
 import { Inspector } from "./inspector";
 import { SlideStrip } from "./slide-strip";
-import { Stage } from "./stage";
+import { Stage, isTyping, keyIsForDialog } from "./stage";
 import { TemplateGallery } from "./template-gallery";
 import { clientKeyOf } from "./templates-store";
 import { ArtboardView } from "./layer-view";
@@ -160,6 +160,11 @@ export function CanvasWorkspace() {
   const batchRefs = useRef<(HTMLDivElement | null)[]>([]);
   const [progress, setProgress] = useState<string | null>(null);
   const clipboardStamp = useRef("");
+  // The api as of the latest render. A picture is added after it has loaded, which can be a beat
+  // later; the api captured when the load started holds the design as it was then, so adding through
+  // it would write that old design back and drop any edit (or slide change) made in between.
+  const apiRef = useRef(api);
+  apiRef.current = api;
 
   const size = sizeById(api.doc.sizeId);
   const checks = useMemo<SlideCheck[]>(() => api.slides.flatMap((d, slide) => brandChecks(d, size, brand).map((c) => ({ ...c, slide }))), [api.slides, size, brand]);
@@ -234,9 +239,10 @@ export function CanvasWorkspace() {
       const place = (aspect: number) => {
         const w = Math.round(size.w * 0.24);
         const h = Math.round(w * aspect);
-        const nth = api.doc.layers.filter((l) => l.type === "image" && l.brandLogo).length % 6;
+        const live = apiRef.current;
+        const nth = live.doc.layers.filter((l) => l.type === "image" && l.brandLogo).length % 6;
         const step = Math.round(size.w * 0.03);
-        api.addLayer(
+        live.addLayer(
           makeImage(src, {
             name: "Logo",
             brandLogo: true,
@@ -253,7 +259,7 @@ export function CanvasWorkspace() {
       probe.onerror = () => place(0.4);
       probe.src = src;
     },
-    [api, size.w, size.h],
+    [size.w, size.h],
   );
 
   const onImageFile = useCallback(
@@ -267,24 +273,26 @@ export function CanvasWorkspace() {
           const aspect = probe.naturalHeight && probe.naturalWidth ? probe.naturalHeight / probe.naturalWidth : 1;
           const w = Math.round(size.w * 0.5);
           const h = Math.round(w * aspect);
-          api.addLayer(makeImage(src, { x: Math.round((size.w - w) / 2), y: Math.round((size.h - h) / 2), w, h, fit: "contain" }));
+          apiRef.current.addLayer(makeImage(src, { x: Math.round((size.w - w) / 2), y: Math.round((size.h - h) / 2), w, h, fit: "contain" }));
         };
         probe.onerror = () => {
           const w = Math.round(size.w * 0.5);
-          api.addLayer(makeImage(src, { x: Math.round(size.w * 0.25), y: Math.round(size.h * 0.3), w, h: w }));
+          apiRef.current.addLayer(makeImage(src, { x: Math.round(size.w * 0.25), y: Math.round(size.h * 0.3), w, h: w }));
         };
         probe.src = src;
       };
       r.readAsDataURL(file);
     },
-    [api, size.w, size.h],
+    [size.w, size.h],
   );
 
   // ── keyboard ──
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const t = e.target as HTMLElement | null;
-      const typing = t && (t.tagName === "INPUT" || t.tagName === "TEXTAREA" || t.isContentEditable);
+      // A key pressed in a dialog (or while one is open) belongs to the dialog, not the design behind it.
+      if (keyIsForDialog(e.target)) return;
+      // isTyping includes SELECT, so arrows in a dropdown change the option, not nudge the layer.
+      const typing = isTyping(e.target);
       const mod = e.metaKey || e.ctrlKey;
       if (mod && e.key.toLowerCase() === "z") {
         e.preventDefault();

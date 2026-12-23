@@ -13,34 +13,38 @@
 
 import { prisma } from "@/lib/prisma";
 import type { SuiteTemplate } from "@/lib/press-suite";
-import { allocateDocumentNumber } from "@/server/documents";
+import { highestInSeries } from "@/lib/document-number";
+import { allocateDocumentNumber, skipCounterPastTakenNumbers } from "@/server/documents";
 
-/** The highest sequence number in `numbers` that matches `PREFIX-YEAR-NNN`, or 0. */
-export function highestInSeries(numbers: (string | null)[], prefix: string, year: number): number {
-  const re = new RegExp(`^${prefix}-${year}-(\\d+)$`);
-  let max = 0;
-  for (const n of numbers) {
-    const m = n ? re.exec(n) : null;
-    if (m) max = Math.max(max, Number(m[1]));
-  }
-  return max;
-}
+export { highestInSeries };
 
 export function formatSeriesNumber(prefix: string, year: number, n: number): string {
   return `${prefix}-${year}-${String(n).padStart(3, "0")}`;
 }
 
+/**
+ * The first try follows the workspace's own sequence. A retry (`attempt` ≥ 1) means the number
+ * was taken, possibly by ANOTHER business, since the column is unique table-wide (see
+ * `createWithDocumentNumber` in documents.ts for the schema fix this stands in for). So a retry
+ * numbers after the highest number any workspace holds in the series, not just this one: stepping
+ * by `attempt` within the workspace could walk straight into the other business's numbers again.
+ */
 export async function nextPrefixNumber(workspaceId: string, prefix: string, attempt = 0, now = new Date()): Promise<string> {
   const year = now.getFullYear();
   const rows = await prisma.document.findMany({
-    where: { workspaceId, documentNumber: { startsWith: `${prefix}-${year}-` } },
+    where: { ...(attempt === 0 ? { workspaceId } : {}), documentNumber: { startsWith: `${prefix}-${year}-` } },
     select: { documentNumber: true },
   });
-  return formatSeriesNumber(prefix, year, highestInSeries(rows.map((r) => r.documentNumber), prefix, year) + 1 + attempt);
+  const highest = highestInSeries(rows.map((r) => r.documentNumber), prefix, year);
+  return formatSeriesNumber(prefix, year, highest + 1 + Math.max(0, attempt - 1));
 }
 
 export async function allocateSuiteNumber(workspaceId: string, template: SuiteTemplate, attempt = 0): Promise<string> {
-  return "documentType" in template.series
-    ? allocateDocumentNumber(workspaceId, template.series.documentType)
-    : nextPrefixNumber(workspaceId, template.series.prefix, attempt);
+  if ("documentType" in template.series) {
+    // A retry moves the shared counter past every number already taken in the series, in any
+    // workspace, before claiming the next one.
+    if (attempt > 0) await skipCounterPastTakenNumbers(workspaceId, template.series.documentType);
+    return allocateDocumentNumber(workspaceId, template.series.documentType);
+  }
+  return nextPrefixNumber(workspaceId, template.series.prefix, attempt);
 }

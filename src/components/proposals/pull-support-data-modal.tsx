@@ -5,6 +5,7 @@ import { Modal } from "@/components/ui/modal";
 import { buttonStyles } from "@/components/ui/button";
 import { useSupportClients, useSupportConnections } from "@/hooks/use-support";
 import { getProposal } from "@/lib/api";
+import { localToday as localYmd } from "@/lib/my-work/views";
 import type { ProposalDocument } from "@/types/proposal";
 
 /**
@@ -81,8 +82,10 @@ export function PullSupportDataModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           clientId: effectiveClientId,
-          periodStart: start.toISOString().slice(0, 10),
-          periodEnd: end.toISOString().slice(0, 10),
+          // §430: local calendar days, not toISOString() — in BST local midnight is 23:00 UTC
+          // the day before, which shifted the whole range back a day.
+          periodStart: localYmd(start),
+          periodEnd: localYmd(end),
           periodLabel,
           connectionIds: selectedConnectionIds,
         }),

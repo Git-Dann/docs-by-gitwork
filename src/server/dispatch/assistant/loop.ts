@@ -370,7 +370,11 @@ export async function runTurn(
       success: final.stop !== "refusal",
     });
 
-    // Stored exactly as received, so the history replays unchanged.
+    // Stored exactly as received, so the history replays unchanged — except a reply that stopped
+    // for any reason other than tool_use (ran out of tokens mid-call, say) loses its tool_use
+    // blocks: nothing will answer them, and a tool_use with no tool_result makes every later
+    // turn in this chat fail at the provider.
+    if (final.stop !== "tool_use") final = { ...final, content: withoutUnansweredCalls(final.content) };
     await appendMessage(conversationId, "assistant", final.content, {
       input: usage.inputTokens,
       output: usage.outputTokens,
@@ -434,6 +438,19 @@ export async function runTurn(
   }
 
   return { conversationId, outcome: "answered", model, clientName: scope.client.name, turn };
+}
+
+/**
+ * A reply's blocks without the tool calls nobody will run. Text (and thinking) stay; if no text is
+ * left, a short note stands in, because an assistant message needs some content and a text block
+ * can't be empty.
+ */
+export function withoutUnansweredCalls(content: Anthropic.Beta.BetaContentBlockParam[]): Anthropic.Beta.BetaContentBlockParam[] {
+  if (!content.some((b) => b.type === "tool_use")) return content;
+  // Empty text blocks go too: the provider refuses them.
+  const kept = content.filter((b) => b.type !== "tool_use" && !(b.type === "text" && !b.text.trim()));
+  const hasText = kept.some((b) => b.type === "text");
+  return hasText ? kept : [...kept, { type: "text", text: "(I ran out of room before I could finish that lookup.)" }];
 }
 
 /** Plain text of the latest assistant reply in stored content blocks (for Slack). */

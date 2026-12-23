@@ -14,7 +14,8 @@ describe("the API fails closed", () => {
   it("checks for a caller whether or not API_KEY is set", () => {
     // It used to be `if (apiKey) { …every check… }`, so no key meant no checks at all.
     expect(mw).not.toMatch(/if \(apiKey\) \{\s*const authHeader/);
-    expect(mw).toContain("let authorized = !!apiKey && bearerToken === apiKey;");
+    // §430: compared in constant time now, still only when a key is configured.
+    expect(mw).toContain("let authorized = !!apiKey && !!bearerToken && (await constantTimeEqual(bearerToken, apiKey));");
   });
 
   it("never accepts the NEXT_PUBLIC_ copy of the key as the master key", () => {

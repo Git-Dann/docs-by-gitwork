@@ -42,7 +42,9 @@ const unregisterSchema = z.object({
 
 /** Resolve the signed-in client user behind this share token, or null. */
 async function resolveClientUser(req: NextRequest, token: string) {
-  const wikiId = await resolveWikiIdByPublicToken(token);
+  // About the signed-in person, not a page: any link they signed in through will do,
+  // but never the integrator's ingest token (§430).
+  const wikiId = await resolveWikiIdByPublicToken(token, { anySection: true });
   if (!wikiId) return null;
   const cookieValue = req.cookies.get(wikiAccessCookieName(wikiId))?.value;
   const user = await resolveWikiAccessUser(wikiId, cookieValue);

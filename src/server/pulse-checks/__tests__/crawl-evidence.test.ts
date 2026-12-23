@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { PulseScanCheckInput } from "@/types/pulse";
-import { CRAWL_EVIDENCE_KEYS, CRAWL_EVIDENCE_RULES, crawlEvidencePages, upgradeFromCrawl, type EvidencePage } from "../crawl-evidence";
+import { CRAWL_EVIDENCE_KEYS, CRAWL_EVIDENCE_RULES, crawlEvidencePages, upgradeFromCrawl } from "../crawl-evidence";
 import { selectTrustPages, trustTopic, type CrawlObservation, type FetchedPage, type TrustTopic } from "../site-crawl";
 import { CHECKS_REGISTRY } from "../../checks-registry";
 

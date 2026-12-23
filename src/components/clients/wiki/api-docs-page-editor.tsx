@@ -232,8 +232,13 @@ export const ApiDocsPageEditor = forwardRef<WikiPageEditorHandle, Props>(
 
     const buildContent = useCallback(() => normalizeApiDocsContent(latest.current, title), [title]);
 
+    // True from an edit until it has been handed to onSave (§430: flushed on unmount/pagehide).
+    const pending = useRef(false);
+
     const save = useCallback(async (label: "Saved" | "Auto-saved") => {
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+      autoSaveTimer.current = null;
+      pending.current = false;
       const next = buildContent();
       await onSave(next.title, next);
       onSaved?.(label);
@@ -242,17 +247,30 @@ export const ApiDocsPageEditor = forwardRef<WikiPageEditorHandle, Props>(
     const scheduleAutoSave = useCallback(() => {
       if (readOnly) return;
       if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
+      pending.current = true;
       autoSaveTimer.current = setTimeout(() => {
         void save("Auto-saved");
       }, 2500);
     }, [readOnly, save]);
 
-    useEffect(
-      () => () => {
-        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-      },
-      [],
-    );
+    // §430: the workspace keys this editor by section, so switching section unmounts it with an
+    // edit possibly still inside the 2.5s auto-save window. Flush it rather than cancel it, and
+    // on pagehide too. Read through a ref so the cleanup uses the latest save/onSave.
+    const saveRef = useRef(save);
+    saveRef.current = save;
+    useEffect(() => {
+      const flush = () => {
+        if (!pending.current) return;
+        void saveRef.current("Auto-saved").catch(() => {
+          // Best effort: the editor is going away, so there's nowhere left to show the error.
+        });
+      };
+      window.addEventListener("pagehide", flush);
+      return () => {
+        window.removeEventListener("pagehide", flush);
+        flush();
+      };
+    }, []);
 
     useImperativeHandle(ref, () => ({ save: () => save("Saved") }), [save]);
 

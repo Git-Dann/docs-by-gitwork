@@ -8178,6 +8178,509 @@ The check lives in `src/server/support-channels/imap-hosts.ts`, apart from `imap
 `support.ts` can use it without loading imapflow. Its tests (`imap-hosts.test.ts`) were proved by
 removing the sync and reply checks: both of those tests failed.
 
+**Closed since (#1180).** The check used to resolve the name once, and imapflow and nodemailer
+resolved it again when they connected, so a name whose DNS changed in between could still reach a
+private address. Sync and reply now go through `pinOutboundHost` (`src/server/outbound-url.ts`):
+it checks the host and returns the address it checked, and both libraries connect to that address
+with the name passed as the TLS `servername`, so the certificate is still checked against the
+name. The save-time check stays in `imap-hosts.ts`.
+
+## §430 — A quality pass: forty-odd correctness fixes, CodeQL and Dependabot, and a README that describes Foundry
+
+A whole-repo review for correctness, not security this time (§428 had just covered that), split
+eight ways: Pulse, Docs and Press, Portal and the wiki, Dispatch and AI, Backstage and My work,
+billing and the platform console, scheduled work, and Studio with the shared fetch helpers. Every
+finding was read against its callers before it was fixed, and each fix has a test that fails
+without it. What changed, by area:
+
+1. **Billing.**
+   - Restoring a deleted business as a trial worked only for a complimentary one. A business whose
+     subscription the deletion had cancelled came back half-restored and read-only. The restore
+     now plans its billing first (`planRestoreBilling`) and writes everything in one update,
+     dropping the dead subscription id so the owner can pay again.
+   - Events for an old subscription no longer overwrite the live one
+     (`isStaleSubscriptionEvent`): a re-subscribed business was set CANCELED when its old
+     subscription ended.
+   - A card-first sign-up that failed after its business existed gave the claim back, and
+     Stripe's retry made a second business. The claim now stays once the business exists.
+   - In-app Checkout applies the plan chosen in Settings (the check looked for sign-up events,
+     which never reach it).
+   - An invoice or charge that arrives before its sign-up finishes is retried by Stripe for a day
+     instead of being dropped.
+   - A late "open" event can't reopen a paid or void invoice.
+   - A one-off discount keeps a standing coupon (`keepDiscounts`).
+   - A refund that fails after being stored as pending stops counting as money back.
+   - Money's billing list keeps the newest 2,000 suite documents, not the oldest.
+2. **Docs and Press.**
+   - `documentNumber` is unique across every business but counted per business, so a second
+     business's first document collided with Gitwork's. A stopgap (`createWithDocumentNumber`)
+     retries past a number another business holds; the real fix is in "Not done" below.
+   - Editors without `docs.viewCosts` got costs back from autosave, Duplicate and a single
+     version. All three now blank them.
+   - A duplicated invoice was counted twice in Money. A copy keeps its priced lines (§409) but an
+     invoice or credit note loses its suite marker, paid and due dates; a copied quote stays a
+     quote (`metadataForCopy`).
+   - The DocuSeal send and the completion email close their headless browser.
+   - Re-sending a Blocks document for signature revokes the request in flight and starts a
+     fresh one, so changed signers are used.
+   - The old `timeline` and `costing` routes go through `updateDocument`, so they respect the
+     sent and signed locks and keep payment-schedule links.
+   - A document can only be linked to a client in its own business, and a comment can only reply
+     within its own document.
+   - Marking an invoice paid twice keeps the first paid date.
+3. **Pulse.**
+   - The live scan stream stops polling when the browser leaves (it polled every 2s forever).
+   - Cancel then Retry no longer lets the old run write into the new one: every write is tied to
+     the run's `startedAt`.
+   - Pulse Overview matches monitors to scans by `targetKey`, so monitors and alerts show, and
+     it includes the viewer's own scans, as the scan list does. The previous score and a
+     monitor's platform match by `targetKey` too.
+   - A monitor that fails is stamped before it runs, so three failing monitors can't starve the
+     rest.
+   - The fix agent's branch is unique per run and a GitHub failure is reported, not swallowed.
+   - The public scan's last progress write can't overwrite its final result.
+   - Re-analysing anything but a completed scan is a 409, not a 500. Running the browser checks
+     needs the manage permission and reports the checks it actually added.
+4. **Dispatch and AI.**
+   - Anthropic cache reads were priced as free, so the AI budget's hard stop (§376) ran late.
+     Usage now counts input including cache reads for every provider, and totals no longer
+     count cached tokens twice.
+   - A reply cut off mid tool call no longer leaves the chat broken for good
+     (`withoutUnansweredCalls`).
+   - A garbled facts reply no longer deletes a source's facts (§374).
+   - A failing embedding key no longer stops deleted records being swept from search.
+   - Closing the Dispatch panel mid-answer no longer loses the answer, and the browser gets a
+     plain error, not raw server text.
+5. **Backstage and My work.**
+   - A one-day half day counts as half a day.
+   - A leave edit can't put the end before the start (400).
+   - Half days across the leave-year boundary count in the right year.
+   - Two approvers deciding at once can't both win.
+   - Weekends and bank holidays aren't staffing conflicts.
+   - Ticking a repeating to-do twice at once makes one next occurrence, not two.
+   - Today's done list uses the local day, so an item ticked just after midnight in BST stays
+     on it.
+6. **Portal, the wiki and tasks.**
+   - Promoting a request checks its assignees belong to the business (§355).
+   - Promoting twice at once makes one task.
+   - Editing a blocker's question keeps "blocked since" and clears the client's answer to the
+     old question.
+   - A changelog entry added as approved gets its approval date.
+7. **Scheduled work.**
+   - The Curator ran fortnightly: "due" now allows six hours' slack.
+   - Suspended businesses no longer get monitor-stopped, certificate or domain alerts.
+   - Overlapping monitor runs claim each monitor before probing it, so an outage alerts once.
+   - `runOnce` no longer turns a slow but successful backup into a 500.
+   - The Drive backup can't be starved by documents that always fail.
+   - A failed Care alert latch is logged.
+8. **Studio and the fetch helpers.**
+   - Number fields clamp on blur, not every keystroke ("24" in a min-8 field gave 84).
+   - Clicking a layer no longer wipes redo.
+   - Canvas shortcuts don't fire in a select or behind an open dialog.
+   - A picture that finishes loading late no longer writes back an old design.
+   - An HTML error page (an nginx 502) shows "Request failed: 502", not a JSON parse error
+     (`readJsonBody`).
+
+**A second round** reviewed what the first didn't reach: the MCP server and the phone API, the
+public token pages, CRM, Staff and Care's connectors, the app's own screens, and the shared helpers.
+
+9. **Public links.**
+   - An expired signing link signed anyway: `expiresAt` was saved and never read.
+   - The public PDF download returned a 500 for any title with an en dash or a curly quote.
+   - Bots, link unfurlers and the sending team no longer count as views or fire "first opened".
+     A guest still counts, because a guest is the client. The onboarding link no longer counts
+     an unfurl as opened, and it is `noindex` like every other token page.
+   - The client-facing write routes (accept, comment, view, sign, decline) and Care's inbound
+     webhook refuse a suspended business (§368).
+   - Follow-up webhook messages on one conversation are no longer dropped as duplicates.
+   - The sign page lost its canonical link to a 404.
+   - A revoked badge stops showing within minutes, and a brand preview stops once sharing is
+     off.
+10. **MCP and Foundry OS.**
+    - `list_pulse_scans` and `pulse_scan_result` are scoped like their REST routes.
+    - A scan still running is no longer reported as failed with a score of 0.
+    - A recording that crashes the worker fails after its attempts instead of being retaken
+      forever, and its meeting says so.
+    - The phone assistant uses the asker's timezone.
+    - Database errors no longer reach MCP clients or the model verbatim.
+11. **CRM, Staff and Care.**
+    - A notification can no longer be grouped into another business's row.
+    - CRM stage suggestions a skipped AI run missed are judged on the next run.
+    - CRM, Gmail, Reddit and the app stores don't move their sync time past messages they
+      failed to read or never reached. Reddit reads with a 10-minute overlap.
+    - Converting a lead can't take another client's proposal by name.
+    - Saving a developer without `code.viewRates` no longer wipes their rate, and a save with
+      the permission no longer overwrites the rate card with a stale figure.
+12. **Screens.**
+    - The standup note isn't wiped by a refetch while typing.
+    - Wiki edits are saved when switching section inside the autosave window.
+    - Escape in an @mention list no longer closes the task drawer and loses the comment.
+    - Record a deal takes decimal amounts.
+    - "Today" defaults are the local day in leave, expenses, absences, deals, the team
+      calendar, the Desk and lead plans.
+    - The support-data month no longer starts the day before.
+13. **Shared helpers.**
+    - "Copy for Sheets" neutralises formulas, as CSV export already did.
+    - A stray quote in a CSV import no longer swallows every row after it.
+    - "29 feb" in quick add can't become 1 March.
+    - Blocks costing totals add up: they are worked in pence, and a discount over 100% is
+      clamped.
+    - A Press credit line mirrors its invoice line to the penny.
+    - Two more CSV writers neutralise formulas.
+    - `//host` is no longer taken as a site-relative link.
+
+**A third round** covered integrations, people and roles, Money and the platform console, and
+the infrastructure.
+
+14. **Integrations.**
+    - A Jira issue that failed to sync once was never retried. The cursor now stops at the
+      earliest failure.
+    - The Scribe cron put a manually moved meeting back on its old client.
+    - Fetching a call's notes again wiped its action items, including ticks and task links, and
+      paid for the summary twice.
+    - Dispatch read the start of a long Slack thread, not the latest messages.
+    - The meeting-summary cache was keyed per viewer, so teammates never shared a summary.
+    - A revoked Google sign-in shows Reconnect, not an error.
+    - `/desk` can't add an item for an archived member.
+15. **People and roles.**
+    - A Google sign-in could use up an invite addressed to someone else, if the first name
+      loosely matched.
+    - An invite could be accepted twice, or after it was withdrawn.
+    - Accepting as an archived member used the invite up and did nothing.
+    - Reinstating or restoring someone left them on an old or archived custom role.
+    - UK staff were charged leave on the August bank holiday (`GB` now uses England's
+      calendar).
+    - Only the first day of a multi-day holiday counted.
+    - A half day came off a day that wasn't a working day.
+    - Merging two Staff records could make someone their own manager.
+    - Demoting the last Super Admin answers 400, not 500.
+16. **Money and the platform.**
+    - A developer paid in a second currency dropped out of Money's team cost and margin. Each
+      currency is now converted, or listed as unconverted.
+    - Resetting Demo Co left rows in the 48 tables with a bare `workspaceId`. It now uses the
+      same delete planner as deleting a business.
+    - A sign-up that failed after its business was made could make a second one on retry:
+      the business and its owner are now made in one transaction. Two Google sign-up callbacks
+      with the same state can't both proceed.
+    - Self-hosted (LOCAL) model calls were priced at Sonnet's rate on the AI usage page.
+    - A declined document no longer gives a project its budget.
+17. **Infrastructure.**
+    - The uptime cron pruned 30 days of checks every minute with no usable index. It now
+      prunes hourly, with `@@index([checkedAt])`, which is additive.
+    - The two 15-minute crons (`purge-businesses`, `dispatch-tests`) run one at a time.
+18. **Pulse gave wrong answers.** No check was removed or renamed; each fix has a test built on
+    the input that used to be wrong (`pulse-checks/__tests__/audit-430-quality-pass.test.ts`).
+    - The `.env` and `.git/HEAD` probes joined onto the scanned URL, so a query or fragment
+      (`/?utm_source=x#top/.env`) fetched the homepage and passed. They now probe the site root
+      (§256 had missed these two).
+    - Any `X-Frame-Options` value passed, including `ALLOWALL` and `ALLOW-FROM`, which browsers
+      ignore. Only `DENY` and `SAMEORIGIN` count now.
+    - Two CSP headers arrive joined by a comma, and `frame-ancestors` in the second was lost. Each
+      policy is now read on its own.
+    - Grades counted not-applicable and inconclusive checks as failures, so no site could reach
+      A+ on accessibility.
+    - `no_mixed_content` matched ordinary links (`http://www.cssdesignawards.com/`) and missed
+      `http://` images. It now looks only at `src=` and `<link href>`.
+    - Unquoted attributes from minified HTML failed `og_tags` and `canonical_url`.
+    - `meta_robots` failed on `noindex` in any meta tag (such as `googlebot-news`), not only
+      `robots`.
+    - `Strict-Transport-Security: max-age=0`, which turns HSTS off, passed. It now warns.
+    - `http_redirect` read one hop, so http → http://www → https warned. It follows up to five.
+    - Sitemap `<loc>` values in CDATA are read.
+19. **Press.**
+    - Two tabs or two people saving one document: the last save won silently. The editor now
+      sends the version it loaded (a hash of the file) and gets 409 if the file changed, with a
+      banner to reload. Saves without a version (the gallery, the MCP) work as before.
+    - Switching light or dark remounted the editor with the file it opened with, losing recent
+      edits and then saving the old copy. It no longer remounts.
+    - Insert → Cover saves first, so unsaved typing isn't lost.
+    - A failed load opened a blank editor that could autosave over the real file. It now shows
+      an error with Retry, and nothing can save until the file has loaded.
+    - A signed or out-for-signature Press document could still be edited (423 now, as Blocks).
+    - "Open a .docx" accepted any zip; it now needs a real Word file (415), and a body over
+      25MB is refused before it is read.
+    - Due dates were a day out across the clocks changing.
+    - Drive backup stored Press documents as an empty page and marked them backed up. It now
+      uploads the .docx (Drive converts it). The client archive loads one document at a time.
+20. **Dispatch and knowledge.**
+    - A question of only short or common words (or not in Latin script) broke `search_knowledge`.
+    - **Privacy:** a private Foundry OS recording filed under a client was indexed, fed into
+      client facts and readable through Dispatch. It is now left out of both, passages already
+      indexed are removed, only its owner can move it, and Dispatch's `get_meeting` refuses it
+      for anyone else (and in any channel).
+    - `get_document` showed priced sections in a Slack channel answer.
+    - Gemini's streamed tool calls without an `index` were merged into one.
+    - A second Confirm while the first was running said "cancelled"; it now says it's being
+      carried out.
+21. **Tasks and the wiki.**
+    - The "next release" left out the release due today and every overdue one with open work,
+      and the client saw releases hidden from their Timeline.
+    - The weekly update's completed tasks are read newest first.
+    - A deleted client's tasks still counted in My tasks, HQ and the standup.
+    - Two cards with the same order key made a drop do nothing. The server now re-spaces the
+      lane when that happens.
+    - Editing a card could undo a hide from the Plan made at the same moment.
+22. **HQ and the rest.**
+    - People with `starters.manage` saw Version history but got 403 on every version.
+    - Foreman flagged a feature block as slipped for ever when it held an archived, unfinished
+      task, and named leavers in overdue findings.
+    - Monitor-triggered Pulse pushes went to every member's phone, guests included. They now go
+      to internal members who have Pulse.
+    - Ticking a repeating to-do from the Mac twice at once could make two next copies.
+    - Acting on a commitment in Needs you left the Commitments page stale.
+23. **Security.**
+    - **"View as" reached the platform console.** A workspace Super Admin viewing as a platform
+      admin passed `requirePlatformAdmin`, which opened every `/api/platform` and `/api/dev`
+      route. It now refuses while previewing. (Writes under "view as" are otherwise still
+      allowed and gated as the target, as designed.)
+    - **Open redirects after sign-in.** The NextAuth redirect callback accepted
+      `https://foundry.gitwork.co.uk.evil.com`, and the login page linked to any `callbackUrl`.
+      Both go through `src/lib/safe-redirect.ts` now.
+    - **MCP consent** defaulted to approve and took a POST from any site. It now approves only
+      when asked to, and refuses cross-site posts.
+    - **Invite tokens** were `cuid()`; new invites use 32 random bytes.
+    - **Signing evidence** stored the client-supplied first `X-Forwarded-For`; it uses the same
+      IP the rate limiter trusts.
+    - The env API key is compared in constant time, and the client login no longer says which
+      addresses are Gitwork members before the password is right.
+    - **Studio's image proxy** served remote SVG on Foundry's origin behind a regex sanitiser
+      (XSS if opened directly). Its responses now carry a sandboxing CSP and `nosniff`.
+    - **Slack:** a client's request title, an approver's name and people's names in the leave
+      digest went into Slack unescaped (`<!channel>` pinged everyone). Standup-card buttons, the
+      comment modal and `/desk` accepted anyone in the Slack workspace; they now need an active
+      Foundry member, and statuses go through the tasks service.
+24. **Portal.**
+    - The client summary board showed every client to developers who only see their own.
+    - The client list sent the lead value to people who can't see money.
+    - A lead opened for any Portal user who had its slug (404 now unless Super Admin).
+    - A submitted onboarding link stayed editable, and the edits were lost; a double submit made
+      two clients, and a client named "Summary" got a slug no page could reach.
+    - Deleting a client left its developers placed on it.
+25. **Scheduled work.**
+    - Client archive re-queued the same clients every minute (and a failing one for ever),
+      starving the rest. A client is now retried once a day.
+    - 25 dead library links blocked every other link's refresh.
+    - One unreadable reply stopped a business's facts and spent AI on it every 30 minutes; it is
+      now skipped.
+    - Commitments sync and metrics refresh ran for suspended businesses (§368).
+    - `knowledge-index` runs one at a time.
+    - One business's bad Slack token stopped the leave digest for the rest, and the digest posted
+      on bank holidays (the weekly roll-up moves to Tuesday after a bank-holiday Monday).
+    - Gitwork's meeting backlog could use every other business's share of the transcript pull.
+26. **Studio.** One brand font without a weight dropped every brand font (each is fetched on its
+    own now); Save to Drive could pick "Creative brief" over "Creatives"; two MCP edits to one
+    design could lose one.
+27. **Staff and Backstage.**
+    - **Any member, guests included, could read every Staff and hiring record** (notes, analysis
+      runs, scores) through `GET /api/codeclear/candidates`. Both GETs now need Staff, and adding
+      a note or applying a GitHub analysis needs `canManageCode` (and no longer returns rates to
+      people who can't see them).
+    - The Backstage calendar, team, alerts, absences and team-events GETs answered guests. They
+      are internal-only now, and a leave's type (Sick, say) is shown only to the person, HR and
+      approvers; everyone else sees Other.
+    - HR's Drive copy fell back to any member's Google account, so a passport could land in a
+      colleague's Drive. It uses only the backup account or a Super Admin's now.
+    - A receipt could be replaced after the expense was decided, wiping the reviewed one.
+28. **Billing.**
+    - Starting a free trial while paying through Checkout cancelled the paid sign-up: the
+      business was never made.
+    - The payments ledger could record one invoice, payment or refund twice (a refund then
+      counted double). Each write now takes a lock on its Stripe id.
+    - Two Checkouts for one business both billed. Opening a new one expires the old, and a second
+      subscription no longer replaces the first: it raises an alert instead.
+    - An in-app Checkout made a business ACTIVE before a delayed payment (Bacs, SEPA) cleared.
+      `checkout.session.async_payment_succeeded` is handled now; **add it to the Stripe webhook**
+      (`docs/setup/stripe.md`).
+    - A business waiting to be deleted is suspended, which also stopped its members downloading
+      their own data or asking for help. Those two are allowed during a deletion suspension.
+    - A Stripe event is claimed before it is applied, so two deliveries can't both apply it.
+29. **Foundry OS and devices.**
+    - Two `complete` calls at once made two meetings.
+    - A worker whose claim had been taken over could still write its late transcript. Claims now
+      carry a token (`X-Foundry-OS-Claim`), which `deploy/os-worker/worker.py` sends.
+    - Agent host tokens kept working after the person left, their phone was disconnected or the
+      business was suspended; disconnecting now revokes the hosts and push subscriptions.
+    - Recordings of a suspended business were still transcribed and analysed.
+    - A session key reused in another workspace returned that workspace's session.
+    - Registering a device token needs an active member.
+30. **Provenance.** Issuing a mark withdrew another client's mark for a project of the same name
+    (and linked its reader to the new certificate); any member could list every mark without the
+    `provenance` permission; the badge said "sealed" without checking the seal.
+31. **Care connectors.** Replies sent from Care came back on the next sync as a second copy;
+    Gmail replies went to a display name with no address and failed; mail from
+    `nosupport@acme.com` counted as our own; a webhook without an id opened a new conversation on
+    every re-delivery; IMAP read any size of message into memory (over 10 MB is skipped now).
+32. **API routes that checked nothing themselves.** The middleware checks that there is a caller
+    and that the *business* has the module, never that the *person* may use it, so each `/api`
+    handler must gate itself. A sweep of all 838 route files found these gaps, each now given the
+    check its sibling route already had:
+    - `documents/[id]/pull-support-data` pulled any Care client's figures, even another
+      business's, into a document.
+    - `GET /api/documents/[id]` (and its snapshot, version, file and deck reads) skipped the
+      doc-type gate and cost blanking, so a developer could open an MSA by id. It reads through
+      `loadDocumentForViewer` like `/api/proposals/[id]` now.
+    - A document's activity showed viewers' IP addresses to anyone who could open it; AI apply
+      and re-sending signing emails had no permission check; templates listed admin types.
+    - Launchpad file downloads, a client's board, course requests, mentionables and links answered
+      anyone signed in, whatever their clients.
+    - Three more Backstage reads answered guests; the Pulse pricing config and every client's
+      brand colours answered any member.
+    - **MCP:** `share_document` (and `export_document`'s share link) didn't need `docs.share`;
+      `get_document` returned costs to people who can't see them; `list_monitors` gave guests
+      heartbeat ping URLs (a credential); `list_members` answered guests; `list_documents` didn't
+      need Docs.
+33. **Things people typed, and pressed twice.**
+    - The wiki Costs editor turned 49.99 into 4999 (each keystroke went through `Number()`, so
+      the dot vanished) and "1,200" into nothing. It keeps the text while editing and parses on
+      Save, refusing what doesn't parse.
+    - Studio's slider boxes clamped on every keystroke, so 48 couldn't be typed into a box whose
+      minimum is 24.
+    - Enter pressed twice made two clients (with two sets of Slack channels), two invites, two
+      API keys (one never shown), two subtasks, two notes with two Slack pings, two lead actions.
+      Each now has a synchronous guard.
+    - Starting a new Dispatch chat mid-answer poured the old answer's cards into the new chat;
+      the old stream is aborted now.
+    - HQ's "off today", the calendar's Today and Tomorrow, the overdue highlight and a new
+      project's start date were a day behind between midnight and 1am in summer time.
+34. **Heavy reads.**
+    - `/api/team`, every MCP and phone call (`validateAccessToken`) and every document open
+      loaded whole User rows, avatar image (up to ~8MB) included.
+    - The expenses list loaded every receipt image; the client page loaded every document's
+      .docx bytes.
+    - Each wiki token action (a Launchpad edit, a blocker reply, a link preview) built the whole
+      wiki to check the token; a narrow lookup with the same rules does it now.
+    - The wiki's light load still read every code file's contents; monitors cost ~8 queries
+      each per wiki load (now a few batched queries).
+    - The Dispatch usage report scanned every business's messages. `@@index([createdAt])` on
+      `DispatchMessage` (additive).
+    - **Not done:** knowledge search has no text or vector index (`tsv`, `embedding`). The
+      columns are `Unsupported`, so an index made by hand may be dropped by `prisma db push`;
+      it needs the migrate stage.
+35. **Study, Proof and the Pulse agents.**
+    - A study whose AI calls all failed (the budget's hard stop, a bad key) ended COMPLETED with
+      empty interviews and no report; an error mid-run left it RUNNING for ever. Failures are
+      FAILED now and the budget stop surfaces. Two clicks on Run ran it twice, each deleting the
+      other's sessions; the run and plan claims are conditional (409). A study could be tied to
+      another business's client, and PATCH could set any status.
+    - Proof documents could be created without Docs edit, and linked to another business's
+      proposal.
+    - **The fix agent read other repositories with the business's GitHub token**: a file path
+      from the model (so from a prompt-injected repo) like `../../other-org/private/…` was
+      normalised by `fetch`. Every path is checked segment by segment and encoded now. The
+      agent also checks the AI budget before each model call and stops at six fixes.
+    - Gitwork's own Vercel token answered every business's scans of `*.vercel.app` URLs. It is
+      used for Gitwork's scans only.
+    - PageSpeed categories that couldn't be measured were scored FAIL (now inconclusive); two
+      "run browser checks" at once duplicated rows.
+    - Curator and Foreman cached an unreadable AI reply as "nothing found", so the same inputs
+      never asked again; Curator lost one of two proposals applied at once.
+36. **Roles, settings and the public routes.**
+    - **"View as" could take over an account.** A Super Admin viewing as a teammate who also
+      belonged to another business could reset that teammate's (global) password as if it were
+      their own, and so sign in as them there. Self-service writes refuse while viewing as
+      someone (password reset, the CRM mailbox, MCP connections, the rank check on your own row).
+    - **An Admin could grant permissions they don't hold** through a person's overrides,
+      including HR's sensitive data and expenses. Below Super Admin, a grant must be one you
+      hold, and HR and expenses are Super Admin only.
+    - Settings routes checked the role while their pages checked the permission, so narrowing
+      Admin in Settings → Roles hid the page but not the API (API keys, integrations, Slack
+      webhooks, custom hostname, models). They need both now.
+    - Client bank details were decrypted for anyone who could edit clients; they need financials
+      too. `maskKey` showed most of a short key and crashed on 9–10 characters. AES-GCM tags must
+      be 16 bytes.
+    - **Requests in a client's wiki answered anyone holding the share link**, without the wiki
+      sign-in: create, edit, delete, screenshots, replies (with Slack pings), the team's names. A
+      link shared for one section reached Requests too, and the integrator's intake token opened
+      the client-facing routes. They need a signed-in wiki user or staff now; only the documented
+      screenshot upload takes the intake token (`docs/client-intake-api.md`).
+    - A DevSignal candidate could post their own test score (999 of 1) and resubmit stages; the
+      Care webhook decrypted every connection for any random token (now format-checked, rate
+      limited, constant-time; **a hashed token column is the real fix**); a document's view,
+      comment and accept links were unthrottled and posted to Slack on every reload; GitHub
+      monitor secrets were cuids; archived clients' timeline and brand links kept serving.
+37. **CodeQL's first findings.** The new CodeQL workflow flagged 17 places in the code this pass
+    touched. Real ones are fixed: an exponential regex on S3 hosts and a polynomial one on
+    invite emails, App Store and Stripe links matched anywhere in a page (look-alike hosts
+    counted), entities decoded twice, tag stripping that a single pass could leave a tag in
+    (`src/lib/strip-tags.ts` repeats until none are left), and Drive queries that didn't escape
+    backslashes. The two false positives were rewritten to read plainly rather than suppressed.
+
+**Care.** Sync and reply now make one pinned host check (#1180) instead of two lookups, and §429's
+"still open" note is closed.
+
+**The repo.**
+- **CI:** CodeQL runs on every PR, on `main` and weekly (`.github/workflows/codeql.yml`; results in
+  the Security tab, not blocking). Dependabot opens one grouped PR a week for minor and patch npm
+  updates and a monthly one each for Actions and the Docker base image; majors are ignored on
+  purpose.
+- **New files:** `SECURITY.md`, a PR template and `.editorconfig`.
+- **README:** rewritten. It described the first proposal MVP on Next.js 16 and the long-gone
+  `gitwork_api_session` cookie.
+- **Lint:** the 41 warnings are cleared. ESLint now ignores a leading `_` on purpose-unused names.
+- **Types:** the auth callbacks' `as any` casts are gone (the session fields are typed in
+  `src/types/auth.ts`).
+- **Removed or moved:** a stray `.tmp-lite.ts`, two screenshots, and a `playwright-core` symlink
+  into a deleted temp folder are removed from the root. The three old build prompts moved to
+  `docs/prompts/`.
+
+**Not done: Dan's calls.**
+- **Document numbers.** The real fix is `@@unique([workspaceId, documentNumber])`, which drops a
+  constraint, so it must be applied by hand before it merges (§2).
+- **Seats.** `syncBillingSeats` sets Stripe's quantity to the active members. A business that
+  paid for more seats is cut back on its first team change. Decide which is right.
+- **Expenses.** Any review status can follow any other, so a rejected expense can be marked
+  reimbursed. Decide the allowed moves.
+- **Monthly repeats on the 31st.** "Every month" from the 31st drifts to the 28th after
+  February. Keeping the day needs somewhere to store it, such as a `repeatDay` column; `extras`
+  is the Mac's contract and can't hold it.
+- **Very busy mailboxes.** A Gmail or CRM read that hits its cap now keeps its sync time, so
+  nothing is skipped. But a mailbox that always has more than the cap never moves forward. It
+  needs pagination if that happens.
+- **Deploys don't wait for CI.** `deploy.yml` runs on every push to `main` alongside Checks, so
+  a red run never stops a deploy. A direct push with `--no-verify`, or a squash commit, reaches
+  production untested. Start the deploy from `workflow_run` on a green Checks run.
+- **The schema push in the deploy** runs `npx --yes prisma@…` as root with every production
+  secret loaded, fetching Prisma fresh from npm. Build a `migrate` stage from the lockfile
+  instead.
+- **No healthcheck on the app container**, so a hung Node process stays down until someone
+  notices. It needs a compose `healthcheck` and something on the box that restarts an unhealthy
+  container.
+- **The Content-Security-Policy** only sets `frame-ancestors`. Start a `script-src` policy in
+  Report-Only.
+- **`/tmp/foundry-cron.log`** grows for ever; it needs a logrotate rule on the box.
+- **Licence codes**: one business can redeem a multi-use code more than once and stack the
+  months. Decide whether that is intended.
+- **Subscription event order.** Stripe events can arrive out of order. Ordering them needs a
+  stored "last applied" time on the workspace (a schema change).
+- **A deleted client's wiki stays open** to its users, and its share isn't turned off. Decide
+  whether deleting a client should end their access.
+- **Renaming a client changes its slug**, so links already sent (notifications, Slack, bookmarks)
+  stop working. Keep the slug, or record old ones and redirect.
+- **Invoice numbers can be reused after a delete.** The next number is the highest that still
+  exists plus one. Either refuse to delete a sent invoice (credit note instead) or keep a
+  counter that never goes back.
+- **A turned-off share link works again** if sharing is turned back on, because the token is
+  kept. Decide whether turning sharing off should revoke the link.
+- **Password invites and resets.** An invite with no email lets its holder create a password
+  account for any address, which the real person later lands in. Verify the address first, or
+  require an email on invites that accept a password. A password reset also leaves existing
+  sessions and tokens working; ending them needs a `passwordChangedAt` on `User`.
+- **"View as" can write**, attributed to the person being previewed. Decide whether a preview
+  should be read-only.
+- **The "Developer rates" switch only hides money in the browser**; the API still returns it.
+  Decide whether it is a display switch or a permission.
+- **Team cost ignores `allocationPercent`**, so someone at 50% on two clients costs both in full.
+- **Privacy requests aren't verified.** Anyone can ask, by the public form, for someone else's
+  account to be erased, and nothing checks they own the address. It needs a confirmation email
+  and a `verifiedAt` on the request before Erase is allowed.
+- **Phone tokens can't be revoked** (30 days, stateless), and the phone and Mac POSTs have no
+  idempotency key, so a retried leave request or to-do is made twice. Both need a column.
+- **"Who HR looks after" doesn't narrow HR's view of personal details and HR documents.** Decide
+  whether it should.
+- **Provenance's register** still matches a schedule to a mark by project name on screen.
+- **Foundry OS recordings filed under a client** still show in the client's meeting list and
+  Dispatch's evidence pack. Only the recording's owner can file one there now.
+
 **Still open.** The check resolves the name once, and imapflow and nodemailer resolve it again
 when they connect, so a name whose DNS changes in between could still reach a private address.
 Closing that means connecting to the checked address itself, which is a larger change to both
@@ -8256,3 +8759,38 @@ Tests: `src/components/clients/wiki/__tests__/wiki-board-timeline-peek.test.tsx`
 facts, pointing at a bar, clicking, Open card, Esc, the rail, and a task the viewer can't open.
 `src/server/__tests__/wiki-board.test.ts` covers the criteria in the client's copy, a dev
 task's included, without its notes.
+
+## §434 — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
+
+§428 (item 2) blanked the retainer and the lead value on `GET /api/clients/[slug]`, and §430 gated
+the lead value on Portal's list and the full bank reveal. What this adds, from the same review:
+
+- **The bank summary still went to anyone who could open the client.** The record's `bank` (on
+  file, currency, last four digits of the account) is now in `CLIENT_FINANCIAL_FIELDS`
+  (`src/server/client-financial-fields.ts`), so it is blanked and dropped with the rest.
+- **The blanking lived in one route.** `getDerivedClientDetail` now takes `{ includeFinancials }`
+  and **defaults to false**, so a new caller gets the safe answer. The detail route passes
+  `!viewer || canViewClientFinancials(viewer)` (§428's rule: no identity is a trusted API-key
+  caller) and no longer blanks on its own; it keeps §430's lead check first. MCP `get_client`
+  passes `canViewClientFinancials(user)` (it already put the retainer in its answer only for
+  financial viewers); `list_platforms` and the Starters merge never read these fields and keep the
+  default.
+
+**On the page.** The Retainer block in Edit client (§351) shows only to financial viewers, and the
+payload leaves the retainer out for anyone else; the pending-review checklist's Bank details row is
+left out for them too (it would have said "Not on file"). Everything else already coped with null:
+the Bank details button and modal render only when `bank.onFile`, and the lead card and Lead CRM
+only reach Super Admins.
+
+`src/app/api/clients/__tests__/client-detail-financials.test.ts` drives the real routes and the
+real `getDerivedClientDetail` over a stubbed Prisma: a developer gets nulls, a
+`clients.viewFinancials` holder, a Super Admin and an API key get the figures, a non-financial
+editor's save drops the fields and a financial editor's keeps them, `getDerivedClientDetail` blanks
+by default, and the list blanks `leadValue`. It also covers §430's bank reveal: a non-financial
+manager and a financial viewer without `clients.manage` get 403, no signed-in person gets 401, and
+in each case nothing is decrypted; a financial manager and a Super Admin get the account, and the
+audit entry names them. Checked by putting the old code back: the protective cases fail.
+
+**Not changed.** MCP `update_client` still lets a `clients.manage` holder set the retainer: it is
+an explicit write, not a save that echoes a blanked form. Platform credentials
+(`revealClientPlatform`) are not money and keep their `clients.manage` gate.

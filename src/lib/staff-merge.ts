@@ -114,6 +114,15 @@ export function mergedFields(
   // name is often a first name only ("Hassaan" vs "Hassaan Bin Sajjad").
   if (out.memberId && hasValue(drop.name)) out.name = drop.name;
   if (keep.isDeveloper !== true &&(drop.isDeveloper === true || hasValue(drop.githubHandle))) out.isDeveloper = true;
+  // Nobody manages themselves (§430). If the dropped record was the kept one's manager, the
+  // merge would otherwise point the kept record at itself (the reports move from drop to keep);
+  // and the dropped record's manager can be the kept one. Take the dropped record's own
+  // manager when that is someone else, otherwise none.
+  if (hasValue(keep.id)) {
+    const inherited = hasValue(drop.managerId) && drop.managerId !== keep.id ? drop.managerId : null;
+    if (keep.managerId === drop.id || keep.managerId === keep.id) out.managerId = inherited;
+    else if (out.managerId === keep.id) delete out.managerId;
+  }
   if (keep.archivedAt && !drop.archivedAt) {
     out.archivedAt = null;
     out.archivedById = null;

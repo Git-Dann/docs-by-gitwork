@@ -187,11 +187,25 @@ export function DispatchPanel() {
     open && available !== false && items.length === 0 && (clientSlug !== COMPANY_SLUG || canCompany === true),
   );
 
+  // §430: the answer being streamed. Switching chat (New chat, an earlier chat, another client)
+  // mid-answer used to leave that stream writing into the new chat and `busy` stuck on; now it is
+  // aborted, and any event that still arrives from a stream that isn't this one is dropped.
+  const streamRef = useRef<{ id: number; controller: AbortController } | null>(null);
+  const streamSeq = useRef(0);
+  const stopStream = useCallback(() => {
+    if (!streamRef.current) return;
+    streamRef.current.controller.abort();
+    streamRef.current = null;
+    setBusy(false);
+  }, []);
+  useEffect(() => () => streamRef.current?.controller.abort(), []);
+
   const reset = useCallback(() => {
+    stopStream();
     setConversationId(null);
     setItems([]);
     setSources([]);
-  }, []);
+  }, [stopStream]);
 
   const chooseClient = useCallback(
     (slug: string) => {
@@ -299,6 +313,7 @@ export function DispatchPanel() {
   }, [draft, open]);
 
   async function loadConversation(id: string) {
+    stopStream();
     const res = await apiFetch<{
       id: string;
       client: { slug: string } | null;
@@ -365,6 +380,9 @@ export function DispatchPanel() {
     setPictures([]);
     setPictureError(null);
     setBusy(true);
+    const stream = { id: ++streamSeq.current, controller: new AbortController() };
+    streamRef.current = stream;
+    const live = () => streamRef.current?.id === stream.id;
     const answerKey = nextKey();
     const patchAnswer = (fn: (a: Extract<Item, { type: "answer" }>) => Extract<Item, { type: "answer" }>) =>
       setItems((prev) => prev.map((it) => (it.key === answerKey && it.type === "answer" ? fn(it) : it)));
@@ -384,6 +402,7 @@ export function DispatchPanel() {
           timeZone: browserTimeZone(),
           ...(sending.length ? { images: sending.map((p) => p.url) } : {}),
         }),
+        signal: stream.controller.signal,
       });
       if (!res.ok || !res.body) {
         const data = (await res.json().catch(() => ({}))) as { error?: string };
@@ -394,7 +413,7 @@ export function DispatchPanel() {
       let buffer = "";
       for (;;) {
         const { value, done } = await reader.read();
-        if (done) break;
+        if (done || !live()) break;
         buffer += decoder.decode(value, { stream: true });
         let cut: number;
         while ((cut = buffer.indexOf("\n\n")) !== -1) {
@@ -402,7 +421,7 @@ export function DispatchPanel() {
           buffer = buffer.slice(cut + 2);
           const event = /^event: (.+)$/m.exec(chunk)?.[1];
           const dataLine = /^data: (.*)$/m.exec(chunk)?.[1];
-          if (!event || dataLine === undefined) continue;
+          if (!event || dataLine === undefined || !live()) continue;
           const data = JSON.parse(dataLine) as Record<string, unknown>;
           if (event === "conversation") setConversationId(String(data.id));
           else if (event === "text") patchAnswer((a) => ({ ...a, text: a.text + String(data.delta) }));
@@ -437,7 +456,8 @@ export function DispatchPanel() {
         }
       }
     } catch (err) {
-      setItems((prev) => [...prev, { type: "notice", text: err instanceof Error ? err.message : "Something went wrong.", key: nextKey() }]);
+      // An abort (the chat was switched) is not an error to show in whatever chat is open now.
+      if (live()) setItems((prev) => [...prev, { type: "notice", text: err instanceof Error ? err.message : "Something went wrong.", key: nextKey() }]);
     } finally {
       // An answer that never got any text (only a card, or an error) is dropped, not left blank.
       setItems((prev) =>
@@ -445,7 +465,11 @@ export function DispatchPanel() {
           .filter((it) => !(it.key === answerKey && it.type === "answer" && !it.text.trim()))
           .map((it) => (it.key === answerKey && it.type === "answer" ? { ...it, working: false } : it)),
       );
-      setBusy(false);
+      // A stopped stream already cleared `busy`; a newer one may be running, so leave it alone.
+      if (live()) {
+        streamRef.current = null;
+        setBusy(false);
+      }
     }
   }
 
@@ -1471,7 +1495,15 @@ function ChatItem({
   return (
     <div className="rounded-[10px] border border-[var(--brand-300)] bg-[var(--surface-brand)] p-3">
       <p className="text-[10px] font-semibold uppercase tracking-[0.8px] text-[var(--brand-700)]" style={MONO}>
-        {pending || working ? "Waiting for you" : item.status === "done" ? "Done" : item.status === "cancelled" ? "Cancelled" : "Didn't happen"}
+        {pending || working
+          ? "Waiting for you"
+          : item.status === "done"
+            ? "Done"
+            : item.status === "running"
+              ? "Being carried out"
+              : item.status === "cancelled"
+                ? "Cancelled"
+                : "Didn't happen"}
       </p>
       <p className="mt-1 text-sm font-medium text-[var(--text-1)]">{item.title}</p>
       {item.lines.length > 0 ? (

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { safeRedirectPath } from "@/lib/safe-redirect";
 import { PortalLoginForm } from "@/components/portal/portal-login-form";
 import { PortalFooter } from "@/components/public/portal-footer";
 
@@ -26,7 +27,8 @@ export default async function PortalLoginPage({
 }) {
   const { next } = await searchParams;
   // Only accept internal wiki paths as a post-login destination.
-  const safeNext = next && next.startsWith("/wiki/") ? next : null;
+  // §430: and only a path on this site (no backslashes or control characters either).
+  const safeNext = next && next.startsWith("/wiki/") && safeRedirectPath(next, "") === next ? next : null;
   return (
     <>
       {/* Theme-lock the document itself to the cream so iOS Safari's overscroll /

@@ -29,7 +29,9 @@ function clamp(n: number, min = 0, max = 100): number {
 }
 
 export function evaluateChallenge(input: ChallengeEvalInput): ChallengeEvalResult {
-  const passRate = input.testsTotal > 0 ? (input.testsPassed / input.testsTotal) * 100 : 0;
+  // Clamped (§430): the counts reach here from a candidate's browser, so a rate above 100
+  // (or below 0) is never stored however the caller got its numbers.
+  const passRate = input.testsTotal > 0 ? clamp((input.testsPassed / input.testsTotal) * 100) : 0;
 
   // Delivery under time: full marks if comfortably inside the limit, tapering to
   // 0 as time runs over.

@@ -12,6 +12,7 @@ import { BackstageModal } from "@/components/backstage/modal";
 import { Button } from "@/components/ui/button";
 import type { LeaveRequestDTO, LeaveType } from "@/types/backstage";
 import { defaultCountsToAllowance } from "@/lib/leave-allowance";
+import { localToday } from "@/lib/my-work/views";
 
 const FORM_ID = "backstage-leave-form";
 
@@ -23,7 +24,8 @@ const LEAVE_TYPES: Array<{ value: LeaveType; label: string }> = [
 ];
 
 function todayISO(): string {
-  return new Date().toISOString().slice(0, 10);
+  // §430: the person's own calendar day, not UTC's (which is yesterday before 1am in BST).
+  return localToday();
 }
 
 export function LeaveRequestForm({

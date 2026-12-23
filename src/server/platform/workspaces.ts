@@ -11,6 +11,7 @@
 
 import type { Prisma, WorkspaceBillingStatus } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { newInviteToken } from "@/server/invite-token";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { recordAuditEntry, type AuditAction } from "@/server/audit-log";
 import { DEFAULT_WORKSPACE_SLUG } from "@/server/proposals";
@@ -271,14 +272,18 @@ export async function createBusinessWorkspace(input: {
     stripeSubscriptionId?: string | null;
     billingSeats?: number | null;
   };
-}): Promise<{ id: string; slug: string; modules: string[] }> {
+}, opts: { db?: Prisma.TransactionClient } = {}): Promise<{ id: string; slug: string; modules: string[] }> {
+  // Inside a caller's transaction (a sign-up makes the workspace and its owner together, §430),
+  // the starter templates wait for the caller to seed them after the commit: a failed query
+  // inside a Postgres transaction aborts the rest of it, and seeding is allowed to fail.
+  const db = opts.db ?? prisma;
   // A free slug: the name's, else the name's with -2, -3 …
   let slug = input.baseSlug;
-  for (let n = 2; await prisma.workspace.findUnique({ where: { slug }, select: { id: true } }); n += 1) {
+  for (let n = 2; await db.workspace.findUnique({ where: { slug }, select: { id: true } }); n += 1) {
     slug = `${input.baseSlug}-${n}`;
   }
   const modules = input.modules?.length ? [...input.modules] : [...DEFAULT_BUSINESS_MODULES];
-  const workspace = await prisma.workspace.create({
+  const workspace = await db.workspace.create({
     data: {
       name: input.name,
       slug,
@@ -300,12 +305,18 @@ export async function createBusinessWorkspace(input: {
     },
     select: { id: true, slug: true },
   });
-  // Its own starter templates (§423). A failure here never stops the business being made; the
-  // script `scripts/seed-business-templates.ts` can fill them in later.
+  if (!opts.db) await seedNewBusinessTemplates(workspace);
+  return { ...workspace, modules };
+}
+
+/**
+ * A new business's own starter templates (§423). A failure here never stops the business being
+ * made; the script `scripts/seed-business-templates.ts` can fill them in later.
+ */
+export async function seedNewBusinessTemplates(workspace: { id: string; slug: string }): Promise<void> {
   await seedBusinessTemplates(prisma, workspace.id, { apply: true }).catch((error: unknown) => {
     console.error("[business-templates] seeding failed", workspace.slug, error);
   });
-  return { ...workspace, modules };
 }
 
 /**
@@ -319,6 +330,7 @@ export async function createPlatformBusiness(actorId: string, input: NewBusiness
   const slug = workspace.slug;
   const invite = await prisma.workspaceInvite.create({
     data: {
+      token: newInviteToken(), // §430: random, not the cuid default
       workspaceId: workspace.id,
       invitedById: actorId,
       email: plan.ownerEmail,

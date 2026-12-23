@@ -11,6 +11,7 @@
 import { useCallback } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useToast } from "@/components/ui/toast";
+import { COMMITMENTS_KEY } from "@/hooks/use-commitments";
 import {
   actOnForemanFindings,
   actOnMonitorIncident,
@@ -147,15 +148,19 @@ export function useNeedsYouActions() {
             // My work is the one to-do list (§365); Commitments only suggests.
             await acceptCommitmentToMyWork(action.commitmentId);
             void qc.invalidateQueries({ queryKey: ["my-work"] });
+            // The Commitments page reads the same suggestion (§430).
+            void qc.invalidateQueries({ queryKey: COMMITMENTS_KEY });
             toast.success("Added to My work");
             break;
           case "dismiss-commitment":
             await updateCommitment(action.commitmentId, { state: "dismissed" });
+            void qc.invalidateQueries({ queryKey: COMMITMENTS_KEY });
             // A suggestion can't become a suggestion again, so Undo adds it to the list, as on
             // the Commitments page.
             toast.undo("Dismissed", async () => {
               await acceptCommitmentToMyWork(action.commitmentId);
               void qc.invalidateQueries({ queryKey: ["my-work"] });
+              void qc.invalidateQueries({ queryKey: COMMITMENTS_KEY });
               await refresh();
             }, { description: "Undo adds it to My work instead." });
             break;

@@ -33,6 +33,7 @@ vi.mock("@/server/billing/plans", () => ({
   getLivePlan: vi.fn(async (id: string) => db.tables.plan.rows.find((p) => p.id === id && !p.archivedAt) ?? null),
 }));
 vi.mock("@/server/platform/workspaces", () => ({
+  seedNewBusinessTemplates: vi.fn(async () => undefined),
   createBusinessWorkspace: vi.fn(async (input: { name: string; baseSlug: string; modules: string[] | null; billing: Record<string, unknown> }) => {
     if (made.fail) throw new Error("database is down");
     const b = input.billing;

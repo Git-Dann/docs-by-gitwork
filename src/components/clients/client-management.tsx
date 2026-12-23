@@ -1075,7 +1075,11 @@ export function ClientManagement() {
     [selectableClients, selectedSlugs],
   );
 
+  // §430: Enter while the create is in flight made a second client (and Slack channels). A ref,
+  // not isPending, because the mutation's state lags a render behind a fast second keypress.
+  const creatingClientRef = useRef(false);
   async function handleCreateClient() {
+    if (creatingClientRef.current) return;
     const trimmed = clientName.trim();
     if (!trimmed) { setFormError("Client name is required."); return; }
     if (createExternalChannel && !externalInviteeEmail.trim()) {
@@ -1083,6 +1087,7 @@ export function ClientManagement() {
       return;
     }
     setFormError(null);
+    creatingClientRef.current = true;
     try {
       const result = await createClientMutation.mutateAsync({
         name: trimmed,
@@ -1100,6 +1105,8 @@ export function ClientManagement() {
       router.push(`/app/portal/${result.client.slug}`);
     } catch (mutationError) {
       setFormError((mutationError as Error).message);
+    } finally {
+      creatingClientRef.current = false;
     }
   }
 
@@ -1457,12 +1464,23 @@ function NewOnboardingLinkModal({ onClose }: { onClose: () => void }) {
     return publicLink("onboarding", link.accessToken);
   }, [link, publicLink]);
 
+  // §430: a ref guard so Enter during the request can't mint two links, and a catch so a failure
+  // isn't an unhandled rejection (the message already shows from createMutation.error).
+  const creatingRef = useRef(false);
   const handleCreate = async () => {
-    const result = await createMutation.mutateAsync({
-      label: label.trim() || undefined,
-      formId: formId || undefined,
-    });
-    setLink(result.link);
+    if (creatingRef.current) return;
+    creatingRef.current = true;
+    try {
+      const result = await createMutation.mutateAsync({
+        label: label.trim() || undefined,
+        formId: formId || undefined,
+      });
+      setLink(result.link);
+    } catch {
+      // Shown below the form from createMutation.error.
+    } finally {
+      creatingRef.current = false;
+    }
   };
 
   const handleCopy = async () => {

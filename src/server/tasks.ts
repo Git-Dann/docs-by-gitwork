@@ -32,7 +32,7 @@ import type {
   TaskAttentionDTO,
 } from "@/types/tasks";
 import { TASK_STATUSES, TASK_STATUS_LABELS } from "@/types/tasks";
-import { BoardColumnError, parseBoardColumns } from "@/lib/tasks/board-columns";
+import { BoardColumnError, laneKeyFor, parseBoardColumns, type BoardColumnDef } from "@/lib/tasks/board-columns";
 import { BOARD_LIST_MAX, cardProgress, isProductCard, linkProblem } from "@/lib/tasks/product-cards";
 import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { importRowPatch, planImportRows } from "@/lib/tasks/task-csv";
@@ -417,9 +417,13 @@ export async function assignedClientIds(user: EffectiveUser): Promise<string[]> 
  * have none, so they see nothing rather than everything).
  */
 async function clientScopeWhere(user: EffectiveUser): Promise<Prisma.TaskWhereInput> {
-  if (canSeeAllClients(user)) return { workspaceId: user.workspaceId };
+  // §430: a deleted client is `hidden: true`, and its tasks kept counting in My tasks, the HQ
+  // counts and the standup. Cross-client reads skip it, as the Desk and Needs you already do.
+  // (Every task has a client, so nothing internal is dropped.) A read of one named client
+  // lifts this in listTasks, so that client's own board still opens.
+  if (canSeeAllClients(user)) return { workspaceId: user.workspaceId, client: { hidden: false } };
   const ids = await assignedClientIds(user);
-  return { workspaceId: user.workspaceId, clientId: { in: ids.length ? ids : ["__none__"] } };
+  return { workspaceId: user.workspaceId, clientId: { in: ids.length ? ids : ["__none__"] }, client: { hidden: false } };
 }
 
 /** Throw unless the user may act on this client. */
@@ -498,6 +502,7 @@ export async function listTasks(
     // for a client they aren't assigned to gets nothing.
     await assertClientInScope(user, opts.clientId);
     where.clientId = opts.clientId;
+    delete where.client; // one named client reads its own tasks, hidden or not (§430)
   }
   if (opts.clientIds) {
     // Intersect with the caller's scope, exactly as `clientId` does — a restricted user
@@ -1184,6 +1189,8 @@ export async function updateTask(
       itemType: true,
       productCardId: true,
       flaggedAt: true,
+      blockedReason: true,
+      blockedAt: true,
     },
   });
   if (!existing) throw new ForbiddenError("Task not found");
@@ -1265,10 +1272,17 @@ export async function updateTask(
   if (input.blockedReason !== undefined) {
     const reason = input.blockedReason?.trim() || null;
     data.blockedReason = reason;
-    // Stamp blockedAt when newly blocking; clearing the block wipes the timestamp AND the
+    // Stamp blockedAt only when newly blocking: re-saving a task that was already blocked must
+    // not make it look blocked since just now. Clearing the block wipes the timestamp AND the
     // client's response (fresh slate — no stale reply lingering on an unblocked task).
     if (reason) {
-      data.blockedAt = new Date();
+      if (!existing.blockedAt) data.blockedAt = new Date();
+      // A changed question needs a fresh answer: the client's reply was to the old wording.
+      // The task was blocked all along, so blockedAt stays as it was.
+      if (reason !== (existing.blockedReason?.trim() || null)) {
+        data.blockedResponse = null;
+        data.blockedResponseAt = null;
+      }
     } else {
       data.blockedAt = null;
       data.blockedResponse = null;
@@ -1350,11 +1364,61 @@ export async function updateTask(
   return task;
 }
 
+/** Keys closer than this are treated as equal: no midpoint fits between them. */
+const ORDER_KEY_EPSILON = 1e-6;
+/** The gap between cards when a lane's keys are re-spaced. */
+const ORDER_KEY_SPACING = 1000;
+
+/**
+ * §430: the board drops a card at the midpoint of its neighbours' keys, and new cards take
+ * max + 1 with no lock, so two cards can share a key. A drop between them then asks for that
+ * same key, and the move saved but the card never moved. When the requested key collides with
+ * (or sits within ORDER_KEY_EPSILON of) a card already in the lane, every card in the lane is
+ * given a fresh key, ORDER_KEY_SPACING apart in the board's own order (key, then created), with
+ * the moved card placed before `beforeId` when the board names the card it dropped onto, else
+ * after every card with a lower key. Returns null when the requested key is fine as it is.
+ */
+async function respacedLane(
+  clientId: string,
+  movedId: string,
+  status: TaskStatus,
+  boardColumnId: string | null,
+  columns: readonly BoardColumnDef[],
+  orderKey: number,
+  beforeId: string | null,
+): Promise<{ orderKey: number; others: Array<{ id: string; orderKey: number }> } | null> {
+  // The lane as the board draws it (laneKeyFor): a status's default column also holds the
+  // cards with no column, or one that has since gone.
+  const target = laneKeyFor({ status, boardColumnId }, columns);
+  const inStatus = await prisma.task.findMany({
+    where: { clientId, status, parentId: null, archivedAt: null, id: { not: movedId } },
+    orderBy: [{ orderKey: "asc" }, { createdAt: "asc" }],
+    select: { id: true, orderKey: true, status: true, boardColumnId: true },
+  });
+  const lane = inStatus.filter((t) => laneKeyFor({ status: t.status as TaskStatus, boardColumnId: t.boardColumnId }, columns) === target);
+  return planLaneRespace(lane, movedId, orderKey, beforeId);
+}
+
+/** The pure half of respacedLane: `lane` is the other cards in board order. Exported for tests. */
+export function planLaneRespace(
+  lane: ReadonlyArray<{ id: string; orderKey: number }>,
+  movedId: string,
+  orderKey: number,
+  beforeId: string | null,
+): { orderKey: number; others: Array<{ id: string; orderKey: number }> } | null {
+  if (!lane.some((t) => Math.abs(t.orderKey - orderKey) < ORDER_KEY_EPSILON)) return null;
+  const named = beforeId ? lane.findIndex((t) => t.id === beforeId) : -1;
+  const index = named !== -1 ? named : lane.filter((t) => t.orderKey < orderKey - ORDER_KEY_EPSILON).length;
+  const ids = [...lane.slice(0, index).map((t) => t.id), movedId, ...lane.slice(index).map((t) => t.id)];
+  const keyed = ids.map((tid, i) => ({ id: tid, orderKey: (i + 1) * ORDER_KEY_SPACING }));
+  return { orderKey: keyed[index].orderKey, others: keyed.filter((k) => k.id !== movedId) };
+}
+
 /** Drag move: set status + fractional order key, stamping timestamps. */
 export async function moveTask(
   user: EffectiveUser,
   id: string,
-  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null },
+  input: { status: TaskStatus; orderKey: number; boardColumnId?: string | null; beforeId?: string | null },
 ): Promise<TaskDTO> {
   const existing = await prisma.task.findFirst({
     where: { id, workspaceId: user.workspaceId },
@@ -1364,23 +1428,26 @@ export async function moveTask(
   await assertClientInScope(user, existing.clientId);
 
   // Only a column this client has, inside the status being moved to.
-  const column = input.boardColumnId
-    ? parseBoardColumns(existing.client.taskBoardColumns).find((c) => c.id === input.boardColumnId)
-    : undefined;
+  const columns = parseBoardColumns(existing.client.taskBoardColumns);
+  const column = input.boardColumnId ? columns.find((c) => c.id === input.boardColumnId) : undefined;
   if (input.boardColumnId && (!column || column.stage !== input.status)) {
     throw new BoardColumnError("That column isn't on this board any more. Refresh and try again.");
   }
 
-  const row = await prisma.task.update({
-    where: { id },
-    data: {
-      status: input.status,
-      orderKey: input.orderKey,
-      ...statusTimestamps(existing.status as TaskStatus, input.status, existing),
-      boardColumnId: column?.id ?? null,
-    },
-    include: taskInclude,
-  });
+  const data = {
+    status: input.status,
+    ...statusTimestamps(existing.status as TaskStatus, input.status, existing),
+    boardColumnId: column?.id ?? null,
+  };
+  const respaced = await respacedLane(existing.clientId, id, input.status, column?.id ?? null, columns, input.orderKey, input.beforeId ?? null);
+  const row = respaced
+    ? (
+        await prisma.$transaction([
+          ...respaced.others.map((o) => prisma.task.update({ where: { id: o.id }, data: { orderKey: o.orderKey }, select: { id: true } })),
+          prisma.task.update({ where: { id }, data: { ...data, orderKey: respaced.orderKey }, include: taskInclude }),
+        ])
+      ).at(-1) as TaskRow
+    : await prisma.task.update({ where: { id }, data: { ...data, orderKey: input.orderKey }, include: taskInclude });
 
   if (input.status !== existing.status) {
     const recipients = row.assignees.map((a) => a.id).filter((aid) => aid !== user.id);

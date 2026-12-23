@@ -237,12 +237,33 @@ export const WikiPageEditor = forwardRef<WikiPageEditorHandle, Props>(
       }, 2500);
     }, [onSave, title, onSaved]);
 
-    useEffect(
-      () => () => {
-        if (autoSaveTimer.current) clearTimeout(autoSaveTimer.current);
-      },
-      [],
-    );
+    // §430: leaving the page must not drop an edit still waiting for its 2.5s auto-save. The
+    // workspace keys this editor by section, so switching section unmounts it; that used to just
+    // cancel the timer. Flush instead (on unmount and on pagehide), through refs so the cleanup
+    // sees the latest onSave/title rather than the first render's.
+    const flushRef = useRef<() => void>(() => {});
+    flushRef.current = () => {
+      if (autoSaveTimer.current) {
+        clearTimeout(autoSaveTimer.current);
+        autoSaveTimer.current = null;
+      }
+      if (readOnly) return;
+      const current = editContentRef.current;
+      if (current === lastSaved.current.content) return;
+      lastSaved.current = { content: current };
+      void onSave(title, current).catch(() => {
+        // Best effort: the page is going away, so there's nowhere left to show the error.
+      });
+    };
+
+    useEffect(() => {
+      const onPageHide = () => flushRef.current();
+      window.addEventListener("pagehide", onPageHide);
+      return () => {
+        window.removeEventListener("pagehide", onPageHide);
+        flushRef.current();
+      };
+    }, []);
 
     // Expose save() to parent via ref
     useImperativeHandle(

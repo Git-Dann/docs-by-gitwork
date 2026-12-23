@@ -188,13 +188,19 @@ export function TaskBoard({
     else orderKey = 1;
 
     const currentKey = merged.find((t) => t.id === id)?.orderKey;
-    if (laneByTaskId.get(id) === target.key && currentKey === orderKey) return; // no change
+    // No change, unless a neighbour shares the key: then the server re-spaces the lane (§430).
+    if (laneByTaskId.get(id) === target.key && currentKey === orderKey && before !== orderKey && after !== orderKey) return;
 
     const next: Override = { status: target.stage, orderKey, boardColumnId: target.columnId };
     setOverrides((prev) => ({ ...prev, [id]: next }));
     setSavingIds((prev) => new Set(prev).add(id));
     try {
-      await move.mutateAsync({ id, ...next });
+      const saved = await move.mutateAsync({ id, ...next, beforeId: index < col.length ? col[index].id : null });
+      // The server re-spaces the lane when two cards share a key (§430), so the saved key can
+      // differ from ours; follow it, or the override would never match the refetch and stick.
+      if (saved && saved.orderKey !== orderKey) {
+        setOverrides((prev) => ({ ...prev, [id]: { ...next, orderKey: saved.orderKey } }));
+      }
       // The override is pruned by the effect above once the refetch reflects it.
     } catch {
       // Roll back on failure.

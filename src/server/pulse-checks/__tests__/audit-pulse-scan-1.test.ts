@@ -4,6 +4,7 @@ import {
   hasAnalyticsSignal,
   hasAuthEntryLink,
   hasAppleAppStoreLink,
+  linkedHosts,
   hasAnnualBillingSignal,
 } from "@/server/pulse-scan";
 
@@ -93,6 +94,20 @@ describe("apple_app_store — badges behind deep-link shorteners", () => {
 
   it("still detects a direct apps.apple.com link", () => {
     expect(hasAppleAppStoreLink(`<a href="https://apps.apple.com/us/app/github/id1477376905">iOS</a>`)).toBe(true);
+  });
+
+  // §430: the host is compared whole, not found anywhere in the page.
+  it("detects the store host in every link form a page uses", () => {
+    expect(hasAppleAppStoreLink(`<a href="//itunes.apple.com/gb/app/id1">iOS</a>`)).toBe(true);
+    expect(hasAppleAppStoreLink(`<script>{"url":"https:\\/\\/apps.apple.com\\/app\\/id1"}</script>`)).toBe(true);
+    expect(hasAppleAppStoreLink(`<a href="https://t.example/r?u=https%3A%2F%2Fapps.apple.com%2Fapp%2Fid1">iOS</a>`)).toBe(true);
+    expect(hasAppleAppStoreLink(`<a href="HTTPS://APPS.APPLE.COM/app/id1">iOS</a>`)).toBe(true);
+  });
+
+  it("does not take a look-alike host for the App Store", () => {
+    expect(hasAppleAppStoreLink(`<a href="https://apps.apple.com.evil.example/app/id1">x</a>`)).toBe(false);
+    expect(hasAppleAppStoreLink(`<a href="https://notapps.apple.com/app/id1">x</a>`)).toBe(false);
+    expect(linkedHosts(`<a href="https://a.example/x"></a><img src="//cdn.example./i.png">`)).toEqual(new Set(["a.example", "cdn.example"]));
   });
 
   it("stays negative for a developer-platform homepage with no store link (expo.dev)", () => {

@@ -90,6 +90,22 @@ export async function handleDeskCommand(args: {
   const trimmed = (args.text ?? "").trim();
   if (!trimmed) return USAGE;
 
+  // §430: the caller must be an active Foundry member of this workspace before anything is
+  // written, whoever it's for. Only the self path used to look the caller up, so anyone in the
+  // Slack workspace (a Slack Connect guest, a leaver) could add to a teammate's My work.
+  const callerEmail = args.botToken && args.callerSlackId
+    ? await slackUserEmail(args.botToken, args.callerSlackId)
+    : null;
+  if (!callerEmail) return "Couldn't match your Slack account to Foundry.";
+  const caller = await prisma.user.findFirst({
+    where: {
+      email: { equals: callerEmail, mode: "insensitive" },
+      memberships: { some: { workspaceId: args.workspaceId, ...ACTIVE_MEMBER } },
+    },
+    select: { id: true },
+  });
+  if (!caller) return "Your Slack account isn't linked to an active Foundry account, so /desk can't add anything.";
+
   const roster = await deskRosterFor(args.workspaceId);
   let targetEmail: string | null = null;
   let body = "";
@@ -129,10 +145,7 @@ export async function handleDeskCommand(args: {
       // 3. No teammate named → it's for the caller.
       isSelf = true;
       body = trimmed;
-      targetEmail = args.botToken && args.callerSlackId
-        ? await slackUserEmail(args.botToken, args.callerSlackId)
-        : null;
-      if (!targetEmail) return "Couldn't match your Slack account to Foundry.";
+      targetEmail = callerEmail;
     }
   }
 
@@ -141,7 +154,8 @@ export async function handleDeskCommand(args: {
   const target = await prisma.user.findFirst({
     where: {
       email: { equals: targetEmail, mode: "insensitive" },
-      memberships: { some: { workspaceId: args.workspaceId } },
+      // §430: an archived member (a leaver) gets nothing added to their My work.
+      memberships: { some: { workspaceId: args.workspaceId, ...ACTIVE_MEMBER } },
     },
     select: { id: true, name: true, email: true },
   });

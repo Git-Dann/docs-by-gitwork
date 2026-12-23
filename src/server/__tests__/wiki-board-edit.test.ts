@@ -808,3 +808,19 @@ describe("hiding a card from the Plan (§214)", () => {
     expect(spies.dispatch).not.toHaveBeenCalled();
   });
 });
+
+describe("updateBoardCard keeps metadata written meanwhile (§430)", () => {
+  it("a Plan hide that lands before the edit takes the lock survives the edit", async () => {
+    // The advisory lock is taken inside the transaction; a hide committed just before it is
+    // exactly the write the old code overwrote with the metadata it read up front.
+    spies.lock.mockImplementationOnce(async () => {
+      const row = db.tasks.find((t) => t.id === "card")!;
+      row.metadata = { ...((row.metadata as Row | null) ?? {}), planHiddenAt: "2026-12-22T10:00:00.000Z" };
+      return 1;
+    });
+    await updateBoardCard(client, "card", { title: "Bags, renamed" });
+    const row = db.tasks.find((t) => t.id === "card")!;
+    expect(row.title).toBe("Bags, renamed");
+    expect((row.metadata as Row).planHiddenAt).toBe("2026-12-22T10:00:00.000Z");
+  });
+});

@@ -62,6 +62,19 @@ function errorPage(message: string, status = 400) {
   );
 }
 
+/** A POST whose Origin (or Sec-Fetch-Site) says it came from another site (§430). */
+function isCrossSitePost(request: Request): boolean {
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (fetchSite && fetchSite !== "same-origin" && fetchSite !== "none") return true;
+  const origin = request.headers.get("origin");
+  if (origin === null) return false;
+  try {
+    return new URL(origin).origin !== new URL(originFrom(request)).origin;
+  } catch {
+    return true; // "null" (an opaque origin) or garbage: not our page.
+  }
+}
+
 function escapeHtml(s: string): string {
   return s.replace(/[&<>"']/g, (c) => ({
     "&": "&amp;",
@@ -208,6 +221,12 @@ export async function POST(request: Request) {
     throw e;
   }
 
+  // §430: the consent POST is a state-changing form submit. Refuse one sent from another
+  // site (the browser always sends Origin on a cross-site POST, and Sec-Fetch-Site when it
+  // supports it). A missing Origin is allowed for older browsers; the session cookie is
+  // SameSite=Lax, so a cross-site POST would not carry it anyway.
+  if (isCrossSitePost(request)) return errorPage("This request did not come from Foundry's consent screen.", 403);
+
   const form = await request.formData();
   const raw: Partial<Params> = {
     responseType: (form.get("response_type") as string | null) ?? "",
@@ -218,7 +237,9 @@ export async function POST(request: Request) {
     codeChallenge: (form.get("code_challenge") as string | null) ?? "",
     codeChallengeMethod: (form.get("code_challenge_method") as string | null) ?? "",
   };
-  const decision = (form.get("decision") as string | null) ?? "approve";
+  // §430: approve only when the Approve button was pressed; anything else (a missing field
+  // included) is a denial. This used to default to "approve".
+  const decision = form.get("decision") === "approve" ? "approve" : "deny";
 
   const v = await validateParams(raw);
   if (!v.ok) {

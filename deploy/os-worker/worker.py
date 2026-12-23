@@ -26,10 +26,14 @@ POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "30"))
 DIARIZE = os.environ.get("DIARIZE", "1") == "1"
 
 
-def call(method, path, body=None, raw=False):
+def call(method, path, body=None, raw=False, claim_token=None):
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(f"{FOUNDRY_URL}/api/os/v1/worker{path}", data=data, method=method)
     req.add_header("Authorization", f"Bearer {SECRET}")
+    if claim_token:
+        # §430: names the claim this call belongs to, so a call from a claim that was taken
+        # over (older than 3 hours) is refused instead of overwriting the newer work.
+        req.add_header("X-Foundry-OS-Claim", claim_token)
     if data is not None:
         req.add_header("Content-Type", "application/json")
     with urllib.request.urlopen(req, timeout=300) as res:
@@ -37,11 +41,11 @@ def call(method, path, body=None, raw=False):
     return payload if raw else json.loads(payload or b"{}")
 
 
-def join_segments(upload_id, segments, out_path):
+def join_segments(upload_id, segments, out_path, claim_token=None):
     """Concatenate the PCM of every segment into one WAV (all segments share one format)."""
     params, frames = None, []
     for seg in sorted(segments, key=lambda s: s["index"]):
-        data = call("GET", f"/uploads/{upload_id}/segments/{seg['index']}", raw=True)
+        data = call("GET", f"/uploads/{upload_id}/segments/{seg['index']}", raw=True, claim_token=claim_token)
         with tempfile.NamedTemporaryFile(suffix=".wav") as tmp:
             tmp.write(data)
             tmp.flush()
@@ -113,15 +117,16 @@ def diarize(wav_path):
 
 def process(claim):
     upload_id = claim["uploadId"]
+    token = claim.get("claimToken")
     with tempfile.TemporaryDirectory() as tmp:
         wav = os.path.join(tmp, "audio.wav")
-        join_segments(upload_id, claim["segments"], wav)
+        join_segments(upload_id, claim["segments"], wav, token)
         t0 = time.time()
         segments, language = transcribe(wav)
         turns = diarize(wav)
         with wave.open(wav, "rb") as w:
             audio_s = w.getnframes() / w.getframerate()
-        res = call("POST", f"/uploads/{upload_id}/transcript", {"language": language, "segments": segments, "turns": turns})
+        res = call("POST", f"/uploads/{upload_id}/transcript", {"language": language, "segments": segments, "turns": turns}, claim_token=token)
         took = time.time() - t0
         print(f"[os-worker] {upload_id}: {audio_s:.0f}s audio in {took:.0f}s (x{took / max(audio_s, 1):.2f}), {res.get('lines')} lines", flush=True)
 
@@ -148,7 +153,7 @@ def main():
             # Type only: a message could carry transcript text.
             print(f"[os-worker] {claim['uploadId']} failed: {type(e).__name__}", flush=True)
             try:
-                call("POST", f"/uploads/{claim['uploadId']}/fail", {"error": f"Transcription failed ({type(e).__name__})."})
+                call("POST", f"/uploads/{claim['uploadId']}/fail", {"error": f"Transcription failed ({type(e).__name__})."}, claim_token=claim.get("claimToken"))
             except Exception:
                 pass
 

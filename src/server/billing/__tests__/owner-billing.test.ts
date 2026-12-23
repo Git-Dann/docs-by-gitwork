@@ -12,6 +12,8 @@ const stripe = vi.hoisted(() => ({
   on: true,
   sessions: [] as Array<Record<string, unknown>>,
   updates: [] as Array<{ id: string; patch: Record<string, unknown> }>,
+  open: [] as Array<{ id: string; metadata?: Record<string, unknown> }>,
+  expired: [] as string[],
 }));
 
 vi.mock("@/server/proposals", () => ({ DEFAULT_WORKSPACE_SLUG: "gitwork" }));
@@ -33,6 +35,11 @@ vi.mock("@/server/billing/stripe", () => ({
     stripe.updates.push({ id, patch });
   }),
   updateSubscriptionQuantity: vi.fn(async () => undefined),
+  SIGNUP_CHECKOUT_KIND: "signup",
+  listOpenCheckoutSessions: vi.fn(async () => stripe.open),
+  expireCheckoutSession: vi.fn(async (id: string) => {
+    stripe.expired.push(id);
+  }),
 }));
 vi.mock("@/lib/prisma", async () => {
   const { makeTable } = await import("./fake-db");
@@ -52,6 +59,8 @@ beforeEach(() => {
   stripe.on = true;
   stripe.sessions = [];
   stripe.updates = [];
+  stripe.open = [];
+  stripe.expired = [];
   t().plan.rows.push(
     { id: "plan-team", name: "Team", priceModel: "PER_SEAT", seatLimit: null, stripePriceId: "price_Team01", public: true, archivedAt: null, modules: [] },
     { id: "plan-small", name: "Small", priceModel: "PER_SEAT", seatLimit: 2, stripePriceId: "price_Small1", public: true, archivedAt: null, modules: [] },
@@ -65,6 +74,19 @@ beforeEach(() => {
 });
 
 describe("choosing a plan", () => {
+  it("closes the business's earlier open Checkout first, so two can't both be paid (§430)", async () => {
+    Object.assign(ws("w-acme"), { stripeCustomerId: "cus_Acme" });
+    stripe.open = [
+      { id: "cs_old", metadata: { workspaceId: "w-acme" } },
+      { id: "cs_signup", metadata: { kind: "signup" } },
+      { id: "cs_other", metadata: { workspaceId: "w-other" } },
+    ];
+    await startCheckout(owner(), { planId: "plan-team", seats: 3 });
+    expect(stripe.expired).toEqual(["cs_old"]);
+    expect(stripe.sessions).toHaveLength(1);
+  });
+
+
   it("opens Checkout for a public plan, never with fewer seats than the team", async () => {
     await startCheckout(owner(), { planId: "plan-team", seats: 1 });
     expect(stripe.sessions[0]).toMatchObject({ workspaceId: "w-acme", customerId: "cus_New000001", priceId: "price_Team01", quantity: 3, planId: "plan-team" });

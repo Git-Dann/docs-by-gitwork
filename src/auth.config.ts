@@ -1,4 +1,5 @@
 import type { NextAuthConfig } from "next-auth";
+import { sameOriginRedirect } from "@/lib/safe-redirect";
 
 // Edge-safe config — no Prisma, used by middleware
 const REMEMBER_ME_MAX_AGE = 30 * 24 * 60 * 60; // 30 days
@@ -37,30 +38,23 @@ export const authConfig = {
       // Reject pre-migration sessions so existing JWTs don't leak across users via the
       // workspace-shared Google token path. Returning false here triggers a redirect to
       // /login; the next sign-in stamps the token with the current SESSION_VERSION.
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const tokenVersion = (auth?.user as any)?.sessionVersion;
+      const tokenVersion = auth?.user?.sessionVersion;
       if (tokenVersion !== SESSION_VERSION) return false;
       return true;
     },
     redirect({ url, baseUrl }) {
-      // Honor internal callbackUrls (relative paths or same origin)
-      if (url.startsWith("/")) return `${baseUrl}${url}`;
-      if (url.startsWith(baseUrl)) return url;
-      // Everything else — land on the dashboard
-      return `${baseUrl}/app`;
+      // Honor internal callbackUrls (relative paths or the exact same origin). §430: this was a
+      // `startsWith(baseUrl)` prefix check, which `https://<host>.evil.com` and `https://<host>@evil.com` pass.
+      return sameOriginRedirect(url, baseUrl);
     },
     jwt({ token, user }) {
       if (user) {
         token.id = user.id;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        token.role = (user as any).role;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        token.permissions = (user as any).permissions;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        token.remember = (user as any).remember ?? false;
+        token.role = user.role;
+        token.permissions = user.permissions;
+        token.remember = user.remember ?? false;
         // Shorten expiry when "remember me" is not checked
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        if (!(user as any).remember) {
+        if (!user.remember) {
           token.exp = Math.floor(Date.now() / 1000) + SESSION_MAX_AGE;
         }
       }
@@ -77,8 +71,7 @@ export const authConfig = {
         // Carried, not yet trusted: requests are still scoped by the old lookup and this is
         // only compared against it (src/server/auth/request-workspace.ts).
         session.user.workspaceId = (token.workspaceId as string | null | undefined) ?? null;
-        // eslint-disable-next-line @typescript-eslint/no-explicit-any
-        (session.user as any).sessionVersion = token.sessionVersion;
+        session.user.sessionVersion = token.sessionVersion as number | undefined;
       }
       return session;
     },

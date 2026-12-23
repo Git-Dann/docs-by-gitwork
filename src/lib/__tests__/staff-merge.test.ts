@@ -102,6 +102,16 @@ describe("mergedFields", () => {
     expect(out.isDeveloper).toBe(true);
   });
 
+  it("never leaves the kept record managing itself (§430)", () => {
+    // The dropped record's manager was the kept one.
+    expect(mergedFields({ ...keep, id: "k", managerId: null }, { ...drop, id: "d", managerId: "k" }).managerId).toBeUndefined();
+    // The dropped record managed the kept one: the reports move to keep, so keep takes drop's own manager.
+    expect(mergedFields({ ...keep, id: "k", managerId: "d" }, { ...drop, id: "d", managerId: "boss" }).managerId).toBe("boss");
+    expect(mergedFields({ ...keep, id: "k", managerId: "d" }, { ...drop, id: "d", managerId: null }).managerId).toBeNull();
+    // An ordinary fill is unchanged.
+    expect(mergedFields({ ...keep, id: "k", managerId: null }, { ...drop, id: "d", managerId: "boss" }).managerId).toBe("boss");
+  });
+
   it("stays on the active roster unless both were archived", () => {
     expect(mergedFields({ ...keep, archivedAt: new Date() }, drop)).toMatchObject({ archivedAt: null, archivedById: null });
     expect(mergedFields({ ...keep, archivedAt: new Date() }, { ...drop, archivedAt: new Date() }).archivedAt).toBeUndefined();

@@ -19,7 +19,7 @@ import { prisma } from "@/lib/prisma";
 import { ensureBaseRecords } from "@/server/bootstrap";
 import { assertClientAccessBySlug } from "@/server/client-assignments";
 import { ForbiddenError, getEffectiveUserOrNull, type EffectiveUser } from "@/server/auth/effective-user";
-import { resolvePublicWiki } from "@/server/wiki";
+import { resolvePublicWikiTarget } from "@/server/wiki";
 import { wikiStaffViewer } from "@/server/wiki-board-access";
 import { resolveWikiAccessUser, wikiAccessCookieName } from "@/server/wiki-access";
 import { assertWithinRateLimit, clientIpFrom } from "@/server/rate-limit";
@@ -69,9 +69,11 @@ export async function resolveChangelogApprover(
   req: NextRequest,
   token: string,
 ): Promise<{ ok: true; wikiId: string; name: string } | { ok: false; reason: ChangelogApproverFailure }> {
-  const resolved = await resolvePublicWiki(token);
-  if (!resolved) return { ok: false, reason: "not_found" };
-  const { wiki, onlySection } = resolved;
+  // The token's wiki without building it: same rules as resolvePublicWiki (§430).
+  const target = await resolvePublicWikiTarget(token);
+  if (!target) return { ok: false, reason: "not_found" };
+  const { onlySection } = target;
+  const wiki = { id: target.wikiId };
   if (onlySection && onlySection !== "changelog") return { ok: false, reason: "wrong_section" };
 
   const clientUser = await resolveWikiAccessUser(wiki.id, req.cookies.get(wikiAccessCookieName(wiki.id))?.value);

@@ -1,5 +1,5 @@
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { requireAuthedUser } from "@/server/auth/effective-user";
+import { assertInternal, requireAuthedUser } from "@/server/auth/effective-user";
 import { getTeamCalendarEvents } from "@/server/backstage-gcal";
 
 export const dynamic = "force-dynamic";
@@ -9,6 +9,8 @@ export const dynamic = "force-dynamic";
 export async function GET(req: Request) {
   try {
     const user = await requireAuthedUser(req);
+    // §430: the team's leave, absences and calendars are internal; an external role (guest, client) is refused.
+    assertInternal(user);
     const url = new URL(req.url);
     const now = new Date();
     const year = Number(url.searchParams.get("year") ?? now.getUTCFullYear());

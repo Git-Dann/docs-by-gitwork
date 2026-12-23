@@ -2,11 +2,11 @@
 // into the contract's { error } body with its status.
 
 import { apiError, fromError } from "@/lib/api-response";
-import { validateOsBearer, type OsActor } from "@/server/os/auth";
+import { osConnectionLive, validateOsBearer, type OsActor } from "@/server/os/auth";
 import { OsIngestError } from "@/server/os/ingest";
 import { isWorker } from "@/server/os/worker";
 import { validateHostBearer, type AgentHostActor } from "@/server/os/agent";
-import { assertRequestUsable, loadWorkspaceGateState } from "@/server/workspaces/gate";
+import { assertRequestUsable, assertWorkspaceUsable, loadWorkspaceGateState } from "@/server/workspaces/gate";
 
 export async function withOsActor(request: Request, run: (actor: OsActor) => Promise<Response>): Promise<Response> {
   try {
@@ -41,7 +41,10 @@ export async function withOsWorker(request: Request, run: () => Promise<Response
 export async function withAgentHost(request: Request, run: (host: AgentHostActor) => Promise<Response>): Promise<Response> {
   try {
     const host = await validateHostBearer(request);
-    if (!host) return apiError("Unknown or revoked host token.", 401);
+    if (!host || !(await osConnectionLive(host.userId, host.workspaceId))) return apiError("Unknown or revoked host token.", 401);
+    // The workspace gate (§368, §430): a suspended business's hosts are refused. "read", because
+    // a host's heartbeat and results carry no business data; a read-only business keeps them.
+    await assertWorkspaceUsable(host.workspaceId, { use: "read", forApp: true });
     return await run(host);
   } catch (error) {
     if (error instanceof OsIngestError) return apiError(error.message, error.status);

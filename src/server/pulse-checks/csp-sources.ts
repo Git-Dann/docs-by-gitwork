@@ -113,3 +113,44 @@ export function restrictsFraming(sources: string[]): boolean {
 export function permissiveSources(sources: string[]): string[] {
   return sources.filter(permitsEveryOrigin);
 }
+
+/**
+ * The policies in one Content-Security-Policy header value (§430).
+ *
+ * A response that sends the header twice reaches us as ONE string joined with ", "
+ * (Fetch's header-combining rule), and a comma is the CSP policy separator. Reading
+ * `default-src 'self', frame-ancestors 'none'` as one policy swallowed the second
+ * policy's `frame-ancestors` into `default-src`'s source list, so a page that refused
+ * every framer was WARNed as having no frame-ancestors at all.
+ */
+export function splitCspPolicies(header: string): string[] {
+  return header.split(",").map((policy) => policy.trim()).filter(Boolean);
+}
+
+/**
+ * The `frame-ancestors` source list of every enforced policy in the header that sets
+ * one (first occurrence within a policy wins, per CSP's "parse a serialized policy").
+ * Every enforced policy is applied, so framing is restricted when ANY of these lists
+ * restricts it: test with `.some(restrictsFraming)`.
+ */
+export function frameAncestorsSourceLists(header: string): string[][] {
+  const lists: string[][] = [];
+  for (const policy of splitCspPolicies(header)) {
+    for (const segment of policy.split(";")) {
+      const parts = segment.trim().split(/\s+/).filter(Boolean);
+      if (parts[0]?.toLowerCase() !== "frame-ancestors") continue;
+      lists.push(parts.slice(1));
+      break;
+    }
+  }
+  return lists;
+}
+
+/**
+ * The one list a verdict should describe: the first that restricts framing (any
+ * restricting policy blocks a foreign framer), else the first present, else undefined.
+ */
+export function effectiveFrameAncestors(header: string): string[] | undefined {
+  const lists = frameAncestorsSourceLists(header);
+  return lists.find(restrictsFraming) ?? lists[0];
+}

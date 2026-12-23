@@ -91,7 +91,9 @@ async function askClaude({ question, apiKey, model, signal }: AskArgs): Promise<
       },
       { signal },
     );
-    usage.inputTokens += res.usage.input_tokens ?? 0;
+    // inputTokens includes cache reads for every provider (see TokenUsage); Anthropic reports
+    // them separately, so add them back or estimateCostUsd under-costs the call.
+    usage.inputTokens += (res.usage.input_tokens ?? 0) + (res.usage.cache_read_input_tokens ?? 0);
     usage.outputTokens += res.usage.output_tokens ?? 0;
     usage.cachedInputTokens += res.usage.cache_read_input_tokens ?? 0;
     usage.cacheWriteTokens += res.usage.cache_creation_input_tokens ?? 0;

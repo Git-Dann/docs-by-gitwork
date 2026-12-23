@@ -10,6 +10,7 @@ import {
   findLibraryVersions,
   findPageSecrets,
   runSecurityExtended,
+  TAKEOVER_PROVIDERS,
 } from "../security-extended";
 import type { ExtendedCheckContext } from "../_types";
 
@@ -203,5 +204,26 @@ describe("runSecurityExtended — the six checks end to end", () => {
     vi.stubGlobal("fetch", doh({ "app.acme.test:SOA": { data: ["ns.acme.test. hostmaster.acme.test. 1 2 3 4 5"] }, "app.acme.test:DS": { data: ["2371 13 2 ABCDEF"] } }));
     const checks = await runSecurityExtended(context(`<div class="cf-turnstile"></div>`));
     expect(find(checks, "bot_protection_present")?.status).toBe("PASS");
+  });
+});
+
+// §430: the S3 host pattern was exponential on a run of hyphens; it is linear now and names the
+// same hosts.
+describe("the S3 takeover host pattern", () => {
+  const s3 = TAKEOVER_PROVIDERS.find((p) => p.name === "Amazon S3")!.host;
+  it.each([
+    "s3.amazonaws.com", "bucket.s3.amazonaws.com.", "bucket.s3.us-east-1.amazonaws.com",
+    "bucket.s3-website-us-east-1.amazonaws.com", "bucket.s3.dualstack.eu-west-2.amazonaws.com",
+    "s3-external-1.amazonaws.com", "BUCKET.S3-WEBSITE.EU-WEST-1.AMAZONAWS.COM",
+  ])("matches %s", (host) => expect(s3.test(host)).toBe(true));
+  it.each(["mys3.amazonaws.com", "s3.amazonaws.com.evil.test", "s3..amazonaws.com", "s3-.amazonaws.com", "ec2.amazonaws.com"])(
+    "does not match %s",
+    (host) => expect(s3.test(host)).toBe(false),
+  );
+  it("answers fast on a long run of hyphens", () => {
+    const t = performance.now();
+    expect(s3.test("s3" + "-".repeat(50_000) + "!")).toBe(false);
+    expect(s3.test("s3" + "-a".repeat(50_000) + ".amazonaws.co")).toBe(false);
+    expect(performance.now() - t).toBeLessThan(500);
   });
 });

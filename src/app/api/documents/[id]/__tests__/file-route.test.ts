@@ -37,7 +37,8 @@ describe("the file route is gated", () => {
     const put = handler("PUT");
     expect(put).toContain("canManageDocs");
     // Order matters: the permission check must precede the body read and the update.
-    expect(put.indexOf("canManageDocs")).toBeLessThan(put.indexOf("prisma.document.update"));
+    expect(put.indexOf("document.update(")).toBeGreaterThan(-1);
+    expect(put.indexOf("canManageDocs")).toBeLessThan(put.indexOf("document.update("));
   });
 
   it("does not require manage rights to READ", () => {
@@ -92,5 +93,41 @@ describe("the columns exist and are nullable", () => {
     // revert rather than a migration, and a column nobody guards is a column that drifts out.
     expect(schema).toMatch(/pressDoc\s+Bytes\?/);
     expect(schema).toMatch(/gridDoc\s+Json\?/);
+  });
+});
+
+describe("a save can't silently overwrite someone else's (§430)", () => {
+  it("GET hands out the stored file's version", () => {
+    expect(handler("GET")).toContain("pressVersion(");
+    expect(route).toContain('"X-Press-Version"');
+  });
+
+  it("PUT honours If-Match under a row lock and answers 409 when stale", () => {
+    const put = handler("PUT");
+    expect(put).toContain('headers.get("if-match")');
+    expect(put).toContain("FOR UPDATE");
+    expect(put).toContain("409");
+  });
+
+  it("PUT refuses a signed or out-for-signature document before writing", () => {
+    const put = handler("PUT");
+    expect(put).toContain("pressEditLock(");
+    expect(put).toContain("423");
+    expect(put.indexOf("pressEditLock(")).toBeLessThan(put.indexOf("document.update("));
+  });
+
+  it("PUT checks the zip really is a Word document, and the declared size before buffering", () => {
+    const put = handler("PUT");
+    expect(put).toContain("isDocx(bytes)");
+    expect(put.indexOf('headers.get("content-length")')).toBeLessThan(put.indexOf("request.arrayBuffer()"));
+  });
+});
+
+describe("the cover route follows the same lock (§430)", () => {
+  const cover = readFileSync(join(root, "src/app/api/documents/[id]/cover/route.ts"), "utf8");
+  it("refuses a locked document and returns the new version", () => {
+    expect(cover).toContain("pressEditLock(");
+    expect(cover).toContain("423");
+    expect(cover).toContain('"X-Press-Version"');
   });
 });

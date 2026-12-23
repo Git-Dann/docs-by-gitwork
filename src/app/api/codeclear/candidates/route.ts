@@ -9,6 +9,7 @@ import {
   assertCan,
   canManageCode,
   canViewRates,
+  canViewStaff,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
 import {
@@ -48,10 +49,13 @@ function buildCandidateOrderBy(
 
 export async function GET(request: NextRequest) {
   try {
+    // §430: the same rule as the /app/staff page (the `codeclear` module in MODULE_PATHS).
+    // Without it any member, a GUEST included, read every Staff record with notes and analysis.
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canViewStaff, "view Staff");
     const workspace = { id: await workspaceIdForRequest(request) };
     // Field gate: blank candidate rates for users without `code.viewRates`.
     // A trusted API_KEY-only call (no user identity) keeps full visibility.
-    const user = await getEffectiveUserOrNull(request);
     const showRates = user ? canViewRates(user) : true;
     const searchParams = request.nextUrl.searchParams;
     const page = parsePositiveInt(searchParams.get("page"), 1);

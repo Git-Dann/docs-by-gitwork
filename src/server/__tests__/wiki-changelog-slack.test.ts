@@ -22,7 +22,9 @@ vi.mock("@/lib/prisma", () => ({
 
 import {
   CHANGELOG_PING_WINDOW_MS,
+  changelogApprovedText,
   changelogPendingText,
+  newRequestsText,
   notifyClientSlackChangelogApproved,
   notifyClientSlackChangelogPending,
   platformList,
@@ -101,5 +103,22 @@ describe("wording", () => {
   });
   it("a one-platform version reads as before plus its platform", () => {
     expect(changelogPendingText("Wedge", [ping("a", "WEB")])).toContain("added for Web —");
+  });
+});
+
+describe("client-written text is escaped for Slack mrkdwn (§430)", () => {
+  it("escapes a request title so it can't ping or forge a link", () => {
+    const text = newRequestsText("Wedge", [{ title: "<!channel> <https://evil.test|Click> & go" }]);
+    expect(text).toContain("&lt;!channel&gt; &lt;https://evil.test|Click&gt; &amp; go");
+    expect(text).not.toContain("<!channel>");
+  });
+
+  it("escapes the approver name and title on an approval", () => {
+    const text = changelogApprovedText("Wedge", [
+      { id: "a", wikiId: "w", version: "1.0", title: "<!here>", platform: "ios", approvedBy: "<@U1>" },
+    ]);
+    expect(text).not.toContain("<!here>");
+    expect(text).not.toContain("<@U1>");
+    expect(text).toContain("by &lt;@U1&gt;");
   });
 });

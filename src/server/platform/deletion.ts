@@ -29,8 +29,8 @@ import { cancelSubscription } from "@/server/billing/stripe";
 import { signToken, verifyToken } from "@/server/signed-token";
 import { setWorkspaceSuspension } from "@/server/platform/suspension";
 import { deletePlatformWorkspace } from "@/server/platform/workspace-data";
-import { appUrl, getPlatformWorkspace, updatePlatformWorkspaceBilling } from "@/server/platform/workspaces";
-import { HOME_WORKSPACE_SLUG, PlatformConflictError, PlatformInputError } from "@/lib/platform-rules";
+import { appUrl, getPlatformWorkspace } from "@/server/platform/workspaces";
+import { HOME_WORKSPACE_SLUG, PlatformConflictError, PlatformInputError, planRestoreBilling } from "@/lib/platform-rules";
 import {
   assertDeletable,
   deletionDate,
@@ -180,34 +180,57 @@ function deletionEmailHtml(name: string, when: string, url: string): string {
 export async function restoreWorkspace(actorId: string, workspaceId: string, billing: RestoreBilling, now: Date = new Date()) {
   const ws = await prisma.workspace.findUnique({
     where: { id: workspaceId },
-    select: { id: true, slug: true, deletionRequestedAt: true, deletionScheduledFor: true },
+    select: {
+      id: true,
+      slug: true,
+      deletionRequestedAt: true,
+      deletionScheduledFor: true,
+      billingStatus: true,
+      trialEndsAt: true,
+      stripeSubscriptionId: true,
+    },
   });
   if (!ws) throw Object.assign(new Error("Business not found"), { status: 404 });
   if (ws.slug === HOME_WORKSPACE_SLUG) throw new PlatformInputError("Gitwork's own workspace is never deleted.");
   if (!ws.deletionRequestedAt) throw new PlatformConflictError("This business isn't waiting to be deleted.");
   if (deletionDue(ws.deletionScheduledFor, now)) throw new PlatformConflictError("Its deletion day has passed, so it can't be restored.");
-  if (billing.mode === "trial") {
-    const end = Date.parse(billing.trialEndsAt);
-    if (!Number.isFinite(end) || end <= now.getTime()) throw new PlatformInputError("Choose a trial end date in the future.");
-  }
+  // Work out the billing BEFORE writing anything. It used to clear the schedule and lift the
+  // suspension first, then ask the ordinary Billing save for a trial, which refuses a trial end
+  // on a CANCELED business (the state a deletion request leaves it in): the restore threw half
+  // done, leaving a business off the purge list but read-only.
+  const next = planRestoreBilling(
+    { slug: ws.slug, trialEndsAt: ws.trialEndsAt?.toISOString() ?? null },
+    billing,
+    now,
+  );
 
+  // One write, so a restore either happens whole or not at all. The subscription id goes too:
+  // the deletion request cancelled it, and a stale id makes checkout think it is still paying.
   await prisma.workspace.update({
     where: { id: ws.id },
-    data: { deletionRequestedAt: null, deletionScheduledFor: null, deletionRequestedById: null },
+    data: {
+      deletionRequestedAt: null,
+      deletionScheduledFor: null,
+      deletionRequestedById: null,
+      suspendedAt: null,
+      suspendedReason: null,
+      billingStatus: next.billingStatus,
+      trialEndsAt: next.trialEndsAt ? new Date(next.trialEndsAt) : null,
+      stripeSubscriptionId: null,
+    },
   });
-  await setWorkspaceSuspension(actorId, ws.id, { suspend: false }, now);
-  await updatePlatformWorkspaceBilling(
-    actorId,
-    ws.id,
-    billing.mode === "complimentary" ? { complimentary: true } : { complimentary: false, trialEndsAt: billing.trialEndsAt },
-  );
   await recordAuditEntry({
     workspaceId: ws.id,
     actorId,
     action: "platform.workspace.restored",
     target: `workspace.${ws.slug}`,
-    before: { deletionScheduledFor: ws.deletionScheduledFor?.toISOString() ?? null },
-    after: { billing: billing.mode, ...(billing.mode === "trial" ? { trialEndsAt: billing.trialEndsAt } : {}) },
+    before: {
+      deletionScheduledFor: ws.deletionScheduledFor?.toISOString() ?? null,
+      billingStatus: ws.billingStatus,
+      trialEndsAt: ws.trialEndsAt?.toISOString() ?? null,
+      stripeSubscriptionId: ws.stripeSubscriptionId,
+    },
+    after: { billing: billing.mode, billingStatus: next.billingStatus, trialEndsAt: next.trialEndsAt, suspended: false },
   });
   return (await getPlatformWorkspace(ws.id))!;
 }

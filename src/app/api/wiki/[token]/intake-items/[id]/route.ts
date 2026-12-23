@@ -4,9 +4,10 @@
  *   PATCH  /api/wiki/:token/intake-items/:id
  *   DELETE /api/wiki/:token/intake-items/:id
  *
- * Auth is the token from the wiki URL — the client's share link — resolved the
- * same way as the create route beside this one. Everything is scoped to that
- * token's own wiki, so a link can never reach another client's request.
+ * The token from the wiki URL — the client's share link — says which wiki; the
+ * caller must also be signed in to it, or be on this client's team (§430,
+ * `resolveRequestsAccess`). Everything is scoped to that token's own wiki, so a
+ * link can never reach another client's request.
  *
  * Only the fields the client filled in are editable, and only while the request
  * is still NEW or TRIAGED: once it's PROMOTED a dev owns the task it became, and
@@ -23,6 +24,7 @@ import {
   deleteWikiIntakeItemByShareToken,
   updateWikiIntakeItemByShareToken,
 } from "@/server/wiki";
+import { resolveRequestsAccess } from "@/server/wiki-requests-access";
 
 const patchSchema = z
   .object({
@@ -46,6 +48,8 @@ export async function PATCH(
 ) {
   try {
     const { token, id } = await params;
+    const access = await resolveRequestsAccess(req, token, { write: true });
+    if (!access.ok) return apiError(access.error, access.status);
     const result = await updateWikiIntakeItemByShareToken(
       token,
       id,
@@ -61,11 +65,13 @@ export async function PATCH(
 }
 
 export async function DELETE(
-  _req: NextRequest,
+  req: NextRequest,
   { params }: { params: Promise<{ token: string; id: string }> },
 ) {
   try {
     const { token, id } = await params;
+    const access = await resolveRequestsAccess(req, token, { write: true });
+    if (!access.ok) return apiError(access.error, access.status);
     const result = await deleteWikiIntakeItemByShareToken(token, id);
     if (!result.ok) {
       return result.reason === "locked" ? apiError(LOCKED, 409) : apiError("Request not found", 404);

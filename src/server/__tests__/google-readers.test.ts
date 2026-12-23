@@ -326,6 +326,28 @@ describe("Docs / HR Drive backup account", () => {
     on("user", "findFirst", findFirst([{ ...PEOPLE.amy, googleBusinessScopes: [GOOGLE_SCOPES.calendar] }]));
     expect(await resolveWorkspaceGoogleAccount(h.ACME)).toBeNull();
   });
+
+  // §430: HR copies use the backup account or a Super Admin's Google, never any member's.
+  const superAdminQuery = (a: Row) =>
+    ((((a.where as Row).memberships as Row | undefined)?.some as Row | undefined)?.role) === "SUPER_ADMIN";
+  it("superAdminOnly: a business whose only connection is a plain member's has no HR account", async () => {
+    on("user", "findFirst", (a) => (superAdminQuery(a) ? null : findFirst([PEOPLE.amy])(a)));
+    expect((await resolveWorkspaceGoogleAccount(h.ACME))?.ownerEmail).toBe("amy@acme.test");
+    expect(await resolveWorkspaceGoogleAccount(h.ACME, { superAdminOnly: true })).toBeNull();
+  });
+  it("superAdminOnly: Gitwork without its owner accounts doesn't fall back to any member", async () => {
+    on("user", "findFirst", (a) => {
+      const where = a.where as Row;
+      if ("OR" in where || superAdminQuery(a)) return null; // no owner account, no Super Admin with Google
+      return findFirst([PEOPLE.dan])(a);
+    });
+    expect((await resolveWorkspaceGoogleAccount(h.GITWORK))?.ownerEmail).toBe("dan@gitwork.co.uk");
+    expect(await resolveWorkspaceGoogleAccount(h.GITWORK, { superAdminOnly: true })).toBeNull();
+  });
+  it("superAdminOnly: a Super Admin's connection is used", async () => {
+    on("user", "findFirst", (a) => (superAdminQuery(a) ? findFirst([PEOPLE.amy])(a) : null));
+    expect((await resolveWorkspaceGoogleAccount(h.ACME, { superAdminOnly: true }))?.ownerEmail).toBe("amy@acme.test");
+  });
 });
 
 describe("Dispatch's Google tools", () => {
