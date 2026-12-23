@@ -22,7 +22,7 @@ export function WorkEntry() {
   const [enabled, setEnabled] = useState(false);
   useEffect(() => {
     const ctl = new AbortController();
-    void post({ action: "access", client: "_company" }, ctl.signal)
+    void post({ action: "probe", client: "_company" }, ctl.signal)
       .then((r) => {
         if (!ctl.signal.aborted) setEnabled(r.state === "access");
       })

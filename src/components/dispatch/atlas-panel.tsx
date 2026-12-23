@@ -111,7 +111,7 @@ export function AtlasPanel({ client, company }: { client: string; company: boole
       if (document.hidden) return;
       const ctl = new AbortController();
       accessCheck = ctl;
-      void post({ action: "access", client }, ctl.signal)
+      void post({ action: "probe", client }, ctl.signal)
         .then((r) => {
           if (!ctl.signal.aborted && r.state === "access") setAccess(r);
         })

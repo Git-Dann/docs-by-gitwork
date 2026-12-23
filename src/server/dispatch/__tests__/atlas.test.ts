@@ -26,7 +26,10 @@ const mocks = vi.hoisted(() => ({
 vi.mock("@/auth", () => ({ auth: mocks.session }));
 vi.mock("@/auth.config", () => ({ SESSION_VERSION: 11 }));
 vi.mock("@/server/auth/mobile-jwt", () => ({ verifyMobileToken: mocks.mobile }));
-vi.mock("@/server/auth/effective-user", () => ({ requireAuthedUser: mocks.caller }));
+vi.mock("@/server/auth/effective-user", () => ({
+  requireAuthedUser: mocks.caller,
+  assertInternal: vi.fn(),
+}));
 vi.mock("@/server/dispatch/assistant/access-gate", () => ({
   assertAssistantAvailable: mocks.gate,
 }));
@@ -41,6 +44,7 @@ vi.mock("@/server/rate-limit", () => ({
   assertWithinRateLimit: vi.fn(),
   RateLimitedError: class extends Error {},
 }));
+vi.mock("../atlas-pair", () => ({ pairedMode: () => false }));
 vi.mock("../atlas-work", () => ({ directory: mocks.directory, folder: mocks.folder }));
 vi.mock("../atlas-sources", () => ({ columns: { id: true }, project: mocks.project }));
 vi.mock("@/lib/prisma", () => ({
@@ -317,4 +321,31 @@ it("cannot read a mirror without its independent opt-in or leak cleartext in err
   expect((await worker(make({ action: "claim" }, browser))).status).toBe(403);
   vi.stubEnv("ATLAS_ENABLED", "0");
   expect((await send(ask)).status).toBe(403);
+});
+
+it("quietly hides optional HQ navigation without returning data when unconfigured or denied", async () => {
+  vi.stubEnv("ATLAS_ENABLED", "0");
+  for (const client of ["_company", "example"]) {
+    const r = await send({ action: "probe", client });
+    expect(r.status).toBe(200);
+    expect(await r.json()).toEqual({ state: "unavailable" });
+  }
+  expect((await send({ action: "directory" })).status).toBe(403);
+  vi.stubEnv("ATLAS_ENABLED", "1");
+  mocks.member.mockResolvedValue(null);
+  expect(await (await send({ action: "probe", client: "_company" })).json()).toEqual({
+    state: "unavailable",
+  });
+  expect((await send({ action: "year" })).status).toBe(403);
+  expect(mocks.search).not.toHaveBeenCalled();
+  expect(mocks.directory).not.toHaveBeenCalled();
+});
+
+it("withholds all mailbox counts when Gmail was switched off mid-request", async () => {
+  const { id } = await (await send({ action: "year" })).json();
+  await relay({ action: "claim" });
+  expect((await relay({ action: "finish", id, result: sampleYear() })).status).toBe(200);
+  mocks.workspace.mockResolvedValue({ dispatchConfig: { disabledSources: ["gmail"] } });
+  const reply = await (await send({ action: "result", id })).json();
+  expect(reply.year.months.map((m: { mail: null }) => m.mail)).toEqual(Array(12).fill(null));
 });

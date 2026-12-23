@@ -9,7 +9,7 @@ import { disabledSources } from "@/lib/dispatch/sources";
 import { searchableTypes } from "@/lib/knowledge";
 import { getRequestUser } from "@/server/auth/request-user";
 import { verifyMobileToken } from "@/server/auth/mobile-jwt";
-import { requireAuthedUser, type EffectiveUser } from "@/server/auth/effective-user";
+import type { EffectiveUser } from "@/server/auth/effective-user";
 import { resolveEffectiveUserById } from "@/server/mcp/auth";
 import { openScope } from "@/server/dispatch/assistant/scope";
 import { assertAssistantAvailable } from "@/server/dispatch/assistant/access-gate";
@@ -31,9 +31,10 @@ import {
 import { markSystem, readSystemMarkers } from "@/server/system-markers";
 import { assertWithinRateLimit, RateLimitedError } from "@/server/rate-limit";
 import { COMPANY_SLUG } from "@/lib/dispatch/company";
+import { pairedConfig, pairedMode } from "./atlas-pair";
 import { columns, project } from "./atlas-sources";
 
-function config() {
+export function envConfig() {
   const {
     ATLAS_OWNER: userId,
     ATLAS_WORKSPACE: workspaceId,
@@ -61,8 +62,8 @@ function config() {
     subject: digest(JSON.stringify(["atlas-v1", digest(workspaceId), userId])),
   };
 }
-type Config = ReturnType<typeof config>;
-async function body(req: Request) {
+type Config = ReturnType<typeof envConfig>;
+export async function body(req: Request) {
   check(
     req.method === "POST" &&
       req.headers.get("content-type")?.split(";")[0] === "application/json" &&
@@ -114,7 +115,7 @@ async function member(id: string, c: Config) {
   const allowed = searchableTypes(off).filter((x) => x !== "meeting" || !off.includes("meetings"));
   return { u, allowed };
 }
-async function caller(req: Request, c: Config) {
+async function caller(req: Request, c: Config, u: EffectiveUser) {
   check(!req.headers.has("x-view-as-user"));
   const bearer = req.headers.get("authorization");
   let id, workspace;
@@ -137,7 +138,6 @@ async function caller(req: Request, c: Config) {
     workspace = session.user.workspaceId;
   }
   check(id && workspace === c.workspaceId);
-  const u = await requireAuthedUser(req);
   check(u.id === id && u.workspaceId === workspace && !u.previewedBy && !u.supportGrantId);
   const live = await staff(id, c);
   check(live.membershipId === u.membershipId);
@@ -362,10 +362,9 @@ async function online(c: Config) {
   return at <= Date.now() + 5000 && at > Date.now() - 75000;
 }
 const offline = () => json({ error: "offline" }, 503);
-export async function application(req: Request) {
-  const c = config(),
-    u = await caller(req, c),
-    b = await body(req),
+export async function application(req: Request, b: Dict, user: EffectiveUser) {
+  const c = pairedMode() ? await pairedConfig(user.workspaceId) : envConfig(),
+    u = await caller(req, c, user),
     workspaceId = c.workspaceId;
   if (b.action === "directory") {
     exact(b, "action");
@@ -406,7 +405,7 @@ export async function application(req: Request) {
     await stillCurrent(c, u, scope.client.id, allowed);
     return json(data);
   }
-  if (b.action === "access") {
+  if (b.action === "access" || b.action === "probe") {
     exact(b, "action client");
     slug(b.client);
     if (b.client !== COMPANY_SLUG) {
@@ -442,7 +441,23 @@ export async function application(req: Request) {
     });
     const removed = await slots.deleteMany({ where: match(slot) });
     check(removed.count === 1);
-    if (job.action === "year") return json({ state: "ready", year: year(result) });
+    if (job.action === "year") {
+      const report = year(result);
+      const ws = await prisma.workspace.findUnique({
+        where: { id: workspaceId },
+        select: { dispatchConfig: true },
+      });
+      check(ws);
+      const off = disabledSources((ws.dispatchConfig as Dict | null)?.disabledSources);
+      if (off.includes("gmail")) {
+        check(Array.isArray(report.months));
+        return json({
+          state: "ready",
+          year: { ...report, months: report.months.map((m) => ({ ...m, mail: null })) },
+        });
+      }
+      return json({ state: "ready", year: report });
+    }
     if (job.action === "figures")
       return json({ state: "ready", figures: figures(result, job.period, job.daily) });
     selected(result, ctx.hits.length);
@@ -492,8 +507,7 @@ export async function application(req: Request) {
   }
   return json({ state: "waiting", id }, 202);
 }
-export async function worker(req: Request) {
-  const c = config();
+export async function worker(req: Request, c: Config) {
   check(canProcessPilot(req, { ...c, clientId: "unused", ids: [] }));
   const b = await body(req);
   if (b.action === "heartbeat") {
