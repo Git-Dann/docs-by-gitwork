@@ -45,6 +45,7 @@ import { useRouter, useSearchParams } from "next/navigation";
 import { useEffect, useRef, useState } from "react";
 import { DatePicker } from "@/components/ui/date-picker";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { CARE_UI_VISIBLE } from "@/lib/care-links";
 import { Spinner } from "@/components/ui/motion/spinner";
 import { StatusDot } from "@/components/ui/motion/status-dot";
@@ -167,7 +168,9 @@ type EditFormState = {
   googleDriveFolderUrl: string;
   slackChannelId: string;
   slackInternalChannelId: string;
+  slackInternalChannelName: string;
   slackExternalChannelId: string;
+  slackExternalChannelName: string;
   retainerDays: string;
   retainerDaysUsed: string;
   /** Engagement structure ("" = unset). */
@@ -463,7 +466,9 @@ export function ClientDetail({ slug }: { slug: string }) {
       googleDriveFolderUrl: client.googleDriveFolderUrl ?? "",
       slackChannelId: client.slackChannelId ?? "",
       slackInternalChannelId: client.slackInternalChannelId ?? "",
+      slackInternalChannelName: client.slackInternalChannelName ?? "",
       slackExternalChannelId: client.slackExternalChannelId ?? "",
+      slackExternalChannelName: client.slackExternalChannelName ?? "",
       retainerDays: client.retainerDays != null ? String(client.retainerDays) : "",
       retainerDaysUsed: client.retainerDaysUsed != null ? String(client.retainerDaysUsed) : "",
       engagementType: client.engagementType ?? "",
@@ -483,22 +488,26 @@ export function ClientDetail({ slug }: { slug: string }) {
     setEditError(null);
     try {
       const updated = await updateClientMutation.mutateAsync({
+        // "" clears a field. Leaving empties out meant a phone number or logo could be changed
+        // but never removed: the form closed as if it had saved.
         name: editForm.name,
-        logoUrl: editForm.logoUrl || undefined,
-        website: editForm.website || undefined,
-        addressLine1: editForm.addressLine1 || undefined,
-        addressLine2: editForm.addressLine2 || undefined,
-        city: editForm.city || undefined,
-        postcode: editForm.postcode || undefined,
-        country: editForm.country || undefined,
-        notes: editForm.notes || undefined,
-        primaryContactName: editForm.primaryContactName || undefined,
-        primaryContactEmail: editForm.primaryContactEmail || undefined,
-        primaryContactPhone: editForm.primaryContactPhone || undefined,
-        googleDriveFolderUrl: editForm.googleDriveFolderUrl || undefined,
-        slackChannelId: editForm.slackChannelId || undefined,
-        slackInternalChannelId: editForm.slackInternalChannelId || undefined,
-        slackExternalChannelId: editForm.slackExternalChannelId || undefined,
+        logoUrl: editForm.logoUrl,
+        website: editForm.website,
+        addressLine1: editForm.addressLine1,
+        addressLine2: editForm.addressLine2,
+        city: editForm.city,
+        postcode: editForm.postcode,
+        country: editForm.country,
+        notes: editForm.notes,
+        primaryContactName: editForm.primaryContactName,
+        primaryContactEmail: editForm.primaryContactEmail,
+        primaryContactPhone: editForm.primaryContactPhone,
+        googleDriveFolderUrl: editForm.googleDriveFolderUrl,
+        slackChannelId: editForm.slackChannelId,
+        slackInternalChannelId: editForm.slackInternalChannelId,
+        slackInternalChannelName: editForm.slackInternalChannelName,
+        slackExternalChannelId: editForm.slackExternalChannelId,
+        slackExternalChannelName: editForm.slackExternalChannelName,
         // Only someone shown the retainer sends it back (§434); the server drops it from anyone else.
         ...(canViewClientFinancials
           ? {
@@ -998,10 +1007,12 @@ export function ClientDetail({ slug }: { slug: string }) {
               <span className="widget-header__label--number">{num.billing}</span>
               {" // BILLING"}
             </span>
-            <Button type="button" variant="secondary" size="xs" onClick={openEdit}>
-              <PencilIcon className="h-3 w-3" />
-              Edit
-            </Button>
+            {canManageClients ? (
+              <Button type="button" variant="secondary" size="xs" onClick={openEdit}>
+                <PencilIcon className="h-3 w-3" />
+                Edit
+              </Button>
+            ) : null}
           </div>
           <div className="p-6">
             <div className="grid gap-6 sm:grid-cols-3">
@@ -1086,7 +1097,7 @@ export function ClientDetail({ slug }: { slug: string }) {
           {platforms.length === 0 ? (
             <div className="rounded-[6px] border border-dashed border-[rgba(0,0,0,0.12)] py-10 text-center">
               <p className="text-sm text-[var(--text-4)]">
-                {isSuggested ? "Save this client to start adding platforms." : (
+                {isSuggested ? "Save this client to start adding platforms." : !canManageClients ? "No platforms yet." : (
                   <button
                     type="button"
                     onClick={() => { setPlatformError(null); setPlatformModal({ open: true, platform: null }); }}
@@ -1180,7 +1191,7 @@ export function ClientDetail({ slug }: { slug: string }) {
           {designs.length === 0 ? (
             <div className="flex flex-1 items-center justify-center rounded-[6px] border border-dashed border-[rgba(0,0,0,0.12)] py-10 text-center">
               <p className="text-sm text-[var(--text-4)]">
-                {isSuggested ? "Save this client to start adding design files." : (
+                {isSuggested ? "Save this client to start adding design files." : !canManageClients ? "No design files yet." : (
                   <button
                     type="button"
                     onClick={() => { setDesignError(null); setDesignModal({ open: true, design: null }); }}
@@ -1610,6 +1621,8 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
   const deleteTask = useDeleteTask();
   const linkTask = useLinkMeetingActionItemTask(slug);
   const updateDecision = useUpdateMeetingDecision(slug);
+  const { error: toastError } = useToast();
+  const failed = (what: string, err: unknown) => toastError(what, err instanceof Error ? err.message : undefined);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [addingTaskId, setAddingTaskId] = useState<string | null>(null);
   // Session-local overrides for instant feedback before the meetings query refetches the
@@ -1675,7 +1688,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
       setViewing(result.meeting);
       setAddedTaskIds((s) => ({ ...s, [item.id]: true }));
       setRemovedItemIds((s) => { const n = { ...s }; delete n[item.id]; return n; });
-    } catch { /* swallow */ } finally { setAddingTaskId(null); }
+    } catch (err) { failed("Couldn't add it to the board", err); } finally { setAddingTaskId(null); }
   }
 
   // Click an already-added item → delete its board task and unlink (reverts to "Add task").
@@ -1688,7 +1701,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
       setViewing(result.meeting);
       setRemovedItemIds((s) => ({ ...s, [item.id]: true }));
       setAddedTaskIds((s) => { const n = { ...s }; delete n[item.id]; return n; });
-    } catch { /* swallow */ } finally { setAddingTaskId(null); }
+    } catch (err) { failed("Couldn't take it off the board", err); } finally { setAddingTaskId(null); }
   }
 
   // Bulk: add every not-yet-added action item to the client's board, one at a time.
@@ -1716,7 +1729,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           const result = await linkTask.mutateAsync({ meetingId: viewing.id, actionItemId: it.id, taskId: task.id });
           setViewing(result.meeting);
           setAddedTaskIds((s) => ({ ...s, [it.id]: true }));
-        } catch { /* swallow per-item */ }
+        } catch (err) { failed(`Couldn't add “${taskFromItem(it).title}”`, err); }
       }
     } finally { setAddingTaskId(null); setAddingAll(false); }
   }
@@ -1745,7 +1758,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
       // Leaves "To action" now, not when the meetings list next refetches.
       setAddedTaskIds((s) => ({ ...s, [item.id]: true }));
       setRemovedItemIds((s) => { const n = { ...s }; delete n[item.id]; return n; });
-    } catch { /* the row stays, so it can be tried again */ } finally { setActingId(null); }
+    } catch (err) { failed("Couldn't add it to the board", err); } finally { setActingId(null); }
   }
   // Session-local "done" so a ticked item leaves "To action" at once.
   const [doneOverride, setDoneOverride] = useState<Record<string, boolean>>({});
@@ -1761,7 +1774,7 @@ function MeetingNotesSection({ slug, number = "12" }: { slug: string; number?: s
           ? v
           : result?.meeting ?? { ...v, actionItems: v.actionItems.map((a) => (a.id === item.id ? { ...a, done } : a)) },
       );
-    } catch { /* unchanged on failure */ } finally { setActingId(null); }
+    } catch (err) { failed("Couldn't save that", err); } finally { setActingId(null); }
   }
 
   async function fetchNotes(args: { calendarEventId: string; meetingCode: string | null; title: string; start?: string; end?: string; attendees?: string[]; }) {
@@ -2419,6 +2432,7 @@ function MeetingNotesModal({
   doneBusyId?: string | null;
 }) {
   const [newDecision, setNewDecision] = useState("");
+  const { error: toastError } = useToast();
   const [manualTaskTitle, setManualTaskTitle] = useState("");
   const [manualTaskDescription, setManualTaskDescription] = useState("");
   const [manualTaskError, setManualTaskError] = useState<string | null>(null);
@@ -2449,8 +2463,12 @@ function MeetingNotesModal({
   async function handleAddDecision() {
     const value = newDecision.trim();
     if (!value || !onAddDecision) return;
-    await onAddDecision(value);
-    setNewDecision("");
+    try {
+      await onAddDecision(value);
+      setNewDecision("");
+    } catch (err) {
+      toastError("Couldn't add the decision", err instanceof Error ? err.message : undefined);
+    }
   }
 
   async function handleManualTaskCreate() {
@@ -3179,6 +3197,7 @@ function PlatformCard({
   const [error, setError] = useState<string | null>(null);
   const updateMutation = useUpdateClientPlatform(slug, platform.id);
   const deleteMutation = useDeleteClientPlatform(slug);
+  const { error: toastError } = useToast();
 
   async function handleSave(input: {
     name: string;
@@ -3201,9 +3220,12 @@ function PlatformCard({
   }
 
   async function handleDelete() {
+    if (!window.confirm(`Delete ${platform.name}? Its links and saved sign-in details go too.`)) return;
     setDeletingId(platform.id);
     try {
       await deleteMutation.mutateAsync(platform.id);
+    } catch (err) {
+      toastError("Couldn't delete the platform", err instanceof Error ? err.message : undefined);
     } finally {
       setDeletingId(null);
     }
@@ -3302,7 +3324,7 @@ function PlatformCard({
 
         {/* Edit / delete — appear on hover */}
         <div
-          className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+          className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -3363,6 +3385,7 @@ function DesignCard({
   const [error, setError] = useState<string | null>(null);
   const updateMutation = useUpdateClientDesign(slug, design.id);
   const deleteMutation = useDeleteClientDesign(slug);
+  const { error: toastError } = useToast();
 
   async function handleSave(input: { name: string; url?: string; notes?: string; previewImageUrl?: string }) {
     setError(null);
@@ -3375,9 +3398,12 @@ function DesignCard({
   }
 
   async function handleDelete() {
+    if (!window.confirm(`Remove ${design.name} from this client?`)) return;
     setDeletingId(design.id);
     try {
       await deleteMutation.mutateAsync(design.id);
+    } catch (err) {
+      toastError("Couldn't remove the design", err instanceof Error ? err.message : undefined);
     } finally {
       setDeletingId(null);
     }
@@ -3428,7 +3454,7 @@ function DesignCard({
 
         {/* Edit / delete — appear on hover */}
         <div
-          className="flex shrink-0 items-center gap-0.5 opacity-0 group-hover:opacity-100 transition-opacity"
+          className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100"
           onClick={(e) => e.stopPropagation()}
         >
           <button
@@ -3741,6 +3767,8 @@ function ClientEditModal({
   function set(field: keyof EditFormState, value: string) {
     onChange({ ...form, [field]: value });
   }
+  // The name is stored beside the id and shown on the client's page and by Dispatch.
+  const channelName = (id: string) => channels.find((c) => c.id === id)?.name ?? "";
 
   // Retainer is off for most clients — gate the day fields behind a toggle, on only when set.
   const [retainerOn, setRetainerOn] = useState(
@@ -3956,7 +3984,15 @@ function ClientEditModal({
                     <SlackChannelPicker
                       label="Internal Slack channel"
                       value={form.slackInternalChannelId || form.slackChannelId}
-                      onChange={(id) => set("slackInternalChannelId", id)}
+                      // The older single channel shows here when no internal one is set, so clearing clears both.
+                      onChange={(id) =>
+                        onChange({
+                          ...form,
+                          slackInternalChannelId: id,
+                          slackInternalChannelName: channelName(id),
+                          slackChannelId: id ? form.slackChannelId : "",
+                        })
+                      }
                       channels={channels}
                       loading={loadingChannels}
                       disabled={noSlack}
@@ -3971,7 +4007,9 @@ function ClientEditModal({
                     <SlackChannelPicker
                       label="External Slack channel"
                       value={form.slackExternalChannelId}
-                      onChange={(id) => set("slackExternalChannelId", id)}
+                      onChange={(id) =>
+                        onChange({ ...form, slackExternalChannelId: id, slackExternalChannelName: channelName(id) })
+                      }
                       channels={channels}
                       loading={loadingChannels}
                       disabled={noSlack}

@@ -13,7 +13,7 @@ const db = vi.hoisted(() => ({
     update: vi.fn(),
     updateMany: vi.fn(),
   },
-  clientOnboardingBankAccount: { upsert: vi.fn() },
+  clientOnboardingBankAccount: { upsert: vi.fn(), updateMany: vi.fn() },
   clientBankAccount: { create: vi.fn(), upsert: vi.fn() },
   workspaceClient: { findUnique: vi.fn(), findFirst: vi.fn(), create: vi.fn(), update: vi.fn() },
 }));
@@ -82,6 +82,36 @@ describe("a submitted onboarding link is read-only (§430)", () => {
     db.clientOnboarding.findUnique.mockResolvedValue(row({ status: "SUBMITTED" }));
     await saveOnboardingBank(TOKEN, { accountNumber: "12345678" });
     expect(db.clientOnboardingBankAccount.upsert).not.toHaveBeenCalled();
+  });
+});
+
+describe("bank details already on file (§455)", () => {
+  beforeEach(() => db.clientOnboarding.findUnique.mockResolvedValue(row()));
+
+  // The form fills the currency in itself, so passing the step again sent only that.
+  it("are kept when nothing but a currency comes back", async () => {
+    await saveOnboardingBank(TOKEN, { currency: "GBP" });
+    expect(db.clientOnboardingBankAccount.upsert).not.toHaveBeenCalled();
+    expect(db.clientOnboardingBankAccount.updateMany).toHaveBeenCalledWith({ where: { onboardingId: "ob1" }, data: { currency: "GBP" } });
+  });
+
+  it("are kept when every field is blank", async () => {
+    await saveOnboardingBank(TOKEN, { accountHolder: " ", accountNumber: "", currency: null });
+    expect(db.clientOnboardingBankAccount.upsert).not.toHaveBeenCalled();
+    expect(db.clientOnboardingBankAccount.updateMany).not.toHaveBeenCalled();
+  });
+
+  it("a row with only a currency doesn't count as details, nor reach the client", async () => {
+    db.clientOnboarding.findUnique.mockResolvedValue(row({ bankAccount: { currency: "GBP", accountNumberLast4: null } }));
+    const out = await saveOnboardingBank(TOKEN, {});
+    expect(out?.bank.onFile).toBe(false);
+
+    db.clientOnboarding.updateMany.mockResolvedValue({ count: 1 });
+    db.workspaceClient.findUnique.mockResolvedValue(null);
+    db.workspaceClient.create.mockImplementation(async ({ data }) => ({ id: "c1", ...data }));
+    await submitOnboarding(TOKEN);
+    expect(db.clientBankAccount.create).not.toHaveBeenCalled();
+    expect(db.clientBankAccount.upsert).not.toHaveBeenCalled();
   });
 });
 

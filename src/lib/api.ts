@@ -718,7 +718,9 @@ export async function updateClient(
     clickupUrl?: string;
     slackChannelId?: string;
     slackInternalChannelId?: string;
+    slackInternalChannelName?: string;
     slackExternalChannelId?: string;
+    slackExternalChannelName?: string;
     retainerDays?: number | null;
     retainerDaysUsed?: number | null;
     engagementType?: ClientEngagementType | null;

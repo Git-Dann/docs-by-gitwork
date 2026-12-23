@@ -26,6 +26,7 @@ import { Button } from "@/components/ui/button";
 import { Avatar } from "@/components/ui/avatar";
 import { clientColour } from "@/lib/client-colour";
 import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import {
   useBulkDeleteClients,
   useBulkSetClientStatus,
@@ -90,6 +91,7 @@ function formatMoney(amount: number, currency: string): string {
 function DeleteButton({ clientSlug }: { clientSlug: string }) {
   const [open, setOpen] = useState(false);
   const { mutateAsync, isPending } = useDeleteClient();
+  const { error: toastError } = useToast();
   const triggerRef = useRef<HTMLButtonElement>(null);
   const popoverRef = useRef<HTMLDivElement>(null);
   const [coords, setCoords] = useState({ top: 0, right: 0 });
@@ -132,7 +134,11 @@ function DeleteButton({ clientSlug }: { clientSlug: string }) {
 
   async function handleDelete(e: React.MouseEvent) {
     e.stopPropagation();
-    await mutateAsync(clientSlug);
+    try {
+      await mutateAsync(clientSlug);
+    } catch (err) {
+      toastError("Couldn't delete the client", err instanceof Error ? err.message : undefined);
+    }
   }
 
   return (
@@ -227,7 +233,8 @@ const ENGAGEMENT_LABELS: Record<ClientEngagementType, string> = {
 function LeadCardBody({ client }: { client: ClientListItem }) {
   const stage = client.leadStage ?? null;
   const followUpIso = client.leadFollowUpAt ?? null;
-  const overdue = followUpIso ? new Date(followUpIso).getTime() < Date.now() : false;
+  // By day: one due today is due today, not overdue from midnight.
+  const overdue = followUpIso ? followUpIso.slice(0, 10) < new Date().toISOString().slice(0, 10) : false;
   const value = client.leadValue ?? null;
   return (
     <>
@@ -420,7 +427,7 @@ function ClientCard({
             </Link>
           )}
           {canManageClients ? (
-            <span className="opacity-0 transition group-hover:opacity-100 focus-within:opacity-100">
+            <span className="transition focus-within:opacity-100 sm:opacity-0 sm:group-hover:opacity-100">
               <DeleteButton clientSlug={client.slug} />
             </span>
           ) : null}
@@ -620,6 +627,7 @@ function OnboardingLinksList({ links }: { links: OnboardingLinkRecord[] }) {
 function OnboardingLinkCard({ link }: { link: OnboardingLinkRecord }) {
   const [copied, setCopied] = useState(false);
   const deleteMutation = useDeleteOnboardingLink();
+  const { error: toastError } = useToast();
   // On the business's own domain once verified (§423).
   const publicLink = usePublicLink();
   const fullUrl = useMemo(() => {
@@ -639,7 +647,11 @@ function OnboardingLinkCard({ link }: { link: OnboardingLinkRecord }) {
 
   const handleDelete = async () => {
     if (!window.confirm("Revoke this onboarding link? The URL will stop working.")) return;
-    await deleteMutation.mutateAsync(link.id);
+    try {
+      await deleteMutation.mutateAsync(link.id);
+    } catch (err) {
+      toastError("Couldn't revoke the link", err instanceof Error ? err.message : undefined);
+    }
   };
 
   const company = link.fields.companyName?.trim() || link.label?.trim() || "Unnamed prospect";
@@ -769,6 +781,7 @@ function ClientBatchBar({
 }) {
   const bulkDelete = useBulkDeleteClients();
   const bulkStatus = useBulkSetClientStatus();
+  const { error: toastError } = useToast();
   const [confirmDelete, setConfirmDelete] = useState(false);
   const busy = bulkDelete.isPending || bulkStatus.isPending;
   const n = selected.length;
@@ -777,13 +790,21 @@ function ClientBatchBar({
   const allPending = n > 0 && selected.every((c) => c.status === "PENDING_REVIEW");
 
   async function doDelete() {
-    await bulkDelete.mutateAsync(slugs);
+    try {
+      await bulkDelete.mutateAsync(slugs);
+      onClear();
+    } catch (err) {
+      toastError("Not every client was deleted", err instanceof Error ? err.message : undefined);
+    }
     setConfirmDelete(false);
-    onClear();
   }
   async function doMoveToWorkflow() {
-    await bulkStatus.mutateAsync({ slugs, status: "ACTIVE" });
-    onClear();
+    try {
+      await bulkStatus.mutateAsync({ slugs, status: "ACTIVE" });
+      onClear();
+    } catch (err) {
+      toastError("Not every client was moved", err instanceof Error ? err.message : undefined);
+    }
   }
 
   return (

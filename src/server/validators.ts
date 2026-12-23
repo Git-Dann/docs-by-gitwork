@@ -286,7 +286,8 @@ export const clientCreateSchema = z.object({
 export const clientUpdateSchema = z
   .object({
     name: requiredTrimmedString.optional(),
-    logoUrl: z.string().trim().url().optional(),
+    // "" takes the logo off.
+    logoUrl: z.string().trim().url().or(z.literal("")).optional(),
     ...clientContactFields,
   })
   .refine((value) => Object.keys(value).length > 0, {

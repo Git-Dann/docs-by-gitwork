@@ -57,8 +57,15 @@ export async function GET(req: NextRequest, context: RouteContext) {
       if (auth.ok) {
         calendarConnected = true;
         try {
+          // A call whose notes weren't ready is stored with nothing in it and hidden from the list,
+          // so it has to stay on offer: in the picker always, and here for two days, which is long
+          // enough for Google to write the notes without old calls that never had any coming back.
+          const recently = Date.now() - 2 * 24 * 60 * 60 * 1000;
           const ingestedEventIds = new Set(
-            meetings.map((m: { calendarEventId: string | null }) => m.calendarEventId).filter(Boolean),
+            meetings
+              .filter((m) => m.status !== "NO_TRANSCRIPT" || (!all && (m.startedAt?.getTime() ?? 0) < recently))
+              .map((m) => m.calendarEventId)
+              .filter(Boolean),
           );
           const found = all
             ? await listRecentMeetCalls(auth.client, 90) // manual picker: look back a full quarter so older missed calls still appear

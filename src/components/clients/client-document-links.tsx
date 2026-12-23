@@ -9,6 +9,7 @@ import {
   TrashIcon,
 } from "@heroicons/react/24/outline";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import {
   useCreateClientDocumentLink,
   useUpdateClientDocumentLink,
@@ -122,6 +123,7 @@ function DocumentLinkRow({
   const [error, setError] = useState<string | null>(null);
   const updateMutation = useUpdateClientDocumentLink(slug, link.id);
   const deleteMutation = useDeleteClientDocumentLink(slug);
+  const { error: toastError } = useToast();
   const favicon = faviconFor(link.url);
 
   async function handleSave(input: LinkInput) {
@@ -139,9 +141,12 @@ function DocumentLinkRow({
   }
 
   async function handleDelete() {
+    if (!window.confirm(`Remove the link to ${link.name}?`)) return;
     setDeletingId(link.id);
     try {
       await deleteMutation.mutateAsync(link.id);
+    } catch (err) {
+      toastError("Couldn't remove the link", err instanceof Error ? err.message : undefined);
     } finally {
       setDeletingId(null);
     }
@@ -176,7 +181,7 @@ function DocumentLinkRow({
 
         {canManage && (
           <div
-            className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100"
+            className="flex shrink-0 items-center gap-0.5 transition-opacity sm:opacity-0 sm:group-hover:opacity-100 sm:focus-within:opacity-100"
             onClick={(e) => e.stopPropagation()}
           >
             <button

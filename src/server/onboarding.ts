@@ -149,6 +149,18 @@ function missingRequiredLabels(row: OnboardingRow): string[] {
   return missing;
 }
 
+/**
+ * Whether anything that identifies an account was given. A row can hold only a currency (saved by
+ * passing the bank step without typing), which isn't "on file" and must never replace real details.
+ */
+function hasBankDetails(bank: OnboardingRow["bankAccount"]): boolean {
+  return Boolean(
+    bank &&
+      (bank.accountHolderCipher || bank.bankNameCipher || bank.sortCodeCipher ||
+        bank.accountNumberCipher || bank.ibanCipher || bank.swiftBicCipher),
+  );
+}
+
 function toPublicPayload(row: OnboardingRow): OnboardingPublicPayload {
   const fields = systemFieldsRecord(row);
   const answers = mergedAnswers(row);
@@ -160,7 +172,7 @@ function toPublicPayload(row: OnboardingRow): OnboardingPublicPayload {
     fields,
     answers,
     bank: {
-      onFile: Boolean(row.bankAccount),
+      onFile: hasBankDetails(row.bankAccount),
       currency: row.bankAccount?.currency ?? null,
       accountNumberLast4: row.bankAccount?.accountNumberLast4 ?? null,
     },
@@ -191,29 +203,35 @@ function toAdminRecord(row: OnboardingRow): OnboardingAdminRecord {
   };
 }
 
-/** Resolve which form to mint from: the explicit id (if live), else the default. */
+/**
+ * Resolve which form to mint from: the explicit id (if live), else the default. Only this
+ * business's forms and the shared built-in ones, the same rule the Forms list follows; its own
+ * default wins over the shared one.
+ */
 async function resolveForm(
+  workspaceId: string,
   formId?: string,
 ): Promise<{ id: string; steps: Prisma.JsonValue } | null> {
   if (formId) {
     const byId = await prisma.onboardingForm.findFirst({
-      where: { id: formId, isArchived: false },
+      where: { id: formId, isArchived: false, OR: [{ workspaceId }, { workspaceId: null }] },
       select: { id: true, steps: true },
     });
     if (byId) return byId;
   }
-  return prisma.onboardingForm.findFirst({
-    where: { isArchived: false, isDefault: true },
+  const defaults = await prisma.onboardingForm.findMany({
+    where: { isArchived: false, isDefault: true, OR: [{ workspaceId }, { workspaceId: null }] },
     orderBy: { createdAt: "asc" },
-    select: { id: true, steps: true },
+    select: { id: true, steps: true, workspaceId: true },
   });
+  return defaults.find((f) => f.workspaceId === workspaceId) ?? defaults[0] ?? null;
 }
 
 export async function createOnboardingLink(workspaceId: string, input?: { label?: string; formId?: string }) {
   const workspace = { id: workspaceId };
   // Snapshot the form's structure onto the row so later edits to the form never
   // change a link that's already out. Falls back to the in-code default.
-  const form = await resolveForm(input?.formId);
+  const form = await resolveForm(workspaceId, input?.formId);
   const snapshot = (form?.steps ?? getDefaultOnboardingForm()) as unknown as Prisma.InputJsonValue;
   const accessToken = generateAccessToken();
   const row = await onboardings.create({
@@ -282,7 +300,7 @@ export async function createOnboardingLinkForClient(input: {
   });
   if (existing) return { link: toAdminRecord(existing), created: false };
 
-  const form = await resolveForm(input.formId);
+  const form = await resolveForm(input.workspaceId, input.formId);
   const snapshot = (form?.steps ?? getDefaultOnboardingForm()) as unknown as Prisma.InputJsonValue;
   const accessToken = generateAccessToken();
   const contact = splitContactName(client.primaryContactName);
@@ -531,6 +549,15 @@ export async function saveOnboardingBank(
 
   const accountNumberPlain = input.accountNumber?.trim() || null;
   const ibanPlain = input.iban?.trim() || null;
+  // "Leave blank to keep what you sent": with no account field filled in there is nothing to
+  // overwrite with, only perhaps a currency. Writing on would blank every detail already saved.
+  const given = [input.accountHolder, input.bankName, input.sortCode, accountNumberPlain, ibanPlain, input.swiftBic];
+  if (!given.some((v) => v?.trim())) {
+    if (input.currency) {
+      await onboardingBankAccounts.updateMany({ where: { onboardingId: row.id }, data: { currency: input.currency } });
+    }
+    return getOnboardingByTokenPublic(token);
+  }
   await onboardingBankAccounts.upsert({
     where: { onboardingId: row.id },
     update: {
@@ -670,7 +697,7 @@ async function materializePendingClient(
     status: "PENDING_REVIEW",
   });
 
-  if (row.bankAccount) {
+  if (row.bankAccount && hasBankDetails(row.bankAccount)) {
     await clientBankAccounts.create({
       data: {
         clientId: client.id,
@@ -744,7 +771,7 @@ async function applyOnboardingToExistingClient(
     },
   });
 
-  if (row.bankAccount) {
+  if (row.bankAccount && hasBankDetails(row.bankAccount)) {
     await clientBankAccounts.upsert({
       where: { clientId: existing.id },
       update: {
@@ -915,7 +942,7 @@ export async function moveOnboardingToWorkflow(workspaceId: string, id: string):
     status: "PENDING_REVIEW",
   });
 
-  if (row.bankAccount) {
+  if (row.bankAccount && hasBankDetails(row.bankAccount)) {
     await clientBankAccounts.create({
       data: {
         clientId: client.id,

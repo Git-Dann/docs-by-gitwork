@@ -9323,3 +9323,25 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Push to Slack and Broadcast** said "internal channel" but also post to the one shared with the
   client; they now say so. A cleared note is no longer replaced by the saved default. The Share
   timeline text says it shows people and acceptance criteria.
+
+## §455 — Portal and onboarding, reviewed: details that were lost, or never saved
+
+- **Bank details on an onboarding form.** The form fills the currency in itself, so going back to the
+  bank step and pressing Next sent only that, and the server blanked everything already given. A save
+  with no account field in it now changes the currency and nothing else. A row holding only a currency
+  is no longer "on file", and never replaces a client's real details (`hasBankDetails`).
+- **Defaults.** Country showed "United Kingdom" but saved nothing unless it was typed. A default the
+  client can see is now their answer (`withFieldDefaults`); clearing it is an answer too.
+- **Edit client** left emptied fields out, so a logo, phone number or channel could be changed but
+  never removed. It also kept the old Slack channel's name beside the new channel.
+- **Two clients with the same name**: one vanished from every list. Both show.
+- **Onboarding forms** are looked up within the business (plus the shared ones).
+- **Messages**: the same words sent to someone else within a minute were dropped as a double-submit.
+  The recipients must match too.
+- **Call notes**: a call fetched before Google had written the notes disappeared for good. It stays on
+  offer for two days, and always in the picker. One filed under another client now says so.
+- **Leads**: half-typed email domains were wiped on refetch, "Syncing…" never cleared, a follow-up
+  due today read as overdue.
+- The client timeline named private documents the list beside it leaves out.
+- Edit and delete on platforms, designs and links can be reached on a phone, and deletes ask first.
+  Failed saves and deletes across Portal say so.

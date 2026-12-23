@@ -34,6 +34,8 @@ export function useLeadCrm(slug: string, enabled = true) {
     queryFn: () => getLeadCrm(slug).then((r) => r.crm),
     enabled: enabled && Boolean(slug),
     staleTime: 30_000,
+    // A sync runs on the server; without this "Syncing…" stayed up until the page was reloaded.
+    refetchInterval: (query) => (query.state.data?.syncing ? 5_000 : false),
   });
 }
 

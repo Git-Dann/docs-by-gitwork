@@ -280,7 +280,9 @@ type ClientUpdatePayload = {
   clickupUrl?: string;
   slackChannelId?: string;
   slackInternalChannelId?: string;
+  slackInternalChannelName?: string;
   slackExternalChannelId?: string;
+  slackExternalChannelName?: string;
   retainerDays?: number | null;
   retainerDaysUsed?: number | null;
   engagementType?: ClientEngagementType | null;
@@ -349,7 +351,8 @@ export function useBulkDeleteClients() {
     mutationFn: async (slugs: string[]) => {
       for (const slug of slugs) await deleteClient(slug);
     },
-    onSuccess: () => {
+    // Settled, not success: one failing part-way leaves the ones before it done.
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["clients"] });
       queryClient.invalidateQueries({ queryKey: ["proposals"] });
     },
@@ -363,7 +366,7 @@ export function useBulkSetClientStatus() {
     mutationFn: async ({ slugs, status }: { slugs: string[]; status: WorkspaceClientStatus }) => {
       for (const slug of slugs) await setClientStatusApi(slug, status);
     },
-    onSuccess: () => {
+    onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["clients"] });
     },
   });

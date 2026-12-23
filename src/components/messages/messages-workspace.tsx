@@ -189,7 +189,7 @@ export function MessagesWorkspace() {
                     list whose every row carries controls reads as chrome, not content.
                     `focus-within` keeps them reachable by keyboard, so revealing them
                     is a visual default and never a gate. */}
-                <div className="flex flex-wrap gap-3 px-4 pb-3 opacity-0 transition-opacity focus-within:opacity-100 group-hover/row:opacity-100">
+                <div className="flex flex-wrap gap-3 px-4 pb-3 transition-opacity focus-within:opacity-100 sm:opacity-0 sm:group-hover/row:opacity-100">
                   {tab === "inbox" ? (
                     <>
                       <RowAction

@@ -123,8 +123,10 @@ export async function sendTeamMessage(
   // a second tab, still gets through.
   //
   // Matched on author + identical subject and body within a minute, which is what a
-  // double-submit looks like and what a deliberate re-send an hour later does not.
-  const duplicate = await prisma.teamMessage.findFirst({
+  // double-submit looks like and what a deliberate re-send an hour later does not. The
+  // recipients must match too: the same words sent straight on to someone else are a new
+  // message, and returning the first one told the author it had gone when it hadn't.
+  const recent = await prisma.teamMessage.findMany({
     where: {
       workspaceId: user.workspaceId,
       authorId: user.id,
@@ -133,7 +135,11 @@ export async function sendTeamMessage(
       createdAt: { gte: new Date(Date.now() - 60_000) },
     },
     include: MESSAGE_INCLUDE,
+    orderBy: { createdAt: "desc" },
   });
+  const sameRecipients = (row: (typeof recent)[number]) =>
+    row.recipients.length === recipientIds.length && row.recipients.every((r) => recipientIds.includes(r.userId));
+  const duplicate = recent.find(sameRecipients);
   if (duplicate) return toDTO(duplicate, user.id);
 
   const created = await prisma.teamMessage.create({
