@@ -40,10 +40,10 @@ const PAGE = 25;
 
 const STAGE_TONE: Record<string, string> = {
   open: "",
-  reopened: "text-[var(--warning-500)]",
+  reopened: "text-[var(--warning-text)]",
   task_done: "text-[var(--danger-500)]",
   in_progress: "text-[var(--brand-600)]",
-  fixed: "text-[var(--success-500)]",
+  fixed: "text-[var(--success-text)]",
   accepted: "text-[var(--text-3)]",
   false_positive: "text-[var(--text-3)]",
   unchecked: "text-[var(--text-3)]",
@@ -51,7 +51,7 @@ const STAGE_TONE: Record<string, string> = {
 
 const TIER_TONE: Record<string, string> = {
   P1: "bg-[var(--danger-50)] text-[var(--danger-500)] border-[var(--danger-500)]/30",
-  P2: "bg-[var(--warning-50)] text-[var(--warning-500)] border-[var(--warning-500)]/30",
+  P2: "bg-[var(--warning-50)] text-[var(--warning-text)] border-[var(--warning-500)]/30",
   P3: "bg-[var(--surface-1)] text-[var(--text-3)] border-[var(--border-2)]",
 };
 

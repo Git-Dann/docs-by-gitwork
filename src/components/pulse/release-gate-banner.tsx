@@ -43,8 +43,8 @@ export function ReleaseGateBanner({ gate }: { gate: GateEvaluationRecord }) {
       : gate.decision === "INCONCLUSIVE"
         ? { rule: "border-l-[var(--text-4)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--text-2)]", dot: "bg-[var(--text-4)]" }
         : gate.decision === "CONDITIONAL"
-          ? { rule: "border-l-[var(--warning-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--warning-500)]", dot: "bg-[var(--warning-500)]" }
-          : { rule: "border-l-[var(--success-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--success-500)]", dot: "bg-[var(--success-500)]" };
+          ? { rule: "border-l-[var(--warning-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--warning-text)]", dot: "bg-[var(--warning-500)]" }
+          : { rule: "border-l-[var(--success-500)]", bg: "bg-[var(--surface-0)]", text: "text-[var(--success-text)]", dot: "bg-[var(--success-500)]" };
 
   const reasons = gate.decision === "BLOCKED" ? gate.blocking
     : gate.decision === "INCONCLUSIVE" ? gate.unverified

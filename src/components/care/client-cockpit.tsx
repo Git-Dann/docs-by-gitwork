@@ -200,7 +200,7 @@ function ConversationTableRow({
         <span
           className={cn(
             "font-mono text-[12px] whitespace-nowrap",
-            late ? "font-semibold text-[var(--warning-500)]" : "text-[var(--text-3)]",
+            late ? "font-semibold text-[var(--warning-text)]" : "text-[var(--text-3)]",
           )}
           title={new Date(lastActivityAt(conv)).toLocaleString()}
         >
@@ -737,7 +737,7 @@ export function ClientCockpit({
               "Loading queue…"
             ) : counts && counts.awaiting > 0 ? (
               <>
-                <span className="font-semibold text-[var(--warning-500)]">{counts.awaiting} awaiting</span>
+                <span className="font-semibold text-[var(--warning-text)]">{counts.awaiting} awaiting</span>
                 {counts.oldestAwaitingAt && ` · longest ${formatAge(counts.oldestAwaitingAt)}`}
                 {counts.urgent > 0 && (
                   <span className="font-semibold text-[var(--danger-500)]">{` · ${counts.urgent} urgent`}</span>
@@ -857,7 +857,7 @@ export function ClientCockpit({
                           className={cn(
                             "rounded-[4px] px-1 py-px text-[10px] font-semibold tabular-nums",
                             isQueue
-                              ? "bg-[var(--warning-50)] text-[var(--warning-500)]"
+                              ? "bg-[var(--warning-50)] text-[var(--warning-text)]"
                               : isActive
                                 ? "bg-[var(--surface-brand)] text-[var(--brand-700)]"
                                 : "bg-[var(--surface-2)] text-[var(--text-4)]",

@@ -115,7 +115,7 @@ Only needed for iOS push notifications. From [Apple Developer](https://developer
 
 | Var | Feature | Where |
 |---|---|---|
-| `GITHUB_TOKEN` | Pulse repo scans + fix-agent PRs | GitHub → Settings → Developer settings → PAT (repo + metadata read) |
+| `GITHUB_TOKEN` | Pulse repo scans | GitHub → Settings → Developer settings → PAT (repo + metadata read) |
 | `CRON_SECRET` | Guards `/api/cron/*` | Generate (`openssl rand -hex 32`) **if** you wire up your own scheduler — Vercel crons don't run on Fasthosts |
 | `OPENAI_API_KEY` | Alt AI provider | platform.openai.com |
 | `GEMINI_API_KEY` | Alt AI provider | Google AI Studio |

@@ -73,7 +73,7 @@ export function PostCard({
 
       <div className="flex min-w-0 flex-1 flex-col gap-3 p-4">
         <div className="flex items-center justify-between gap-2 text-xs text-[var(--text-3)]">
-          <span className={cn(!posted && due.state === "late" && "font-medium text-[var(--warning-500)]", !posted && due.state === "today" && "font-medium text-[var(--brand-700)]", due.state === "none" && "text-[var(--text-4)]")}>
+          <span className={cn(!posted && due.state === "late" && "font-medium text-[var(--warning-text)]", !posted && due.state === "today" && "font-medium text-[var(--brand-700)]", due.state === "none" && "text-[var(--text-4)]")}>
             {posted ? due.label.replace("Was due ", "") : due.label}
           </span>
           {post.about ? <span className="truncate text-[var(--text-4)]">{post.about}</span> : null}
@@ -85,7 +85,7 @@ export function PostCard({
 
         {post.check && !posted ? (
           <p className="flex gap-2 rounded-[6px] bg-[var(--warning-50)] p-2.5 text-xs leading-relaxed text-[var(--text-1)]">
-            <ExclamationTriangleIcon className="mt-px size-4 shrink-0 text-[var(--warning-500)]" aria-hidden />
+            <ExclamationTriangleIcon className="mt-px size-4 shrink-0 text-[var(--warning-text)]" aria-hidden />
             {post.check}
           </p>
         ) : null}

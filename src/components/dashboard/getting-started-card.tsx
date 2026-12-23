@@ -70,7 +70,7 @@ export function GettingStartedCard() {
               className="flex items-center gap-2 rounded-[6px] border border-[var(--border-2)] px-3 py-2.5 text-sm text-[var(--text-1)] transition hover:bg-[var(--surface-1)]"
             >
               {s.done ? (
-                <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-500)]" aria-label="Done" />
+                <CheckCircleIcon className="h-4 w-4 shrink-0 text-[var(--success-text)]" aria-label="Done" />
               ) : (
                 <span className="h-4 w-4 shrink-0 rounded-full border border-[var(--border-2)]" aria-hidden />
               )}

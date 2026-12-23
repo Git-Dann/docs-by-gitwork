@@ -218,7 +218,7 @@ export function RecordDealDialog({
             >
               {notes.map((n) => (
                 <li key={n} className="flex gap-2">
-                  <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning-500)]" />
+                  <ExclamationTriangleIcon className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--warning-text)]" />
                   {n}
                 </li>
               ))}

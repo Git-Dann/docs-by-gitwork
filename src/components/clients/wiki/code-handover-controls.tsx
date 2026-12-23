@@ -52,7 +52,7 @@ export function LockButton({ slug, module, canLock }: { slug: string; module: Wi
         className={cn(
           "inline-flex h-8 w-8 items-center justify-center rounded-[7px] border transition",
           locked
-            ? "border-[var(--warning-500)] bg-[var(--warning-50)] text-[var(--warning-500)] hover:brightness-95"
+            ? "border-[var(--warning-500)] bg-[var(--warning-50)] text-[var(--warning-text)] hover:brightness-95"
             : "border-[var(--border-2)] text-[var(--text-3)] hover:bg-[var(--surface-0)] hover:text-[var(--text-1)]",
         )}
       >
@@ -290,7 +290,7 @@ export function CodeHistoryDialog({
                     <span
                       className={cn(
                         "mr-1 inline-flex rounded-[4px] px-1 py-px font-mono text-[9px] font-semibold uppercase tracking-[0.08em]",
-                        e.actorIsClient ? "bg-[var(--warning-50)] text-[var(--warning-500)]" : "bg-[var(--surface-brand)] text-[var(--brand-700)]",
+                        e.actorIsClient ? "bg-[var(--warning-50)] text-[var(--warning-text)]" : "bg-[var(--surface-brand)] text-[var(--brand-700)]",
                       )}
                     >
                       {actorTag(e.actorIsClient)}

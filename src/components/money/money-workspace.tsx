@@ -90,7 +90,7 @@ function Headline({ m, index }: { m: MoneySummary; index: number }) {
             change == null ? (
               "Under signed documents"
             ) : (
-              <span className={cn("inline-flex items-center gap-1", change >= 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")}>
+              <span className={cn("inline-flex items-center gap-1", change >= 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")}>
                 {change >= 0 ? <ArrowTrendingUpIcon aria-hidden className="h-3.5 w-3.5" /> : <ArrowTrendingDownIcon aria-hidden className="h-3.5 w-3.5" />}
                 {`${change >= 0 ? "+" : ""}${Math.round(change * 100)}% on last month`}
               </span>
@@ -403,11 +403,12 @@ function Deals({ m, index }: { m: MoneySummary; index: number }) {
         <button
           type="button"
           onClick={() => setRecording(true)}
+          aria-label="Record a deal"
+          title="Record a deal"
           className="app-button app-button-primary app-button-xs shrink-0"
         >
           <PlusIcon aria-hidden className="h-3.5 w-3.5" />
           <span className="hidden sm:inline">Record a deal</span>
-          <span className="sm:hidden">Deal</span>
         </button>
       </TileHeader>
       <RecordDealDialog open={recording} onClose={() => setRecording(false)} clients={m.clients.map((c) => ({ id: c.id, name: c.name }))} />
@@ -580,7 +581,7 @@ function HowWorkedOut({ m }: { m: MoneySummary }) {
         onClick={copy}
         className="app-button app-button-secondary app-button-xs shrink-0 self-start"
       >
-        {copied ? <CheckIcon className="h-3.5 w-3.5 text-[var(--success-500)]" /> : <ClipboardDocumentIcon className="h-3.5 w-3.5" />}
+        {copied ? <CheckIcon className="h-3.5 w-3.5 text-[var(--success-text)]" /> : <ClipboardDocumentIcon className="h-3.5 w-3.5" />}
         {copied ? "Copied" : "Copy as an update"}
       </button>
     </div>

@@ -225,7 +225,7 @@ export function PulseFreeTierPicker({ saved, saving, error, onSave }: Props) {
               ? "Nothing is free — every finding is counted, none shown."
               : `${draft.size.toLocaleString()} of ${CHECKS_REGISTRY.length.toLocaleString()} checks shown in full.`
             : "No limit."}
-          {dirty && <span className="ml-2 font-medium text-[var(--warning-500)]">Unsaved changes</span>}
+          {dirty && <span className="ml-2 font-medium text-[var(--warning-text)]">Unsaved changes</span>}
         </p>
         <div className="flex shrink-0 items-center gap-2">
           <button

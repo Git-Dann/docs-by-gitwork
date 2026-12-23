@@ -9696,3 +9696,28 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Email settings**: the from name and reply-to can be cleared.
 - **Starters and Handbook**: deleting, duplicating and saving say when they fail, a recipe asks before it's
   deleted, restoring a version shows its prompt, and Cancel on a Handbook article closes the editor.
+
+## §470 — Pulse never writes to a repo, and green and amber words can be read
+
+**Pulse reads repos, and that is all it does.** Dan: "We don't touch repos." Two things wrote to them:
+
+- **Auto-fix** had an AI edit a client's files and open a pull request. The agent, its route, its
+  button and its permission (`pulse.fixAgent`) are gone. A saved role that still lists the
+  permission simply has it ignored.
+- **A repo monitor's alert** opened a GitHub issue on the client's repo. An alert now goes only to
+  the bell, email and the Slack channel chosen for Pulse alerts.
+
+The login page and the "What Pulse checks" page no longer promise fixes. `GITHUB_TOKEN` needs read
+access only. A test in `fail-closed-guards.test.ts` fails if Pulse or code health sends GitHub
+anything but a read. Integrations is separate: a client's linked GitHub Issues board still syncs both
+ways (§452), because someone chose to link it.
+
+**`--success-text` and `--warning-text`.** The 500s are fill colours: as words on white they measured
+3.3:1 and 3.2:1, below the 4.5:1 that small text needs. Green and amber words now use darker tokens
+in light mode; dark mode, bars, dots and icons drawn as fills look the same. Printed documents keep
+their two-colour rule.
+
+**On a phone:** the Money page's Record a deal button, the Docs library's counts and the timeline's
+Year button were cut off, and an overdue task's title on HQ was squeezed to nothing by the client's
+name. All fit now. The initial on a leave bar is readable, and Studio's colour box has a name for
+screen readers.

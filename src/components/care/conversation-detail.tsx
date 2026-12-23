@@ -93,7 +93,7 @@ function ToolbarButton({
         // tuned for text on a surface, and white-on-`--success-500` fails contrast in dark mode
         // (#3DD68C), which is exactly how the old hardcoded `bg-emerald-600` went unnoticed.
         tone === "affirm" &&
-          "border-[var(--success-500)] bg-[var(--success-50)] text-[var(--success-500)] hover:brightness-95",
+          "border-[var(--success-500)] bg-[var(--success-50)] text-[var(--success-text)] hover:brightness-95",
         tone === "active" && "border-[var(--brand-200)] bg-[var(--surface-brand)] text-[var(--brand-700)]",
         tone === "default" &&
           "border-[var(--border-2)] bg-[var(--surface-0)] text-[var(--text-2)] hover:bg-[var(--surface-1)]",
@@ -196,8 +196,8 @@ function StateLine({ conversation }: { conversation: Conversation }) {
         className={cn(
           // A long wait is weight, not a second amber — there is one warning token and inventing a
           // darker one by hand is how a colour stops flipping in dark mode.
-          awaiting ? cn("text-[var(--warning-500)]", longWait ? "font-semibold" : "font-medium") : "font-medium",
-          replyState === "replied" && "text-[var(--success-500)]",
+          awaiting ? cn("text-[var(--warning-text)]", longWait ? "font-semibold" : "font-medium") : "font-medium",
+          replyState === "replied" && "text-[var(--success-text)]",
           replyState === "no_inbound" && "text-[var(--text-4)]",
         )}
       >
@@ -485,7 +485,7 @@ export function ConversationDetail({
               </span>
               {/* Says where this will actually go, which the old naked textarea never did — on a
                   manual channel that is the difference between a sent reply and a lost draft. */}
-              <span className={cn("widget-header__status", !canSend && "text-[var(--warning-500)]")}>
+              <span className={cn("widget-header__status", !canSend && "text-[var(--warning-text)]")}>
                 {canSend
                   ? `VIA ${SOURCE_LABEL[conversation.source].toUpperCase()} · ⌘↵ TO SEND`
                   : isAppStoreReview

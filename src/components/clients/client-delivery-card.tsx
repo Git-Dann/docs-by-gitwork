@@ -62,8 +62,8 @@ const KIND_ICON: Record<DeliveryKind, ComponentType<{ className?: string }>> = {
 /** Colour only where it means something: an outage, a blocker, or a release out of the door. */
 const KIND_TONE: Partial<Record<DeliveryKind, string>> = {
   incident: "text-[var(--danger-500)]",
-  blocked: "text-[var(--warning-500)]",
-  shipped: "text-[var(--success-500)]",
+  blocked: "text-[var(--warning-text)]",
+  shipped: "text-[var(--success-text)]",
 };
 
 export function ClientDeliveryCard({ number, slug }: { number: string; slug: string }) {

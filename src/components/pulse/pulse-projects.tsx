@@ -39,7 +39,7 @@ function shortDate(iso: string): string {
 
 function scoreClass(score: number | null): string {
   if (score === null) return "text-[var(--text-4)]";
-  return score >= 75 ? "text-[var(--success-500)]" : score >= 50 ? "text-[var(--warning-500)]" : "text-[var(--danger-500)]";
+  return score >= 75 ? "text-[var(--success-text)]" : score >= 50 ? "text-[var(--warning-text)]" : "text-[var(--danger-500)]";
 }
 
 function Change({ project }: { project: PulseProject }) {
@@ -47,7 +47,7 @@ function Change({ project }: { project: PulseProject }) {
   const by = project.change.by;
   if (by === 0) return <span className="text-xs text-[var(--text-3)]">no change</span>;
   return (
-    <span className={cn("whitespace-nowrap text-xs font-medium", by > 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]")}>
+    <span className={cn("whitespace-nowrap text-xs font-medium", by > 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]")}>
       {by > 0 ? "up" : "down"} {Math.abs(by)} since {shortDate(project.change.since)}
     </span>
   );
@@ -56,7 +56,7 @@ function Change({ project }: { project: PulseProject }) {
 /** The open-findings figure for a project's latest completed scan, linking to that scan. */
 function OpenFindings({ project }: { project: PulseProject }) {
   if (project.openFindings === null || !project.latestCompletedScanId) return <span className="text-[var(--text-4)]">—</span>;
-  if (project.openFindings === 0) return <span className="text-[var(--success-500)]">None</span>;
+  if (project.openFindings === 0) return <span className="text-[var(--success-text)]">None</span>;
   return (
     <Link
       href={`/app/pulse/${project.latestCompletedScanId}`}
@@ -69,7 +69,7 @@ function OpenFindings({ project }: { project: PulseProject }) {
 }
 
 function Stat({ label, value, note, tone, onClick, pressed }: { label: string; value: string; note: string; tone?: "good" | "watch" | "bad"; onClick?: () => void; pressed?: boolean }) {
-  const color = tone === "bad" ? "text-[var(--danger-500)]" : tone === "watch" ? "text-[var(--warning-500)]" : tone === "good" ? "text-[var(--success-500)]" : "text-[var(--text-1)]";
+  const color = tone === "bad" ? "text-[var(--danger-500)]" : tone === "watch" ? "text-[var(--warning-text)]" : tone === "good" ? "text-[var(--success-text)]" : "text-[var(--text-1)]";
   const inner = (
     <>
       <span className="widget-data-label block">{label}</span>
@@ -101,7 +101,7 @@ export { SortHeader };
 function Needs({ project }: { project: PulseProject }) {
   if (project.running) return <span className="text-xs text-[var(--text-3)]">Scanning now…</span>;
   const [first, ...rest] = project.attention;
-  if (!first) return <span className="text-xs text-[var(--success-500)]">On track</span>;
+  if (!first) return <span className="text-xs text-[var(--success-text)]">On track</span>;
   return (
     <span className="text-xs font-medium text-[var(--danger-700)]" title={project.attention.join(". ")}>
       {first}
@@ -490,7 +490,7 @@ export function PulseProjectPage({ slug }: { slug: string }) {
                       <td className={cn("text-right font-serif text-base font-bold tabular-nums", scoreClass(s.healthScore))}>{s.healthScore ?? "—"}</td>
                       <td className="text-xs">
                         {by === null ? <span className="text-[var(--text-4)]">—</span> : (
-                          <span className={cn(by > 0 ? "text-[var(--success-500)]" : by < 0 ? "text-[var(--danger-500)]" : "text-[var(--text-3)]")}>
+                          <span className={cn(by > 0 ? "text-[var(--success-text)]" : by < 0 ? "text-[var(--danger-500)]" : "text-[var(--text-3)]")}>
                             {by > 0 ? `up ${by}` : by < 0 ? `down ${-by}` : "no change"}
                           </span>
                         )}
@@ -577,7 +577,7 @@ function ComparePicker() {
                     <p className="truncate text-sm font-medium text-[var(--text-1)]" title={p.target}>{p.name}</p>
                     <p className="truncate text-[11px] text-[var(--text-4)]">
                       {shortDate(prev.at)} ({prev.score}) to {shortDate(last.at)} ({last.score})
-                      {by !== 0 && <span className={by > 0 ? "text-[var(--success-500)]" : "text-[var(--danger-500)]"}> · {by > 0 ? "up" : "down"} {Math.abs(by)}</span>}
+                      {by !== 0 && <span className={by > 0 ? "text-[var(--success-text)]" : "text-[var(--danger-500)]"}> · {by > 0 ? "up" : "down"} {Math.abs(by)}</span>}
                     </p>
                   </div>
                   <div className="flex shrink-0 items-center gap-3 text-xs">

@@ -365,7 +365,7 @@ export const AnimatedFileUpload: React.FC<AnimatedFileUploadProps> = ({
                           isError
                             ? 'border-[var(--danger-500)] text-[var(--danger-500)]'
                             : isComplete
-                              ? 'border-[var(--success-500)] text-[var(--success-500)]'
+                              ? 'border-[var(--success-500)] text-[var(--success-text)]'
                               : 'border-[var(--border-2)] bg-[var(--surface-1)] text-[var(--text-3)]',
                         )}
                       >
@@ -391,7 +391,7 @@ export const AnimatedFileUpload: React.FC<AnimatedFileUploadProps> = ({
                               </span>
                             </span>
                           ) : isComplete ? (
-                            <span className="flex items-center gap-1 text-[var(--success-500)]">
+                            <span className="flex items-center gap-1 text-[var(--success-text)]">
                               <CheckIcon aria-hidden className="h-3 w-3 shrink-0" />
                               <span>Ready</span>
                             </span>

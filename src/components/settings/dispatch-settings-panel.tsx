@@ -336,7 +336,7 @@ function SlackWeek({ health }: { health: SlackHealth }) {
             {figures.map((f) => (
               <div key={f.label} className="bg-[var(--surface-0)] px-4 py-3">
                 <span
-                  className={cn("block text-[22px] font-medium leading-none tabular-nums", f.tone === "warning" ? "text-[var(--warning-500)]" : "text-[var(--text-1)]")}
+                  className={cn("block text-[22px] font-medium leading-none tabular-nums", f.tone === "warning" ? "text-[var(--warning-text)]" : "text-[var(--text-1)]")}
                   style={{ fontFamily: "var(--font-mono)" }}
                 >
                   {f.value}

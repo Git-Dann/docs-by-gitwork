@@ -78,7 +78,7 @@ function Row({ a, celebrate }: { a: AchievementProgress; celebrate: boolean }) {
           ) : null}
           {streak && a.current ? (
             <span className="inline-flex items-center gap-0.5 text-xs font-medium text-[var(--text-2)]" title="Your run right now">
-              <FireIcon className="h-3.5 w-3.5 text-[var(--warning-500)]" aria-hidden /> {a.current} now
+              <FireIcon className="h-3.5 w-3.5 text-[var(--warning-text)]" aria-hidden /> {a.current} now
             </span>
           ) : null}
         </div>

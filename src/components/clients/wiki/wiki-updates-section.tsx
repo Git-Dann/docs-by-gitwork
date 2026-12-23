@@ -57,8 +57,8 @@ const KIND_ICON: Record<ClientDeliveryItem["kind"], ComponentType<{ className?: 
 /** Colour only where it means something: an outage, a blocker, a release out of the door. */
 const KIND_TONE: Partial<Record<ClientDeliveryItem["kind"], string>> = {
   incident: "text-[var(--danger-500)]",
-  blocked: "text-[var(--warning-500)]",
-  shipped: "text-[var(--success-500)]",
+  blocked: "text-[var(--warning-text)]",
+  shipped: "text-[var(--success-text)]",
 };
 
 type Target = { slug: string } | { token: string };

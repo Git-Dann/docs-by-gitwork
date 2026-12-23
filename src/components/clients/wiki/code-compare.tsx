@@ -34,8 +34,8 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
 export const FOLD_ABOVE_LINES = 400;
 
 const STATUS_LABEL: Record<FileChangeStatus, { short: string; long: string; cls: string }> = {
-  modified: { short: "M", long: "Changed", cls: "text-[var(--warning-500)]" },
-  added: { short: "A", long: "Added", cls: "text-[var(--success-500)]" },
+  modified: { short: "M", long: "Changed", cls: "text-[var(--warning-text)]" },
+  added: { short: "A", long: "Added", cls: "text-[var(--success-text)]" },
   removed: { short: "D", long: "Removed", cls: "text-[var(--danger-500)]" },
   renamed: { short: "R", long: "Renamed", cls: "text-[var(--brand-700)]" },
   unchanged: { short: "·", long: "Unchanged", cls: "text-[var(--text-4)]" },
@@ -65,7 +65,7 @@ export function defaultComparePair(
 function Counts({ added, removed }: { added: number; removed: number }) {
   return (
     <span className="whitespace-nowrap text-[11px]" style={{ fontFamily: MONO }}>
-      <span className="text-[var(--success-500)]">+{added}</span>{" "}
+      <span className="text-[var(--success-text)]">+{added}</span>{" "}
       <span className="text-[var(--danger-500)]">−{removed}</span>
     </span>
   );
@@ -115,7 +115,7 @@ function DiffRows({ ops, offset, pairs, all }: { ops: DiffOp[]; offset: number; 
             <span className="w-10 shrink-0 select-none pr-2 text-right text-[var(--text-4)]">{op.newNo ?? ""}</span>
             <span
               className={`w-5 shrink-0 select-none text-center ${
-                op.kind === "add" ? "text-[var(--success-500)]" : op.kind === "del" ? "text-[var(--danger-500)]" : ""
+                op.kind === "add" ? "text-[var(--success-text)]" : op.kind === "del" ? "text-[var(--danger-500)]" : ""
               }`}
               aria-hidden
             >
@@ -350,7 +350,7 @@ export function CodeCompareDialog({
               title="A link that opens this comparison"
               className="inline-flex items-center gap-1.5 rounded-[6px] border border-[var(--border-2)] px-2.5 py-1.5 text-[12px] font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-50"
             >
-              {linkCopied ? <CheckIcon className="h-4 w-4 text-[var(--success-500)]" /> : <LinkIcon className="h-4 w-4" />}
+              {linkCopied ? <CheckIcon className="h-4 w-4 text-[var(--success-text)]" /> : <LinkIcon className="h-4 w-4" />}
               {linkCopied ? "Link copied" : "Copy link"}
             </button>
           ) : null}

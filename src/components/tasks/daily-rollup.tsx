@@ -462,7 +462,7 @@ function PushDot({ label, at }: { label: string; at: string | null }) {
   return (
     <span
       title={`${label} ${at ? `posted at ${time}` : "not posted yet"}`}
-      className={cn("inline-flex items-center gap-1 text-[10px] font-medium", at ? "text-[var(--success-500)]" : "text-[var(--text-4)]")}
+      className={cn("inline-flex items-center gap-1 text-[10px] font-medium", at ? "text-[var(--success-text)]" : "text-[var(--text-4)]")}
       style={{ fontFamily: "var(--font-mono)" }}
     >
       <span className={cn("inline-block h-1.5 w-1.5 rounded-full", at ? "bg-[var(--success-500)]" : "bg-[var(--border-1)]")} />

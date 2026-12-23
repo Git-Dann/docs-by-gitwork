@@ -139,7 +139,7 @@ export function DependencySection({ audit, rows }: { audit: DependencyAudit; row
       </div>
       {audit.vulnerable.length === 0 ? (
         <p className="text-xs leading-5 text-[var(--text-2)]">
-          <span className="text-[var(--success-500)]">No known vulnerabilities</span> in any pinned version, as of the check.
+          <span className="text-[var(--success-text)]">No known vulnerabilities</span> in any pinned version, as of the check.
         </p>
       ) : (
         <>
@@ -203,7 +203,7 @@ const BENCH_ROWS: { key: BenchmarkMetric; label: string; format: (n: number) => 
 ];
 
 const VERDICT_TONE: Record<string, string> = {
-  "simpler than most": "text-[var(--success-500)]",
+  "simpler than most": "text-[var(--success-text)]",
   "about average": "text-[var(--text-1)]",
   "more complicated than most": "text-[var(--danger-500)]",
   "more complicated than almost all": "text-[var(--danger-500)]",

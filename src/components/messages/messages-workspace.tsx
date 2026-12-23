@@ -356,7 +356,7 @@ function ReadModal({
                     className={cn(
                       "ml-1.5",
                       r.readAt
-                        ? "text-[var(--success-500)]"
+                        ? "text-[var(--success-text)]"
                         : "text-[var(--text-4)]",
                     )}
                   >

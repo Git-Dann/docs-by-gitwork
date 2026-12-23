@@ -156,7 +156,7 @@ export function DashboardEditorDialog({
                         ) : null}
                       </p>
                       {note ? (
-                        <p className={cn("text-[11px] leading-4", hint ? "text-[var(--warning-500)]" : "text-[var(--text-4)]")}>
+                        <p className={cn("text-[11px] leading-4", hint ? "text-[var(--warning-text)]" : "text-[var(--text-4)]")}>
                           {note}
                         </p>
                       ) : null}

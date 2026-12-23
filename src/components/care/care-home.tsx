@@ -187,7 +187,7 @@ function ClientRow({
           <span
             className={cn(
               "block font-[family-name:var(--font-display)] text-[26px] leading-none",
-              awaiting > 0 ? "text-[var(--warning-500)]" : "text-[var(--text-4)]",
+              awaiting > 0 ? "text-[var(--warning-text)]" : "text-[var(--text-4)]",
             )}
           >
             {loading ? "·" : awaiting}
@@ -260,7 +260,7 @@ function NeedsYouFirst({
   if (items.length === 0) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-2 px-6 py-10 text-center">
-        <LifebuoyIcon className="h-6 w-6 text-[var(--success-500)]" />
+        <LifebuoyIcon className="h-6 w-6 text-[var(--success-text)]" />
         <p className="text-[13px] text-[var(--text-2)]">Nobody is waiting on a reply.</p>
       </div>
     );

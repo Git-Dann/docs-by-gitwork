@@ -843,7 +843,7 @@ export const HANDBOOK_SEED: SeedArticle[] = [
       "",
       "## Least privilege",
       "- New capabilities default **OFF**. Grant them explicitly, per person, via the role matrix.",
-      "- High-risk actions (public sharing, fix-agent PRs that open client GitHub PRs, bulk delete) require their **own** permission and are flagged as high-risk.",
+      "- High-risk actions (public sharing, bulk delete) require their **own** permission and are flagged as high-risk.",
       "- Some tools are Super-Admin-only by role, not a grantable perm (Starters, this Handbook for now).",
       "",
       "## When you find a hole",

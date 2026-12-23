@@ -202,8 +202,8 @@ export function PreviewDialog({ open, onClose, config, clientName }: { open: boo
 const AREA_LABEL: Record<ChangeItem["area"], string> = { vocabulary: "Vocabulary", rules: "Answer rules", approved: "Approved answers" };
 const KIND_LABEL: Record<ChangeItem["kind"], string> = { added: "Added", removed: "Removed", edited: "Edited", on: "On", off: "Off" };
 const KIND_TONE: Record<ChangeItem["kind"], string> = {
-  added: "text-[var(--success-500)]",
-  on: "text-[var(--success-500)]",
+  added: "text-[var(--success-text)]",
+  on: "text-[var(--success-text)]",
   removed: "text-[var(--danger-500)]",
   off: "text-[var(--danger-500)]",
   edited: "text-[var(--text-3)]",
@@ -392,7 +392,7 @@ export function PublishBar({ state, clientName }: { state: TuningStateReply; cli
                   <span className="min-w-0">
                     <span className="block text-sm font-medium text-[var(--text-1)]">
                       Version {h.version}
-                      {i === 0 ? <span className="ml-2 text-xs font-normal text-[var(--success-500)]">Live</span> : null}
+                      {i === 0 ? <span className="ml-2 text-xs font-normal text-[var(--success-text)]">Live</span> : null}
                     </span>
                     <span className="block truncate text-xs text-[var(--text-4)]">
                       {formatRelative(h.publishedAt)}
@@ -542,7 +542,7 @@ export function VocabularyEditor({ config }: { config: TuningConfig }) {
                 {v.aliases.length ? <span className="mt-1 block text-xs text-[var(--text-4)]">Also: {v.aliases.join(", ")}</span> : null}
                 {/* A name two terms share points Dispatch at both (§322). */}
                 {clashes[v.id]?.map((c) => (
-                  <span key={c} className="mt-1 block text-xs text-[var(--warning-500)]">
+                  <span key={c} className="mt-1 block text-xs text-[var(--warning-text)]">
                     {c}
                   </span>
                 ))}
@@ -800,7 +800,7 @@ export function RulesEditor({ config }: { config: TuningConfig }) {
           Add
         </Button>
       </form>
-      {duplicate ? <p className="mt-1 text-xs text-[var(--warning-500)]">That rule is already there.</p> : null}
+      {duplicate ? <p className="mt-1 text-xs text-[var(--warning-text)]">That rule is already there.</p> : null}
     </SettingsCard>
   );
 }
@@ -872,7 +872,7 @@ export function ApprovedEditor({
                 </span>
                 {/* Two answers to one question: say so, rather than leave Dispatch to pick (§324). */}
                 {clashes[a.id]?.map((c, n) => (
-                  <span key={`${n}-${c}`} className="mt-1 block text-xs text-[var(--warning-500)]">
+                  <span key={`${n}-${c}`} className="mt-1 block text-xs text-[var(--warning-text)]">
                     {c}
                   </span>
                 ))}
@@ -1066,7 +1066,7 @@ export function TestsEditor() {
                   )}
                 </span>
                 {t.lastPassed === false && t.lastDetail && (t.lastDetail.missing.length || t.lastDetail.unwanted.length) ? (
-                  <span className="mt-1 block text-xs text-[var(--warning-500)]">
+                  <span className="mt-1 block text-xs text-[var(--warning-text)]">
                     {t.lastDetail.missing.length ? `Didn't say: ${t.lastDetail.missing.join(", ")}` : ""}
                     {t.lastDetail.missing.length && t.lastDetail.unwanted.length ? " · " : ""}
                     {t.lastDetail.unwanted.length ? `Said: ${t.lastDetail.unwanted.join(", ")}` : ""}
@@ -1105,8 +1105,8 @@ export function TestsEditor() {
 
 function TestMark({ test, running }: { test: TestRow; running: boolean }) {
   if (running) return <span aria-label="Running" className="mt-0.5 inline-block h-5 w-5 shrink-0 animate-spin rounded-full border-2 border-[var(--border-1)] border-t-[var(--brand-700)]" />;
-  if (test.lastPassed === true) return <CheckCircleIcon aria-label="Passed" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success-500)]" />;
-  if (test.lastPassed === false) return <XCircleIcon aria-label="Didn't pass" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />;
+  if (test.lastPassed === true) return <CheckCircleIcon aria-label="Passed" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--success-text)]" />;
+  if (test.lastPassed === false) return <XCircleIcon aria-label="Didn't pass" className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-text)]" />;
   return <span aria-label="Not run" className="mt-0.5 inline-block h-5 w-5 shrink-0 rounded-full border-2 border-dashed border-[var(--border-1)]" />;
 }
 
@@ -1160,7 +1160,7 @@ export function TestDialog({ test, initial, onClose }: { test: TestRow | null; i
           <input value={mustNot} onChange={(e) => setMustNot(e.target.value)} placeholder="I don't know" className="app-input-compact w-full" />
         </Field>
         {problems.length ? (
-          <ul role="alert" className="space-y-1 text-xs text-[var(--warning-500)]">
+          <ul role="alert" className="space-y-1 text-xs text-[var(--warning-text)]">
             {problems.map((p) => (
               <li key={p}>{p}</li>
             ))}

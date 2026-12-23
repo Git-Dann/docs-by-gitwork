@@ -541,7 +541,7 @@ export function WikiCostsEditor({
                 {/* ⚠️ Stated at the point of entry, not only on the client's page: without
                     this figure the line cannot scale, and the engine reports it as a blind
                     spot rather than costing usage at zero. */}
-                <p className="text-[12px] text-[var(--warning-500)]">
+                <p className="text-[12px] text-[var(--warning-text)]">
                   {!draft.unitsPerUser.trim() || !draft.unitPrice.trim()
                     ? "Without units per user and a unit price, only the base fee is counted — the client's page will say so."
                     : "Usage scales with the user count."}

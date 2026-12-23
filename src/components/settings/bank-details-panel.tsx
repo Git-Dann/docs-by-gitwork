@@ -239,7 +239,7 @@ export function BankDetailsPanel() {
           </span>
         ) : null}
         {state === "saved" && !dirty ? (
-          <span className="text-[13px] text-[var(--success-500)]">Saved</span>
+          <span className="text-[13px] text-[var(--success-text)]">Saved</span>
         ) : null}
         {state === "error" && message ? (
           <span className="text-[13px] text-[var(--danger-500)]">

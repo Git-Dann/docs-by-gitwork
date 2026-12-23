@@ -33,9 +33,9 @@ const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, mo
 const SERIF = "var(--font-display), 'DM Serif Display', Georgia, serif";
 
 export const STATE: Record<BoardMonitorState, { label: string; color: string; tint: string }> = {
-  up: { label: "Up", color: "var(--success-500)", tint: "var(--success-50)" },
-  slow: { label: "Slow", color: "var(--warning-500)", tint: "var(--warning-50)" },
-  flaky: { label: "Unstable", color: "var(--warning-500)", tint: "var(--warning-50)" },
+  up: { label: "Up", color: "var(--success-text)", tint: "var(--success-50)" },
+  slow: { label: "Slow", color: "var(--warning-text)", tint: "var(--warning-50)" },
+  flaky: { label: "Unstable", color: "var(--warning-text)", tint: "var(--warning-50)" },
   down: { label: "Down", color: "var(--danger-500)", tint: "var(--danger-50)" },
   stale: { label: "Not checking", color: "var(--text-3)", tint: "var(--surface-1)" },
   pending: { label: "Waiting", color: "var(--text-3)", tint: "var(--surface-1)" },

@@ -48,9 +48,9 @@ export function TileHeader({
             className={cn(
               "widget-header__status truncate",
               statusTone === "brand" && "text-[var(--brand-700)]",
-              statusTone === "warning" && "text-[var(--warning-500)]",
+              statusTone === "warning" && "text-[var(--warning-text)]",
               statusTone === "danger" && "text-[var(--danger-500)]",
-              statusTone === "success" && "text-[var(--success-500)]",
+              statusTone === "success" && "text-[var(--success-text)]",
             )}
             style={{ fontFamily: "var(--font-mono)" }}
             // The strip can't grow, so a status cut short on a phone keeps its full words here.

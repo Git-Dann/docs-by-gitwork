@@ -113,7 +113,7 @@ function FeedIcon({ item }: { item: FeedItem }) {
           : PencilSquareIcon;
   const tone =
     kind === "SIGNER_SIGNED"
-      ? "bg-[var(--success-50)] text-[var(--success-500)]"
+      ? "bg-[var(--success-50)] text-[var(--success-text)]"
       : kind === "SIGNER_DECLINED" || kind === "REQUEST_REVOKED"
         ? "bg-[var(--danger-50)] text-[var(--danger-500)]"
         : "bg-[var(--brand-200)] text-[var(--brand-700)]";

@@ -199,7 +199,7 @@ export const doDontSection = defineSection<DoDontSectionData>({
           <ul className="space-y-2.5">
             {cleanDo.map((item, i) => (
               <li key={i} className="flex items-start gap-2.5 text-sm leading-6 text-[var(--doc-ink,#1a1a17)]">
-                <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success-500)]" />
+                <CheckIcon className="mt-0.5 h-4 w-4 shrink-0 text-[var(--success-text)]" />
                 <span>{item}</span>
               </li>
             ))}

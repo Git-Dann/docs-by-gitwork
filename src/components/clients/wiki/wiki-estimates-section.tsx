@@ -331,7 +331,7 @@ function EstimateView({
             {plan.noFasterThan !== null && (
               // Said in words, not left for the reader to spot two equal bars: a client
               // weighing a bigger team needs to know the extra people buy nothing here.
-              <p className="text-[13px] text-[var(--warning-500)]">
+              <p className="text-[13px] text-[var(--warning-text)]">
                 No faster than {plan.noFasterThan} developer
                 {plan.noFasterThan === 1 ? "" : "s"} — the phases can&rsquo;t usefully be split
                 further.

@@ -543,7 +543,7 @@ export function ProposalList() {
         <div className="widget-header">
           <span className="widget-header-label">01 // DOCUMENT LIBRARY</span>
           <span className="widget-header-right">
-            {liveCount} DOCS · {favoriteCount} FAV · {archivedCount} ARCHIVED
+            {liveCount} DOCS<span className="hidden sm:inline"> · {favoriteCount} FAV · {archivedCount} ARCHIVED</span>
           </span>
         </div>
 

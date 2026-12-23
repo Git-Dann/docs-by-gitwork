@@ -88,7 +88,7 @@ export function CodeHealthPanel({ report, num, rows, showMoney = false }: { repo
               <span
                 className={cn(
                   "font-mono text-[10px] uppercase tracking-wide",
-                  report.band === "good" ? "text-[var(--success-500)]" : report.band === "fair" ? "text-[var(--text-2)]" : "text-[var(--danger-500)]",
+                  report.band === "good" ? "text-[var(--success-text)]" : report.band === "fair" ? "text-[var(--text-2)]" : "text-[var(--danger-500)]",
                 )}
               >
                 {report.band}
@@ -96,7 +96,7 @@ export function CodeHealthPanel({ report, num, rows, showMoney = false }: { repo
             </div>
             {trend && (
               <p className="mt-1 font-mono text-[10px] text-[var(--text-4)]" title={`Previous scan ${formatDate(trend.previousMeasuredAt)}`}>
-                <span className={cn(trend.scoreDelta > 0 ? "text-[var(--success-500)]" : trend.scoreDelta < 0 ? "text-[var(--danger-500)]" : "")}>
+                <span className={cn(trend.scoreDelta > 0 ? "text-[var(--success-text)]" : trend.scoreDelta < 0 ? "text-[var(--danger-500)]" : "")}>
                   {trend.scoreDelta > 0 ? `▲ ${trend.scoreDelta}` : trend.scoreDelta < 0 ? `▼ ${-trend.scoreDelta}` : "no change"}
                 </span>{" "}
                 since {formatDate(trend.previousMeasuredAt)}
@@ -141,7 +141,7 @@ export function CodeHealthPanel({ report, num, rows, showMoney = false }: { repo
           <div className="rounded-[6px] border border-[var(--border-2)] bg-[var(--surface-1)] px-3 py-2.5">
             <p className="widget-data-label">Since the last scan</p>
             <p className="mt-1 text-xs leading-5 text-[var(--text-2)]">
-              {trend.resolvedDebt > 0 && <span className="text-[var(--success-500)]">{trend.resolvedDebt} resolved</span>}
+              {trend.resolvedDebt > 0 && <span className="text-[var(--success-text)]">{trend.resolvedDebt} resolved</span>}
               {trend.resolvedDebt > 0 && trend.newDebt > 0 && " · "}
               {trend.newDebt > 0 && <span className="text-[var(--danger-500)]">{trend.newDebt} new</span>}
               {trend.resolvedItems.length > 0 && <> · fixed: {trend.resolvedItems.map((d) => d.symbol).join(", ")}</>}
