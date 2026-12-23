@@ -20,6 +20,8 @@ declare module "next-auth" {
     role?: string;
     permissions?: string[];
     remember?: boolean;
+    /** The business an app web-session code was issued for (src/server/auth/web-session-code.ts). */
+    workspaceId?: string | null;
   }
 }
 

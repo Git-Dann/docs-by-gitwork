@@ -130,6 +130,7 @@ vi.mock("@/lib/prisma", () => {
       deviceToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       notificationPreference: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       passwordResetToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
+      webSessionCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       oAuthAuthCode: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       oAuthToken: { deleteMany: vi.fn(async () => ({ count: 0 })) },
       signupVerification: { deleteMany: vi.fn(async () => ({ count: 0 })) },

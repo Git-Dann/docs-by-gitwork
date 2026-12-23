@@ -10,6 +10,7 @@ How long Foundry keeps each kind of data. "Automatic" means the software deletes
 | Membership of a business that has archived you | 30 days, then removed | Automatic | So a mistaken archive can be undone |
 | Sign-up links | 7 days after they are used or expire (they expire after 24 hours) | Automatic | Already unusable; kept briefly to investigate problems |
 | Password reset links | 7 days after they are used or expire (they expire after 1 hour) | Automatic | As above |
+| Codes the iOS app uses to open a wiki page signed in | 7 days after they are used or expire (they expire after 1 minute) | Automatic | As above |
 | Sign-in codes for apps that connect to Foundry (MCP) | 7 days after they are used or expire | Automatic | As above |
 | Connection round trips (OAuth state) | Deleted once expired (they last 15 minutes) | Automatic | Only needed while you connect |
 | Rate-limit counters (they can contain an IP or email address) | 7 days | Automatic | Only needed for the limit window, at most 24 hours |

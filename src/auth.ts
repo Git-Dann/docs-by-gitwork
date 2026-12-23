@@ -12,6 +12,8 @@ import { passwordSignInAllowed, verifyPassword } from "@/server/auth/password-lo
 import { findActiveMembershipIn, findHomeMembership } from "@/server/auth/home-membership";
 import { businessGoogleAllowed, businessGoogleConfigured, provisionBusinessGoogleUser } from "@/server/auth/business-google";
 import { DEFAULT_PROVISIONED_ROLE } from "@/types/auth";
+import { APP_WEB_SESSION_MS, APP_WEB_SESSION_PROVIDER, appSessionEnded } from "@/lib/app-web-session";
+import { redeemWebSessionCode } from "@/server/auth/web-session-code";
 
 /**
  * How often a live session re-checks that its member is still active.
@@ -118,6 +120,17 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
         return { id: result.userId, email: result.email, name: result.name };
       },
     }),
+    // A single-use code the iOS app got with its own token, to open a wiki page signed in
+    // (§442, src/server/auth/web-session-code.ts). The code is the whole credential: it is used
+    // up here, and the person must still be an active member of the business it was issued for.
+    Credentials({
+      id: APP_WEB_SESSION_PROVIDER,
+      name: "Foundry app",
+      credentials: { code: { type: "text" } },
+      async authorize(raw) {
+        return redeemWebSessionCode(typeof raw?.code === "string" ? raw.code : "");
+      },
+    }),
   ],
   callbacks: {
     ...authConfig.callbacks,
@@ -128,6 +141,10 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       // allowed; an unrecognised provider is refused here instead.
       if (account?.provider === "guest-password") {
         // Already authenticated in `authorize`, which only returns a user who may use a password.
+        return true;
+      }
+      if (account?.provider === APP_WEB_SESSION_PROVIDER) {
+        // Already authenticated in `authorize`, which only returns the active member a live code names.
         return true;
       }
       if (account?.provider === "google") {
@@ -147,6 +164,24 @@ export const { handlers, auth, signIn, signOut } = NextAuth({
       return false;
     },
     async jwt({ token, user, account, trigger, session }) {
+      if (appSessionEnded(token)) return null;
+      // Opened by the iOS app (§442). Kept apart from the sign-in below on purpose: nothing here
+      // creates, provisions or promotes anyone. It only carries the membership the code named.
+      if (account?.provider === APP_WEB_SESSION_PROVIDER) {
+        const membership = user?.id && user.workspaceId ? await findActiveMembershipIn(user.id, user.workspaceId) : null;
+        if (!membership) return null;
+        token.id = user.id;
+        token.name = user.name ?? token.name;
+        token.email = user.email ?? token.email;
+        token.role = membership.role;
+        token.permissions = await recomputeMember(membership.id);
+        token.workspaceId = membership.workspaceId;
+        token.workspaceModules = resolveWorkspaceModules(membership.workspace);
+        token.sessionVersion = SESSION_VERSION;
+        token.memberCheckedAt = Date.now();
+        token.appSessionEndsAt = Date.now() + APP_WEB_SESSION_MS;
+        return token;
+      }
       // Subsequent reads of an existing session (no `account`): revalidate that the
       // member is still active, at most every MEMBER_RECHECK_MS. See that constant.
       if (!account) {

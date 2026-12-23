@@ -16,6 +16,7 @@ vi.mock("@/lib/prisma", () => {
     prisma: {
       signupVerification: model("signupVerification"),
       passwordResetToken: model("passwordResetToken"),
+      webSessionCode: model("webSessionCode"),
       oAuthAuthCode: model("oAuthAuthCode"),
       oAuthConnectState: model("oAuthConnectState"),
       rateLimitHit: model("rateLimitHit"),
@@ -37,7 +38,7 @@ beforeEach(() => {
 describe("runPrivacyRetention", () => {
   it("deletes links and codes only once spent or expired AND older than the window", async () => {
     await runPrivacyRetention(now);
-    for (const model of ["signupVerification", "passwordResetToken", "oAuthAuthCode"]) {
+    for (const model of ["signupVerification", "passwordResetToken", "webSessionCode", "oAuthAuthCode"]) {
       expect(whereFor(model), model).toEqual({ OR: [{ usedAt: { lt: sevenDaysAgo } }, { expiresAt: { lt: sevenDaysAgo } }] });
     }
     expect(PRIVACY_RETENTION_DAYS.signupVerification).toBe(7);
@@ -61,6 +62,6 @@ describe("runPrivacyRetention", () => {
     calls.fail = "passwordResetToken";
     const result = await runPrivacyRetention(now);
     expect(result.errors).toEqual({ passwordResetToken: "passwordResetToken is down" });
-    expect(Object.keys(result.deleted).sort()).toEqual(["oauthAuthCode", "oauthConnectState", "rateLimitHit", "signupVerification"]);
+    expect(Object.keys(result.deleted).sort()).toEqual(["oauthAuthCode", "oauthConnectState", "rateLimitHit", "signupVerification", "webSessionCode"]);
   });
 });

@@ -246,6 +246,7 @@ async function deletePersonalRows(userId: string, email: string) {
     prisma.deviceToken.deleteMany({ where: { userId } }),
     prisma.notificationPreference.deleteMany({ where: { userId } }),
     prisma.passwordResetToken.deleteMany({ where: { userId } }),
+    prisma.webSessionCode.deleteMany({ where: { userId } }),
     prisma.oAuthAuthCode.deleteMany({ where: { userId } }),
     prisma.oAuthToken.deleteMany({ where: { userId } }),
     prisma.signupVerification.deleteMany({ where: { email } }),
