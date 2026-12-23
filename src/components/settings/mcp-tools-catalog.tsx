@@ -230,6 +230,41 @@ const TOOLS: Tool[] = [
     ],
   },
   {
+    name: "list_integrations",
+    blurb: "A client's connected tools (Jira, Linear, GitHub, Trello, Asana, ClickUp, a data feed, the AI collector): status, last sync, and what's waiting for review. Admins only.",
+    examples: ["Is Acme's Linear still syncing?", "What's waiting for review from Acme's tools?"],
+  },
+  {
+    name: "create_integration_link",
+    blurb: "Make the link a client opens to connect one of their tools to their board. Nothing is sent to them. Admins only.",
+    examples: ["Make a link for Acme to connect their Trello."],
+  },
+  {
+    name: "sync_integration",
+    blurb: "Sync one of a client's tools now, rather than on the five-minute schedule. Admins only.",
+    examples: ["Sync Acme's ClickUp now."],
+  },
+  {
+    name: "collect_work_items",
+    blurb: "Send the AI to read links or pasted text and bring back the work it finds, for you to check before anything goes on the board. Uses AI budget. Admins only.",
+    examples: ["Go through this roadmap page and bring back the work for Acme.", "Pull the to-dos for Acme out of this email."],
+  },
+  {
+    name: "list_integration_reviews",
+    blurb: "Items waiting for someone to say whether they're new or already on the board. Admins only.",
+    examples: ["Show me what the collector found for Acme."],
+  },
+  {
+    name: "decide_integration_reviews",
+    blurb: "Link waiting items to cards, make new cards, or skip them. Admins only.",
+    examples: ["Add the first three and skip the rest."],
+  },
+  {
+    name: "disconnect_integration",
+    blurb: "Stop a client's tool syncing and delete its key. The cards stay. Admins only.",
+    examples: ["Disconnect Acme's old Trello board."],
+  },
+  {
     name: "list_monitors",
     blurb: "List a client wiki's uptime monitors — environment, status, latency, and uptime % (24h/7d/30d).",
     examples: ["Is Big Wedge up?", "Show me Speakify's monitor uptime this week."],

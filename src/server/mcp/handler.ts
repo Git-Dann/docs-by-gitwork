@@ -132,6 +132,7 @@ import { assertMonitorWriterFor, buildMonitorTools } from "./monitor-tools";
 import { buildRequestTools } from "./request-tools";
 import { buildResourceUpdateTools } from "./resource-update-tools";
 import { buildWikiContentTools } from "./wiki-content-tools";
+import { buildIntegrationTools } from "./integration-tools";
 import { buildPlanningTools } from "./planning-tools";
 import { buildDeliveryKitTools } from "./delivery-kit-tools";
 import { getOrCreateWiki, upsertWikiPage, deleteWikiPage, addCourseRequest, listCourseRequests, addChangelogEntry, setWikiIntakeEnabled } from "@/server/wiki";
@@ -2198,6 +2199,7 @@ const TOOLS: ToolDef[] = [
   ...buildResourceUpdateTools({ resolveClient, textResult }),
   ...buildWikiContentTools({ resolveClient, textResult }),
   ...buildPlanningTools({ resolveClient, textResult }),
+  ...buildIntegrationTools({ resolveClient, textResult }),
   ...buildDeliveryKitTools({ resolveClient, textResult }),
   {
     name: "enable_wiki_section",

@@ -102,6 +102,7 @@ export type SideIds = {
   release: string;
   weeklyUpdate: string;
   integrationConnection: string;
+  integrationReview: string;
   /** A live connect link (§193): base64url so it passes the token shape check. */
   integrationToken: string;
   codeModule: string;
@@ -189,6 +190,7 @@ export function idsFor(side: Side): SideIds {
     release: id(side, "release"),
     weeklyUpdate: id(side, "weekly-update"),
     integrationConnection: id(side, "integration"),
+    integrationReview: id(side, "integration-review"),
     integrationToken: `iso-${side}-integration-connect-token-${"0".repeat(13)}`,
     codeModule: id(side, "code-module"),
     codeVersion: id(side, "code-version"),
@@ -413,6 +415,10 @@ export async function seedSide(db: PrismaClient, side: Side) {
       connectExpiresAt: new Date(now.getTime() + 86_400_000),
     },
   });
+  // An item from it waiting for a person (§443).
+  await db.integrationReview.create({
+    data: { id: i.integrationReview, connectionId: i.integrationConnection, externalId: "iso-1", title: m(side, "integration-review"), reason: "Not on the board yet", fields: { title: m(side, "integration-review") }, candidates: [] },
+  });
   await db.wikiWeeklyUpdate.create({ data: { id: i.weeklyUpdate, wikiId: i.wiki, weekStart: new Date("2026-11-16T00:00:00Z"), subject: m(side, "weekly-update"), body: m(side, "weekly-update-body") } });
   // Code Handover (§153): a module with a Master version, a variant and a history entry.
   await db.wikiCodeModule.create({ data: { id: i.codeModule, wikiId: i.wiki, name: m(side, "code-module") } });
@@ -554,6 +560,7 @@ export async function snapshotSide(db: PrismaClient, side: Side): Promise<string
     db.project.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.clientRelease.findMany({ where: ws, orderBy: { id: "asc" } }),
     db.integrationConnection.findMany({ where: ws, orderBy: { id: "asc" } }),
+    db.integrationReview.findMany({ where: { connection: ws }, orderBy: { id: "asc" } }),
     db.wikiWeeklyUpdate.findMany({ where: { wikiId: i.wiki }, orderBy: { id: "asc" } }),
     db.wikiCodeModule.findMany({
       where: { wikiId: i.wiki },

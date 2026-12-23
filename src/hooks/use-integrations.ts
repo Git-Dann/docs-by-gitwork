@@ -1,12 +1,23 @@
 "use client";
 
-/** A client's integrations (CLAUDE.md §193). */
+/** A client's integrations (CLAUDE.md §193, §443). */
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createJiraConnectLink, disconnectClientIntegration, getClientIntegrations, syncClientIntegration } from "@/lib/api";
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import {
+  addClientIntegration,
+  decideIntegrationReviews,
+  disconnectClientIntegration,
+  getClientIntegrations,
+  getIntegrationReviews,
+  removeClientIntegration,
+  syncClientIntegration,
+  type AddIntegrationBody,
+} from "@/lib/api";
+import type { ReviewDecision } from "@/types/integrations";
 
 export const integrationKeys = {
   list: (slug: string) => ["client-integrations", slug] as const,
+  reviews: (slug: string, id: string) => ["client-integrations", slug, "reviews", id] as const,
 };
 
 export function useClientIntegrations(slug: string, enabled = true) {
@@ -20,30 +31,40 @@ export function useClientIntegrations(slug: string, enabled = true) {
   });
 }
 
-export function useCreateJiraConnectLink(slug: string) {
+/** The key is a prefix of the reviews', so this refreshes both. */
+function useRefresh(slug: string, board: boolean) {
   const qc = useQueryClient();
-  return useMutation({
-    mutationFn: () => createJiraConnectLink(slug),
-    onSuccess: () => qc.invalidateQueries({ queryKey: integrationKeys.list(slug) }),
-  });
+  return () => {
+    void qc.invalidateQueries({ queryKey: integrationKeys.list(slug) });
+    // Synced and accepted items land on the board.
+    if (board) void qc.invalidateQueries({ queryKey: ["tasks"] });
+  };
+}
+
+export function useAddIntegration(slug: string) {
+  return useMutation({ mutationFn: (body: AddIntegrationBody) => addClientIntegration(slug, body), onSuccess: useRefresh(slug, false) });
 }
 
 export function useSyncIntegration(slug: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => syncClientIntegration(slug, id),
-    onSettled: () => {
-      void qc.invalidateQueries({ queryKey: integrationKeys.list(slug) });
-      // Synced issues land on the board.
-      void qc.invalidateQueries({ queryKey: ["tasks"] });
-    },
-  });
+  return useMutation({ mutationFn: (id: string) => syncClientIntegration(slug, id), onSettled: useRefresh(slug, true) });
 }
 
 export function useDisconnectIntegration(slug: string) {
-  const qc = useQueryClient();
-  return useMutation({
-    mutationFn: (id: string) => disconnectClientIntegration(slug, id),
-    onSuccess: () => qc.invalidateQueries({ queryKey: integrationKeys.list(slug) }),
+  return useMutation({ mutationFn: (id: string) => disconnectClientIntegration(slug, id), onSuccess: useRefresh(slug, false) });
+}
+
+export function useRemoveIntegration(slug: string) {
+  return useMutation({ mutationFn: (id: string) => removeClientIntegration(slug, id), onSuccess: useRefresh(slug, false) });
+}
+
+export function useIntegrationReviews(slug: string, id: string, page: number) {
+  return useQuery({
+    queryKey: [...integrationKeys.reviews(slug, id), page],
+    queryFn: () => getIntegrationReviews(slug, id, page),
+    placeholderData: keepPreviousData,
   });
+}
+
+export function useDecideReviews(slug: string, id: string) {
+  return useMutation({ mutationFn: (decisions: ReviewDecision[]) => decideIntegrationReviews(slug, id, decisions), onSettled: useRefresh(slug, true) });
 }

@@ -187,7 +187,9 @@ export type AuditAction =
   // Integrations with a client's own tools (src/server/integrations/, CLAUDE.md §193)
   | "integrations.connect_link.created"
   | "integrations.connection.connected"
-  | "integrations.connection.disconnected";
+  | "integrations.connection.disconnected"
+  | "integrations.connection.removed"
+  | "integrations.reviews.decided";
 
 export interface RecordAuditEntryInput {
   workspaceId: string;

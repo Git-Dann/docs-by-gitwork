@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { connectLinkView, connectLinkWorkspaceId } from "@/server/integrations/connections";
+import { approvalStartUrl } from "@/server/integrations/urls";
 import { ConnectFlow } from "./connect-flow";
 import { BrandAccentStyle } from "@/components/brand/brand-accent-style";
 import { WorkspaceIdentityProvider } from "@/components/brand/workspace-identity-context";
@@ -38,7 +39,7 @@ export default async function ConnectPage({
   return (
     <WorkspaceIdentityProvider identity={identity}>
       <BrandAccentStyle css={accentCssFor(identity)} />
-      <ConnectFlow token={token} view={view} error={typeof error === "string" ? error.slice(0, 300) : null} />
+      <ConnectFlow token={token} view={view} approveUrl={approvalStartUrl(token)} error={typeof error === "string" ? error.slice(0, 300) : null} />
     </WorkspaceIdentityProvider>
   );
 }

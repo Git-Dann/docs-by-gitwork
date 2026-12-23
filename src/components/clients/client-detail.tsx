@@ -3685,7 +3685,7 @@ const EDIT_SECTIONS = [
   { id: "notes", label: "Notes", hint: "Anything else", icon: DocumentTextIcon },
   // §394: set up here, so the page only shows them once there's something in them.
   { id: "projects", label: "Projects", hint: "Work tied to a proposal", icon: FolderIcon },
-  { id: "integrations", label: "Integrations", hint: "The client's own Jira", icon: LinkIcon },
+  { id: "integrations", label: "Integrations", hint: "Their tools, on this board", icon: LinkIcon },
 ] as const;
 type EditSectionId = (typeof EDIT_SECTIONS)[number]["id"];
 

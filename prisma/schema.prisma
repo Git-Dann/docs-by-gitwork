@@ -7766,6 +7766,23 @@ model DispatchAction {
 
 enum IntegrationProvider {
   JIRA
+  LINEAR
+  GITHUB
+  TRELLO
+  ASANA
+  CLICKUP
+  /// Any JSON or CSV address (§443): the client's own API, or a published sheet.
+  FEED
+  /// Links and pasted text the AI reads for work items (§443). Run by hand, always reviewed.
+  AI
+}
+
+/// What a person decided about an incoming item the sync wouldn't place on its own (§443).
+enum IntegrationReviewStatus {
+  PENDING
+  LINKED
+  CREATED
+  SKIPPED
 }
 
 enum IntegrationStatus {
@@ -7817,6 +7834,7 @@ model IntegrationConnection {
   createdAt           DateTime            @default(now())
   updatedAt           DateTime            @updatedAt
   links               IntegrationLink[]
+  reviews             IntegrationReview[]
 
   @@index([workspaceId, clientId])
   @@index([connectTokenHash])
@@ -8027,4 +8045,31 @@ model PrivacyRequest {
   @@index([userId])
   @@index([email])
   @@index([workspaceId])
+}
+
+/// An incoming item waiting for a person (§443): it looks like a card already on the board, or the
+/// AI collected it. A SKIPPED row stays, so the next sync doesn't ask again.
+model IntegrationReview {
+  id           String                  @id @default(cuid())
+  connectionId String
+  connection   IntegrationConnection   @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId   String
+  externalKey  String?
+  url          String?
+  title        String
+  /// The mapped fields (title, description, status, priority, dueDate), as the merge uses them.
+  fields       Json
+  meta         Json?
+  /// Why it is here, in words.
+  reason       String
+  /// Up to three cards it might be: [{ taskId, title, score, why }].
+  candidates   Json
+  status       IntegrationReviewStatus @default(PENDING)
+  decidedById  String?
+  decidedAt    DateTime?
+  createdAt    DateTime                @default(now())
+  updatedAt    DateTime                @updatedAt
+
+  @@index([connectionId, status])
+  @@index([connectionId, externalId])
 }

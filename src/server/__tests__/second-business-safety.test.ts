@@ -303,10 +303,11 @@ describe("smaller items", () => {
     expect(attributeMeeting(call, clients, ["acme.test"])).toBeNull();
   });
 
-  it("a Jira project clash is judged inside the business, and Drive backup prefers its own admins", () => {
-    expect(read("src/server/integrations/connections.ts")).toMatch(
-      /integrationConnection\.findFirst\(\{\s*where: \{ id: \{ not: c\.id \}, workspaceId: c\.workspaceId, provider: "JIRA"/,
-    );
+  it("a clash between two integrations is judged inside the business", () => {
+    // Behaviour in src/server/integrations/__tests__/connections.test.ts.
+    const c = read("src/server/integrations/connections.ts");
+    expect(c).toMatch(/const same = \{[^}]*workspaceId: c\.workspaceId/);
+    expect(c).toMatch(/integrationConnection\.findFirst\(\{ where: \{ id: \{ not: c\.id \}, \.\.\.same/);
   });
 
   it("page titles look the client up in the viewer's own workspace", () => {

@@ -31,8 +31,9 @@ export function openTokens(sealed: string | null): JiraTokens | null {
 
 /** Marks a connection as needing someone to connect again, with the reason shown in Portal. */
 export async function markNeedsReconnect(connectionId: string, reason: string): Promise<void> {
-  await prisma.integrationConnection.update({
-    where: { id: connectionId },
+  await prisma.integrationConnection.updateMany({
+    // Not over someone's own Disconnect, made while a sync was running.
+    where: { id: connectionId, status: { not: "DISCONNECTED" } },
     data: { status: "NEEDS_RECONNECT", lastSyncError: reason.slice(0, 2000) },
   });
 }
@@ -73,5 +74,24 @@ export async function accessTokenFor(connectionId: string, opts: { force?: boole
       await markNeedsReconnect(connectionId, "Jira access was withdrawn or has expired. Send the client a new connect link.");
     }
     throw err;
+  }
+}
+
+// ── Pasted keys (§443) ──────────────────────────────────────────────────────────────────────────
+
+/** The fields a person pasted, encrypted together. Never returned to a browser. */
+export function sealSecrets(fields: Record<string, string>): string {
+  return encrypt(JSON.stringify({ kind: "fields", fields }));
+}
+
+/** The pasted fields, or null when there are none, they can't be read, or they're OAuth tokens. */
+export function openSecrets(sealed: string | null): Record<string, string> | null {
+  if (!sealed) return null;
+  try {
+    const v = JSON.parse(decrypt(sealed)) as { kind?: unknown; fields?: unknown };
+    if (v.kind !== "fields" || !v.fields || typeof v.fields !== "object") return null;
+    return Object.fromEntries(Object.entries(v.fields).filter((e): e is [string, string] => typeof e[1] === "string"));
+  } catch {
+    return null;
   }
 }

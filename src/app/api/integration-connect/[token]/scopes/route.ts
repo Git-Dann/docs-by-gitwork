@@ -1,11 +1,12 @@
 /**
- * The connect link's project step (CLAUDE.md §193). GET lists the Jira projects the approved
- * account can see; POST { siteId, projectKey } connects that project and starts the first sync.
+ * The connect link's last step (CLAUDE.md §193, §443). GET lists what the signed-in account can
+ * see (projects, teams, boards…); POST { groupId, scopeId } connects one and starts the first sync.
  */
 import { NextRequest, after } from "next/server";
-import { integrationConnectProjectSchema } from "@/server/validators";
-import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { IntegrationError, chooseProjectForLink, listProjectsForLink } from "@/server/integrations/connections";
+import { integrationScopeSchema } from "@/server/validators";
+import { apiOk } from "@/lib/api-response";
+import { integrationFailure } from "@/server/integrations/failure";
+import { chooseScopeForLink, listScopesForLink } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/sync";
 
 export const dynamic = "force-dynamic";
@@ -14,18 +15,17 @@ export const maxDuration = 300;
 export async function GET(_req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await params;
-    return apiOk({ sites: await listProjectsForLink(token) });
+    return apiOk({ groups: await listScopesForLink(token) });
   } catch (err) {
-    if (err instanceof IntegrationError) return apiError(err.message, err.status);
-    return fromError(err);
+    return integrationFailure(err);
   }
 }
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ token: string }> }) {
   try {
     const { token } = await params;
-    const body = integrationConnectProjectSchema.parse(await req.json().catch(() => ({})));
-    const connectionId = await chooseProjectForLink(token, body);
+    const body = integrationScopeSchema.parse(await req.json().catch(() => ({})));
+    const connectionId = await chooseScopeForLink(token, body);
     // The first import can take minutes on a big project: the client doesn't wait for it.
     after(async () => {
       try {
@@ -36,7 +36,6 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
     });
     return apiOk({ ok: true });
   } catch (err) {
-    if (err instanceof IntegrationError) return apiError(err.message, err.status);
-    return fromError(err);
+    return integrationFailure(err);
   }
 }
