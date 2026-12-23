@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
-import {
+import { resolvedHomeLayout,
   HQ_BLOCKS,
   HQ_BLOCK_IDS,
   defaultLayout,
@@ -121,7 +121,9 @@ describe("role dashboards are set by Super Admins only", () => {
 
   it("hands the layouts to Admins only, and each person their own role's", () => {
     expect(read("src/app/api/roles/route.ts")).toMatch(/const dashboards = admin \? await getRoleDashboards/);
-    expect(read("src/app/api/account/route.ts")).toMatch(/dashboard: dashboardForRole\(/);
+    // Built once in the shared profile (/api/account and the app's /api/me both spread it).
+    expect(read("src/server/account-profile.ts")).toMatch(/dashboard: dashboardForRole\(/);
+    expect(read("src/app/api/account/route.ts")).toMatch(/\.\.\.profileFields/);
   });
 
   it("is an additive column", () => {
@@ -190,12 +192,59 @@ describe("a person's own dashboard is theirs alone (§382)", () => {
 
   it("is an additive column, read by /api/account", () => {
     expect(read("prisma/schema.prisma")).toMatch(/dashboardLayout\s+Json\?/);
-    expect(read("src/app/api/account/route.ts")).toMatch(/myDashboard: normalizePersonalLayout\(/);
+    expect(read("src/server/account-profile.ts")).toMatch(/myDashboard: normalizePersonalLayout\(/);
+    expect(read("src/app/api/account/route.ts")).toContain("accountProfile(");
   });
 
   it("HQ shows the previewed role's dashboard in a preview, not the Admin's own", () => {
     const src = read("src/components/app-overview.tsx");
     expect(src).toMatch(/const resolved = live\s*\? resolveLayout\(baseLayout, account\.data\?\.myDashboard \?\? null\)/);
     expect(src).toMatch(/const editFooter = live \?/);
+  });
+});
+
+describe("resolvedHomeLayout (the dashboard /api/me sends the iOS app)", () => {
+  it("gives a developer with no role layout Foundry's team default", () => {
+    const home = resolvedHomeLayout({ role: "DEVELOPER", permissions: ["clients"], isExternal: false, roleLayout: null, personal: null });
+    expect(home.preset).toBe("team");
+    expect(home.blocks).toEqual(["today", "my-day"]);
+    expect(home.own).toBe(false);
+  });
+
+  it("drops a block the person's permissions don't reach, and keeps the order", () => {
+    const home = resolvedHomeLayout({
+      role: "STAFF",
+      permissions: ["clients"],
+      isExternal: false,
+      roleLayout: { blocks: ["today", "pulse", "clients", "hr"], tabs: true },
+      personal: null,
+    });
+    expect(home.blocks).toEqual(["today", "clients"]);
+    expect(home.tabs).toBe(true);
+  });
+
+  it("an Admin sees every block of their layout", () => {
+    const home = resolvedHomeLayout({
+      role: "ADMIN",
+      permissions: [],
+      isExternal: false,
+      roleLayout: { blocks: ["today", "pulse", "hr"], tabs: false },
+      personal: null,
+    });
+    expect(home.blocks).toEqual(["today", "pulse", "hr"]);
+  });
+
+  it("uses the person's own arrangement, with a locked block put back", () => {
+    const home = resolvedHomeLayout({
+      role: "ADMIN",
+      permissions: [],
+      isExternal: false,
+      roleLayout: { blocks: ["today", "needs-you", "clients"], tabs: false, locked: ["needs-you"] },
+      personal: { blocks: ["clients", "today"], tabs: false, seen: ["today", "needs-you", "clients"] },
+    });
+    expect(home.own).toBe(true);
+    expect(home.blocks[0]).toBe("today");
+    expect(home.blocks).toContain("needs-you");
+    expect(home.blocks).toContain("clients");
   });
 });

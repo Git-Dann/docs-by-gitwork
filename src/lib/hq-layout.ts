@@ -13,7 +13,8 @@
  * whatever they do (`resolveLayout`).
  */
 
-import { HQ_TILES, HQ_TILE_IDS, type HqPreset, type HqTileId } from "@/lib/hq-tiles";
+import { HQ_TILES, HQ_TILE_IDS, hqPresetFor, type HqPreset, type HqTileId } from "@/lib/hq-tiles";
+import { isAtLeast } from "@/types/auth";
 
 /** HQ's sections that aren't tiles. */
 export const HQ_SECTION_IDS = ["today", "needs-you", "desk", "standups", "my-day", "agentic"] as const;
@@ -316,4 +317,31 @@ export function tabsOf(blocks: readonly HqBlockId[]): Exclude<HqTabId, "top">[] 
     if (t !== "top" && !tabs.includes(t)) tabs.push(t);
   }
   return tabs;
+}
+
+/**
+ * The dashboard a person gets, ready to draw: their role's layout (or Foundry's default for their
+ * kind of role), their own arrangement on top, and only the blocks their permissions reach.
+ *
+ * For a client that draws HQ itself, the iOS app through `/api/me`, so the layout rules live here
+ * once rather than being re-implemented on the phone. The web's HQ applies finer checks to some
+ * sections after this (it knows what each tile actually loaded); the server refuses the data
+ * behind any block regardless, so this decides what's offered, never what's allowed.
+ */
+export function resolvedHomeLayout(input: {
+  role: string;
+  permissions: readonly string[];
+  isExternal: boolean;
+  roleLayout: HqLayout | null;
+  personal: HqPersonalLayout | null;
+}): { preset: HqPreset; blocks: HqBlockId[]; tabs: boolean; own: boolean } {
+  const preset = hqPresetFor({ role: input.role, permissions: input.permissions, isExternal: input.isExternal });
+  const resolved = resolveLayout(input.roleLayout ?? defaultLayout(preset), input.personal);
+  const isAdmin = isAtLeast(input.role, "ADMIN");
+  return {
+    preset,
+    blocks: resolved.layout.blocks.filter((b) => roleCanSeeBlock(b, input.permissions, isAdmin)),
+    tabs: resolved.layout.tabs,
+    own: resolved.own,
+  };
 }
