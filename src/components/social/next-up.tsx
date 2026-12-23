@@ -82,12 +82,15 @@ export function NextUp({
             <Button leadingIcon={carousel ? <ArrowDownTrayIcon className="size-4" /> : <PhotoIcon className="size-4" />} loading={busy} onClick={() => void image()}>
               {carousel ? "Carousel" : "Copy image"}
             </Button>
-            <Button variant="tertiary" leadingIcon={<PencilSquareIcon className="size-4" />} onClick={onOpen}>
-              Edit
-            </Button>
-            <Button variant="tertiary" leadingIcon={<CheckIcon className="size-4" />} onClick={onPosted}>
-              Mark as posted
-            </Button>
+            {/* These two wrap together, never one alone on a line. */}
+            <div className="contents sm:flex sm:gap-1">
+              <Button variant="tertiary" className="sm:!px-2" leadingIcon={<PencilSquareIcon className="size-4" />} onClick={onOpen}>
+                Edit
+              </Button>
+              <Button variant="tertiary" className="sm:!px-2" leadingIcon={<CheckIcon className="size-4" />} onClick={onPosted}>
+                Mark as posted
+              </Button>
+            </div>
           </div>
         </div>
       </div>
