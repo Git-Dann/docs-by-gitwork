@@ -30,7 +30,7 @@ import { ADAPTERS } from "@/server/integrations/adapters";
 import { addCardToTool, cardIntegration } from "@/server/integrations/cards";
 import { listClientConnections, setStatusNames } from "@/server/integrations/connections";
 import { runConnectionSync } from "@/server/integrations/engine";
-import { asana, clickup, github, gitlab, json, linear, trello, type FakeTool } from "./two-way-tools";
+import { airtable, asana, clickup, github, gitlab, json, linear, monday, notion, trello, type FakeTool } from "./two-way-tools";
 
 const T = () => h.db.tables;
 const user = { id: "u1", workspaceId: "ws1", role: "ADMIN" } as EffectiveUser;
@@ -85,7 +85,7 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
-const TOOLS = [github(), gitlab(), linear(), trello(), asana(), clickup()];
+const TOOLS = [github(), gitlab(), linear(), trello(), asana(), clickup(), notion(), airtable(), monday()];
 
 it("covers every tool that says it can be changed", () => {
   const says = PROVIDERS.filter((p) => p.writes).map((p) => p.id).sort();
@@ -186,11 +186,11 @@ describe.each(TOOLS.map((t) => [t.provider, t] as const))("%s", (_name, t) => {
   });
 
   it("doesn't blame the key for one item it can't see any more", async () => {
-    if (t.provider === "LINEAR") return; // Linear leaves it out of the answer instead.
+    if (["LINEAR", "MONDAY"].includes(t.provider)) return; // They leave it out of the answer instead.
     t.put("1");
     await sync();
     await edit({ title: "Ours" });
-    const one = /\/(issues|cards|tasks|task)\/\w+$/;
+    const one = /\/(issues|cards|tasks|task|pages|tbl1)\/\w+$/;
     for (const status of [403, 401]) {
       instead = (m, u) => (m === "GET" && one.test(u.pathname) && !u.pathname.includes("/list/") ? new Response("{}", { status }) : null);
       await edit({ title: `Ours ${status}` });
@@ -564,5 +564,268 @@ describe("ClickUp", () => {
     instead = (_m, u) => (u.pathname.endsWith("/list/list1/task") ? json({ tasks: [], last_page: true }) : null);
     expect(await sync()).toMatchObject({ refused: 1 });
     expect(sent).toEqual([]);
+  });
+});
+
+describe("a table whose columns are the client's own (§453)", () => {
+  const release = async (id: string, version: string) => ({ id, ...scope, version, name: null, startDate: null, endDate: null, orderKey: 9, changelogVersion: null, client: { releasesUseChangelog: false } });
+
+  it.each([
+    [notion(), "Sprint 4", "Sprint 5"],
+    [airtable(), "2.1", "2.2"],
+    [monday(), "2.1", "2.2"],
+  ] as const)("%o moves to another release by its column's options", async (t, from, to) => {
+    connect(t);
+    for (const id of ["1", "2"]) t.put(id);
+    if (t.provider === "NOTION") for (const [id, name] of [["1", from], ["2", to]]) (t as ReturnType<typeof notion>).cell(id, "Sprint").select = { name };
+    if (t.provider === "AIRTABLE") for (const [id, name] of [["1", from], ["2", to]]) ((t as ReturnType<typeof airtable>).records.get(id)!.fields as Row).Milestone = name;
+    if (t.provider === "MONDAY") for (const [id, name] of [["1", from], ["2", to]]) (t as ReturnType<typeof monday>).cell(id, "c5").text = name;
+    await sync();
+    const [a, b] = [card().releaseId, card(1).releaseId];
+    expect(a && b && a !== b).toBeTruthy();
+    await edit({ releaseId: b });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.see("1").release).toBe(to);
+    await settled();
+    await edit({ releaseId: null });
+    await sync();
+    expect(t.see("1").release).toBeNull();
+    await settled();
+    T().releases.push(await release("own", "Ours alone"));
+    expect(notes()).toEqual([]);
+  });
+
+  it("keeps here, quietly, what the table has no column for", async () => {
+    const t = notion();
+    connect(t);
+    for (const c of ["Notes", "Priority", "When", "Sprint"]) delete t.schema[c];
+    t.put("1");
+    await sync();
+    await edit({ title: "Ours", description: "Words", priority: "HIGH", dueDate: new Date("2027-01-05") });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.see("1").title).toBe("Ours");
+    t.client("1", { status: "Done" });
+    await sync();
+    expect(card()).toMatchObject({ status: "DONE", description: "Words", priority: "HIGH", dueDate: new Date("2027-01-05") });
+    expect(notes()).toEqual([]);
+    await settled();
+  });
+
+  it("Notion: won't flatten formatting or a mention, and leaves the other fields to go", async () => {
+    const t = notion();
+    connect(t);
+    t.put("1");
+    t.cell("1", "Notes").rich_text = [{ plain_text: "un", annotations: { bold: true } }, { plain_text: "believable" }];
+    await sync();
+    expect(card().description).toBe("unbelievable");
+    await edit({ title: "Ours", description: "Flat" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 1 });
+    expect(t.see("1")).toMatchObject({ title: "Ours", description: "unbelievable" });
+    expect(notes()[0]).toContain("has formatting");
+  });
+
+  it("Notion: long words go in runs it will take, and come back whole", async () => {
+    const t = notion();
+    connect(t);
+    t.put("1");
+    await sync();
+    const long = Array.from({ length: 900 }, (_, i) => `word${i}`).join(" ");
+    await edit({ description: long });
+    expect(await sync()).toMatchObject({ sent: 1 });
+    expect(t.see("1").description).toBe(long);
+    expect(card().description).toBe(long);
+    await settled();
+  });
+
+  it("Notion: a range keeps its start, a time its time, and no option is ever added", async () => {
+    const t = notion();
+    connect(t);
+    for (const id of ["1", "2", "3"]) t.put(id);
+    t.cell("1", "When").date = { start: "2027-01-01", end: "2027-01-20", time_zone: null };
+    t.cell("2", "When").date = { start: "2027-01-01T09:30:00.000+00:00", end: null, time_zone: null };
+    await sync();
+    await edit({ dueDate: new Date("2027-01-25") });
+    await edit({ dueDate: new Date("2027-01-08") }, card(1).id);
+    await edit({ priority: "HIGH", status: "IN_REVIEW" }, card(2).id);
+    expect(await sync()).toMatchObject({ sent: 3, refused: 0 });
+    expect(t.cell("1", "When").date).toMatchObject({ start: "2027-01-01", end: "2027-01-25" });
+    expect(t.cell("2", "When").date).toMatchObject({ start: "2027-01-08T09:30:00.000+00:00" });
+    expect(t.see("3")).toMatchObject({ priority: "High", status: "In progress" });
+    await edit({ dueDate: null });
+    expect(await sync()).toMatchObject({ refused: 1 });
+    expect(notes()[0]).toContain("has a start date too");
+    expect(((t.schema.Priority as Row).select as { options: unknown[] }).options).toHaveLength(3);
+  });
+
+  it("Airtable: ticks a Done box when there's no status, and says when a column can't be set", async () => {
+    const t = airtable();
+    connect(t);
+    t.fields = [{ id: "f1", name: "Thing", type: "singleLineText" }, { id: "f2", name: "Done", type: "checkbox" }, { id: "f3", name: "Deadline", type: "formula" }];
+    t.put("1");
+    delete (t.records.get("1")!.fields as Row).Status;
+    await sync();
+    await edit({ status: "DONE", dueDate: new Date("2027-01-05") });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 1 });
+    expect(t.records.get("1")!.fields).toEqual({ Thing: "Item 1", Done: true });
+    expect(notes()[0]).toContain("“Deadline” isn't a kind of column we can change");
+    await edit({ status: "TODO" });
+    await sync();
+    expect(t.records.get("1")!.fields).toEqual({ Thing: "Item 1" });
+    await settled();
+  });
+
+  it("Airtable: a title it works out by itself is left alone", async () => {
+    const t = airtable();
+    connect(t);
+    t.fields[0].type = "formula";
+    t.put("1");
+    await sync();
+    await edit({ title: "Ours", status: "DOING" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 1 });
+    expect(t.see("1")).toMatchObject({ title: "Item 1", status: "Doing" });
+    const made = await h.db.prisma.task.create({ data: { ...scope, title: "New", status: "TODO", priority: "MEDIUM" } });
+    await expect(addCardToTool(user, made.id as string, "conn1")).rejects.toThrow("first column");
+    expect(t.count()).toBe(1);
+  });
+
+  it("Airtable: the only pick-list isn't a status if it's the priority", async () => {
+    const t = airtable();
+    connect(t);
+    t.fields = t.fields.filter((f) => ["Thing", "Priority"].includes(f.name as string));
+    t.put("1");
+    delete (t.records.get("1")!.fields as Row).Status;
+    await sync();
+    await edit({ status: "DOING", priority: "LOW" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.see("1").priority).toBe("P3");
+    expect(card().status).toBe("DOING");
+    await settled();
+  });
+
+  it("monday.com: moves between groups on a board with no status column", async () => {
+    const t = monday();
+    connect(t);
+    t.columns = t.columns.filter((c) => c.type !== "status");
+    t.put("1");
+    await sync();
+    for (const [status, group] of [["DOING", "Doing"], ["DONE", "Done"], ["TODO", "To do"]]) {
+      await edit({ status });
+      expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+      expect((t.items.get("1")!.group as Row).title).toBe(group);
+      await settled();
+    }
+  });
+
+  it("monday.com: a timeline keeps its start, a date its time in the client's zone", async () => {
+    const t = monday();
+    connect(t);
+    t.columns.push({ id: "c7", title: "Dates", type: "timeline", settings: {} });
+    t.put("1");
+    t.put("2");
+    Object.assign(t.cell("1", "c4"), { text: "2027-01-01 01:00", value: '{"date":"2026-12-31","time":"23:00:00"}' });
+    Object.assign(t.cell("2", "c7"), { text: "2027-01-01 - 2027-01-20" });
+    await sync();
+    expect(card(1).dueDate).toEqual(new Date("2027-01-20"));
+    await edit({ dueDate: new Date("2027-01-08") });
+    await edit({ dueDate: new Date("2027-01-25") }, card(1).id);
+    await sync();
+    expect(JSON.parse(String(t.cell("1", "c4").value))).toEqual({ date: "2027-01-07", time: "23:00:00" });
+    expect(t.cell("2", "c7").text).toBe("2027-01-01 - 2027-01-25");
+  });
+
+  it("never writes into the only pick-list or date when it's about something else", async () => {
+    const t = airtable();
+    connect(t);
+    t.fields = [{ id: "f1", name: "Thing", type: "singleLineText" }, { id: "f2", name: "Discipline", type: "singleSelect", options: { choices: [{ name: "Design" }, { name: "Development" }, { name: "Testing" }] } }, { id: "f3", name: "Start date", type: "date" }];
+    t.records.set("1", { id: "1", fields: { Thing: "One", Discipline: "Design", "Start date": "2027-01-01" } });
+    await sync();
+    expect(card().dueDate ?? null).toBeNull();
+    await edit({ status: "DOING", dueDate: new Date("2027-02-01") });
+    expect(await sync()).toMatchObject({ refused: 0 });
+    expect(t.records.get("1")!.fields).toEqual({ Thing: "One", Discipline: "Design", "Start date": "2027-01-01" });
+    expect(card()).toMatchObject({ status: "DOING", dueDate: new Date("2027-02-01") });
+    await settled();
+  });
+
+  it("uses names exactly as the tool keeps them, spaces and all", async () => {
+    const t = airtable();
+    connect(t);
+    Object.assign(t.fields[2], { name: "Status ", options: { choices: [{ name: "To do" }, { name: "Doing " }, { name: "Done" }] } });
+    Object.assign(t.fields[4], { name: "Deadline ", type: "dateTime" });
+    t.records.set("1", { id: "1", fields: { Thing: "One", "Status ": "To do", "Deadline ": "2027-01-01T17:30:00.000Z" } });
+    await sync();
+    await edit({ status: "DOING", dueDate: new Date("2027-01-08") });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.records.get("1")!.fields).toMatchObject({ "Status ": "Doing ", "Deadline ": "2027-01-08T17:30:00.000Z" });
+    await settled();
+
+    const n = notion();
+    connect(n);
+    const options = ((n.schema.Priority as Row).select as { options: Row[] }).options;
+    options[0].name = "High ";
+    n.put("9");
+    T().tasks.length = 0;
+    T().links.length = 0;
+    await sync();
+    await edit({ priority: "HIGH" });
+    await sync();
+    expect((n.cell("9", "Priority").select as Row).name).toBe("High ");
+    expect(options).toHaveLength(3);
+  });
+
+  it("monday.com: of two columns with one name, reads and changes the first", async () => {
+    const t = monday();
+    connect(t);
+    t.columns.push({ id: "c8", title: "Due date", type: "date", settings: {} });
+    t.put("1");
+    t.cell("1", "c4").text = "2027-01-01";
+    t.cell("1", "c8").text = "2027-01-20";
+    await sync();
+    expect(card().dueDate).toEqual(new Date("2027-01-01"));
+    await edit({ dueDate: new Date("2027-01-05") });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect([t.cell("1", "c4").text, t.cell("1", "c8").text]).toEqual(["2027-01-05", "2027-01-20"]);
+  });
+
+  it("monday.com: won't flatten formatted long text", async () => {
+    const t = monday();
+    connect(t);
+    t.put("1");
+    t.client("1", { description: "Bold words" });
+    await sync();
+    t.html = "<p><strong>Bold</strong> words</p>";
+    await edit({ title: "Ours", description: "Flat" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 1 });
+    expect(t.see("1")).toMatchObject({ title: "Ours", description: "Bold words" });
+    t.html = "<p>Bold words</p>";
+    await edit({ description: "Flatter" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.see("1").description).toBe("Flatter");
+  });
+
+  it("Notion: a Done worked out from the status doesn't stop the status changing", async () => {
+    const t = notion();
+    connect(t);
+    t.schema.Done = { id: "dn", type: "formula", formula: {} };
+    t.put("1");
+    t.cell("1", "Stage").status = { name: "Done" };
+    Object.defineProperty(t.cell("1", "Done"), "formula", { get: () => ({ type: "boolean", boolean: t.see("1").status === "Done" }), enumerable: true });
+    await sync();
+    expect(card().status).toBe("DONE");
+    await edit({ status: "DOING" });
+    expect(await sync()).toMatchObject({ sent: 1, refused: 0 });
+    expect(t.see("1").status).toBe("In progress");
+    await settled();
+  });
+
+  it("Notion: long words are never cut through an emoji", async () => {
+    const t = notion();
+    connect(t);
+    t.put("1");
+    await sync();
+    const words = `${"a".repeat(1999)}😀${"b".repeat(50)}`;
+    await edit({ description: words });
+    await sync();
+    expect(t.see("1").description).toBe(words);
   });
 });

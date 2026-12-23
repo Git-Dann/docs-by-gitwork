@@ -36,8 +36,8 @@ interface Parts<Raw> {
   description(raw: Raw): unknown;
   /** Something in that description ours would lose ("formatting"), or in ours that isn't safe to send. */
   unsafe?(raw: Raw, ours: string): string | null;
-  /** Fields the tool has no place for. */
-  lacks?: readonly string[];
+  /** Fields the tool has no place for, or this item hasn't. */
+  lacks?: readonly string[] | ((raw: Raw, ctx: WriteContext) => readonly string[]);
   titleMax?: number;
   /** Make the changes; hand back the item if the tool's answer had all of it. */
   change(job: Job<Raw>): Promise<Raw | null>;
@@ -64,9 +64,10 @@ export function makeWriter<Raw>(parts: Parts<Raw>): ProviderWriter {
     },
 
     async send(ctx, ref, asked) {
-      const out: SendResult = { sent: {}, refused: {}, keeps: Object.keys(asked).filter((f) => parts.lacks?.includes(f)) };
-      const changes = Object.fromEntries(Object.entries(asked).filter(([f]) => !parts.lacks?.includes(f)));
       const raw = await parts.fetch(ctx, ref);
+      const lacks = typeof parts.lacks === "function" ? (raw ? parts.lacks(raw, ctx) : []) : (parts.lacks ?? []);
+      const out: SendResult = { sent: {}, refused: {}, keeps: Object.keys(asked).filter((f) => lacks.includes(f)) };
+      const changes = Object.fromEntries(Object.entries(asked).filter(([f]) => !lacks.includes(f)));
       const item = raw && read(raw, ctx);
       if (!raw || !item) return { ...out, refused: Object.fromEntries(Object.keys(changes).map((f) => [f, `It isn't in ${label} any more, or has moved out of what's connected.`])) };
 

@@ -90,6 +90,8 @@ export async function apiJson<T>(
       if (asArray(prop(doc, "errors")).length) return doc as T;
     }
     if (init.write && (res.status === 401 || res.status === 403)) throw new ReadOnlyKeyError(label, res.status);
+    // Somebody else was saving it at that moment.
+    if (init.write && res.status === 409 && init.method !== "POST") throw new ProviderError(`${label} was busy with that item. The next sync will try again.`, false, 502, 409);
     if (init.write && res.status >= 300 && res.status < 500 && res.status !== 408) throw new RefusedError(label, refusalReason(await res.text().catch(() => "")), res.status);
     if (res.status === 401) throw new ProviderError(`${label} refused the key. It may have been deleted or have expired.`, true, 422, 401);
     if (res.status === 403) throw new ProviderError(`${label} says this key can't see that. Check what the key is allowed to read.`, true, 422, 403);

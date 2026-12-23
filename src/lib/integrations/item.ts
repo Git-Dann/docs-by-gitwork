@@ -100,7 +100,7 @@ export function day(v: unknown): string | null {
 
 const REVIEW_WORDS = /\b(review|qa|testing|test|verify|verification|uat|staging)\b/;
 const DONE_WORDS = /\b(done|complete|completed|closed|finished|shipped|released|live|resolved|cancell?ed|won ?t do|merged|deployed)\b/;
-const DOING_WORDS = /\b(doing|progress|started|active|building|development|developing|wip|ongoing|underway)\b/;
+const DOING_WORDS = /\b(doing|working on|progress|started|active|building|development|developing|wip|ongoing|underway)\b/;
 const BACKLOG_WORDS = /\b(backlog|icebox|ideas?|someday|later|triage|parked)\b/;
 
 /**

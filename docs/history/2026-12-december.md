@@ -9341,6 +9341,36 @@ stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), no
 Three things their documentation doesn't settle, which reading back covers: whether an empty date
 clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.
 
+## §453 — Notion, Airtable and monday.com are two-way too
+
+The three left out of §452, because their columns are the client's own. Every tool with an API now
+sends changes back: ten with Jira. Same promise, same tests.
+
+- **A field goes back to the column it was read from** (`columnFor` in `feed-map.ts`, `table.ts`).
+  It follows `rowItem`'s own order: a name we know with something in it, then the only column of
+  that kind, then a blank one. ⚠️ Change one and you must change the other, or edits land in the
+  wrong column.
+- **What a table hasn't got stays here**: `lacks` on a writer can now depend on the item. A column
+  we can read but not set (a formula, people) is refused by name.
+- **No option is ever added.** Notion adds one for an unknown select name and Airtable does with
+  `typecast`, so options are read first and `typecast` is never sent. monday.com gets no
+  `create_labels_if_missing`.
+- **Dates**: a range keeps its start, a time keeps its time of day (monday.com's is kept in UTC and
+  shown in the client's zone, so the shift is worked out from both).
+- ⚠️ **"The only column of its kind" is safe to read by, not to write by.** An independent read of
+  this found a "Discipline" list that would have been set to Development when a card moved to Doing,
+  and a "Start date" set to the due date. Now the options have to read like a workflow, and a date
+  named for something else is neither read nor written.
+- Column and option names are kept exactly, spaces included: a trimmed "High " made Notion a second
+  High. Two monday.com columns with one name: the first is read and changed.
+- monday.com's formatted long text only shows itself in API version 2027-01, so that one question
+  is asked there; if it can't be answered the description isn't touched.
+- **A Done tick box** is used when no status says done. On a monday.com board with no status column
+  the group is the status, so the item moves group.
+- "Working on it", monday.com's own default status, now reads as Doing. It was read as To do.
+- Notion's text is joined as it is: a word half in bold used to come across with a space in it.
+- Schema: nothing. Not tested on live accounts.
+
 ## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
 
 The post already skipped bank holidays itself (§430), but worked out when people were back from
