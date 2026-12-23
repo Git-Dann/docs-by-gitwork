@@ -28,6 +28,7 @@ export const JIRA_ISSUE_FIELDS = [
   "created",
   "resolutiondate",
   "project",
+  "fixVersions",
 ] as const;
 
 export interface JiraIssue {
@@ -232,6 +233,34 @@ export function jiraIssueFields(issue: JiraIssue, config: JiraMappingConfig = {}
 /** The Jira id of an issue's parent (an epic, or the issue a sub-task belongs to), if any. */
 export function jiraParentId(issue: JiraIssue): string | null {
   return str(own(obj(own(obj(issue.fields) ?? {}, "parent")), "id"), 50);
+}
+
+/** Jira's own id for its versions, on an issue's `fixVersions`. Every one of them. */
+export function jiraVersionIds(issue: JiraIssue): string[] {
+  return versionsOf(issue).flatMap((v) => str(own(v, "id"), 50) ?? []);
+}
+
+function versionsOf(issue: JiraIssue): Record<string, unknown>[] {
+  const list = own(obj(issue.fields), "fixVersions");
+  return Array.isArray(list) ? (list as unknown[]).map(obj).filter((v): v is Record<string, unknown> => v !== null) : [];
+}
+
+/**
+ * The version an issue ships in. Jira allows several and a card has one: the next still to go
+ * out, or the last that did. Undefined when Jira didn't send the field (it can be hidden).
+ */
+export function jiraReleaseId(issue: JiraIssue): string | null | undefined {
+  if (!Array.isArray(own(obj(issue.fields), "fixVersions"))) return undefined;
+  const all = versionsOf(issue).map((v) => ({ id: str(own(v, "id"), 50), done: own(v, "released") === true || own(v, "archived") === true, date: jiraDate(own(v, "releaseDate")) }));
+  const open = all.filter((v) => !v.done).sort((a, b) => (a.date ?? "9999").localeCompare(b.date ?? "9999"));
+  const out = all.filter((v) => v.done).sort((a, b) => (b.date ?? "").localeCompare(a.date ?? ""));
+  return (open[0] ?? out[0])?.id ?? null;
+}
+
+/** An epic, whatever it's called: anything above the ordinary level of work. */
+export function isJiraEpic(issue: JiraIssue): boolean {
+  const level = own(obj(own(obj(issue.fields), "issuetype")), "hierarchyLevel");
+  return typeof level === "number" && level >= 1;
 }
 
 /** Facts kept on the task for display; never synced back. */

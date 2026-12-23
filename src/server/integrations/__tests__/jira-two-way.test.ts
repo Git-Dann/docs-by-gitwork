@@ -48,6 +48,7 @@ const jira = {
   moves: {} as Record<string, unknown[]>,
   editable: ["summary", "description", "priority", "duedate"],
   newNeeds: [] as string[],
+  versions: [] as Row[],
   fail: null as null | ((method: string, path: string) => Response | null),
   /** What search returns, when it lags behind the issues themselves. */
   searchLag: null as Issue[] | null,
@@ -73,6 +74,7 @@ async function fakeJira(url: string, init: RequestInit): Promise<Response> {
   if (failed) return failed;
   const body = init.body ? (JSON.parse(String(init.body)) as Record<string, never>) : ({} as Record<string, never>);
   if (path === "/search/jql") return answer({ issues: structuredClone(jira.searchLag ?? [...jira.issues.values()].filter((i) => (i.fields.project as Row).key === "ABC")), isLast: true });
+  if (path === "/project/ABC/versions") return answer(jira.versions);
   if (path.startsWith("/issue/createmeta/ABC/issuetypes?")) return answer({ issueTypes: [{ id: "9", name: "Epic", hierarchyLevel: 1 }, { id: "8", name: "Sub-task", subtask: true }, { id: "7", name: "Bug", hierarchyLevel: 0 }, { id: "10", name: "Task", hierarchyLevel: 0 }] });
   if (path.startsWith("/issue/createmeta/ABC/issuetypes/10")) {
     const field = (fieldId: string, name: string, required = false, more = {}) => ({ fieldId, name, required, ...more });
@@ -97,6 +99,7 @@ async function fakeJira(url: string, init: RequestInit): Promise<Response> {
   if (method === "PUT") {
     const { fields } = body as unknown as { fields: Record<string, unknown> };
     if (fields.priority) fields.priority = PRIORITIES.find((p) => p.id === (fields.priority as Row).id);
+    if (fields.fixVersions) fields.fixVersions = (fields.fixVersions as Row[]).map((v) => jira.versions.find((x) => x.id === v.id));
     Object.assign(issue.fields, fields, { updated: stamp() });
     return answer(undefined, 204);
   }
@@ -123,7 +126,7 @@ const notes = () => T().comments.map((c) => c.body as string);
 
 beforeEach(() => {
   h.db.reset();
-  Object.assign(jira, { issues: new Map(), calls: [], clock: 0, editable: ["summary", "description", "priority", "duedate"], newNeeds: [], fail: null, searchLag: null, before: null });
+  Object.assign(jira, { issues: new Map(), calls: [], clock: 0, editable: ["summary", "description", "priority", "duedate"], newNeeds: [], versions: [], fail: null, searchLag: null, before: null });
   const [a, b, c] = [{ id: "11", name: "Reopen", to: TODO }, { id: "21", name: "Start", to: DOING }, { id: "31", name: "Finish", to: DONE }];
   jira.moves = { "To Do": [a, b, c], "In Progress": [a, b, c], Done: [a, b, c] };
   T().connections.push({ id: "conn1", ...scope, provider: "JIRA", status: "CONNECTED", scopeKey: "ABC", scopeName: "Acme web", siteId: "cloud", siteUrl: "https://acme.atlassian.net", siteName: "Acme", credentials: null, config: null, createdById: "u1", sendChanges: true, lastSyncedAt: null, syncLockedUntil: null, createdAt: new Date() });
@@ -486,5 +489,160 @@ describe("Add to Jira", () => {
   it("isn't offered to a developer", async () => {
     const t = await task({});
     expect(await cardIntegration({ ...user, role: "DEVELOPER" } as unknown as EffectiveUser, t.id as string)).toEqual({ linked: null, canAddTo: [] });
+  });
+});
+
+describe("fix versions (§448)", () => {
+  const V1 = { id: "501", name: "2.1", startDate: "2027-01-01", releaseDate: "2027-01-31", released: false, archived: false };
+  const V2 = { id: "502", name: "2.2", releaseDate: "2027-03-31", released: false, archived: false };
+  const releaseOf = (version: string) => T().releases.find((r) => r.version === version)!.id;
+  beforeEach(() => {
+    jira.versions = [V1, V2];
+    jira.editable.push("fixVersions");
+  });
+
+  it("a card moved to another release here moves there, both ways, and settles", async () => {
+    put("1", { fixVersions: [V1] });
+    await sync();
+    expect(cards()[0].releaseId).toBe(releaseOf("2.1"));
+    await edit({ releaseId: releaseOf("2.2") });
+    expect(await sync()).toMatchObject({ sent: 1 });
+    expect(issue().fixVersions).toEqual([V2]);
+    await sync();
+    expect(writes()).toEqual([]);
+    await edit({ releaseId: null });
+    await sync();
+    expect(issue().fixVersions).toEqual([]);
+    clientEdits("1", { fixVersions: [V1] });
+    await sync();
+    expect(cards()[0].releaseId).toBe(releaseOf("2.1"));
+    expect(notes()).toEqual([]);
+  });
+
+  it("won't replace several versions with one of ours", async () => {
+    put("1", { fixVersions: [V2, V1] });
+    await sync();
+    // The next to go out.
+    expect(cards()[0].releaseId).toBe(releaseOf("2.1"));
+    await edit({ releaseId: releaseOf("2.2") });
+    expect(await sync()).toMatchObject({ refused: 1, sent: 0 });
+    expect(issue().fixVersions).toEqual([V2, V1]);
+    expect(cards()[0].releaseId).toBe(releaseOf("2.2"));
+    expect((await listClientConnections("ws1", "c1"))[0].stuck[0].reasons[0]).toMatch(/2 versions/);
+  });
+
+  it("says when a card leaves a version for a release Jira doesn't have, and only then", async () => {
+    put("1", { fixVersions: [V1] });
+    put("2", { fixVersions: [] });
+    await sync();
+    T().releases.push({ id: "own", workspaceId: "ws1", clientId: "c1", version: "Ours", name: null, startDate: null, endDate: null, orderKey: 9, changelogVersion: null, client: { releasesUseChangelog: false } });
+    await edit({ releaseId: "own" }, cards()[1].id);
+    expect(await sync()).toMatchObject({ refused: 0, sent: 0 });
+    await edit({ releaseId: "own", title: "Renamed" }, cards()[0].id);
+    expect(await sync()).toMatchObject({ refused: 1, sent: 1 });
+    expect(issue("1")).toMatchObject({ summary: "Renamed", fixVersions: [V1] });
+    expect((await listClientConnections("ws1", "c1"))[0].stuck[0].reasons[0]).toMatch(/isn't in Jira, where this is still in 2\.1/);
+    expect(cards().map((c) => c.releaseId)).toEqual(["own", "own"]);
+  });
+
+  it("deleting a release here doesn't take it off the client's issues", async () => {
+    put("1", { fixVersions: [V1] });
+    await sync();
+    T().releases = T().releases.filter((r) => r.version !== "2.1");
+    await edit({ releaseId: null });
+    await sync();
+    await edit({ title: "Later" });
+    await sync();
+    expect(issue()).toMatchObject({ summary: "Later", fixVersions: [V1] });
+  });
+
+  it("switching to versions doesn't send a release somebody chose here before", async () => {
+    jira.versions = [];
+    put("1");
+    await sync();
+    T().releases.push({ id: "own", workspaceId: "ws1", clientId: "c1", version: "2.2", name: null, startDate: null, endDate: null, orderKey: 9, changelogVersion: null, client: { releasesUseChangelog: false } });
+    await edit({ releaseId: "own" });
+    jira.versions = [V1, V2];
+    clientEdits("1", { fixVersions: [V1] });
+    await sync();
+    await sync();
+    expect(issue().fixVersions).toEqual([V1]);
+    expect(cards()[0].releaseId).toBe("own");
+  });
+
+  it("a client's move to a version Foundry doesn't have isn't replaced by ours", async () => {
+    put("1", { fixVersions: [V1] });
+    await sync();
+    // Archived, so there's no release here for it.
+    jira.versions = [V1, V2, { id: "503", name: "1.0", released: true, archived: true, releaseDate: "2020-01-01" }];
+    clientEdits("1", { fixVersions: [jira.versions[2]] });
+    for (const releaseId of [releaseOf("2.2"), null]) {
+      await edit({ releaseId, title: `Renamed ${releaseId}` });
+      await sync();
+      await sync();
+      expect(issue()).toMatchObject({ summary: `Renamed ${releaseId}`, fixVersions: [{ id: "503" }] });
+    }
+    expect(notes().at(-1)).toContain("in a release Foundry doesn't have");
+  });
+
+  it("nor is it when Jira wouldn't list its versions", async () => {
+    put("1", { fixVersions: [V1] });
+    await sync();
+    clientEdits("1", { fixVersions: [{ id: "777", name: "Brand new" }] });
+    jira.fail = (_m, path) => (path === "/project/ABC/versions" ? answer({}, 500) : null);
+    await edit({ releaseId: null });
+    await sync();
+    expect(issue().fixVersions).toEqual([{ id: "777", name: "Brand new" }]);
+  });
+
+  it("a release kept here isn't sent when the client makes a version with its name", async () => {
+    T().releases.push({ id: "own", workspaceId: "ws1", clientId: "c1", version: "9.9", name: null, startDate: null, endDate: null, orderKey: 9, changelogVersion: null, client: { releasesUseChangelog: false } });
+    await task({ title: "Issue 1", releaseId: "own" });
+    put("1", { fixVersions: [V1] });
+    await sync();
+    expect(cards()).toHaveLength(1);
+    const V9 = { id: "900", name: "9.9", releaseDate: "2027-05-31", released: false, archived: false };
+    jira.versions = [V1, V2, V9];
+    clientEdits("1", { assignee: { displayName: "Sam" } });
+    await sync();
+    await edit({ title: "Touched" });
+    await sync();
+    await sync();
+    expect(issue()).toMatchObject({ summary: "Touched", fixVersions: [V1] });
+    expect(cards()[0].releaseId).toBe("own");
+    // Somebody choosing another one is a change, and goes.
+    await edit({ releaseId: releaseOf("2.2") });
+    await sync();
+    expect(issue().fixVersions).toEqual([V2]);
+  });
+
+  it("one somebody did choose here goes once Jira has it", async () => {
+    put("1", { fixVersions: [] });
+    await sync();
+    T().releases.push({ id: "own", workspaceId: "ws1", clientId: "c1", version: "9.9", name: null, startDate: null, endDate: null, orderKey: 9, changelogVersion: null, client: { releasesUseChangelog: false } });
+    await edit({ releaseId: "own" });
+    await sync();
+    expect(issue().fixVersions).toEqual([]);
+    const V9 = { id: "900", name: "9.9", releaseDate: "2027-05-31", released: false, archived: false };
+    jira.versions = [V1, V2, V9];
+    await sync();
+    await edit({ title: "Touched" });
+    await sync();
+    expect(issue().fixVersions).toEqual([V9]);
+  });
+
+  it("a card added to Jira goes in with its release; an epic comes in as a product card", async () => {
+    jira.versions = [V1];
+    await sync();
+    await task({ releaseId: releaseOf("2.1") });
+    await addCardToTool(user, cards()[0].id as string, "conn1");
+    await sync();
+    expect(cards()[0].releaseId).toBe(releaseOf("2.1"));
+    put("50", { summary: "Payments", issuetype: { name: "Epic", hierarchyLevel: 1 } });
+    put("51", { parent: { id: "50" } });
+    await sync();
+    const [epic, child] = cards().slice(-2);
+    expect(epic.itemType).toBe("feature");
+    expect(child).toMatchObject({ itemType: null, productCardId: epic.id, parentId: null });
   });
 });

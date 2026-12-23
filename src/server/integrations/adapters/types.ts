@@ -5,6 +5,7 @@
  */
 
 import type { ExternalItem } from "@/lib/integrations/item";
+import type { ExternalRelease } from "@/lib/integrations/release";
 import type { FieldMap } from "@/lib/integrations/three-way";
 import type { IntegrationProviderId } from "@/lib/integrations/providers";
 
@@ -72,6 +73,12 @@ export interface ProviderAdapter {
   account(source: ProviderSource, siteId?: string): Promise<string | null>;
   listScopes(source: ProviderSource): Promise<ProviderScope[]>;
   items(ctx: FetchContext): AsyncGenerator<ExternalItem>;
+  /**
+   * What the scope plans by: versions, milestones, projects (§448). Read before the items, every
+   * run, so a moved date arrives even when nothing in the release changed. Items point at one by
+   * `releaseId`. Leave it out when the tool has none, or only names them on its items.
+   */
+  releases?(ctx: FetchContext): Promise<ExternalRelease[]>;
   writer?: ProviderWriter;
 }
 

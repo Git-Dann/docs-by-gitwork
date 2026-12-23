@@ -7873,6 +7873,12 @@ enum IntegrationProvider {
   TRELLO
   ASANA
   CLICKUP
+  GITLAB
+  NOTION
+  AIRTABLE
+  MONDAY
+  /// An address of ours that an automation sends items to (§448).
+  PUSH
   /// Any JSON or CSV address (§445): the client's own API, or a published sheet.
   FEED
   /// Links and pasted text the AI reads for work items (§445). Run by hand, always reviewed.
@@ -7908,6 +7914,8 @@ model IntegrationConnection {
   /// The client's connect link: SHA-256 of the token in /connect/[token]. Cleared once used.
   connectTokenHash    String?
   connectExpiresAt    DateTime?
+  /// PUSH only: SHA-256 of the key in its address, /api/integration-push/[key] (§448).
+  pushKeyHash         String?
   /// OAuth `state` for the approval round trip (SHA-256), short-lived.
   oauthStateHash      String?
   oauthStateExpiresAt DateTime?
@@ -7942,6 +7950,7 @@ model IntegrationConnection {
 
   @@index([workspaceId, clientId])
   @@index([connectTokenHash])
+  @@index([pushKeyHash])
   @@index([oauthStateHash])
   @@index([provider, status])
 }
@@ -8012,7 +8021,7 @@ model IntegrationLink {
   id                String                @id @default(cuid())
   connectionId      String
   connection        IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
-  /// "TASK" for now; releases, comments and epics follow.
+  /// "TASK", or "RELEASE" (§448): a version, milestone or project, linked to a ClientRelease.
   entityType        String
   localId           String
   externalId        String

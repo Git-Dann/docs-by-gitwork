@@ -88,7 +88,7 @@ export async function decideReviews(scope: ReviewScope, decisions: readonly Revi
     };
     try {
       if (d.action === "link" && !(await usableCards(scope, [d.taskId])).length) throw new IntegrationError("That card can't be linked: it's linked already, archived, a subtask, or gone.", 409);
-      const orderKey = d.action === "create" ? await nextOrderKey(scope.workspaceId, scope.clientId, String(item.fields.status)) : 0;
+      const orderKey = d.action === "create" ? await nextOrderKey(scope.workspaceId, scope.clientId, String(item.fields.status ?? "TODO")) : 0;
       await prisma.$transaction(async (tx) => {
         const status = d.action === "link" ? "LINKED" : d.action === "create" ? "CREATED" : "SKIPPED";
         // The claim: whoever gets here second changes nothing.
@@ -98,7 +98,7 @@ export async function decideReviews(scope: ReviewScope, decisions: readonly Revi
         if (await tx.integrationLink.findFirst({ where: { connectionId: scope.connectionId, entityType: "TASK", externalId: item.id }, select: { id: true } })) {
           throw new IntegrationError("A sync has already put this on the board.", 409);
         }
-        if (d.action === "link") await linkExistingTask(tx, scope.connectionId, d.taskId, item);
+        if (d.action === "link") await linkExistingTask(tx, scope, d.taskId, item);
         else await createLinkedTask(tx, { ...scope, provider: connection.provider, actorId }, item, orderKey);
       });
       if (d.action === "link") out.linked++;

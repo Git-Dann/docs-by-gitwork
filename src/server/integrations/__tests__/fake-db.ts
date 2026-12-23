@@ -35,6 +35,7 @@ export interface Tables {
   reviews: Row[];
   tasks: Row[];
   comments: Row[];
+  releases: Row[];
   audit: Row[];
 }
 
@@ -46,7 +47,7 @@ function written(name: string, data: Row): Row {
 }
 
 export function fakeDb() {
-  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], audit: [] };
+  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], releases: [], audit: [] };
   let n = 0;
   const table = (name: keyof Tables, defaults: () => Row = () => ({})) => {
     const rows = () => tables[name];
@@ -100,7 +101,8 @@ export function fakeDb() {
     integrationConnection: table("connections", () => ({ status: "PENDING", credentials: null, pendingSites: null, scopeKey: null, siteId: null, siteUrl: null, siteName: null, sendChanges: false, lastSyncedAt: null, syncLockedUntil: null, config: null })),
     integrationLink: table("links", () => ({ holds: null, localSeenAt: null, stuck: false, externalUpdatedAt: null })),
     integrationReview: table("reviews", () => ({ status: "PENDING" })),
-    task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, description: null, dueDate: null })),
+    task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, releaseId: null, itemType: null, productCardId: null, description: null, dueDate: null })),
+    clientRelease: table("releases", () => ({ version: "", name: null, startDate: null, endDate: null, orderKey: 0, changelogVersion: null, client: { releasesUseChangelog: false } })),
     taskComment: table("comments"),
     workspace: { findUniqueOrThrow: async () => ({ id: "ws1" }) },
     $executeRaw: async () => 1,
@@ -108,7 +110,7 @@ export function fakeDb() {
     $queryRaw: async (_sql: TemplateStringsArray, connectionId: string, retry: boolean) =>
       tables.links.flatMap((l) => {
         const t = tables.tasks.find((x) => x.id === l.localId);
-        const due = l.connectionId === connectionId && t && (!l.localSeenAt || (t.updatedAt as Date) > (l.localSeenAt as Date) || (retry && l.stuck));
+        const due = l.connectionId === connectionId && l.entityType === "TASK" && t && (!l.localSeenAt || (t.updatedAt as Date) > (l.localSeenAt as Date) || (retry && l.stuck));
         return due ? [{ id: l.id }] : [];
       }),
   };

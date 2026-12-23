@@ -9164,6 +9164,50 @@ is [`docs/integrations.md`](../integrations.md).
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
 
+## §448 — Integrations: releases, timelines and epics come across, and any platform can be linked
+
+The guide is [`docs/integrations.md`](../integrations.md).
+
+- **Releases** (`src/server/integrations/releases.ts`, `src/lib/integrations/release.ts`). An
+  adapter may list what its tool plans by: Jira fix versions, Linear projects, GitHub and GitLab
+  milestones. Each is linked to a `ClientRelease` by an `IntegrationLink` with `entityType`
+  `RELEASE`, compared field by field like a card, read before the items on every run. Made under
+  the Changelog's own lock (§214), so two sources can't both make one.
+- **A card's release is one more synced field**, held as the tool's id for it, or `foundry:<id>`
+  when the tool has no such release. Moving a card between releases here changes `fixVersions` in
+  Jira. ⚠️ When a release is deleted here its id is taken OUT of the base rather than compared: the
+  difference would otherwise be sent, and take the version off the client's issues.
+- ⚠️ **The client's version is never replaced on a guess.** If Jira now has the issue in a version
+  that isn't a release here, ours isn't sent and the card says why. A release that was only ever
+  kept here stays held when the client later makes a version with its name (`heldNow`); one
+  somebody chose, or was told about, goes then (`later` on the hold).
+- **An existing connection** goes over everything once when its first release is linked. A release
+  somebody had already chosen on a card stays, and isn't sent.
+- **Epics** become product cards, only when the card is made from the epic. ⚠️ Never on a card that
+  was here: a product card's description is shown to the client (§124), and ours may be private.
+- **An address for anything else** (`PUSH`, `POST /api/integration-push/[token]`,
+  `src/server/integrations/push.ts`): Zapier, Make, n8n or a script sends an item and only the
+  fields it sends are touched. The key is kept as a hash (`pushKeyHash`), shown once, and reads
+  nothing. It goes through the same engine, so matching, review and the lock all apply.
+- **GitLab, Notion, Airtable, monday.com.** The last three share `rowItem` with feeds: columns are
+  read by name, then by kind. `every` in `providers.ts` spaces out the two that limit calls.
+  ⚠️ Notion's API version is pinned to 2025-09-03: from 2026-12-01 a query returns only titles.
+- **Where statuses go** (`src/lib/integrations/status-map.ts`, `namedStatuses` in `providers.ts`).
+  Trello lists, Notion statuses and the like are only names, guessed from their words. The run's
+  figures keep the names it has seen, the card says when one isn't recognised, and the team's
+  answers live in `config.statusNames`. Saving reads everything again. ⚠️ A new answer isn't the
+  client moving a card, so the engine doesn't let it win over one somebody has moved here.
+- **Blank isn't unreadable.** A row with an empty release column is in no release; one whose column
+  is a linked record or a relation says nothing, and the card's release is left alone.
+- **Every adapter** now goes through one test of nonsense replies and a refused key. It found that
+  an unexpected reply crashed Jira's project list; fixed.
+- Schema: four enum values, `IntegrationConnection.pushKeyHash` and its index. Additive.
+
+Not built: a version's name and dates back to Jira (it needs the `manage:jira-project` scope, so
+every client would have to approve again), task start dates (a Foundry task has none), and a screen
+for matching columns (they're found by name). Tested against stand-ins shaped like each API's documentation, not live
+accounts.
+
 ## §451 — Social: the next post up front, a guide for posting it, and a calendar
 
 Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among

@@ -144,6 +144,9 @@ const PUBLIC_API_PATHS = [
   // A client's connect link for their own tool (CLAUDE.md §193): the token in
   // /api/integration-connect/[token] is its own auth, like /api/onboarding.
   "/api/integration-connect",
+  // An address an automation sends work to (§448): the key in it is its own auth, checked in
+  // src/server/integrations/push.ts.
+  "/api/integration-push",
   // Atlassian's OAuth redirect back to us. The one-use `state` (hashed, 15 minutes) plus the
   // connect-link cookie set when the approval started are its auth (src/server/integrations/).
   "/api/integrations/jira/callback",
