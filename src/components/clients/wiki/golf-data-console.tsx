@@ -563,6 +563,9 @@ function pct(n: number, d: number): number {
   return d > 0 ? Math.round((n / d) * 100) : 0;
 }
 
+/** Never Care's Analytics API connector: that is the Big Wedge app, not the course backend. */
+const COURSE_LOGIN_HELP = "Set WEDGE_COURSE_API_URL and WEDGE_COURSE_API_PASSWORD in the repo's GitHub Actions secrets, then run the deploy again.";
+
 function CourseBackendView({ state }: { state: ReturnType<typeof useGolfCourseBackend> }) {
   const { data, isPending, isError, refetch } = state;
 
@@ -579,8 +582,7 @@ function CourseBackendView({ state }: { state: ReturnType<typeof useGolfCourseBa
           <div>
             <p className="text-[13px] font-medium text-[var(--text-2)]">Course backend not connected</p>
             <p className="mt-1 text-[12px] text-[var(--text-4)]">
-              Add the Big Wedge admin token in <span className="font-medium">Care → Connectors → Analytics API</span>,
-              and (if the course backend is on a different host) set <span style={{ fontFamily: MONO }}>WEDGE_COURSE_API_URL</span>.
+              {COURSE_LOGIN_HELP}
             </p>
             {d.error ? <p className="mt-2 rounded-[6px] bg-[var(--surface-1)] px-2 py-1.5" style={{ fontFamily: MONO, fontSize: 10, color: "var(--text-4)" }}>{d.error}</p> : null}
           </div>
@@ -973,7 +975,7 @@ function IntegrationsView({ slug, state }: { slug: string; state: ReturnType<typ
           <ExclamationTriangleIcon className="mt-0.5 h-5 w-5 shrink-0 text-[var(--warning-500)]" />
           <div>
             <p className="text-[13px] font-medium text-[var(--text-2)]">Course backend not connected</p>
-            <p className="mt-1 text-[12px] text-[var(--text-4)]">Set the login (Care → Connectors, or WEDGE_COURSE_API_USER/PASSWORD) to load connectors.</p>
+            <p className="mt-1 text-[12px] text-[var(--text-4)]">{COURSE_LOGIN_HELP}</p>
             {data.error ? <p className="mt-2 rounded-[6px] bg-[var(--surface-1)] px-2 py-1.5" style={{ fontFamily: MONO, fontSize: 10, color: "var(--text-4)" }}>{data.error}</p> : null}
           </div>
         </div>

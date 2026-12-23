@@ -61,6 +61,15 @@ export function useRenameRecording(id: string) {
   });
 }
 
+export function useNameSpeakers(id: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (speakers: Record<string, string>) => apiFetch<unknown>(`/api/recordings/${id}`, send("PATCH", { speakers })),
+    // The notes change with the transcript, so read it all again before the dialog closes.
+    onSuccess: () => Promise.all([qc.invalidateQueries({ queryKey: one(id) }), qc.invalidateQueries({ queryKey: LIST, exact: true })]),
+  });
+}
+
 export function useDeleteRecording(id: string) {
   const qc = useQueryClient();
   return useMutation({

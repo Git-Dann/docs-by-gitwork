@@ -9,7 +9,7 @@ vi.mock("@/server/backstage-gcal", () => ({ listCalendarConnections: m.connectio
 vi.mock("@/server/tasks", () => ({ listMyDueTasks: m.due }));
 
 import type { OsActor } from "@/server/os/auth";
-import { osToday } from "@/server/os/today";
+import { osCalendar, osToday } from "@/server/os/today";
 
 const actor = { userId: "u1", workspaceId: "w1", user: { id: "u1", workspaceId: "w1" } } as unknown as OsActor;
 const NOW = new Date("2026-12-23T09:00:00Z");
@@ -48,5 +48,14 @@ describe("osToday", () => {
     m.events.mockClear();
     expect((await osToday(actor, NOW)).calendar).toBe("not_connected");
     expect(m.events).not.toHaveBeenCalled();
+  });
+});
+
+describe("osCalendar", () => {
+  it("covers yesterday to a fortnight ahead, the caller's own only", async () => {
+    expect((await osCalendar(actor, NOW)).events).toHaveLength(1);
+    const [, ids, window] = m.events.mock.calls[0];
+    expect(ids).toEqual(["u1"]);
+    expect(window).toEqual({ from: new Date("2026-12-22T09:00:00Z"), to: new Date("2027-01-07T09:00:00Z") });
   });
 });

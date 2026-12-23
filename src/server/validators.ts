@@ -3102,7 +3102,10 @@ export const osCreateUploadSchema = z
 
 export type OsCreateUploadInput = z.infer<typeof osCreateUploadSchema>;
 
+/** Voice id → who it is (§465). An empty name puts "Speaker 2" back. One line each: the names go into the transcript's text. */
+const osSpeakerNames = z.record(z.string().min(1).max(60), z.string().max(60).transform((s) => s.replace(/[\r\n:]+/g, " ").trim())).refine((r) => Object.keys(r).length <= 100, "Too many speakers.");
 export const osTranscriptSchema = z.object({
+  names: osSpeakerNames.optional(),
   language: z.string().max(20).optional().nullable(),
   segments: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), text: z.string().max(5000) })).max(200_000),
   turns: z.array(z.object({ start: z.number().min(0), end: z.number().min(0), speaker: z.string().min(1).max(40) })).max(200_000),
@@ -3111,9 +3114,12 @@ export const osWorkerFailSchema = z.object({ error: z.string().min(1).max(1000) 
 export const osFileUnderClientSchema = z.object({ clientId: z.string().min(1).max(64).nullable() });
 /** Changes to one of your own recordings (§449): its name, where it's filed, or both. */
 export const osRecordingPatchSchema = z
-  .object({ title: z.string().trim().min(1).max(200).optional(), clientId: z.string().min(1).max(64).nullable().optional() })
-  .refine((b) => b.title !== undefined || b.clientId !== undefined, "Nothing to change.");
-export const osRecordingTitleSchema = z.object({ title: z.string().trim().min(1).max(200) });
+  .object({ title: z.string().trim().min(1).max(200).optional(), clientId: z.string().min(1).max(64).nullable().optional(), speakers: osSpeakerNames.optional() })
+  .refine((b) => b.title !== undefined || b.clientId !== undefined || b.speakers !== undefined, "Nothing to change.");
+export const osUploadPatchSchema = z
+  .object({ title: z.string().trim().min(1).max(200).optional(), speakers: osSpeakerNames.optional() })
+  .refine((b) => b.title !== undefined || b.speakers !== undefined, "Nothing to change.");
+export const osTaskPatchSchema = z.object({ status: z.enum(["BACKLOG", "TODO", "DOING", "IN_REVIEW", "UI_DONE", "DONE"]) }).strict();
 export const osActionItemPatchSchema = z.object({ done: z.boolean() });
 export const osChatSchema = z.object({
   messages: z.array(z.object({ role: z.enum(["user", "assistant"]), text: z.string().max(20_000) })).min(1).max(100),

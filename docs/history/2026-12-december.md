@@ -9204,6 +9204,33 @@ is [`docs/integrations.md`](../integrations.md).
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
 
+## §463 — A failed write is sent once, not twice
+
+The app's QueryClient (`src/components/providers/query-provider.tsx`) had `mutations: { retry: 1 }`,
+so any write that failed was sent again a second later. A lost response looks the same as a
+failure, so a create, send or payment that had worked could be done twice. One click on "Add to
+Jira" made two POSTs: a 502, then a 409.
+
+It came with the app's first commit (`5478513c`, March 2026), beside the same setting for reads, with
+no reason given. It is now `retry: false`. Reads still retry once. `useAddCardToTool` (§447)
+had switched it off for itself; it now relies on the default.
+
+**Four hooks keep one retry**, each with its reason beside it: `useUpsertWikiPage`,
+`useUpdateWorkspaceDefaults`, `useUpdateWorkspaceBranding` and `useUpdateOnboardingForm`. They store
+whole values, so a repeat changes nothing, and their editors send a last save as you leave the
+page, when there is nowhere left to show an error. Without the retry, one dropped request would
+lose that edit silently.
+
+Those four also have a `scope`, which makes React Query send them one at a time. Before, a retried
+older save could land after a newer one and overwrite it.
+
+Every other write now fails on the first failure, and its error shows about a second sooner.
+Adding a retry to a hook means checking the route: no create, no email or Slack message, no
+charge, no AI call.
+
+Tests: `src/components/providers/__tests__/query-provider.test.tsx` runs them through the real
+provider.
+
 ## §448 — Integrations: releases, timelines and epics come across, and any platform can be linked
 
 The guide is [`docs/integrations.md`](../integrations.md).
@@ -9271,6 +9298,38 @@ to tick off, and, when something is missing, why.
   retried it before, and only while one is running.
 
 No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
+
+## §464 — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+
+Wedge has a data hub of its own that answers the routes the Golf Data console already calls.
+
+- **Reading.** No new code: set `WEDGE_COURSE_API_URL` to the hub's address with `/foundry` on the
+  end (the console adds `/api/v1/…`) and `WEDGE_COURSE_API_PASSWORD` to a hub key for reading.
+  `WEDGE_COURSE_API_USER` is optional now, "foundry" when unset. The console's "not connected"
+  copy pointed at Care's Analytics API connector, which is the Big Wedge app and never fed it.
+- **Sending** (`wedge-hub-sync`, 05:37, `src/server/wedge-hub-sync.ts`). Wiki pages, Pages, meetings,
+  releases, changelog and platforms as notes, and course requests as running totals (name, country,
+  count). Off until `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are both set. The send key is a
+  second key: one reads, the other can only send.
+- ⚠️ **The note ids are `foundry:<kind>:<database id>`** and a first copy is already there under them.
+  Change the shape and the hub holds everything twice.
+- ⚠️ **It is a list of what goes, not of what is held back.** Only rows filed to the Wedge client.
+  Meetings: Google Meet only (§430), the summary, decisions and actions, whether or not the meeting
+  is shared on the wiki; never the transcript, attendees or an email address. Pages: never
+  `teamOnly` or archived. Platforms: name, purpose and link, with any sign-in stripped from the
+  address. Documents, estimates, costs, invoices, staff and tasks are never read. Credentials and
+  amounts of money are hidden with Dispatch's own redaction. Tests run a fake database that applies
+  the real `where`, so a dropped filter fails as a leaked row.
+- **A country that is an id** (an old intake bug) can't be turned into a name anywhere in Foundry, so
+  those requests are left out and counted (`countryIsId`).
+- **Everything is sent every night**: the hub ignores what hasn't changed, so nothing is stored here.
+  It doesn't remove anything either: a note deleted or made team-only in Foundry stays on the hub
+  until someone removes it there.
+- **Failure is loud.** A refused batch answers 502 with the counts and raises an ops alert. A 401 or
+  403 stops the run. Only counts, HTTP statuses and the hub's short error code are ever logged.
+
+Not tried against the live hub. Sent twice to the hub's own code running locally: every kind was
+taken, and the second run changed nothing.
 
 ## §450 — Client cards show people's account photos
 
@@ -9380,6 +9439,33 @@ sends changes back: ten with Jira. Same promise, same tests.
 - "Working on it", monday.com's own default status, now reads as Doing. It was read as To do.
 - Notion's text is joined as it is: a word half in bold used to come across with a space in it.
 - Schema: nothing. Not tested on live accounts.
+
+## §465 — Recordings: hear them on the web, and say who's speaking
+
+- **Audio** (`GET /api/recordings/[id]/audio`, `src/server/os/audio.ts`): the phone sends WAV pieces
+  of about a minute; this serves them as one WAV and answers a `Range` by reading only the pieces it
+  covers, so skipping about in an hour doesn't load the hour. Yours only (`ownOsMeetings`), like the
+  rest of §449: filing a recording under a client shares its notes, not its sound. 410 once the
+  30-day retention has taken the audio.
+- **The player** (`audio-player.tsx`) sits under the title. Each turn's time in the transcript plays
+  from there, and the turn being heard is picked out. `TranscriptView` takes `onPlay` for this;
+  Scribe's meetings don't pass it and look as they did.
+- **Names** (`src/lib/speakers.ts`, `src/server/os/speakers.ts`): each transcript line now keeps
+  `voice` (SPEAKER_00) beside the name shown for it, so a name can be changed or cleared, and two
+  voices can share one. Older lines have none and it is read back from "Speaker 1". No migration:
+  it's inside `transcriptData`.
+- ⚠️ Naming also rewrites the notes, but only where they say "Speaker 1". Once a voice has a name, a
+  second change leaves the prose alone: "Sam" in a sentence may be another Sam. No AI is called.
+- The phone can name them first and sends the names with its transcript (`names`), or PATCHes
+  `speakers` on the upload or meeting afterwards. A summary being written meanwhile gets the names too.
+- Naming doesn't touch client facts already taken from a filed recording.
+- **For the phone's tasks and calendar screens**: `GET /api/os/v1/tasks` is the caller's own open tasks
+  (200, soonest due first), `PATCH /api/os/v1/tasks/{id}` moves one of them through `moveTask` and
+  says where it was, for Undo, and `GET /api/os/v1/calendar` is their calendar for a fortnight.
+  Somebody else's task is a 404 even to an admin: the phone only lists your own.
+- ⚠️ **A failed summary was never retried** though the page said it would be: only the transcription
+  worker asked, and it isn't running. The minute job does it now (`retryOsAnalyses`), and picks up a
+  recording left on "Writing summary" for 20 minutes, which a deploy part way through used to strand.
 
 ## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
 

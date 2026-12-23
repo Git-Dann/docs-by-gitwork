@@ -632,6 +632,7 @@ const VERDICTS: Record<string, string> = {
     [
       "GET recordings/route.ts",
       "GET recordings/[id]/route.ts",
+      "GET recordings/[id]/audio/route.ts",
       "PATCH recordings/[id]/route.ts",
       "DELETE recordings/[id]/route.ts",
       "POST recordings/[id]/summary/route.ts",
