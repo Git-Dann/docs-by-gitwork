@@ -174,7 +174,7 @@ jobs:
           # See src/server/bigwedge-api-auth.ts.
           BIGWEDGE_API_USERNAME: ${{ secrets.BIGWEDGE_API_USERNAME }}
           BIGWEDGE_API_PASSWORD: ${{ secrets.BIGWEDGE_API_PASSWORD }}
-          # The Wedge data hub (CLAUDE.md §452). URL + PASSWORD: what the Golf Data console reads,
+          # The Wedge data hub (CLAUDE.md §464). URL + PASSWORD: what the Golf Data console reads,
           # with USER optional ("foundry"). URL + SEND_KEY: the nightly wedge-hub-sync, which is
           # off while either is unset. The password is a key for reading, the send key one for
           # sending: two different keys.

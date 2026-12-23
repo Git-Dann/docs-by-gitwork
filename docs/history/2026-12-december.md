@@ -8997,6 +8997,36 @@ load the cards serves the share without them. RoundUp reads the cards already on
 `wiki.timeline`. The lookup the three charts share is `useTimelineTaskCard`
 (`src/components/tasks/use-timeline-task-card.ts`).
 
+## §441 — A permission-gated element no longer breaks hydration when the account loads first
+
+CI's smoke job failed once on `/app/docs` at 390px with React error #418 (args: `HTML`), and passed
+on the next run and on other PRs from the same base. `HTML`, not `text`, means an element was
+missing or extra, not a different string, so it was not a clock or a locale: React reports a text
+difference as `text`. The Docs library never renders a date on the server at all, because its
+documents load in the browser.
+
+`ProposalList` sits in its own `<Suspense>` (`docs/page.tsx`), and React hydrates a
+server-rendered boundary in a later, low-priority pass than the shell around it. The shell's
+`useAccount()` starts `/api/account` as soon as the shell hydrates. When that answer lands before
+the boundary's turn, React Query gives the hydrating list the cached account, and
+`usePermissions()` turns on New Document, Analytics and "Whole workspace". The server rendered
+none of them, having no account. How fast `/api/account` answers decides it, hence one failure in
+several runs.
+
+`usePermissions` now answers as the server did while the component is hydrating: no account, and
+`isPending` true. That is the house rule from `hydration-safe-storage.test.ts`: render the same
+thing on both sides, adopt the browser's value after. `useHydrated()` (`src/hooks/use-hydrated.ts`,
+on `useSyncExternalStore`) is false on the server and during hydration, then React re-renders the
+component with `true`. Anything mounted later on the client gets `true` at once, so navigation
+doesn't flicker. This covers every `usePermissions` caller on every page, not only Docs; the five
+that read `isPending` already treat it as "not known yet". A component that reads `useAccount()`
+directly inside a boundary can still hit this, so give it the same treatment.
+
+`proposal-list-hydration.test.tsx` renders the list on the server with an empty cache and hydrates
+it with the account already cached, which is the race lost every time. It failed with React's
+"server rendered HTML didn't match the client" on the Analytics link before the change, and passes
+after it, with New Document showing once hydrated.
+
 ## §442 — The iOS app opens a client's wiki on the web already signed in
 
 The wiki sections the iOS app doesn't draw itself (Launchpad, Charts, Code Handover and so on) open
@@ -9232,6 +9262,46 @@ to tick off, and, when something is missing, why.
 
 No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
 
+## §464 — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+
+Wedge has a data hub of its own that answers the routes the Golf Data console already calls.
+
+- **Reading.** No new code: set `WEDGE_COURSE_API_URL` to the hub's address with `/foundry` on the
+  end (the console adds `/api/v1/…`) and `WEDGE_COURSE_API_PASSWORD` to a hub key for reading.
+  `WEDGE_COURSE_API_USER` is optional now, "foundry" when unset. The console's "not connected"
+  copy pointed at Care's Analytics API connector, which is the Big Wedge app and never fed it.
+- **Sending** (`wedge-hub-sync`, 05:37, `src/server/wedge-hub-sync.ts`). Wiki pages, Pages, meetings,
+  releases, changelog and platforms as notes, and course requests as running totals (name, country,
+  count). Off until `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are both set. The send key is a
+  second key: one reads, the other can only send.
+- ⚠️ **The note ids are `foundry:<kind>:<database id>`** and a first copy is already there under them.
+  Change the shape and the hub holds everything twice.
+- ⚠️ **It is a list of what goes, not of what is held back.** Only rows filed to the Wedge client.
+  Meetings: Google Meet only (§430), the summary, decisions and actions, whether or not the meeting
+  is shared on the wiki; never the transcript, attendees or an email address. Pages: never
+  `teamOnly` or archived. Platforms: name, purpose and link, with any sign-in stripped from the
+  address. Documents, estimates, costs, invoices, staff and tasks are never read. Credentials and
+  amounts of money are hidden with Dispatch's own redaction. Tests run a fake database that applies
+  the real `where`, so a dropped filter fails as a leaked row.
+- **A country that is an id** (an old intake bug) can't be turned into a name anywhere in Foundry, so
+  those requests are left out and counted (`countryIsId`).
+- **Everything is sent every night**: the hub ignores what hasn't changed, so nothing is stored here.
+  It doesn't remove anything either: a note deleted or made team-only in Foundry stays on the hub
+  until someone removes it there.
+- **Failure is loud.** A refused batch answers 502 with the counts and raises an ops alert. A 401 or
+  403 stops the run. Only counts, HTTP statuses and the hub's short error code are ever logged.
+
+Not tried against the live hub. Sent twice to the hub's own code running locally: every kind was
+taken, and the second run changed nothing.
+
+## §450 — Client cards show people's account photos
+
+A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
+developer whose photo is on their account showed as initials on the card and as a face on the
+client's page. `computeClientDevTeams` (`src/server/client-metrics.ts`) now picks the photo the way
+the page does: the account's, then the record's (`placementAvatarUrl`). Portal and the iOS app both
+read it.
+
 ## §451 — Social: the next post up front, a guide for posting it, and a calendar
 
 Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among
@@ -9271,34 +9341,43 @@ twelve and what to do after pressing Open in LinkedIn was in nobody's head but o
 - **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
   "Turn notes into a post".
 
-## §452 — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+## §452 — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
 
-Wedge has a data hub of its own that answers the routes the Golf Data console already calls.
+Two-way sync was Jira's alone (§447). A client on Trello or Linear had their board copied in, and
+anything done in Foundry stayed there. Now the same promise holds for all seven: title, description,
+status, priority, due date and release go back, the client's tool wins, nothing is deleted there.
 
-- **Reading.** No new code: set `WEDGE_COURSE_API_URL` to the hub's address with `/foundry` on the
-  end (the console adds `/api/v1/…`) and `WEDGE_COURSE_API_PASSWORD` to a hub key for reading.
-  `WEDGE_COURSE_API_USER` is optional now, "foundry" when unset. The console's "not connected"
-  copy pointed at Care's Analytics API connector, which is the Big Wedge app and never fed it.
-- **Sending** (`wedge-hub-sync`, 05:37, `src/server/wedge-hub-sync.ts`). Wiki pages, Pages, meetings,
-  releases, changelog and platforms as notes, and course requests as running totals (name, country,
-  count). Off until `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are both set. The send key is a
-  second key: one reads, the other can only send.
-- ⚠️ **The note ids are `foundry:<kind>:<database id>`** and a first copy is already there under them.
-  Change the shape and the hub holds everything twice.
-- ⚠️ **It is a list of what goes, not of what is held back.** Only rows filed to the Wedge client.
-  Meetings: Google Meet only (§430), the summary, decisions and actions, whether or not the meeting
-  is shared on the wiki; never the transcript, attendees or an email address. Pages: never
-  `teamOnly` or archived. Platforms: name, purpose and link, with any sign-in stripped from the
-  address. Documents, estimates, costs, invoices, staff and tasks are never read. Credentials and
-  amounts of money are hidden with Dispatch's own redaction. Tests run a fake database that applies
-  the real `where`, so a dropped filter fails as a leaked row.
-- **A country that is an id** (an old intake bug) can't be turned into a name anywhere in Foundry, so
-  those requests are left out and counted (`countryIsId`).
-- **Everything is sent every night**: the hub ignores what hasn't changed, so nothing is stored here.
-  It doesn't remove anything either: a note deleted or made team-only in Foundry stays on the hub
-  until someone removes it there.
-- **Failure is loud.** A refused batch answers 502 with the counts and raises an ops alert. A 401 or
-  403 stops the run. Only counts, HTTP statuses and the hub's short error code are ever logged.
+- **One writer, six tools** (`adapters/writer.ts`, `makeWriter`). It reads the item, leaves alone
+  what can't be sent safely, makes the change, then reads what the tool now says. ⚠️ That last step
+  matters: GitHub and GitLab answer 200 and silently drop a field the key's owner may not set.
+- **Nothing is made up in a client's tool** (`write-back.ts`). A status goes to a list, section,
+  status or label that's already there. "Cancelled" and "Won't do" are never picked for Done, and
+  two that both fit are put to a person. A label is only touched if a status or priority is all it says.
+- **A field with no home stays here quietly.** GitHub has no due date and Asana no priority, so the
+  card keeps its own (a hold marked `own`), and a milestone's date doesn't write over it.
+- **A key that can only read** is one message on the connection, not a note on every card. Changes
+  wait, the reading carries on, and they go when it's reconnected.
+- **One item isn't the key.** An item made private answers like a dead key, so before asking anyone
+  to reconnect we check the connected project still opens (`readItem`). An item the account may not
+  edit is held by itself once another has gone through; only when none does is it the key.
+- **One bad field doesn't sink the rest**: a refused request with several fields is asked again one
+  by one. Making an item is never asked twice, whatever the answer, so there's no second copy.
+- **Refused rather than damaged**: a formatted Asana description, a description longer than we hold,
+  and lines GitLab would run as commands (`/close`).
+- **Existing connections don't change.** Send changes stays off until somebody turns it on, and most
+  will need a key that can edit. New ones have it on, and the connect page says so.
+- Schema: nothing.
 
-Not tried against the live hub. Sent twice to the hub's own code running locally: every kind was
-taken, and the second run changed nothing.
+Not built: Notion, Airtable and monday.com, whose columns are the client's own. Tested against
+stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), not live accounts.
+Three things their documentation doesn't settle, which reading back covers: whether an empty date
+clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.
+
+## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.

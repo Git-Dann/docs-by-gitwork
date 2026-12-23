@@ -76,7 +76,7 @@
 # told once per break when one needs reconnecting. Never Gitwork.
 20 7 * * * /opt/apps/foundry/run-cron.sh connection-health >> /tmp/foundry-cron.log 2>&1
 # Wedge's wiki, Pages, meetings, releases, changelog, platforms and course-request totals to its
-# data hub (CLAUDE.md §452, src/server/wedge-hub-sync.ts). Does nothing until WEDGE_COURSE_API_URL
+# data hub (CLAUDE.md §464, src/server/wedge-hub-sync.ts). Does nothing until WEDGE_COURSE_API_URL
 # and WEDGE_HUB_SEND_KEY are set. 05:37: after the nightly jobs, off the round minutes.
 37 5 * * * /opt/apps/foundry/run-cron.sh wedge-hub-sync >> /tmp/foundry-cron.log 2>&1
 

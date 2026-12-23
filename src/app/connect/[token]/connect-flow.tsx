@@ -263,7 +263,7 @@ export function ConnectFlow({ token, view, approveUrl, error }: { token: string;
           </p>
         ) : null}
         <KeyForm token={token} info={info} onSaved={() => setSignedIn(true)} />
-        <p className="text-[13px] text-[var(--text-3)]">Your key is encrypted, used only to read the {info.scope} you pick, and never shown to anyone at {company}.</p>
+        <p className="text-[13px] text-[var(--text-3)]">Your key is encrypted, used only {view.sends ? "with" : "to read"} the {info.scope} you pick, and never shown to anyone at {company}.{view.sends ? ` Would you rather nothing changed in your ${info.label}? Tell ${company} and give a key that can only read, where ${info.label} offers one.` : ""}</p>
       </Shell>
     );
   }

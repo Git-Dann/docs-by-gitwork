@@ -8,11 +8,18 @@
 // blanked in the API response regardless of what the client renders.
 
 import { useAccount } from "@/hooks/use-account";
+import { useHydrated } from "@/hooks/use-hydrated";
 import { isAtLeast, isSuperAdmin, isExternalRole } from "@/types/auth";
 import { workspaceHasModule } from "@/lib/workspace-modules";
 
 export function usePermissions() {
-  const { data, isPending } = useAccount();
+  const account = useAccount();
+  // While hydrating, answer as the server did: no account yet. The server never has one (the
+  // query runs in the browser), but a component hydrating inside a <Suspense> boundary can find
+  // it already cached by the shell, and would then render elements the server never sent (#418, §441).
+  const hydrated = useHydrated();
+  const data = hydrated ? account.data : undefined;
+  const isPending = account.isPending || !hydrated;
   const role = data?.role ?? "";
   const permissions = data?.permissions ?? [];
   const showDevRates = data?.showDevRates ?? false;

@@ -14,7 +14,7 @@
  *      (never expires out).
  *   2. otherwise no token (works only if the backend runs with `REQUIRE_AUTH=false`).
  * Base URL: env `WEDGE_COURSE_API_URL`, else the deployed course backend. The Wedge data hub
- * answers the same routes under `/foundry` (§452): there the URL is the hub's address with
+ * answers the same routes under `/foundry` (§464): there the URL is the hub's address with
  * `/foundry` on the end, and the password is a hub key for reading.
  *
  * ⚠️ Never the Care → Connectors "Analytics API" connector. That connector is the Big Wedge
@@ -60,7 +60,7 @@ export function courseApiBaseUrl(env: NodeJS.ProcessEnv = process.env): string {
 /** Resolve { baseUrl, token } for the course backend per the rules above. */
 export async function resolveCourseApi(): Promise<{ baseUrl: string; token?: string } | { error: string }> {
   const baseUrl = courseApiBaseUrl();
-  // The hub only looks at the password (its key), so the name is optional (§452).
+  // The hub only looks at the password (its key), so the name is optional (§464).
   const envUser = process.env.WEDGE_COURSE_API_USER?.trim() || "foundry";
   const envPass = process.env.WEDGE_COURSE_API_PASSWORD?.trim();
 

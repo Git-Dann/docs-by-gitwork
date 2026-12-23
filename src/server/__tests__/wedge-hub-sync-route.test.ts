@@ -1,4 +1,4 @@
-/** The cron route says a failure is one (§452): run-cron.sh only calls a 2xx a success. */
+/** The cron route says a failure is one (§464): run-cron.sh only calls a 2xx a success. */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 

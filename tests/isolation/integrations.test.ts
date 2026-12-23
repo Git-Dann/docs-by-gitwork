@@ -17,12 +17,12 @@ vi.mock("@/server/integrations/adapters", () => {
     releases: async () => h.releases,
   };
   const writer = {
-    read: async (_ctx: unknown, id: string) => (h.items as { id: string }[]).find((i) => i.id === id) ?? null,
-    send: async (_ctx: unknown, id: string, changes: Record<string, unknown>) => {
+    read: async (_ctx: unknown, { id }: { id: string }) => (h.items as { id: string }[]).find((i) => i.id === id) ?? null,
+    send: async (_ctx: unknown, { id }: { id: string }, changes: Record<string, unknown>) => {
       h.sent.push({ id, changes });
       return changes.title === "Refused" ? { sent: {}, refused: { title: "No." } } : { sent: changes, refused: {} };
     },
-    create: async () => "",
+    create: async () => ({ id: "", key: null }),
   };
   return { ADAPTERS: { LINEAR: adapter, AI: adapter, JIRA: { ...adapter, writer }, PUSH: { oldestFirst: false, async *items() {} } } };
 });

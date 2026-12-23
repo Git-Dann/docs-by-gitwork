@@ -1224,8 +1224,9 @@ be resolved by reading. Do not renumber either one.
 - **§437** — Production, CI and the engines move to Node 26 together, and the component tests run on it
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
-- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§440** — The public timeline share and RoundUp open a task's card too
+- **§441** — A permission-gated element no longer breaks hydration when the account loads first
+- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen
 - **§444** — Social: a LinkedIn planner for each person, with images and carousels
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
@@ -1234,5 +1235,8 @@ be resolved by reading. Do not renumber either one.
 - **§448** — Integrations: releases, timelines and epics come across, and any platform can be linked
 
 - **§449** — Recordings: your phone's voice notes on the web, and filing one under a client
+- **§464** — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+- **§450** — Client cards show people's account photos
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
-- **§452** — Foundry and the Wedge data hub: the console reads it, and Wedge's notes go to it nightly
+- **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
+- **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left

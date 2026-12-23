@@ -51,7 +51,7 @@ describe("resolveCourseApi", () => {
     expect(r).toEqual({ error: expect.stringContaining("HTTP 401") });
   });
 
-  it("signs in as foundry when only the password is set, at the hub's own path (§452)", async () => {
+  it("signs in as foundry when only the password is set, at the hub's own path (§464)", async () => {
     delete process.env.WEDGE_COURSE_API_USER;
     process.env.WEDGE_COURSE_API_URL = "https://hub.example.test/foundry";
     fetchMock.mockResolvedValue(new Response(JSON.stringify({ access: "T" }), { status: 200 }));

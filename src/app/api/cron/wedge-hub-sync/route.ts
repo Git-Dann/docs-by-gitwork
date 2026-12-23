@@ -12,7 +12,7 @@ export const maxDuration = 300;
  * GET /api/cron/wedge-hub-sync  (deploy/crontab, nightly)
  *
  * Sends the Wedge client's notes and course-request totals to the Wedge data hub
- * (src/server/wedge-hub-sync.ts, CLAUDE.md §452). Answers `{ skipped }` until
+ * (src/server/wedge-hub-sync.ts, CLAUDE.md §464). Answers `{ skipped }` until
  * WEDGE_COURSE_API_URL and WEDGE_HUB_SEND_KEY are set, and 502 with the counts when the hub
  * didn't take everything, so the cron log shows a failure as one.
  */

@@ -11,6 +11,7 @@
 // clientId, mirroring how listDerivedClients already builds its care/repo maps.
 
 import type { Prisma } from "@prisma/client";
+import { placementAvatarUrl } from "@/lib/client-developers";
 import { prisma } from "@/lib/prisma";
 import { normalizeToMonthly } from "@/server/rate-card";
 import { getHolidaysForCountry } from "@/server/backstage-holidays";
@@ -89,7 +90,12 @@ export async function computeClientDevTeams(
     where: activeDevPlacementWhere(workspaceId, clientIds),
     select: {
       clientId: true,
-      candidate: { select: { id: true, name: true, avatarUrl: true } },
+      candidate: {
+        select: {
+          id: true, name: true, avatarUrl: true,
+          member: { select: { user: { select: { avatarUrl: true } } } },
+        },
+      },
     },
   });
   const byClient = new Map<string, Map<string, ClientPerson>>();
@@ -100,7 +106,9 @@ export async function computeClientDevTeams(
     seen.set(p.candidate.id, {
       id: p.candidate.id,
       name: p.candidate.name,
-      avatarUrl: p.candidate.avatarUrl ?? null,
+      // Their account photo first, then the Staff record's, as the client page does. The card read
+      // only the record, so someone with a photo on their account showed as initials.
+      avatarUrl: placementAvatarUrl(p.candidate.member?.user.avatarUrl ?? null, p.candidate.avatarUrl),
     });
     byClient.set(p.clientId, seen);
   }

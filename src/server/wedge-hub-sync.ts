@@ -1,5 +1,5 @@
 /**
- * Sends what Foundry knows about Wedge to the Wedge data hub (§452), nightly from
+ * Sends what Foundry knows about Wedge to the Wedge data hub (§464), nightly from
  * GET /api/cron/wedge-hub-sync.
  *
  * Two things go, over the hub's intake routes, with a key that can send and never read:

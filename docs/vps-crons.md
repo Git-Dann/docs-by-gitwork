@@ -123,7 +123,7 @@ prints the same without shell access.
 - **`integrations-sync`** (every 5 minutes) pulls what changed in each connected client tool onto
   its board (§193). Each connection holds its own claim, so a slow run is skipped, not doubled.
 - **`wedge-hub-sync`** (05:37) sends Wedge's wiki, Pages, meetings, releases, changelog, platforms
-  and course-request totals to the Wedge data hub (§452). It answers `{ skipped }` until
+  and course-request totals to the Wedge data hub (§464). It answers `{ skipped }` until
   `WEDGE_COURSE_API_URL` and `WEDGE_HUB_SEND_KEY` are set. If the hub refuses anything it answers
   502 with the counts and raises an ops alert. Everything is sent every night and the hub ignores
   what hasn't changed, so a missed run needs no catch-up.

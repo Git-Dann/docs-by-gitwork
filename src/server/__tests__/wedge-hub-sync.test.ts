@@ -1,5 +1,5 @@
 /**
- * Wedge's notes and course requests, sent to its data hub (§452). What matters: only what belongs
+ * Wedge's notes and course requests, sent to its data hub (§464). What matters: only what belongs
  * to Wedge and isn't private goes, the ids never change shape, and a refusal is never reported as
  * a success. The database is a small fake that applies the real `where`, so a dropped filter
  * shows up as a leaked row, not as a mock that still answers.

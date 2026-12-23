@@ -78,12 +78,12 @@ function turn(field: string, value: FieldValue, meta: JiraFieldMeta, config: Jir
 const JIRA_FIELD: Record<string, string> = { title: "summary", description: "description", priority: "priority", dueDate: "duedate", release: "fixVersions" };
 
 const jiraWriter: ProviderWriter = {
-  async read(ctx, id) {
+  async read(ctx, { id }) {
     const issue = await issueInScope(open(ctx), ctx, id);
     return issue ? jiraItem(issue, ctx.config, ctx.sites.find((s) => s.id === ctx.siteId)?.url ?? null) : null;
   },
 
-  async send(ctx, id, changes) {
+  async send(ctx, { id }, changes) {
     const api = open(ctx);
     const config = parseJiraConfig(ctx.config);
     const out: SendResult = { sent: {}, refused: {} };
@@ -167,7 +167,7 @@ const jiraWriter: ProviderWriter = {
       throw new ProviderError(`Jira asks for ${missing.slice(0, 3).map((m) => m.name).join(", ")} on every new ${type.name}. Make it in Jira with the same title and it will link to this card.`, false, 409);
     }
     try {
-      return await api.create(fields);
+      return { id: await api.create(fields), key: null };
     } catch (err) {
       // Not a no, and not a sign-in problem: it may well exist now.
       if (err instanceof JiraApiError ? err.status >= 500 : (err as Error).name === "TimeoutError") {
