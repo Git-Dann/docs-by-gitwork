@@ -27,7 +27,8 @@ export type NeedsYouSource =
   | "pulse"
   | "dispatch"
   | "slack"
-  | "leads";
+  | "leads"
+  | "social";
 
 export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   "monitors",
@@ -41,6 +42,8 @@ export const NEEDS_YOU_SOURCES: readonly NeedsYouSource[] = [
   // The Desk's own lists, folded in (§365): one inbox, not three.
   "slack",
   "leads",
+  // Your own LinkedIn posts, on the day (§451).
+  "social",
 ];
 
 export type NeedsYouSeverity = "critical" | "warn" | "info";
@@ -130,6 +133,7 @@ export const SOURCE_LABEL: Record<NeedsYouSource, string> = {
   dispatch: "Dispatch",
   slack: "Slack",
   leads: "Leads",
+  social: "Social",
 };
 
 export const SEVERITY_LABEL: Record<NeedsYouSeverity, string> = {
@@ -178,6 +182,8 @@ export function groupHeadline(source: NeedsYouSource, n: number): string {
       return many ? `${n} Slack mentions to answer` : "1 Slack mention to answer";
     case "leads":
       return many ? `${n} lead follow-ups due` : "1 lead follow-up due";
+    case "social":
+      return many ? `${n} LinkedIn posts due` : "1 LinkedIn post due";
   }
 }
 
@@ -870,4 +876,38 @@ export function leadItems(rows: LeadActionInput[], now: Date): NeedsYouItem[] {
     });
   }
   return out;
+}
+
+export interface SocialDueInput {
+  id: string;
+  /** "YYYY-MM-DD", today or earlier. */
+  date: string;
+  /** The post's first line. */
+  title: string;
+  /** Something on it still to be checked before it goes out. */
+  check: string;
+}
+
+/** How long a missed post keeps asking. After that it is still in the planner, just not here. */
+export const SOCIAL_LATE_DAYS = 14;
+
+/** Your own posts due today, or missed (§451). Opening Social shows the first one ready to go. */
+export function socialItems(rows: SocialDueInput[], today: string): NeedsYouItem[] {
+  return rows.map((r) => {
+    const late = r.date < today;
+    return {
+      ...base(),
+      id: `social:${r.id}`,
+      source: "social" as const,
+      severity: "info" as const,
+      title: late ? `LinkedIn post missed: ${r.title}` : `LinkedIn post for today: ${r.title}`,
+      detail: r.check || "The words and the image are ready to copy",
+      why: late ? "You planned it for an earlier day and it isn't marked as posted" : "You planned it for today",
+      clientName: null,
+      href: "/app/social",
+      action: "Open",
+      since: null,
+      fingerprint: r.date,
+    };
+  });
 }

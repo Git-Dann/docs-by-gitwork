@@ -109,6 +109,7 @@ export const UNGATED_APP_PREFIXES = [
  * we are happy for a client's contractor to open it.
  */
 export const INTERNAL_ONLY_PREFIXES = [
+  "/app/work-intelligence", // Shared counts for staff. The API checks active membership and client scope.
   // Configuration for OUR public scanner widget — nothing to do with a guest's own
   // scans, and it sits under /app/pulse so the module grant would otherwise cover it.
   "/app/pulse/embed",
@@ -132,6 +133,9 @@ export const INTERNAL_ONLY_PREFIXES = [
   // Social planner (§444): your own LinkedIn posts. No module: /api/social scopes every query to
   // the planner's owner, and only an Admin can open someone else's.
   "/app/social",
+  // Recordings (§449): your own phone recordings. No module: /api/recordings only ever returns the
+  // caller's own, and refuses external roles and "view as" outright.
+  "/app/recordings",
   "/app/team",
   "/app/handbook", // deliberately readable by every internal user (§4); writes are Admin+
   "/app/analytics", // Super Admin, enforced by the page itself via a live DB role read (§4)

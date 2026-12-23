@@ -443,6 +443,7 @@ export function listClientMeetings(workspaceId: string, clientId: string, q?: st
       id: true,
       clientId: true,
       calendarEventId: true,
+      source: true,
       meetingCode: true,
       conferenceRecordName: true,
       title: true,
@@ -546,7 +547,7 @@ export function meetingOpenTo(meeting: { source: string; ownerUserId: string | n
 }
 
 export async function reassignMeetingClient(workspaceId: string, meetingId: string, clientId: string | null, actorUserId: string | null) {
-  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true, source: true, ownerUserId: true } });
+  const meeting = await prisma.meeting.findFirst({ where: { id: meetingId, workspaceId }, select: { id: true, clientId: true, source: true, ownerUserId: true } });
   // Someone else's Foundry OS recording reads as not found: filing it under a client would put
   // a private recording on that client's page (§430).
   if (!meeting || !meetingOpenTo(meeting, actorUserId)) return null;
@@ -556,7 +557,9 @@ export async function reassignMeetingClient(workspaceId: string, meetingId: stri
     const client = await prisma.workspaceClient.findFirst({ where: { id: clientId, workspaceId }, select: { id: true } });
     if (!client) return null;
   }
-  return prisma.meeting.update({ where: { id: meetingId }, data: { clientId } });
+  // Shared to a wiki means one client's wiki. Moving it must not put it on the next client's (§449).
+  const moved = clientId !== meeting.clientId;
+  return prisma.meeting.update({ where: { id: meetingId }, data: { clientId, ...(moved ? { sharedWithClientAt: null } : {}) } });
 }
 
 /** The set of email/web domains that identify a client (used to match calendar attendees). */

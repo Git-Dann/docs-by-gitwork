@@ -1,17 +1,27 @@
 /** Linear: a team's issues, over its GraphQL API with a personal key (CLAUDE.md §445). */
 
 import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem, type FoundryTaskPriority, type FoundryTaskStatus } from "@/lib/integrations/item";
+import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
+import { chooseStatus, statusLabel } from "@/lib/integrations/write-back";
 import { apiJson } from "@/server/integrations/adapters/http";
-import { ProviderError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { ProviderError, ReadOnlyKeyError, RefusedError, type ProviderAdapter, type ProviderScope } from "@/server/integrations/adapters/types";
+import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const ENDPOINT = "https://api.linear.app/graphql";
 
-async function query(key: string, q: string, variables: Record<string, unknown> = {}): Promise<unknown> {
-  const res = await apiJson<unknown>("Linear", ENDPOINT, { method: "POST", headers: { Authorization: key }, body: { query: q, variables } });
+async function query(key: string, q: string, variables: Record<string, unknown> = {}, write = false): Promise<unknown> {
+  const res = await apiJson<unknown>("Linear", ENDPOINT, { method: "POST", headers: { Authorization: key }, body: { query: q, variables }, errorsInBody: true, once: q.startsWith("mutation Create") });
   // GraphQL reports failure in the body.
   const error = asArray(prop(res, "errors"))[0];
   if (error) {
     const code = text(prop(prop(error, "extensions"), "code"));
+    if (code === "RATELIMITED") throw new ProviderError("Linear asked us to slow down. The next sync will carry on.", false, 503);
+    if (write && code === "FORBIDDEN") throw new ReadOnlyKeyError("Linear");
+    // Its own faults aren't an answer to what was asked.
+    if (write && code !== "AUTHENTICATION_ERROR") {
+      if (code === "INTERNAL_SERVER_ERROR") throw new ProviderError("Linear had a problem of its own. The next sync will try again.");
+      throw new RefusedError("Linear", text(prop(prop(error, "extensions"), "userPresentableMessage"), 200) ?? text(prop(error, "message"), 200));
+    }
     const auth = code === "AUTHENTICATION_ERROR" || code === "FORBIDDEN";
     throw new ProviderError(auth ? "Linear refused the key. It may have been deleted." : `Linear couldn't answer: ${text(prop(error, "message"), 200) ?? "unknown error"}`, auth, 422);
   }
@@ -50,20 +60,74 @@ export function linearItem(n: unknown): ExternalItem | null {
       dueDate: prop(n, "dueDate"),
     }),
     parentId: text(prop(prop(n, "parent"), "id"), 100),
+    releaseId: text(prop(prop(n, "project"), "id"), 100),
     archived: Boolean(prop(n, "archivedAt")),
     meta: { key, status: text(prop(prop(n, "state"), "name"), 200), assignee: text(prop(prop(n, "assignee"), "displayName"), 200) },
   };
 }
 
+const ISSUE = "id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } project { id } assignee { displayName }";
 const ISSUES = `query Issues($team: ID!, $after: String, $since: DateTimeOrDuration) {
   issues(first: 100, after: $after, includeArchived: true, filter: { team: { id: { eq: $team } }, updatedAt: { gte: $since } }) {
-    nodes { id identifier title description url updatedAt archivedAt dueDate priority state { name type } parent { id } assignee { displayName } }
+    nodes { ${ISSUE} }
     pageInfo { hasNextPage endCursor }
   }
 }`;
 
+/** A Linear project is what a team plans by: a name, a start and a target date. */
+const PROJECTS = `query Projects($team: String!, $after: String) {
+  team(id: $team) { projects(first: 50, after: $after) { nodes { id name startDate targetDate completedAt canceledAt archivedAt } pageInfo { hasNextPage endCursor } } }
+}`;
+
+/** Asked for by a filter, so one that's gone, or in another team, is an empty list and not an error. */
+const ONE = `query Issue($id: ID!, $team: ID!) { issues(first: 1, includeArchived: true, filter: { id: { eq: $id }, team: { id: { eq: $team } } }) { nodes { ${ISSUE} } } }`;
+const STATES = "query States($team: String!) { team(id: $team) { states(first: 250) { nodes { id name type } } } }";
+const PRIORITY: Record<string, number> = { HIGH: 2, MEDIUM: 3, LOW: 4 };
+
+const linearWriter = makeWriter<unknown>({
+  label: "Linear",
+  async fetch({ secrets, scopeKey }, ref) {
+    return asArray(prop(prop(await query(secrets.apiKey, ONE, { id: ref.id, team: scopeKey }), "issues"), "nodes"))[0] ?? null;
+  },
+  item: linearItem,
+  description: (n) => prop(n, "description"),
+  async change({ ctx, ref, raw, changes, wants, refuse, asIs, attempt }) {
+    const key = ctx.secrets.apiKey;
+    const input: Record<string, unknown> = {};
+    if (wants("title")) input.title = changes.title;
+    // Null would leave it as it is.
+    if (wants("description")) input.description = changes.description ?? "";
+    if (wants("priority")) input.priority = PRIORITY[String(changes.priority)] ?? 3;
+    if (wants("dueDate")) input.dueDate = changes.dueDate;
+    if (wants("release")) input.projectId = changes.release;
+    if (wants("status")) {
+      const states = asArray(prop(prop(prop(await query(key, STATES, { team: ctx.scopeKey }), "team"), "states"), "nodes")).flatMap((s) => {
+        const id = text(prop(s, "id"), 100);
+        const name = text(prop(s, "name"), 200);
+        // Finished without being done: never chosen for someone.
+        return id && name && !["canceled", "duplicate", "triage"].includes(text(prop(s, "type"), 50) ?? "") ? [{ id, name, status: linearStatus(s) }] : [];
+      });
+      const want = String(changes.status);
+      const choice = chooseStatus(linearStatus(prop(raw, "state")), want, states);
+      if (choice.kind === "pick") input.stateId = states.find((s) => s.name.toLowerCase() === choice.name)?.id;
+      else if (choice.kind === "nothing") asIs("status");
+      else refuse("status", choice.kind === "none" ? `Linear has no status for ${statusLabel(want)}.` : `Linear has more than one status for ${statusLabel(want)} (${choice.names.join(", ")}). Move it in Linear.`);
+    }
+    if (!Object.keys(input).length) return raw;
+    const data = await attempt(Object.keys(changes).filter(wants), () => query(key, `mutation Update($id: String!, $input: IssueUpdateInput!) { issueUpdate(id: $id, input: $input) { success issue { ${ISSUE} } } }`, { id: ref.id, input }, true));
+    return prop(prop(data, "issueUpdate"), "issue") ?? null;
+  },
+  async create({ secrets, scopeKey }, title, description) {
+    const data = await query(secrets.apiKey, "mutation Create($input: IssueCreateInput!) { issueCreate(input: $input) { success issue { id identifier } } }", { input: { teamId: scopeKey, title, ...(description ? { description } : {}) } }, true);
+    const issue = prop(prop(data, "issueCreate"), "issue");
+    const id = text(prop(issue, "id"), 100);
+    return id ? { id, key: text(prop(issue, "identifier"), 100) } : null;
+  },
+});
+
 export const linearAdapter: ProviderAdapter = {
   provider: "LINEAR",
+  writer: linearWriter,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await query(secrets.apiKey, "{ viewer { name } }"), "viewer"), "name"), 200);
@@ -86,6 +150,21 @@ export const linearAdapter: ProviderAdapter = {
         },
       ];
     });
+  },
+  async releases({ secrets, scopeKey }) {
+    const out: ExternalRelease[] = [];
+    let after: string | null = null;
+    do {
+      const page: unknown = prop(prop(await query(secrets.apiKey, PROJECTS, { team: scopeKey, after }), "team"), "projects");
+      for (const p of asArray(prop(page, "nodes"))) {
+        const done = prop(p, "completedAt");
+        const r = externalRelease({ id: prop(p, "id"), name: prop(p, "name"), startDate: prop(p, "startDate"), endDate: prop(p, "targetDate") ?? done, released: Boolean(done), archived: Boolean(prop(p, "archivedAt") || prop(p, "canceledAt")) });
+        if (r) out.push(r);
+      }
+      const info = prop(page, "pageInfo");
+      after = prop(info, "hasNextPage") === true ? text(prop(info, "endCursor"), 500) : null;
+    } while (after && out.length < 500);
+    return out;
   },
   async *items({ secrets, scopeKey, since }) {
     let after: string | null = null;

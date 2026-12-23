@@ -8,6 +8,7 @@ import {
   ChatBubbleLeftRightIcon,
   CheckCircleIcon,
   MegaphoneIcon,
+  MicrophoneIcon,
   Cog6ToothIcon,
   DocumentTextIcon,
   InboxArrowDownIcon,
@@ -109,6 +110,7 @@ export function CommandMenu({
   searchRecords = true,
   canUseMyWork = false,
   canUseSocial = false,
+  canUseRecordings = false,
   canManageDispatch = false,
 }: {
   pages: CommandPage[];
@@ -122,6 +124,8 @@ export function CommandMenu({
   canUseMyWork?: boolean;
   /** The Social planner (§444): everyone inside a business that has Labs. */
   canUseSocial?: boolean;
+  /** Your own phone recordings (§449): anyone who may connect the phone app. */
+  canUseRecordings?: boolean;
   /** Offer Dispatch's page (§371): its settings, knowledge base, library and tuning. Super Admins. */
   canManageDispatch?: boolean;
 }) {
@@ -232,6 +236,9 @@ export function CommandMenu({
     if (canUseSocial) {
       out.push({ id: "page:/app/social", group: "Go to", label: "Social", hint: "Your LinkedIn posts and images", keywords: "social planner linkedin post carousel image", href: "/app/social" });
     }
+    if (canUseRecordings) {
+      out.push({ id: "page:/app/recordings", group: "Go to", label: "Recordings", hint: "Your voice notes and meetings from the phone", keywords: "recordings voice note transcript phone foundry os audio memo", href: "/app/recordings" });
+    }
     out.push({
       id: "action:theme",
       group: "Actions",
@@ -240,7 +247,7 @@ export function CommandMenu({
       action: "toggle-theme",
     });
     return out;
-  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canUseSocial, canManageDispatch]);
+  }, [pages, clients.data, docs.data, resolved, dispatchAvailable, canUseMyWork, canUseSocial, canUseRecordings, canManageDispatch]);
 
   const items = useMemo<EasyCommandItem[]>(() => {
     const iconFor = (item: CommandItem) => {
@@ -248,6 +255,7 @@ export function CommandMenu({
         if (item.href === "/app/settings") return Cog6ToothIcon;
         if (item.href === "/app/my-work") return CheckCircleIcon;
         if (item.href === "/app/social") return MegaphoneIcon;
+        if (item.href === "/app/recordings") return MicrophoneIcon;
         if (item.href === DISPATCH_HOME) return ChatBubbleLeftRightIcon;
         return pages.find((p) => p.href === item.href)?.icon ?? ArrowRightIcon;
       }

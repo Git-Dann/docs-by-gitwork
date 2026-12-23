@@ -378,12 +378,14 @@ export async function readStoredUpload(
  * swallowed, because the row is already gone or replaced and an orphaned object
  * costs storage, not correctness. A null key is a no-op (the bytes were in the row).
  */
-export async function deleteStoredUpload(storageKey: string | null | undefined): Promise<void> {
-  if (!storageKey) return;
+export async function deleteStoredUpload(storageKey: string | null | undefined): Promise<boolean> {
+  if (!storageKey) return true;
   try {
     const store = readStore(storageKey);
     await Promise.all([store.delete(storageKey), store.delete(thumbKeyOf(storageKey))]);
+    return true;
   } catch (err) {
     console.warn(`[blob-storage] could not delete ${storageKey}:`, err instanceof Error ? err.message : err);
+    return false;
   }
 }

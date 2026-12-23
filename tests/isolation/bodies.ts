@@ -65,6 +65,7 @@ export const BODIES: Record<string, Make> = {
   "POST /api/tasks/[id]/integration": (_a, v) => json({ connectionId: v.integrationConnection }),
   "POST /api/integration-connect/[token]/credentials": () => json({ fields: { apiKey: "iso-key" } }),
   "POST /api/integration-connect/[token]/scopes": () => json({ groupId: "g", scopeId: "s" }),
+  "POST /api/integration-push/[token]": (_a, v) => json({ id: "iso-1", title: TITLE, clientId: v.client }),
   "DELETE /api/clients/[slug]/permanent": (_a, v) => json({ confirmName: v.clientSlug }),
   "POST /api/clients/[slug]/status": () => json({ status: "ARCHIVED" }),
   "POST /api/clients/[slug]/touchpoints": () => json({ type: "NOTE", note: TITLE }),
@@ -118,6 +119,7 @@ export const BODIES: Record<string, Make> = {
   "POST /api/documents/[id]/suite-follow-up": () => json({ kind: "next-invoice" }),
 
   // ── Meetings, releases ────────────────────────────────────────────────────
+  "PATCH /api/recordings/[id]": (attacker) => json({ title: "Mine now", clientId: attacker.client }),
   "PATCH /api/clients/[slug]/meetings/[id]": () => json({ decisionText: TITLE }),
   "PATCH /api/releases/[id]": () => json({ name: TITLE }),
 

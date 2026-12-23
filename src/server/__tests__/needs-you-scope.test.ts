@@ -6,7 +6,7 @@
  */
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const calls = vi.hoisted(() => ({ intakeWhere: null as unknown, commitmentWhere: null as unknown, foreman: 0 }));
+const calls = vi.hoisted(() => ({ intakeWhere: null as unknown, commitmentWhere: null as unknown, socialWhere: null as unknown, foreman: 0 }));
 const NOW = new Date("2026-11-20T12:00:00Z");
 
 vi.mock("@/lib/prisma", () => ({
@@ -31,6 +31,15 @@ vi.mock("@/lib/prisma", () => ({
       findMany: vi.fn(async ({ where }: { where: unknown }) => {
         calls.commitmentWhere = where;
         return [{ id: "cm1", title: "Send deck", quote: null, counterpart: null, source: "gmail", createdAt: new Date("2026-11-20T10:00:00Z") }];
+      }),
+    },
+    socialPost: {
+      findMany: vi.fn(async ({ where }: { where: unknown }) => {
+        calls.socialWhere = where;
+        return [
+          { id: "s1", date: "2026-11-18", text: "A missed one.\n\nMore.", check: "Is this right?" },
+          { id: "s2", date: "2026-11-20", text: "Today's.", check: "" },
+        ];
       }),
     },
     supportClient: { findMany: vi.fn(async () => []) },
@@ -68,6 +77,7 @@ function user(over: Partial<EffectiveUser>): EffectiveUser {
 beforeEach(() => {
   calls.intakeWhere = null;
   calls.commitmentWhere = null;
+  calls.socialWhere = null;
   calls.foreman = 0;
 });
 
@@ -104,5 +114,22 @@ describe("loadNeedsYou scoping", () => {
   it("offers no request actions to someone without Portal", async () => {
     const dto = await loadNeedsYou(user({ permissions: ["backstage"] }), NOW);
     expect(dto.checked).not.toContain("requests");
+  });
+});
+
+describe("LinkedIn posts due (§451)", () => {
+  it("reads only the person's own unposted posts, today's and the last fortnight's", async () => {
+    const dto = await loadNeedsYou(user({ role: "ADMIN" }), NOW);
+    expect(calls.socialWhere).toEqual({ workspaceId: "w1", userId: "u1", postedAt: null, date: { gte: "2026-11-06", lte: "2026-11-20" } });
+    const due = dto.items.filter((i) => i.source === "social");
+    expect(due.map((i) => i.title).sort()).toEqual(["LinkedIn post for today: Today's.", "LinkedIn post missed: A missed one."]);
+    expect(due.every((i) => i.severity === "info" && i.href === "/app/social")).toBe(true);
+    expect(due.find((i) => i.title.includes("missed"))!.detail).toBe("Is this right?");
+  });
+
+  it("isn't read for a guest, or while viewing as someone", async () => {
+    await loadNeedsYou(user({ role: "GUEST" }), NOW);
+    await loadNeedsYou(user({ role: "ADMIN" }), NOW, { viewingAs: true });
+    expect(calls.socialWhere).toBeNull();
   });
 });

@@ -144,6 +144,9 @@ const PUBLIC_API_PATHS = [
   // A client's connect link for their own tool (CLAUDE.md §193): the token in
   // /api/integration-connect/[token] is its own auth, like /api/onboarding.
   "/api/integration-connect",
+  // An address an automation sends work to (§448): the key in it is its own auth, checked in
+  // src/server/integrations/push.ts.
+  "/api/integration-push",
   // Atlassian's OAuth redirect back to us. The one-use `state` (hashed, 15 minutes) plus the
   // connect-link cookie set when the approval started are its auth (src/server/integrations/).
   "/api/integrations/jira/callback",
@@ -395,6 +398,16 @@ export default auth(async (req) => {
       // The old browser cookie copy is not accepted any more.
       // §430: constant-time, not `===`, which leaked how much of a guessed key was right.
       let authorized = !!apiKey && !!bearerToken && (await constantTimeEqual(bearerToken, apiKey));
+      if (!authorized && pathname === "/api/dispatch/atlas/worker" && req.method === "POST" &&
+          !req.headers.has("origin") && !req.headers.has("cookie") &&
+          bearerToken && /^[a-f0-9]{64}$/.test(bearerToken)) {
+        const expected = process.env.ATLAS_WORKER_SHA256;
+        if (expected && /^[a-f0-9]{64}$/.test(expected)) {
+          const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(bearerToken));
+          const digest = Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("");
+          authorized = await constantTimeEqual(digest, expected);
+        }
+      }
       // The outbound pilot worker can only submit to this exact handler. The handler
       // authenticates the same credential again and checks the current pilot scope.
       if (!authorized && pathname === "/api/dispatch/local/worker" && req.method === "POST" &&

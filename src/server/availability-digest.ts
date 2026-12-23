@@ -12,6 +12,7 @@ import {
   type DigestMode,
 } from "@/lib/availability-digest-format";
 import { ACTIVE_WORKSPACE } from "@/server/workspaces/gate";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
 import { isNonWorkingDay } from "@/server/backstage-holidays";
 
 const BOOTSTRAP_USER_EMAIL = "owner@gitwork.io";
@@ -35,7 +36,11 @@ export async function buildAvailabilityDigest(
       status: "APPROVED",
       startDate: { lte: rangeEnd },
       endDate: { gte: rangeStart },
-      user: { email: { not: BOOTSTRAP_USER_EMAIL } },
+      // Someone who has left keeps their approved leave on file, but isn't "off".
+      user: {
+        email: { not: BOOTSTRAP_USER_EMAIL },
+        memberships: { some: { workspaceId, ...ACTIVE_MEMBER } },
+      },
     },
     include: { user: { select: { name: true, email: true } } },
     orderBy: { startDate: "asc" },
@@ -52,6 +57,8 @@ export async function buildAvailabilityDigest(
     })),
     mode,
     today,
+    // Same calendar the post itself keeps, so nobody is "back Fri 25 Dec".
+    (d) => isNonWorkingDay(d, "GB"),
   );
 }
 

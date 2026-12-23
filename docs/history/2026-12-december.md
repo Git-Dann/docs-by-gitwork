@@ -8997,6 +8997,36 @@ load the cards serves the share without them. RoundUp reads the cards already on
 `wiki.timeline`. The lookup the three charts share is `useTimelineTaskCard`
 (`src/components/tasks/use-timeline-task-card.ts`).
 
+## §441 — A permission-gated element no longer breaks hydration when the account loads first
+
+CI's smoke job failed once on `/app/docs` at 390px with React error #418 (args: `HTML`), and passed
+on the next run and on other PRs from the same base. `HTML`, not `text`, means an element was
+missing or extra, not a different string, so it was not a clock or a locale: React reports a text
+difference as `text`. The Docs library never renders a date on the server at all, because its
+documents load in the browser.
+
+`ProposalList` sits in its own `<Suspense>` (`docs/page.tsx`), and React hydrates a
+server-rendered boundary in a later, low-priority pass than the shell around it. The shell's
+`useAccount()` starts `/api/account` as soon as the shell hydrates. When that answer lands before
+the boundary's turn, React Query gives the hydrating list the cached account, and
+`usePermissions()` turns on New Document, Analytics and "Whole workspace". The server rendered
+none of them, having no account. How fast `/api/account` answers decides it, hence one failure in
+several runs.
+
+`usePermissions` now answers as the server did while the component is hydrating: no account, and
+`isPending` true. That is the house rule from `hydration-safe-storage.test.ts`: render the same
+thing on both sides, adopt the browser's value after. `useHydrated()` (`src/hooks/use-hydrated.ts`,
+on `useSyncExternalStore`) is false on the server and during hydration, then React re-renders the
+component with `true`. Anything mounted later on the client gets `true` at once, so navigation
+doesn't flicker. This covers every `usePermissions` caller on every page, not only Docs; the five
+that read `isPending` already treat it as "not known yet". A component that reads `useAccount()`
+directly inside a boundary can still hit this, so give it the same treatment.
+
+`proposal-list-hydration.test.tsx` renders the list on the server with an empty cache and hydrates
+it with the account already cached, which is the race lost every time. It failed with React's
+"server rendered HTML didn't match the client" on the Analytics link before the change, and passes
+after it, with New Document showing once hydrated.
+
 ## §442 — The iOS app opens a client's wiki on the web already signed in
 
 The wiki sections the iOS app doesn't draw itself (Launchpad, Charts, Code Handover and so on) open
@@ -9164,7 +9194,7 @@ is [`docs/integrations.md`](../integrations.md).
 Tested end to end against a stateful stand-in for Jira's API (`jira-two-way.test.ts`), not a live
 Jira.
 
-## §448 — A failed write is sent once, not twice
+## §463 — A failed write is sent once, not twice
 
 The app's QueryClient (`src/components/providers/query-provider.tsx`) had `mutations: { retry: 1 }`,
 so any write that failed was sent again a second later. A lost response looks the same as a
@@ -9190,3 +9220,159 @@ charge, no AI call.
 
 Tests: `src/components/providers/__tests__/query-provider.test.tsx` runs them through the real
 provider.
+
+## §448 — Integrations: releases, timelines and epics come across, and any platform can be linked
+
+The guide is [`docs/integrations.md`](../integrations.md).
+
+- **Releases** (`src/server/integrations/releases.ts`, `src/lib/integrations/release.ts`). An
+  adapter may list what its tool plans by: Jira fix versions, Linear projects, GitHub and GitLab
+  milestones. Each is linked to a `ClientRelease` by an `IntegrationLink` with `entityType`
+  `RELEASE`, compared field by field like a card, read before the items on every run. Made under
+  the Changelog's own lock (§214), so two sources can't both make one.
+- **A card's release is one more synced field**, held as the tool's id for it, or `foundry:<id>`
+  when the tool has no such release. Moving a card between releases here changes `fixVersions` in
+  Jira. ⚠️ When a release is deleted here its id is taken OUT of the base rather than compared: the
+  difference would otherwise be sent, and take the version off the client's issues.
+- ⚠️ **The client's version is never replaced on a guess.** If Jira now has the issue in a version
+  that isn't a release here, ours isn't sent and the card says why. A release that was only ever
+  kept here stays held when the client later makes a version with its name (`heldNow`); one
+  somebody chose, or was told about, goes then (`later` on the hold).
+- **An existing connection** goes over everything once when its first release is linked. A release
+  somebody had already chosen on a card stays, and isn't sent.
+- **Epics** become product cards, only when the card is made from the epic. ⚠️ Never on a card that
+  was here: a product card's description is shown to the client (§124), and ours may be private.
+- **An address for anything else** (`PUSH`, `POST /api/integration-push/[token]`,
+  `src/server/integrations/push.ts`): Zapier, Make, n8n or a script sends an item and only the
+  fields it sends are touched. The key is kept as a hash (`pushKeyHash`), shown once, and reads
+  nothing. It goes through the same engine, so matching, review and the lock all apply.
+- **GitLab, Notion, Airtable, monday.com.** The last three share `rowItem` with feeds: columns are
+  read by name, then by kind. `every` in `providers.ts` spaces out the two that limit calls.
+  ⚠️ Notion's API version is pinned to 2025-09-03: from 2026-12-01 a query returns only titles.
+- **Where statuses go** (`src/lib/integrations/status-map.ts`, `namedStatuses` in `providers.ts`).
+  Trello lists, Notion statuses and the like are only names, guessed from their words. The run's
+  figures keep the names it has seen, the card says when one isn't recognised, and the team's
+  answers live in `config.statusNames`. Saving reads everything again. ⚠️ A new answer isn't the
+  client moving a card, so the engine doesn't let it win over one somebody has moved here.
+- **Blank isn't unreadable.** A row with an empty release column is in no release; one whose column
+  is a linked record or a relation says nothing, and the card's release is left alone.
+- **Every adapter** now goes through one test of nonsense replies and a refused key. It found that
+  an unexpected reply crashed Jira's project list; fixed.
+- Schema: four enum values, `IntegrationConnection.pushKeyHash` and its index. Additive.
+
+Not built: a version's name and dates back to Jira (it needs the `manage:jira-project` scope, so
+every client would have to approve again), task start dates (a Foundry task has none), and a screen
+for matching columns (they're found by name). Tested against stand-ins shaped like each API's documentation, not live
+accounts.
+
+## §449 — Recordings: your phone's voice notes on the web, and filing one under a client
+
+Phone recordings had no page on the web, so nobody could find a transcript once it was sent.
+`/app/recordings` (HQ's cards and ⌘K) lists your own: transcript, summary, decisions, action items
+to tick off, and, when something is missing, why.
+
+- **Only yours.** `asRecorder` refuses a guest and "view as"; every lookup is by your user and
+  workspace, so a Super Admin gets a 404 for someone else's. The card shows for whoever may connect
+  the phone (`mcp.connect`).
+- **File under a client**, from the page or the phone (`GET /api/os/v1/clients`,
+  `PUT /api/os/v1/uploads/{id}/client`). Only a client you can open. The dialog says who will then
+  be able to read it. Portal's Meeting notes labels it "Voice note".
+- **Fixed:** moving a meeting to another client kept `sharedWithClientAt`, so a note shared to one
+  client's wiki appeared on the next client's. `reassignMeetingClient` now clears it on a move.
+- **Rename and delete**, from the page or the phone (`deleteOsRecording`). Deleting takes the audio,
+  transcript, notes and action items, and the client facts and search passages made from them
+  (loose ids, so nothing cascades). The upload is locked first, and the audio goes before the rows:
+  if the bucket won't delete it, the recording stays and says so. Moving it to another client clears those two as well. Board
+  tasks made from it stay.
+- **A failed summary can be tried again** from the page (needs `ai.generate`). Only the worker
+  retried it before, and only while one is running.
+
+No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
+
+## §450 — Client cards show people's account photos
+
+A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
+developer whose photo is on their account showed as initials on the card and as a face on the
+client's page. `computeClientDevTeams` (`src/server/client-metrics.ts`) now picks the photo the way
+the page does: the account's, then the record's (`placementAvatarUrl`). Portal and the iOS app both
+read it.
+
+## §451 — Social: the next post up front, a guide for posting it, and a calendar
+
+Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among
+twelve and what to do after pressing Open in LinkedIn was in nobody's head but ours.
+
+- **Up next** (`next-up.tsx`): one post, big, at the top. Today's, else the last one missed, else
+  the next one coming (`nextUp`, `src/lib/social/dates.ts`). It isn't repeated in the grid.
+- **The guide** (`post-guide.tsx`) opens with LinkedIn and is there when you come back: paste the
+  image (or add the PDF), press Post, copy the first comment, "I've posted it". ⚠️ LinkedIn and the
+  clipboard must both be asked for inside the click, or the browser refuses, so the guide opens
+  first and fills in what happened after (`Sent`). Foundry still never posts.
+- **Needs you** has a `social` source: your own unposted posts for today and the fortnight before
+  (`dueSocialPosts`). Never a colleague's, never while viewing as someone, never a guest.
+- **Calendar**: drag a post to another day; a posting day with nothing on it offers to write one.
+  Under `md` it is a list, and the day is changed inside the post.
+- **Pictures are chosen by looking**: every one drawn with your headline and brand
+  (`picture-grid.tsx`). Each scene has `sample` words; a picture you leave keeps its own words, so
+  going back loses nothing. Headline colour is tapped word by word (`headline.ts`): the *stars* are
+  still what is stored, but nobody sees them.
+- **Change it by asking** (`POST /api/social/change`): stronger opening, shorter, punchier, warmer,
+  your own words, or another picture idea. Only the half asked for comes back, and it goes through
+  the same rewrite-once-then-flag as a new post (§446). The post itself vouches for the names in it.
+- **Preview** shows roughly where LinkedIn cuts a post (`feed.ts`). LinkedIn doesn't publish the
+  rule, and the page says it's a guide.
+- **Bug found on the way**: two saves of one post could overlap, and a slow older one landing last
+  put the old words back. Saves of a post now go one at a time (`in-turn.ts`).
+- **The cursor jumped** (live since §444). A saved post is held in the query cache, which tells the
+  page a moment late, so React put the old text back after each key and the cursor went to the end:
+  a word typed mid-sentence landed at the bottom. ⚠️ Any text box bound to cached data needs
+  `useTyped` (`src/hooks/use-typed.ts`). It also lets you type a space between headline words,
+  which the headline's tidying used to swallow.
+- **Nothing typed is lost.** Changes waiting to save, and drafts, live outside the page
+  (`use-social.ts`, `draftStore`), so switching planner, saving while typing or a refetch keeps
+  them. A failed save says so at the top of the page and is sent again when the connection is back.
+  Anything that finishes later (an AI change, a photo, an Undo) is applied to the post as it is by
+  then, and an AI change is dropped if you edited the post while it was being written.
+- **Start from rough notes**: Write my own opens with the cursor in the box, and a short text gets
+  "Turn notes into a post".
+
+## §452 — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
+
+Two-way sync was Jira's alone (§447). A client on Trello or Linear had their board copied in, and
+anything done in Foundry stayed there. Now the same promise holds for all seven: title, description,
+status, priority, due date and release go back, the client's tool wins, nothing is deleted there.
+
+- **One writer, six tools** (`adapters/writer.ts`, `makeWriter`). It reads the item, leaves alone
+  what can't be sent safely, makes the change, then reads what the tool now says. ⚠️ That last step
+  matters: GitHub and GitLab answer 200 and silently drop a field the key's owner may not set.
+- **Nothing is made up in a client's tool** (`write-back.ts`). A status goes to a list, section,
+  status or label that's already there. "Cancelled" and "Won't do" are never picked for Done, and
+  two that both fit are put to a person. A label is only touched if a status or priority is all it says.
+- **A field with no home stays here quietly.** GitHub has no due date and Asana no priority, so the
+  card keeps its own (a hold marked `own`), and a milestone's date doesn't write over it.
+- **A key that can only read** is one message on the connection, not a note on every card. Changes
+  wait, the reading carries on, and they go when it's reconnected.
+- **One item isn't the key.** An item made private answers like a dead key, so before asking anyone
+  to reconnect we check the connected project still opens (`readItem`). An item the account may not
+  edit is held by itself once another has gone through; only when none does is it the key.
+- **One bad field doesn't sink the rest**: a refused request with several fields is asked again one
+  by one. Making an item is never asked twice, whatever the answer, so there's no second copy.
+- **Refused rather than damaged**: a formatted Asana description, a description longer than we hold,
+  and lines GitLab would run as commands (`/close`).
+- **Existing connections don't change.** Send changes stays off until somebody turns it on, and most
+  will need a key that can edit. New ones have it on, and the connect page says so.
+- Schema: nothing.
+
+Not built: Notion, Airtable and monday.com, whose columns are the client's own. Tested against
+stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), not live accounts.
+Three things their documentation doesn't settle, which reading back covers: whether an empty date
+clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.
+
+## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.

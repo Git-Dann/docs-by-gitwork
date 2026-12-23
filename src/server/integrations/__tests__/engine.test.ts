@@ -65,6 +65,9 @@ const card = (over: Row): Row => ({
   completedAt: null,
   metadata: null,
   orderKey: 10,
+  releaseId: null,
+  itemType: null,
+  productCardId: null,
   ...over,
 });
 

@@ -237,7 +237,7 @@ describe("object storage via the abstraction", () => {
       throw new Error("network down");
     };
     const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
-    await expect(deleteStoredUpload("k")).resolves.toBeUndefined();
+    await expect(deleteStoredUpload("k")).resolves.toBe(false);
     expect(warn).toHaveBeenCalled();
     warn.mockRestore();
   });

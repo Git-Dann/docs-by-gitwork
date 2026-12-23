@@ -16,6 +16,7 @@ describe("HQ's cards keep the old strip's permissions (§282), with Starters for
       "dashboard",
       "my-work",
       "social",
+      "recordings",
       "money",
       "analytics",
       "starters",
@@ -31,5 +32,10 @@ describe("HQ's cards keep the old strip's permissions (§282), with Starters for
   it("Social goes with Labs, so a business without Labs doesn't get it (§444)", () => {
     expect(hqPlaces({ role: "STAFF", permissions: [], workspaceModules: ["clients", "labs"] })).toEqual(["dashboard", "my-work", "social"]);
     expect(hqPlaces({ role: "ADMIN", permissions: [], workspaceModules: ["clients"] })).toEqual(["dashboard", "my-work"]);
+  });
+
+  it("Recordings goes to whoever may connect the phone app, never a guest (§449)", () => {
+    expect(hqPlaces({ role: "STAFF", permissions: ["mcp.connect"] })).toEqual(["dashboard", "my-work", "social", "recordings", "starters"]);
+    expect(hqPlaces({ role: "GUEST", permissions: ["mcp.connect"] })).toEqual(["dashboard", "my-work"]);
   });
 });

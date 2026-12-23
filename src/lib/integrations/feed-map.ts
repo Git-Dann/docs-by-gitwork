@@ -5,7 +5,8 @@
  * real exports use. A row with no title is skipped; no id means the title stands in for one.
  */
 
-import { asArray, asObject, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
+import { asArray, asObject, day, httpUrl, itemFields, moment, priorityFromName, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
+import { releaseIdFromName } from "@/lib/integrations/release";
 import { parseDelimited } from "@/lib/delimited";
 import { stripTags } from "@/lib/strip-tags";
 
@@ -25,6 +26,7 @@ const NAMES = {
   updated: ["updatedat", "updated", "modifiedat", "modified", "lastmodified", "lastupdated", "dateupdated"],
   url: ["url", "link", "permalink", "href", "htmlurl", "weburl"],
   parent: ["parentid", "parent"],
+  release: ["release", "releasename", "fixversion", "milestone", "sprint", "iteration", "launch"],
 } as const;
 
 const squash = (k: string) => k.toLowerCase().replace(/[^a-z0-9]/g, "");
@@ -40,6 +42,9 @@ function plain(v: unknown): unknown {
   }
   return null;
 }
+
+/** Whether the row has a column for this at all, blank or not. An adapter gives undefined for one it can't read, which isn't the same as blank. */
+const hasColumn = (row: Record<string, unknown>, field: keyof typeof NAMES): boolean => Object.entries(row).some(([k, v]) => v !== undefined && (NAMES[field] as readonly string[]).includes(squash(k)));
 
 function reader(row: Record<string, unknown>): (field: keyof typeof NAMES) => unknown {
   const byName = new Map<string, unknown>();
@@ -87,35 +92,85 @@ export function idFromTitle(title: string): string {
   return `t${(h1 >>> 0).toString(36)}${(h2 >>> 0).toString(36)}`;
 }
 
-function rowItem(row: Record<string, unknown>): ExternalItem | null {
+/** What a tool with columns of its own already knows about a row, whatever its columns are called. */
+export interface RowFacts {
+  id: string;
+  title?: unknown;
+  url?: unknown;
+  updatedAt?: unknown;
+  archived?: boolean;
+  /** Used where no column has a name we recognise: the tool says this IS its status, or a date. */
+  status?: unknown;
+  due?: unknown;
+}
+
+/**
+ * An item from a row: a feed's, or a table's in Notion, Airtable or monday.com. Each field is the
+ * first column with a name real exports use, then whatever the tool itself could say.
+ */
+export function rowItem(row: Record<string, unknown>, facts?: RowFacts): ExternalItem | null {
   const get = reader(row);
-  const title = text(get("title"), 500);
-  if (!title) return null;
-  const id = text(get("id"), 200) ?? idFromTitle(title);
-  const status = text(get("status"), 200);
+  const title = text(facts?.title, 500) ?? text(get("title"), 500);
+  const id = facts?.id ?? text(get("id"), 200) ?? (title ? idFromTitle(title) : null);
+  if (!title || !id) return null;
+  const key = text(facts ? prop(row, "key") : get("key"), 100);
+  const status = text(get("status"), 200) ?? text(facts?.status, 200);
   const done = get("done");
+  const finished = done === true || YES.test(text(done, 20) ?? "");
+  const release = text(get("release"), 300);
   return {
     id,
-    key: text(get("key"), 100) ?? id,
-    url: httpUrl(get("url")),
-    updatedAt: moment(get("updated")),
+    key: key ?? id,
+    url: httpUrl(facts?.url) ?? httpUrl(get("url")),
+    updatedAt: moment(facts?.updatedAt ?? get("updated")),
     fields: itemFields({
       title,
       fallbackTitle: id,
       description: get("description"),
-      status: done === true || YES.test(text(done, 20) ?? "") ? "DONE" : statusFromName(status),
+      status: finished ? "DONE" : statusFromName(status),
       priority: priorityFromName(get("priority")),
-      dueDate: get("due"),
+      dueDate: day(get("due")) ?? facts?.due,
     }),
+    parentId: facts ? null : text(get("parent"), 200),
+    // A release column left blank says "in none"; no such column says nothing (withBlankReleases).
+    ...(release ? { releaseId: releaseIdFromName(release), releaseName: release } : hasColumn(row, "release") ? { releaseId: null } : {}),
+    archived: facts?.archived ?? false,
+    finished,
+    meta: { key, status, assignee: null },
+  };
+}
+
+/**
+ * JSON and Airtable leave a blank out altogether. If any row here says what it ships in, one that
+ * doesn't is in no release; if none does, the tool has no opinion and ours is left alone.
+ */
+export function withBlankReleases(items: ExternalItem[]): ExternalItem[] {
+  return items.some((i) => i.releaseId) ? items.map((i) => (i.releaseId === undefined ? { ...i, releaseId: null } : i)) : items;
+}
+
+/**
+ * Something an automation sent us (§448). Only what it sent is taken: { id, status } moves a card
+ * and leaves the rest of it alone. No title is fine for one that's already here.
+ */
+export function pushedItem(row: Record<string, unknown>): ExternalItem | null {
+  const sent = (f: keyof typeof NAMES) => hasColumn(row, f);
+  const get = reader(row);
+  const title = text(get("title"), 500);
+  const id = text(get("id"), 200) ?? (title ? idFromTitle(title) : null);
+  const item = id ? rowItem(row, { id, title: title ?? id }) : null;
+  if (!item) return null;
+  const keep: Record<string, boolean> = { title: title !== null, description: sent("description"), status: sent("status") || sent("done"), priority: sent("priority"), dueDate: sent("due") };
+  return {
+    ...item,
+    key: text(get("key"), 100) ?? item.id,
+    fields: Object.fromEntries(Object.entries(item.fields).filter(([f]) => keep[f])),
     parentId: text(get("parent"), 200),
-    archived: false,
-    meta: { key: text(get("key"), 100), status, assignee: null },
   };
 }
 
 export type FeedResult = { items: ExternalItem[]; skipped: number; truncated: boolean } | { error: string };
 
-export function parseFeed(body: string): FeedResult {
+export function parseFeed(body: string, read: (row: Record<string, unknown>) => ExternalItem | null = rowItem): FeedResult {
   const raw = body.replace(/^\uFEFF/, "").trim();
   if (!raw) return { error: "That address came back empty." };
   let rows: Record<string, unknown>[];
@@ -136,7 +191,7 @@ export function parseFeed(body: string): FeedResult {
   const items: ExternalItem[] = [];
   let skipped = 0;
   for (const row of rows.slice(0, FEED_MAX_ITEMS)) {
-    const item = rowItem(row);
+    const item = read(row);
     if (!item || seen.has(item.id)) {
       skipped++;
       continue;
@@ -145,5 +200,38 @@ export function parseFeed(body: string): FeedResult {
     items.push(item);
   }
   if (!items.length) return { error: "None of the items there have a title. Each one needs a title, name or summary." };
-  return { items, skipped, truncated: rows.length > FEED_MAX_ITEMS };
+  return { items: read === rowItem ? withBlankReleases(items) : items, skipped, truncated: rows.length > FEED_MAX_ITEMS };
+}
+
+/** The most one push may carry. An automation usually sends one. */
+export const PUSH_MAX_ITEMS = 200;
+
+/**
+ * What an automation sent: one item, a list of them, or { items: [...] }, as JSON or as a form.
+ * Unlike a feed there's no hunting for the list: an item's own lists (labels, people) aren't items.
+ */
+export function parsePush(body: string, form: boolean): { items: ExternalItem[]; skipped: number } | { error: string } {
+  let doc: unknown;
+  if (form) doc = Object.fromEntries(new URLSearchParams(body));
+  else {
+    try {
+      doc = JSON.parse(body.replace(/^\uFEFF/, ""));
+    } catch {
+      return { error: "Send JSON: one item, or a list of them." };
+    }
+  }
+  const inner = prop(doc, "items");
+  const rows = Array.isArray(doc) ? doc : Array.isArray(inner) ? inner : [doc];
+  if (rows.length > PUSH_MAX_ITEMS) return { error: `Send up to ${PUSH_MAX_ITEMS} items at a time.` };
+  // The last word on each one wins, as it would have if they'd been sent one by one.
+  const byId = new Map<string, ExternalItem>();
+  let skipped = 0;
+  for (const row of rows) {
+    const o = asObject(row);
+    const item = o && pushedItem(o);
+    if (!item) skipped++;
+    else byId.set(item.id, byId.has(item.id) ? { ...byId.get(item.id)!, ...item, fields: { ...byId.get(item.id)!.fields, ...item.fields } } : item);
+  }
+  if (!byId.size) return { error: "Each item needs an id or a title." };
+  return { items: [...byId.values()], skipped };
 }

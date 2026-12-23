@@ -1,8 +1,9 @@
 /** Asana: a project's tasks, with a personal access token (CLAUDE.md §445). A task's section is its status. */
 
 import { asArray, httpUrl, itemFields, moment, prop, statusFromName, text, type ExternalItem } from "@/lib/integrations/item";
-import { apiJson } from "@/server/integrations/adapters/http";
+import { apiJson, orGone } from "@/server/integrations/adapters/http";
 import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { makeWriter, placeAndTick, placeStatus } from "@/server/integrations/adapters/writer";
 
 const API = "https://app.asana.com/api/1.0";
 const headers = (key: string) => ({ Authorization: `Bearer ${key}` });
@@ -38,14 +39,75 @@ export function asanaItem(task: unknown, projectId: string): ExternalItem | null
     }),
     parentId: text(prop(prop(task, "parent"), "gid"), 100),
     archived: false,
+    finished: prop(task, "completed") === true,
     meta: { key: null, status: section, assignee: text(prop(prop(task, "assignee"), "name"), 200) },
   };
 }
 
 const TASK_FIELDS = "name,notes,completed,due_on,modified_at,parent.gid,permalink_url,resource_subtype,memberships.project.gid,memberships.section.name,assignee.name";
 
+const send = (key: string, method: string, path: string, data: unknown, once = false) => apiJson<unknown>("Asana", `${API}${path}`, { headers: headers(key), write: true, once, method, body: { data } });
+
+/** Whether a description has more to it than words: `notes`, all we read and write, would flatten it. */
+export function asanaFormatted(html: unknown): boolean {
+  const inside = (text(html, 200_000) ?? "").replace(/^<body>|<\/body>$/g, "");
+  // An address by itself is made a link by Asana, and is again when it's sent back.
+  return /<[a-z]/i.test(inside.replace(/<a\b[^>]*\bhref="([^"]*)"[^>]*>([^<]*)<\/a>/gi, (whole, href: string, words: string) => (href.replace(/\/$/, "") === words.replace(/\/$/, "") ? words : whole)));
+}
+
+const asanaWriter = makeWriter<{ task: unknown; projectId: string }>({
+  label: "Asana",
+  // Priority is only ever a custom field there, if a project has one.
+  lacks: ["priority"],
+  async fetch({ secrets, scopeKey }, ref) {
+    const task = prop(await orGone(apiJson("Asana", `${API}/tasks/${encodeURIComponent(ref.id)}?opt_fields=${TASK_FIELDS},memberships.section.gid,html_notes,due_at`, { headers: headers(secrets.apiKey) })), "data");
+    const here = asArray(prop(task, "memberships")).some((m) => text(prop(prop(m, "project"), "gid"), 100) === scopeKey);
+    return here ? { task, projectId: scopeKey } : null;
+  },
+  item: ({ task, projectId }) => asanaItem(task, projectId),
+  description: ({ task }) => prop(task, "notes"),
+  unsafe: ({ task }) => (asanaFormatted(prop(task, "html_notes")) ? "Asana's version has formatting, which ours would remove. Change it in Asana." : null),
+  async change(job) {
+    const { ctx, changes, wants, raw } = job;
+    const key = ctx.secrets.apiKey;
+    const at = encodeURIComponent(job.ref.id);
+    const data: Record<string, unknown> = {};
+    if (wants("title")) data.name = changes.title;
+    if (wants("description")) data.notes = changes.description ?? "";
+    if (wants("dueDate")) {
+      const at = moment(prop(raw.task, "due_at"));
+      const was = Date.parse(text(prop(raw.task, "due_on"), 40) ?? "");
+      // Moved by whole days, so the time the client set stays.
+      if (changes.dueDate !== null && at && !Number.isNaN(was)) data.due_at = new Date(at.getTime() + Date.parse(String(changes.dueDate)) - was).toISOString();
+      else data.due_on = changes.dueDate;
+    }
+    let section: string | null = null;
+    if (wants("status")) {
+      const sections = [];
+      for await (const s of pages(key, `/projects/${encodeURIComponent(ctx.scopeKey)}/sections?limit=100&opt_fields=name`)) {
+        const id = text(prop(s, "gid"), 100);
+        const name = text(prop(s, "name"), 200) ?? "";
+        if (id) sections.push({ id, name, status: statusFromName(name) });
+      }
+      const mine = asArray(prop(raw.task, "memberships")).find((m) => text(prop(prop(m, "project"), "gid"), 100) === ctx.scopeKey);
+      const now = placeStatus(ctx, sections.find((s) => s.id === text(prop(prop(mine, "section"), "gid"), 100)));
+      const { to, tick } = placeAndTick(job, "Asana", sections, now, prop(raw.task, "completed") === true, { one: "section", many: "sections" });
+      if (tick !== undefined) data.completed = tick;
+      section = to?.id ?? null;
+    }
+    if (Object.keys(data).length) await job.attempt(Object.keys(changes).filter(wants), () => send(key, "PUT", `/tasks/${at}`, data));
+    if (section && wants("status")) await job.attempt(["status"], () => send(key, "POST", `/sections/${encodeURIComponent(section)}/addTask`, { task: job.ref.id }));
+    return null;
+  },
+  async create({ secrets, scopeKey }, name, notes) {
+    const id = text(prop(prop(await send(secrets.apiKey, "POST", "/tasks", { name, projects: [scopeKey], ...(notes ? { notes } : {}) }, true), "data"), "gid"), 100);
+    return id ? { id, key: null } : null;
+  },
+});
+
 export const asanaAdapter: ProviderAdapter = {
   provider: "ASANA",
+  writer: asanaWriter,
   oldestFirst: false,
   async account({ secrets }) {
     return text(prop(prop(await apiJson("Asana", `${API}/users/me?opt_fields=name`, { headers: headers(secrets.apiKey) }), "data"), "name"), 200);

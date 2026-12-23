@@ -8,6 +8,7 @@
 
 import { accessTokenFor } from "@/server/integrations/credentials";
 import { JiraAuthError } from "@/server/integrations/jira/oauth";
+import { asArray } from "@/lib/integrations/item";
 import { JIRA_ISSUE_FIELDS, type JiraIssue } from "@/lib/integrations/jira-map";
 import type { JiraTransition } from "@/lib/integrations/jira-write";
 
@@ -108,7 +109,7 @@ export class JiraApi {
         throw new JiraApiError(`Jira answered ${res.status} for ${path.split("?")[0]}${text ? `: ${text.slice(0, 300)}` : ""}`, res.status, jiraReason(text));
       }
       if (res.status === 204) return undefined as T;
-      return (await res.json()) as T;
+      return ((await res.json()) ?? {}) as T;
     }
     throw new JiraApiError(`Jira kept asking us to slow down (${path.split("?")[0]}).`, 429);
   }
@@ -120,7 +121,7 @@ export class JiraApi {
       const page = await this.request<{ values?: unknown[]; isLast?: boolean }>(
         `/project/search?startAt=${startAt}&maxResults=50&orderBy=name`,
       );
-      for (const p of page.values ?? []) {
+      for (const p of asArray(page.values)) {
         const o = p as Record<string, unknown>;
         if (typeof o.id === "string" && typeof o.key === "string") {
           out.push({ id: o.id, key: o.key, name: typeof o.name === "string" ? o.name.slice(0, 200) : o.key });
@@ -131,6 +132,12 @@ export class JiraApi {
     return out;
   }
 
+  /** A project's versions, all of them (Jira doesn't page this one). */
+  async versions(projectKey: string): Promise<unknown[]> {
+    const r = await this.request<unknown>(`/project/${encodeURIComponent(projectKey)}/versions`);
+    return Array.isArray(r) ? r : [];
+  }
+
   /** One page of a JQL search (the enhanced search endpoint, token-paged). */
   async searchIssues(jql: string, nextPageToken?: string): Promise<{ issues: JiraIssue[]; nextPageToken: string | null }> {
     const page = await this.request<{ issues?: unknown[]; nextPageToken?: string; isLast?: boolean }>("/search/jql", {
@@ -138,8 +145,8 @@ export class JiraApi {
       body: { jql, fields: JIRA_ISSUE_FIELDS, maxResults: 100, ...(nextPageToken ? { nextPageToken } : {}) },
     });
     const issues: JiraIssue[] = [];
-    for (const i of page.issues ?? []) {
-      const o = i as Record<string, unknown>;
+    for (const i of asArray(page.issues)) {
+      const o = (i ?? {}) as Record<string, unknown>;
       if (typeof o.id === "string" && typeof o.key === "string" && o.fields && typeof o.fields === "object") {
         issues.push({ id: o.id, key: o.key, fields: o.fields as Record<string, unknown> });
       }
@@ -171,7 +178,7 @@ export class JiraApi {
   /** The moves its workflow allows from where it is. */
   async transitions(id: string): Promise<JiraTransition[]> {
     const r = await this.request<{ transitions?: unknown[] }>(`/issue/${encodeURIComponent(id)}/transitions?expand=transitions.fields`);
-    return (r.transitions ?? []).flatMap((t) => {
+    return asArray(r.transitions).flatMap((t) => {
       const o = t as { id?: unknown; name?: unknown; to?: unknown; isAvailable?: unknown; fields?: unknown };
       if (typeof o?.id !== "string" || !o.to || typeof o.to !== "object" || o.isAvailable === false) return [];
       const fields = o.fields && typeof o.fields === "object" ? Object.entries(o.fields).map(([k, v]) => fieldMeta(k, v)) : [];
@@ -185,7 +192,7 @@ export class JiraApi {
 
   async issueTypes(projectKey: string): Promise<{ id: string; name: string; subtask: boolean; level: number }[]> {
     const r = await this.request<{ issueTypes?: unknown[] }>(`/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes?maxResults=100`);
-    return (r.issueTypes ?? []).flatMap((t) => {
+    return asArray(r.issueTypes).flatMap((t) => {
       const o = t as Record<string, unknown>;
       return typeof o?.id === "string" && typeof o.name === "string" ? [{ id: o.id, name: o.name, subtask: o.subtask === true, level: typeof o.hierarchyLevel === "number" ? o.hierarchyLevel : 0 }] : [];
     });
@@ -194,7 +201,7 @@ export class JiraApi {
   /** The fields making one of these takes. */
   async creatable(projectKey: string, typeId: string): Promise<JiraFieldMeta[]> {
     const r = await this.request<{ fields?: unknown[] }>(`/issue/createmeta/${encodeURIComponent(projectKey)}/issuetypes/${encodeURIComponent(typeId)}?maxResults=200`);
-    return (r.fields ?? []).flatMap((f) => {
+    return asArray(r.fields).flatMap((f) => {
       const id = (f as { fieldId?: unknown } | null)?.fieldId;
       return typeof id === "string" ? [fieldMeta(id, f)] : [];
     });

@@ -22,3 +22,8 @@ export function connectPageUrl(token: string, error?: string): string {
 export function approvalStartUrl(token: string): string {
   return `${appBase()}/api/integration-connect/${encodeURIComponent(token)}/start`;
 }
+
+/** Where an automation sends work (§448). The key in it is the whole of its sign-in. */
+export function pushUrl(key: string): string {
+  return `${appBase()}/api/integration-push/${encodeURIComponent(key)}`;
+}

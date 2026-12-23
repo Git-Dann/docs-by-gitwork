@@ -237,7 +237,7 @@ export function useUpsertWikiPage(slug: string) {
   return useMutation({
     mutationFn: (payload: { type: string; title: string; content?: unknown }) =>
       upsertWikiPage(slug, payload),
-    // Sent again once (§448): it stores the whole page, so a repeat changes nothing, and the save
+    // Sent again once (§463): it stores the whole page, so a repeat changes nothing, and the save
     // sent on leaving the page has nowhere to show an error. The scope sends saves in order, so a
     // repeat can't land on top of a newer one.
     retry: 1,

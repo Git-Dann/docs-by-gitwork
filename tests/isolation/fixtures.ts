@@ -107,6 +107,9 @@ export type SideIds = {
   integrationReview: string;
   /** A live connect link (§193): base64url so it passes the token shape check. */
   integrationToken: string;
+  /** An automation's address (§448), and the connection it belongs to. */
+  pushConnection: string;
+  pushKey: string;
   codeModule: string;
   codeVersion: string;
   codeVariant: string;
@@ -196,6 +199,8 @@ export function idsFor(side: Side): SideIds {
     integrationConnection: id(side, "integration"),
     integrationReview: id(side, "integration-review"),
     integrationToken: `iso-${side}-integration-connect-token-${"0".repeat(13)}`,
+    pushConnection: id(side, "integration-push"),
+    pushKey: `iso-${side}-integration-push-key-${"0".repeat(18)}`,
     codeModule: id(side, "code-module"),
     codeVersion: id(side, "code-version"),
     codeVariant: id(side, "code-variant"),
@@ -376,6 +381,7 @@ export async function seedSide(db: PrismaClient, side: Side) {
       idempotencyKey: `recording:iso-${side}`,
       clientRecordingId: side === "a" ? "00000000-0000-4000-8000-00000000000a" : "00000000-0000-4000-8000-00000000000b",
       title: m(side, "os-upload"),
+      meetingId: i.meeting,
       manifest: [{ index: 0, bytes: 4, sha256: "0".repeat(64) }],
       segments: { create: [{ index: 0, bytes: 4, sha256: "0".repeat(64), data: Buffer.from(m(side, "os-audio")) }] },
     },
@@ -421,6 +427,9 @@ export async function seedSide(db: PrismaClient, side: Side) {
       connectTokenHash: createHash("sha256").update(i.integrationToken).digest("hex"),
       connectExpiresAt: new Date(now.getTime() + 86_400_000),
     },
+  });
+  await db.integrationConnection.create({
+    data: { id: i.pushConnection, workspaceId: i.workspace, clientId: i.client, provider: "PUSH", status: "CONNECTED", scopeKey: "push", scopeName: m(side, "integration-push"), pushKeyHash: createHash("sha256").update(i.pushKey).digest("hex") },
   });
   // An item from it waiting for a person (§445).
   await db.integrationReview.create({

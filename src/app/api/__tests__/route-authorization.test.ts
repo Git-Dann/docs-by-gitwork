@@ -449,6 +449,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /signupEnabled|assertWithinRateLimit|completeSignup|finishGoogleSignup/,
   },
   {
+    prefix: "integration-push/",
+    api: "/api/integration-push",
+    why: "An address an automation sends work to (§448). Its key is 32 random bytes, stored only as a hash, and reaches one live connection on one client: it adds and changes that connection's own items and reads nothing. Suspended businesses are refused, and it's rate limited.",
+    proof: /connectionForPush/,
+  },
+  {
     prefix: "integration-connect/",
     api: "/api/integration-connect",
     why: "A client's connect link for their own tool (§193). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",
@@ -622,6 +628,17 @@ const VERDICTS: Record<string, string> = {
   ),
   ...each(
     [
+      "GET recordings/route.ts",
+      "GET recordings/[id]/route.ts",
+      "PATCH recordings/[id]/route.ts",
+      "DELETE recordings/[id]/route.ts",
+      "POST recordings/[id]/summary/route.ts",
+      "PATCH recordings/actions/[id]/route.ts",
+    ],
+    "A person's own phone recordings (§449). asRecorder() refuses a guest and a view-as preview, then every lookup is ownOsMeetings(): the caller's user and workspace, so anyone else's id is a 404, Super Admins included. Filing one goes through assertClientAccess.",
+  ),
+  ...each(
+    [
       "GET social/route.ts",
       "POST social/posts/route.ts",
       "PATCH social/posts/[id]/route.ts",
@@ -632,8 +649,9 @@ const VERDICTS: Record<string, string> = {
       "DELETE social/photos/[id]/route.ts",
       "GET social/brands/[slug]/route.ts",
       "POST social/generate/route.ts",
+      "POST social/change/route.ts",
     ],
-    "A person's own Social planner (§444). These DO take another person's id (`for`), and plannerOwner() in social.ts decides it for every one of them: your own, or for an Admin a colleague's in the same business; anyone else gets a 404 and a guest a 403. generate also needs canGenerateAi, and brands only serves clients the caller can see or that planner already uses. src/server/__tests__/social.test.ts holds it.",
+    "A person's own Social planner (§444). These DO take another person's id (`for`), and plannerOwner() in social.ts decides it for every one of them: your own, or for an Admin a colleague's in the same business; anyone else gets a 404 and a guest a 403. generate and change also need canGenerateAi, and brands only serves clients the caller can see or that planner already uses. src/server/__tests__/social.test.ts holds it.",
   ),
   ...each(
     [

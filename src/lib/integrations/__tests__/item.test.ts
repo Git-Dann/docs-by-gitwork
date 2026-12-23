@@ -65,8 +65,8 @@ describe("providers", () => {
       if (p.auth !== "collect") expect(p.revoke, p.id).toBeTruthy();
     }
   });
-  it("only the AI collector is run by hand, and without a client link", () => {
-    expect(PROVIDERS.filter((p) => !runsOnSchedule(p.id)).map((p) => p.id)).toEqual(["AI"]);
-    expect(PROVIDERS.filter((p) => !usesConnectLink(p.id)).map((p) => p.id)).toEqual(["AI"]);
+  it("only the AI collector and a push address skip the schedule and the client link", () => {
+    expect(PROVIDERS.filter((p) => !runsOnSchedule(p.id)).map((p) => p.id)).toEqual(["PUSH", "AI"]);
+    expect(PROVIDERS.filter((p) => !usesConnectLink(p.id)).map((p) => p.id)).toEqual(["PUSH", "AI"]);
   });
 });

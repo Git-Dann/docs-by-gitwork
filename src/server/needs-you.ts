@@ -24,6 +24,7 @@ import { SOURCE_LABEL as COMMITMENT_SOURCE_LABEL, SUGGESTION_TTL_DAYS, type Comm
 import { pruneHolds, readHolds } from "@/server/needs-you-state";
 import { documentVisibleWhere } from "@/lib/document-access";
 import { getMyMentions } from "@/server/desk";
+import { dueSocialPosts } from "@/server/social";
 import { listMyLeadActions } from "@/server/crm/service";
 import { STAGE_LABEL } from "@/lib/crm/lead-stage-engine";
 import {
@@ -40,6 +41,7 @@ import {
   rankItems,
   requestItems,
   slackItems,
+  socialItems,
   type NeedsYouCaps,
   type NeedsYouDTO,
   type NeedsYouItem,
@@ -286,6 +288,14 @@ export async function loadNeedsYou(
         })),
         now,
       );
+    };
+  }
+
+  // Your own LinkedIn posts, on the day they're planned for (§451). Same gate as the Social page.
+  if (!external && !opts.viewingAs && workspaceHasModule("labs", modules)) {
+    readers.social = async () => {
+      const today = now.toLocaleDateString("en-CA", { timeZone: "Europe/London" });
+      return socialItems(await dueSocialPosts(user, today), today);
     };
   }
 

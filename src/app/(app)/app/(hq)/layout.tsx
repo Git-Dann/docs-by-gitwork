@@ -1,8 +1,9 @@
+import { WorkEntry } from "@/components/dispatch/work-brain";
 import { AppShell } from "@/components/app-shell";
 import { HqLayoutHeader } from "@/components/dashboard/hq-layout-header";
 
 /**
- * HQ's five places (§286): Dashboard, My work, Money, Analytics and Starters. They share this
+ * HQ's places (§286): Dashboard, My work, Social, Recordings, Money, Analytics and Starters. They share this
  * layout, so the title bar, the date, the greeting and the cards are drawn once and stay put as
  * you move between them; only the content underneath changes, like switching tabs.
  *
@@ -12,7 +13,7 @@ import { HqLayoutHeader } from "@/components/dashboard/hq-layout-header";
  */
 export default function HqLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AppShell title="Foundry HQ" subtitle="Your workspace at a glance">
+    <AppShell title="Foundry HQ" titleAccessory={<WorkEntry />} subtitle="Your workspace at a glance">
       <HqLayoutHeader />
       {children}
     </AppShell>

@@ -14,7 +14,7 @@ export interface WriteAsk {
   count: number;
 }
 
-export function WritePanel({ topics, busy, onWrite }: { topics: string[]; busy: boolean; onWrite: (ask: WriteAsk) => void }) {
+export function WritePanel({ topics, busy, number, onWrite }: { topics: string[]; busy: boolean; /** Its place on the page, "01". */ number: string; onWrite: (ask: WriteAsk) => void }) {
   const [topic, setTopic] = useState("");
   const [brief, setBrief] = useState("");
   const [format, setFormat] = useState<"one" | "carousel">("one");
@@ -23,7 +23,7 @@ export function WritePanel({ topics, busy, onWrite }: { topics: string[]; busy: 
   return (
     <section className="widget-card">
       <div className="widget-header">
-        <span className="widget-header-label">01 // WRITE</span>
+        <span className="widget-header-label">{number} {"// WRITE"}</span>
       </div>
       <form
         className="space-y-3 p-4"

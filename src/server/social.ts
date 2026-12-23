@@ -17,6 +17,8 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { sniffImage } from "@/lib/forge-import/images";
+import { addDays } from "@/lib/my-work/quick-add";
+import { SOCIAL_LATE_DAYS, type SocialDueInput } from "@/lib/needs-you";
 import { HOME_WORKSPACE_SLUG } from "@/lib/platform-rules";
 import { tonesFrom, GITWORK_TONES } from "@/lib/social/brand";
 import { EMPTY_PROFILE, GITWORK_PROFILE } from "@/lib/social/house";
@@ -245,6 +247,17 @@ export async function loadPlanner(user: EffectiveUser, forId?: string | null): P
     photos,
     posts: [...todo, ...posted].map(postDTO),
   };
+}
+
+/** The caller's own unposted posts for `today` or a day just missed, oldest first (§451). */
+export async function dueSocialPosts(user: EffectiveUser, today: string): Promise<SocialDueInput[]> {
+  const rows = await prisma.socialPost.findMany({
+    where: { workspaceId: user.workspaceId, userId: user.id, postedAt: null, date: { gte: addDays(today, -SOCIAL_LATE_DAYS), lte: today } },
+    orderBy: { date: "asc" },
+    take: 10,
+    select: { id: true, date: true, text: true, check: true },
+  });
+  return rows.flatMap((r) => (r.date ? [{ id: r.id, date: r.date, title: r.text.split("\n")[0].slice(0, 100), check: r.check }] : []));
 }
 
 /** Every brand and photo a post names must be one this planner can use; anything else falls back. */

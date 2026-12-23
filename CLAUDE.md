@@ -270,7 +270,8 @@ The sidebar uses different labels from the URL routes — mapping below.
 | **Money** | `/app/money` | `src/server/money.ts` · `money-deals.ts` · `src/lib/money-press.ts` | Revenue under contract, still to bill, won, pipeline, recorded deals (§141). Press quotes are deals and Press invoices are a separate Billing card, never revenue (§363). **Super Admins + `clients.viewFinancials` only**, checked by the page (404) and `/api/money` (403); in `UNGATED_APP_PREFIXES` because Siân holds the permission without Portal. **No sidebar item** — a card in HQ's header (§282) |
 | **Starters** | `/app/starters` | `src/server/starters*.ts` | Prompt→production library. **Everyone inside the business opens, copies and downloads (§289)**; guests never. Adding, editing, duplicating and deleting is the grantable `starters.manage` (Settings → Roles), and always a Super Admin: `canUseStarters` / `canEditStarters` in `effective-user.ts`, with `/app/starters/new` and `/recipes` checked in `middleware.ts`. The Curator stays Super Admin (`canManageStarters`). **No sidebar item since Aug 2026** — a card in HQ's header (§282) |
 | **My work** | `/app/my-work` | `src/server/my-work.ts` | Each person's own to-dos and lists, **private to their owner** (§282): `MyWorkItem` / `MyWorkList`, never a `Task`, so nothing client-facing can carry them. Every query is scoped to `userId` + `workspaceId`; guests and "view as" are refused; a test fails if any other file reads the tables. Unsorted (was Inbox, §372) · Today · Upcoming · lists, as List, Board or Calendar (behind an icon switch, §290); options as chips on an opened item; quick add (`src/lib/my-work/quick-add.ts`), repeats, "Make it a client task", and the person's assigned client tasks shown alongside (read only). **No AI ever reads it** (§291: Dispatch's `my_todos` is gone, and a test fails if anything but its own routes and Slack `/desk` imports `src/server/my-work.ts`); Slack `/desk` adds to it, and it replaced the Desk clipboard (§283). Commitments accepted from Needs you land here (§365). **Foundry for Mac's to-do list is My work (§370)**: its `/api/backstage/commitments*` routes keep their contract and read and write My work through the Mac functions in `my-work.ts` (`src/lib/my-work/mac-todo.ts` translates; Mac-only fields live on `extras`), and the old Commitments to-dos move in once, on first read. Those routes are the only other importers the privacy test allows. **No sidebar item**: a card in HQ's header, the Desk drawer and ⌘K. In `INTERNAL_ONLY_PREFIXES` |
-| **Social** | `/app/social` | `src/server/social.ts` · `social-writer.ts` · `src/lib/social/` | Each person's own LinkedIn planner (§444): posts written from the facts on their profile, each with one image or a carousel (up to 10 pages), to copy, download or open in LinkedIn. **Foundry never posts anything.** Drafts live in the browser until saved; a saved post is its words, and the images are drawn in the browser from them (`src/components/social/draw.ts`), never stored. Your own planner, or any colleague's for Admin+ (`plannerOwner`); writing with AI needs `ai.generate`. The writer reads only the profile's facts: never My work, meetings or client facts. ⚠️ The repo is public: people's posts and facts go in the database, not in code. **No sidebar item**: a card in HQ's header and ⌘K. In `INTERNAL_ONLY_PREFIXES` |
+| **Social** | `/app/social` | `src/server/social.ts` · `social-writer.ts` · `src/lib/social/` | Each person's own LinkedIn planner (§444): posts written from the facts on their profile, each with one image or a carousel (up to 10 pages), to copy, download or open in LinkedIn. **Foundry never posts anything.** Drafts live in the browser until saved; a saved post is its words, and the images are drawn in the browser from them (`src/components/social/draw.ts`), never stored. Your own planner, or any colleague's for Admin+ (`plannerOwner`); writing with AI needs `ai.generate`. The next post sits at the top with a guide for posting it, there's a calendar, and a post due shows in Needs you, to its owner only (§451). The writer reads only the profile's facts: never My work, meetings or client facts. ⚠️ The repo is public: people's posts and facts go in the database, not in code. **No sidebar item**: a card in HQ's header and ⌘K. In `INTERNAL_ONLY_PREFIXES` |
+| **Recordings** | `/app/recordings` | `src/server/recordings.ts` · `src/server/os/` | Your own Foundry OS phone recordings (§449): transcript, summary, decisions, action items. Private to the recorder, Super Admins included, until they file one under a client. No "view as" |
 | **Handbook** | `/app/handbook` | — | Internal developer knowledgebase. Deliberately readable by every internal user (no module gate); writes are Admin+ (enforced in `/api/handbook`) |
 | **Templates** | `/app/templates` | `src/server/proposals.ts` | Document templates. Linked from the Docs workspace; gated on `proposals` since July 2026 |
 | **Study** (tool) | `/app/study` | `src/server/study*.ts` + `study-agents/` | AI user research — multi-agent persona interviews, synthesis, reports. **No sidebar item** — surfaced as an optional tool inside Pulse (see §26). Routes/API/models unchanged at `/app/study` · `/api/study` |
@@ -336,7 +337,7 @@ Anything else gets an entry point, not a namespace:
 | Styling | Tailwind CSS v4 (CSS-first, no tailwind.config.js) |
 | Database | Self-hosted **PostgreSQL** (Docker container, pgvector) · Prisma ORM. *Was Neon — migrated July 2026, §23; Neon kept for rollback* |
 | AI | Anthropic SDK (`@anthropic-ai/sdk`) + OpenAI-compatible SDK for multi-provider |
-| Data fetching | TanStack React Query v5 — hooks in `src/hooks/`. Failed reads retry once, failed writes never do unless the hook says why (§448) |
+| Data fetching | TanStack React Query v5 — hooks in `src/hooks/`. Failed reads retry once, failed writes never do unless the hook says why (§463) |
 | Validation | Zod — all schemas in `src/server/validators.ts` |
 | Drag & drop | @dnd-kit/core + @dnd-kit/sortable |
 | PDF | pdf-lib |
@@ -1223,11 +1224,19 @@ be resolved by reading. Do not renumber either one.
 - **§437** — Production, CI and the engines move to Node 26 together, and the component tests run on it
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
-- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§440** — The public timeline share and RoundUp open a task's card too
+- **§441** — A permission-gated element no longer breaks hydration when the account loads first
+- **§442** — The iOS app opens a client's wiki on the web already signed in
 - **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen
 - **§444** — Social: a LinkedIn planner for each person, with images and carousels
 - **§445** — Integrations: any tool, matched to the board, and an AI that reads links
 - **§446** — Social: a post that names someone not in the facts is rewritten, then flagged
 - **§447** — Jira is two-way: a change made in Foundry is made in Jira
-- **§448** — A failed write is sent once, not twice
+- **§463** — A failed write is sent once, not twice
+- **§448** — Integrations: releases, timelines and epics come across, and any platform can be linked
+
+- **§449** — Recordings: your phone's voice notes on the web, and filing one under a client
+- **§450** — Client cards show people's account photos
+- **§451** — Social: the next post up front, a guide for posting it, and a calendar
+- **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
+- **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left

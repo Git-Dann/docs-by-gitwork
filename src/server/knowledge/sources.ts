@@ -54,11 +54,11 @@ export function jsonText(value: unknown, depth = 0): string[] {
  * cursor's own instant are read again (their hash makes that free) and never skipped. */
 const after = (since: Date | null) => (since ? { updatedAt: { gt: since } } : {});
 
-type Loader = (workspaceId: string, since: Date | null, take: number) => Promise<KnowledgeSource[]>;
+type Loader = (workspaceId: string, since: Date | null, take: number, ids?: string[]) => Promise<KnowledgeSource[]>;
 
-const meetings: Loader = async (workspaceId, since, take) => {
+const meetings: Loader = async (workspaceId, since, take, ids) => {
   const rows = await prisma.meeting.findMany({
-    where: { workspaceId, ...after(since) },
+    where: { workspaceId, ...after(since), ...(ids ? { id: { in: ids } } : {}) },
     select: {
       id: true,
       source: true,
@@ -101,9 +101,9 @@ const meetings: Loader = async (workspaceId, since, take) => {
   });
 };
 
-const wikiPages: Loader = async (workspaceId, since, take) => {
+const wikiPages: Loader = async (workspaceId, since, take, ids) => {
   const rows = await prisma.clientWikiPage.findMany({
-    where: { wiki: { client: { workspaceId } }, ...after(since) },
+    where: { wiki: { client: { workspaceId } }, ...after(since), ...(ids ? { id: { in: ids } } : {}) },
     select: { id: true, title: true, content: true, updatedAt: true, wiki: { select: { clientId: true } } },
     orderBy: { updatedAt: "asc" },
     take,
@@ -114,9 +114,9 @@ const wikiPages: Loader = async (workspaceId, since, take) => {
   });
 };
 
-const textPages: Loader = async (workspaceId, since, take) => {
+const textPages: Loader = async (workspaceId, since, take, ids) => {
   const rows = await prisma.wikiTextPage.findMany({
-    where: { wiki: { client: { workspaceId } }, ...after(since) },
+    where: { wiki: { client: { workspaceId } }, ...after(since), ...(ids ? { id: { in: ids } } : {}) },
     select: { id: true, title: true, content: true, teamOnly: true, archivedAt: true, updatedAt: true, wiki: { select: { clientId: true } } },
     orderBy: { updatedAt: "asc" },
     take,
@@ -132,9 +132,9 @@ const textPages: Loader = async (workspaceId, since, take) => {
   }));
 };
 
-const tasks: Loader = async (workspaceId, since, take) => {
+const tasks: Loader = async (workspaceId, since, take, ids) => {
   const rows = await prisma.task.findMany({
-    where: { workspaceId, ...after(since) },
+    where: { workspaceId, ...after(since), ...(ids ? { id: { in: ids } } : {}) },
     select: { id: true, clientId: true, title: true, description: true, status: true, archivedAt: true, updatedAt: true },
     orderBy: { updatedAt: "asc" },
     take,
@@ -150,9 +150,9 @@ const tasks: Loader = async (workspaceId, since, take) => {
   }));
 };
 
-const documents: Loader = async (workspaceId, since, take) => {
+const documents: Loader = async (workspaceId, since, take, ids) => {
   const rows = await prisma.document.findMany({
-    where: { workspaceId, ...after(since) },
+    where: { workspaceId, ...after(since), ...(ids ? { id: { in: ids } } : {}) },
     select: {
       id: true,
       clientId: true,

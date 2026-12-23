@@ -32,7 +32,7 @@ export function QueryProvider({ children }: { children: ReactNode }) {
             staleTime: 1000 * 15,
             retry: 1,
           },
-          // Never send a write again by default (§448). A lost response looks the same as a failure,
+          // Never send a write again by default (§463). A lost response looks the same as a failure,
           // so a retry can create, send or charge twice. Where repeating is harmless, set `retry`
           // on that hook and say why.
           mutations: {

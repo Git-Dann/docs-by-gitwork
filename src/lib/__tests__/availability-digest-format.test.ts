@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { isNonWorkingDay } from "@/server/backstage-holidays";
 import {
   dailyLine,
   dayLabel,
@@ -125,5 +126,27 @@ describe("names are escaped for Slack mrkdwn (§430)", () => {
     const l = leave({ name: "<!channel>", startDate: ref, endDate: ref });
     expect(weeklyLine(l, ref)).toContain("*&lt;!channel&gt;*");
     expect(dailyLine(l, ref)).toContain("*&lt;!channel&gt;*");
+  });
+});
+
+describe("bank holidays", () => {
+  const gb = (day: Date) => isNonWorkingDay(day, "GB");
+
+  it("nobody is back on Christmas Day, Boxing Day's substitute or New Year's Day", () => {
+    const xmas = leave({ startDate: d("2026-12-21"), endDate: d("2026-12-24") });
+    expect(dailyLine(xmas, d("2026-12-24"), gb)).toContain("last day, back Tue 29 Dec");
+    expect(weeklyLine(xmas, d("2026-12-21"), gb)).toContain("back Tue 29 Dec");
+    const newYear = leave({ startDate: d("2026-12-29"), endDate: d("2026-12-31") });
+    expect(dailyLine(newYear, d("2026-12-31"), gb)).toContain("back Mon 4 Jan 2027");
+  });
+
+  it("bank holidays aren't counted as working days left", () => {
+    const l = leave({ startDate: d("2026-12-21"), endDate: d("2026-12-31") });
+    expect(dailyLine(l, d("2026-12-24"), gb)).toContain("4 working days left");
+  });
+
+  it("the whole post uses the same calendar", () => {
+    const l = leave({ startDate: d("2026-12-21"), endDate: d("2026-12-24") });
+    expect(formatAvailabilityDigest([l], "daily", d("2026-12-24"), gb)).toContain("back Tue 29 Dec");
   });
 });

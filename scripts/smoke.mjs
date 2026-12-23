@@ -56,6 +56,7 @@ export const PAGES = [
   '/app/backstage',
   '/app/money',
   '/app/social',
+  '/app/recordings',
 ]
 const VIEWPORTS = [
   [390, 844],

@@ -19,9 +19,10 @@ import { Switch } from "@/components/ui/switch";
 import { useToast } from "@/components/ui/toast";
 import { AddIntegrationDialog } from "@/components/integrations/add-integration-dialog";
 import { IntegrationReviewsDialog } from "@/components/integrations/integration-reviews-dialog";
+import { IntegrationStatusesDialog } from "@/components/integrations/integration-statuses-dialog";
 import { ProviderMark } from "@/components/integrations/provider-mark";
 import { useAddIntegration, useClientIntegrations, useDisconnectIntegration, useIntegrationSending, useRemoveIntegration, useSyncIntegration } from "@/hooks/use-integrations";
-import { providerInfo, runsOnSchedule, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { isCollector, isPush, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
 import type { IntegrationConnectionDTO, IntegrationStatusId, IntegrationSyncStats } from "@/types/integrations";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
@@ -37,7 +38,7 @@ const STATUS: Record<IntegrationStatusId, { label: string; tone: string; dot: st
 
 /** What a run did, in a few words. */
 export function runSummary(s: Partial<IntegrationSyncStats> | null | undefined): string {
-  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.sent && `${s.sent} sent back`, s?.refused && `${s.refused} not taken`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
+  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.releases && `${s.releases} ${s.releases === 1 ? "release" : "releases"}`, s?.sent && `${s.sent} sent back`, s?.refused && `${s.refused} not taken`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
   return parts.join(" · ");
 }
 
@@ -46,14 +47,16 @@ export function connectionName(c: Pick<IntegrationConnectionDTO, "scopeName">): 
 }
 
 function syncLine(c: IntegrationConnectionDTO): string {
-  const reads = !runsOnSchedule(c.provider);
+  const reads = isCollector(c.provider);
+  const push = isPush(c.provider);
+  if (push && !c.lastSyncedAt) return c.status === "CONNECTED" ? "Nothing sent yet" : "Never used";
   if (c.syncing) return reads ? "Reading now…" : "Syncing now…";
   if (!c.lastSyncedAt) return c.status === "CONNECTED" && !c.lastSyncError && !reads ? "First sync starting" : reads ? "Not read yet" : "Not synced yet";
   // Not "to review": that was true when it ran, and the Review button has the count now.
-  return [`${reads ? "Read" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary({ ...c.lastSyncStats, toReview: 0 }), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
+  return [`${reads ? "Read" : push ? "Last sent" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary({ ...c.lastSyncStats, toReview: 0 }), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
 }
 
-function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void }) {
+function ConnectionRow({ slug, c, onRelink, relinking, onReview, onStatuses }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void; onStatuses: () => void }) {
   const sync = useSyncIntegration(slug);
   const disconnect = useDisconnectIntegration(slug);
   const remove = useRemoveIntegration(slug);
@@ -62,10 +65,12 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
   const st = STATUS[c.status];
   const name = connectionName(c);
   const live = c.status === "CONNECTED";
-  const reads = !runsOnSchedule(c.provider);
+  const reads = isCollector(c.provider);
+  const push = isPush(c.provider);
   // Nothing to switch off: it never went live, or already is, or it's a one-off read.
   const removable = c.status === "DISCONNECTED" || reads || (c.status === "PENDING" && !c.scopeKey);
   const tool = providerInfo(c.provider).label;
+  const unsure = c.statuses?.filter((s) => s.unsure).length ?? 0;
   const note = c.lastSyncError ?? c.lastSyncStats?.notes?.[0] ?? null;
   const failed = (what: string) => (e: unknown) => error(what, e instanceof Error ? e.message : undefined);
 
@@ -116,6 +121,14 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
             {c.linkedCount} {c.linkedCount === 1 ? "card" : "cards"} linked
           </p>
         ) : null}
+        {live && c.statuses ? (
+          <p className={unsure ? "text-[var(--warning-500)]" : undefined}>
+            {unsure ? `${unsure} ${unsure === 1 ? "status wasn't" : "statuses weren't"} recognised, so ${unsure === 1 ? "it's" : "they're"} in To do. ` : null}
+            <button type="button" onClick={onStatuses} className="app-button app-button-hyperlink" data-integration-statuses>
+              {unsure ? "Say where they go" : "Where statuses go"}
+            </button>
+          </p>
+        ) : null}
         {note ? (
           <p className={cn("mt-1 line-clamp-3 [overflow-wrap:anywhere]", c.lastSyncError ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")} title={note}>
             {note}
@@ -128,7 +141,7 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
               disabled={sending.isPending}
               label={`Send changes to ${tool}`}
               onChange={(sendChanges) => {
-                if (sendChanges && !window.confirm(`Send changes to ${tool}? From now on, editing a linked card's title, description, status, priority or due date here also changes it in the client's ${tool}. What already differs is left alone.`)) return;
+                if (sendChanges && !window.confirm(`Send changes to ${tool}? From now on, editing a linked card's title, description, status, priority, due date or release here also changes it in the client's ${tool}. What already differs is left alone.`)) return;
                 sending.mutate({ id: c.id, sendChanges }, { onError: failed("Couldn't change that") });
               }}
             />
@@ -142,7 +155,7 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
             Review {c.reviewCount}
           </Button>
         ) : null}
-        {live ? (
+        {live && !push ? (
           <Button
             type="button"
             variant="secondary"
@@ -155,9 +168,18 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
             {reads ? "Read again" : "Sync now"}
           </Button>
         ) : null}
-        {usesConnectLink(c.provider) ? (
-          <Button type="button" variant="secondary" size="xs" loading={relinking} onClick={onRelink}>
-            {live ? "Reconnect" : "New link"}
+        {usesConnectLink(c.provider) || push ? (
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            loading={relinking}
+            onClick={() => {
+              if (push && live && !window.confirm(`Make a new address for ${name}? The one in use now stops working straight away.`)) return;
+              onRelink();
+            }}
+          >
+            {push ? "New address" : live ? "Reconnect" : "New link"}
           </Button>
         ) : null}
         <Button
@@ -170,7 +192,7 @@ function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: strin
               if (!window.confirm(`Remove ${name}? Cards already on the board stay, but they won't be linked any more.`)) return;
               remove.mutate(c.id, { onError: failed("Couldn't remove it") });
             } else {
-              if (!window.confirm(`Disconnect ${name}? Syncing stops and its key is deleted. Cards already on the board stay, and connecting it again carries on from here.`)) return;
+              if (!window.confirm(`Disconnect ${name}? ${push ? "Its address stops working" : "Syncing stops and its key is deleted"}. Cards already on the board stay, and connecting it again carries on from here.`)) return;
               disconnect.mutate(c.id, { onError: failed("Couldn't disconnect") });
             }
           }}
@@ -190,6 +212,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
   const [adding, setAdding] = useState(false);
   const [link, setLink] = useState<{ provider: IntegrationProviderId; url: string } | null>(null);
   const [reviewing, setReviewing] = useState<{ id: string; name: string } | null>(null);
+  const [placing, setPlacing] = useState<IntegrationConnectionDTO | null>(null);
   const [page, setPage] = useState(0);
   const connections = q.data?.connections ?? [];
   const current = Math.min(page, Math.max(0, Math.ceil(connections.length / INTEGRATIONS_PAGE_SIZE) - 1));
@@ -258,6 +281,7 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
                     onRelink={() => newLink(c)}
                     relinking={relink.isPending && relink.variables?.provider !== "AI" && relink.variables?.connectionId === c.id}
                     onReview={() => setReviewing({ id: c.id, name: connectionName(c) })}
+                    onStatuses={() => setPlacing(c)}
                   />
                 ))}
               </ul>
@@ -276,12 +300,25 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
       {/* Pinned to the foot, like the Projects footnote beside it, so the two cards end level. */}
       {q.data ? (
         <p className="mt-auto border-t border-[var(--border-1)] px-4 py-2.5 text-[11px] text-[var(--text-4)]">
-          Connected tools sync every 5 minutes. When both sides change the same thing, the client&apos;s tool wins.
+          Most tools sync every 5 minutes, a few less often. When both sides change the same thing, the client&apos;s tool wins.
         </p>
       ) : null}
 
       {adding && q.data ? <AddIntegrationDialog slug={slug} providers={q.data.providers} onClose={() => setAdding(false)} onCollector={runCollector} /> : null}
       {link ? <AddIntegrationDialog slug={slug} providers={[]} relink={link} onClose={() => setLink(null)} onCollector={runCollector} /> : null}
+      {placing?.statuses ? (
+        <IntegrationStatusesDialog
+          slug={slug}
+          id={placing.id}
+          tool={isPush(placing.provider) ? connectionName(placing) : providerInfo(placing.provider).label}
+          arrives={isPush(placing.provider)}
+          places={placing.statuses}
+          onClose={() => setPlacing(null)}
+          onSaved={() => {
+            if (!isPush(placing.provider)) collect.mutate(placing.id, { onError: (e) => error("Couldn't sync", e instanceof Error ? e.message : undefined) });
+          }}
+        />
+      ) : null}
       {reviewing ? <IntegrationReviewsDialog slug={slug} connectionId={reviewing.id} name={reviewing.name} onClose={() => setReviewing(null)} /> : null}
     </section>
   );
