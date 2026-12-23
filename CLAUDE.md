@@ -1223,3 +1223,4 @@ be resolved by reading. Do not renumber either one.
 - **§438** — The content security policy reports what it would block, and scripts are narrowed to what the app loads
 - **§439** — A task on the wiki Timeline's Gantt opens its card too
 - **§440** — The public timeline share and RoundUp open a task's card too
+- **§441** — A permission-gated element no longer breaks hydration when the account loads first
