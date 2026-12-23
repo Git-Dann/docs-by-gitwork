@@ -455,6 +455,12 @@ const PUBLIC_FAMILIES: Array<{ prefix: string; api: string; why: string; proof: 
     proof: /connectionForPush/,
   },
   {
+    prefix: "integration-hook/",
+    api: "/api/integration-hook",
+    why: "A client's tool saying something changed (§467). The address carries 32 random bytes, stored only as a hash, for one live connection (Jira's one shared address is held to its signature instead); tools that sign are checked. All a call can do is have us read those items from the tool with the connection's own key. It's told nothing back, and a suspended business's are dropped.",
+    proof: /receiveHook|hookInUse/,
+  },
+  {
     prefix: "integration-connect/",
     api: "/api/integration-connect",
     why: "A client's connect link for their own tool (§193). The token is stored only as a hash, resolves to the one connection it was minted for, expires after 14 days and is spent once a project is chosen.",

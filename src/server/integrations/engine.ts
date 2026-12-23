@@ -704,6 +704,15 @@ async function claim(connectionId: string, at: Date): Promise<boolean> {
   return count > 0;
 }
 
+/** For somebody waiting at a button: most runs are over in a second or two (§467). */
+async function claimSoon(connectionId: string): Promise<boolean> {
+  for (const ms of [300, 700, 1500]) {
+    if (await claim(connectionId, new Date())) return true;
+    await new Promise((r) => setTimeout(r, ms));
+  }
+  return claim(connectionId, new Date());
+}
+
 const release = (connectionId: string) => prisma.integrationConnection.update({ where: { id: connectionId }, data: { syncLockedUntil: null } }).catch(() => undefined);
 
 /**
@@ -715,7 +724,7 @@ export async function createFromCard(conn: Connection, taskId: string): Promise<
   const { label } = providerInfo(conn.provider);
   if (!writer || !conn.sendChanges || !conn.scopeKey) throw new ProviderError(`Changes aren't being sent to ${label}.`, false, 409);
   if (conn.status !== "CONNECTED") throw new ProviderError(`${label} needs connecting again first.`, false, 409);
-  if (!(await claim(conn.id, new Date()))) throw new ProviderError(`${label} is syncing at the moment. Try again in a minute.`, false, 409);
+  if (!(await claimSoon(conn.id))) throw new ProviderError(`${label} is syncing at the moment. Try again in a minute.`, false, 409);
   try {
     const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
     const ctx = syncContext(conn, source, emptyStats());
@@ -751,6 +760,71 @@ export function whyStuck(holds: unknown): string[] {
   return Object.entries(parseHolds(holds)).flatMap(([f, h]) => (h.why === undefined ? [] : [`${FIELD_NAMES[f] ?? f}: ${h.why}`]));
 }
 
+/** How long the little run below may take: it's called every minute. */
+const WAITING_BUDGET_MS = 45_000;
+/** With more than this waiting it's quicker to ask what changed than to read them one by one. */
+const WAITING_MAX = 100;
+
+export type WaitingOutcome = { status: "busy" | "skipped" | "everything" } | { status: "done"; looked: number; sent: number };
+
+/**
+ * Only what's waiting (§467): the items the tool has said changed, and the cards changed here. It
+ * reads those and nothing else, and leaves the scheduled run's place and figures alone, so
+ * whatever this misses, that still finds. For the same reason a failure here isn't reported: if
+ * something is really wrong, the scheduled run meets it too, and that's the one that says so.
+ * "everything": the tool can't say which, or it's too many. The caller should run a whole sync.
+ */
+export async function runWaiting(connectionId: string, now: () => number = Date.now): Promise<WaitingOutcome> {
+  const startedAt = new Date(now());
+  if (!(await claim(connectionId, startedAt))) return { status: "busy" };
+  const outOfTime = () => now() - startedAt.getTime() > WAITING_BUDGET_MS;
+  try {
+    const conn = await prisma.integrationConnection.findUniqueOrThrow({ where: { id: connectionId } });
+    const { writer } = ADAPTERS[conn.provider];
+    if (!conn.scopeKey || !writer) return { status: "skipped" };
+    const source = writeContext({ ...conn, scopeKey: conn.scopeKey });
+    const ctx = syncContext(conn, source, emptyStats(), startedAt);
+    const named = providerInfo(conn.provider).namedStatuses === true;
+    const parents: { child: string; parent: string }[] = [];
+    const epics: EpicChange[] = [];
+    let looked = 0;
+    await sendAll(ctx, false, outOfTime);
+    while (!outOfTime()) {
+      const waiting = await prisma.integrationNudge.findMany({ where: { connectionId }, orderBy: { createdAt: "asc" }, take: WAITING_MAX });
+      if (!waiting.length) break;
+      // Taken off first: one that arrives while we're reading is about a later change.
+      if (waiting.length === WAITING_MAX || waiting.some((w) => w.externalId === "*")) {
+        await prisma.integrationNudge.deleteMany({ where: { connectionId } });
+        return { status: "everything" };
+      }
+      await prisma.integrationNudge.deleteMany({ where: { id: { in: waiting.map((w) => w.id) } } });
+      const refs = new Map(waiting.map((w) => [w.externalId, { id: w.externalId, key: w.externalKey }]));
+      for (const ref of refs.values()) {
+        if (outOfTime()) break;
+        try {
+          const read = await writer.read(source, ref);
+          looked++;
+          if (!read) continue;
+          const item = named ? mapStatus(read, ctx.placedStatuses) : read;
+          const epic = await syncItem(ctx, item);
+          if (epic) epics.push(epic);
+          if (item.parentId) parents.push({ child: item.id, parent: item.parentId });
+        } catch (err) {
+          console.warn("[integrations] an item that changed couldn't be read just now", { connectionId, error: (err as Error).message });
+          // Told to slow down: the scheduled run has the rest.
+          if ([429, 503].includes((err as { status?: number }).status ?? 0)) return { status: "done", looked, sent: ctx.stats.sent };
+        }
+        await yieldToEventLoop();
+      }
+    }
+    await linkSubtasks(ctx, parents);
+    await linkEpics(ctx, epics);
+    return { status: "done", looked, sent: ctx.stats.sent };
+  } finally {
+    await release(connectionId);
+  }
+}
+
 /**
  * One run. `items` are ones the tool has just sent us (§448), taken instead of asking it for any.
  */
@@ -775,6 +849,7 @@ export async function runConnectionSync(connectionId: string, opts: { full?: boo
       startedAt,
       note: (m) => void (stats.notes.length < 5 && stats.notes.push(m)),
     };
+    await prisma.integrationConnection.update({ where: { id: connectionId }, data: { lastPulledAt: startedAt } });
     // What the client plans by, before anything that points at it.
     const releases = emptyReleaseRun();
     if (adapter.releases) {

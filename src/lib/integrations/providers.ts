@@ -96,7 +96,7 @@ export const PROVIDERS: readonly ProviderInfo[] = [
     fields: [{ name: "apiKey", label: "Fine-grained access token", placeholder: "github_pat_…", secret: true }],
     steps: [
       "Open GitHub's settings, then Developer settings, then Fine-grained tokens.",
-      "Make a token for the one repository, with Issues set to Read and write.",
+      "Make a token for the one repository, with Issues and Webhooks set to Read and write.",
       "Copy it here.",
     ],
     helpUrl: "https://github.com/settings/personal-access-tokens/new",

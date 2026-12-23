@@ -37,6 +37,7 @@ export interface Tables {
   comments: Row[];
   releases: Row[];
   audit: Row[];
+  nudges: Row[];
 }
 
 /** A write as Postgres keeps it: JSON null is null, and a card's updatedAt always moves on. */
@@ -47,7 +48,7 @@ function written(name: string, data: Row): Row {
 }
 
 export function fakeDb() {
-  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], releases: [], audit: [] };
+  const tables: Tables = { connections: [], links: [], reviews: [], tasks: [], comments: [], releases: [], audit: [], nudges: [] };
   let n = 0;
   const table = (name: keyof Tables, defaults: () => Row = () => ({})) => {
     const rows = () => tables[name];
@@ -104,6 +105,7 @@ export function fakeDb() {
     task: table("tasks", () => ({ parentId: null, archivedAt: null, startedAt: null, completedAt: null, metadata: null, releaseId: null, itemType: null, productCardId: null, description: null, dueDate: null })),
     clientRelease: table("releases", () => ({ version: "", name: null, startDate: null, endDate: null, orderKey: 0, changelogVersion: null, client: { releasesUseChangelog: false } })),
     taskComment: table("comments"),
+    integrationNudge: { ...table("nudges"), createMany: async ({ data }: { data: Row[] }) => void data.forEach((d) => tables.nudges.push({ id: `nudges-${++n}`, createdAt: new Date(), ...d })) },
     workspace: { findUniqueOrThrow: async () => ({ id: "ws1" }) },
     $executeRaw: async () => 1,
     /** The engine's one raw read: links whose card has moved on since they last looked. */

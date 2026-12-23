@@ -73,6 +73,35 @@ export interface ProviderWriter {
   create(ctx: WriteContext, fields: FieldMap): Promise<ItemRef>;
 }
 
+/** What a tool sent to our address: enough to tell who it's from and what it's about. */
+export interface HookCall {
+  headers: Headers;
+  body: string;
+  /** The signing secret for this connection, if the tool has one. */
+  secret: string | null;
+}
+
+/**
+ * Being told of changes as they happen (§467). A call only ever says WHICH items to look at; what
+ * they say is then read from the tool like anything else.
+ */
+export interface ProviderHooks {
+  /**
+   * Ask to be told. `secret` is ours for the tool to sign with; one that makes its own hands it
+   * back. The id is whatever `unsubscribe` needs, on its own: by then the scope may be another.
+   */
+  subscribe(ctx: WriteContext, url: string, secret: string): Promise<{ id: string; secret?: string }>;
+  unsubscribe(ctx: WriteContext, id: string): Promise<void>;
+  /** Whether it's really from them. Leave out where the tool signs nothing we can check. */
+  genuine?(call: HookCall): boolean;
+  /** A header the tool hands us a secret in, and wants back, before it answers `subscribe`. */
+  handshake?: string;
+  /** The items it's about; "all" when it could be any of them (a list was renamed, a milestone moved). */
+  about(payload: unknown): ItemRef[] | "all";
+  /** The tool takes one address for the whole of Foundry, so whose it is comes from what it sent. */
+  shared?(payload: unknown): { ids: string[]; from: string };
+}
+
 export interface ProviderAdapter {
   provider: IntegrationProviderId;
   /** Items arrive oldest change first, so a run cut short can carry on from where it got to. */
@@ -88,6 +117,7 @@ export interface ProviderAdapter {
    */
   releases?(ctx: FetchContext): Promise<ExternalRelease[]>;
   writer?: ProviderWriter;
+  hooks?: ProviderHooks;
 }
 
 export class ProviderError extends Error {

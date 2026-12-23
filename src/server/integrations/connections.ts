@@ -25,6 +25,7 @@ import { assertWithinRateLimit } from "@/server/rate-limit";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
 import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/credentials";
 import { ADAPTERS } from "@/server/integrations/adapters";
+import { stopBeingTold } from "@/server/integrations/hooks";
 import { whyStuck } from "@/server/integrations/engine";
 import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
 import { appBase, pushUrl } from "@/server/integrations/urls";
@@ -82,6 +83,7 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCou
     syncing: Boolean(c.syncLockedUntil && c.syncLockedUntil > new Date()),
     linkedCount,
     reviewCount,
+    instant: Boolean(c.status === "CONNECTED" && c.hookId && c.hookHeardAt),
     sendChanges: providerInfo(c.provider).writes ? c.sendChanges : null,
     ...stuck,
     statuses: namedStatuses(c),
@@ -255,6 +257,7 @@ function firstSourceName(links: string[]): string {
 }
 
 export async function disconnectConnection(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string }): Promise<void> {
+  await stopBeingTold({ id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId });
   const res = await prisma.integrationConnection.updateMany({
     where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId },
     // Keys are dropped; links are kept so reconnecting later doesn't duplicate any card.
@@ -272,6 +275,7 @@ export async function disconnectConnection(input: { workspaceId: string; clientI
 
 /** Take a connection off the client altogether. Its cards stay on the board, no longer linked. */
 export async function removeConnection(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string }): Promise<void> {
+  await stopBeingTold({ id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId });
   const res = await prisma.integrationConnection.deleteMany({ where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId } });
   if (res.count === 0) throw new IntegrationError("Connection not found.", 404);
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.connection.removed", target: input.clientId, metadata: { connectionId: input.connectionId } });
@@ -291,6 +295,8 @@ export async function setSendChanges(input: { workspaceId: string; clientId: str
     if (input.sendChanges) await tx.integrationLink.updateMany({ where: { connectionId: c.id }, data: { holds: Prisma.DbNull, localSeenAt: null, stuck: false } });
     return tx.integrationConnection.update({ where: { id: c.id }, data: { sendChanges: input.sendChanges } });
   });
+  // Nothing of ours is left in a tool we've been asked not to change. Back on, the next minute asks again.
+  if (!input.sendChanges) await stopBeingTold(where);
   await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.sending.changed", target: input.clientId, metadata: { connectionId: c.id, provider: c.provider, sendChanges: input.sendChanges } });
   return toDTO(row);
 }
@@ -478,6 +484,9 @@ export async function chooseScopeForLink(token: string, input: { groupId: string
         connectedAt: new Date(),
         pendingSites: [],
         lastSyncError: null,
+        // Ask again, with this key and for this scope (§467).
+        hookAskedAt: null,
+        hookHeardAt: null,
         // The link is spent: reopening it shows "connected", and it can't approve a second account.
         connectExpiresAt: new Date(),
         // A different project starts from scratch; the same one carries on from where it was.

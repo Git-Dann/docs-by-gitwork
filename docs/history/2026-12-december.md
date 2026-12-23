@@ -9603,3 +9603,34 @@ A review of everything a client can receive: share pages, one-page links and Sla
   about. A failed load no longer reads as "not switched on" or "nothing yet".
 - **Slack "Add comment"** closed as if it had worked when it hadn't. The person gets their words back by DM.
 - **Dates in Excel files** in the library were read as numbers (46387). Files already there need Read again.
+
+## §467 — Integrations: changes arrive in seconds, and are sent within a minute
+
+A client moving a card used to wait up to five minutes to show on our board (30 on monday.com), and
+an edit here waited as long to be sent.
+
+- **The tool tells us** (`src/server/integrations/hooks.ts`, `hooks` on an adapter): Jira, Linear,
+  GitHub, GitLab, Trello, Asana, ClickUp and monday.com. A call to `/api/integration-hook/<key>`
+  only names items; what they say is read from the tool with the connection's own key. So a forged
+  one could at worst have us look twice. Signatures are checked where there are any (Trello and
+  monday.com sign nothing we can check with a pasted key, so there it's the 32-byte key alone).
+- **Only what's waiting** (`runWaiting` in the engine): reads those items and sends cards changed
+  here, and leaves the scheduled run's place, figures and errors alone. Whatever it misses, that run
+  still finds. `integrations-now` calls it every minute; a notification calls it at once.
+- `IntegrationNudge` holds what's waiting, so a call during a sync isn't lost and a burst is read
+  once. A hundred or more, or a change that could touch any item (a renamed list), is one ordinary
+  sync instead.
+- ⚠️ **Asked only when Send changes is on.** The connect page tells everybody else that nothing in
+  their tool is changed. Switching it off, disconnecting or removing cancels it.
+- ⚠️ **Jira takes one address for the whole app**, so its calls all come to `/integration-hook/jira`,
+  are held to Atlassian's signature, and find their connection by notification id AND site: the ids
+  are only unique on one site.
+- `every` is counted from the new `lastPulledAt`. It was `updatedAt`, which a minute-by-minute run
+  would have kept moving, so monday.com and Airtable would never have been read again.
+- The card says a tool "tells us as things change" only once one has arrived, not on the strength of
+  having asked.
+- Schema: `lastPulledAt` and six `hook…` columns on `IntegrationConnection`, and `IntegrationNudge`.
+  All additive.
+
+Not built: Notion (its notifications are set up by hand on its own site) and Airtable (each one
+costs calls from a small monthly allowance). Not tested on live accounts.

@@ -7940,6 +7940,17 @@ model IntegrationConnection {
   lastSyncedAt        DateTime?
   lastSyncStats       Json?
   lastSyncError       String?             @db.Text
+  /// When a scheduled run last started reading from the tool: what `every` is counted from (§467).
+  lastPulledAt        DateTime?
+  /// Being told of changes at once (§467): the tool's own id for the notification, SHA-256 of the
+  /// key in its address, the signing secret (encrypted), when we last asked, why it said no, and
+  /// when one last arrived.
+  hookId              String?
+  hookKeyHash         String?
+  hookSecret          String?             @db.Text
+  hookAskedAt         DateTime?
+  hookError           String?             @db.Text
+  hookHeardAt         DateTime?
   /// A sync holds this until it finishes (or it lapses), so two never overlap.
   syncLockedUntil     DateTime?
   createdById         String?
@@ -7947,10 +7958,12 @@ model IntegrationConnection {
   updatedAt           DateTime            @updatedAt
   links               IntegrationLink[]
   reviews             IntegrationReview[]
+  nudges              IntegrationNudge[]
 
   @@index([workspaceId, clientId])
   @@index([connectTokenHash])
   @@index([pushKeyHash])
+  @@index([hookKeyHash])
   @@index([oauthStateHash])
   @@index([provider, status])
 }
@@ -8013,6 +8026,19 @@ model OAuthConnectState {
 
   @@index([stateHash])
   @@index([expiresAt])
+}
+
+/// "This item has changed", from the tool itself, until it's been looked at (§467). Only ever a
+/// pointer: what the item says is read from the tool. externalId "*" means look at everything.
+model IntegrationNudge {
+  id           String                @id @default(cuid())
+  connectionId String
+  connection   IntegrationConnection @relation(fields: [connectionId], references: [id], onDelete: Cascade)
+  externalId   String
+  externalKey  String?
+  createdAt    DateTime              @default(now())
+
+  @@index([connectionId, createdAt])
 }
 
 /// One Foundry record linked to one record in the client's tool, with the values both sides last

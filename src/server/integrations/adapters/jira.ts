@@ -4,10 +4,11 @@ import { adfToText, isJiraEpic, jiraIssueFields, jiraReleaseId, jiraVersionIds, 
 import { pickPriority, planStatus } from "@/lib/integrations/jira-write";
 import { markdownToAdf, wouldLose } from "@/lib/integrations/markdown-adf";
 import type { FieldMap, FieldValue } from "@/lib/integrations/three-way";
-import { moment, prop, type ExternalItem } from "@/lib/integrations/item";
+import { asArray, moment, prop, text, type ExternalItem } from "@/lib/integrations/item";
 import { externalRelease } from "@/lib/integrations/release";
 import { JiraApi, JiraApiError, jqlString, type JiraFieldMeta } from "@/server/integrations/jira/api";
-import { ProviderError, type ProviderAdapter, type ProviderScope, type ProviderWriter, type SendResult, type WriteContext } from "@/server/integrations/adapters/types";
+import { jiraSigned } from "@/server/integrations/adapters/hook-parts";
+import { ProviderError, type ProviderAdapter, type ProviderHooks, type ProviderScope, type ProviderWriter, type SendResult, type WriteContext } from "@/server/integrations/adapters/types";
 
 export function jiraItem(issue: JiraIssue, config: unknown, siteUrl: string | null): ExternalItem {
   const fields = issue.fields ?? {};
@@ -178,6 +179,27 @@ const jiraWriter: ProviderWriter = {
   },
 };
 
+const jiraHooks: ProviderHooks = {
+  // One address for the whole app is all Jira allows, five notifications for each person on a site,
+  // and thirty days for each: hooks.ts asks again every week.
+  async subscribe(ctx, url) {
+    const id = await open(ctx).addHook(url, `project = ${jqlString(ctx.scopeKey)}`);
+    return { id };
+  },
+  unsubscribe: (ctx, id) => open(ctx).dropHook(id),
+  genuine: ({ headers }) => jiraSigned(headers.get("authorization")),
+  about(payload) {
+    const issue = prop(payload, "issue");
+    const id = text(prop(issue, "id"), 100);
+    if (id) return [{ id, key: text(prop(issue, "key"), 100) }];
+    return prop(payload, "version") ? "all" : [];
+  },
+  shared(payload) {
+    const ids = prop(payload, "matchedWebhookIds");
+    return { ids: asArray(ids).map(String), from: text(prop(prop(payload, "issue") ?? prop(payload, "version"), "self"), 1000) ?? "" };
+  },
+};
+
 export const jiraAdapter: ProviderAdapter = {
   provider: "JIRA",
   oldestFirst: true,
@@ -216,4 +238,5 @@ export const jiraAdapter: ProviderAdapter = {
     );
   },
   writer: jiraWriter,
+  hooks: jiraHooks,
 };

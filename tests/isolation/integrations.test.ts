@@ -29,6 +29,7 @@ vi.mock("@/server/integrations/adapters", () => {
 
 import { prisma } from "@/lib/prisma";
 import { runConnectionSync } from "@/server/integrations/engine";
+import { runWaitingSyncs } from "@/server/integrations/sync";
 import { decideReviews, listReviews } from "@/server/integrations/reviews";
 import { connectionForPush, receivePush } from "@/server/integrations/push";
 import { createPushAddress, removeConnection, setStatusNames } from "@/server/integrations/connections";
@@ -169,5 +170,38 @@ describe("integrations on Postgres", () => {
     expect(await prisma.integrationReview.count({ where: { connectionId: "iso-int-3" } })).toBe(0);
     expect(await prisma.integrationLink.count({ where: { connectionId: "iso-int-3" } })).toBe(0);
     expect(await titles(WS[0])).toEqual(before);
+  });
+
+  it("every minute, looks only where something is waiting (§467)", async () => {
+    await connection("iso-int-now", "JIRA", true);
+    h.items = [item(71, "Told about"), item(72, "Changed here"), item(73, "Left alone")];
+    await runConnectionSync("iso-int-now");
+    await runWaitingSyncs();
+    expect(await runWaitingSyncs()).toEqual({ connections: 0, failed: 0, asked: 0 });
+
+    h.sent = [];
+    h.items = [item(71, "Told about it"), item(72, "Changed here"), item(73, "Nobody said")];
+    await prisma.integrationNudge.createMany({ data: ["e71", "e71", "e-gone"].map((externalId) => ({ connectionId: "iso-int-now", externalId })) });
+    const local = async (e: string) => (await prisma.integrationLink.findFirstOrThrow({ where: { connectionId: "iso-int-now", externalId: e } })).localId;
+    await prisma.task.update({ where: { id: await local("e72") }, data: { title: "Changed here, sent there" } });
+    expect(await runWaitingSyncs()).toMatchObject({ connections: 1, failed: 0 });
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: await local("e71") } })).title).toBe("Told about it");
+    expect((await prisma.task.findUniqueOrThrow({ where: { id: await local("e73") } })).title).toBe("Left alone");
+    expect(h.sent).toEqual([{ id: "e72", changes: { title: "Changed here, sent there" } }]);
+    expect(await prisma.integrationNudge.count({ where: { connectionId: "iso-int-now" } })).toBe(0);
+
+    // What arrived touched its card, which is worth one look: nothing to send.
+    await runWaitingSyncs();
+    expect(await runWaitingSyncs()).toMatchObject({ connections: 0 });
+
+    // An old edit that's still being turned away is the scheduled run's, and a suspended business is nobody's.
+    await prisma.integrationNudge.create({ data: { connectionId: "iso-int-now", externalId: "e73" } });
+    await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: new Date() } });
+    expect(await runWaitingSyncs()).toMatchObject({ connections: 0 });
+    await prisma.workspace.update({ where: { id: WS[0] }, data: { suspendedAt: null } });
+    await prisma.integrationNudge.deleteMany({});
+    await prisma.$executeRaw`UPDATE "Task" SET "title" = 'Old edit', "updatedAt" = now() - interval '1 hour' WHERE "id" = ${await local("e73")}`;
+    await prisma.$executeRaw`UPDATE "IntegrationLink" SET "localSeenAt" = now() - interval '2 hours' WHERE "localId" = ${await local("e73")}`;
+    expect(await runWaitingSyncs()).toMatchObject({ connections: 0 });
   });
 });

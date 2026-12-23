@@ -58,6 +58,7 @@ function out(c: IntegrationConnectionDTO) {
     status: c.status,
     lastSyncedAt: c.lastSyncedAt,
     problem: c.lastSyncError,
+    toolTellsUsOfChanges: c.instant,
     linkedCards: c.linkedCount,
     waitingForReview: c.reviewCount,
     sendsFoundryChanges: c.sendChanges,

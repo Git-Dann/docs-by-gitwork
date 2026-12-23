@@ -4,7 +4,8 @@ import { asArray, httpUrl, itemFields, moment, prop, text, type ExternalItem } f
 import { externalRelease, type ExternalRelease } from "@/lib/integrations/release";
 import { githubPriority, githubStatus, labelChanges } from "@/server/integrations/adapters/github";
 import { apiJson, orGone } from "@/server/integrations/adapters/http";
-import type { ProviderAdapter, ProviderScope } from "@/server/integrations/adapters/types";
+import { hookId, same, splitHookId } from "@/server/integrations/adapters/hook-parts";
+import type { ProviderAdapter, ProviderHooks, ProviderScope } from "@/server/integrations/adapters/types";
 import { makeWriter } from "@/server/integrations/adapters/writer";
 
 const API = "https://gitlab.com/api/v4";
@@ -89,9 +90,30 @@ const gitlabWriter = makeWriter<unknown>({
   },
 });
 
+const gitlabHooks: ProviderHooks = {
+  async subscribe({ secrets, scopeKey }, url, secret) {
+    const made = await send(secrets.apiKey, "POST", `${project(scopeKey)}/hooks`, { url, token: secret, issues_events: true, confidential_issues_events: true, milestone_events: true, push_events: false, enable_ssl_verification: true });
+    return { id: `${scopeKey}#${hookId("GitLab", prop(made, "id"))}` };
+  },
+  async unsubscribe({ secrets }, id) {
+    const [at, n] = splitHookId(id);
+    await orGone(apiJson("GitLab", `${API}${project(at)}/hooks/${encodeURIComponent(n)}`, { headers: { "PRIVATE-TOKEN": secrets.apiKey }, method: "DELETE" }));
+  },
+  genuine: ({ headers, secret }) => same(headers.get("x-gitlab-token"), secret),
+  about(payload) {
+    const kind = prop(payload, "object_kind");
+    if (kind === "milestone") return "all";
+    const o = prop(payload, "object_attributes");
+    const id = text(prop(o, "id"), 100);
+    const iid = text(prop(o, "iid"), 20);
+    return kind === "issue" && id && iid ? [{ id, key: `#${iid}` }] : [];
+  },
+};
+
 export const gitlabAdapter: ProviderAdapter = {
   provider: "GITLAB",
   writer: gitlabWriter,
+  hooks: gitlabHooks,
   oldestFirst: true,
   async account({ secrets }) {
     return text(prop(await get(secrets.apiKey, "/user"), "name"), 200);

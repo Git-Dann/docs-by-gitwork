@@ -32,9 +32,25 @@ a project is picked, the link is spent.
 3. **It's close to a card, or two cards share its title**: it waits under **Review**.
 4. **Nothing like it**: a new card. From the AI collector it waits under Review instead, always.
 
-Connected tools sync every five minutes (`/api/cron/integrations-sync`), except two that limit how
-often they can be asked: monday.com every 30 minutes and Airtable every three hours. **Sync now**
-doesn't wait. The AI collector runs when you press **Read again**.
+### How soon (§467)
+
+| | Changed here | Changed in the tool |
+|---|---|---|
+| Jira, Linear, GitHub, GitLab, Trello, Asana, ClickUp, monday.com | within a minute | seconds, if the tool agrees to tell us; otherwise the regular check |
+| Notion | within a minute | up to 5 minutes |
+| Airtable | within a minute | up to 3 hours |
+
+The regular check (`/api/cron/integrations-sync`) is every five minutes, monday.com every 30 and
+Airtable every three hours, as those two limit how often they can be asked. It runs whether or not
+the tool tells us, so a lost notification only means waiting for it. **Sync now** doesn't wait. The
+AI collector runs when you press **Read again**.
+
+A tool is only asked to tell us when **Send changes** is on: otherwise the client has been told
+nothing of theirs is touched. The row says "tells us as things change" once one has really arrived.
+If it never does, the connected account probably isn't allowed to ask: Linear wants a workspace
+admin, GitLab a Maintainer, GitHub a token with Webhooks set to Read and write. Jira allows five
+for each person on a site. The reason is kept in `IntegrationConnection.hookError`, and it's asked
+again weekly, or straight after a reconnect.
 
 ## Which one to pick
 
@@ -137,6 +153,9 @@ tracker, `airtable.ts` for a table whose columns are the client's own.
      back and the refusing; a tool says how to fetch, change and create one item. Set `writes: true`
      and add a stand-in to `two-way-tools.ts`: the same tests then run against it. For a tool with
      the client's own columns, `table.ts` decides which column gets what.
+   - `hooks` (optional) to be told of changes: how to ask, how to cancel, how to tell a real call,
+     and which items it names. It needs a `writer`, whose `read` fetches the item. Add it to
+     `hooks.test.ts`.
 4. A test of its real replies in `adapters.test.ts` or `adapters-tables.test.ts`. The second also
    puts every adapter through nonsense replies and a refused key by itself.
 

@@ -1250,3 +1250,4 @@ be resolved by reading. Do not renumber either one.
 - **§459** — HQ, My work, Money and the shared pickers, reviewed
 - **§460** — Docs and Press, reviewed: edits that could be lost, and the wrong document restored
 - **§461** — Dispatch, reviewed: questions it misread in Slack, and chats that stopped working
+- **§467** — Integrations: changes arrive in seconds, and are sent within a minute
