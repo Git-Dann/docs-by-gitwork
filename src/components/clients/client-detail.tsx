@@ -319,7 +319,7 @@ export function ClientDetail({ slug }: { slug: string }) {
   const slackActivity = useClientSlackActivity(slug);
   const retrySlackDigest = useRetryClientSlackDigest(slug);
   const setStatus = useSetClientStatus(slug);
-  const { canViewPulse, canManageClients, isAdminOrAbove } = usePermissions();
+  const { canViewPulse, canManageClients, canViewClientFinancials, isAdminOrAbove } = usePermissions();
   // Connecting a client's tools writes to their whole board: Admin+ (the API enforces it too).
   const canManageIntegrations = canManageClients && isAdminOrAbove;
   // Pause (→ INACTIVE) modal state.
@@ -437,7 +437,14 @@ export function ClientDetail({ slug }: { slug: string }) {
       setStatusError(err instanceof Error ? err.message : "Status change failed");
     }
   }
-  const activationChecklist = buildActivationChecklist({ client, proposals, platforms, designs });
+  const activationChecklist = buildActivationChecklist({
+    client,
+    proposals,
+    platforms,
+    designs,
+    // The bank summary only reaches financial viewers (§434); for anyone else "Not on file" would be wrong.
+    showBank: canViewClientFinancials,
+  });
 
   function openEdit() {
     setEditForm({
@@ -492,8 +499,13 @@ export function ClientDetail({ slug }: { slug: string }) {
         slackChannelId: editForm.slackChannelId || undefined,
         slackInternalChannelId: editForm.slackInternalChannelId || undefined,
         slackExternalChannelId: editForm.slackExternalChannelId || undefined,
-        retainerDays: editForm.retainerDays.trim() === "" ? null : Number(editForm.retainerDays),
-        retainerDaysUsed: editForm.retainerDaysUsed.trim() === "" ? null : Number(editForm.retainerDaysUsed),
+        // Only someone shown the retainer sends it back (§434); the server drops it from anyone else.
+        ...(canViewClientFinancials
+          ? {
+              retainerDays: editForm.retainerDays.trim() === "" ? null : Number(editForm.retainerDays),
+              retainerDaysUsed: editForm.retainerDaysUsed.trim() === "" ? null : Number(editForm.retainerDaysUsed),
+            }
+          : {}),
         engagementType: editForm.engagementType === "" ? null : editForm.engagementType,
         endDate: editForm.endDate.trim() === "" ? null : editForm.endDate,
       });
@@ -2966,12 +2978,12 @@ function formatSlackText(text: string): string {
       .replace(/<!channel>/g, "@channel")
       .replace(/<!here>/g, "@here")
       .replace(/<!everyone>/g, "@everyone")
-      // HTML entities
-      .replace(/&amp;/g, "&")
+      // HTML entities, `&amp;` last so `&amp;lt;` stays the text `&lt;` (§435)
       .replace(/&lt;/g, "<")
       .replace(/&gt;/g, ">")
       .replace(/&quot;/g, '"')
       .replace(/&#039;/g, "'")
+      .replace(/&amp;/g, "&")
       // Slack bold *text* → keep readable as-is (strip asterisks)
       .replace(/\*([^*\n]+)\*/g, "$1")
       // Slack italic _text_
@@ -3712,7 +3724,7 @@ function ClientEditModal({
   /** Admin+: connecting a client's tools writes to their whole board. */
   canManageIntegrations?: boolean;
 }) {
-  const { canManageCode } = usePermissions();
+  const { canManageCode, canViewClientFinancials } = usePermissions();
   const sections = EDIT_SECTIONS.filter((s) => s.id !== "integrations" || canManageIntegrations);
   const [channels, setChannels] = useState<SlackAvailableChannel[]>([]);
   const [loadingChannels, setLoadingChannels] = useState(false);
@@ -3887,6 +3899,8 @@ function ClientEditModal({
                 </label>
               </div>
 
+              {/* Financial viewers only (§434): anyone else is sent no retainer, so the switch would read off. */}
+              {canViewClientFinancials ? (
               <div className="mt-6 border-t border-[var(--border-2)] pt-5">
                 <div className="flex items-start justify-between gap-4">
                   <div>
@@ -3924,6 +3938,7 @@ function ClientEditModal({
                   </div>
                 ) : null}
               </div>
+              ) : null}
             </div>
           ) : null}
 
@@ -4086,7 +4101,8 @@ function buildActivationChecklist({
   proposals,
   platforms,
   designs,
-}: Pick<ClientDetailRecord, "client" | "proposals" | "platforms" | "designs">): ActivationChecklist {
+  showBank,
+}: Pick<ClientDetailRecord, "client" | "proposals" | "platforms" | "designs"> & { showBank: boolean }): ActivationChecklist {
   const acceptedProposal = proposals.find(
     (document) => document.documentType === "PROPOSAL" && document.status === "ACCEPTED",
   );
@@ -4153,15 +4169,19 @@ function buildActivationChecklist({
         ? "At least one workspace, channel, platform, or design link exists."
         : "No delivery workspace, channel, platform, or design link yet.",
     },
-    {
-      id: "bank",
-      label: "Bank details",
-      complete: Boolean(client.bank?.onFile),
-      required: false,
-      detail: client.bank?.onFile
-        ? `Bank details on file${client.bank.accountNumberLast4 ? ` ending ${client.bank.accountNumberLast4}` : ""}.`
-        : "Not on file.",
-    },
+    ...(showBank
+      ? [
+          {
+            id: "bank",
+            label: "Bank details",
+            complete: Boolean(client.bank?.onFile),
+            required: false,
+            detail: client.bank?.onFile
+              ? `Bank details on file${client.bank.accountNumberLast4 ? ` ending ${client.bank.accountNumberLast4}` : ""}.`
+              : "Not on file.",
+          },
+        ]
+      : []),
   ];
 
   return {

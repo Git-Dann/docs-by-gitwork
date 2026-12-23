@@ -121,8 +121,14 @@ export const DEFAULT_AI_ANSWERS_CONFIG: AiAnswersConfig = {
 /** A domain as typed (`https://www.gitwork.co.uk/x`) → `gitwork.co.uk`. Null when it isn't one. */
 export function normaliseDomain(input: string): string | null {
   let v = input.trim().toLowerCase();
-  if (!v) return null;
-  v = v.replace(/^[a-z]+:\/\//, "").replace(/[/?#].*$/, "").replace(/:\d+$/, "").replace(/^www\./, "");
+  // A line break can never be part of a domain, and the old `/[/?#].*$/` could not cut past
+  // one, so such input was always refused; refusing it first lets the cut below be a plain,
+  // linear indexOf instead of a regex that backtracks on a run of `#` (§435).
+  if (!v || /[\n\r\u2028\u2029]/.test(v)) return null;
+  v = v.replace(/^[a-z]+:\/\//, "");
+  const cut = v.search(/[/?#]/);
+  if (cut >= 0) v = v.slice(0, cut);
+  v = v.replace(/:\d+$/, "").replace(/^www\./, "");
   return /^[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)+$/.test(v) ? v : null;
 }
 

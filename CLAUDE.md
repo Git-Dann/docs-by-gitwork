@@ -79,7 +79,7 @@ It serves two audiences simultaneously:
 |---|---|
 | GitHub repo | `Git-Dann/docs-by-gitwork` |
 | Production host | **Fasthosts VPS `194.164.127.222`** — Docker Compose (app + Postgres). See §23 |
-| Production branch | `main` — **auto-deploys to the VPS** via GitHub Actions (`deploy.yml`) on push, ~6 min. (Vercel retired Nov 2026) |
+| Production branch | `main` — **auto-deploys to the VPS** via GitHub Actions (`deploy.yml`) once the Checks workflow passes on the commit (§435), ~12 min of checks then ~6 min. (Vercel retired Nov 2026) |
 | Merge policy | **Squash-merge only** · merge & rebase-merge disabled · branches auto-delete on merge |
 | Production URL | `foundry.gitwork.co.uk` |
 | Vercel team | `dans-projects-7462374f` |
@@ -89,7 +89,7 @@ It serves two audiences simultaneously:
 
 ### Branch, merge & deploy workflow
 
-**`main` is the production branch — every push auto-deploys**, now to the **Fasthosts VPS** via
+**`main` is the production branch — every push auto-deploys once CI passes (§435)**, now to the **Fasthosts VPS** via
 GitHub Actions (`.github/workflows/deploy.yml`, ~6 min), not Vercel (§23). The squash-merge
 discipline below is still worth keeping for a clean, readable history:
 
@@ -1214,4 +1214,6 @@ be resolved by reading. Do not renumber either one.
 - **§429** — A Care email connector's mail servers must be public addresses
 - **§430** — A quality pass: forty-odd correctness fixes, CodeQL and Dependabot, and a README that describes Foundry
 - **§433** — A task on the Plan's Timeline opens a card: who's on it, and its acceptance criteria
+- **§434** — A client's bank summary only reaches people who can see money, and the client detail blanks money unless asked
+- **§435** — Deploys wait for CI, the route guard checks what it trusts, and the rest of the quality pass's list
 - **§437** — Production, CI and the engines move to Node 26 together, and the component tests run on it

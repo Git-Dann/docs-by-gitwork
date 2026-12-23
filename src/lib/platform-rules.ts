@@ -5,6 +5,7 @@
 
 import { WORKSPACE_MODULE_IDS } from "@/lib/workspace-modules";
 import type { PlatformBillingUpdate, PlatformWorkspace, PlatformWorkspacePage, PlatformWorkspaceUpdate } from "@/lib/platform-types";
+import { isLooseEmail } from "@/lib/linear-text";
 
 /**
  * Gitwork's own workspace. Mirrors DEFAULT_WORKSPACE_SLUG in src/server/proposals.ts,
@@ -222,7 +223,7 @@ export function planNewBusiness(input: NewBusinessInput): { name: string; slug: 
   const name = (input.name ?? "").trim().replace(/\s+/g, " ");
   if (name.length < 2 || name.length > 80) throw new PlatformInputError("Give the business a name of 2 to 80 characters.");
   const ownerEmail = (input.ownerEmail ?? "").trim().toLowerCase();
-  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(ownerEmail)) throw new PlatformInputError("Enter the owner's email address.");
+  if (!isLooseEmail(ownerEmail)) throw new PlatformInputError("Enter the owner's email address.");
   const ownerName = (input.ownerName ?? "").trim().slice(0, 120) || null;
   return { name, slug: businessSlug(name), ownerName, ownerEmail };
 }

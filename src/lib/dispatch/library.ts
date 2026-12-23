@@ -1,3 +1,5 @@
+import { trimChars } from "@/lib/linear-text";
+
 /**
  * Dispatch's library (§245): files a Super Admin uploads in Dispatch → Knowledge base so Dispatch
  * can read them. Dan, 9 Dec 2026, from a Figma reference: "a UI similar to this, where we can
@@ -179,7 +181,7 @@ export function searchWords(query: string): string[] {
   const words = query
     .toLowerCase()
     .split(/[^a-z0-9£$€%.'-]+/i)
-    .map((w) => w.replace(/^[.'-]+|[.'-]+$/g, ""))
+    .map((w) => trimChars(w, ".'-"))
     .filter((w) => w.length >= 2 && !STOP.has(w));
   return [...new Set(words)].slice(0, 8);
 }

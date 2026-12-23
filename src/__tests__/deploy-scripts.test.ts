@@ -5,7 +5,7 @@
  */
 import { createHash } from "node:crypto";
 import { spawnSync } from "node:child_process";
-import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -176,7 +176,7 @@ describe("run-cron.sh", () => {
       `#!/usr/bin/env bash\necho "$@" > "${dir}/argv"\ncat > "${dir}/stdin"\nprintf '{"ok":true}\\n%s' "${code}"\n`,
     );
     chmodSync(join(bin, "curl"), 0o755);
-    return { PATH: `${bin}:${process.env.PATH}`, FOUNDRY_ENV_FILE: envFile };
+    return { PATH: `${bin}:${process.env.PATH}`, FOUNDRY_ENV_FILE: envFile, FOUNDRY_CRON_LOG: join(dir, "cron.log") };
   }
 
   it("calls the job with the secret from .env, never on the command line", () => {
@@ -202,6 +202,19 @@ describe("run-cron.sh", () => {
     writeFileSync(env, "OTHER=1\n");
     expect(run(RUN_CRON, ["jobs"], cronEnv(env)).status).toBe(3);
     expect(run(RUN_CRON, ["../../etc"], cronEnv(env)).status).toBe(2);
+  });
+
+  it("rotates the shared log past 20 MB, and leaves a small one alone (§435)", () => {
+    const env = join(dir, ".env");
+    writeFileSync(env, "CRON_SECRET=x\n");
+    const log = join(dir, "cron.log");
+    writeFileSync(log, "small\n");
+    expect(run(RUN_CRON, ["jobs"], cronEnv(env)).status).toBe(0);
+    expect(existsSync(`${log}.1`)).toBe(false);
+    writeFileSync(log, Buffer.alloc(21 * 1024 * 1024, 120));
+    expect(run(RUN_CRON, ["jobs"], cronEnv(env)).status).toBe(0);
+    expect(existsSync(log)).toBe(false);
+    expect(statSync(`${log}.1`).size).toBeGreaterThan(20 * 1024 * 1024);
   });
 
   it("takes one key=value query for a one-off run (Scribe's catch-up, §218), and nothing else", () => {

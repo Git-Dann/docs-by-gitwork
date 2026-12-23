@@ -97,3 +97,15 @@ export function getDocusealBlocksMeta(
     return { role, sigVarName, dateVarName, sigTag, dateTag };
   });
 }
+
+/**
+ * A placeholder signatory address at example.com (or a subdomain of it), which DocuSeal can't
+ * send to. Matched on the domain after the `@` (§435): the old `email.includes("example.com")`
+ * also caught real people at `myexample.com` or `example.company.co`, swapping their address
+ * for the sender's or refusing to send.
+ */
+export function isExampleEmail(email: string): boolean {
+  const at = email.lastIndexOf("@");
+  const domain = (at === -1 ? email : email.slice(at + 1)).trim().toLowerCase();
+  return domain === "example.com" || domain.endsWith(".example.com");
+}

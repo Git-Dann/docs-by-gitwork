@@ -4,6 +4,7 @@ import { sendWorkspaceEmail } from "@/server/email";
 import { diffReports } from "@/server/code-health/trend";
 import { renderWeeklyDigestEmail } from "@/server/pulse-lite/report-email";
 import type { CodeHealthReport } from "@/types/code-health";
+import { isLooseEmail } from "@/lib/linear-text";
 
 /**
  * The weekly summary email for a monitored project. Rides on the monitor's own
@@ -16,7 +17,6 @@ import type { CodeHealthReport } from "@/types/code-health";
 /** A week, less a margin so a daily 05:00 run never slides to day 8. */
 export const DIGEST_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000 - 3 * 60 * 60 * 1000;
 export const MAX_DIGEST_RECIPIENTS = 10;
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 export function parseDigestEmails(raw: unknown): string[] {
   if (!Array.isArray(raw)) return [];
@@ -24,7 +24,7 @@ export function parseDigestEmails(raw: unknown): string[] {
   for (const v of raw) {
     if (typeof v !== "string") continue;
     const e = v.trim().toLowerCase();
-    if (EMAIL.test(e)) seen.add(e);
+    if (isLooseEmail(e)) seen.add(e);
   }
   return [...seen].slice(0, MAX_DIGEST_RECIPIENTS);
 }

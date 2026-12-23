@@ -15,7 +15,7 @@ import { enableDocumentShare } from "@/server/documents";
 import { launchHeadlessBrowser } from "@/server/headless-browser";
 import { createSignatureRequest, revokeSignatureRequest } from "@/server/signatures";
 import { assertCan, canShareDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
-import { getDocusealBlocksMeta } from "@/lib/docuseal-block-meta";
+import { getDocusealBlocksMeta, isExampleEmail } from "@/lib/docuseal-block-meta";
 import { computeSectionsHash } from "@/lib/docuseal-sections-hash";
 import type { ProposalSection, SignatureBlockItem } from "@/types/proposal";
 import { requireDocumentInWorkspace } from "@/server/documents-scope";
@@ -113,7 +113,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
 
       // Smart email resolution
       let email = block.signatoryEmail?.trim();
-      if (!email || email.includes("example.com") || email.startsWith("{{") || email.startsWith("[")) {
+      if (!email || isExampleEmail(email) || email.startsWith("{{") || email.startsWith("[")) {
         if (isGitwork) {
           email = user?.email || "legal@gitwork.tech";
         } else {
@@ -141,7 +141,7 @@ export async function POST(request: NextRequest, context: RouteContext) {
         );
       }
       if (
-        s.email.includes("example.com") ||
+        isExampleEmail(s.email) ||
         s.email.endsWith("@client.com") ||
         s.email.startsWith("{{")
       ) {
