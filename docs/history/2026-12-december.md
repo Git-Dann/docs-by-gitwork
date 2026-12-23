@@ -9160,6 +9160,16 @@ that aren't there. One found means one rewrite that lists the words to drop; one
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
 
+## §466 — Pages check who's asking themselves, like the API does
+
+`null` from `getEffectiveUserOrNull` means "a trusted key" in an API route, because the middleware has
+checked one. A page has no such check, so there it only means nobody is signed in. The five pages that
+load data on the server (`docs/[id]`, `docs/press/[id]`, the Pulse report, a client's wiki, `pulse/new`)
+now use `pageUser()` (`src/server/auth/page-user.ts`) and load nothing without someone. Link previews
+still get the title and image. The middleware drops incoming identity headers on every path, not just
+`/api`. `page-identity.test.ts` covers both, and fails if a page under `/app` calls
+`getEffectiveUserOrNull` or `workspaceIdForRequest` directly.
+
 ## §447 — Jira is two-way: a change made in Foundry is made in Jira
 
 Editing a linked card's title, description, status, priority or due date in Foundry now changes the
