@@ -236,17 +236,18 @@ const nextConfig: NextConfig = {
       // covers older browsers. The app itself is never meant to be framed.
       { key: "X-Frame-Options", value: "SAMEORIGIN" },
       { key: "Content-Security-Policy", value: "frame-ancestors 'self';" },
-      // A full content policy, in REPORT-ONLY mode (§435): it blocks nothing, and a browser's
-      // console names anything that breaks it. Broad on purpose for a first step (inline
-      // scripts, https: sources), with the parts that are safe to hold tight already tight:
-      // no plugins, no <base> hijack, forms post only to us or https. Watch the console across
-      // the app for a while, narrow the https: sources to the hosts actually used, then move it
-      // to Content-Security-Policy. There is no staging to prove an enforced policy on (§2).
+      // A full content policy, in REPORT-ONLY mode (§435, §438): it blocks nothing. Browsers post
+      // what it WOULD block to /api/csp-report, which logs one trimmed line each
+      // (`docker logs foundry | grep csp-violation`). Scripts are already narrowed to what the
+      // app loads (itself, inline bootstrap, Cloudflare Turnstile), with no eval: a report will
+      // show if anything still needs it. Pictures, frames, fonts and connections stay broad until
+      // the reports say which hosts are used. Then enforce it as Content-Security-Policy; there
+      // is no staging to prove an enforced policy on (§2).
       {
         key: "Content-Security-Policy-Report-Only",
         value: [
           "default-src 'self'",
-          "script-src 'self' 'unsafe-inline' 'unsafe-eval' https:",
+          "script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com",
           "style-src 'self' 'unsafe-inline' https:",
           "img-src 'self' data: blob: https:",
           "font-src 'self' data: https:",
@@ -257,8 +258,12 @@ const nextConfig: NextConfig = {
           "object-src 'none'",
           "base-uri 'self'",
           "form-action 'self' https:",
+          "report-uri /api/csp-report",
+          "report-to csp",
         ].join("; "),
       },
+      // The Reporting API's name for that endpoint (report-to above); report-uri covers the rest.
+      { key: "Reporting-Endpoints", value: 'csp="/api/csp-report"' },
       // Drop features the web app doesn't use (native iOS handles device capture).
       { key: "Permissions-Policy", value: "geolocation=(), microphone=()" },
       // Cross-origin isolation. COOP severs the opener relationship so a malicious
