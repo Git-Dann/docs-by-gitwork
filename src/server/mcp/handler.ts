@@ -4099,7 +4099,9 @@ const TOOLS: ToolDef[] = [
     handler: async (user, args) => {
       const parsed = getClientSchema.parse(args);
       const resolved = await resolveClient(user, parsed.client);
-      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug, user);
+      const detail = await getDerivedClientDetail(user.workspaceId, resolved.slug, user, {
+        includeFinancials: canViewClientFinancials(user),
+      });
       if (!detail) return textResult({ error: "Client not found." }, "Client not found.");
       const c = detail.client;
       // Same rule as Portal: Off Bench (pro bono) devs aren't on the client's team.
