@@ -1227,3 +1227,4 @@ be resolved by reading. Do not renumber either one.
 - **§440** — The public timeline share and RoundUp open a task's card too
 - **§443** — The Foundry OS phone sends its own transcript, and `GET today` feeds its home screen
 - **§444** — Social: a LinkedIn planner for each person, with images and carousels
+- **§445** — Integrations: any tool, matched to the board, and an AI that reads links

@@ -1,21 +1,26 @@
 "use client";
 
 /**
- * The Portal client page's Integrations card (CLAUDE.md §193, docs/jira-sync-plan.md): connect the
- * client's own Jira through a link they open, then watch the sync. Admin+ only; the API enforces it.
- * Beside Projects it FILLS the row height Projects sets and scrolls inside, so it can never grow the
- * row (§129.1, §193.1).
+ * The Integrations card, on the Portal client page and in Edit client (CLAUDE.md §193, §394,
+ * §445): the client's tools feeding this board. Admin+ only; the API enforces it. Beside Projects
+ * it FILLS the row height Projects sets and scrolls inside, so it can never grow the row (§129.1,
+ * §193.1); on its own or on a phone it stops at 420px and scrolls too. A tool shows by its own logo and what it is connected to; nothing here is written
+ * for one tool.
  */
 
 import { useState } from "react";
-import { ArrowPathIcon, LinkIcon } from "@heroicons/react/24/outline";
+import { ArrowPathIcon, PlusIcon } from "@heroicons/react/24/outline";
 import { cn, formatRelative } from "@/lib/format";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 import { Pager } from "@/components/ui/pager";
 import { useToast } from "@/components/ui/toast";
-import { useClientIntegrations, useCreateJiraConnectLink, useDisconnectIntegration, useSyncIntegration } from "@/hooks/use-integrations";
-import type { IntegrationConnectionDTO, IntegrationStatusId } from "@/types/integrations";
+import { AddIntegrationDialog } from "@/components/integrations/add-integration-dialog";
+import { IntegrationReviewsDialog } from "@/components/integrations/integration-reviews-dialog";
+import { ProviderMark } from "@/components/integrations/provider-mark";
+import { useAddIntegration, useClientIntegrations, useDisconnectIntegration, useRemoveIntegration, useSyncIntegration } from "@/hooks/use-integrations";
+import { runsOnSchedule, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import type { IntegrationConnectionDTO, IntegrationStatusId, IntegrationSyncStats } from "@/types/integrations";
 
 const MONO = { fontFamily: "var(--font-mono)" } as const;
 /** Same page size as Projects beside it, through the shared Pager. */
@@ -28,85 +33,82 @@ const STATUS: Record<IntegrationStatusId, { label: string; tone: string; dot: st
   DISCONNECTED: { label: "Disconnected", tone: "text-[var(--text-4)]", dot: "bg-[var(--text-4)]" },
 };
 
-function syncSummary(c: IntegrationConnectionDTO): string {
-  if (c.syncing) return "Syncing now…";
-  if (!c.lastSyncedAt) return c.status === "CONNECTED" ? "First sync starting" : "Not synced yet";
-  const s = c.lastSyncStats;
-  const parts = [`Synced ${formatRelative(c.lastSyncedAt)}`];
-  if (s) {
-    if (s.created) parts.push(`${s.created} new`);
-    if (s.updated) parts.push(`${s.updated} updated`);
-    if (s.partial) parts.push("more to come");
-  }
+/** What a run did, in a few words. */
+export function runSummary(s: Partial<IntegrationSyncStats> | null | undefined): string {
+  const parts = [s?.created && `${s.created} new`, s?.matched && `${s.matched} matched`, s?.updated && `${s.updated} updated`, s?.toReview && `${s.toReview} to review`].filter(Boolean);
   return parts.join(" · ");
 }
 
-function ConnectLinkBox({ url, onCopied }: { url: string; onCopied: () => void }) {
-  return (
-    <div className="mt-3 rounded-[8px] border border-[var(--border-1)] bg-[var(--surface-1)] p-3">
-      <p className="text-[12px] text-[var(--text-3)]">
-        Send this to the client&apos;s Jira admin. They approve access and pick their project; it takes a couple of minutes.
-        It works for 14 days.
-      </p>
-      <div className="mt-2 flex flex-col gap-2 sm:flex-row sm:items-center">
-        <input readOnly value={url} className="app-input min-w-0 flex-1 px-3 text-[12px]" aria-label="Connect link" onFocus={(e) => e.currentTarget.select()} />
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          onClick={() => {
-            void navigator.clipboard?.writeText(url).then(onCopied, () => undefined);
-          }}
-        >
-          Copy link
-        </Button>
-      </div>
-    </div>
-  );
+export function connectionName(c: Pick<IntegrationConnectionDTO, "scopeName">): string {
+  return c.scopeName ?? "New connection";
 }
 
-function JiraRow({ slug, c, onNewLink, newLinkPending }: { slug: string; c: IntegrationConnectionDTO; onNewLink: () => void; newLinkPending: boolean }) {
+function syncLine(c: IntegrationConnectionDTO): string {
+  const reads = !runsOnSchedule(c.provider);
+  if (c.syncing) return reads ? "Reading now…" : "Syncing now…";
+  if (!c.lastSyncedAt) return c.status === "CONNECTED" && !c.lastSyncError && !reads ? "First sync starting" : reads ? "Not read yet" : "Not synced yet";
+  // Not "to review": that was true when it ran, and the Review button has the count now.
+  return [`${reads ? "Read" : "Synced"} ${formatRelative(c.lastSyncedAt)}`, runSummary({ ...c.lastSyncStats, toReview: 0 }), c.lastSyncStats?.partial && "more to come"].filter(Boolean).join(" · ");
+}
+
+function ConnectionRow({ slug, c, onRelink, relinking, onReview }: { slug: string; c: IntegrationConnectionDTO; onRelink: () => void; relinking: boolean; onReview: () => void }) {
   const sync = useSyncIntegration(slug);
   const disconnect = useDisconnectIntegration(slug);
+  const remove = useRemoveIntegration(slug);
   const { success, error } = useToast();
   const st = STATUS[c.status];
+  const name = connectionName(c);
+  const live = c.status === "CONNECTED";
+  const reads = !runsOnSchedule(c.provider);
+  // Nothing to switch off: it never went live, or already is, or it's a one-off read.
+  const removable = c.status === "DISCONNECTED" || reads || (c.status === "PENDING" && !c.scopeKey);
+  const note = c.lastSyncError ?? c.lastSyncStats?.notes?.[0] ?? null;
+  const failed = (what: string) => (e: unknown) => error(what, e instanceof Error ? e.message : undefined);
 
   return (
     <li className="grid gap-3 px-4 py-3.5 @2xl:grid-cols-[minmax(0,1.4fr)_minmax(0,1fr)_auto] @2xl:items-center" data-integration-row>
-      <div className="min-w-0">
-        <p className="flex items-center gap-2 text-[14px] font-medium text-[var(--text-1)]">
-          Jira
-          {c.scopeName ? (
-            <span className="truncate text-[var(--text-2)]" title={c.scopeName}>
-              · {c.scopeName}
-              {c.scopeKey ? <span className="text-[var(--text-4)]"> ({c.scopeKey})</span> : null}
+      <div className="flex min-w-0 items-start gap-3">
+        <ProviderMark provider={c.provider} />
+        <div className="min-w-0">
+          <p className="truncate text-[14px] font-medium text-[var(--text-1)]" title={name}>
+            {name}
+          </p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--text-4)]">
+            <span className={cn("inline-flex items-center gap-1.5 uppercase tracking-[0.08em]", st.tone)} style={MONO}>
+              <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} aria-hidden />
+              {st.label}
             </span>
-          ) : null}
-        </p>
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-2 text-[11px] text-[var(--text-4)]">
-          <span className={cn("inline-flex items-center gap-1.5 uppercase tracking-[0.08em]", st.tone)} style={MONO}>
-            <span className={cn("h-1.5 w-1.5 rounded-full", st.dot)} aria-hidden />
-            {st.label}
-          </span>
-          {c.siteUrl ? (
-            <a href={c.siteUrl} target="_blank" rel="noreferrer" className="truncate hover:underline">
-              {c.siteName ?? c.siteUrl}
-            </a>
-          ) : null}
-          {c.connectedByName ? <span>approved by {c.connectedByName}</span> : null}
-        </p>
+            {c.siteUrl ? (
+              <a href={c.siteUrl} target="_blank" rel="noreferrer" className="truncate hover:underline">
+                {c.siteName ?? "Open"}
+              </a>
+            ) : c.siteName ? (
+              <span className="truncate">{c.siteName}</span>
+            ) : null}
+            {c.connectedByName ? <span>by {c.connectedByName}</span> : null}
+          </p>
+        </div>
       </div>
       <div className="min-w-0 text-[12px] text-[var(--text-3)]">
-        <p>{syncSummary(c)}</p>
-        {c.linkedCount ? <p className="text-[var(--text-4)]">{c.linkedCount} tasks linked</p> : null}
-        {c.lastSyncError ? (
-          <p className="mt-1 text-[var(--danger-500)]" title={c.lastSyncError}>
-            {c.lastSyncError.length > 140 ? `${c.lastSyncError.slice(0, 140)}…` : c.lastSyncError}
+        <p>{syncLine(c)}</p>
+        {c.linkedCount ? (
+          <p className="text-[var(--text-4)]">
+            {c.linkedCount} {c.linkedCount === 1 ? "card" : "cards"} linked
+          </p>
+        ) : null}
+        {note ? (
+          <p className={cn("mt-1 line-clamp-3 [overflow-wrap:anywhere]", c.lastSyncError ? "text-[var(--danger-500)]" : "text-[var(--text-4)]")} title={note}>
+            {note}
           </p>
         ) : null}
       </div>
       <div className="flex flex-wrap items-center gap-2 @2xl:justify-end">
-        {c.status === "CONNECTED" ? (
+        {c.reviewCount ? (
+          <Button type="button" variant="primary" size="xs" onClick={onReview}>
+            Review {c.reviewCount}
+          </Button>
+        ) : null}
+        {live ? (
           <Button
             type="button"
             variant="secondary"
@@ -114,33 +116,33 @@ function JiraRow({ slug, c, onNewLink, newLinkPending }: { slug: string; c: Inte
             loading={sync.isPending}
             disabled={c.syncing}
             leadingIcon={<ArrowPathIcon className="h-3.5 w-3.5" />}
-            onClick={() =>
-              sync.mutate(c.id, {
-                onSuccess: (r) => success("Jira synced", `${r.stats.created} new, ${r.stats.updated} updated`),
-                onError: (e) => error("Couldn't sync Jira", e instanceof Error ? e.message : undefined),
-              })
+            onClick={() => sync.mutate(c.id, { onSuccess: (r) => success(reads ? "Read" : "Synced", runSummary(r.stats) || "Nothing new"), onError: failed(reads ? "Couldn't read it" : "Couldn't sync") })}
+          >
+            {reads ? "Read again" : "Sync now"}
+          </Button>
+        ) : null}
+        {usesConnectLink(c.provider) ? (
+          <Button type="button" variant="secondary" size="xs" loading={relinking} onClick={onRelink}>
+            {live ? "Reconnect" : "New link"}
+          </Button>
+        ) : null}
+        <Button
+          type="button"
+          variant="tertiary"
+          size="xs"
+          loading={disconnect.isPending || remove.isPending}
+          onClick={() => {
+            if (removable) {
+              if (!window.confirm(`Remove ${name}? Cards already on the board stay, but they won't be linked any more.`)) return;
+              remove.mutate(c.id, { onError: failed("Couldn't remove it") });
+            } else {
+              if (!window.confirm(`Disconnect ${name}? Syncing stops and its key is deleted. Cards already on the board stay, and connecting it again carries on from here.`)) return;
+              disconnect.mutate(c.id, { onError: failed("Couldn't disconnect") });
             }
-          >
-            Sync now
-          </Button>
-        ) : null}
-        <Button type="button" variant="secondary" size="xs" loading={newLinkPending} leadingIcon={<LinkIcon className="h-3.5 w-3.5" />} onClick={onNewLink}>
-          {c.status === "CONNECTED" ? "Reconnect link" : "New link"}
+          }}
+        >
+          {removable ? "Remove" : "Disconnect"}
         </Button>
-        {c.status !== "DISCONNECTED" ? (
-          <Button
-            type="button"
-            variant="tertiary"
-            size="xs"
-            loading={disconnect.isPending}
-            onClick={() => {
-              if (!window.confirm("Disconnect Jira? Syncing stops. Tasks already on the board stay, and reconnecting later won't duplicate them.")) return;
-              disconnect.mutate(c.id, { onError: (e) => error("Couldn't disconnect", e instanceof Error ? e.message : undefined) });
-            }}
-          >
-            Disconnect
-          </Button>
-        ) : null}
       </div>
     </li>
   );
@@ -148,18 +150,32 @@ function JiraRow({ slug, c, onNewLink, newLinkPending }: { slug: string; c: Inte
 
 export function ClientIntegrationsCard({ number, slug }: { number: string; slug: string }) {
   const q = useClientIntegrations(slug);
-  const create = useCreateJiraConnectLink(slug);
+  const relink = useAddIntegration(slug);
+  const collect = useSyncIntegration(slug);
   const { success, error } = useToast();
-  const [link, setLink] = useState<string | null>(null);
-  const connections = q.data?.connections ?? [];
-  const jira = connections.find((c) => c.provider === "JIRA") ?? null;
+  const [adding, setAdding] = useState(false);
+  const [link, setLink] = useState<{ provider: IntegrationProviderId; url: string } | null>(null);
+  const [reviewing, setReviewing] = useState<{ id: string; name: string } | null>(null);
   const [page, setPage] = useState(0);
+  const connections = q.data?.connections ?? [];
   const current = Math.min(page, Math.max(0, Math.ceil(connections.length / INTEGRATIONS_PAGE_SIZE) - 1));
 
-  function newLink() {
-    create.mutate(undefined, {
-      onSuccess: (r) => setLink(r.connectUrl),
-      onError: (e) => error("Couldn't make a connect link", e instanceof Error ? e.message : undefined),
+  function newLink(c: IntegrationConnectionDTO) {
+    if (c.provider === "AI") return;
+    relink.mutate(
+      { provider: c.provider, connectionId: c.id },
+      {
+        onSuccess: (r) => r.connectUrl && setLink({ provider: c.provider, url: r.connectUrl }),
+        onError: (e) => error("Couldn't make a link", e instanceof Error ? e.message : undefined),
+      },
+    );
+  }
+
+  function runCollector(id: string) {
+    success("Reading", "This can take a minute. What it finds waits here for you to check.");
+    collect.mutate(id, {
+      onSuccess: (r) => success("Finished reading", runSummary(r.stats) || "It didn't find any work in there"),
+      onError: (e) => error("Couldn't read it", e instanceof Error ? e.message : undefined),
     });
   }
 
@@ -177,9 +193,9 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
             "INTEGRATIONS"
           )}
         </span>
-        {!jira && q.data ? (
-          <Button type="button" variant="secondary" size="xs" loading={create.isPending} disabled={!q.data.jiraConfigured} onClick={newLink}>
-            Connect Jira
+        {q.data ? (
+          <Button type="button" variant="secondary" size="xs" leadingIcon={<PlusIcon className="h-3.5 w-3.5" />} onClick={() => setAdding(true)}>
+            Add
           </Button>
         ) : null}
       </div>
@@ -196,14 +212,20 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
           </button>
         </p>
       ) : (
-        <div className="min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
+        <div className="max-h-[420px] min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-pair-body>
           {connections.length ? (
             <>
               <ul className="divide-y divide-[var(--border-1)]">
-                {connections.slice(current * INTEGRATIONS_PAGE_SIZE, (current + 1) * INTEGRATIONS_PAGE_SIZE).map((c) =>
-                  // One row component per provider; Jira is the only one so far.
-                  c.provider === "JIRA" ? <JiraRow key={c.id} slug={slug} c={c} onNewLink={newLink} newLinkPending={create.isPending} /> : null,
-                )}
+                {connections.slice(current * INTEGRATIONS_PAGE_SIZE, (current + 1) * INTEGRATIONS_PAGE_SIZE).map((c) => (
+                  <ConnectionRow
+                    key={c.id}
+                    slug={slug}
+                    c={c}
+                    onRelink={() => newLink(c)}
+                    relinking={relink.isPending && relink.variables?.provider !== "AI" && relink.variables?.connectionId === c.id}
+                    onReview={() => setReviewing({ id: c.id, name: connectionName(c) })}
+                  />
+                ))}
               </ul>
               {connections.length > INTEGRATIONS_PAGE_SIZE ? (
                 <div className="border-t border-[var(--border-1)] px-4 py-1.5">
@@ -212,26 +234,21 @@ export function ClientIntegrationsCard({ number, slug }: { number: string; slug:
               ) : null}
             </>
           ) : (
-            <p className="px-4 py-5 text-sm text-[var(--text-3)]">
-              {q.data.jiraConfigured
-                ? "Connect the client's own Jira and their issues appear on this board, kept up to date."
-                : "Jira isn't set up on this server yet: the Atlassian app's keys are missing."}
-            </p>
+            <p className="px-4 py-5 text-sm text-[var(--text-3)]">Connect the client&apos;s own tools and their work appears on this board, matched to what&apos;s already here and kept up to date.</p>
           )}
-          {link ? (
-            <div className="px-4 pb-4">
-              <ConnectLinkBox url={link} onCopied={() => success("Link copied")} />
-            </div>
-          ) : null}
         </div>
       )}
 
       {/* Pinned to the foot, like the Projects footnote beside it, so the two cards end level. */}
-      {q.data?.jiraConfigured ? (
+      {q.data ? (
         <p className="mt-auto border-t border-[var(--border-1)] px-4 py-2.5 text-[11px] text-[var(--text-4)]">
           Connected tools sync every 5 minutes. When both sides change the same thing, the client&apos;s tool wins.
         </p>
       ) : null}
+
+      {adding && q.data ? <AddIntegrationDialog slug={slug} providers={q.data.providers} onClose={() => setAdding(false)} onCollector={runCollector} /> : null}
+      {link ? <AddIntegrationDialog slug={slug} providers={[]} relink={link} onClose={() => setLink(null)} onCollector={runCollector} /> : null}
+      {reviewing ? <IntegrationReviewsDialog slug={slug} connectionId={reviewing.id} name={reviewing.name} onClose={() => setReviewing(null)} /> : null}
     </section>
   );
 }

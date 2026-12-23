@@ -3,6 +3,7 @@ import { KEY_DATE_LIMITS, isRealDay } from "@/lib/wiki-board-key-dates";
 import { SUITE_TEMPLATE_IDS } from "@/lib/press-suite";
 import { SuiteItemsSchema } from "@/lib/press-billing";
 import { z } from "zod";
+import { COLLECT_LIMITS } from "@/lib/integrations/collect";
 import { RELEASE_LIMITS, safeReleaseDocUrl } from "@/lib/tasks/releases";
 import { PROJECT_LIMITS, PROJECT_STATUSES } from "@/lib/project-budget";
 import {
@@ -2966,18 +2967,43 @@ export const teamTextPagePatchSchema = z
   .refine((b) => b.title !== undefined || b.content !== undefined || b.teamOnly !== undefined, "Nothing to change");
 
 // ── Integrations (src/server/integrations/, CLAUDE.md §193) ─────────────────
-/** Make (or refresh) a client's connect link. Only Jira exists so far. */
-export const integrationCreateSchema = z.object({ provider: z.literal("JIRA") }).strict();
-/** The client picks the project on their connect link. Ids and keys come from Jira's own list. */
-export const integrationConnectProjectSchema = z
+const connectionRef = z.string().trim().min(1).max(100);
+/** Make a client's connect link, or a fresh one for a connection that's there. */
+const integrationLinkSchema = z
+  .object({ provider: z.enum(["JIRA", "LINEAR", "GITHUB", "TRELLO", "ASANA", "CLICKUP", "FEED"]), connectionId: connectionRef.optional() })
+  .strict();
+/** Set up the AI collector (§445). */
+export const integrationCollectorSchema = z
   .object({
-    siteId: z.string().trim().min(1, "Choose a Jira site.").max(100),
-    projectKey: z
-      .string()
-      .trim()
-      .min(1, "Choose a project.")
-      .max(100)
-      .regex(/^[A-Za-z][A-Za-z0-9_]*$/, "That isn't a Jira project key."),
+    provider: z.literal("AI"),
+    name: z.string().trim().max(120, "Keep the name under 120 characters.").optional(),
+    links: z.array(z.string().trim().min(1).max(2000)).max(COLLECT_LIMITS.links, `Add up to ${COLLECT_LIMITS.links} links.`).default([]),
+    text: z.string().max(COLLECT_LIMITS.text, `Paste up to ${COLLECT_LIMITS.text.toLocaleString("en-GB")} characters.`).optional(),
+    brief: z.string().trim().max(COLLECT_LIMITS.brief, `Keep it under ${COLLECT_LIMITS.brief} characters.`).optional(),
+  })
+  .strict();
+export const integrationCreateSchema = z.discriminatedUnion("provider", [integrationLinkSchema, integrationCollectorSchema]);
+/** The keys a client pastes on their connect link. Which ones are needed is the provider's (readCredentialFields). */
+export const integrationCredentialsSchema = z
+  .object({ fields: z.record(z.string().max(40), z.string().max(4000, "That's too long to be a key.")).refine((f) => Object.keys(f).length <= 10, "Too many fields.") })
+  .strict();
+/** What the client picks on their connect link. Both ids come from the tool's own list. */
+export const integrationScopeSchema = z
+  .object({ groupId: z.string().trim().min(1, "Choose one.").max(300), scopeId: z.string().trim().min(1, "Choose one.").max(300) })
+  .strict();
+const reviewId = z.string().trim().min(1).max(100);
+export const integrationDecisionsSchema = z
+  .object({
+    decisions: z
+      .array(
+        z.discriminatedUnion("action", [
+          z.object({ id: reviewId, action: z.literal("link"), taskId: z.string().trim().min(1, "Choose the card to link it to.").max(100) }).strict(),
+          z.object({ id: reviewId, action: z.literal("create") }).strict(),
+          z.object({ id: reviewId, action: z.literal("skip") }).strict(),
+        ]),
+      )
+      .min(1, "Nothing to save.")
+      .max(100, "Up to 100 at a time."),
   })
   .strict();
 

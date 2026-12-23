@@ -99,7 +99,7 @@ Open world (openWorldHint true): 23 tools that reach outside Foundry, for exampl
 **Totals**
 
 ```
-277 tools: 101 read-only, 62 additive writes, 114 destructive writes; 23 open-world. A business sees only the tools for the parts of Foundry it uses.
+284 tools: 103 read-only, 65 additive writes, 116 destructive writes; 25 open-world. A business sees only the tools for the parts of Foundry it uses.
 ```
 *149 characters · limit: check the form*
 

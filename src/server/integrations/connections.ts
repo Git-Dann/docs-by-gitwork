@@ -1,33 +1,36 @@
 /**
- * Integration connections: made by a Gitwork admin, completed by the client through a connect
- * link (docs/jira-sync-plan.md, CLAUDE.md §193).
+ * Integration connections: made by an Admin, completed by the client through a connect link
+ * (docs/jira-sync-plan.md, CLAUDE.md §193, §445).
  *
- *   admin: "Connect Jira"  → a PENDING connection + a link /connect/<token> (14 days)
- *   client: opens the link → Atlassian's own approval screen → back to the link → picks a project
- *   → CONNECTED, and the first sync starts.
+ *   admin: Add → a tool     → a PENDING connection + a link /connect/<token> (14 days)
+ *   client: opens the link  → approves on the tool's own screen (OAuth), or pastes a key
+ *                           → picks what to sync → CONNECTED, and the first sync starts.
+ *
+ * The AI collector has no client side: the team gives it links or text and it is ready.
  *
  * The link token and the OAuth state are stored only as hashes. The state is also tied to the
  * browser that started it (an httpOnly cookie holding the link token), so a stolen callback URL
- * can't attach someone else's Jira to the connection.
+ * can't attach someone else's account to the connection.
  */
 
+import type { Prisma } from "@prisma/client";
 import { publicLinkUrl } from "@/lib/public-links";
 import { loadPublicHost } from "@/server/public-links";
 import { prisma } from "@/lib/prisma";
+import { PROVIDERS, providerInfo, usesConnectLink, type IntegrationProviderId } from "@/lib/integrations/providers";
+import { splitLinks } from "@/lib/integrations/collect";
 import { recordAuditEntry } from "@/server/audit-log";
+import { assertWithinRateLimit } from "@/server/rate-limit";
 import { hashToken, looksLikeToken, newToken } from "@/server/integrations/tokens";
-import { sealTokens } from "@/server/integrations/credentials";
-import { JiraApi, type JiraProject } from "@/server/integrations/jira/api";
-import {
-  exchangeJiraCode,
-  jiraAccessibleSites,
-  jiraAuthorizeUrl,
-  jiraOAuthConfigured,
-  type JiraSite,
-} from "@/server/integrations/jira/oauth";
-import type { IntegrationConnectionDTO, ConnectLinkView } from "@/types/integrations";
+import { openSecrets, sealSecrets, sealTokens } from "@/server/integrations/credentials";
+import { ADAPTERS } from "@/server/integrations/adapters";
+import type { ProviderScope, ProviderSource } from "@/server/integrations/adapters/types";
+import { appBase } from "@/server/integrations/urls";
+import { exchangeJiraCode, jiraAccessibleSites, jiraAuthorizeUrl, jiraOAuthConfigured, type JiraSite } from "@/server/integrations/jira/oauth";
+import type { ConnectLinkView, ConnectScopeGroup, IntegrationConnectionDTO, IntegrationProviderOption, IntegrationsResponse } from "@/types/integrations";
 
 export const CONNECT_LINK_DAYS = 14;
+export const MAX_CONNECTIONS_PER_CLIENT = 20;
 const STATE_MINUTES = 15;
 
 export class IntegrationError extends Error {
@@ -37,10 +40,6 @@ export class IntegrationError extends Error {
   ) {
     super(message);
   }
-}
-
-function appBase(): string {
-  return (process.env.NEXTAUTH_URL ?? "https://foundry.gitwork.co.uk").replace(/\/+$/, "");
 }
 
 export function connectUrl(token: string, host: string | null = null): string {
@@ -58,8 +57,7 @@ function parseSites(raw: unknown): JiraSite[] {
 
 type ConnectionRow = Awaited<ReturnType<typeof prisma.integrationConnection.findFirstOrThrow>>;
 
-export function toConnectionDTO(c: ConnectionRow, linkedCount: number): IntegrationConnectionDTO {
-  const stats = (c.lastSyncStats ?? null) as IntegrationConnectionDTO["lastSyncStats"];
+export function toConnectionDTO(c: ConnectionRow, linkedCount: number, reviewCount: number): IntegrationConnectionDTO {
   return {
     id: c.id,
     provider: c.provider,
@@ -73,81 +71,142 @@ export function toConnectionDTO(c: ConnectionRow, linkedCount: number): Integrat
     connectExpiresAt: c.connectExpiresAt?.toISOString() ?? null,
     lastSyncedAt: c.lastSyncedAt?.toISOString() ?? null,
     lastSyncError: c.lastSyncError,
-    lastSyncStats: stats,
+    lastSyncStats: (c.lastSyncStats ?? null) as IntegrationConnectionDTO["lastSyncStats"],
     syncing: Boolean(c.syncLockedUntil && c.syncLockedUntil > new Date()),
     linkedCount,
+    reviewCount,
     createdAt: c.createdAt.toISOString(),
   };
 }
 
+async function toDTO(row: ConnectionRow): Promise<IntegrationConnectionDTO> {
+  const [linked, waiting] = await Promise.all([
+    prisma.integrationLink.count({ where: { connectionId: row.id } }),
+    prisma.integrationReview.count({ where: { connectionId: row.id, status: "PENDING" } }),
+  ]);
+  return toConnectionDTO(row, linked, waiting);
+}
+
 export async function listClientConnections(workspaceId: string, clientId: string): Promise<IntegrationConnectionDTO[]> {
-  const rows = await prisma.integrationConnection.findMany({
-    where: { workspaceId, clientId },
-    orderBy: { createdAt: "asc" },
-  });
-  const counts = rows.length
-    ? await prisma.integrationLink.groupBy({ by: ["connectionId"], where: { connectionId: { in: rows.map((r) => r.id) } }, _count: { _all: true } })
-    : [];
-  const byId = new Map(counts.map((c) => [c.connectionId, c._count._all]));
-  return rows.map((r) => toConnectionDTO(r, byId.get(r.id) ?? 0));
+  const rows = await prisma.integrationConnection.findMany({ where: { workspaceId, clientId }, orderBy: { createdAt: "asc" } });
+  if (!rows.length) return [];
+  const ids = rows.map((r) => r.id);
+  const [links, reviews] = await Promise.all([
+    prisma.integrationLink.groupBy({ by: ["connectionId"], where: { connectionId: { in: ids } }, _count: { _all: true } }),
+    prisma.integrationReview.groupBy({ by: ["connectionId"], where: { connectionId: { in: ids }, status: "PENDING" }, _count: { _all: true } }),
+  ]);
+  const linked = new Map(links.map((c) => [c.connectionId, c._count._all]));
+  const waiting = new Map(reviews.map((c) => [c.connectionId, c._count._all]));
+  return rows.map((r) => toConnectionDTO(r, linked.get(r.id) ?? 0, waiting.get(r.id) ?? 0));
+}
+
+function unavailable(id: IntegrationProviderId): string | null {
+  return id === "JIRA" && !jiraOAuthConfigured() ? "Not set up on this server yet" : null;
+}
+
+export function providerOptions(): IntegrationProviderOption[] {
+  return PROVIDERS.map((p) => ({ id: p.id, unavailable: unavailable(p.id) }));
+}
+
+export async function listIntegrations(workspaceId: string, clientId: string): Promise<IntegrationsResponse> {
+  return { connections: await listClientConnections(workspaceId, clientId), providers: providerOptions() };
+}
+
+async function assertRoom(workspaceId: string, clientId: string): Promise<void> {
+  if ((await prisma.integrationConnection.count({ where: { workspaceId, clientId } })) >= MAX_CONNECTIONS_PER_CLIENT) {
+    throw new IntegrationError(`A client can have ${MAX_CONNECTIONS_PER_CLIENT} connections. Remove one that isn't used first.`, 409);
+  }
 }
 
 /**
- * Start (or restart) connecting a client's Jira. One Jira connection per client: an existing one
- * is reused and given a fresh link, so its links to tasks survive and nothing is imported twice.
+ * Start connecting one of the client's tools, or give a connection that's there a fresh link
+ * (`connectionId`), so its cards stay linked. An unfinished connection to the same tool is
+ * reused, so pressing Add twice doesn't leave two.
  */
-export async function createJiraConnectLink(input: {
+export async function createConnectLink(input: {
   workspaceId: string;
   clientId: string;
   actorId: string;
+  provider: IntegrationProviderId;
+  connectionId?: string;
 }): Promise<{ connection: IntegrationConnectionDTO; connectUrl: string }> {
-  if (!jiraOAuthConfigured()) {
-    throw new IntegrationError("The Atlassian app isn't configured on this server yet (ATLASSIAN_CLIENT_ID / SECRET).", 503);
-  }
+  const { workspaceId, clientId, provider } = input;
+  if (!usesConnectLink(provider)) throw new IntegrationError("That isn't connected with a link.");
+  const why = unavailable(provider);
+  if (why) throw new IntegrationError(`${providerInfo(provider).label}: ${why}.`, 503);
   const token = newToken();
-  const expires = new Date(Date.now() + CONNECT_LINK_DAYS * 86_400_000);
+  const connectExpiresAt = new Date(Date.now() + CONNECT_LINK_DAYS * 86_400_000);
   const existing = await prisma.integrationConnection.findFirst({
-    where: { workspaceId: input.workspaceId, clientId: input.clientId, provider: "JIRA" },
+    where: input.connectionId ? { id: input.connectionId, workspaceId, clientId, provider } : { workspaceId, clientId, provider, status: "PENDING", scopeKey: null },
     orderBy: { createdAt: "asc" },
   });
+  if (input.connectionId && !existing) throw new IntegrationError("Connection not found.", 404);
+  if (!existing) await assertRoom(workspaceId, clientId);
+  const link = { connectTokenHash: hashToken(token), connectExpiresAt };
   const row = existing
     ? await prisma.integrationConnection.update({
         where: { id: existing.id },
         data: {
-          connectTokenHash: hashToken(token),
-          connectExpiresAt: expires,
+          ...link,
           oauthStateHash: null,
           oauthStateExpiresAt: null,
+          // A half-finished approval on the old link doesn't carry over to whoever has the new one.
+          pendingSites: [],
           // A live connection keeps syncing until the client completes the new link.
           ...(existing.status === "DISCONNECTED" ? { status: "PENDING" as const } : {}),
         },
       })
-    : await prisma.integrationConnection.create({
-        data: {
-          workspaceId: input.workspaceId,
-          clientId: input.clientId,
-          provider: "JIRA",
-          status: "PENDING",
-          connectTokenHash: hashToken(token),
-          connectExpiresAt: expires,
-          createdById: input.actorId,
-        },
-      });
-  await recordAuditEntry({
-    workspaceId: input.workspaceId,
-    actorId: input.actorId,
-    action: "integrations.connect_link.created",
-    target: input.clientId,
-    metadata: { provider: "JIRA", connectionId: row.id },
+    : await prisma.integrationConnection.create({ data: { workspaceId, clientId, provider, status: "PENDING", ...link, createdById: input.actorId } });
+  await recordAuditEntry({ workspaceId, actorId: input.actorId, action: "integrations.connect_link.created", target: clientId, metadata: { provider, connectionId: row.id } });
+  return { connection: await toDTO(row), connectUrl: connectUrl(token, await loadPublicHost(workspaceId)) };
+}
+
+/** Set up the AI collector: links to read, pasted text, or both. Nothing is read until it runs. */
+export async function createCollector(input: {
+  workspaceId: string;
+  clientId: string;
+  actorId: string;
+  name?: string;
+  links: string[];
+  text?: string;
+  brief?: string;
+}): Promise<IntegrationConnectionDTO> {
+  const { workspaceId, clientId } = input;
+  const links = splitLinks(input.links.join("\n"));
+  const text = input.text?.trim() ?? "";
+  if (!links.length && !text) throw new IntegrationError("Add a link or paste some text.");
+  await assertRoom(workspaceId, clientId);
+  const row = await prisma.integrationConnection.create({
+    data: {
+      workspaceId,
+      clientId,
+      provider: "AI",
+      status: "CONNECTED",
+      scopeKey: "collector",
+      scopeName: input.name?.trim() || firstSourceName(links),
+      credentials: sealSecrets({ links: links.join("\n"), text, brief: input.brief?.trim() ?? "" }),
+      connectedAt: new Date(),
+      createdById: input.actorId,
+    },
   });
-  const linked = await prisma.integrationLink.count({ where: { connectionId: row.id } });
-  return { connection: toConnectionDTO(row, linked), connectUrl: connectUrl(token, await loadPublicHost(input.workspaceId)) };
+  await recordAuditEntry({ workspaceId, actorId: input.actorId, action: "integrations.connection.connected", target: clientId, metadata: { connectionId: row.id, provider: "AI", links: links.length, pasted: Boolean(text) } });
+  return toDTO(row);
+}
+
+function firstSourceName(links: string[]): string {
+  if (!links.length) return "Pasted text";
+  try {
+    const host = new URL(/^https?:\/\//i.test(links[0]) ? links[0] : `https://${links[0]}`).hostname.replace(/^www\./, "");
+    return links.length > 1 ? `${host} and ${links.length - 1} more` : host;
+  } catch {
+    return "Links";
+  }
 }
 
 export async function disconnectConnection(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string }): Promise<void> {
   const res = await prisma.integrationConnection.updateMany({
     where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId },
-    // Tokens are dropped; links are kept so reconnecting later doesn't duplicate any task.
+    // Keys are dropped; links are kept so reconnecting later doesn't duplicate any card.
     data: { status: "DISCONNECTED", credentials: null, connectTokenHash: null, connectExpiresAt: null, oauthStateHash: null, pendingSites: [] },
   });
   if (res.count === 0) throw new IntegrationError("Connection not found.", 404);
@@ -158,6 +217,13 @@ export async function disconnectConnection(input: { workspaceId: string; clientI
     target: input.clientId,
     metadata: { connectionId: input.connectionId },
   });
+}
+
+/** Take a connection off the client altogether. Its cards stay on the board, no longer linked. */
+export async function removeConnection(input: { workspaceId: string; clientId: string; connectionId: string; actorId: string }): Promise<void> {
+  const res = await prisma.integrationConnection.deleteMany({ where: { id: input.connectionId, workspaceId: input.workspaceId, clientId: input.clientId } });
+  if (res.count === 0) throw new IntegrationError("Connection not found.", 404);
+  await recordAuditEntry({ workspaceId: input.workspaceId, actorId: input.actorId, action: "integrations.connection.removed", target: input.clientId, metadata: { connectionId: input.connectionId } });
 }
 
 // ── The client's side: the connect link ─────────────────────────────────────────────────────────
@@ -182,16 +248,17 @@ export async function connectLinkView(token: string): Promise<ConnectLinkView | 
   const base = { provider: c.provider, clientName: c.client.name };
   const live = Boolean(c.connectExpiresAt && c.connectExpiresAt > new Date()) && c.status !== "DISCONNECTED";
   // A used link (or one superseded by a reconnect that finished) only ever shows "done".
-  if (!live) return c.status === "CONNECTED" ? { ...base, step: "done", siteName: c.siteName, projectName: c.scopeName } : { ...base, step: "expired" };
-  const sites = parseSites(c.pendingSites);
-  if (c.credentials && sites.length) return { ...base, step: "choose-project", siteName: sites.length === 1 ? sites[0].name : null };
-  return { ...base, step: "approve" };
+  if (!live) return c.status === "CONNECTED" ? { ...base, step: "done", scopeName: c.scopeName } : { ...base, step: "expired" };
+  // Signed in through THIS link: an older sign-in, on a reconnect, has to be made again.
+  if (c.credentials && parseSites(c.pendingSites).length) return { ...base, step: "choose-scope" };
+  const info = providerInfo(c.provider);
+  return info.auth === "oauth" ? { ...base, step: "approve" } : { ...base, step: "credentials", fields: info.fields };
 }
 
 async function requireLiveConnection(token: string) {
   const c = await connectionForToken(token);
-  if (!c || c.status === "DISCONNECTED" || !c.connectExpiresAt || c.connectExpiresAt < new Date()) {
-    throw new IntegrationError("This connect link has expired. Ask Gitwork for a new one.", 410);
+  if (!c || c.status === "DISCONNECTED" || !c.connectExpiresAt || c.connectExpiresAt <= new Date()) {
+    throw new IntegrationError("This connect link has expired. Ask for a new one.", 410);
   }
   return c;
 }
@@ -199,6 +266,7 @@ async function requireLiveConnection(token: string) {
 /** Begin the Atlassian approval. Returns where to send the browser. */
 export async function startJiraApproval(token: string): Promise<string> {
   const c = await requireLiveConnection(token);
+  if (c.provider !== "JIRA") throw new IntegrationError("This link connects a different tool.");
   const state = newToken();
   await prisma.integrationConnection.update({
     where: { id: c.id },
@@ -222,72 +290,119 @@ export async function completeJiraApproval(input: { state: string; code: string;
   const tokens = await exchangeJiraCode(input.code);
   const sites = await jiraAccessibleSites(tokens.accessToken);
   if (!sites.length) throw new IntegrationError("That Atlassian account has no Jira site we can reach.", 400);
-  await prisma.integrationConnection.update({
-    where: { id: c.id },
-    data: { credentials: sealTokens(tokens), pendingSites: sites as unknown as object },
-  });
+  await prisma.integrationConnection.update({ where: { id: c.id }, data: { credentials: sealTokens(tokens), pendingSites: sites as unknown as Prisma.InputJsonArray } });
 }
 
-export interface ProjectChoice {
-  siteId: string;
-  siteName: string;
-  projects: JiraProject[];
-}
-
-export async function listProjectsForLink(token: string): Promise<ProjectChoice[]> {
-  const c = await requireLiveConnection(token);
-  const sites = parseSites(c.pendingSites);
-  if (!c.credentials || !sites.length) throw new IntegrationError("Approve access in Jira first.", 409);
-  const out: ProjectChoice[] = [];
-  for (const site of sites) {
-    out.push({ siteId: site.id, siteName: site.name, projects: await new JiraApi(c.id, site.id).listProjects() });
+/** The keys a tool asks for, and only those, checked before anything is sent anywhere. */
+export function readCredentialFields(provider: IntegrationProviderId, given: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const f of providerInfo(provider).fields) {
+    const v = (given[f.name] ?? "").trim();
+    if (!v) {
+      if (f.optional) continue;
+      throw new IntegrationError(`${f.label} is needed.`);
+    }
+    // These go in a request header, where anything else is either a mistake or an injection.
+    if (!/^[\x21-\x7e]+( [\x21-\x7e]+)*$/.test(v)) throw new IntegrationError(`${f.label} has characters in it that can't be right. Copy it again.`);
+    out[f.name] = v;
   }
   return out;
 }
 
-/** The client picked a project: the connection goes live. Returns the connection id to sync. */
-export async function chooseProjectForLink(token: string, input: { siteId: string; projectKey: string }): Promise<string> {
+/** The client pasted their key: try it, and keep it only if it works. */
+export async function saveCredentialsForLink(token: string, given: Record<string, string>): Promise<void> {
   const c = await requireLiveConnection(token);
-  const site = parseSites(c.pendingSites).find((s) => s.id === input.siteId);
-  if (!c.credentials || !site) throw new IntegrationError("Approve access in Jira first.", 409);
-  const api = new JiraApi(c.id, site.id);
-  const project = (await api.listProjects()).find((p) => p.key === input.projectKey);
-  if (!project) throw new IntegrationError("That project isn't visible to the account you approved with.", 400);
-  const me = await api.myself().catch(() => ({ displayName: null }));
-
-  // Another client of this business already syncing this exact project would make two boards
-  // fight. Only this workspace's: whether another business uses the project is not ours to say (§270).
-  const clash = await prisma.integrationConnection.findFirst({
-    where: { id: { not: c.id }, workspaceId: c.workspaceId, provider: "JIRA", siteId: site.id, scopeKey: project.key, status: { in: ["CONNECTED", "NEEDS_RECONNECT"] } },
-    select: { id: true },
-  });
-  if (clash) throw new IntegrationError("That Jira project is already connected to Foundry elsewhere. Ask Gitwork to check.", 409);
-
+  const info = providerInfo(c.provider);
+  if (info.auth !== "key" && info.auth !== "feed") throw new IntegrationError("This link doesn't take a key.");
+  const secrets = readCredentialFields(c.provider, given);
+  await assertWithinRateLimit({ bucket: `integration-connect:${c.id}`, max: 30, windowMs: 60 * 60_000, message: "That's a lot of tries. Please wait an hour." });
+  const scopes = await ADAPTERS[c.provider].listScopes({ connectionId: c.id, workspaceId: c.workspaceId, secrets, sites: [] });
+  if (!scopes.length) throw new IntegrationError(`That works, but it can't see any ${plural(info.scope)}. Use one that can.`);
   await prisma.integrationConnection.update({
     where: { id: c.id },
-    data: {
-      status: "CONNECTED",
-      siteId: site.id,
-      siteUrl: site.url,
-      siteName: site.name,
-      scopeKey: project.key,
-      scopeName: project.name,
-      connectedByName: me.displayName,
-      connectedAt: new Date(),
-      pendingSites: [],
-      lastSyncError: null,
-      // The link is spent: reopening it shows "connected", and it can't approve a second account.
-      connectExpiresAt: new Date(),
-      // A changed project starts from scratch; the same project carries on from where it was.
-      ...(c.scopeKey && (c.scopeKey !== project.key || c.siteId !== site.id) ? { lastSyncedAt: null } : {}),
-    },
+    // The marker that this link has been signed in (see connectLinkView).
+    data: { credentials: sealSecrets(secrets), pendingSites: [{ id: "key", url: "", name: info.label }] },
+  });
+}
+
+function plural(noun: string): string {
+  return noun.endsWith("y") ? `${noun.slice(0, -1)}ies` : `${noun}s`;
+}
+
+function sourceFor(c: ConnectionRow): ProviderSource {
+  if (!c.credentials || !parseSites(c.pendingSites).length) throw new IntegrationError("Connect your account first.", 409);
+  const oauth = providerInfo(c.provider).auth === "oauth";
+  return { connectionId: c.id, workspaceId: c.workspaceId, secrets: oauth ? {} : (openSecrets(c.credentials) ?? {}), sites: oauth ? parseSites(c.pendingSites) : [] };
+}
+
+export async function listScopesForLink(token: string): Promise<ConnectScopeGroup[]> {
+  const c = await requireLiveConnection(token);
+  const groups = new Map<string, ConnectScopeGroup>();
+  for (const s of await ADAPTERS[c.provider].listScopes(sourceFor(c))) {
+    const g = groups.get(s.groupId) ?? { id: s.groupId, name: s.groupName, scopes: [] };
+    g.scopes.push({ id: s.id, name: s.name });
+    groups.set(s.groupId, g);
+  }
+  return [...groups.values()];
+}
+
+/** The client picked what to sync: the connection goes live. Returns the connection id to sync. */
+export async function chooseScopeForLink(token: string, input: { groupId: string; scopeId: string }): Promise<string> {
+  const c = await requireLiveConnection(token);
+  const info = providerInfo(c.provider);
+  const adapter = ADAPTERS[c.provider];
+  const source = sourceFor(c);
+  const scope = (await adapter.listScopes(source)).find((s) => s.id === input.scopeId && s.groupId === input.groupId);
+  if (!scope) throw new IntegrationError(`That ${info.scope} isn't visible to the account you connected with.`, 400);
+  const account = await adapter.account(source, scope.groupId).catch(() => null);
+  const site = source.sites.find((s) => s.id === scope.groupId);
+  const same = { workspaceId: c.workspaceId, provider: c.provider, siteId: scope.groupId, scopeKey: scope.id };
+
+  // Another connection of this business already syncing exactly this would make two boards fight.
+  // Only this workspace's: whether another business uses it is not ours to say (§270). A feed's
+  // address is its own, so two feeds on one site are two things.
+  const comparable = c.provider !== "FEED";
+  const clash = comparable
+    ? await prisma.integrationConnection.findFirst({ where: { id: { not: c.id }, ...same, status: { in: ["CONNECTED", "NEEDS_RECONNECT"] } }, select: { id: true } })
+    : null;
+  if (clash) throw new IntegrationError(`That ${info.scope} is already connected to Foundry elsewhere. Ask your contact to check.`, 409);
+
+  await prisma.$transaction(async (tx) => {
+    // The same thing, connected here before and switched off: take over its links, or every card
+    // it made would come in a second time.
+    const old = comparable ? await tx.integrationConnection.findMany({ where: { id: { not: c.id }, ...same, clientId: c.clientId, status: "DISCONNECTED" }, select: { id: true } }) : [];
+    const oldIds = old.map((o) => o.id);
+    if (oldIds.length) {
+      await tx.integrationLink.updateMany({ where: { connectionId: { in: oldIds } }, data: { connectionId: c.id } });
+      await tx.integrationReview.updateMany({ where: { connectionId: { in: oldIds } }, data: { connectionId: c.id } });
+      await tx.integrationConnection.deleteMany({ where: { id: { in: oldIds } } });
+    }
+    await tx.integrationConnection.update({
+      where: { id: c.id },
+      data: {
+        status: "CONNECTED",
+        ...scopeColumns(scope, site),
+        connectedByName: account,
+        connectedAt: new Date(),
+        pendingSites: [],
+        lastSyncError: null,
+        // The link is spent: reopening it shows "connected", and it can't approve a second account.
+        connectExpiresAt: new Date(),
+        // A different project starts from scratch; the same one carries on from where it was.
+        ...(c.scopeKey && (c.scopeKey !== scope.id || c.siteId !== scope.groupId) ? { lastSyncedAt: null } : {}),
+      },
+    });
   });
   await recordAuditEntry({
     workspaceId: c.workspaceId,
     actorId: null,
     action: "integrations.connection.connected",
     target: c.clientId,
-    metadata: { connectionId: c.id, provider: c.provider, site: site.url, project: project.key, approvedBy: me.displayName },
+    metadata: { connectionId: c.id, provider: c.provider, site: scope.groupName, scope: scope.name, approvedBy: account },
   });
   return c.id;
+}
+
+function scopeColumns(scope: ProviderScope, site: JiraSite | undefined) {
+  return { siteId: scope.groupId, siteName: scope.groupName, siteUrl: site?.url ?? scope.url, scopeKey: scope.id, scopeName: scope.name };
 }

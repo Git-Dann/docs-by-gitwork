@@ -1,13 +1,13 @@
 /**
- * A client's integrations (CLAUDE.md §193). GET lists them; POST { provider: "JIRA" } makes (or
- * refreshes) the client's connect link. Admin+ with access to the client.
+ * A client's integrations (CLAUDE.md §193, §445). GET lists them and what can be added. POST makes
+ * (or refreshes) the client's connect link for a tool, or sets up the AI collector. Admin+ with
+ * access to the client.
  */
 import { NextRequest } from "next/server";
 import { integrationCreateSchema } from "@/server/validators";
-import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { apiOk, fromError } from "@/lib/api-response";
 import { requireIntegrationAdmin } from "@/server/integrations/access";
-import { IntegrationError, createJiraConnectLink, listClientConnections } from "@/server/integrations/connections";
-import { jiraOAuthConfigured } from "@/server/integrations/jira/oauth";
+import { createCollector, createConnectLink, listIntegrations } from "@/server/integrations/connections";
 
 export const dynamic = "force-dynamic";
 
@@ -15,7 +15,7 @@ export async function GET(req: NextRequest, { params }: { params: Promise<{ slug
   try {
     const { slug } = await params;
     const { user, clientId } = await requireIntegrationAdmin(req, slug);
-    return apiOk({ connections: await listClientConnections(user.workspaceId, clientId), jiraConfigured: jiraOAuthConfigured() });
+    return apiOk(await listIntegrations(user.workspaceId, clientId));
   } catch (err) {
     return fromError(err);
   }
@@ -25,10 +25,11 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ slu
   try {
     const { slug } = await params;
     const { user, clientId } = await requireIntegrationAdmin(req, slug);
-    integrationCreateSchema.parse(await req.json().catch(() => ({})));
-    return apiOk(await createJiraConnectLink({ workspaceId: user.workspaceId, clientId, actorId: user.id }), { status: 201 });
+    const body = integrationCreateSchema.parse(await req.json().catch(() => ({})));
+    const who = { workspaceId: user.workspaceId, clientId, actorId: user.id };
+    if (body.provider === "AI") return apiOk({ connection: await createCollector({ ...who, ...body }), connectUrl: null }, { status: 201 });
+    return apiOk(await createConnectLink({ ...who, provider: body.provider, connectionId: body.connectionId }), { status: 201 });
   } catch (err) {
-    if (err instanceof IntegrationError) return apiError(err.message, err.status);
     return fromError(err);
   }
 }

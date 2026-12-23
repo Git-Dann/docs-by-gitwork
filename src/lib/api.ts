@@ -6103,20 +6103,37 @@ export async function getMoneyProjects(): Promise<{ projects: import("@/types/pr
 
 // ── Integrations (CLAUDE.md §193) ────────────────────────────────────────────────────────────────
 
-export async function getClientIntegrations(
-  slug: string,
-): Promise<{ connections: import("@/types/integrations").IntegrationConnectionDTO[]; jiraConfigured: boolean }> {
-  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations`);
+const integrationsPath = (slug: string, id?: string) => `/api/clients/${encodeURIComponent(slug)}/integrations${id ? `/${encodeURIComponent(id)}` : ""}`;
+
+export async function getClientIntegrations(slug: string): Promise<import("@/types/integrations").IntegrationsResponse> {
+  return apiFetch(integrationsPath(slug));
 }
 
-export async function createJiraConnectLink(
+export type AddIntegrationBody =
+  | { provider: Exclude<import("@/types/integrations").IntegrationProviderId, "AI">; connectionId?: string }
+  | { provider: "AI"; name?: string; links: string[]; text?: string; brief?: string };
+
+export async function addClientIntegration(
   slug: string,
-): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO; connectUrl: string }> {
-  return apiFetch(`/api/clients/${encodeURIComponent(slug)}/integrations`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ provider: "JIRA" }),
-  });
+  body: AddIntegrationBody,
+): Promise<{ connection: import("@/types/integrations").IntegrationConnectionDTO; connectUrl: string | null }> {
+  return apiFetch(integrationsPath(slug), { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+}
+
+export async function removeClientIntegration(slug: string, id: string): Promise<{ ok: true }> {
+  return apiFetch(`${integrationsPath(slug, id)}?remove=1`, { method: "DELETE" });
+}
+
+export async function getIntegrationReviews(slug: string, id: string, page: number): Promise<import("@/types/integrations").IntegrationReviewPage> {
+  return apiFetch(`${integrationsPath(slug, id)}/reviews?page=${page}`);
+}
+
+export async function decideIntegrationReviews(
+  slug: string,
+  id: string,
+  decisions: import("@/types/integrations").ReviewDecision[],
+): Promise<import("@/types/integrations").ReviewOutcome> {
+  return apiFetch(`${integrationsPath(slug, id)}/reviews`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ decisions }) });
 }
 
 export async function syncClientIntegration(slug: string, id: string): Promise<{ status: "synced"; stats: import("@/types/integrations").IntegrationSyncStats }> {

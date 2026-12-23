@@ -58,6 +58,11 @@ export const BODIES: Record<string, Make> = {
 
   // ── Clients, CRM, the client page ─────────────────────────────────────────
   "PATCH /api/clients/[slug]": () => json({ name: TITLE }),
+  // Integrations (§445)
+  "POST /api/clients/[slug]/integrations": () => json({ provider: "LINEAR" }),
+  "POST /api/clients/[slug]/integrations/[id]/reviews": (_attacker, victim) => json({ decisions: [{ id: victim.integrationReview, action: "create" }] }),
+  "POST /api/integration-connect/[token]/credentials": () => json({ fields: { apiKey: "iso-key" } }),
+  "POST /api/integration-connect/[token]/scopes": () => json({ groupId: "g", scopeId: "s" }),
   "DELETE /api/clients/[slug]/permanent": (_a, v) => json({ confirmName: v.clientSlug }),
   "POST /api/clients/[slug]/status": () => json({ status: "ARCHIVED" }),
   "POST /api/clients/[slug]/touchpoints": () => json({ type: "NOTE", note: TITLE }),

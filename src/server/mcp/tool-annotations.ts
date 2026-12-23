@@ -60,6 +60,10 @@ const ADDITIVE_TOOLS = new Set([
   "sheets_to_board_apply",
   "append_press_content",
   "enable_wiki_section",
+  // Makes review items only; the board is untouched.
+  "collect_work_items",
+  // Links or creates; the card linked to isn't changed.
+  "decide_integration_reviews",
 ]);
 
 /** Writes that leave the same end state however often they run with the same arguments. */
@@ -103,10 +107,12 @@ const OPEN_WORLD_TOOLS = new Set([
   "pulse_scan",
   "check_monitor",
   "add_dispatch_library_link",
+  "collect_work_items",
   "refresh_dispatch_library_file",
   // Call a client's own systems.
   "refresh_metrics",
   "get_golf_data",
+  "sync_integration",
   "forge_import_plan",
   "forge_import_apply",
   "update_request",

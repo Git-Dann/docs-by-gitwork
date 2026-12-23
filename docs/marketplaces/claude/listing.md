@@ -108,7 +108,7 @@ Search our meeting notes for what we agreed with Brightwell about the launch dat
 **Tools summary**
 
 ```
-277 tools across clients, tasks and plans, documents, client wikis, meeting notes and knowledge search, leave and staff records, and Pulse production-readiness scans. A business sees only the tools for the parts of Foundry it uses. 101 tools are read-only, 62 only add (create, comment, run), and 114 change or delete existing records and are marked destructive. 23 reach outside Foundry and are marked open-world. Every tool has a title, readOnlyHint, destructiveHint, idempotentHint and openWorldHint.
+284 tools across clients, tasks and plans, documents, client wikis, meeting notes and knowledge search, leave and staff records, and Pulse production-readiness scans. A business sees only the tools for the parts of Foundry it uses. 103 tools are read-only, 65 only add (create, comment, run), and 116 change or delete existing records and are marked destructive. 25 reach outside Foundry and are marked open-world. Every tool has a title, readOnlyHint, destructiveHint, idempotentHint and openWorldHint.
 ```
 *503 characters · limit: check the form*
 

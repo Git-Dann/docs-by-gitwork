@@ -64,7 +64,7 @@ console.log("tools/list");
   });
   if (res && "result" in res) {
     const tools = (res.result as { tools: Array<{ name: string; inputSchema: object }> }).tools;
-    check("returns 277 tools", tools.length === 277, `got ${tools.length}`);
+    check("returns 284 tools", tools.length === 284, `got ${tools.length}`);
     const expected = [
       "list_clients",
       "create_client",
@@ -73,6 +73,13 @@ console.log("tools/list");
       "list_platforms",
       "add_monitor",
       "list_monitors",
+      "list_integrations",
+      "create_integration_link",
+      "sync_integration",
+      "collect_work_items",
+      "list_integration_reviews",
+      "decide_integration_reviews",
+      "disconnect_integration",
       "summarise_monitors",
       "update_monitor",
       "check_monitor",

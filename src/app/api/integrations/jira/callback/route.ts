@@ -6,38 +6,38 @@ import { NextRequest, NextResponse } from "next/server";
 import { IntegrationError, completeJiraApproval } from "@/server/integrations/connections";
 import { CONNECT_COOKIE, CONNECT_COOKIE_PATH } from "@/server/integrations/connect-cookie";
 import { JiraAuthError } from "@/server/integrations/jira/oauth";
+import { connectPageUrl } from "@/server/integrations/urls";
 
 export const dynamic = "force-dynamic";
 
 function plain(message: string, status: number) {
-  return new NextResponse(`${message}\n\nOpen your connect link from Gitwork again to start over.`, {
+  return new NextResponse(`${message}\n\nOpen your connect link again to start over.`, {
     status,
     headers: { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" },
   });
 }
 
 export async function GET(req: NextRequest) {
-  const url = new URL(req.url);
+  const { searchParams } = new URL(req.url);
   const linkToken = req.cookies.get(CONNECT_COOKIE)?.value ?? "";
   if (!linkToken) return plain("This approval didn't start in this browser, or it took longer than 15 minutes.", 400);
-  const back = (query = "") => {
-    const res = NextResponse.redirect(new URL(`/connect/${encodeURIComponent(linkToken)}${query}`, req.url));
+  const back = (error?: string) => {
+    const res = NextResponse.redirect(connectPageUrl(linkToken, error));
     res.cookies.set(CONNECT_COOKIE, "", { path: CONNECT_COOKIE_PATH, maxAge: 0 });
     return res;
   };
 
-  const declined = url.searchParams.get("error");
-  if (declined) return back(`?error=${encodeURIComponent(declined === "access_denied" ? "Access wasn't approved in Jira." : "Jira didn't approve the connection.")}`);
+  const declined = searchParams.get("error");
+  if (declined) return back(declined === "access_denied" ? "Access wasn't approved." : "The connection wasn't approved.");
 
-  const code = url.searchParams.get("code");
-  const state = url.searchParams.get("state");
-  if (!code || !state) return back(`?error=${encodeURIComponent("Jira's reply was missing its approval code.")}`);
+  const code = searchParams.get("code");
+  const state = searchParams.get("state");
+  if (!code || !state) return back("The reply was missing its approval code.");
   try {
     await completeJiraApproval({ state, code, linkToken });
     return back();
   } catch (err) {
-    const message = err instanceof IntegrationError || err instanceof JiraAuthError ? err.message : "Couldn't finish connecting to Jira.";
     if (!(err instanceof IntegrationError)) console.error("[integrations] jira callback failed", { error: (err as Error).message });
-    return back(`?error=${encodeURIComponent(message)}`);
+    return back(err instanceof IntegrationError || err instanceof JiraAuthError ? err.message : "Couldn't finish connecting.");
   }
 }
