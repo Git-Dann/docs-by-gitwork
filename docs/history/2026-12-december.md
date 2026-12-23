@@ -9302,3 +9302,12 @@ Not built: Notion, Airtable and monday.com, whose columns are the client's own. 
 stateful stand-ins shaped like each API's documentation (`two-way-tools.ts`), not live accounts.
 Three things their documentation doesn't settle, which reading back covers: whether an empty date
 clears one in GitLab and in ClickUp, and the exact error Linear gives a read-only key.
+
+## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.
