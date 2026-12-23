@@ -40,7 +40,7 @@ function taskDay(t: TaskDTO): string | null {
   return t.dueDate ? t.dueDate.slice(0, 10) : null;
 }
 
-export function taskHref(t: TaskDTO): string {
+export function taskHref(t: { id: string; client: { slug: string } }): string {
   return `/app/portal/${t.client.slug}/tasks?task=${t.id}`;
 }
 
