@@ -9458,3 +9458,21 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Library**: a refused archive, delete, duplicate or restore says why (the bulk route answers 200 with a
   verdict per document). The Archived shelf offers Restore, and a restored document keeps the client's
   answer (`restoredStatus`). A copy keeps its client. Press and Decks are in the type filters.
+
+## §461 — Dispatch, reviewed: questions it misread in Slack, and chats that stopped working
+
+- **In Slack, tagged people, pasted links and "&" never reached Dispatch**: "what's @Howard working on?"
+  arrived as "what's working on?". It gets the words as typed now. A DM with a picture was ignored; it's
+  answered, and Dispatch knows there was a file it can't open.
+- **An interrupted answer broke that chat for good.** A tool call with no result is refused by the AI on
+  every later question. `repairHistory` takes such halves out on replay and leaves whole chats untouched,
+  so their cache still matches.
+- **"What am I working on?" left out subtasks**, so it could say "nothing". Lists that stop early, and
+  Slack searches that didn't reach everything, say so.
+- **Cards**: hour estimates are kept; one task failing says which, instead of "failed" over the ones made;
+  five more actions carry "your client will see this"; a confirm that loses its connection can be retried
+  (each runs once only). Confirming refreshes the page behind.
+- **The panel**: a question that fails goes back in the box. Paused, archived and lead clients can be asked
+  about. A failed load no longer reads as "not switched on" or "nothing yet".
+- **Slack "Add comment"** closed as if it had worked when it hadn't. The person gets their words back by DM.
+- **Dates in Excel files** in the library were read as numbers (46387). Files already there need Read again.

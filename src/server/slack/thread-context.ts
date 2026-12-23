@@ -52,8 +52,22 @@ export async function readSlackMessages(
   }
   return raw
     // Joins, topic changes and the like carry a subtype; a bot's own post carries bot_message.
-    .filter((m: RawSlackMessage) => !m.subtype || m.subtype === "bot_message" || m.subtype === "thread_broadcast")
+    .filter((m: RawSlackMessage) => !m.subtype || m.subtype === "bot_message" || m.subtype === "thread_broadcast" || m.subtype === "file_share")
     .map((m) => ({ ts: m.ts, user: m.user, botId: m.bot_id, text: m.text ?? "" }));
+}
+
+/** Names for Slack user ids. An id Slack won't name is left out. */
+export async function slackNames(token: string, ids: readonly string[]): Promise<Map<string, string>> {
+  const names = new Map<string, string>();
+  await Promise.all(
+    ids.slice(0, 25).map(async (id) => {
+      const info = await usersInfo(token, id).catch(() => null);
+      const u = info?.ok ? info.data.user : undefined;
+      const name = u?.profile?.real_name?.trim() || u?.real_name?.trim() || u?.profile?.display_name?.trim() || u?.name;
+      if (name) names.set(id, name);
+    }),
+  );
+  return names;
 }
 
 /** The context block for the model, or null when there's nothing worth adding. */
@@ -75,15 +89,7 @@ export async function slackContextFor(input: {
       if (m.user) ids.add(m.user);
       for (const hit of m.text.matchAll(/<@([A-Z0-9]+)/g)) ids.add(hit[1]);
     }
-    const names = new Map<string, string>();
-    await Promise.all(
-      [...ids].slice(0, 25).map(async (id) => {
-        const info = await usersInfo(input.token, id).catch(() => null);
-        const u = info?.ok ? info.data.user : undefined;
-        const name = u?.profile?.real_name?.trim() || u?.real_name?.trim() || u?.profile?.display_name?.trim() || u?.name;
-        if (name) names.set(id, name);
-      }),
-    );
+    const names = await slackNames(input.token, [...ids]);
     const lines = slackContextLines(
       messages.map((m) => ({ ...m, text: formatSlackText(m.text, names) })),
       { currentTs: input.currentTs, botUserId: input.botUserId, sinceFoundry: input.sinceFoundry, nameOf: (id) => names.get(id) ?? "Someone" },

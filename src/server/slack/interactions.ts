@@ -15,7 +15,7 @@
 import { slackWorkspaceForTeam } from "@/server/slack/workspace-routing";
 import { columnNameFor, parseBoardColumns } from "@/lib/tasks/board-columns";
 import { prisma } from "@/lib/prisma";
-import { getSlackBotToken, openView, updateMessage, deleteMessage, postEphemeral } from "./client";
+import { getSlackBotToken, openDirectMessage, openView, postMessage, updateMessage, deleteMessage, postEphemeral } from "./client";
 import { resolveSlackAsker } from "./asker";
 import {
   DISPATCH_SLACK_ACTIONS,
@@ -478,12 +478,23 @@ async function handleViewSubmission(payload: SlackInteractionPayload): Promise<v
   // this workspace, through addTaskComment, which checks the task is in that workspace and in the
   // member's client scope. It used to land anonymously on any task id the modal's metadata named.
   const asker = await resolveSlackAsker(ws.token, ws.workspaceId, payload.user?.id);
-  if (!asker) return;
+  if (!asker) return tellThem("your Slack account isn't matched to an active Foundry member");
   try {
     const { addTaskComment } = await import("@/server/tasks");
     await addTaskComment(asker, meta.taskId, `${body}\n\n_via Slack_`);
-  } catch {
-    // Not their task (another workspace, or a client outside their scope): nothing is written.
+  } catch (err) {
+    // Not their task (another workspace, or a client outside their scope), or it didn't save:
+    // nothing is written.
+    console.warn("[slack] comment not saved", err instanceof Error ? err.message : err);
+    return tellThem("Foundry couldn't save it on that task, or you don't have access to it");
+  }
+
+  /** The form has already closed as if it worked, so give them their words back with the reason. */
+  async function tellThem(why: string) {
+    if (!ws?.token || !payload.user?.id) return;
+    const dm = await openDirectMessage(ws.token, payload.user.id);
+    const channel = dm.ok ? dm.data.channel?.id : undefined;
+    if (channel) await postMessage(ws.token, { channel, text: `Your comment wasn't added: ${why}. Here's what you wrote:\n>${body!.replace(/\n/g, "\n>")}` });
   }
 }
 

@@ -185,16 +185,28 @@ const slackSearch = tool({
     const oldest = String(Math.floor((Date.now() - (days ?? 14) * 86_400_000) / 1000));
     const hits: { channel: (typeof channels)[number]; ts: string; user?: string; text: string }[] = [];
     // A few channels at a time: each is one history call.
+    let failed = 0;
+    let partly = 0;
+    let reached = 0;
     for (let i = 0; i < channels.length && hits.length < 40; i += 6) {
+      reached = Math.min(channels.length, i + 6);
       const batch = await Promise.all(
         channels.slice(i, i + 6).map(async (c) => {
           const res = await conversationHistory(token, { channel: c.id, oldest, limit: 200 }).catch(() => null);
+          if (!res?.ok) failed++;
+          else if ((res.data.messages ?? []).length >= 200) partly++;
           return (res?.ok ? res.data.messages ?? [] : []).filter((m) => !m.subtype && matchesQuery(m.text ?? "", query)).map((m) => ({ channel: c, ts: m.ts, user: m.user, text: m.text ?? "" }));
         }),
       );
       for (const b of batch) hits.push(...b);
     }
-    if (!hits.length) return { text: `Nothing in the ${channels.length} channels Foundry is in matches "${query}" in the last ${days ?? 14} days.` };
+    const gaps = [
+      failed ? `${failed} channel${failed === 1 ? "" : "s"} couldn't be read` : "",
+      partly ? `${partly} busy channel${partly === 1 ? " was" : "s were"} only read back 200 messages` : "",
+      reached < channels.length ? `${channels.length - reached} weren't searched, because there were enough matches already` : "",
+    ].filter(Boolean);
+    const coverage = gaps.length ? ` Not a full search: ${gaps.join("; ")}.` : "";
+    if (!hits.length) return { text: `Nothing in the ${channels.length} channels Foundry is in matches "${query}" in the last ${days ?? 14} days.${coverage}` };
     hits.sort((a, b) => Number(b.ts) - Number(a.ts));
     const top = hits.slice(0, 25);
     const names = await namesFor(token, top.map((h) => h.user).filter((u): u is string => Boolean(u)));
@@ -204,7 +216,7 @@ const slackSearch = tool({
       const text = formatSlackText(h.text, names).replace(/\s+/g, " ").slice(0, 300);
       return `- #${h.channel.name}${h.channel.shared ? " (shared with a client)" : ""} · ${h.user ? names.get(h.user) ?? "someone" : "an app"} · ${when} UTC: ${text} (${slackMessageLink(h.channel.id, h.ts)})`;
     });
-    return { text: asSource("slack", "search", `${hits.length} match${hits.length === 1 ? "" : "es"} across ${channels.length} channels:\n${rows.join("\n")}`) };
+    return { text: asSource("slack", "search", `${hits.length} match${hits.length === 1 ? "" : "es"} across ${channels.length} channels.${coverage}\n${rows.join("\n")}`) };
   },
 });
 
