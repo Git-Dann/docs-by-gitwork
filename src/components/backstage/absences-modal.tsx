@@ -356,8 +356,8 @@ export function AbsencesModal({ open, onClose }: { open: boolean; onClose: () =>
                 <TodayRow
                   key={a.id}
                   absence={a}
-                  onRemove={() => remove.mutate(a.id)}
-                  onEndCover={() => endCover.mutate(a.id)}
+                  onRemove={() => remove.mutate(a.id, { onError: (e) => error("Couldn't remove that", e.message) })}
+                  onEndCover={() => endCover.mutate(a.id, { onError: (e) => error("Couldn't end the cover", e.message) })}
                   busy={remove.isPending || endCover.isPending}
                 />
               ))

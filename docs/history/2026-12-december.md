@@ -9279,3 +9279,25 @@ weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 Decembe
 day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
 leave of someone archived since is left out too: archiving keeps the leave on file, and the post
 went on naming them.
+
+## §453 — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
+
+A read through both products, fixing what was wrong rather than adding anything.
+
+- **Cancel means cancel.** Pressing Cancel on the rejection note still rejected the leave or expense.
+- **Deleting a hiring record** deleted a colleague's Foundry membership with none of the team rules.
+  It now goes through `archiveMember` (never yourself, nobody at or above your role, never the last
+  Super Admin, 30 days to undo). ⚠️ `StaffDocument` has no database link to `Candidate`, so a record
+  with HR documents on file can't be deleted, from Staff or the pipeline: they would be stored with
+  nobody able to see them.
+- **HR documents**: a document sent back can be answered by the person (it stayed stuck), and the
+  refused file is kept as an earlier version. HR adding a requested document themselves closes the
+  request. HR's new file never overwrites one sent back, or an "Other" that may be something else.
+- **Rates**: creating, moving, scoring or analysing a developer returned the rate the profile hides
+  from people without `code.viewRates`. A test now reads every codeclear route for it.
+- **An expense isn't filed twice** when only its receipt fails: trying again sends the receipt alone.
+- **A placement ending later is a current client** in the picker and the People list, as it already
+  was elsewhere. Left out, it couldn't be unticked, and saving opened a second one.
+- Failed approvals, cancels and removals say why; lists that fail to load say so instead of "nothing
+  here"; rejection notes show; approved leave asks before it's cancelled; people who have left drop
+  out of HQ's staffing alerts; HR's "Coming up" shows the day, not only the month.

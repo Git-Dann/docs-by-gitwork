@@ -43,6 +43,10 @@ export function useUpdateStaffDetails() {
       // The profile page too. Not the whole ["staff"] tree: refetching personal details
       // would be a second, logged look nobody asked for.
       void qc.invalidateQueries({ queryKey: ["staff", "profile", recordId] });
+      // Employment type decides the documents they need, their start date the holiday year.
+      void qc.invalidateQueries({ queryKey: ["staff", "documents", recordId] });
+      void qc.invalidateQueries({ queryKey: ["staff", "activity", recordId] });
+      void qc.invalidateQueries({ queryKey: ["staff", "hr-overview"] });
     },
   });
 }

@@ -11,13 +11,14 @@ import {
 } from "@/hooks/use-backstage";
 import { StatusPill } from "@/components/backstage/status-pill";
 import { ReceiptViewer } from "@/components/backstage/receipt-viewer";
-import { BackstagePanel } from "@/components/backstage/panel";
+import { BackstagePanel, LoadFailed } from "@/components/backstage/panel";
 import {
   formatDateRange,
   formatDay,
   formatMoney,
   formatRelative,
 } from "@/components/backstage/format";
+import { useToast } from "@/components/ui/toast";
 import type { ExpenseDTO } from "@/types/backstage";
 
 export function ApprovalsTab() {
@@ -26,6 +27,9 @@ export function ApprovalsTab() {
   const approve = useApproveLeaveRequest();
   const reject = useRejectLeaveRequest();
   const review = useReviewExpense();
+  const toast = useToast();
+  // The server says why in words ("Cannot review your own expense"): show it.
+  const failed = { onError: (e: Error) => toast.error("That didn't go through", e.message) };
   const [viewingReceipt, setViewingReceipt] = useState<ExpenseDTO | null>(null);
 
   return (
@@ -47,6 +51,8 @@ export function ApprovalsTab() {
       >
         {pendingLeave.isLoading ? (
           <div className="p-6 text-sm text-[var(--text-3)]">Loading…</div>
+        ) : pendingLeave.isError ? (
+          <LoadFailed what="leave requests" message={pendingLeave.error.message} />
         ) : (pendingLeave.data ?? []).length === 0 ? (
           <div className="p-6 text-center text-sm text-[var(--text-3)]">
             Nothing pending.
@@ -79,7 +85,7 @@ export function ApprovalsTab() {
                     <button
                       type="button"
                       disabled={approve.isPending || reject.isPending}
-                      onClick={() => approve.mutate({ id: r.id })}
+                      onClick={() => approve.mutate({ id: r.id }, failed)}
                       className="rounded-[6px] bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
                     >
                       Approve
@@ -88,8 +94,9 @@ export function ApprovalsTab() {
                       type="button"
                       disabled={approve.isPending || reject.isPending}
                       onClick={() => {
-                        const note = window.prompt("Optional rejection note");
-                        reject.mutate({ id: r.id, note: note ?? undefined });
+                        const note = window.prompt("Reject this leave? You can add a note.");
+                        if (note === null) return; // Cancel means don't reject.
+                        reject.mutate({ id: r.id, note: note.trim() || undefined }, failed);
                       }}
                       className="rounded-[6px] border border-[var(--border-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-60"
                     >
@@ -119,6 +126,8 @@ export function ApprovalsTab() {
       >
         {pendingExpenses.isLoading ? (
           <div className="p-6 text-sm text-[var(--text-3)]">Loading…</div>
+        ) : pendingExpenses.isError ? (
+          <LoadFailed what="expenses" message={pendingExpenses.error.message} />
         ) : (pendingExpenses.data ?? []).length === 0 ? (
           <div className="p-6 text-center text-sm text-[var(--text-3)]">
             Nothing pending.
@@ -158,7 +167,7 @@ export function ApprovalsTab() {
                     <button
                       type="button"
                       disabled={review.isPending}
-                      onClick={() => review.mutate({ id: e.id, status: "REIMBURSED" })}
+                      onClick={() => review.mutate({ id: e.id, status: "REIMBURSED" }, failed)}
                       className="rounded-[6px] bg-emerald-600 px-3 py-1.5 text-xs font-medium text-white transition hover:bg-emerald-700 disabled:opacity-60"
                     >
                       Reimburse
@@ -166,7 +175,7 @@ export function ApprovalsTab() {
                     <button
                       type="button"
                       disabled={review.isPending}
-                      onClick={() => review.mutate({ id: e.id, status: "APPROVED" })}
+                      onClick={() => review.mutate({ id: e.id, status: "APPROVED" }, failed)}
                       className="rounded-[6px] border border-[var(--border-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-60"
                     >
                       Approve
@@ -175,8 +184,9 @@ export function ApprovalsTab() {
                       type="button"
                       disabled={review.isPending}
                       onClick={() => {
-                        const note = window.prompt("Optional rejection note");
-                        review.mutate({ id: e.id, status: "REJECTED", note: note ?? undefined });
+                        const note = window.prompt("Reject this expense? You can add a note.");
+                        if (note === null) return; // Cancel means don't reject.
+                        review.mutate({ id: e.id, status: "REJECTED", note: note.trim() || undefined }, failed);
                       }}
                       className="rounded-[6px] border border-[var(--border-2)] px-3 py-1.5 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-60"
                     >

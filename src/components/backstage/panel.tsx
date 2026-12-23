@@ -37,6 +37,16 @@ export function BackstagePanel({
   );
 }
 
+// A list that failed to load. Without it a failure reads as "nothing here".
+export function LoadFailed({ what, message }: { what: string; message?: string }) {
+  return (
+    <p role="alert" className="p-6 text-center text-sm text-[var(--danger-500)]">
+      Couldn&apos;t load {what}
+      {message ? `: ${message}` : "."}
+    </p>
+  );
+}
+
 // Compact primary action sized to sit inside a 36px widget header. Uses the
 // shared platform Button so Backstage matches the rest of the app.
 export function PanelAction({

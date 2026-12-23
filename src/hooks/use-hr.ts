@@ -58,6 +58,7 @@ export function useUpdateStaffPersonal(recordId: string) {
       qc.setQueryData(["staff", "personal", recordId], saved);
       void qc.invalidateQueries({ queryKey: profileKey(recordId) });
       void qc.invalidateQueries({ queryKey: ["staff", "access-log", recordId] });
+      void qc.invalidateQueries({ queryKey: ["staff", "hr-overview"] });
     },
   });
 }
@@ -70,6 +71,7 @@ export function useUpdateEmployment(recordId: string) {
     onSuccess: () => {
       void qc.invalidateQueries({ queryKey: profileKey(recordId) });
       void qc.invalidateQueries({ queryKey: ["staff", "access-log", recordId] });
+      void qc.invalidateQueries({ queryKey: ["staff", "hr-overview"] });
       void qc.invalidateQueries({ queryKey: ["staff", "suppliers"] });
     },
   });

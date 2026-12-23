@@ -1202,6 +1202,8 @@ export async function getStaffingAlerts(
         status: "APPROVED",
         startDate: { lte: toDate },
         endDate: { gte: fromDate },
+        // Archiving someone keeps their leave on file; they aren't "off" any more.
+        user: { memberships: { some: { workspaceId: user.workspaceId, ...ACTIVE_MEMBER } } },
         ...onlyGitwork,
       },
       include: { user: { select: { id: true, name: true } } },

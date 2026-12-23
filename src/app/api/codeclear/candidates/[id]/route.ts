@@ -10,6 +10,8 @@ import {
   canViewStaff,
   getEffectiveUserOrNull,
 } from "@/server/auth/effective-user";
+import { ACTIVE_MEMBER } from "@/server/auth/member-status";
+import { archiveMember } from "@/server/team";
 import { normalizeToMonthly } from "@/server/rate-card";
 import { candidateUpdateSchema } from "@/server/validators";
 import { requestActor, workspaceIdForRequest } from "@/server/workspaces/scope";
@@ -260,7 +262,8 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
 
 export async function DELETE(request: NextRequest, context: RouteContext) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageCode, "delete candidates");
+    const actor = await getEffectiveUserOrNull(request);
+    assertCan(actor, canManageCode, "delete candidates");
     const workspace = { id: await workspaceIdForRequest(request) };
     const { id } = await context.params;
     const existing = await prisma.candidate.findFirst({
@@ -284,6 +287,11 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
       return apiError("Candidate not found.", 404);
     }
 
+    // Their HR documents have no database link to the record: deleting it would leave them stored
+    // with nobody able to see or remove them. Staff refuses the same way (deleteBlockReason).
+    const documents = await prisma.staffDocument.count({ where: { workspaceId: workspace.id, recordId: existing.id } });
+    if (documents) return apiError("They have HR documents on file, so archive them on Staff instead.", 400);
+
     const writes: Prisma.PrismaPromise<unknown>[] = [];
     if (existing.rateCardPerson?.seedIdentifier?.startsWith("gitwork.")) {
       writes.push(
@@ -293,15 +301,23 @@ export async function DELETE(request: NextRequest, context: RouteContext) {
         }),
       );
     }
+    // Deleting a colleague's record also takes away their Foundry access. That goes through the
+    // same rules as archiving them on Staff: never yourself, nobody at or above your own role,
+    // never the last Super Admin, and it can be undone for 30 days. The row used to be deleted
+    // outright here, with none of those checks.
     if (existing.email?.toLowerCase().endsWith("@gitwork.co.uk")) {
-      writes.push(
-        prisma.workspaceMember.deleteMany({
-          where: {
-            workspaceId: workspace.id,
-            user: { email: existing.email },
-          },
-        }),
-      );
+      const member = await prisma.workspaceMember.findFirst({
+        where: {
+          workspaceId: workspace.id,
+          ...ACTIVE_MEMBER,
+          user: { email: { equals: existing.email, mode: "insensitive" } },
+        },
+        select: { id: true },
+      });
+      if (member) {
+        if (!actor) return apiError("They sign in to Foundry, so archive them on Staff first.", 400);
+        await archiveMember(member.id, actor);
+      }
     }
     writes.push(prisma.candidate.delete({ where: { id: existing.id } }));
 

@@ -13,6 +13,7 @@ const db = vi.hoisted(() => ({
   suppliers: [] as Array<{ id: string; workspaceId: string; archivedAt: Date | null }>,
   updates: [] as Array<Record<string, unknown>>,
   deleted: [] as string[],
+  documents: 0,
 }));
 
 vi.mock("@/lib/prisma", () => ({
@@ -55,6 +56,7 @@ vi.mock("@/lib/prisma", () => ({
       ),
     },
     workspaceClient: { findMany: vi.fn(async () => []) },
+    staffDocument: { count: vi.fn(async () => db.documents) },
     staffSensitive: {
       findUnique: vi.fn(async ({ where }: { where: { recordId: string } }) =>
         db.sensitive.has(where.recordId) ? { id: "x", payload: db.sensitive.get(where.recordId) } : null,
@@ -244,6 +246,14 @@ describe("archive and delete", () => {
     await expect(deleteRecord(manager(), "r-contractor")).rejects.toThrow(/placements/);
     db.records.push(withLogin("STAFF"));
     await expect(deleteRecord(manager(), "r-member")).rejects.toThrow(/sign in/);
+    expect(db.deleted).toHaveLength(0);
+  });
+
+  it("refuses to delete someone with HR documents on file", async () => {
+    db.records.push(noLogin);
+    db.documents = 1;
+    await expect(deleteRecord(manager(), "r-contractor")).rejects.toThrow(/HR documents/);
+    db.documents = 0;
     expect(db.deleted).toHaveLength(0);
   });
 

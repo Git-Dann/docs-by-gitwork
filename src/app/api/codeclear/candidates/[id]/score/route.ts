@@ -10,7 +10,7 @@ import {
 import { deriveTier } from "@/server/codeclear-scoring";
 import { candidateScoreSchema } from "@/server/validators";
 import { requestActor } from "@/server/workspaces/scope";
-import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canManageCode, canViewRates, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 
 export const dynamic = "force-dynamic";
 
@@ -27,7 +27,8 @@ function addDays(base: Date, days: number) {
 export async function PUT(request: NextRequest, context: RouteContext) {
   try {
     // Finalising a score sets the candidate's tier and status: the same right as editing them.
-    assertCan(await getEffectiveUserOrNull(request), canManageCode, "finalise a candidate score");
+    const viewer = await getEffectiveUserOrNull(request);
+    assertCan(viewer, canManageCode, "finalise a candidate score");
     const { workspace, user } = await requestActor(request);
     const { id } = await context.params;
     const body = candidateScoreSchema.parse(await request.json());
@@ -172,7 +173,7 @@ export async function PUT(request: NextRequest, context: RouteContext) {
       return apiError("Candidate not found after score update.", 404);
     }
 
-    return apiOk({ candidate: serializeCandidateDetails(candidate) });
+    return apiOk({ candidate: serializeCandidateDetails(candidate, { canViewRates: viewer ? canViewRates(viewer) : true }) });
   } catch (error) {
     return fromError(error);
   }

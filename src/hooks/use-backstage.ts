@@ -1,6 +1,6 @@
 "use client";
 
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import {
   approveBackstageLeave,
   cancelBackstageLeave,
@@ -47,6 +47,15 @@ const QK = {
     ["backstage", "calendar", year, month] as const,
 };
 
+/** Everything that shows leave: the lists, the allowance, HQ's alerts, the calendar, Staff → Time off. */
+function refreshLeave(qc: QueryClient) {
+  void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
+  void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
+  void qc.invalidateQueries({ queryKey: ["backstage", "alerts"] });
+  void qc.invalidateQueries({ queryKey: ["backstage", "calendar"] });
+  void qc.invalidateQueries({ queryKey: ["staff", "activity"] });
+}
+
 // ─── Leave ─────────────────────────────────────────────────────────────────
 
 export function useLeaveRequests(scope: BackstageScope = "me", status?: LeaveStatus) {
@@ -63,9 +72,7 @@ export function useCreateLeaveRequest() {
     mutationFn: (input: Parameters<typeof createBackstageLeave>[0]) =>
       createBackstageLeave(input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "alerts"] });
+      refreshLeave(qc);
     },
   });
 }
@@ -76,9 +83,7 @@ export function useUpdateLeaveRequest() {
     mutationFn: ({ id, input }: { id: string; input: Parameters<typeof updateBackstageLeave>[1] }) =>
       updateBackstageLeave(id, input),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "alerts"] });
+      refreshLeave(qc);
     },
   });
 }
@@ -88,9 +93,7 @@ export function useCancelLeaveRequest() {
   return useMutation({
     mutationFn: (id: string) => cancelBackstageLeave(id),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "alerts"] });
+      refreshLeave(qc);
     },
   });
 }
@@ -101,9 +104,7 @@ export function useApproveLeaveRequest() {
     mutationFn: ({ id, note }: { id: string; note?: string }) =>
       approveBackstageLeave(id, note),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "alerts"] });
+      refreshLeave(qc);
     },
   });
 }
@@ -114,8 +115,7 @@ export function useRejectLeaveRequest() {
     mutationFn: ({ id, note }: { id: string; note?: string }) =>
       rejectBackstageLeave(id, note),
     onSuccess: () => {
-      void qc.invalidateQueries({ queryKey: ["backstage", "leave"] });
-      void qc.invalidateQueries({ queryKey: ["backstage", "allowance"] });
+      refreshLeave(qc);
     },
   });
 }
