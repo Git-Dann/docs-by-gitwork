@@ -9232,6 +9232,14 @@ to tick off, and, when something is missing, why.
 
 No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.
 
+## §450 — Client cards show people's account photos
+
+A client card's row of faces read only the Staff record's picture (`Candidate.avatarUrl`), so a
+developer whose photo is on their account showed as initials on the card and as a face on the
+client's page. `computeClientDevTeams` (`src/server/client-metrics.ts`) now picks the photo the way
+the page does: the account's, then the record's (`placementAvatarUrl`). Portal and the iOS app both
+read it.
+
 ## §451 — Social: the next post up front, a guide for posting it, and a calendar
 
 Dan: "make it easy to use". The planner (§444) had everything, but each post was a card among
@@ -9329,3 +9337,12 @@ clears one in GitLab and in ClickUp, and the exact error Linear gives a read-onl
 - ⚠️ **A failed summary was never retried** though the page said it would be: only the transcription
   worker asked, and it isn't running. The minute job does it now (`retryOsAnalyses`), and picks up a
   recording left on "Writing summary" for 20 minutes, which a deploy part way through used to strand.
+
+## §456 — The who's-off Slack post knows bank holidays, and leaves out people who have left
+
+The post already skipped bank holidays itself (§430), but worked out when people were back from
+weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 December "back Fri 1 Jan
+2027", and bank holidays counted as working days left. `formatAvailabilityDigest` now takes a
+day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
+leave of someone archived since is left out too: archiving keeps the leave on file, and the post
+went on naming them.

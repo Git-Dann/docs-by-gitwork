@@ -1234,6 +1234,8 @@ be resolved by reading. Do not renumber either one.
 - **§448** — Integrations: releases, timelines and epics come across, and any platform can be linked
 
 - **§449** — Recordings: your phone's voice notes on the web, and filing one under a client
+- **§450** — Client cards show people's account photos
 - **§451** — Social: the next post up front, a guide for posting it, and a calendar
 - **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
 - **§453** — Recordings: hear them on the web, and say who's speaking; tasks and calendar for the phone
+- **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left
