@@ -371,3 +371,19 @@ describe("where the tool's statuses go", () => {
     await expect(setStatusNames({ workspaceId: "ws2", clientId: "c1", connectionId: "conn1", actorId: "u1", statusNames: [] })).rejects.toMatchObject({ status: 404 });
   });
 });
+
+describe("something an automation sent that's waiting for review", () => {
+  it("keeps what it said before when it only says what changed", async () => {
+    const made = await createPushAddress({ workspaceId: "ws1", clientId: "c1", actorId: "u1" });
+    const send = async (doc: unknown) => receivePush((await connectionForPush(made.connectUrl.split("/").pop()!)).id, JSON.stringify(doc), false);
+    for (const id of ["a", "b"]) T().tasks.push({ id, workspaceId: "ws1", clientId: "c1", title: "Same title here", status: "TODO", priority: "MEDIUM", archivedAt: null, parentId: null, releaseId: null, description: null, dueDate: null, metadata: null, updatedAt: new Date(), startedAt: null, completedAt: null });
+    await send({ id: "1", title: "Same title here", description: "The detail", due: "2027-01-31" });
+    await send({ id: "1", status: "Done" });
+    const scope = { workspaceId: "ws1", clientId: "c1", connectionId: made.connection.id };
+    expect(T().reviews).toHaveLength(1);
+    expect(T().reviews[0].fields).toMatchObject({ title: "Same title here", description: "The detail", dueDate: "2027-01-31", status: "DONE" });
+    const { reviews } = await listReviews(scope);
+    await decideReviews(scope, [{ id: reviews[0].id, action: "create" }], "u1");
+    expect(T().tasks.at(-1)).toMatchObject({ description: "The detail", status: "DONE", dueDate: day("2027-01-31") });
+  });
+});

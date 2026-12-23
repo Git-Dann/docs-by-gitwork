@@ -9177,6 +9177,10 @@ The guide is [`docs/integrations.md`](../integrations.md).
   when the tool has no such release. Moving a card between releases here changes `fixVersions` in
   Jira. ⚠️ When a release is deleted here its id is taken OUT of the base rather than compared: the
   difference would otherwise be sent, and take the version off the client's issues.
+- ⚠️ **The client's version is never replaced on a guess.** If Jira now has the issue in a version
+  that isn't a release here, ours isn't sent and the card says why. A release that was only ever
+  kept here stays held when the client later makes a version with its name (`heldNow`); one
+  somebody chose, or was told about, goes then (`later` on the hold).
 - **An existing connection** goes over everything once when its first release is linked. A release
   somebody had already chosen on a card stays, and isn't sent.
 - **Epics** become product cards, only when the card is made from the epic. ⚠️ Never on a card that

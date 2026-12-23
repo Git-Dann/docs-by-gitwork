@@ -262,16 +262,22 @@ async function create(ctx: SyncContext, item: ExternalItem, existingLinkId: stri
 }
 
 /** An item seen for the first time: match it, ask about it, or make a card. */
-async function placeNew(ctx: SyncContext, item: ExternalItem): Promise<void> {
-  if (item.archived) return;
-  // Only an automation can leave the title out, and only about a card that's here (§448).
-  if (typeof item.fields.title !== "string") throw new Error(NO_TITLE);
+async function placeNew(ctx: SyncContext, given: ExternalItem): Promise<void> {
+  if (given.archived) return;
+  let item = given;
   const asked = await prisma.integrationReview.findFirst({
     where: { connectionId: ctx.connectionId, externalId: item.id },
-    select: { id: true, status: true },
+    select: { id: true, status: true, externalKey: true, url: true, fields: true, meta: true },
     orderBy: { createdAt: "desc" },
   });
   if (asked?.status === "SKIPPED") return;
+  // A pushed item says only what changed, so what it said before still stands while it waits.
+  if (asked?.status === "PENDING" && ctx.provider === "PUSH") {
+    const told = Object.fromEntries(Object.entries(item.meta).filter(([, v]) => v !== null));
+    item = { ...item, key: item.key ?? asked.externalKey, url: item.url ?? asked.url, fields: { ...((object(asked.fields) ?? {}) as FieldMap), ...item.fields }, meta: { ...((object(asked.meta) ?? {}) as ExternalItem["meta"]), ...told } };
+  }
+  // Only an automation can leave the title out, and only about something that's here (§448).
+  if (typeof item.fields.title !== "string") throw new Error(NO_TITLE);
 
   let match: BoardMatch = { kind: "none" };
   // A sub-task's title ("QA", "Backend") says little without its parent, so it isn't matched.
@@ -429,6 +435,18 @@ async function syncItem(ctx: SyncContext, given: ExternalItem): Promise<EpicChan
   return epicFrom(typeof before.epic === "string" ? before.epic : null);
 }
 
+/**
+ * What's held, with a release under the id the tool has for it now. Without this, the client making
+ * a version with the same name would look like somebody here moving the card, and take the issue
+ * out of the version it's in. One somebody asked for, or was told about, is meant to go then.
+ */
+async function heldNow(connectionId: string, raw: unknown): Promise<Holds> {
+  const holds = parseHolds(raw);
+  const r = holds.release;
+  if (!r || r.later || r.why !== undefined || !onlyInFoundry(r.value)) return holds;
+  return { ...holds, release: { ...r, value: await externalReleaseId(prisma, connectionId, String(r.value).slice(String(r.value).indexOf(":") + 1)) } };
+}
+
 const FIELD_NAMES: Record<string, string> = { title: "Title", description: "Description", status: "Status", priority: "Priority", dueDate: "Due date", release: "Release" };
 
 /** Send what Foundry has changed on one linked card. Throws when it's worth trying again later. */
@@ -452,7 +470,7 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     await save(holdDifferences(now.local, now.base), now.task.updatedAt);
     return;
   }
-  const before = parseHolds(now.link.holds);
+  const before = await heldNow(ctx.connectionId, now.link.holds);
   const inForce = (holds: Holds) => (opts.retry ? Object.fromEntries(Object.entries(holds).filter(([, h]) => h.why === undefined)) : holds);
   if (!Object.keys(toSend(now.base, now.local, inForce(before))).length) {
     await save(currentHolds(before, now.local, now.base), now.task.updatedAt);
@@ -468,13 +486,13 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     if (!now) return;
   }
   const { base, local, task } = now;
-  const held = parseHolds(now.link.holds);
+  const held = await heldNow(ctx.connectionId, now.link.holds);
   const changes = toSend(base, local, inForce(held));
   // Put in a release the tool doesn't have. There is nothing to send, and it only needs saying
   // when the card has come out of one the tool does have.
   const homeless = onlyInFoundry(changes.release);
   if (homeless && base.release === null) {
-    held.release = { value: local.release };
+    held.release = { value: local.release, later: true };
     delete changes.release;
   }
   const fields = Object.keys(changes);
@@ -482,7 +500,11 @@ async function sendChanges(ctx: SyncContext, linkId: string, opts: { retry?: boo
     await save(currentHolds(held, local, base), task.updatedAt);
     return;
   }
-  const ours: Record<string, string> = homeless && changes.release !== undefined ? { release: `That release isn't in ${ctx.label}, where this is still in ${(await releaseWords(ctx, base.release)) ?? "another"}.` } : {};
+  const ours: Record<string, string> = {};
+  // The client has moved it to a version we know nothing of. The compare can't see that, so ours
+  // would replace theirs without a word.
+  if (changes.release !== undefined && item?.releaseId && !Object.hasOwn((await placed(ctx, item)).fields, "release")) ours.release = `In ${ctx.label} this is now in a release Foundry doesn't have. Change it in ${ctx.label}.`;
+  else if (homeless && changes.release !== undefined) ours.release = `That release isn't in ${ctx.label}, where this is still in ${(await releaseWords(ctx, base.release)) ?? "another"}.`;
   const asked = Object.fromEntries(Object.entries(changes).filter(([f]) => !Object.hasOwn(ours, f)));
   const answer = item
     ? Object.keys(asked).length
@@ -663,7 +685,7 @@ export async function createFromCard(conn: Connection, taskId: string): Promise<
       await linkExistingTask(tx, ctx, taskId, item);
       const link = await tx.integrationLink.findFirstOrThrow({ where: { connectionId: conn.id, entityType: "TASK", externalId: item.id }, select: { id: true } });
       // Unlike a link between two things that already existed, what differs here is still to be sent.
-      await tx.integrationLink.update({ where: { id: link.id }, data: { holds: onlyInFoundry((await externalReleaseId(tx, conn.id, task.releaseId)) ?? undefined) ? { release: { value: `foundry:${task.releaseId}` } } : {}, localSeenAt: null } });
+      await tx.integrationLink.update({ where: { id: link.id }, data: { holds: onlyInFoundry((await externalReleaseId(tx, conn.id, task.releaseId)) ?? undefined) ? { release: { value: `foundry:${task.releaseId}`, later: true } } : {}, localSeenAt: null } });
       await tx.task.updateMany({ where: { id: taskId, workspaceId: conn.workspaceId, clientId: conn.clientId }, data: { metadata: { ...(object(task.metadata) ?? {}), [metaKey(conn.provider)]: itemMeta(item) } } });
       return link.id;
     });

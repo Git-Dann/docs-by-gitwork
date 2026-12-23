@@ -155,6 +155,7 @@ nobody chose to add.
 | More than one status for Done | Move it in Jira. We never guess, and never pick "Won't do" |
 | Jira's version has a table, which ours would delete | Edit the description in Jira |
 | In 2 versions, and ours would replace them all | Change the fix versions in Jira |
+| Now in a release Foundry doesn't have | The client moved it to a version that's archived, or that isn't a release here. Change it in Jira |
 | That release isn't in Jira | Make a version with that name in Jira, then edit the card or press **Sync now** |
 | Isn't allowed / doesn't let this be changed | The account that connected needs edit permission there |
 | Isn't in Jira any more | It was deleted, or moved to a project we weren't given |

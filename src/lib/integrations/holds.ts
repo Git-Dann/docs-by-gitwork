@@ -14,6 +14,8 @@ export interface Hold {
   why?: string;
   // It WAS sent; the tool just says it differently (it has no "In review", or tidied the text).
   sent?: true;
+  // Somebody did ask for it; the tool has no such release yet. It goes once there is one.
+  later?: true;
 }
 export type Holds = Record<string, Hold>;
 
@@ -24,9 +26,9 @@ export function parseHolds(raw: unknown): Holds {
   const out: Holds = {};
   for (const [field, h] of Object.entries(raw as Record<string, unknown>)) {
     if (!h || typeof h !== "object" || !("value" in h)) continue;
-    const { value, why, sent } = h as { value: unknown; why?: unknown; sent?: unknown };
+    const { value, why, sent, later } = h as { value: unknown; why?: unknown; sent?: unknown; later?: unknown };
     if (value !== null && !["string", "number", "boolean"].includes(typeof value)) continue;
-    out[field] = { value: value as FieldValue, ...(typeof why === "string" ? { why } : {}), ...(sent === true ? { sent: true as const } : {}) };
+    out[field] = { value: value as FieldValue, ...(typeof why === "string" ? { why } : {}), ...(sent === true ? { sent: true as const } : {}), ...(later === true ? { later: true as const } : {}) };
   }
   return out;
 }
