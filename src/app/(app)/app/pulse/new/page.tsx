@@ -2,16 +2,14 @@ import { AppShell } from "@/components/app-shell";
 import { PulseNewScanForm } from "@/components/pulse/pulse-new-scan-form";
 import { prisma } from "@/lib/prisma";
 import { findSessionMembership } from "@/server/auth/home-membership";
-import { headers } from "next/headers";
-import { workspaceIdForRequest } from "@/server/workspaces/scope";
+import { pageUser } from "@/server/auth/page-user";
 import { auth } from "@/auth";
 import { isAtLeast } from "@/types/auth";
 import { aiKeyFor } from "@/server/ai-keys";
 
 export const dynamic = "force-dynamic";
 
-async function getPageData() {
-  const workspaceId = await workspaceIdForRequest(new Request("http://foundry.local", { headers: await headers() }));
+async function getPageData(workspaceId: string) {
   const workspace = await prisma.workspace.findFirst({
     where: { id: workspaceId },
     select: {
@@ -95,7 +93,9 @@ async function getPageData() {
 }
 
 export default async function PulseNewScanPage() {
-  const { clients, configuredProviders, activeProvider } = await getPageData();
+  const user = await pageUser();
+  if (!user) return null; // a link preview: the page's title and image, and nothing in it
+  const { clients, configuredProviders, activeProvider } = await getPageData(user.workspaceId);
 
   return (
     <AppShell title="New scan" subtitle="Validate a client project with Gitwork Pulse.">
