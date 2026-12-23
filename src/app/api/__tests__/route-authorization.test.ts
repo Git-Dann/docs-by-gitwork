@@ -620,6 +620,17 @@ const VERDICTS: Record<string, string> = {
   ),
   ...each(
     [
+      "GET recordings/route.ts",
+      "GET recordings/[id]/route.ts",
+      "PATCH recordings/[id]/route.ts",
+      "DELETE recordings/[id]/route.ts",
+      "POST recordings/[id]/summary/route.ts",
+      "PATCH recordings/actions/[id]/route.ts",
+    ],
+    "A person's own phone recordings (§449). asRecorder() refuses a guest and a view-as preview, then every lookup is ownOsMeetings(): the caller's user and workspace, so anyone else's id is a 404, Super Admins included. Filing one goes through assertClientAccess.",
+  ),
+  ...each(
+    [
       "GET social/route.ts",
       "POST social/posts/route.ts",
       "PATCH social/posts/[id]/route.ts",

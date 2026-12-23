@@ -9130,3 +9130,26 @@ compares every post, comment and image with what the writer was given and finds 
 that aren't there. One found means one rewrite that lists the words to drop; one that survives puts
 a note on the card. ⚠️ A name that opens a sentence can't be told from an ordinary word, so it isn't
 caught: people still read a post before posting it.
+
+## §449 — Recordings: your phone's voice notes on the web, and filing one under a client
+
+Phone recordings had no page on the web, so nobody could find a transcript once it was sent.
+`/app/recordings` (HQ's cards and ⌘K) lists your own: transcript, summary, decisions, action items
+to tick off, and, when something is missing, why.
+
+- **Only yours.** `asRecorder` refuses a guest and "view as"; every lookup is by your user and
+  workspace, so a Super Admin gets a 404 for someone else's. The card shows for whoever may connect
+  the phone (`mcp.connect`).
+- **File under a client**, from the page or the phone (`GET /api/os/v1/clients`,
+  `PUT /api/os/v1/uploads/{id}/client`). Only a client you can open. The dialog says who will then
+  be able to read it. Portal's Meeting notes labels it "Voice note".
+- **Fixed:** moving a meeting to another client kept `sharedWithClientAt`, so a note shared to one
+  client's wiki appeared on the next client's. `reassignMeetingClient` now clears it on a move.
+- **Rename and delete**, from the page or the phone (`deleteOsRecording`). Deleting takes the audio,
+  transcript, notes and action items, and the client facts and search passages made from them
+  (loose ids, so nothing cascades). Moving it to another client clears those two as well. Board
+  tasks made from it stay.
+- **A failed summary can be tried again** from the page (needs `ai.generate`). Only the worker
+  retried it before, and only while one is running.
+
+No schema change. Tests: `src/server/os/__tests__/filing.test.ts`, `src/lib/__tests__/recordings.test.ts`.

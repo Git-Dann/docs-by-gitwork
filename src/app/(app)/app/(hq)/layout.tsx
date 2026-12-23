@@ -2,7 +2,7 @@ import { AppShell } from "@/components/app-shell";
 import { HqLayoutHeader } from "@/components/dashboard/hq-layout-header";
 
 /**
- * HQ's five places (§286): Dashboard, My work, Money, Analytics and Starters. They share this
+ * HQ's places (§286): Dashboard, My work, Social, Recordings, Money, Analytics and Starters. They share this
  * layout, so the title bar, the date, the greeting and the cards are drawn once and stay put as
  * you move between them; only the content underneath changes, like switching tabs.
  *

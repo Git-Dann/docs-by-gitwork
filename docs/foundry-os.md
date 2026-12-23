@@ -43,9 +43,19 @@ Contract: `docs/api/foundry-os-ingest-v1.openapi.yaml` in the Android repo. Hand
 | `GET jobs/{id}` | `queued` (retry in 5 min), `processing`, `completed` with the result, or `failed` |
 | `POST uploads/{id}/transcript` | A transcript the phone made itself (§443), in the worker's shape. Taken while the upload is QUEUED or FAILED, then analysed as usual. 409 once it is claimed or done, 422 with no words |
 | `GET today` | The phone's home screen (§443): the caller's own calendar (yesterday to the day after tomorrow, for the phone to cut in its own timezone), dated tasks, and open action items from their recordings |
+| `GET clients` | The clients this person can open in Portal, to file a recording under (§449) |
+| `PUT uploads/{id}/client` | `{clientId}`, or null to take it back (§449). 403 for a client they can't open, 404 for someone else's upload, 409 until it is complete |
+| `PATCH uploads/{id}` | `{title}`: rename the recording it became (§449) |
+| `DELETE uploads/{id}` | The recording for good, finished uploading or not (§449). `{deleted: false}` when there is nothing of theirs to delete, so it is safe to ask twice |
+| `PATCH` / `DELETE meetings/{id}` | The same by meeting id. `PATCH` takes `{title}`, `{clientId}` or both |
 
 - **Private by default.** The meeting is `source: FOUNDRY_OS`, owned by the recorder, with no
-  client, so Portal (which lists a client's meetings) never shows it.
+  client, so Portal (which lists a client's meetings) never shows it. The recorder reads it on the
+  phone or at `/app/recordings` (§449).
+- **Filing it under a client is the recorder's choice.** `PUT uploads/{id}/client` from the phone,
+  or the Recordings page. Then everyone who can open that client in Portal reads the notes and
+  transcript. The client's wiki still needs someone to share it, and moving or taking it back
+  takes it off the wiki.
 - **Every lookup is by the caller's user and workspace.** Another person's id is a 404.
 - `jobId` is the upload id.
 - Segment bytes go through `src/server/blob-storage.ts`: the `OsUploadSegment.data` column with

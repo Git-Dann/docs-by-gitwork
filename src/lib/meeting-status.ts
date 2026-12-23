@@ -9,7 +9,9 @@ import type { ScribeMeeting } from "@/lib/api";
 export function meetingStatusChip(
   status: ScribeMeeting["status"],
   reason?: string | null,
+  source?: ScribeMeeting["source"],
 ): { label: string; cls: string; title: string; working?: boolean } {
+  const phone = source === "FOUNDRY_OS";
   switch (status) {
     case "SUMMARISED":
       return { label: "Ready", cls: "bg-emerald-50 text-emerald-700", title: "Notes are summarised and ready to read." };
@@ -19,15 +21,17 @@ export function meetingStatusChip(
       return {
         label: "Not ready yet",
         cls: "bg-[var(--surface-1)] text-[var(--text-3)]",
-        title: "Google Meet hasn't saved the notes yet. They usually appear a few minutes after the call.",
+        title: phone ? "The phone it was recorded on hasn't sent its transcript yet." : "Google Meet hasn't saved the notes yet. They usually appear a few minutes after the call.",
       };
     case "ERROR":
       return {
         label: "Summary failed",
         cls: "bg-amber-50 text-amber-700",
-        title: `${reason?.trim() || "The notes were read, but the AI summary couldn't be written."} Retry summarises the saved notes again; Scribe also retries on its own.`,
+        title: phone
+          ? `${reason?.trim() || "The AI summary couldn't be written."} Whoever recorded it can try again from Recordings.`
+          : `${reason?.trim() || "The notes were read, but the AI summary couldn't be written."} Retry summarises the saved notes again; Scribe also retries on its own.`,
       };
     default:
-      return { label: "No notes", cls: "bg-[var(--surface-1)] text-[var(--text-3)]", title: "No Gemini notes were saved for this call." };
+      return { label: "No notes", cls: "bg-[var(--surface-1)] text-[var(--text-3)]", title: phone ? "Nothing was said, or there was nothing to write down." : "No Gemini notes were saved for this call." };
   }
 }

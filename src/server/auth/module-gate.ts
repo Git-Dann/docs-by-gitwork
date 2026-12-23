@@ -132,6 +132,9 @@ export const INTERNAL_ONLY_PREFIXES = [
   // Social planner (§444): your own LinkedIn posts. No module: /api/social scopes every query to
   // the planner's owner, and only an Admin can open someone else's.
   "/app/social",
+  // Recordings (§449): your own phone recordings. No module: /api/recordings only ever returns the
+  // caller's own, and refuses external roles and "view as" outright.
+  "/app/recordings",
   "/app/team",
   "/app/handbook", // deliberately readable by every internal user (§4); writes are Admin+
   "/app/analytics", // Super Admin, enforced by the page itself via a live DB role read (§4)
