@@ -126,7 +126,7 @@ function Notes({ recording: r, clients, onDeleted }: { recording: RecordingDetai
                 <span className="font-medium text-[var(--text-1)]">{state.label}.</span> {state.detail}
               </span>
             </span>
-            {r.status === "ERROR" ? (
+            {r.status === "ERROR" && turns.length ? (
               <Button
                 loading={retry.isPending}
                 leadingIcon={<ArrowPathIcon className="h-3.5 w-3.5" />}

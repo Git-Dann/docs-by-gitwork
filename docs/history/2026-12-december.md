@@ -9180,7 +9180,8 @@ to tick off, and, when something is missing, why.
   client's wiki appeared on the next client's. `reassignMeetingClient` now clears it on a move.
 - **Rename and delete**, from the page or the phone (`deleteOsRecording`). Deleting takes the audio,
   transcript, notes and action items, and the client facts and search passages made from them
-  (loose ids, so nothing cascades). Moving it to another client clears those two as well. Board
+  (loose ids, so nothing cascades). The upload is locked first, and the audio goes before the rows:
+  if the bucket won't delete it, the recording stays and says so. Moving it to another client clears those two as well. Board
   tasks made from it stay.
 - **A failed summary can be tried again** from the page (needs `ai.generate`). Only the worker
   retried it before, and only while one is running.

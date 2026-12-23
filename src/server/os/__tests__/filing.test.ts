@@ -4,18 +4,20 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const db = vi.hoisted(() => ({
   meeting: { findFirst: vi.fn(), findUnique: vi.fn(), update: vi.fn(), updateMany: vi.fn(), deleteMany: vi.fn(), findMany: vi.fn() },
   osUpload: { findFirst: vi.fn(), deleteMany: vi.fn() },
-  clientFact: { deleteMany: vi.fn() },
   knowledgeChunk: { deleteMany: vi.fn() },
   $transaction: vi.fn(),
+  $queryRaw: vi.fn(),
   workspaceClient: { findFirst: vi.fn(), findMany: vi.fn() },
   clientAssignment: { findFirst: vi.fn(), findMany: vi.fn() },
   placement: { findMany: vi.fn() },
 }));
 const analyse = vi.hoisted(() => vi.fn());
 const unstore = vi.hoisted(() => vi.fn());
+const forgetFacts = vi.hoisted(() => vi.fn());
 vi.mock("@/auth", () => ({ auth: vi.fn() }));
 vi.mock("@/lib/prisma", () => ({ prisma: db }));
 vi.mock("@/server/blob-storage", () => ({ deleteStoredUpload: unstore, placeUpload: vi.fn() }));
+vi.mock("@/server/client-facts/extract", () => ({ removeSourceFacts: forgetFacts }));
 vi.mock("@/server/os/analysis", () => ({ analyseOsMeeting: analyse }));
 
 import type { EffectiveUser } from "@/server/auth/effective-user";
@@ -28,6 +30,8 @@ const own = { workspaceId: "w1", ownerUserId: "u1", source: "FOUNDRY_OS" };
 
 beforeEach(() => {
   vi.resetAllMocks();
+  db.$transaction.mockImplementation((run: (tx: typeof db) => unknown) => run(db));
+  unstore.mockResolvedValue(true);
   db.placement.findMany.mockResolvedValue([]);
   db.clientAssignment.findMany.mockResolvedValue([]);
   db.meeting.findFirst.mockResolvedValue({ id: "m1", clientId: null, source: "FOUNDRY_OS", ownerUserId: "u1" });
@@ -57,9 +61,9 @@ describe("filing", () => {
     expect(db.meeting.update).not.toHaveBeenCalled();
   });
 
-  it("another business's client is a 404", async () => {
+  it("another business's client is refused", async () => {
     db.workspaceClient.findFirst.mockResolvedValue(null);
-    await expect(fileOsMeeting(actor({ role: "SUPER_ADMIN" }), "m1", "other")).rejects.toMatchObject({ status: 404 });
+    await expect(fileOsMeeting(actor({ role: "SUPER_ADMIN" }), "m1", "other")).rejects.toMatchObject({ status: 422 });
     expect(db.meeting.update).not.toHaveBeenCalled();
   });
 
@@ -97,24 +101,36 @@ describe("filing", () => {
 describe("deleting and renaming", () => {
   const source = { workspaceId: "w1", sourceType: "meeting", sourceId: "m1" };
 
-  it("deletes your own for good, with what was learned from it, then its audio", async () => {
+  it("deletes your own for good, with its audio and what was learned from it", async () => {
     db.osUpload.findFirst.mockResolvedValue({ id: "up1", meetingId: "m1", segments: [{ storageKey: "k1" }, { storageKey: null }] });
     await expect(deleteOsRecording(actor(), { uploadId: "up1" })).resolves.toEqual({ deleted: true });
     expect(db.osUpload.findFirst.mock.calls[0][0].where).toEqual({ id: "up1", userId: "u1", workspaceId: "w1" });
     expect(db.meeting.findFirst.mock.calls[0][0].where).toEqual({ id: "m1", ...own });
     expect(db.meeting.deleteMany).toHaveBeenCalledWith({ where: { id: "m1" } });
     expect(db.osUpload.deleteMany).toHaveBeenCalledWith({ where: { id: "up1" } });
-    expect(db.clientFact.deleteMany).toHaveBeenCalledWith({ where: source });
+    expect(forgetFacts).toHaveBeenCalledWith("w1", "meeting", ["m1"]);
     expect(db.knowledgeChunk.deleteMany).toHaveBeenCalledWith({ where: source });
     expect(unstore.mock.calls[0][0]).toBe("k1");
-    expect(db.$transaction.mock.invocationCallOrder[0]).toBeLessThan(unstore.mock.invocationCallOrder[0]);
+    const [locked] = db.$queryRaw.mock.invocationCallOrder;
+    expect(db.$queryRaw.mock.calls[0][0].join("?")).toMatch(/FOR UPDATE/);
+    expect(locked).toBeLessThan(db.osUpload.findFirst.mock.invocationCallOrder[1]); // read again under the lock
+  });
+
+  it("says so, and keeps the recording, when its audio won't go", async () => {
+    db.osUpload.findFirst.mockResolvedValue({ id: "up1", meetingId: "m1", segments: [{ storageKey: "k1" }, { storageKey: "k2" }] });
+    unstore.mockResolvedValueOnce(true).mockResolvedValueOnce(false);
+    await expect(deleteOsRecording(actor(), { uploadId: "up1" })).rejects.toMatchObject({ status: 503 });
+    expect(db.meeting.deleteMany).not.toHaveBeenCalled();
+    expect(db.osUpload.deleteMany).not.toHaveBeenCalled();
+    expect(forgetFacts).not.toHaveBeenCalled();
   });
 
   it("does nothing to someone else's, or to one already gone", async () => {
     db.osUpload.findFirst.mockResolvedValue(null);
     db.meeting.findFirst.mockResolvedValue(null);
     await expect(deleteOsRecording(actor({ role: "SUPER_ADMIN" }), { meetingId: "m2" })).resolves.toEqual({ deleted: false });
-    expect(db.$transaction).not.toHaveBeenCalled();
+    expect(db.meeting.deleteMany).not.toHaveBeenCalled();
+    expect(db.osUpload.deleteMany).not.toHaveBeenCalled();
     expect(unstore).not.toHaveBeenCalled();
   });
 
@@ -139,7 +155,7 @@ describe("deleting and renaming", () => {
   it("moving it forgets what was learned for the last client", async () => {
     db.meeting.findFirst.mockResolvedValue({ id: "m1", clientId: "c1", source: "FOUNDRY_OS", ownerUserId: "u1" });
     await fileOsMeeting(actor(), "m1", null);
-    expect(db.clientFact.deleteMany).toHaveBeenCalledWith({ where: source });
+    expect(forgetFacts).toHaveBeenCalledWith("w1", "meeting", ["m1"]);
   });
 });
 
