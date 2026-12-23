@@ -182,7 +182,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "docxtemplater": "^3.50.0",
+    "docxtemplater": "^3.71.3",
     "emf-converter": "^1.1.6",
     "jszip": "^3.10.1",
     "pizzip": "^3.1.7",
@@ -191,24 +191,24 @@
   "peerDependencies": {
     "prosemirror-commands": "^1.5.2",
     "prosemirror-dropcursor": "^1.8.2",
-    "prosemirror-history": "^1.4.0",
+    "prosemirror-history": "^1.5.3",
     "prosemirror-keymap": "^1.2.2",
-    "prosemirror-model": "^1.19.4",
+    "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.3",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-transform": "^1.10.2",
+    "prosemirror-transform": "^1.13.0",
     "prosemirror-view": "^1.32.7"
   },
   "devDependencies": {
     "prosemirror-commands": "^1.5.2",
     "prosemirror-dropcursor": "^1.8.2",
-    "prosemirror-history": "^1.4.0",
+    "prosemirror-history": "^1.5.3",
     "prosemirror-keymap": "^1.2.2",
-    "prosemirror-model": "^1.19.4",
+    "prosemirror-model": "^1.25.13",
     "prosemirror-state": "^1.4.3",
     "prosemirror-tables": "^1.8.5",
-    "prosemirror-transform": "^1.10.2",
-    "prosemirror-view": "^1.41.6",
+    "prosemirror-transform": "^1.13.0",
+    "prosemirror-view": "^1.44.4",
     "tsup": "^8.0.1"
   },
   "keywords": [

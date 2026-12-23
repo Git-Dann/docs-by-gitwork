@@ -58,7 +58,7 @@ import { loadWikiCosts } from "./wiki-costs";
 import { EMPTY_ESTIMATES, loadWikiEstimates } from "./wiki-estimates";
 import { EMPTY_COMPARISONS, loadWikiComparisons } from "./wiki-comparisons";
 import { EMPTY_TEXT_PAGES, loadWikiTextPages } from "./wiki-text-pages";
-import { EMPTY_BOARD, forPublicBoard, loadWikiBoard, scopeBoardToSection } from "./wiki-board";
+import { EMPTY_BOARD, forPublicBoard, loadWikiBoard, loadWikiBoardSkeleton, scopeBoardToSection } from "./wiki-board";
 import { liteBoard } from "@/lib/wiki-board-summary";
 import { isPublishable as isPublishableComparison } from "@/lib/wiki-comparisons";
 import { clientVisibleSections } from "@/lib/wiki-client-visibility";
@@ -1277,7 +1277,12 @@ async function buildDTO(
     updatedAt: Date;
   }>;
   },
-  opts?: { includeUsers?: boolean; code?: boolean },
+  /**
+   * `board: false` is the light copy withLiteParts sends: the Board is loaded as a skeleton that
+   * `liteBoard` summarises exactly as it would the full Board (§435). Only pass it where the DTO
+   * then goes through withLiteParts with the same option.
+   */
+  opts?: { includeUsers?: boolean; code?: boolean; board?: boolean },
 ): Promise<WikiDTO> {
   // These 13 loaders are independent — run them together instead of one round-trip
   // after another (this ran on every wiki page load with zero caching).
@@ -1367,7 +1372,7 @@ async function buildDTO(
     settle("estimates", () => loadWikiEstimates(wiki.clientId), EMPTY_ESTIMATES),
     settle("comparisons", () => loadWikiComparisons(wiki.clientId), EMPTY_COMPARISONS),
     settle("freePages", () => loadWikiTextPages(wiki.clientId), EMPTY_TEXT_PAGES),
-    settle("board", () => loadWikiBoard(wiki.clientId), EMPTY_BOARD),
+    settle("board", () => (opts?.board === false ? loadWikiBoardSkeleton(wiki.clientId) : loadWikiBoard(wiki.clientId)), EMPTY_BOARD),
     settle("support", () => loadWikiSupport(wiki.clientId), {
       enabled: false,
       linked: false,
@@ -1619,7 +1624,7 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
     });
     if (lite) {
       const [dto, counts] = await Promise.all([
-        buildDTO(lite, { includeUsers: true, code: opts.code }),
+        buildDTO(lite, { includeUsers: true, code: opts.code, board: opts.board }),
         courseRequestCountsFor(lite.id),
       ]);
       return { ...dto, courseRequestCounts: counts };
@@ -1629,13 +1634,13 @@ async function loadWiki(clientId: string, opts: WikiLoadOptions): Promise<WikiDT
     where: { clientId },
     include: WIKI_INCLUDE,
   });
-  if (existing) return buildDTO(existing, { includeUsers: true, code: opts.code });
+  if (existing) return buildDTO(existing, { includeUsers: true, code: opts.code, board: opts.board });
 
   const wiki = await prisma.clientWiki.create({
     data: { clientId },
     include: WIKI_INCLUDE,
   });
-  return buildDTO(wiki, { includeUsers: true, code: opts.code });
+  return buildDTO(wiki, { includeUsers: true, code: opts.code, board: opts.board });
 }
 
 /** Fetch by slug — resolves clientId via the client record. */
@@ -3904,8 +3909,9 @@ export async function resolvePublicWiki(
     where: { shareToken: token, shareEnabled: true },
     include,
   });
-  // `code` only stops the file contents being read when withLiteParts would blank them (§430).
-  const dtoOpts = { code: opts.code };
+  // `code` only stops the file contents being read, and `board` only loads the Board as a skeleton,
+  // when withLiteParts would blank or summarise them anyway (§430, §435).
+  const dtoOpts = { code: opts.code, board: opts.board };
   if (whole) return { wiki: await finish(whole, withPublicAvatars(forPublic(await buildDTO(whole, dtoOpts)), token)), onlySection: null };
 
   // Otherwise look for a per-section token.

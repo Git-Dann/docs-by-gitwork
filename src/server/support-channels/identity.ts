@@ -19,6 +19,8 @@
  * every row has the same name on it.
  */
 
+import { stripTags } from "@/lib/strip-tags";
+
 /** Addresses and names that identify a mailbox rather than a person. */
 export interface IdentityContext {
   /** The mailbox we are reading (impersonate/intake address). Mail "from" this is a forward. */
@@ -49,7 +51,7 @@ export function emailsIn(text: string | null | undefined): string[] {
 
 function displayNameOf(fromText: string): string {
   // `"Björn Khermik" <b@x.com>` → Björn Khermik   ·   `b@x.com` → b@x.com
-  const name = fromText.replace(/<[^>]*>/g, "").replace(/^["'\s]+|["'\s]+$/g, "").trim();
+  const name = stripTags(fromText).replace(/^["'\s]+|["'\s]+$/g, "").trim();
   return name || fromText.trim();
 }
 

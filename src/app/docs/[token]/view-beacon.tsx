@@ -40,7 +40,10 @@ function uuid(): string {
   } catch {
     /* fall through */
   }
-  return `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 12)}`;
+  // randomUUID needs a secure context; getRandomValues does not. Never Math.random (§435).
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => b.toString(16).padStart(2, "0")).join("");
 }
 
 function getVisitorId(): string {

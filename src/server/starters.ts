@@ -1,6 +1,7 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { createStarterVersion, starterToSnapshot } from "@/server/starter-versions";
+import { trimChars } from "@/lib/linear-text";
 
 // ── Starters (Prompt→Production library) ────────────────────────────────────────
 // A Gitwork-branded catalog of reusable building blocks, surfaced as an admin-only tool inside
@@ -158,13 +159,7 @@ function scopeWhere(workspaceId: string): Prisma.StarterWhereInput {
 // ── Slug helpers ────────────────────────────────────────────────────────────────
 
 function slugify(value: string): string {
-  return (
-    value
-      .toLowerCase()
-      .trim()
-      .replace(/[^a-z0-9]+/g, "-")
-      .replace(/^-+|-+$/g, "") || "starter"
-  );
+  return trimChars(value.toLowerCase().trim().replace(/[^a-z0-9]+/g, "-"), "-") || "starter";
 }
 
 async function uniqueSlug(base: string, excludeId?: string): Promise<string> {
