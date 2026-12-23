@@ -1,7 +1,8 @@
 import { NextRequest } from "next/server";
 import { apiOk, fromError } from "@/lib/api-response";
 import { listMonitors, createMonitor } from "@/server/pulse-agents/monitor";
-import { assertCan, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, assertInternal, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertClientAccess } from "@/server/client-assignments";
 import { z } from "zod";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
@@ -27,7 +28,10 @@ export async function GET(request: NextRequest) {
   try {
     // Each monitor carries its webhook secret and the client addresses its weekly email
     // goes to, so the list is for people who can manage Pulse, as creating one is.
-    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "view Pulse monitors");
+    // Never for a guest, who holds that permission for their own scans (§468).
+    const user = await getEffectiveUserOrNull(request);
+    assertInternal(user);
+    assertCan(user, canManagePulse, "view Pulse monitors");
     const monitors = await listMonitors(await workspaceIdForRequest(request), appUrl(request));
     return apiOk({ monitors });
   } catch (error) {
@@ -37,8 +41,11 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManagePulse, "create Pulse monitors");
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canManagePulse, "create Pulse monitors");
     const body = createMonitorSchema.parse(await request.json());
+    // The client comes in the body, so it is checked, as it is for a scan.
+    if (body.clientId) await assertClientAccess(user, body.clientId);
     const monitor = await createMonitor(await workspaceIdForRequest(request), body, appUrl(request));
     return apiOk({ monitor }, { status: 201 });
   } catch (error) {

@@ -5,6 +5,7 @@ import { diffReports } from "@/server/code-health/trend";
 import { renderWeeklyDigestEmail } from "@/server/pulse-lite/report-email";
 import type { CodeHealthReport } from "@/types/code-health";
 import { isLooseEmail } from "@/lib/linear-text";
+import { isProvenPass } from "@/server/pulse-checks/scan-diff";
 
 /**
  * The weekly summary email for a monitored project. Rides on the monitor's own
@@ -33,15 +34,18 @@ export function isDigestDue(now: number, lastDigestAt: Date | null, recipients: 
   return recipients.length > 0 && (!lastDigestAt || now - lastDigestAt.getTime() >= DIGEST_INTERVAL_MS);
 }
 
-/** Confirmed failing checks, as their labels: what a client reads as "an issue". */
-export function issueDiff(prev: { checkKey: string }[] | null, cur: { checkKey: string; label: string }[]) {
+/**
+ * Confirmed failing checks, as their labels: what a client reads as "an issue". `passing` is the
+ * checks this scan proved (isProvenPass): an issue is only "fixed" when it passed, never because
+ * the check was switched off or couldn't be made this week (§468).
+ */
+export function issueDiff(prev: { checkKey: string }[] | null, cur: { checkKey: string; label: string }[], passing: ReadonlySet<string>) {
   const before = new Set((prev ?? []).map((c) => c.checkKey));
-  const after = new Set(cur.map((c) => c.checkKey));
   return {
     open: cur.map((c) => c.label),
     // The first digest has nothing to compare with, so nothing is "new" yet.
     added: prev ? cur.filter((c) => !before.has(c.checkKey)).map((c) => c.label) : [],
-    fixed: prev ? [...before].filter((k) => !after.has(k)) : [],
+    fixed: [...before].filter((k) => passing.has(k)),
   };
 }
 
@@ -67,7 +71,10 @@ export async function maybeSendWeeklyDigest(monitorId: string, scanId: string, n
     await prisma.pulseScan.update({ where: { id: scan.id }, data: { shareToken: token, isShared: true } });
   }
 
-  const issues = issueDiff(prev?.checks ?? null, scan.checks);
+  const recheck = prev?.checks.length
+    ? await prisma.pulseScanCheck.findMany({ where: { scanId: scan.id, checkKey: { in: prev.checks.map((c) => c.checkKey) } } })
+    : [];
+  const issues = issueDiff(prev?.checks ?? null, scan.checks, new Set(recheck.filter(isProvenPass).map((c) => c.checkKey)));
   const prevLabels = new Map((prev?.checks ?? []).map((c) => [c.checkKey, c.label]));
   const health = (s: { agentData: unknown } | null) => (s?.agentData as { codeHealth?: CodeHealthReport | null } | null)?.codeHealth ?? null;
   const ch = health(scan);

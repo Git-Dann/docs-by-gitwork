@@ -29,6 +29,7 @@ import { GuidelinesDeck } from "./guidelines-deck";
 import { ImportModal } from "./import-modal";
 import { LogoManagerModal } from "./logo-manager-modal";
 import { WikiPageActions } from "@/components/clients/wiki/wiki-page-header";
+import { useToast } from "@/components/ui/toast";
 
 const MONO = "var(--font-mono), 'SF Mono', Menlo, Consolas, monospace";
 const chipBtn =
@@ -163,6 +164,7 @@ export function DesignSystemWorkspace({
   const [pdfBusy, setPdfBusy] = useState(false);
   const [systemBusy, setSystemBusy] = useState(false);
   const deckRef = useRef<HTMLDivElement>(null);
+  const toast = useToast();
   const activeView = guidelinesEnabled ? view : "tokens";
 
   async function handleDownloadPdf() {
@@ -178,7 +180,7 @@ export function DesignSystemWorkspace({
         .replace(/^-+|-+$/g, "");
       await exportGuidelinesPdf(nodes, `${base}-brand-guidelines.pdf`);
     } catch {
-      /* export failed — surface nothing; the deck stays on screen */
+      toast.error("Couldn't make the PDF", "Try again in a moment.");
     } finally {
       setPdfBusy(false);
     }
@@ -197,7 +199,7 @@ export function DesignSystemWorkspace({
         .replace(/^-+|-+$/g, "");
       triggerDownload(zip, `${base}-design-system.zip`);
     } catch {
-      /* swallow — network/asset fetch can fail; nothing to surface inline */
+      toast.error("Couldn't download the design system", "Try again in a moment.");
     } finally {
       setSystemBusy(false);
     }

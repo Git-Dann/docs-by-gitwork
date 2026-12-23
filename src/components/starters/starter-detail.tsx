@@ -34,6 +34,7 @@ import { cn } from "@/lib/format";
 import { Markdown } from "@/lib/markdown";
 import { buttonStyles } from "@/components/ui/button";
 import { StarterForm } from "@/components/starters/starter-form";
+import { useToast } from "@/components/ui/toast";
 import { StarterPromptEditor, type StarterEditorPicks } from "@/components/starters/starter-prompt-editor";
 import { StarterVersionsModal } from "@/components/starters/starter-versions-modal";
 import type { StarterType } from "@/server/starters";
@@ -77,6 +78,7 @@ export function StarterDetail({ starterId }: { starterId: string }) {
   const { data: starter, isLoading } = useStarter(starterId);
   const { data: scanData } = usePulseScan(scanId ?? "");
   const scan = scanId ? scanData?.scan ?? null : null;
+  const toast = useToast();
   const { mutate: deleteStarter } = useDeleteStarter();
   const { mutateAsync: duplicate, isPending: duplicating } = useDuplicateStarter();
   const { mutateAsync: adopt, isPending: adopting } = useAdoptStarter();
@@ -105,14 +107,22 @@ export function StarterDetail({ starterId }: { starterId: string }) {
   }
 
   async function handleDuplicate() {
-    const copy = await duplicate(starter!.id);
-    router.push(`/app/starters/${copy.id}`);
+    try {
+      const copy = await duplicate(starter!.id);
+      router.push(`/app/starters/${copy.id}`);
+    } catch (err) {
+      toast.error("Couldn't duplicate the starter", err instanceof Error ? err.message : undefined);
+    }
   }
 
   async function handleAdopt() {
     if (!scanId) return;
-    await adopt({ scanId, starterId: starter!.id });
-    router.push(`/app/pulse/${scanId}`);
+    try {
+      await adopt({ scanId, starterId: starter!.id });
+      router.push(`/app/pulse/${scanId}`);
+    } catch (err) {
+      toast.error("Couldn't add the starter to the scan", err instanceof Error ? err.message : undefined);
+    }
   }
 
   const whatYouGet = starter.content?.whatYouGet ?? [];
@@ -205,8 +215,10 @@ export function StarterDetail({ starterId }: { starterId: string }) {
                       className={actionMenuItem}
                       onClick={() => {
                         if (confirm("Delete this starter?")) {
-                          deleteStarter(starter.id);
-                          router.push("/app/starters");
+                          deleteStarter(starter.id, {
+                            onSuccess: () => router.push("/app/starters"),
+                            onError: (err) => toast.error("Couldn't delete the starter", err instanceof Error ? err.message : undefined),
+                          });
                         }
                       }}
                     >
@@ -386,7 +398,7 @@ export function StarterDetail({ starterId }: { starterId: string }) {
               {" // PROMPT"}
             </span>
           </div>
-          <StarterPromptEditor initialPromptText={promptText} onPicksChange={setEditorPicks} />
+          <StarterPromptEditor key={promptText} initialPromptText={promptText} onPicksChange={setEditorPicks} />
         </section>
       )}
 

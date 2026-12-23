@@ -10,6 +10,8 @@ import { ArrowDownTrayIcon, CheckCircleIcon, CloudArrowUpIcon, ChevronDownIcon, 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { downloadZip, exportAllZip, exportOne, rasterizeAll } from "../export";
 import { uploadsFrom, useDriveSave } from "../drive-save";
+import { pickedFile, useAutosave } from "../autosave";
+import { useToast } from "@/components/ui/toast";
 import { AA_LARGE, ensureContrast, readableInkOnGradient } from "@/lib/contrast";
 import { BackgroundEditor, ColorField, Slider } from "../controls";
 import { brandBackgroundSwatches, ensureBrandFonts, useStudioBrand } from "../brand";
@@ -107,14 +109,12 @@ export function ScreenshotsWorkspace() {
     setState(loadState());
     setHydrated(true);
   }, []);
-  useEffect(() => {
-    if (!hydrated) return;
-    try {
-      window.localStorage.setItem(STORAGE_KEY_SHOTS, JSON.stringify(state));
-    } catch {
-      /* ignore */
-    }
-  }, [state, hydrated]);
+  useAutosave(STORAGE_KEY_SHOTS, state, hydrated);
+  const toast = useToast();
+  const exportFailed = useCallback(
+    (err: unknown) => toast.error("Couldn't export", err instanceof Error && err.message ? err.message : "Try again, or use smaller pictures."),
+    [toast],
+  );
 
   const patch = useCallback((p: Partial<ScreenshotState>) => setState((s) => ({ ...s, ...p })), []);
   const updateScene = useCallback(
@@ -272,11 +272,13 @@ export function ScreenshotsWorkspace() {
         await ensureBrandFonts(brand.fontLoadSpecs);
         await document.fonts.ready;
         await exportOne({ filename: fileBase(b), node, background: bgOf(b) }, state.format, 1);
+      } catch (err) {
+        exportFailed(err);
       } finally {
         setBusy(false);
       }
     },
-    [fileBase, bgOf, state.format, brand.fontLoadSpecs],
+    [fileBase, bgOf, state.format, brand.fontLoadSpecs, exportFailed],
   );
 
   const doDownload = useCallback(async () => {
@@ -294,11 +296,13 @@ export function ScreenshotsWorkspace() {
         setProgress({ done: 0, total: targets.length });
         await exportAllZip(targets, state.format, 1, "gitwork-studio-screenshots.zip", (done, total) => setProgress({ done, total }));
       }
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs]);
+  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs, exportFailed]);
 
   // §408: every image Download would make, saved to the client's Drive instead (the images, not a zip).
   const drive = useDriveSave();
@@ -313,11 +317,13 @@ export function ScreenshotsWorkspace() {
       await document.fonts.ready;
       setProgress({ done: 0, total: targets.length });
       await drive.save(uploadsFrom(await rasterizeAll(targets, state.format, 1, (done) => setProgress({ done, total: targets.length }))));
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setBusy(false);
       setProgress(null);
     }
-  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs, drive]);
+  }, [boards, fileBase, bgOf, state.format, brand.fontLoadSpecs, drive, exportFailed]);
 
   const checks = useMemo(() => storeChecks(view), [view]);
 
@@ -340,12 +346,14 @@ export function ScreenshotsWorkspace() {
         Object.assign(files, await rasterizeAll(targets, state.format, 1, (done) => setProgress({ done: i * boards.length + done, total: boards.length * langs.length })));
       }
       downloadZip(files, "gitwork-studio-screenshots-languages.zip");
+    } catch (err) {
+      exportFailed(err);
     } finally {
       setState((s) => ({ ...s, language: start }));
       setBusy(false);
       setProgress(null);
     }
-  }, [state.language, state.languages, state.format, boards, brand.fontLoadSpecs, fileBase, bgOf]);
+  }, [state.language, state.languages, state.format, boards, brand.fontLoadSpecs, fileBase, bgOf, exportFailed]);
   const errorCount = checks.filter((c) => c.level === "error").length;
   const pickText = useCallback(
     (sceneIndex: number, textId: string) => {
@@ -450,7 +458,7 @@ export function ScreenshotsWorkspace() {
                   </div>
                   <label className={btnSecondary + " cursor-pointer"}>
                     {state.logo.image ? "Replace" : "Upload"}
-                    <input type="file" accept="image/*" className="hidden" onChange={(e) => onLogoUpload(e.target.files?.[0] ?? null)} />
+                    <input type="file" accept="image/*" className="hidden" onChange={(e) => onLogoUpload(pickedFile(e))} />
                   </label>
                   {state.logo.image ? (
                     <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onLogoUpload(null)}>
@@ -529,6 +537,7 @@ export function ScreenshotsWorkspace() {
                 key={sc.id}
                 index={i}
                 scene={sc}
+                language={state.language}
                 open={openScene === i}
                 canRemove={state.scenes.length > 1}
                 onToggle={() => setOpenScene(openScene === i ? -1 : i)}
@@ -574,7 +583,11 @@ export function ScreenshotsWorkspace() {
               clientKey={clientKeyOf(brand.slug)}
               clientLabel={brand.source === "client" ? brand.name : "Gitwork"}
               current={state}
-              onOpen={(d) => setState(normalizeScreenshotState(d))}
+              onOpen={(d) => {
+                const before = state;
+                setState(normalizeScreenshotState(d));
+                toast.undo("Design opened", () => setState(before));
+              }}
             />
             <button
               type="button"
@@ -767,7 +780,7 @@ function SceneCardPreview({
           <label className="absolute bottom-2.5 left-1/2 flex -translate-x-1/2 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-[8px] border border-black/10 bg-white/90 px-2.5 py-1.5 text-[11px] font-medium text-[var(--text-1)] opacity-0 shadow-sm backdrop-blur transition group-hover:opacity-100 hover:bg-white">
             <ArrowDownTrayIcon className="h-3.5 w-3.5 rotate-180" />
             Upload screenshot
-            <input type="file" accept="image/*" className="hidden" onChange={(e) => onUpload(e.target.files?.[0] ?? null)} />
+            <input type="file" accept="image/*" className="hidden" onChange={(e) => onUpload(pickedFile(e))} />
           </label>
         ) : null}
         <button
@@ -789,6 +802,7 @@ function SceneCardPreview({
 function SceneCard({
   index,
   scene,
+  language,
   open,
   canRemove,
   onToggle,
@@ -805,6 +819,8 @@ function SceneCard({
 }: {
   index: number;
   scene: SceneModel;
+  /** The store language showing, or "" for the default. */
+  language: string;
   open: boolean;
   canRemove: boolean;
   onToggle: () => void;
@@ -848,7 +864,7 @@ function SceneCard({
               )}
               <label className={btnSecondary + " cursor-pointer"}>
                 {scene.screenImage ? "Replace" : "Upload"}
-                <input type="file" accept="image/*" className="hidden" onChange={(e) => onImage(e.target.files?.[0] ?? null)} />
+                <input type="file" accept="image/*" className="hidden" onChange={(e) => onImage(pickedFile(e))} />
               </label>
               {scene.screenImage ? (
                 <button type="button" className="text-[12px] font-medium text-[var(--danger-500)]" onClick={() => onImage(null)}>
@@ -864,6 +880,7 @@ function SceneCard({
                 <TextLayerCard
                   key={t.id}
                   layer={t}
+                  words={language ? t.i18n?.[language] ?? t.text : t.text}
                   index={ti}
                   count={scene.texts.length}
                   open={openText === t.id}
@@ -901,6 +918,7 @@ function SceneCard({
 // ── Text layer editor ──
 function TextLayerCard({
   layer,
+  words,
   index,
   count,
   open,
@@ -911,6 +929,8 @@ function TextLayerCard({
   bgCss,
 }: {
   layer: TextLayerModel;
+  /** What the box holds: the translation as typed, so it can be emptied and written again (§469). */
+  words: string;
   index: number;
   count: number;
   open: boolean;
@@ -940,7 +960,7 @@ function TextLayerCard({
       </div>
       {open ? (
         <div className="space-y-3 border-t border-[var(--border-2)] p-3">
-          <textarea className="app-input min-h-[64px] w-full resize-y" value={layer.text} onChange={(e) => onChange({ text: e.target.value })} />
+          <textarea className="app-input min-h-[64px] w-full resize-y" value={words} onChange={(e) => onChange({ text: e.target.value })} />
           <div className="grid grid-cols-2 gap-3">
             <Field label="Font">
               <select className="app-select w-full" value={layer.font} onChange={(e) => onChange({ font: e.target.value })}>

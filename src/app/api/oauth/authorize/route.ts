@@ -297,6 +297,7 @@ export async function POST(request: Request) {
     scope: v.params.scope,
     codeChallenge: v.params.codeChallenge,
     codeChallengeMethod: v.params.codeChallengeMethod,
+    workspaceId: actor.workspaceId,
   });
 
   const redirect = new URL(v.params.redirectUri);

@@ -413,6 +413,16 @@ export async function completeSignup(token: string, password: string, now: Date 
   if (await prisma.user.findUnique({ where: { email: row.email }, select: { id: true } })) {
     return { ok: false, status: 409, error: "That email already has a Foundry account. Sign in instead." };
   }
+  // The workspace and its owner are made in one transaction (§430), so a throw means neither
+  // exists. Give the link back, so trying again works (§467).
+  const make = async (input: SignupBusinessInput) => {
+    try {
+      return await createSignupBusiness(input, now);
+    } catch (error) {
+      await prisma.signupVerification.updateMany({ where: { id: row.id }, data: { usedAt: null } });
+      throw error;
+    }
+  };
 
   if (licence) {
     try {
@@ -423,7 +433,7 @@ export async function completeSignup(token: string, password: string, now: Date 
     }
     try {
       const data = licensedWorkspaceData(licence.code, licence.plan, { billingStatus: "TRIALING", licensedUntil: null }, now);
-      const made = await createSignupBusiness(
+      const made = await make(
         {
           businessName: payload.businessName,
           ownerName: payload.ownerName,
@@ -434,7 +444,6 @@ export async function completeSignup(token: string, password: string, now: Date 
           via: "licence",
           terms: termsFromPayload(payload, now),
         },
-        now,
       );
       await recordRedemption({
         codeId: licence.code.id,
@@ -456,7 +465,7 @@ export async function completeSignup(token: string, password: string, now: Date 
   const chosen = payload.planId ? await getLivePlan(payload.planId) : null;
   const plan = chosen && chosen.public ? chosen : await getDefaultPlan();
   const trialEndsAt = trialEndFrom(now, plan?.trialDays ?? DEFAULT_TRIAL_DAYS);
-  const made = await createSignupBusiness(
+  const made = await make(
     {
       businessName: payload.businessName,
       ownerName: payload.ownerName,
@@ -467,7 +476,6 @@ export async function completeSignup(token: string, password: string, now: Date 
       via: "signup",
       terms: termsFromPayload(payload, now),
     },
-    now,
   );
   return { ok: true, email: made.email, workspaceId: made.workspaceId };
 }

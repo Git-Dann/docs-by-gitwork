@@ -18,6 +18,7 @@ import {
   alertMessage,
   CONFIRM_AFTER_MS,
   checkEveryMs,
+  CHECK_SLACK_MS,
   incidentHeading,
   shouldConfirm,
   shouldPostAlert,
@@ -580,7 +581,7 @@ export async function runMonitorCheck(monitor: WikiMonitor, opts: { confirm?: bo
     await recordIncident(monitor, alert, result.error, now).catch((err) =>
       console.error("[wiki-monitors] could not record incident", err),
     );
-    await sendMonitorAlert(monitor, alert, { statusCode: result.statusCode, error: result.error });
+    await sendMonitorAlert(monitor, alert, { statusCode: result.statusCode, error: result.error }, now);
   }
 
   if (!maintenance && opts.confirm && shouldConfirm(result.status as ProbeStatus, decision.state)) {
@@ -634,6 +635,8 @@ async function sendMonitorAlert(
   monitor: WikiMonitor,
   alert: NonNullable<ReturnType<typeof nextAlertState>["alert"]>,
   detail: { statusCode: number | null; error: string | null },
+  /** When this check was made: the time stored as its `alertedDownAt`. */
+  at: Date,
 ): Promise<void> {
   try {
     const client = await monitorOwner(monitor.wikiId);
@@ -644,9 +647,9 @@ async function sendMonitorAlert(
     // production's outage under its headline.
     const siblings = await prisma.wikiMonitor.findMany({
       where: { wikiId: monitor.wikiId, enabled: true, environment: monitor.environment, id: { not: monitor.id } },
-      select: { alertKind: true, alertedDownAt: true },
+      select: { id: true, alertKind: true, alertedDownAt: true },
     });
-    if (!shouldPostAlert(alert.kind, siblings, new Date())) return;
+    if (!shouldPostAlert(alert.kind, siblings, at, monitor.id)) return;
     const { title, body } = alertMessage(
       { clientName: client.name, monitorName: nameWithEnvironment(monitor.name, monitor.environment), target: monitor.target },
       alert,
@@ -797,8 +800,8 @@ export async function runDueMonitors(
     (m) =>
       m.type === "HEARTBEAT"
         ? // No network — checked on its interval and again the minute a ping is overdue.
-          heartbeatCheckDue(m, new Date(now)) || (m.failStreak > 0 && now - (m.lastCheckedAt?.getTime() ?? 0) >= checkEveryMs(m))
-        : !m.lastCheckedAt || now - m.lastCheckedAt.getTime() >= checkEveryMs(m),
+          heartbeatCheckDue(m, new Date(now)) || (m.failStreak > 0 && now - (m.lastCheckedAt?.getTime() ?? 0) >= checkEveryMs(m) - CHECK_SLACK_MS)
+        : !m.lastCheckedAt || now - m.lastCheckedAt.getTime() >= checkEveryMs(m) - CHECK_SLACK_MS,
   );
 
   const BATCH = 5;

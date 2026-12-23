@@ -6,6 +6,7 @@ import type { AiConfig } from "@/server/pulse-ai";
 import { getModelForTask, UNTRUSTED_DATA_POLICY } from "@/server/pulse-ai";
 import { recordAiUsage, usageFromAnthropic, usageFromOpenAI } from "@/server/ai-usage";
 import { aiBudgetStop, assertAiBudget } from "@/server/ai-budget-gate";
+import { MECHANICALLY_FIXABLE } from "@/lib/pulse-fixable";
 
 export interface ProposedFix {
   checkKey: string;
@@ -609,13 +610,3 @@ Start by listing the root directory, then dive into relevant files.`;
     summary: `Generated ${proposedFixes.length} fix${proposedFixes.length > 1 ? "es" : ""} addressing: ${proposedFixes.map((f) => f.checkKey).join(", ")}.${manualActions.length > 0 ? ` ${manualActions.length} confirmed issue(s) need manual action.` : ""}${budgetNote}`,
   };
 }
-
-// PR-safe findings: config / static files / markup the fix-agent can land in a PR.
-const MECHANICALLY_FIXABLE = new Set<string>([
-  "csp_header", "hsts_header", "x_frame_options", "referrer_policy", "permissions_policy",
-  "content_security_policy_nonce", "csp_frame_ancestors", "csp_report_directive",
-  "cross_origin_opener_policy", "cross_origin_resource_policy", "cross_origin_embedder_policy",
-  "security_txt", "has_robots_txt", "has_sitemap", "favicon", "pwa_manifest",
-  "meta_title", "meta_description", "og_tags", "twitter_card", "canonical_url", "charset_utf8",
-  "ccpa_do_not_sell", "accessibility_statement_eaa",
-]);

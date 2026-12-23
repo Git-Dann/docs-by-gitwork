@@ -77,8 +77,9 @@ export function EmailSection({
       };
       if (apiKey.trim()) payload.emailApiKey = apiKey.trim();
       if (fromAddress.trim()) payload.emailFromAddress = fromAddress.trim();
-      if (fromName.trim()) payload.emailFromName = fromName.trim();
-      if (replyTo.trim()) payload.emailReplyTo = replyTo.trim();
+      // Sent even when empty: both are optional, and emptying one is how you remove it (§469).
+      payload.emailFromName = fromName.trim();
+      payload.emailReplyTo = replyTo.trim();
       if (provider === "SMTP") {
         if (smtpHost.trim()) payload.emailSmtpHost = smtpHost.trim();
         const port = Number.parseInt(smtpPort, 10);

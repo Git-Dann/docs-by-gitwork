@@ -2,6 +2,7 @@ import { after } from "next/server";
 import { NextRequest } from "next/server";
 import { apiOk, apiError, fromError } from "@/lib/api-response";
 import { getPulseScan, retryPulseScan, runAnalysis, requireScanAccess } from "@/server/pulse";
+import { assertCan, canGenerateAi, canManagePulse, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { workspaceIdForRequest } from "@/server/workspaces/scope";
 
 export const dynamic = "force-dynamic";
@@ -12,6 +13,10 @@ export async function POST(
   { params }: { params: Promise<{ scanId: string }> },
 ) {
   try {
+    // A retry is a whole scan, AI included: the same two permissions as starting one (§468).
+    const user = await getEffectiveUserOrNull(request);
+    assertCan(user, canManagePulse, "retry Pulse scans");
+    assertCan(user, canGenerateAi, "run AI-powered Pulse scans");
     const { scanId } = await params;
     await requireScanAccess(request, scanId);
     const existing = await getPulseScan(scanId, await workspaceIdForRequest(request));
@@ -30,6 +35,7 @@ export async function POST(
         // Re-run as what it was scanned as — without this a retry ran as "Other".
         platform: existing.platform ?? undefined,
         clientId: existing.clientId ?? undefined,
+        competitorUrls: existing.competitorUrls ?? undefined,
       }, aiConfig)
     );
 

@@ -532,6 +532,9 @@ export function planEventUpdate(
       // A LICENSED business that chose to pay by card after all leaves its licence behind.
       return { ...ids, ...active, ...(ws.billingStatus === "LICENSED" ? { licensedUntil: null, billingSeats: null } : {}) };
     case "invoice.paid":
+      // Paying an old invoice after the subscription has ended settles it and starts nothing
+      // (§467). Coming back is a new Checkout or subscription, which sets ACTIVE itself.
+      if (ws.billingStatus === "CANCELED") return Object.keys(ids).length ? ids : null;
       return { ...ids, ...active };
     case "invoice.payment_failed":
       return { ...ids, billingStatus: "PAST_DUE", pastDueSince: ws.pastDueSince ?? now };

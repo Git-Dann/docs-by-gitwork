@@ -12,6 +12,7 @@ import {
 import { useStarterList } from "@/hooks/use-starters";
 import { usePermissions } from "@/hooks/use-permissions";
 import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { buttonStyles } from "@/components/ui/button";
 import { cn } from "@/lib/format";
 import type { StarterRecipeWithStarters } from "@/server/starter-recipes";
@@ -25,6 +26,7 @@ export function StarterRecipesPanel() {
   const { data: recipes, isLoading } = useStarterRecipeList();
   const { data: starters } = useStarterList();
   const { mutate: deleteRecipe } = useDeleteStarterRecipe();
+  const toast = useToast();
   const [editing, setEditing] = useState<StarterRecipeWithStarters | "new" | null>(null);
 
   if (!canManageStarters) return null;
@@ -77,8 +79,14 @@ export function StarterRecipesPanel() {
                   <h3 className="min-w-0 truncate text-[15px] font-semibold text-[var(--text-1)]">{recipe.name}</h3>
                   <button
                     type="button"
-                    onClick={() => deleteRecipe(recipe.id)}
-                    className="shrink-0 rounded-[6px] p-1 text-[var(--text-4)] opacity-0 transition hover:bg-red-50 hover:text-red-600 group-hover:opacity-100"
+                    onClick={() => {
+                      if (!confirm(`Delete the recipe "${recipe.name}"? The starters in it stay.`)) return;
+                      deleteRecipe(recipe.id, {
+                        onError: (err) => toast.error("Couldn't delete the recipe", err instanceof Error ? err.message : undefined),
+                      });
+                    }}
+                    aria-label={`Delete ${recipe.name}`}
+                    className="shrink-0 rounded-[6px] p-1 text-[var(--text-4)] transition hover:bg-red-50 hover:text-red-600 focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:hover)]:opacity-0"
                     title="Delete recipe"
                   >
                     <TrashIcon className="h-3.5 w-3.5" />
@@ -143,6 +151,7 @@ function RecipeEditorModal({
   const [summary, setSummary] = useState(recipe?.summary ?? "");
   const [starterIds, setStarterIds] = useState<string[]>(recipe?.starterIds ?? []);
   const [query, setQuery] = useState("");
+  const toast = useToast();
 
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
@@ -159,12 +168,13 @@ function RecipeEditorModal({
 
   async function handleSave() {
     if (!name.trim() || !summary.trim()) return;
-    if (recipe) {
-      await update({ name, summary, starterIds });
-    } else {
-      await create({ name, summary, starterIds });
+    try {
+      if (recipe) await update({ name, summary, starterIds });
+      else await create({ name, summary, starterIds });
+      onClose();
+    } catch (err) {
+      toast.error("Couldn't save the recipe", err instanceof Error ? err.message : undefined);
     }
-    onClose();
   }
 
   const saving = creating || updating;

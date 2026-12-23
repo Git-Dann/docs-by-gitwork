@@ -912,8 +912,9 @@ export async function createPulseScanRecord(input: {
 }
 
 export async function cancelPulseScan(scanId: string): Promise<void> {
-  await prisma.pulseScan.update({
-    where: { id: scanId },
+  // Only while it is still running: one that finished a moment ago keeps its result.
+  await prisma.pulseScan.updateMany({
+    where: { id: scanId, status: "RUNNING" },
     data: {
       status: "FAILED",
       completedAt: new Date(),

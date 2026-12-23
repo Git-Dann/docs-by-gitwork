@@ -2,6 +2,7 @@
 
 import { usePublicLink } from "@/components/brand/workspace-identity-context";
 import { useRouter } from "next/navigation";
+import { useToast } from "@/components/ui/toast";
 import { usePermissions } from "@/hooks/use-permissions";
 import { useEffect, useRef, useState } from "react";
 import { useCreateMonitor, useCreatePulseScan, useEmailPulseAudit, useGeneratePulseProposal, usePulseBenchmarks, usePulseFindings, usePulseScanDiff, usePulseScanHistory, useReanalysePulseScan, useRenamePulseScan, useRunFixAgent, useSendPulseFindingToBoard, useSharePulseScan, useUnsharePulseScan } from "@/hooks/use-pulse";
@@ -24,6 +25,7 @@ import { PRIMARY_OF, type PrimaryTab, type Tab, effectiveTechStack, groupChecksB
  */
 export function useScanView(scan: PulseScanRecord) {
   const router = useRouter();
+  const toast = useToast();
   const publicLink = usePublicLink();
   const { canRunFixAgent, isExternal, canManagePulse } = usePermissions();
   const [checksView, setChecksView] = useState<"findings" | "all">("findings");
@@ -260,15 +262,21 @@ export function useScanView(scan: PulseScanRecord) {
     });
   }
 
+  const failed = (title: string, err: unknown) => toast.error(title, err instanceof Error ? err.message : "Try again in a moment.");
+
   async function handleMonitor() {
-    const result = await addMonitor({
-      projectName: scan.projectName,
-      inputType: scan.inputType,
-      inputUrl: scan.inputUrl ?? undefined,
-      inputGithubRepo: scan.inputGithubRepo ?? undefined,
-      clientId: scan.clientId ?? undefined,
-    });
-    setMonitorWebhookUrl(result.monitor.webhookUrl);
+    try {
+      const result = await addMonitor({
+        projectName: scan.projectName,
+        inputType: scan.inputType,
+        inputUrl: scan.inputUrl ?? undefined,
+        inputGithubRepo: scan.inputGithubRepo ?? undefined,
+        clientId: scan.clientId ?? undefined,
+      });
+      setMonitorWebhookUrl(result.monitor.webhookUrl);
+    } catch (err) {
+      failed("Couldn't set up the monitor", err);
+    }
   }
 
   async function handleAutoFix() {
@@ -281,16 +289,26 @@ export function useScanView(scan: PulseScanRecord) {
     }
   }
 
+  // The same scan again: what it is and where it sells decide which checks apply, so without them
+  // the new score isn't comparable with the old one (§468).
+  const again = () => ({
+    projectName: scan.projectName,
+    inputType: scan.inputType,
+    inputUrl: scan.inputUrl ?? undefined,
+    inputGithubRepo: scan.inputGithubRepo ?? undefined,
+    inputDescription: scan.inputDescription ?? undefined,
+    clientId: scan.clientId ?? undefined,
+    platform: scan.platform ?? undefined,
+    targetMarkets: scan.targetMarkets ?? undefined,
+  });
+
   async function handleRescan() {
-    const result = await createScan({
-      projectName: scan.projectName,
-      inputType: scan.inputType,
-      inputUrl: scan.inputUrl ?? undefined,
-      inputGithubRepo: scan.inputGithubRepo ?? undefined,
-      inputDescription: scan.inputDescription ?? undefined,
-      clientId: scan.clientId ?? undefined,
-    });
-    router.push(`/app/pulse/${result.scan.id}`);
+    try {
+      const result = await createScan({ ...again(), competitorUrls: scan.competitorUrls ?? undefined });
+      router.push(`/app/pulse/${result.scan.id}`);
+    } catch (err) {
+      failed("Couldn't start the scan", err);
+    }
   }
 
   // D3 — re-scan with the AI's suggested competitor benchmarks (max 3, per validator).
@@ -303,16 +321,10 @@ export function useScanView(scan: PulseScanRecord) {
     if (urls.length === 0) return;
     setBenchmarking(true);
     try {
-      const result = await createScan({
-        projectName: scan.projectName,
-        inputType: scan.inputType,
-        inputUrl: scan.inputUrl ?? undefined,
-        inputGithubRepo: scan.inputGithubRepo ?? undefined,
-        inputDescription: scan.inputDescription ?? undefined,
-        clientId: scan.clientId ?? undefined,
-        competitorUrls: urls,
-      });
+      const result = await createScan({ ...again(), competitorUrls: urls });
       router.push(`/app/pulse/${result.scan.id}`);
+    } catch (err) {
+      failed("Couldn't start the scan", err);
     } finally {
       setBenchmarking(false);
     }

@@ -58,6 +58,8 @@ interface BrandCtx {
   selectedSlug: string | null;
   setSelectedSlug: (slug: string | null) => void;
   loadingDs: boolean;
+  /** `brand` is the picked client's, not the house one standing in while it loads. */
+  brandReady: boolean;
   hasDesignSystem: boolean;
   /** The client to Save to Drive for, when a client is picked and has a Drive folder linked (§408); else null. */
   driveSlug: string | null;
@@ -84,7 +86,7 @@ export function StudioBrandProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
-  const { data } = useQuery({ queryKey: ["studio", "design-system-clients"], queryFn: listDesignSystemClients, staleTime: 60_000 });
+  const { data, isFetched: clientsFetched } = useQuery({ queryKey: ["studio", "design-system-clients"], queryFn: listDesignSystemClients, staleTime: 60_000 });
   const clients = useMemo(() => data?.clients ?? [], [data]);
   const ds = useClientDesignSystem(hydrated ? selectedSlug : null);
   const tokens = ds.data?.tokens ?? null;
@@ -107,6 +109,7 @@ export function StudioBrandProvider({ children }: { children: ReactNode }) {
     selectedSlug,
     setSelectedSlug,
     loadingDs: ds.isFetching,
+    brandReady: hydrated && (!selectedSlug || (ds.isSuccess && clientsFetched)),
     hasDesignSystem: Boolean(tokens),
     driveSlug: brand.source === "client" && selectedSlug && clients.find((c) => c.slug === selectedSlug)?.driveLinked ? selectedSlug : null,
   };

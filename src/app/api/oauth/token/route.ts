@@ -125,14 +125,15 @@ async function handleAuthCode(params: TokenParams) {
   }
 
   // Single-use enforcement, PKCE verify, expiry — all inside consumeAuthCode.
-  const { userId, scope } = await consumeAuthCode({
+  const { userId, scope, workspaceId: approvedIn } = await consumeAuthCode({
     code: params.code!,
     clientId: client.id,
     redirectUri: params.redirect_uri!,
     codeVerifier: params.code_verifier!,
   });
 
-  const workspaceId = await workspaceIdForUser(userId);
+  // The business it was approved in, not the person's default one (§467).
+  const workspaceId = approvedIn ?? (await workspaceIdForUser(userId));
   if (!workspaceId) {
     return oauthJsonError(
       "invalid_grant",

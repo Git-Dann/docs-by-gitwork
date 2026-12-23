@@ -35,11 +35,11 @@ describe("recipients", () => {
 describe("issueDiff", () => {
   const cur = [{ checkKey: "rls", label: "RLS is on" }, { checkKey: "hsts", label: "HSTS set" }];
   it("names what is new and what was fixed since the last digest", () => {
-    const d = issueDiff([{ checkKey: "hsts" }, { checkKey: "csp" }], cur);
+    const d = issueDiff([{ checkKey: "hsts" }, { checkKey: "csp" }, { checkKey: "not_checked" }], cur, new Set(["csp"]));
     expect(d).toEqual({ open: ["RLS is on", "HSTS set"], added: ["RLS is on"], fixed: ["csp"] });
   });
   it("calls nothing new on the first digest, which has nothing to compare with", () => {
-    expect(issueDiff(null, cur).added).toEqual([]);
+    expect(issueDiff(null, cur, new Set()).added).toEqual([]);
   });
 });
 

@@ -1,5 +1,6 @@
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
+import { editedStarterSlugs } from "@/server/starters-edited";
 import type { StarterType, StarterContent } from "@/server/starters";
 import DATING_1 from "@/data/design-starters-dating-1.json";
 import DATING_2 from "@/data/design-starters-dating-2.json";
@@ -84,18 +85,18 @@ const DESIGN_SYSTEM_STARTERS: DesignSystemStarter[] = [
 ];
 
 export async function seedDesignSystemStarters(workspaceId: string): Promise<number> {
+  const edited = await editedStarterSlugs(DESIGN_SYSTEM_STARTERS.map((s) => s.slug));
   for (const s of DESIGN_SYSTEM_STARTERS) {
     const content = s.content as unknown as Prisma.InputJsonValue;
     await prisma.starter.upsert({
       where: { slug: s.slug },
-      update: {
+      update: edited.has(s.slug) ? {} : {
         name: s.name,
         summary: s.summary,
         description: s.description,
         type: s.type,
         tags: s.tags,
         content,
-        isArchived: false,
       },
       create: {
         workspaceId,

@@ -105,6 +105,8 @@ export function MemberAccessModal({
   const [clientIds, setClientIds] = useState<Set<string>>(new Set());
   const [initialClientIds, setInitialClientIds] = useState<Set<string>>(new Set());
   const [clientsLoaded, setClientsLoaded] = useState(false);
+  // Their clients could not be read. Saving then would replace the real list with an empty one (§469).
+  const [clientsFailed, setClientsFailed] = useState(false);
   const [clientQuery, setClientQuery] = useState("");
   const restrictedToClients = !isSuper && !effective.has("seeAllClients");
 
@@ -120,7 +122,9 @@ export function MemberAccessModal({
         }
       })
       .catch(() => {
-        if (!cancelled) setClientsLoaded(true);
+        if (cancelled) return;
+        setClientsFailed(true);
+        setClientsLoaded(true);
       });
     return () => {
       cancelled = true;
@@ -214,7 +218,7 @@ export function MemberAccessModal({
         const data = (await res.json().catch(() => null)) as { error?: string } | null;
         throw new Error(data?.error ?? `Save failed (${res.status})`);
       }
-      if (restrictedToClients) {
+      if (restrictedToClients && !clientsFailed && !sameSet(clientIds, initialClientIds)) {
         await setMemberClients(member.id, Array.from(clientIds));
       }
       toast.success(`Saved ${name}'s access`);
@@ -329,6 +333,8 @@ export function MemberAccessModal({
             </p>
             {clientsQuery.isPending || !clientsLoaded ? (
               <p className="mt-3 text-xs text-[var(--text-4)]">Loading clients…</p>
+            ) : clientsFailed ? (
+              <p className="mt-3 text-xs text-[var(--danger-500)]">Couldn&apos;t load their clients, so they won&apos;t be changed. Close and try again.</p>
             ) : workspaceClients.length === 0 ? (
               <p className="mt-3 text-xs text-[var(--text-4)]">No clients yet.</p>
             ) : (
