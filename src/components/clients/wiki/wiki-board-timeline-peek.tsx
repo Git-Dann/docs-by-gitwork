@@ -20,7 +20,7 @@ import { Markdown } from "@/lib/markdown";
 import { ITEM_TYPE_LABELS, isItemType } from "@/lib/tasks/product-cards";
 import { SIGN_OFF_LABELS } from "@/lib/wiki-board";
 import { TASK_PRIORITY_LABELS, TASK_STATUS_LABELS } from "@/types/tasks";
-import type { WikiBoardCard, WikiBoardRelease } from "@/types/wiki-board";
+import type { WikiBoardCard, WikiTimelineRelease } from "@/types/wiki-board";
 
 export interface PeekAnchor {
   /** Where to centre the card across (the pointer, or the row). */
@@ -31,7 +31,7 @@ export interface PeekAnchor {
 
 export interface TimelinePeek {
   card: WikiBoardCard;
-  release: WikiBoardRelease | null;
+  release: WikiTimelineRelease | null;
   behind: boolean;
   anchor: PeekAnchor;
   /** Clicked: it stays until closed, and its buttons work. Pointed at only: it follows the pointer. */
@@ -54,7 +54,7 @@ export function peekKind(card: WikiBoardCard): string {
 }
 
 /** The facts, in the order a client reads them. Pure, so a test can read what the card says. */
-export function peekFacts(card: WikiBoardCard, release: WikiBoardRelease | null, behind: boolean): Array<{ label: string; value: string; tone?: "late" | "good" }> {
+export function peekFacts(card: WikiBoardCard, release: WikiTimelineRelease | null, behind: boolean): Array<{ label: string; value: string; tone?: "late" | "good" }> {
   const facts: Array<{ label: string; value: string; tone?: "late" | "good" }> = [];
   facts.push({ label: card.people.length > 1 ? "Assignees" : "Assignee", value: card.people.length ? card.people.join(", ") : "Not assigned yet" });
   facts.push({ label: "Status", value: TASK_STATUS_LABELS[card.status] ?? card.status, tone: card.status === "DONE" ? "good" : undefined });

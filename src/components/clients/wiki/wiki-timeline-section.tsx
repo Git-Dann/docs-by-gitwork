@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, type ReactNode } from "react";
+import { useCallback, useState, type ReactNode } from "react";
 import { Segmented } from "@/components/ui/segmented";
 import { GanttChart, type GanttBlock, type GanttMilestone } from "@/components/tasks/gantt-chart";
 import { projectProgress } from "@/lib/wiki-delivery";
@@ -49,6 +49,18 @@ export function WikiTimelineSection({
     statusCounts: b.statusCounts,
     docUrl: b.docUrl ?? null,
   }));
+  // A task's card (§439): the client's copy, loaded with the timeline. A task without one (an
+  // older payload, or the cards failed to load) stays plain text.
+  const { cards, cardReleases } = timeline;
+  const taskCard = useCallback(
+    (taskId: string) => {
+      const card = cards?.[taskId];
+      if (!card) return null;
+      const release = card.release ? (cardReleases ?? []).find((r) => r.id === card.release!.id) ?? null : null;
+      return { card, release };
+    },
+    [cards, cardReleases],
+  );
   const milestones: GanttMilestone[] = timeline.milestones.map((m) => ({
     id: m.id,
     name: m.name,
@@ -67,6 +79,7 @@ export function WikiTimelineSection({
       blocks={blocks}
       milestones={milestones}
       slippage={false}
+      taskCard={taskCard}
       railLabel={byRelease ? "Releases" : "Categories"}
       controls={
         hasReleases ? (

@@ -58,7 +58,7 @@ import { loadWikiCosts } from "./wiki-costs";
 import { EMPTY_ESTIMATES, loadWikiEstimates } from "./wiki-estimates";
 import { EMPTY_COMPARISONS, loadWikiComparisons } from "./wiki-comparisons";
 import { EMPTY_TEXT_PAGES, loadWikiTextPages } from "./wiki-text-pages";
-import { EMPTY_BOARD, forPublicBoard, loadWikiBoard, loadWikiBoardSkeleton, scopeBoardToSection } from "./wiki-board";
+import { EMPTY_BOARD, forPublicBoard, loadTimelineCards, loadWikiBoard, loadWikiBoardSkeleton, scopeBoardToSection } from "./wiki-board";
 import { liteBoard } from "@/lib/wiki-board-summary";
 import { isPublishable as isPublishableComparison } from "@/lib/wiki-comparisons";
 import { clientVisibleSections } from "@/lib/wiki-client-visibility";
@@ -72,7 +72,7 @@ import { EMPTY_DRIVE, type WikiDriveSection } from "@/lib/client-drive";
 import type { WikiEstimatesSection } from "@/types/wiki-estimates";
 import type { WikiComparisonsSection } from "@/types/wiki-comparisons";
 import type { WikiTextPagesSection } from "@/types/wiki-text-pages";
-import type { WikiBoardSection } from "@/types/wiki-board";
+import type { WikiBoardCard, WikiBoardSection, WikiTimelineRelease } from "@/types/wiki-board";
 import type { CostModel } from "@/types/wiki-costs";
 import { loadWikiSupport, type WikiSupportSection } from "./wiki-support";
 import { getLaunchpadByWikiId } from "./launchpad";
@@ -274,6 +274,8 @@ export interface WikiTimelineBlock {
 
 /** The client-safe grain: what, whether, and when. Never who or how urgent. */
 export interface WikiTimelineTask {
+  /** The task's id, so the Timeline can open its card (`WikiTimeline.cards`, §439). */
+  id?: string;
   title: string;
   done: boolean;
   completedAt: string | null;
@@ -353,6 +355,15 @@ export interface WikiTimeline {
    * on the Gantt and in the Venn, which it is not.
    */
   unassigned: WikiTimelineTask[];
+  /**
+   * The client's copy of each task's card on `blocks` and `releases`, by task id (§439), for the
+   * card the Gantt opens on a task: who's on it, its status, its acceptance criteria. Built by
+   * `loadTimelineCards`, the same copy the client's Board gets, so a dev task carries no
+   * description. Absent for linked clients' work.
+   */
+  cards?: Record<string, WikiBoardCard>;
+  /** The releases those cards name, so a card can say when its release runs. */
+  cardReleases?: WikiTimelineRelease[];
 }
 
 /** A team member (an active dev, or a product lead), for the dashboard hero stack and the Team page. */
@@ -1055,14 +1066,14 @@ async function loadWikiTimeline(clientId: string): Promise<WikiTimeline> {
       client: { select: { releasesUseChangelog: true } },
       tasks: {
         where: { parentId: null, archivedAt: null },
-        select: { title: true, status: true, dueDate: true, completedAt: true, startedAt: true },
+        select: { id: true, title: true, status: true, dueDate: true, completedAt: true, startedAt: true },
         orderBy: { orderKey: "asc" },
       },
     },
   });
 
   const timelineBlocks: WikiTimelineBlock[] = blocks
-    .map((b) => {
+    .map((b): WikiTimelineBlock | null => {
       // A span from the block's own dates, or estimated from its tasks' due dates
       // (blockSpan — the one rule every Gantt uses).
       const span = blockSpan(b, b.tasks.map((t) => t.dueDate));
@@ -1078,6 +1089,7 @@ async function loadWikiTimeline(clientId: string): Promise<WikiTimeline> {
         color: b.color,
         progress: taskCount === 0 ? 0 : Math.round((doneCount / taskCount) * 100),
         tasks: b.tasks.map((t) => ({
+          id: t.id,
           title: t.title,
           done: t.status === "DONE",
           completedAt: t.completedAt?.toISOString() ?? null,
@@ -1119,6 +1131,7 @@ async function loadWikiTimeline(clientId: string): Promise<WikiTimeline> {
         color: null,
         progress: releaseProgress(r.tasks),
         tasks: r.tasks.map((t) => ({
+          id: t.id,
           title: t.title,
           done: t.status === "DONE",
           completedAt: t.completedAt?.toISOString() ?? null,
@@ -1130,10 +1143,19 @@ async function loadWikiTimeline(clientId: string): Promise<WikiTimeline> {
     })
     .filter((b): b is WikiTimelineBlock => b !== null);
 
+  // Each listed task's card, for the Gantt to open (§439). A failure costs the cards, not the
+  // timeline: the rows stay, they just don't open.
+  const listed = [...timelineBlocks, ...releases].flatMap((b) => b.tasks.flatMap((t) => (t.id ? [t.id] : [])));
+  const cardData = await loadTimelineCards(clientId, listed).catch((err) => {
+    console.error("[wiki] timeline cards failed", err);
+    return null;
+  });
+
   return {
     blocks: timelineBlocks,
     releases,
     unassigned,
+    ...(cardData ? { cards: cardData.cards, cardReleases: cardData.releases } : {}),
     milestones: milestones.map((m) => ({
       id: m.id,
       name: m.name,
