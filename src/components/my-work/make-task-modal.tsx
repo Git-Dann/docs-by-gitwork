@@ -7,7 +7,7 @@
  * offered, and the task API checks you may add to the one you pick.
  */
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useSession } from "next-auth/react";
 import { Modal } from "@/components/ui/modal";
 import { useClientList } from "@/hooks/use-proposals";
@@ -21,18 +21,23 @@ export function MakeTaskModal({ item, onClose, onDone }: { item: MyWorkItemDTO; 
   const createTask = useCreateTask();
   const removeItem = useDeleteMyWorkItem();
   const [clientId, setClientId] = useState("");
+  // The task exists once made: trying again after the to-do failed to go must not make a second.
+  const made = useRef(false);
   const options = clients.data?.clients ?? [];
   const busy = createTask.isPending || removeItem.isPending;
 
   const submit = async () => {
     if (!clientId || busy) return;
-    await createTask.mutateAsync({
-      clientId,
-      title: item.title,
-      description: item.note ?? undefined,
-      dueDate: item.dueDate,
-      assigneeIds: session?.user?.id ? [session.user.id] : [],
-    });
+    if (!made.current) {
+      await createTask.mutateAsync({
+        clientId,
+        title: item.title,
+        description: item.note ?? undefined,
+        dueDate: item.dueDate,
+        assigneeIds: session?.user?.id ? [session.user.id] : [],
+      });
+      made.current = true;
+    }
     await removeItem.mutateAsync(item.id);
     onDone();
   };
@@ -45,7 +50,7 @@ export function MakeTaskModal({ item, onClose, onDone }: { item: MyWorkItemDTO; 
         </p>
         <label className="block">
           <span className="mb-1 block text-xs font-medium text-[var(--text-3)]">Client</span>
-          <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="app-select w-full" disabled={clients.isPending}>
+          <select value={clientId} onChange={(e) => setClientId(e.target.value)} className="app-select w-full" disabled={clients.isPending || createTask.isSuccess}>
             <option value="">{clients.isPending ? "Loading clients…" : "Choose a client"}</option>
             {options.map((c) => (
               <option key={c.id} value={c.id}>
@@ -55,6 +60,7 @@ export function MakeTaskModal({ item, onClose, onDone }: { item: MyWorkItemDTO; 
           </select>
         </label>
         {createTask.isError ? <p className="text-xs text-[var(--danger-500)]">That client&apos;s board wouldn&apos;t take it. Your to-do is unchanged.</p> : null}
+        {removeItem.isError ? <p className="text-xs text-[var(--danger-500)]">The task is on the board, but the to-do is still on your list. Try again to take it off.</p> : null}
       </div>
       <div className="flex justify-end gap-2 border-t border-[var(--border-2)] px-5 py-3">
         <button type="button" className="app-button app-button-secondary app-button-sm" onClick={onClose}>

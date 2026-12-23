@@ -28,7 +28,7 @@ export interface QuickAddResult {
 }
 
 const DAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
-const MONTHS = ["jan", "feb", "mar", "apr", "may", "jun", "jul", "aug", "sep", "oct", "nov", "dec"];
+const MONTHS = ["january", "february", "march", "april", "may", "june", "july", "august", "september", "october", "november", "december"];
 
 function parseYmd(ymd: string): Date {
   const [y, m, d] = ymd.split("-").map(Number);
@@ -50,9 +50,17 @@ export function weekdayOf(ymd: string): number {
   return parseYmd(ymd).getUTCDay();
 }
 
+/** The words that name a month, whole: matching the first three letters read "3 marketing" as 3 March. */
+const MONTH_WORDS: Record<string, number> = Object.fromEntries([
+  ...MONTHS.flatMap((m, i) => [
+    [m, i],
+    [m.slice(0, 3), i],
+  ]),
+  ["sept", 8],
+]);
+
 function monthIndex(word: string): number {
-  const w = word.toLowerCase().slice(0, 3);
-  return MONTHS.indexOf(w);
+  return MONTH_WORDS[word.toLowerCase()] ?? -1;
 }
 
 /** The words that name a weekday: the full name, its three letters, and the common longer cuts. */

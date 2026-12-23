@@ -77,6 +77,13 @@ describe("My work quick add (§282)", () => {
     expect(q("Fix #42 crash")).toMatchObject({ title: "Fix #42 crash", listId: null });
   });
 
+  it("reads a month only when the whole word names one", () => {
+    expect(q("Send 3 marketing emails")).toMatchObject({ title: "Send 3 marketing emails", dueDate: null });
+    expect(q("Book 2 decorators")).toMatchObject({ title: "Book 2 decorators", dueDate: null });
+    expect(q("Pay rent 12 sept").dueDate).toMatch(/-09-12$/);
+    expect(q("Pay rent 12 december").dueDate).toMatch(/-12-12$/);
+  });
+
   it("never loses what was typed", () => {
     expect(q("tomorrow").title).toBe("tomorrow");
     expect(q("tomorrow").dueDate).toBe("2026-12-11");

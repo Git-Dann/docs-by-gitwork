@@ -8,6 +8,12 @@ import { cn } from "@/lib/format";
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 const OUTPUT_SIZE = 500; // resize to fit within 500×500
 
+function hasTransparency(ctx: CanvasRenderingContext2D, width: number, height: number): boolean {
+  const { data } = ctx.getImageData(0, 0, width, height);
+  for (let i = 3; i < data.length; i += 4) if (data[i] < 255) return true;
+  return false;
+}
+
 function resizeAndCompress(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const img = new Image();
@@ -35,7 +41,8 @@ function resizeAndCompress(file: File): Promise<string> {
       }
 
       ctx.drawImage(img, 0, 0, width, height);
-      resolve(canvas.toDataURL("image/jpeg", 0.85));
+      // JPEG has no transparency: a see-through logo came out on a black box.
+      resolve(hasTransparency(ctx, width, height) ? canvas.toDataURL("image/png") : canvas.toDataURL("image/jpeg", 0.85));
     };
 
     img.onerror = () => {

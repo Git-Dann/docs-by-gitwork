@@ -151,6 +151,13 @@ function TileSkeleton() {
 function TasksTile({ href }: { href: string }) {
   const q = useTaskAttention({ mine: true });
   if (q.isPending) return <TileSkeleton />;
+  if (!q.data) {
+    return (
+      <Tile href={href} icon={ClipboardDocumentCheckIcon} label="My tasks" tone="neutral">
+        <p className="text-sm text-[var(--text-3)]">Couldn&apos;t load your tasks.</p>
+      </Tile>
+    );
+  }
   const overdue = q.data?.overdueCount ?? 0;
   const dueSoon = q.data?.dueSoonCount ?? 0;
   const doing = q.data?.doingCount ?? 0;

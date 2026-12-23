@@ -206,10 +206,13 @@ export function BarMeter({
   value,
   total,
   color = "var(--brand-700)",
+  display,
 }: {
   label: string;
   value: number;
   total: number;
+  /** What to print when the bar's own number isn't the thing to read ("$1.20"). */
+  display?: string;
   color?: string;
 }) {
   const pct = total > 0 ? Math.round((value / total) * 100) : 0;
@@ -218,7 +221,7 @@ export function BarMeter({
       <div className="mb-1 flex items-baseline justify-between gap-2">
         <span className="text-xs font-medium text-[var(--text-2)]">{label}</span>
         <span className="tabular-nums" style={{ fontFamily: MONO, fontSize: 11, color: "var(--text-3)" }}>
-          {value}
+          {display ?? value}
           <span className="text-[var(--text-4)]">{` · ${pct}%`}</span>
         </span>
       </div>

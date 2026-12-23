@@ -704,7 +704,7 @@ type HqTab = Exclude<HqTabId, "top">;
 const HQ_TABS = Object.keys(HQ_TAB_LABEL) as HqTab[];
 const HQ_TAB_KEY = "foundry.hq.tab.v1";
 /** In-page links that open a tab: the figure row's "My tasks" and older bookmarks. */
-const HASH_TAB: Record<string, HqTab> = { "#hq-desk": "desk", "#hq-rollup": "standups", "#dev-tasks": "myday" };
+const HASH_TAB: Record<string, HqTab> = { "#hq-desk": "desk", "#hq-rollup": "standups", "#dev-tasks": "myday", "#dev-myday": "myday" };
 
 /** The settings tab bar's segmented control, as tabs; arrow keys move between them. */
 function HqTabBar({ tabs, active, onChange }: { tabs: HqTab[]; active: HqTab; onChange: (t: HqTab) => void }) {

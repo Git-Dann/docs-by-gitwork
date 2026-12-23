@@ -115,7 +115,7 @@ export function AiUsageSection({ days }: { days?: number }) {
         <div className="space-y-3">
           {data.byModule.length ? (
             data.byModule.slice(0, 10).map((m) => (
-              <BarMeter key={m.module} label={m.module} value={Math.round(m.costUsd * 10000)} total={Math.round(moduleTotalCost * 10000) || 1} />
+              <BarMeter key={m.module} label={m.module} value={Math.round(m.costUsd * 10000)} display={formatUsd(m.costUsd)} total={Math.round(moduleTotalCost * 10000) || 1} />
             ))
           ) : (
             <p className="text-sm text-[var(--text-4)]">No usage logged yet.</p>
@@ -131,7 +131,7 @@ export function AiUsageSection({ days }: { days?: number }) {
         <div className="space-y-3">
           {data.byModel.length ? (
             data.byModel.slice(0, 10).map((m) => (
-              <BarMeter key={m.model} label={m.model} value={Math.round(m.costUsd * 10000)} total={Math.round(modelTotalCost * 10000) || 1} />
+              <BarMeter key={m.model} label={m.model} value={Math.round(m.costUsd * 10000)} display={formatUsd(m.costUsd)} total={Math.round(modelTotalCost * 10000) || 1} />
             ))
           ) : (
             <p className="text-sm text-[var(--text-4)]">No usage logged yet.</p>

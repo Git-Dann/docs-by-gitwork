@@ -29,12 +29,13 @@ const EMPTY: Record<NotificationTab, { title: string; hint: string }> = {
 export function NotificationPanel({ onClose }: { onClose: () => void }) {
   const router = useRouter();
   const [tab, setTab] = useState<NotificationTab>("for-you");
-  const { data, isLoading } = useNotifications({ tab });
+  const { data, isLoading, isError } = useNotifications({ tab });
   const byTab = useUnreadByTab().data;
   const markRead = useMarkRead();
   const markAll = useMarkAllRead();
   const items = data ?? [];
-  const hasUnread = items.some((n) => !n.read);
+  // The tab's own count: unread ones can be past the end of the list.
+  const hasUnread = (byTab?.[tab] ?? 0) > 0 || items.some((n) => !n.read);
 
   function activate(n: NotificationDTO) {
     if (!n.read) markRead.mutate([n.id]);
@@ -102,6 +103,8 @@ export function NotificationPanel({ onClose }: { onClose: () => void }) {
       <div role="tabpanel" aria-label={TAB_LABEL[tab]} className="min-h-0 flex-1 divide-y divide-[var(--border-3)] overflow-y-auto">
         {isLoading ? (
           <div className="px-4 py-10 text-center text-sm text-[var(--text-3)]">Loading…</div>
+        ) : isError && !data ? (
+          <div className="px-4 py-10 text-center text-sm text-[var(--text-3)]">Couldn&apos;t load your notifications. Please try again.</div>
         ) : items.length === 0 ? (
           <div className="px-4 py-12 text-center">
             <p className="text-sm font-medium text-[var(--text-2)]">{EMPTY[tab].title}</p>

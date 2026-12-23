@@ -83,11 +83,17 @@ export async function loadMoney(workspaceId: string, now: Date = new Date()): Pr
     loadFxRates("GBP"),
   ]);
 
-  const [team, suiteRows] = await Promise.all([computeClientFinancials(workspaceId, clients), loadSuiteMoneyRows(workspaceId, twoYearsAgo)]);
+  const [team, suiteRows, everyClient] = await Promise.all([
+    computeClientFinancials(workspaceId, clients),
+    loadSuiteMoneyRows(workspaceId, twoYearsAgo),
+    // Paused and past clients too: a deal or an unpaid invoice of theirs had no name on it.
+    prisma.workspaceClient.findMany({ where: { workspaceId, hidden: false }, select: { id: true, name: true } }),
+  ]);
   const press = pressMoney(suiteRows, now);
-  const names = new Map(clients.map((c) => [c.id, c.name]));
+  const names = new Map(everyClient.map((c) => [c.id, c.name]));
 
   const summary = summariseMoney({
+    clientNames: names,
     now,
     fx,
     clients: clients.map((c) => {

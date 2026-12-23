@@ -231,6 +231,8 @@ export interface MoneySummary {
   months: MonthBar[];
   clients: ClientMoneyRow[];
   pipelineDocs: Array<{ id: string; title: string; clientName: string | null; sharedAt: string | null; viewed: boolean; total: number | null; currency: string }>;
+  /** Deals won in the last 12 months, priced or not; `recentWins` is the latest of them. */
+  recentWinsTotal: number;
   recentWins: Array<{ id: string; title: string; clientName: string | null; wonAt: string; total: number | null; currency: string; recorded: boolean }>;
   /** Amounts left out of totals because their currency had no rate, per currency. */
   unconverted: Record<string, number>;
@@ -252,6 +254,8 @@ export const PAST_MONTHS = 12;
 export const FUTURE_MONTHS = 6;
 
 export function summariseMoney(input: {
+  /** Every client's name, paused ones too: their deals still show. Defaults to `clients`. */
+  clientNames?: Map<string, string>;
   clients: ClientMoneyInput[];
   won: WonDoc[];
   pipeline: PipelineDoc[];
@@ -273,7 +277,7 @@ export function summariseMoney(input: {
   const months = monthRange(now, -(PAST_MONTHS - 1), PAST_MONTHS + FUTURE_MONTHS);
   const bars: MonthBar[] = months.map((month) => ({ month, amount: 0, future: month > current }));
 
-  const clientName = new Map(input.clients.map((c) => [c.id, c.name]));
+  const clientName = input.clientNames ?? new Map(input.clients.map((c) => [c.id, c.name]));
   const yearAgo = monthRange(now, -(PAST_MONTHS - 1), 1)[0];
 
   type Acc = { thisMonth: number; toCome: number; contractedTo: string | null; ongoing: boolean; wonLast12: number };
@@ -419,6 +423,7 @@ export function summariseMoney(input: {
     months: bars,
     clients,
     pipelineDocs,
+    recentWinsTotal: recentWins.length,
     recentWins: recentWins.slice(0, 8),
     unconverted,
     unpricedDevs,

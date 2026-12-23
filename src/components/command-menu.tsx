@@ -27,6 +27,7 @@ import { cn } from "@/lib/format";
 import { isCommandMenuShortcut, rankCommands, type CommandItem } from "@/lib/command-menu";
 import { normaliseQuery, type SearchGroup, type SearchHit, type SearchResponse } from "@/lib/global-search";
 import { apiFetch } from "@/lib/api";
+import { useToast } from "@/components/ui/toast";
 import { openDispatch } from "@/lib/dispatch/open";
 import { DISPATCH_HOME } from "@/lib/dispatch/page";
 import { useDispatchAvailable } from "@/hooks/use-dispatch";
@@ -130,6 +131,7 @@ export function CommandMenu({
   canManageDispatch?: boolean;
 }) {
   const queryClient = useQueryClient();
+  const toast = useToast();
   const router = useRouter();
   const { resolved, setMode } = useTheme();
   const [open, setOpen] = useState(false);
@@ -311,7 +313,7 @@ export function CommandMenu({
             })
               .then(() => queryClient.invalidateQueries({ queryKey: MY_WORK_KEY }))
               .then(() => router.push("/app/my-work"))
-              .catch(() => router.push("/app/my-work"));
+              .catch(() => toast.error("Couldn't add that to My work", `“${text}” wasn't saved. Please try again.`));
           }
           else if (item.action === "ask-dispatch") {
             const m = /^\/app\/portal\/([^/?#]+)/.exec(window.location.pathname);
@@ -321,7 +323,7 @@ export function CommandMenu({
         },
       };
     }), ...recordItems];
-  }, [commands, hits, pages, resolved, setMode, router, mapHref, query, queryClient]);
+  }, [commands, hits, pages, resolved, setMode, router, mapHref, query, queryClient, toast]);
 
   // Foundry's ranking, not EasyUI's substring filter: grouped, capped, typo-tolerant, and clients
   // and documents only once you type.
@@ -331,13 +333,13 @@ export function CommandMenu({
       const local = rankCommands(commands, query).flatMap((c) => byId.get(c.id) ?? []);
       // With words typed, "Ask Dispatch" is always offered (last), carrying the words as the question.
       // Likewise "Add to my work", so anything typed can be jotted down (§282).
-      const add = byId.get("action:my-work");
-      if (add && query.trim() && !local.includes(add)) local.push(add);
-      const ask = byId.get("action:dispatch");
-      if (ask && query.trim() && !local.includes(ask)) local.push(ask);
-      // Server hits already matched every word; they follow, in the server's order.
+      const always = query.trim()
+        ? ["action:my-work", "action:dispatch"].flatMap((id) => byId.get(id) ?? []).filter((i) => !local.includes(i))
+        : [];
+      // Server hits already matched every word; they follow, in the server's order. The offers come
+      // after them, or a search for a task put "Add to my work" on the row Enter opens.
       const records = query.trim() ? hits.flatMap((h) => byId.get(h.id) ?? []) : [];
-      return [...local, ...records];
+      return [...local, ...records, ...always];
     },
     [commands, hits],
   );

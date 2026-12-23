@@ -111,13 +111,13 @@ export function useNeedsYouActions() {
     [setHold, toast],
   );
 
-  /** Runs a source's own action. Resolving actions take the row off at once; Undo where safe. */
+  /** Runs a source's own action; false when it failed. Resolving actions take the row off at once; Undo where safe. */
   const run = useCallback(
     async (
       item: NeedsYouItem,
       action: NeedsYouAction,
       extra?: { update?: { status: IncidentStatus; message: string; isPublic: boolean } },
-    ) => {
+    ): Promise<boolean> => {
       const removes = action.kind !== "acknowledge" && action.kind !== "post-update";
       const putBack = removes ? patchItem(item.id, () => null) : () => undefined;
       try {
@@ -178,9 +178,11 @@ export function useNeedsYouActions() {
         }
         void qc.invalidateQueries({ queryKey: ["client-wiki"] });
         await refresh();
+        return true;
       } catch (err) {
         putBack();
         toast.error("That didn't work", (err as Error).message);
+        return false;
       }
     },
     [patchItem, qc, refresh, toast],

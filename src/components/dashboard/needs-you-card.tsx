@@ -62,7 +62,7 @@ export function NeedsYouCard({ index, onVisibilityChange }: { index: number; onV
 
   const data = query.data;
   const visible = Boolean(data && (data.checked.length > 0 || data.failed.length > 0));
-  useEffect(() => onVisibilityChange?.(visible || query.isPending), [visible, query.isPending, onVisibilityChange]);
+  useEffect(() => onVisibilityChange?.(visible || query.isPending || query.isError), [visible, query.isPending, query.isError, onVisibilityChange]);
 
   const now = useMemo(() => new Date(), [data?.readAt]); // eslint-disable-line react-hooks/exhaustive-deps
   const open = useMemo(() => (data?.items ?? []).filter((i) => i.hold === null), [data]);
@@ -77,6 +77,14 @@ export function NeedsYouCard({ index, onVisibilityChange }: { index: number; onV
           <Skeleton className="h-8 w-full" />
           <Skeleton className="h-8 w-2/3" />
         </div>
+      </section>
+    );
+  }
+  if (query.isError && !data) {
+    return (
+      <section className="widget-card" data-hq-card aria-label="Needs you">
+        <TileHeader index={index} label="Needs you" />
+        <p className="px-4 py-6 text-sm text-[var(--text-3)]">Couldn&apos;t check what needs you just now. It tries again every two minutes.</p>
       </section>
     );
   }

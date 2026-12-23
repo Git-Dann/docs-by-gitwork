@@ -396,8 +396,8 @@ function Deals({ m, index }: { m: MoneySummary; index: number }) {
           value={view}
           onChange={setView}
           options={[
-            { value: "won", label: "Won", count: won.length },
-            { value: "pipeline", label: "Pipeline", count: pipe.length },
+            { value: "won", label: "Won", count: m.recentWinsTotal },
+            { value: "pipeline", label: "Pipeline", count: m.pipelineDeals },
           ]}
         />
         <button
@@ -440,9 +440,16 @@ function Deals({ m, index }: { m: MoneySummary; index: number }) {
               : "Nothing sent and waiting on a decision."}
           </li>
         ) : null}
+        <MoreRow n={view === "won" ? m.recentWinsTotal - won.length : m.pipelineDeals - pipe.length} what="deal" />
       </ul>
     </section>
   );
+}
+
+/** Says when a list has stopped short, so it isn't read as everything. */
+function MoreRow({ n, what }: { n: number; what: string }) {
+  if (n <= 0) return null;
+  return <li className="px-4 py-3 text-xs text-[var(--text-3)]">{`And ${n} more ${what}${n === 1 ? "" : "s"}, in Docs.`}</li>;
 }
 
 function DealRow({ href, title, client, meta, amount }: { href: string; title: string; client: string | null; meta: string; amount: string }) {
@@ -514,6 +521,7 @@ function Billing({ b, index }: { b: BillingSummary; index: number }) {
             {b.invoicesLast12 ? "Every invoice is paid." : "No invoices yet. Invoices written in Press from the business suite show here."}
           </li>
         ) : null}
+        <MoreRow n={b.openTotal - b.open.length} what="unpaid invoice" />
       </ul>
     </section>
   );

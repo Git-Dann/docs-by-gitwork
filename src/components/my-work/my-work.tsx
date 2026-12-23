@@ -30,6 +30,7 @@ import {
   ViewColumnsIcon,
 } from "@heroicons/react/24/outline";
 import { useSession } from "next-auth/react";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/format";
 import { useTasks } from "@/hooks/use-tasks";
 import {
@@ -179,6 +180,7 @@ function Rail({
   loading: boolean;
 }) {
   const createList = useCreateMyWorkList();
+  const toast = useToast();
   const [adding, setAdding] = useState(false);
   const [name, setName] = useState("");
 
@@ -191,8 +193,13 @@ function Rail({
   const submitList = async (e: FormEvent) => {
     e.preventDefault();
     const n = name.trim();
-    if (!n) return;
-    const { list } = await createList.mutateAsync(n);
+    if (!n || createList.isPending) return;
+    const made = await createList.mutateAsync(n).catch((err: Error) => {
+      toast.error("Couldn't add the list", err.message);
+      return null;
+    });
+    if (!made) return;
+    const { list } = made;
     setName("");
     setAdding(false);
     onGo({ kind: "list", listId: list.id });

@@ -15,6 +15,7 @@
  *   - lucide icons swapped for the heroicons Foundry already ships.
  *   - It is a real dialog: focus moves in on open, Tab is trapped, focus returns on close, and the
  *     selected row scrolls into view. Reduced motion skips the spring.
+ *   - The pointer picks a row when it moves, not when rows scroll or load under it.
  *   - A row can carry a muted hint after its title (a task's client and status), the query is
  *     reported to the parent (onQueryChange) so it can search the server, and a one-line note can
  *     sit under the results ("Searching…", "Couldn't search Care just now").
@@ -207,7 +208,7 @@ export const EasyCommandMenu: React.FC<EasyCommandMenuProps> = ({
                         type="button"
                         data-command-id={item.id}
                         onClick={item.onSelect}
-                        onMouseEnter={() => setSelectedIndex(idx)}
+                        onMouseMove={() => (isSelected ? undefined : setSelectedIndex(idx))}
                         role="option"
                         aria-selected={isSelected}
                         className={cn(

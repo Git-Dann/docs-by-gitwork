@@ -29,6 +29,8 @@ export function DeskMeetings() {
           <DeskSkeleton />
         ) : calendar.data && !calendar.data.connected ? (
           <DeskConnectGoogle what="your calendar" />
+        ) : calendar.isError && !calendar.data ? (
+          <DeskEmpty>Couldn&apos;t load your calendar just now.</DeskEmpty>
         ) : todaysEvents.length === 0 ? (
           <DeskEmpty>No meetings today.</DeskEmpty>
         ) : (
@@ -47,6 +49,8 @@ export function DeskMeetings() {
       >
         {actionItems.isPending ? (
           <DeskSkeleton />
+        ) : actionItems.isError && !actionItems.data ? (
+          <DeskEmpty>Couldn&apos;t load your action items just now.</DeskEmpty>
         ) : items.length === 0 ? (
           <DeskEmpty>Nothing outstanding from your meetings.</DeskEmpty>
         ) : (

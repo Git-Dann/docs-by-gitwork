@@ -9417,3 +9417,25 @@ A review of everything a client can receive: share pages, one-page links and Sla
 - **Bulk actions** covered tasks a filter had since hidden. Selection follows what's on screen.
 - A link to a deleted task loaded for ever, and "Delivers" did nothing with a task already open. Comment
   notifications showed mention codes. Cards show a release's changelog number where a client uses those.
+
+## §459 — HQ, My work, Money and the shared pickers, reviewed
+
+- **Quick add** read any word starting like a month as one: "Send 3 marketing emails" became "Send
+  emails" on 3 March. Only whole month names, their three letters and "sept" count.
+- **⌘K** put "Add to my work" above the tasks and people it had found, so Enter made a to-do. The offers
+  come last, and a to-do that couldn't be saved says so. Rows loading under a still pointer no longer
+  move the selection.
+- **"Make it a client task"** could put a second task on the board when only removing the to-do failed.
+- **A see-through logo** came out on a black box (JPEG has no transparency). It's kept as PNG.
+- **A pasted "+353…" number** was saved with +44 in front. A whole international number now picks its own
+  country (`readPhoneInput`), and a bare +1 reads as the US, not Antigua.
+- **Marking a notification read** moved it to the top, because Prisma moves `updatedAt` and the list
+  sorts by it. Those two writes are raw SQL now, tested on a real database
+  (`tests/isolation/notifications-read.test.ts`).
+- **"All clear" when a load had failed**: Needs you, My tasks, Pulse, notifications, the Desk's meetings
+  and the developer dashboard now say they couldn't load.
+- **Analytics**: approved leave and bank holidays counted against someone's check-in rate, and today's
+  end-of-day update was "missed" from the morning. AI cost bars printed 12000 for $1.20.
+- **Money**: a paused client's deals and invoices had no name, and lists that stop at eight say how many
+  more there are.
+- Posting an incident update keeps the text when it fails. A new photo shows after an old one failed.
