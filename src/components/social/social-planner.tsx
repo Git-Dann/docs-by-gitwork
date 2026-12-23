@@ -244,7 +244,11 @@ function Planner({ planner, forId, onOwner }: { planner: SocialPlannerDTO; forId
 
   const openDraft = drafts.find((d) => d.key === open);
   const openPost = posts.find((p) => p.id === open);
-  const editing = openDraft ?? openPost;
+  // The instant a draft becomes a saved post, it is in neither list. Hold it, or the editor would
+  // close and open again under someone still typing.
+  const held = useRef<SocialPostFields | undefined>(undefined);
+  held.current = openDraft ?? openPost ?? (open && [...became.current].some((pair) => pair.includes(open)) ? held.current : undefined);
+  const editing = held.current;
   const up = nextUp(todo, today);
   const shown = view === "posted" ? done : todo.filter((p) => p.id !== up?.id);
   const guided = guide ? (drafts.find((d) => d.key === guide.id) ?? posts.find((p) => p.id === (became.current.get(guide.id) ?? guide.id))) : undefined;
