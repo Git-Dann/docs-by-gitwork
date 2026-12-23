@@ -39,6 +39,8 @@ function resizeAndCompress(file: File): Promise<string> {
         return;
       }
 
+      ctx.fillStyle = "#ffffff"; // JPEG has no transparency, and unpainted canvas saves as black
+      ctx.fillRect(0, 0, width, height);
       ctx.drawImage(img, 0, 0, width, height);
       resolve(canvas.toDataURL("image/jpeg", 0.82));
     };

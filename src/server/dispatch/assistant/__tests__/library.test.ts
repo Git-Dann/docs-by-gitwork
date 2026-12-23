@@ -102,6 +102,20 @@ describe("Office files are opened as the zips they are", () => {
     expect(text).toContain("Ali | iOS | 450");
   });
 
+  it("Excel: dates read as dates, and ordinary numbers stay numbers", () => {
+    const zip = zipSync({
+      "xl/workbook.xml": strToU8('<workbook><sheets><sheet name="Dates" sheetId="1"/></sheets></workbook>'),
+      "xl/styles.xml": strToU8(
+        '<styleSheet><numFmts count="2"><numFmt numFmtId="164" formatCode="dd/mm/yyyy;@"/><numFmt numFmtId="165" formatCode="[Red]&quot;days &quot;0"/></numFmts>' +
+          '<cellStyleXfs count="1"><xf numFmtId="14"/></cellStyleXfs><cellXfs count="4"><xf numFmtId="0"/><xf numFmtId="14"/><xf numFmtId="164"/><xf numFmtId="165"/></cellXfs></styleSheet>',
+      ),
+      "xl/worksheets/sheet1.xml": strToU8(
+        '<worksheet><sheetData><row r="1"><c r="A1" s="1"><v>46387</v></c><c r="B1" s="2"><v>46387.5</v></c><c r="C1" s="3"><v>46387</v></c><c r="D1"><v>46387</v></c></row></sheetData></worksheet>',
+      ),
+    });
+    expect(excelText(Buffer.from(zip))).toContain("31/12/2026 | 31/12/2026 12:00 | 46387 | 46387");
+  });
+
   it("PowerPoint: slides in order, with their notes", () => {
     const zip = zipSync({
       "ppt/slides/slide2.xml": strToU8("<p:sld><a:p><a:r><a:t>Second</a:t></a:r></a:p></p:sld>"),

@@ -12,11 +12,12 @@ import {
 } from "@/hooks/use-backstage";
 import { LeaveRequestForm } from "@/components/backstage/leave-request-form";
 import { StatusPill } from "@/components/backstage/status-pill";
-import { BackstagePanel, PanelAction } from "@/components/backstage/panel";
+import { BackstagePanel, LoadFailed, PanelAction } from "@/components/backstage/panel";
 import { ScopeToggle } from "@/components/backstage/scope-toggle";
 import { Stat } from "@/components/backstage/stat";
 import { useBackstageAccess } from "@/components/backstage/access";
 import { formatDateRange, formatRelative } from "@/components/backstage/format";
+import { useToast } from "@/components/ui/toast";
 import type { LeaveRequestDTO } from "@/types/backstage";
 
 export function LeaveTab() {
@@ -30,6 +31,9 @@ export function LeaveTab() {
   const cancelMut = useCancelLeaveRequest();
   const approveMut = useApproveLeaveRequest();
   const rejectMut = useRejectLeaveRequest();
+
+  const toast = useToast();
+  const failed = { onError: (e: Error) => toast.error("That didn't go through", e.message) };
 
   function closeForm() {
     setShowForm(false);
@@ -83,6 +87,8 @@ export function LeaveTab() {
       >
         {requests.isLoading ? (
           <div className="p-6 text-sm text-[var(--text-3)]">Loading…</div>
+        ) : requests.isError ? (
+          <LoadFailed what="leave" message={requests.error.message} />
         ) : (requests.data ?? []).length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-10 text-center">
             <CalendarDaysIcon className="h-8 w-8 text-[var(--text-4)]" />
@@ -110,9 +116,14 @@ export function LeaveTab() {
                   {r.reason ? (
                     <p className="mt-0.5 text-xs text-[var(--text-3)]">{r.reason}</p>
                   ) : null}
+                  {r.rejectionNote ? (
+                    <p className="mt-0.5 text-xs text-[var(--text-3)]">Note: {r.rejectionNote}</p>
+                  ) : null}
                   <p className="mt-0.5 text-xs text-[var(--text-4)]">
                     Filed {formatRelative(r.createdAt)}
-                    {r.approvedBy ? ` · approved by ${r.approvedBy.name}` : null}
+                    {r.approvedBy && r.status !== "PENDING"
+                      ? ` · ${r.status === "REJECTED" ? "rejected" : "approved"} by ${r.approvedBy.name}`
+                      : null}
                   </p>
                 </div>
                 <div className="flex items-center gap-2">
@@ -121,7 +132,7 @@ export function LeaveTab() {
                     <>
                       <button
                         type="button"
-                        onClick={() => approveMut.mutate({ id: r.id })}
+                        onClick={() => approveMut.mutate({ id: r.id }, failed)}
                         disabled={approveMut.isPending || rejectMut.isPending}
                         className="rounded-[6px] border border-[var(--brand-300)] bg-[var(--brand-50)] px-2.5 py-1 text-xs font-medium text-[var(--brand-700)] transition hover:bg-[var(--brand-100)] disabled:opacity-60"
                       >
@@ -129,7 +140,7 @@ export function LeaveTab() {
                       </button>
                       <button
                         type="button"
-                        onClick={() => rejectMut.mutate({ id: r.id })}
+                        onClick={() => rejectMut.mutate({ id: r.id }, failed)}
                         disabled={approveMut.isPending || rejectMut.isPending}
                         className="rounded-[6px] border border-[var(--border-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-60"
                       >
@@ -152,7 +163,11 @@ export function LeaveTab() {
                   {r.status === "PENDING" || r.status === "APPROVED" ? (
                     <button
                       type="button"
-                      onClick={() => cancelMut.mutate(r.id)}
+                      onClick={() => {
+                        // Approved leave can't be un-cancelled, so ask first.
+                        if (r.status === "APPROVED" && !window.confirm("Cancel this approved leave?")) return;
+                        cancelMut.mutate(r.id, failed);
+                      }}
                       disabled={cancelMut.isPending}
                       className="rounded-[6px] border border-[var(--border-2)] px-2.5 py-1 text-xs font-medium text-[var(--text-2)] transition hover:bg-[var(--surface-1)] disabled:opacity-60"
                     >

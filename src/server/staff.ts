@@ -105,9 +105,9 @@ const RECORD_SELECT = {
   preferredName: true,
   pronouns: true,
   archivedAt: true,
+  // Filtered in recordFields: "ends later" needs the time of the read, not of module load.
   placements: {
-    where: { endDate: null },
-    select: { clientName: true, client: { select: { id: true, name: true, slug: true } } },
+    select: { endDate: true, clientName: true, client: { select: { id: true, name: true, slug: true } } },
   },
 } as const satisfies Prisma.CandidateSelect;
 
@@ -131,6 +131,8 @@ function recordFields(r: RecordRow | null | undefined) {
       placedClientIds: [],
     };
   }
+  const now = Date.now();
+  const current = r.placements.filter((p) => !p.endDate || p.endDate.getTime() >= now);
   return {
     recordId: r.id,
     preferredName: r.preferredName,
@@ -143,10 +145,10 @@ function recordFields(r: RecordRow | null | undefined) {
     isDeveloper: isDeveloperRecord(r),
     hasGithubHandle: Boolean(r.githubHandle),
     primaryStack: r.primaryStack || null,
-    currentClients: r.placements
+    currentClients: current
       .map((p) => (p.client ? { name: p.client.name, slug: p.client.slug } : { name: p.clientName, slug: null }))
       .sort((a, b) => a.name.localeCompare(b.name)),
-    placedClientIds: r.placements.map((p) => p.client?.id).filter((id): id is string => Boolean(id)),
+    placedClientIds: current.map((p) => p.client?.id).filter((id): id is string => Boolean(id)),
   };
 }
 

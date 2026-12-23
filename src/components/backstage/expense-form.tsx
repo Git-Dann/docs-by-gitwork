@@ -60,6 +60,9 @@ export function ExpenseForm({
   const [compressedSize, setCompressedSize] = useState<number | null>(null);
   const [compressing, setCompressing] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  // Set once the expense is filed. If only its receipt then failed to upload, submitting again
+  // sends the receipt alone: it used to file the expense a second time.
+  const [filedId, setFiledId] = useState<string | null>(null);
 
   async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
@@ -85,8 +88,9 @@ export function ExpenseForm({
       setError("Amount must be a positive number.");
       return;
     }
+    let expenseId = filedId;
     try {
-      const expense = await create.mutateAsync({
+      expenseId ??= (await create.mutateAsync({
         amount: amountNum,
         currency,
         category,
@@ -95,13 +99,15 @@ export function ExpenseForm({
         notes: notes.trim() || undefined,
         // Only send userId when filing on behalf of someone else.
         userId: forUserId && forUserId !== userId ? forUserId : undefined,
-      });
+      })).id;
+      setFiledId(expenseId);
       if (receipt) {
-        await upload.mutateAsync({ expenseId: expense.id, file: receipt });
+        await upload.mutateAsync({ expenseId, file: receipt });
       }
       onSubmitted();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Failed to submit");
+      const why = err instanceof Error ? err.message : "Failed to submit";
+      setError(expenseId ? `The expense is filed, but its receipt didn't upload (${why}). Try again, or choose another image.` : why);
     }
   }
 
@@ -109,6 +115,8 @@ export function ExpenseForm({
     <BackstageModal eyebrow="Backstage" title="New expense" onClose={onCancel}>
       <form onSubmit={handleSubmit}>
         <div className="grid grid-cols-1 gap-4 px-6 py-5 sm:grid-cols-2">
+          {/* Once it's filed, only the receipt can still change here. */}
+          <fieldset className="contents" disabled={Boolean(filedId)}>
           {canApprove ? (
             <label className="block sm:col-span-2">
               <span className="text-sm font-medium text-[var(--text-2)]">For</span>
@@ -204,6 +212,8 @@ export function ExpenseForm({
             />
           </label>
 
+          </fieldset>
+
           <label className="block sm:col-span-2">
             <span className="text-sm font-medium text-[var(--text-2)]">Receipt</span>
             <input
@@ -224,17 +234,17 @@ export function ExpenseForm({
             </p>
           </label>
 
-          {error ? <p className="text-sm text-red-600 sm:col-span-2">{error}</p> : null}
+          {error ? <p role="alert" className="text-sm text-[var(--danger-500)] sm:col-span-2">{error}</p> : null}
         </div>
 
         <div className="flex items-center justify-end gap-3 border-t border-[var(--border-2)] px-6 py-4">
           <Button
             type="button"
             variant="secondary"
-            onClick={onCancel}
+            onClick={filedId ? onSubmitted : onCancel}
             disabled={create.isPending || upload.isPending}
           >
-            Cancel
+            {filedId ? "Close" : "Cancel"}
           </Button>
           <Button
             type="submit"
@@ -242,7 +252,7 @@ export function ExpenseForm({
             loading={create.isPending || upload.isPending}
             disabled={compressing}
           >
-            Submit expense
+            {filedId ? "Send receipt" : "Submit expense"}
           </Button>
         </div>
       </form>

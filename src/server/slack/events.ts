@@ -29,7 +29,7 @@
 import { prisma } from "@/lib/prisma";
 import { answerQuestion } from "@/server/dispatch/respond";
 import { deliveryFor } from "@/server/dispatch/access";
-import { stripBotMention } from "@/server/dispatch/resolve";
+import { mentionedSlackUserIds, stripBotMention } from "@/server/dispatch/resolve";
 import { buildDispatchAnswer, buildDispatchNotice } from "./blocks";
 import { conversationsInfo, openDirectMessage, postMessage } from "./client";
 import { askerProblemMessage, resolveSlackAskerDetailed } from "./asker";
@@ -55,6 +55,8 @@ export interface SlackInnerEvent {
   /** Set on messages posted by an app; another signal for the loop guard. */
   app_id?: string;
   text?: string;
+  /** Attached files. Dispatch can't open these from Slack, so it's told they were there. */
+  files?: unknown[];
   ts?: string;
   thread_ts?: string;
   channel?: string;
@@ -71,11 +73,18 @@ export function parseEventBody(raw: string): SlackEventEnvelope | null {
   }
 }
 
+/**
+ * Something a person said. Edits, deletions, joins and topic changes carry a subtype and none are
+ * questions, but a message with a file attached, or a thread reply also sent to the channel, does too.
+ */
+function isSpokenMessage(event: SlackInnerEvent): boolean {
+  return !event.subtype || event.subtype === "file_share" || event.subtype === "thread_broadcast";
+}
+
 /** Which events are a question for Dispatch: an @mention anywhere, or any DM to the bot. */
 export function isQuestionEvent(event: SlackInnerEvent | undefined): boolean {
   if (!event) return false;
-  // Edits, deletions, joins, channel topic changes — all carry a subtype and none are questions.
-  if (event.subtype) return false;
+  if (!isSpokenMessage(event)) return false;
   if (event.type === "app_mention") return true;
   return event.type === "message" && event.channel_type === "im";
 }
@@ -109,7 +118,7 @@ async function isUnmentionedReply(
   botToken: string | null,
   botUserId: string | null,
 ): Promise<boolean> {
-  if (!event || event.type !== "message" || event.subtype || !botToken || !botUserId) return false;
+  if (!event || event.type !== "message" || !isSpokenMessage(event) || !botToken || !botUserId) return false;
   if (event.channel_type !== "channel" && event.channel_type !== "group") return false;
   if (!event.channel || !event.ts || !event.thread_ts || event.thread_ts === event.ts) return false;
   if (isBotAuthored(event, botUserId)) return false;
@@ -147,7 +156,7 @@ export async function handleSlackEvent(args: HandleEventArgs): Promise<void> {
     return;
   }
 
-  const question = stripBotMention(event.text ?? "", botUserId);
+  let question = stripBotMention(event.text ?? "", botUserId);
 
   // Answer under the question: an existing thread if there is one, else start one on it.
   const threadTs = event.thread_ts ?? event.ts;
@@ -189,6 +198,13 @@ export async function handleSlackEvent(args: HandleEventArgs): Promise<void> {
         data: { status: "error", error: "workspace:refused", latencyMs: Date.now() - startedAt, answeredAt: new Date() },
       });
       return;
+    }
+
+    // Only once the event is claimed: this asks Slack for names.
+    const asTyped = await readableQuestion(event, botToken, botUserId);
+    if (asTyped && asTyped !== question) {
+      question = asTyped;
+      await prisma.dispatchExchange.update({ where: { id: exchangeId }, data: { question } });
     }
 
     const isExternal = await isExternalChannel(botToken, event.channel, event.channel_type);
@@ -335,6 +351,23 @@ export async function handleSlackEvent(args: HandleEventArgs): Promise<void> {
       blocks: notice.blocks,
     }).catch(() => undefined);
   }
+}
+
+/**
+ * The question as the person sees it: people by name, links and "&" as typed. Slack sends a tagged
+ * person as a bare id, so "what's @Howard working on?" used to arrive as "what's working on?".
+ */
+async function readableQuestion(event: SlackInnerEvent, botToken: string, botUserId: string | null): Promise<string> {
+  const { slackNames } = await import("./thread-context");
+  const { formatSlackText } = await import("@/server/slack-channel-updates");
+  let text = event.text ?? "";
+  if (botUserId) text = text.replace(new RegExp(`<@${botUserId}(?:\\|[^>]*)?>`, "g"), " ");
+  const ids = mentionedSlackUserIds(text, botUserId);
+  const names = ids.length ? await slackNames(botToken, ids) : new Map<string, string>();
+  const words = formatSlackText(text, names).replace(/[^\S\n]+/g, " ").trim();
+  const files = event.files?.length ?? 0;
+  const note = files ? `(They attached ${files === 1 ? "a file" : `${files} files`} in Slack, which you can't open. Say so if the question needs it.)` : "";
+  return [words, note].filter(Boolean).join("\n");
 }
 
 /**

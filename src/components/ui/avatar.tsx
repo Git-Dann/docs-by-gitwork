@@ -30,17 +30,18 @@ export function Avatar({
   className?: string;
   title?: string;
 }) {
-  const [failed, setFailed] = useState(false);
+  // Which picture failed, not that one did: a new photo gets its own try.
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
   const label = title ?? name;
 
-  if (src && !failed) {
+  if (src && failedSrc !== src) {
     return (
       // eslint-disable-next-line @next/next/no-img-element
       <img
         src={src}
         alt={name}
         title={label}
-        onError={() => setFailed(true)}
+        onError={() => setFailedSrc(src)}
         className={cn("shrink-0 rounded-full object-cover", className)}
         style={{ width: size, height: size }}
       />

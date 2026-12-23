@@ -21,6 +21,7 @@
  * on the way out; a chat stays on the provider it started on.
  */
 
+import { repairHistory } from "@/lib/dispatch/repair-history";
 import type Anthropic from "@anthropic-ai/sdk";
 import { prisma } from "@/lib/prisma";
 import { DISPATCH_SYSTEM_PROMPT, chatContext, roomFor } from "@/lib/dispatch/prompt";
@@ -172,7 +173,7 @@ export async function runTurn(
     conversationId = conv.id;
     // Chats from before the Haiku switch carry on with the model they started with.
     model = conv.model ?? DISPATCH_MODELS.deep;
-    history = await loadMessages(conv.id);
+    history = repairHistory(await loadMessages(conv.id));
     if (history.length >= MAX_CHAT_MESSAGES || roughTokens(history) >= MAX_CHAT_TOKENS) {
       throw new DispatchLimitError(
         "This chat has got long, and from here every answer gets slower and dearer. Start a new chat (the pencil, top right) and carry on: I'll still have everything in Foundry to hand.",

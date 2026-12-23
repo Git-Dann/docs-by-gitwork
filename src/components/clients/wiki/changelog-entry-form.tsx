@@ -100,8 +100,12 @@ function formatForStore(body: string): string {
     .trim();
 }
 
-/** Inverse of assembleBody — parse a stored body back into the 4 structured fields. */
-function parseBodyToFields(body: string | null): PlatformFields {
+/**
+ * Inverse of assembleBody — parse a stored body back into the 4 structured fields. Notes written
+ * elsewhere (the MCP, an import) may open without a heading or use one this form has no box for:
+ * those lines go in the changelog box, heading and all, so saving never drops them.
+ */
+export function parseBodyToFields(body: string | null): PlatformFields {
   const acc: Record<keyof PlatformFields, string[]> = {
     changelog: [],
     newFeatures: [],
@@ -110,7 +114,7 @@ function parseBodyToFields(body: string | null): PlatformFields {
   };
   if (!body) return { changelog: "", newFeatures: "", improvements: "", fixes: "" };
 
-  let current: keyof PlatformFields | null = null;
+  let current: keyof PlatformFields = "changelog";
   for (const line of body.split("\n")) {
     const h = line.trim().match(/^#{2,3}\s+(.*)$/);
     if (h) {
@@ -120,13 +124,14 @@ function parseBodyToFields(body: string | null): PlatformFields {
       else if (name.startsWith("new feature")) current = "newFeatures";
       else if (name.startsWith("improvement")) current = "improvements";
       else if (name.startsWith("fix")) current = "fixes";
-      else current = null;
+      else {
+        current = "changelog";
+        acc.changelog.push(line);
+      }
       continue;
     }
-    if (current) {
-      // Lists store one item per line (strip bullet); changelog keeps prose verbatim.
-      acc[current].push(current === "changelog" ? line : line.replace(/^[-•*]\s+/, ""));
-    }
+    // Lists store one item per line (strip bullet); changelog keeps prose verbatim.
+    acc[current].push(current === "changelog" ? line : line.replace(/^[-•*]\s+/, ""));
   }
 
   return {
@@ -206,9 +211,15 @@ export function ChangelogEntryForm({
   const isEditing = !!initial;
 
   // Build ordered tab list from enabled platforms
-  const tabPlatforms = PLATFORM_ORDER.filter(
+  const enabledTabs = PLATFORM_ORDER.filter(
     (p) => !enabledPlatforms || enabledPlatforms.includes(p),
   );
+  // Plus any this version already has notes for (one since switched off, or "All platforms"):
+  // a platform with no tab would look cleared, and saving would delete its notes.
+  const tabPlatforms = [
+    ...enabledTabs,
+    ...new Set((initial?.entries ?? []).map((e) => e.platform).filter((p) => !enabledTabs.includes(p))),
+  ];
 
   // platform → existing entry id (edit mode), so saved payloads update in place
   const [idByPlatform] = useState<Record<string, string>>(() =>
@@ -232,6 +243,11 @@ export function ChangelogEntryForm({
       tabPlatforms.map((p) => [p, byPlatform.get(p) ?? { ...EMPTY_FIELDS }]),
     );
   });
+
+  // What each entry looked like when the form opened: notes nobody touched go back as they were.
+  const [opened] = useState(() =>
+    Object.fromEntries((initial?.entries ?? []).map((e) => [e.platform, { body: e.body, fields: parseBodyToFields(e.body) }])),
+  );
 
   const [activeTab, setActiveTab] = useState(
     initial?.entries[0]?.platform ?? tabPlatforms[0] ?? "IOS",
@@ -268,11 +284,19 @@ export function ChangelogEntryForm({
       return;
     }
 
+    // An entry that never had notes is kept: only clearing notes that were there removes it.
+    const neverHadNotes = (p: string) => Boolean(opened[p]) && !Object.values(opened[p].fields).some((v) => v.trim());
+    const untouched = (p: string) =>
+      Boolean(opened[p]) &&
+      cleanVersion(version) === cleanVersion(initial?.version ?? "") &&
+      (Object.keys(EMPTY_FIELDS) as (keyof PlatformFields)[]).every((k) => opened[p].fields[k] === platformData[p][k]);
     const entries: ChangelogEntryPayload[] = tabPlatforms
-      .filter(hasContent)
+      .filter((p) => hasContent(p) || neverHadNotes(p))
       .map((p) => {
         const d = platformData[p];
-        const body = assembleBody(version, d.changelog, d.newFeatures, d.improvements, d.fixes);
+        const body = untouched(p)
+          ? opened[p].body
+          : assembleBody(version, d.changelog, d.newFeatures, d.improvements, d.fixes);
         return {
           ...(idByPlatform[p] ? { id: idByPlatform[p] } : {}),
           platform: p,
@@ -306,7 +330,11 @@ export function ChangelogEntryForm({
     }
 
     setError(null);
-    await onSave(entries);
+    try {
+      await onSave(entries);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't save. Please try again.");
+    }
   }
 
   const activePlatformData = platformData[activeTab] ?? EMPTY_FIELDS;

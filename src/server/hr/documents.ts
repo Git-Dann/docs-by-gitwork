@@ -27,6 +27,7 @@ import {
   canSeeDocument,
   canUploadType,
   isStaffDocumentType,
+  isWaitingOnPerson,
   normaliseDocumentMeta,
   parseHrDocumentSettings,
   requirementsFor,
@@ -176,7 +177,7 @@ export async function listDocuments(user: EffectiveUser, recordId: string, today
   ]);
   const visible = rows.filter((r) => canSeeDocument({ relation, canManageHr: hr, visibility: r.visibility }));
   const histories = hr ? await historiesFor(user.workspaceId, visible.filter((r) => r.filename)) : new Map<string, StaffDocumentHistory>();
-  const openRequestTypes = visible.filter((r) => r.status === "REQUESTED").map((r) => r.type);
+  const openRequestTypes = visible.filter((r) => isWaitingOnPerson(r.status)).map((r) => r.type);
   // The required checklist is HR's and the person's: a manager only sees what's shared with them.
   const showRequired = hr || relation === "self";
   return {
@@ -197,6 +198,65 @@ export async function listDocuments(user: EffectiveUser, recordId: string, today
 }
 
 /**
+ * The row a new document of this type answers. For the person: what HR asked for, or sent back.
+ * For HR: only what they asked for, and never "Other", where the new file may be about something else.
+ */
+async function openRequestFor(workspaceId: string, recordId: string, type: string, hr: boolean) {
+  if (hr && type === "OTHER") return null;
+  const rows = await prisma.staffDocument.findMany({
+    where: { workspaceId, recordId, type, status: { in: hr ? ["REQUESTED"] : ["REQUESTED", "REJECTED"] } },
+    orderBy: { createdAt: "asc" },
+    select: {
+      id: true,
+      status: true,
+      filename: true,
+      mime: true,
+      size: true,
+      bytes: true,
+      storageKey: true,
+      uploadedById: true,
+      driveFileId: true,
+    },
+  });
+  return rows.find((r) => r.status === "REQUESTED") ?? rows[0] ?? null;
+}
+
+/**
+ * Answer a request, or a document sent back, on its own row. A file that was sent back is kept as
+ * an earlier version, as replacing one is (§403), and its Drive copy goes to Drive's bin.
+ */
+async function fillRequest(
+  user: EffectiveUser,
+  request: NonNullable<Awaited<ReturnType<typeof openRequestFor>>>,
+  data: Record<string, unknown>,
+) {
+  const row = await prisma.$transaction(async (tx) => {
+    if (request.filename) {
+      await tx.staffDocumentVersion.create({
+        data: {
+          workspaceId: user.workspaceId,
+          documentId: request.id,
+          filename: request.filename,
+          mime: request.mime,
+          size: request.size,
+          bytes: request.bytes,
+          storageKey: request.storageKey,
+          uploadedById: request.uploadedById,
+          replacedById: user.id,
+        },
+      });
+    }
+    return tx.staffDocument.update({
+      where: { id: request.id },
+      data: { ...data, note: null, reviewedById: null, reviewedAt: null, driveFileId: null, driveError: null },
+      select: DOC_SELECT,
+    });
+  });
+  await trashDriveCopy(user.workspaceId, request.driveFileId);
+  return row;
+}
+
+/**
  * Add a file. HR adds any type, on file at once. The person adds a type HR allows or has
  * asked for, and it waits as TO_CHECK; if HR asked for it, the request row is filled.
  */
@@ -210,11 +270,7 @@ export async function addDocumentFile(
   const m = normaliseDocumentMeta(meta);
   if (!m.ok) throw new StaffInputError(m.error);
   const settings = await settingsOf(user.workspaceId);
-  const openRequest = await prisma.staffDocument.findFirst({
-    where: { workspaceId: user.workspaceId, recordId: record.id, type: m.value.type, status: "REQUESTED" },
-    orderBy: { createdAt: "asc" },
-    select: { id: true },
-  });
+  const openRequest = await openRequestFor(user.workspaceId, record.id, m.value.type, hr);
   if (!canUploadType({ relation, canManageHr: hr, type: m.value.type, settings, openRequestTypes: openRequest ? [m.value.type] : [] })) {
     throw new ForbiddenError(`You can't add a ${STAFF_DOCUMENT_LABEL[m.value.type].toLowerCase()} here. HR can ask you for one.`);
   }
@@ -238,8 +294,10 @@ export async function addDocumentFile(
     uploadedById: user.id,
     uploadedBySelf: self,
   };
-  const row = openRequest && self
-    ? await prisma.staffDocument.update({ where: { id: openRequest.id }, data, select: DOC_SELECT })
+  // Whoever adds it, it answers the request: left open when HR added it themselves, the person's
+  // Me card kept asking them for a document already on file.
+  const row = openRequest
+    ? await fillRequest(user, openRequest, data)
     : await prisma.staffDocument.create({ data: { workspaceId: user.workspaceId, recordId: record.id, ...data }, select: DOC_SELECT });
   await writeLog(user, record.id, "ADD_DOCUMENT", STAFF_DOCUMENT_LABEL[m.value.type]);
   if (settings.driveEnabled) {
@@ -265,20 +323,30 @@ export async function addDocumentLink(
   if (!m.ok) throw new StaffInputError(m.error);
   const link = safeDriveLink(input.link);
   if (!link) throw new StaffInputError("Paste a Google Drive or Google Docs link (https://drive.google.com/…)");
-  const row = await prisma.staffDocument.create({
-    data: {
-      workspaceId: user.workspaceId,
-      recordId: record.id,
-      type: m.value.type,
-      title: m.value.title,
-      visibility: m.value.visibility,
-      link,
-      expiresOn: toDate(m.value.expiresOn),
-      status: "ON_FILE",
-      uploadedById: user.id,
-    },
-    select: DOC_SELECT,
-  });
+  const data = {
+    type: m.value.type,
+    title: m.value.title,
+    visibility: m.value.visibility,
+    link,
+    expiresOn: toDate(m.value.expiresOn),
+    status: "ON_FILE",
+    uploadedById: user.id,
+  };
+  const openRequest = await openRequestFor(user.workspaceId, record.id, m.value.type, true);
+  const row = openRequest
+    ? await fillRequest(user, openRequest, {
+        ...data,
+        uploadedBySelf: false,
+        filename: null,
+        mime: null,
+        size: null,
+        bytes: null,
+        storageKey: null,
+      })
+    : await prisma.staffDocument.create({
+        data: { workspaceId: user.workspaceId, recordId: record.id, ...data },
+        select: DOC_SELECT,
+      });
   await writeLog(user, record.id, "ADD_DOCUMENT", `${STAFF_DOCUMENT_LABEL[m.value.type]} (Drive link)`);
   return toRecord(row, true, false);
 }

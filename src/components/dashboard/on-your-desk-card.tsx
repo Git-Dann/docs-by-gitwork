@@ -177,6 +177,7 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
   const approveLeave = useApproveLeaveRequest();
   const rejectLeave = useRejectLeaveRequest();
   const reviewExpense = useReviewExpense();
+  const failed = { onError: (e: Error) => toast.error("That didn't go through", e.message) };
   const approvalsBusy =
     approveLeave.isPending || rejectLeave.isPending || reviewExpense.isPending;
 
@@ -438,8 +439,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                 </div>
                 <ActionBtns
                   disabled={approvalsBusy}
-                  onApprove={() => approveLeave.mutate({ id: l.id })}
-                  onReject={() => rejectLeave.mutate({ id: l.id })}
+                  onApprove={() => approveLeave.mutate({ id: l.id }, failed)}
+                  onReject={() => rejectLeave.mutate({ id: l.id }, failed)}
                 />
               </div>
             ))}
@@ -469,8 +470,8 @@ export function OnYourDeskCard({ canApprove, canSeeTasks, canSeeSignoff, index, 
                 </div>
                 <ActionBtns
                   disabled={approvalsBusy}
-                  onApprove={() => reviewExpense.mutate({ id: x.id, status: "APPROVED" })}
-                  onReject={() => reviewExpense.mutate({ id: x.id, status: "REJECTED" })}
+                  onApprove={() => reviewExpense.mutate({ id: x.id, status: "APPROVED" }, failed)}
+                  onReject={() => reviewExpense.mutate({ id: x.id, status: "REJECTED" }, failed)}
                 />
               </div>
             ))}

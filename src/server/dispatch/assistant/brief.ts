@@ -86,7 +86,7 @@ async function companyBrief(
   now: Date,
 ): Promise<DispatchBrief> {
   const [open, done] = await Promise.all([
-    listTasks(user, { openOnly: true, limit: 500 }),
+    listTasks(user, { openOnly: true, limit: 5000 }),
     listTasks(user, { status: "DONE", doneWithinDays: 7, limit: 500 }),
   ]);
   const brief = buildBrief({

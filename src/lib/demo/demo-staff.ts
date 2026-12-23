@@ -178,7 +178,7 @@ function demoProfile(p: StaffPerson): StaffProfile {
 
 // The demo viewer is an Admin with Staff manage, so every action the rules allow is offered.
 function demoLifecycle(p: StaffPerson) {
-  const blocked = deleteBlockReason({ hasLogin: Boolean(p.memberId), placements: p.currentClients.length, analysisRuns: p.isDeveloper ? 1 : 0, assessments: 0 });
+  const blocked = deleteBlockReason({ hasLogin: Boolean(p.memberId), placements: p.currentClients.length, analysisRuns: p.isDeveloper ? 1 : 0, assessments: 0, documents: 0 });
   return {
     hasLogin: Boolean(p.memberId),
     archived: Boolean(p.archivedAt),

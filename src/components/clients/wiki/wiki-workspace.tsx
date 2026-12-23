@@ -94,6 +94,7 @@ import {
 } from "@/hooks/use-wiki";
 import type { BigWedgeSyncResult } from "@/lib/api";
 import type { ChangelogEntryPayload, ChangelogEditInitial } from "./changelog-entry-form";
+import { useToast } from "@/components/ui/toast";
 import type { CourseRequestRecord } from "@/lib/api";
 
 // Each section's code loads when that section is opened, not with the wiki: the page used to
@@ -915,6 +916,11 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   /** Version string currently being edited, or null when adding a new one. */
   const [editingVersion, setEditingVersion] = useState<string | null>(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
+  /** Platforms already added by a save that then failed part way ("version|platform"). */
+  const addedEntries = useRef(new Set<string>());
+  const toast = useToast();
+  const saveFailed = (what: string) => (err: unknown) =>
+    toast.error(what, err instanceof Error ? err.message : "Please try again.");
   const [showPlatformModal, setShowPlatformModal] = useState(false);
   const [pendingPlatforms, setPendingPlatforms] = useState<string[]>([]);
   // Course requests (Wedge)
@@ -1472,7 +1478,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       `Delete ${SECTION_TITLES[section]} from this wiki?${extra} You can add it back later from Add New.`,
     );
     if (!ok) return;
-    void handleDeletePage(section);
+    void handleDeletePage(section).catch(saveFailed("Couldn't remove that page"));
   }
 
   /** Delete all entries in a version group (called with all their IDs). */
@@ -1486,6 +1492,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
   }
 
   function openAddForm() {
+    addedEntries.current.clear();
     setEditingVersion(null);
     setShowChangelogForm(true);
   }
@@ -1525,8 +1532,9 @@ export function WikiWorkspace({ slug, clientName }: Props) {
       if (editingVersion) {
         const original = wiki!.changelog.filter((e) => e.version === editingVersion);
         const returnedPlatforms = new Set(entries.map((e) => e.platform));
-        await Promise.all([
-          ...entries.map((e) =>
+        // Removals last, and only once everything else has saved.
+        await Promise.all(
+          entries.map((e) =>
             e.id
               ? updateEntry.mutateAsync({
                   id: e.id,
@@ -1540,13 +1548,21 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                 })
               : addEntry.mutateAsync(e),
           ),
-          // Platforms that had an entry but were cleared in the form → delete
-          ...original
-            .filter((o) => !returnedPlatforms.has(o.platform))
-            .map((o) => deleteEntry.mutateAsync(o.id)),
-        ]);
+        );
+        // Platforms that had an entry but were cleared in the form → delete
+        await Promise.all(
+          original.filter((o) => !returnedPlatforms.has(o.platform)).map((o) => deleteEntry.mutateAsync(o.id)),
+        );
       } else {
-        await Promise.all(entries.map((e) => addEntry.mutateAsync(e)));
+        // Saving again after one platform failed must not add the others a second time.
+        const added = addedEntries.current;
+        for (const e of entries) {
+          const key = `${e.version}|${e.platform}`;
+          if (added.has(key)) continue;
+          await addEntry.mutateAsync(e);
+          added.add(key);
+        }
+        added.clear();
       }
       closeForm();
     } finally {
@@ -2241,7 +2257,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
             titles={SECTION_TITLES}
             onSelect={setActiveSection}
             addable={addableSections}
-            onAdd={(section) => void handleAddSection(section)}
+            onAdd={(section) => void handleAddSection(section).catch(saveFailed("Couldn't add that page"))}
             emptySections={emptySections}
           />
         </div>
@@ -2254,7 +2270,7 @@ export function WikiWorkspace({ slug, clientName }: Props) {
             availableSections={availableSections}
             sharedSections={sharedSections}
             addableSections={addableSections}
-            onAddSection={(section) => void handleAddSection(section)}
+            onAddSection={(section) => void handleAddSection(section).catch(saveFailed("Couldn't add that page"))}
             isAddingSection={upsertPage.isPending}
             deletableSections={availableSections.filter(
               (s) =>
@@ -2376,8 +2392,12 @@ export function WikiWorkspace({ slug, clientName }: Props) {
                   type="button"
                   disabled={pendingPlatforms.length === 0 || updatePlatforms.isPending}
                   onClick={async () => {
-                    await updatePlatforms.mutateAsync(pendingPlatforms);
-                    setShowPlatformModal(false);
+                    try {
+                      await updatePlatforms.mutateAsync(pendingPlatforms);
+                      setShowPlatformModal(false);
+                    } catch (err) {
+                      saveFailed("Couldn't save the platforms")(err);
+                    }
                   }}
                   className="inline-flex items-center rounded-[6px] bg-[var(--brand-700)] px-4 py-1.5 text-[13px] font-medium text-white transition hover:bg-[var(--brand-800)] disabled:opacity-60"
                 >

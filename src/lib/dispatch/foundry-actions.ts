@@ -23,6 +23,11 @@ export function isDestructiveAction(name: string): boolean {
 /** Actions whose result the client can see (their wiki, a shared document, a published update). */
 const CLIENT_VISIBLE = new Set([
   "publish_update",
+  "update_update",
+  "delete_update",
+  "send_press_for_signature",
+  "add_document_to_wiki",
+  "delete_changelog_entry",
   "share_document",
   "approve_changelog_entry",
   "add_changelog_entry",

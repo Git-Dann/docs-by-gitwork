@@ -46,7 +46,7 @@ describe("my_work", () => {
       return opts.assigneeId ? [] : opts.unassignedOnly ? [task({ assignees: [] }), task({ assignees: [] }), task({ assignees: [] })] : [];
     });
     const out = await runTool(scope, "my_work", { range: "this_week" }, { conversationId: "c", imagesLeft: 3 });
-    expect(out.text).toContain("Syed has no tasks assigned on Campfire");
+    expect(out.text).toContain("Syed has no open tasks assigned on Campfire");
     expect(out.text).toContain("are 3 open tasks on Campfire with nobody assigned");
     // Only ever the asker's own tasks or the unassigned count: never someone else's list.
     expect(listTasks.mock.calls.map((c) => c[1])).toEqual([
@@ -66,7 +66,7 @@ describe("my_work", () => {
       ];
     });
     const out = await runTool(adminScope, "my_work", { range: "this_week" }, { conversationId: "c", imagesLeft: 3 });
-    expect(out.text).toContain("Syed has no tasks assigned on Campfire");
+    expect(out.text).toContain("Syed has no open tasks assigned on Campfire");
     expect(out.text).toContain("Nasir Javed 2, Muhammad Fahad 1");
     expect(out.text).toContain("1 with nobody assigned");
   });

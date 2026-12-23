@@ -66,7 +66,9 @@ export function DailyRollup({
     try {
       const r = await publish.mutateAsync(override);
       setResult(
-        r.channel
+        r.channel && !r.posted
+          ? "Slack didn't take the roll-up. Check Foundry is in that channel, then try again."
+          : r.channel
           ? `Published ${r.taskCount} task${r.taskCount === 1 ? "" : "s"} across ${r.clientCount} client${r.clientCount === 1 ? "" : "s"}.`
           : "Saved, but no roll-up Slack channel is configured.",
       );
@@ -88,6 +90,9 @@ export function DailyRollup({
         setPmResult(
           `No developers have posted a ${phaseWord} update yet today.`,
         );
+      } else if (!r.posted) {
+        setPmResult("Slack didn't take the update. Check Foundry is in that channel, then try again.");
+        return;
       } else {
         setPmResult(
           `Pushed ${r.devCount} ${phaseWord} update${r.devCount === 1 ? "" : "s"} (${r.taskCount} task${r.taskCount === 1 ? "" : "s"}) to #updates.`,

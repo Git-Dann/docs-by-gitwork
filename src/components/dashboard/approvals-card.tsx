@@ -11,6 +11,7 @@ import {
   useReviewExpense,
 } from "@/hooks/use-backstage";
 import type { LeaveType } from "@/types/backstage";
+import { useToast } from "@/components/ui/toast";
 import { Skeleton } from "@/components/ui/motion/skeleton";
 
 const LEAVE_LABEL: Record<LeaveType, string> = {
@@ -61,6 +62,8 @@ export function ApprovalsCard() {
   const approveLeave = useApproveLeaveRequest();
   const rejectLeave = useRejectLeaveRequest();
   const reviewExpense = useReviewExpense();
+  const toast = useToast();
+  const failed = { onError: (e: Error) => toast.error("That didn't go through", e.message) };
 
   const leave = leaveQuery.data ?? [];
   const expenses = expensesQuery.data ?? [];
@@ -105,8 +108,8 @@ export function ApprovalsCard() {
                     </div>
                     <ActionBtns
                       disabled={busy}
-                      onApprove={() => approveLeave.mutate({ id: l.id })}
-                      onReject={() => rejectLeave.mutate({ id: l.id })}
+                      onApprove={() => approveLeave.mutate({ id: l.id }, failed)}
+                      onReject={() => rejectLeave.mutate({ id: l.id }, failed)}
                     />
                   </div>
                 ))}
@@ -130,8 +133,8 @@ export function ApprovalsCard() {
                     </div>
                     <ActionBtns
                       disabled={busy}
-                      onApprove={() => reviewExpense.mutate({ id: x.id, status: "APPROVED" })}
-                      onReject={() => reviewExpense.mutate({ id: x.id, status: "REJECTED" })}
+                      onApprove={() => reviewExpense.mutate({ id: x.id, status: "APPROVED" }, failed)}
+                      onReject={() => reviewExpense.mutate({ id: x.id, status: "REJECTED" }, failed)}
                     />
                   </div>
                 ))}

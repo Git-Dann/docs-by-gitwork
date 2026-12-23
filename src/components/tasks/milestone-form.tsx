@@ -71,8 +71,12 @@ export function MilestoneFormModal({
 
   async function handleDelete() {
     if (!milestone) return;
-    await del.mutateAsync(milestone.id);
-    onClose();
+    try {
+      await del.mutateAsync(milestone.id);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Couldn't delete it");
+    }
   }
 
   return (

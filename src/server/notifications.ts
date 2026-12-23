@@ -466,11 +466,12 @@ export async function markRead(
   ids: string[],
 ): Promise<{ updated: number; unread: number }> {
   if (ids.length === 0) return { updated: 0, unread: await unreadCount(user) };
-  const res = await prisma.notification.updateMany({
-    where: { ...ownScope(user), id: { in: ids }, read: false },
-    data: { read: true, readAt: new Date() },
-  });
-  return { updated: res.count, unread: await unreadCount(user) };
+  // Raw, because Prisma moves `updatedAt` on every write and the list is sorted by it: reading an
+  // old notification sent it to the top.
+  const updated = await prisma.$executeRaw`
+    UPDATE "Notification" SET "read" = true, "readAt" = (now() AT TIME ZONE 'utc')
+    WHERE "workspaceId" = ${user.workspaceId} AND "userId" = ${user.id} AND "read" = false AND "id" = ANY(${ids})`;
+  return { updated, unread: await unreadCount(user) };
 }
 
 export async function markAllRead(
@@ -478,11 +479,10 @@ export async function markAllRead(
   tab?: NotificationTab,
 ): Promise<{ updated: number; unread: number }> {
   if (!tab) {
-    const res = await prisma.notification.updateMany({
-      where: { ...ownScope(user), read: false },
-      data: { read: true, readAt: new Date() },
-    });
-    return { updated: res.count, unread: 0 };
+    const updated = await prisma.$executeRaw`
+      UPDATE "Notification" SET "read" = true, "readAt" = (now() AT TIME ZONE 'utc')
+      WHERE "workspaceId" = ${user.workspaceId} AND "userId" = ${user.id} AND "read" = false`;
+    return { updated, unread: 0 };
   }
   // One tab's: a monitor alert can sit in either tab, so pick the rows by what they are.
   const rows = await prisma.notification.findMany({

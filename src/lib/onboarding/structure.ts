@@ -42,6 +42,24 @@ export function isFieldVisible(
   return answers[def.showIf.fieldId] === def.showIf.equals;
 }
 
+/**
+ * Answers with each visible field's default filled in where nothing has been given. The form shows
+ * the default as if it were typed, so it has to be saved and count as answered too. "" is an answer
+ * (they cleared it) and is left alone.
+ */
+export function withFieldDefaults(
+  structure: OnboardingFormStructure,
+  answers: OnboardingAnswers,
+  knownIds?: Set<string>,
+): OnboardingAnswers {
+  const out = { ...answers };
+  for (const field of allFields(structure)) {
+    const fallback = field.config?.default;
+    if (fallback && out[field.id] == null && isFieldVisible(field, out, knownIds)) out[field.id] = fallback;
+  }
+  return out;
+}
+
 /** Coerce an unknown JSON snapshot into a structure, guarding against malformed data. */
 export function isFormStructure(value: unknown): value is OnboardingFormStructure {
   return (

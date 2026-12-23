@@ -14,6 +14,8 @@ const bodySchema = z.object({
   requestedBy: z.string().trim().max(120).optional().nullable(),
   externalRef: z.string().trim().max(180).optional().nullable(),
   label: z.enum(["BACKEND", "FRONTEND", "UI_UX", "RESEARCH", "DESIGN", "SUPPORT"]).optional().nullable(),
+  device: z.string().trim().max(120).optional().nullable(),
+  osVersion: z.string().trim().max(120).optional().nullable(),
   /** One of the client's own category ids — decides `type` server-side. */
   categoryId: z.string().trim().max(64).optional().nullable(),
 });
@@ -47,7 +49,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
       }),
     });
     if (!item) {
-      // Two very different causes, and reporting the credential for both is how a
+      // Three very different causes, and reporting the credential for all of them is how a
       // switched-off Requests section reached the client as "invalid wiki token".
       const state = await publicWikiIntakeState(token);
       if (state === "intake_disabled") {
@@ -55,6 +57,9 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ tok
           "Requests are switched off for this client, so this form can't accept submissions yet. Nothing is wrong with your link.",
           409,
         );
+      }
+      if (state === "ok") {
+        return apiError("There's already an open request with that title. Add to that one, or change the title.", 409);
       }
       return apiError("Invalid wiki token", 404);
     }

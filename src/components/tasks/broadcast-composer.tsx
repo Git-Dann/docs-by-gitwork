@@ -109,6 +109,11 @@ function BroadcastModal({ onClose }: { onClose: () => void }) {
         perClientMessages,
         toRollup,
       });
+      if (r.failed.length > 0) {
+        // Stay open: sending again would post twice where it worked.
+        setResult(`Posted to ${r.postedCount}. Slack refused ${r.failed.join(", ")}: check Foundry is in that channel.`);
+        return;
+      }
       setResult(
         r.postedCount > 0
           ? `Posted to ${r.postedCount} channel${r.postedCount === 1 ? "" : "s"}.`
@@ -129,7 +134,7 @@ function BroadcastModal({ onClose }: { onClose: () => void }) {
             Post an update
           </h2>
           <p className="mt-0.5 text-xs text-[var(--text-4)]">
-            Sends to each selected client&apos;s internal Slack channel.
+            Sends to each selected client&apos;s internal Slack channel, and to the channel shared with the client if one is linked.
           </p>
         </div>
       </div>

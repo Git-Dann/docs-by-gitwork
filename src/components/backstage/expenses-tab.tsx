@@ -6,7 +6,7 @@ import { useExpenses } from "@/hooks/use-backstage";
 import { ExpenseForm } from "@/components/backstage/expense-form";
 import { StatusPill } from "@/components/backstage/status-pill";
 import { ReceiptViewer } from "@/components/backstage/receipt-viewer";
-import { BackstagePanel, PanelAction } from "@/components/backstage/panel";
+import { LoadFailed, BackstagePanel, PanelAction } from "@/components/backstage/panel";
 import { formatDay, formatMoney, formatRelative } from "@/components/backstage/format";
 import type { ExpenseDTO } from "@/types/backstage";
 
@@ -39,6 +39,8 @@ export function ExpensesTab() {
       >
         {expenses.isLoading ? (
           <div className="p-6 text-sm text-[var(--text-3)]">Loading…</div>
+        ) : expenses.isError ? (
+          <LoadFailed what="expenses" message={expenses.error.message} />
         ) : (expenses.data ?? []).length === 0 ? (
           <div className="flex flex-col items-center gap-2 p-10 text-center">
             <DocumentTextIcon className="h-8 w-8 text-[var(--text-4)]" />
@@ -62,6 +64,9 @@ export function ExpensesTab() {
                   </p>
                   {e.notes ? (
                     <p className="mt-0.5 text-xs text-[var(--text-3)]">{e.notes}</p>
+                  ) : null}
+                  {e.reviewNote ? (
+                    <p className="mt-0.5 text-xs text-[var(--text-3)]">Note: {e.reviewNote}</p>
                   ) : null}
                 </div>
                 <div className="flex items-center gap-2">

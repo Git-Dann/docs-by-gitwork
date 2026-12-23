@@ -1240,3 +1240,11 @@ be resolved by reading. Do not renumber either one.
 - **§452** — Six more tools are two-way: Linear, GitHub, GitLab, Trello, Asana and ClickUp
 - **§453** — Notion, Airtable and monday.com are two-way too
 - **§456** — The who's-off Slack post knows bank holidays, and leaves out people who have left
+- **§462** — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
+- **§454** — What leaves for a client is only what they were given: documents, wiki links and Monday's Slack plan
+- **§455** — Portal and onboarding, reviewed: bank details that were wiped, defaults that never saved, and clients that vanished
+- **§457** — The client wiki, reviewed: forms that dropped typing, and edits that deleted notes
+- **§458** — Tasks, reviewed: blocked work that never showed, and a day-early "overdue"
+- **§459** — HQ, My work, Money and the shared pickers, reviewed
+- **§460** — Docs and Press, reviewed: edits that could be lost, and the wrong document restored
+- **§461** — Dispatch, reviewed: questions it misread in Slack, and chats that stopped working

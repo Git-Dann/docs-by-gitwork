@@ -110,8 +110,8 @@ export function DocumentAnalyticsPanel({ documentId }: { documentId: string }) {
             }`}
           >
             {data.acceptedAt
-              ? `✅ Accepted ${new Date(data.acceptedAt).toLocaleDateString()}`
-              : `Declined ${new Date(data.declinedAt!).toLocaleDateString()}`}
+              ? `✅ Accepted ${new Date(data.acceptedAt).toLocaleDateString("en-GB")}`
+              : `Declined ${new Date(data.declinedAt!).toLocaleDateString("en-GB")}`}
           </div>
         )}
 
@@ -230,7 +230,7 @@ export function DocumentAnalyticsPanel({ documentId }: { documentId: string }) {
                   </span>
                   <span className="shrink-0 tabular-nums">
                     {v.durationMs ? formatDuration(v.durationMs) : "—"} ·{" "}
-                    {new Date(v.createdAt).toLocaleDateString()}
+                    {new Date(v.createdAt).toLocaleDateString("en-GB")}
                   </span>
                 </li>
               ))}

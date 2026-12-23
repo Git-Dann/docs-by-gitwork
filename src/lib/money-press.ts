@@ -230,6 +230,8 @@ export interface BillingSummary {
   uncountedCredits: number;
   /** Unpaid invoices, overdue first, then by due date. */
   open: OpenInvoice[];
+  /** How many there are: `open` stops at OPEN_INVOICES_SHOWN. */
+  openTotal: number;
 }
 
 export const OPEN_INVOICES_SHOWN = 8;
@@ -342,5 +344,6 @@ export function summariseBilling(
     unpriced,
     uncountedCredits,
     open: open.slice(0, OPEN_INVOICES_SHOWN),
+    openTotal: open.length,
   };
 }

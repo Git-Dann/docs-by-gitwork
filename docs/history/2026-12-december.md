@@ -9379,3 +9379,168 @@ weekends alone: leave to 24 December said "back Fri 25 Dec", leave to 31 Decembe
 day-off test, and the server passes the same England and Wales calendar the post keeps. Approved
 leave of someone archived since is left out too: archiving keeps the leave on file, and the post
 went on naming them.
+
+## §462 — Staff and Backstage, reviewed: actions that did more than asked, or failed quietly
+
+A read through both products, fixing what was wrong rather than adding anything.
+
+- **Cancel means cancel.** Pressing Cancel on the rejection note still rejected the leave or expense.
+- **Deleting a hiring record** deleted a colleague's Foundry membership with none of the team rules.
+  It now goes through `archiveMember` (never yourself, nobody at or above your role, never the last
+  Super Admin, 30 days to undo). ⚠️ `StaffDocument` has no database link to `Candidate`, so a record
+  with HR documents on file can't be deleted, from Staff or the pipeline: they would be stored with
+  nobody able to see them.
+- **HR documents**: a document sent back can be answered by the person (it stayed stuck), and the
+  refused file is kept as an earlier version. HR adding a requested document themselves closes the
+  request. HR's new file never overwrites one sent back, or an "Other" that may be something else.
+- **Rates**: creating, moving, scoring or analysing a developer returned the rate the profile hides
+  from people without `code.viewRates`. A test now reads every codeclear route for it.
+- **An expense isn't filed twice** when only its receipt fails: trying again sends the receipt alone.
+- **A placement ending later is a current client** in the picker and the People list, as it already
+  was elsewhere. Left out, it couldn't be unticked, and saving opened a second one.
+- Failed approvals, cancels and removals say why; lists that fail to load say so instead of "nothing
+  here"; rejection notes show; approved leave asks before it's cancelled; people who have left drop
+  out of HQ's staffing alerts; HR's "Coming up" shows the day, not only the month.
+
+## §454 — What leaves for a client is only what they were given
+
+A review of everything a client can receive: share pages, one-page links and Slack.
+
+- **Documents.** The share page and the signing page handed the whole document to client components,
+  so "view source" showed internal comments (a Scribe-drafted proposal keeps the meeting summary
+  there), presenter notes, labels and sections switched off. `forPublicDocument`
+  (`src/server/documents/public-view.ts`) is an allow-list for both; signing requests already sent
+  are cut down as they're read. ⚠️ The cover reads a few fields from hidden sections: they're listed
+  there, so a new read needs a line.
+- **The wiki.** The client's copy carried sections that were switched off but filled in, and a link
+  to one page carried every other page, the whole wiki's link and every page's link (behind the wiki
+  sign-in). `scopeWikiForClient` (`src/lib/wiki-client-scope.ts`) empties what no page they have
+  draws. ⚠️ A new section needs a line there as well as in `clientVisibleSections`.
+- **Monday's plan.** My Day fills it with every client's work, and the same text went into every
+  client's channel. Each client now gets only its own lines, plus any written without a client's name.
+- **The standup dialog** ticked clients back on when My Day refreshed, and with nobody ticked a
+  Monday plan still went to everyone. Both fixed.
+- **Push to Slack and Broadcast** said "internal channel" but also post to the one shared with the
+  client; they now say so. A cleared note is no longer replaced by the saved default. The Share
+  timeline text says it shows people and acceptance criteria.
+
+## §455 — Portal and onboarding, reviewed: details that were lost, or never saved
+
+- **Bank details on an onboarding form.** The form fills the currency in itself, so going back to the
+  bank step and pressing Next sent only that, and the server blanked everything already given. A save
+  with no account field in it now changes the currency and nothing else. A row holding only a currency
+  is no longer "on file", and never replaces a client's real details (`hasBankDetails`).
+- **Defaults.** Country showed "United Kingdom" but saved nothing unless it was typed. A default the
+  client can see is now their answer (`withFieldDefaults`); clearing it is an answer too.
+- **Edit client** left emptied fields out, so a logo, phone number or channel could be changed but
+  never removed. It also kept the old Slack channel's name beside the new channel.
+- **Two clients with the same name**: one vanished from every list. Both show.
+- **Onboarding forms** are looked up within the business (plus the shared ones).
+- **Messages**: the same words sent to someone else within a minute were dropped as a double-submit.
+  The recipients must match too.
+- **Call notes**: a call fetched before Google had written the notes disappeared for good. It stays on
+  offer for two days, and always in the picker. One filed under another client now says so.
+- **Leads**: half-typed email domains were wiped on refetch, "Syncing…" never cleared, a follow-up
+  due today read as overdue.
+- The client timeline named private documents the list beside it leaves out.
+- Edit and delete on platforms, designs and links can be reached on a phone, and deletes ask first.
+  Failed saves and deletes across Portal say so.
+
+## §457 — The client wiki, reviewed: forms that dropped typing, and edits that deleted notes
+
+- **Launchpad's "Your details"** saved on every keystroke and locked every box while it did, so letters
+  went missing and an email address was refused at its first letter. A typed answer now saves once, on
+  leaving the box; saves go one at a time; a refused or failed one keeps the words and says so.
+- **Editing a changelog version** deleted the notes of any platform without a tab in the form (one since
+  switched off, "All platforms"), any entry with no notes, and any text under a heading the form has no
+  box for. All are kept, and notes nobody touched go back exactly as they were.
+- **A comparison table** closed as if saved when the save failed. It stays open with the changes, and an
+  edit waiting to autosave is sent when you leave the page.
+- **Pages**: going to another section mid-edit lost the writing. Coming back opens on it.
+- **On the client's own link**, a request or page they'd just sent vanished from the list after a look at
+  another section.
+- **Requests**: when only the screenshot failed, the form said the request had, and trying again was
+  refused with "Invalid wiki token". The request is kept, the screenshot problem is said, and a true
+  duplicate title says that. The client's device and OS version are saved now; both were dropped.
+- **Charts**: editing one erased notes written over the MCP, and a failure part way left it empty. It's one
+  transaction now.
+- A finished task no longer asks the client to unblock it. Course requests keep the day they were first
+  sent. An unassigned document can only be added to a wiki in its own business. A link shared for one
+  section can't write to the Launchpad. Failed saves in the wiki's settings, code and monitors say so.
+
+## §458 — Tasks, reviewed: blocked work that never showed, and a day-early "overdue"
+
+- **Blocked tasks never looked blocked.** The task list sent no blocked fields, so a card had no red
+  stroke or badge and Dispatch counted nobody's work as blocked. The list now carries the first 200
+  characters of the reason and its dates.
+- **Subtask progress was always 0%** on cards: the done count was only worked out in the drawer.
+- **Due today showed as overdue** on cards, the list and the Desk. One rule now: `isPastDue`
+  (`src/lib/tasks/due.ts`), which compares days.
+- **Descriptions were missing** from Slack project updates set to show them, from the CSV download, and
+  from the MCP's `list_tasks` search. Asked for only where they're needed (`withDescriptions`).
+- A task or release on an **archived project** couldn't be saved at all. The project is only checked when
+  it changes.
+- **"Published" was said when Slack had refused** the roll-up, the daily update or a broadcast. Each now
+  says so, and a broadcast names the clients it didn't reach.
+- **Bulk actions** covered tasks a filter had since hidden. Selection follows what's on screen.
+- A link to a deleted task loaded for ever, and "Delivers" did nothing with a task already open. Comment
+  notifications showed mention codes. Cards show a release's changelog number where a client uses those.
+
+## §459 — HQ, My work, Money and the shared pickers, reviewed
+
+- **Quick add** read any word starting like a month as one: "Send 3 marketing emails" became "Send
+  emails" on 3 March. Only whole month names, their three letters and "sept" count.
+- **⌘K** put "Add to my work" above the tasks and people it had found, so Enter made a to-do. The offers
+  come last, and a to-do that couldn't be saved says so. Rows loading under a still pointer no longer
+  move the selection.
+- **"Make it a client task"** could put a second task on the board when only removing the to-do failed.
+- **A see-through logo** came out on a black box (JPEG has no transparency). It's kept as PNG.
+- **A pasted "+353…" number** was saved with +44 in front. A whole international number now picks its own
+  country (`readPhoneInput`), and a bare +1 reads as the US, not Antigua.
+- **Marking a notification read** moved it to the top, because Prisma moves `updatedAt` and the list
+  sorts by it. Those two writes are raw SQL now, tested on a real database
+  (`tests/isolation/notifications-read.test.ts`).
+- **"All clear" when a load had failed**: Needs you, My tasks, Pulse, notifications, the Desk's meetings
+  and the developer dashboard now say they couldn't load.
+- **Analytics**: approved leave and bank holidays counted against someone's check-in rate, and today's
+  end-of-day update was "missed" from the morning. AI cost bars printed 12000 for $1.20.
+- **Money**: a paused client's deals and invoices had no name, and lists that stop at eight say how many
+  more there are.
+- Posting an incident update keeps the text when it fails. A new photo shows after an old one failed.
+
+## §460 — Docs and Press, reviewed: edits that could be lost, and the wrong document restored
+
+- **"Restore unsaved changes" could put one document inside another.** The editor keeps one crash snapshot
+  per browser and offered it on whatever opened next. The host now passes `documentKey`, and the snapshot
+  and version history are kept per document. Versions saved before this were filed under "Untitled"
+  whichever document they came from, so they no longer show.
+- **A failed save was never tried again**, though the editor thought it was saved. It's kept, retried every
+  15 seconds and when the connection returns, and closing the tab warns. A refusal says why.
+- **Up to 30 seconds of typing was lost by clicking a link inside Foundry.** Press saves three seconds after
+  typing pauses, and when the page is left.
+- **Sign** could send the stored file without the latest edits when the save had failed. It now says so.
+- **File → New** is gone from Press: it did nothing.
+- **DocuSeal**: declining on DocuSeal's page is recorded and the team told, and the "everyone's done" event
+  no longer rewrites when each person signed.
+- **A discount typed on a quote line ("-50") became a £50 charge**, because the minus was dropped.
+- **Library**: a refused archive, delete, duplicate or restore says why (the bulk route answers 200 with a
+  verdict per document). The Archived shelf offers Restore, and a restored document keeps the client's
+  answer (`restoredStatus`). A copy keeps its client. Press and Decks are in the type filters.
+
+## §461 — Dispatch, reviewed: questions it misread in Slack, and chats that stopped working
+
+- **In Slack, tagged people, pasted links and "&" never reached Dispatch**: "what's @Howard working on?"
+  arrived as "what's working on?". It gets the words as typed now. A DM with a picture was ignored; it's
+  answered, and Dispatch knows there was a file it can't open.
+- **An interrupted answer broke that chat for good.** A tool call with no result is refused by the AI on
+  every later question. `repairHistory` takes such halves out on replay and leaves whole chats untouched,
+  so their cache still matches.
+- **"What am I working on?" left out subtasks**, so it could say "nothing". Lists that stop early, and
+  Slack searches that didn't reach everything, say so.
+- **Cards**: hour estimates are kept; one task failing says which, instead of "failed" over the ones made;
+  five more actions carry "your client will see this"; a confirm that loses its connection can be retried
+  (each runs once only). Confirming refreshes the page behind.
+- **The panel**: a question that fails goes back in the box. Paused, archived and lead clients can be asked
+  about. A failed load no longer reads as "not switched on" or "nothing yet".
+- **Slack "Add comment"** closed as if it had worked when it hadn't. The person gets their words back by DM.
+- **Dates in Excel files** in the library were read as numbers (46387). Files already there need Read again.

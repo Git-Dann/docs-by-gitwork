@@ -461,8 +461,12 @@ function mergeClients(
   }
 
   for (const manualClient of manualClients) {
-    const key = getClientLookupKey(manualClient.name);
-    const suggested = merged.get(key);
+    const nameKey = getClientLookupKey(manualClient.name);
+    // Two saved clients can share a name. Each keeps its own row; before, the second replaced the
+    // first and it vanished from every list.
+    const taken = merged.get(nameKey)?.source === "MANUAL";
+    const key = taken ? `${nameKey}#${manualClient.id}` : nameKey;
+    const suggested = taken ? undefined : merged.get(nameKey);
     const updatedAt = new Date(
       Math.max(
         manualClient.updatedAt.getTime(),
@@ -1695,7 +1699,8 @@ export async function getDerivedClientDetail(
       client,
       proposals: matchingProposals.map((proposal) => ({
         id: proposal.id,
-        title: proposal.title,
+        // The documents list below leaves out what this person can't open; the timeline names it.
+        title: viewer === undefined || rowVisibleTo(viewer, proposal) ? proposal.title : "A document",
         status: proposal.status,
         documentType: proposal.documentType,
         createdAt: proposal.createdAt,

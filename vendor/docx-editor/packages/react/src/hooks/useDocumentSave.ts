@@ -325,7 +325,9 @@ export function useDocumentSave(opts: UseDocumentSaveOptions): UseDocumentSaveRe
         // re-edited during the serialize window, don't clear it — that edit
         // isn't in the saved bytes, and a selective save only re-serializes
         // still-tracked paragraphs, so clearing would drop it silently.
-        if (view) {
+        // A save started as the page was left finishes after the view has gone: dispatching to it
+        // throws, and the finished file below would never reach the host.
+        if (view && !view.isDestroyed) {
           const clearIds =
             servedParaIds && servedDoc && view.state.doc !== servedDoc
               ? paraIdsSafeToClear(servedDoc, view.state.doc, servedParaIds)

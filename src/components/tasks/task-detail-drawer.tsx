@@ -51,7 +51,7 @@ import { MentionInput, MentionText, type MentionCandidate } from "@/components/t
 import { useBackstageTeam } from "@/hooks/use-backstage";
 import { useAccount } from "@/hooks/use-account";
 import { getClientMeeting, type ScribeMeeting } from "@/lib/api";
-import { releaseLabel } from "@/lib/tasks/releases";
+import { releaseLabel, shownVersion } from "@/lib/tasks/releases";
 import { CardPicker, CardProgressChip, ItemTypeChip, TierChip } from "@/components/tasks/product-card-parts";
 import { ClientFeedbackSection } from "@/components/tasks/client-feedback-section";
 import { isProductCard } from "@/lib/tasks/product-cards";
@@ -579,7 +579,7 @@ function TaskLinkPicker({ tasks, onPick }: { tasks: TaskDTO[]; onPick: (taskId: 
 }
 
 export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose: () => void }) {
-  const { data: task, isPending } = useTask(taskId);
+  const { data: task, isPending, isError } = useTask(taskId);
   const update = useUpdateTask();
   const del = useDeleteTask();
   const addComment = useAddTaskComment();
@@ -718,7 +718,12 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
       <div
         className="motion-sheet-right relative z-10 flex h-full w-full max-w-[560px] flex-col bg-[var(--surface-0)] shadow-[0_12px_32px_-4px_rgba(0,0,0,0.18)]"
       >
-        {isPending || !task ? (
+        {isError && !task ? (
+          <div className="flex flex-1 flex-col items-center justify-center gap-3 px-6 text-center">
+            <p className="text-sm text-[var(--text-2)]">This task couldn&apos;t be opened. It may have been deleted, or it&apos;s on a client you can&apos;t see.</p>
+            <Button type="button" variant="secondary" onClick={onClose}>Close</Button>
+          </div>
+        ) : isPending || !task ? (
           <div className="flex flex-1 items-center justify-center">
             <p className="widget-data-label animate-pulse">Loading task…</p>
           </div>
@@ -805,7 +810,7 @@ export function TaskDetailDrawer({ taskId, onClose }: { taskId: string; onClose:
                   {task.release ? (
                     <Prop icon={<RocketLaunchIcon className="h-3 w-3" />} label="Release">
                       <span className="truncate" style={MONO} title={releaseLabel(task.release)}>
-                        {task.release.version}
+                        {shownVersion(task.release)}
                       </span>
                     </Prop>
                   ) : null}

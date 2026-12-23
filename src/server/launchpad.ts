@@ -22,6 +22,7 @@ import {
 } from "@/server/launchpad-templates";
 import {
   applyItemPatch,
+  changedItemValues,
   computeCompleteness,
   fieldsById,
   isLaunchpadStructure,
@@ -552,13 +553,14 @@ export async function updateLaunchpadItem(
   if (!def || def.type !== "checklist_item") return null;
 
   const existing = ctx.kit.items.find((i) => i.itemId === itemId);
+  const before = {
+    status: existing?.status ?? "NEEDED",
+    link: existing?.link ?? null,
+    note: existing?.note ?? null,
+    ownedByClient: existing?.ownedByClient ?? null,
+  };
   const next = applyItemPatch(
-    {
-      status: existing?.status ?? "NEEDED",
-      link: existing?.link ?? null,
-      note: existing?.note ?? null,
-      ownedByClient: existing?.ownedByClient ?? null,
-    },
+    before,
     patch,
     // Uploaded files are evidence too: clearing the link on an item that still has
     // files must not revert it to NEEDED.
@@ -568,7 +570,9 @@ export async function updateLaunchpadItem(
   await prisma.launchpadItem.upsert({
     where: { kitId_itemId: { kitId: ctx.kit.id, itemId } },
     create: { kitId: ctx.kit.id, itemId, ...next, updatedBy },
-    update: { ...next, updatedBy },
+    // Only what this patch changed: two saves a moment apart (a link, then a note) must not
+    // put each other's old value back.
+    update: { ...changedItemValues(before, next), updatedBy },
   });
 
   return getLaunchpadByWikiId(wikiId);

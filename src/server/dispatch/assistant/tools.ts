@@ -355,8 +355,8 @@ const personWork = tool({
     const { listTasks } = await import("@/server/tasks");
     const ids = clients.map((c) => c.id);
     const [open, done] = await Promise.all([
-      listTasks(scope.user, { clientIds: ids, assigneeId: who.id, openOnly: true, limit: 300 }),
-      listTasks(scope.user, { clientIds: ids, assigneeId: who.id, status: "DONE", doneWithinDays: 7, limit: 100 }),
+      listTasks(scope.user, { clientIds: ids, assigneeId: who.id, openOnly: true, includeSubtasks: true, limit: 1000 }),
+      listTasks(scope.user, { clientIds: ids, assigneeId: who.id, status: "DONE", doneWithinDays: 7, includeSubtasks: true, limit: 500 }),
     ]);
     const now = Date.now();
     const line = (t: TaskDTO) => {
@@ -633,8 +633,10 @@ const myWork = tool({
     const tasks = await listTasks(scope.user, {
       clientId: scope.client.id,
       ...(mine ? { assigneeId: scope.user.id } : {}),
-      ...(range === "done" ? { status: "DONE" as const, doneWithinDays: 14 } : {}),
-      limit: 200,
+      ...(range === "done" ? { status: "DONE" as const, doneWithinDays: 14 } : mine ? { openOnly: true } : {}),
+      // Someone's work here can be all subtasks (§61 fixed the same thing in the Slack updates).
+      includeSubtasks: true,
+      limit: 5000,
     });
     const now = new Date();
     const dow = (now.getUTCDay() + 6) % 7; // Monday = 0
@@ -654,9 +656,9 @@ const myWork = tool({
     const label = { this_week: "This week", next_week: "Next week", done: "Done in the last 14 days", flagged: "Flagged for follow-up", stuck: "Stuck in progress" }[range];
     // Nothing on this client is theirs at all (not just nothing in this range): say so, and how
     // much is waiting for an owner, rather than an empty list (Dan, 25 Nov).
-    if (mine && tasks.length === 0) {
+    if (mine && range !== "done" && tasks.length === 0) {
       const who = scope.user.name ?? "The person asking";
-      const none = `${who} has no tasks assigned on ${scope.client.name}.`;
+      const none = `${who} has no open tasks assigned on ${scope.client.name}.`;
       // An admin runs the project, so they're told whose the open work is (counts per person).
       // A developer is told only how much has no owner: what their teammates hold isn't theirs
       // to be handed in an answer about their own work (Dan, 25 Nov).
@@ -674,7 +676,7 @@ const myWork = tool({
       };
     }
     return {
-      text: asSource("tasks", range, picked.length ? `${label}:\n${picked.slice(0, 40).map(taskLine).join("\n")}` : `${label}: nothing.`),
+      text: asSource("tasks", range, picked.length ? `${label}${picked.length > 40 ? ` (the first 40 of ${picked.length})` : ""}:\n${picked.slice(0, 40).map(taskLine).join("\n")}` : `${label}: nothing.`),
       sources: picked.slice(0, 8).map((t) => ({ kind: "task" as const, id: t.id, label: chipTitle(t.title), href: taskHref(scope, t.id) })),
     };
   },
@@ -717,12 +719,13 @@ const findTasks = tool({
           }
         : {}),
     };
-    const rows = await prisma.task.findMany({ where, select: { id: true }, orderBy: { updatedAt: "desc" }, take: 25 });
+    const rows = await prisma.task.findMany({ where, select: { id: true }, orderBy: { updatedAt: "desc" }, take: 26 });
+    const more = rows.splice(25).length > 0;
     if (rows.length === 0) return { text: `No tasks match${query ? ` "${query}"` : ""}.` };
     const { getTask } = await import("@/server/tasks");
     const tasks = await Promise.all(rows.map((r) => getTask(scope.user, r.id)));
     return {
-      text: asSource("tasks", "search", tasks.map(taskLine).join("\n")),
+      text: asSource("tasks", "search", `${more ? "The 25 most recently changed; there are more, so narrow the search before counting.\n" : ""}${tasks.map(taskLine).join("\n")}`),
       sources: tasks.slice(0, 8).map((t) => ({ kind: "task" as const, id: t.id, label: chipTitle(t.title), href: taskHref(scope, t.id) })),
     };
   },
@@ -1012,7 +1015,7 @@ const releaseTasks = tool({
     const rel = rels.find((r) => r.id === release) ?? findReleaseByVersion(rels, release);
     if (!rel) return { text: `No release "${release}" on this client.`, isError: true };
     const { listTasks } = await import("@/server/tasks");
-    const tasks = (await listTasks(scope.user, { clientId: scope.client.id, limit: 500 })).filter((t) => t.release?.id === rel.id);
+    const tasks = (await listTasks(scope.user, { clientId: scope.client.id, limit: 5000 })).filter((t) => t.release?.id === rel.id);
     return {
       text: asSource("release", rel.version, `${rel.version}${rel.name ? ` ${rel.name}` : ""}\n${tasks.map(taskLine).join("\n") || "No tasks."}`),
       sources: [{ kind: "release", id: rel.id, label: rel.version }],
@@ -1178,6 +1181,9 @@ const clientGuide = tool({
   },
 });
 
+/** Of the 120 asked for, joins and the like are dropped, so a full read comes back a little short. */
+const SLACK_READ_ENOUGH = 90;
+
 const readSlack = tool({
   name: "read_slack",
   description: "Recent messages in this client's internal Gitwork Slack channel (never the shared channel with the client). Optional days back (default 7) and words to look for.",
@@ -1212,9 +1218,12 @@ const readSlack = tool({
     const since = Date.now() - (days ?? 7) * DAY_MS;
     const q = query?.trim().toLowerCase();
     const msgs = read.messages.filter((m) => new Date(m.ts).getTime() >= since && (!q || m.text.toLowerCase().includes(q)));
-    if (!msgs.length) return { text: `No messages in #${read.channelName ?? "the channel"} in the last ${days ?? 7} days${q ? ` mentioning "${query}"` : ""}.` };
+    // Slack gives the newest messages first and only so many: say how far back that reached.
+    const oldest = read.messages.reduce((min, m) => Math.min(min, new Date(m.ts).getTime()), Infinity);
+    const reach = read.messages.length >= SLACK_READ_ENOUGH && oldest > since ? ` I only read back to ${day(new Date(oldest).toISOString())}; there are older messages I didn't.` : "";
+    if (!msgs.length) return { text: `No messages in #${read.channelName ?? "the channel"} in the last ${days ?? 7} days${q ? ` mentioning "${query}"` : ""}.${reach}` };
     return {
-      text: asSource("slack", read.channelName ?? "channel", msgs.slice(-60).map((m) => `${day(m.ts)} ${m.author}: ${m.text}`).join("\n")),
+      text: asSource("slack", read.channelName ?? "channel", `${reach || msgs.length > 60 ? `(The newest ${Math.min(60, msgs.length)} of ${msgs.length} messages.${reach})\n` : ""}${msgs.slice(-60).map((m) => `${day(m.ts)} ${m.author}: ${m.text}`).join("\n")}`),
       sources: [{ kind: "slack", id: client?.slackInternalChannelId ?? "slack", label: `#${read.channelName ?? "slack"}` }],
     };
   },
@@ -1224,6 +1233,9 @@ const readSlack = tool({
 
 const statusEnum = z.enum(TASK_STATUSES as [string, ...string[]]);
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Use YYYY-MM-DD.");
+
+/** What a changed field is called on the card. */
+const CHANGE_LABELS: Record<string, string> = { status: "Status", dueDate: "Due", title: "Title", description: "Description", acceptanceCriteria: "Acceptance criteria" };
 
 const newTaskSchema = z
   .object({
@@ -1263,7 +1275,7 @@ const proposeTasks = tool({
       title: `Create ${tasks.length} task${tasks.length === 1 ? "" : "s"} on ${scope.client.name}`,
       lines: tasks.map(
         (t) =>
-          `${t.title} · ${t.assignToMe ? "you" : "unassigned"}${t.suggestedOwner ? ` (suggested: ${t.suggestedOwner})` : ""}${t.dueDate ? ` · due ${t.dueDate}` : ""}`,
+          `${t.title} · ${t.assignToMe ? "you" : "unassigned"}${t.suggestedOwner ? ` (suggested: ${t.suggestedOwner})` : ""}${t.dueDate ? ` · due ${t.dueDate}` : ""}${t.estimateHours ? ` · ${t.estimateHours}h` : ""}`,
       ),
     });
   },
@@ -1330,7 +1342,7 @@ const proposeTaskUpdate = tool({
     void _t;
     const lines = Object.entries(patch)
       .filter(([, v]) => v !== undefined)
-      .map(([k, v]) => (k === "takeIt" ? "Assign it to you" : `${k}: ${String(v).slice(0, 120)}`));
+      .map(([k, v]) => (k === "takeIt" ? "Assign it to you" : `${CHANGE_LABELS[k] ?? k}: ${(k === "status" ? TASK_STATUS_LABELS[v as keyof typeof TASK_STATUS_LABELS] ?? String(v) : String(v)).slice(0, 120)}`));
     if (!lines.length) return { text: "Nothing to change.", isError: true };
     return proposeAction(scope, ctx, "update_task", { taskId: found.id, ...patch }, { title: `Update \u201c${facts.title}\u201d`, lines });
   },

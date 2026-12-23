@@ -50,6 +50,7 @@ import { useClientList } from "@/hooks/use-proposals";
 import { briefQuery, useDispatchAvailable, useDispatchBrief, type DispatchBrief } from "@/hooks/use-dispatch";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
+import { useToast } from "@/components/ui/toast";
 import { AtlasPanel } from "./atlas-panel";
 import { LocalPilot } from "./local-pilot";
 import { Spinner } from "@/components/ui/motion/spinner";
@@ -161,6 +162,8 @@ export function DispatchPanel() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
   const { data: session } = useSession();
+  const queryClient = useQueryClient();
+  const toast = useToast();
   const firstName = session?.user?.name?.split(/\s+/)[0] ?? null;
   // Super Admins get a way from the panel to Dispatch's own page (§371): its settings, knowledge
   // base, library and tuning. Not in the demo, which has no such page.
@@ -169,10 +172,15 @@ export function DispatchPanel() {
   const canManage = perms.isSuperAdmin && perms.hasModule("clients") && Boolean(pathname?.startsWith("/app"));
 
   const clients = useClientList(undefined, { enabled: open });
-  const clientList = useMemo(
-    () => [...(clients.data?.clients ?? [])].sort((a, b) => a.name.localeCompare(b.name)),
-    [clients.data],
-  );
+  // The list is active clients. A paused, archived or lead client opened from its own page, or in an
+  // earlier chat, isn't on it, but can still be asked about.
+  const listed = !clientSlug || clientSlug === COMPANY_SLUG || Boolean(clients.data?.clients.some((c) => c.slug === clientSlug));
+  const everyClient = useClientList({ status: "ALL" }, { enabled: open && Boolean(clients.data) && !listed });
+  const clientList = useMemo(() => {
+    const active = clients.data?.clients ?? [];
+    const own = listed ? undefined : everyClient.data?.clients.find((c) => c.slug === clientSlug);
+    return [...active, ...(own ? [own] : [])].sort((a, b) => a.name.localeCompare(b.name));
+  }, [clients.data, everyClient.data, listed, clientSlug]);
   // Admins and Super Admins can also ask about the whole company, so an answer isn't filed under a
   // client (§346). It sits first in the picker.
   const clientOptions = useMemo(
@@ -268,9 +276,10 @@ export function DispatchPanel() {
       if (canCompany === false) setClientSlug("");
       return;
     }
+    if (!listed && (conversationId || !everyClient.data)) return; // an open chat, or not known yet
     if (clientList.length === 1 && !canCompany && clientSlug !== clientList[0].slug) setClientSlug(clientList[0].slug);
     else if (clientSlug && !clientList.some((c) => c.slug === clientSlug)) setClientSlug("");
-  }, [open, clients.data, clientList, clientSlug, canCompany]);
+  }, [open, clients.data, everyClient.data, listed, clientList, clientSlug, canCompany, conversationId]);
 
   // Whether this person can use Dispatch, and their recent chats for this client.
   useEffect(() => {
@@ -285,7 +294,8 @@ export function DispatchPanel() {
         setCanCompany(Boolean(r.company));
         setHistory(r.conversations);
       })
-      .catch(() => !cancelled && setAvailable(false));
+      // Not knowing isn't "not switched on": leave the box, and a question says what's wrong.
+      .catch(() => !cancelled && setAvailable((a) => a ?? true));
     return () => {
       cancelled = true;
     };
@@ -381,6 +391,13 @@ export function DispatchPanel() {
     setPictures([]);
     setPictureError(null);
     setBusy(true);
+    let answered = false;
+    let refused = false;
+    // Nothing came back: the words and pictures go back in the box, unless something new is there.
+    const giveBack = () => {
+      setDraft((d) => d || q);
+      setPictures((p) => (p.length ? p : sending));
+    };
     const stream = { id: ++streamSeq.current, controller: new AbortController() };
     streamRef.current = stream;
     const live = () => streamRef.current?.id === stream.id;
@@ -425,11 +442,15 @@ export function DispatchPanel() {
           if (!event || dataLine === undefined || !live()) continue;
           const data = JSON.parse(dataLine) as Record<string, unknown>;
           if (event === "conversation") setConversationId(String(data.id));
-          else if (event === "text") patchAnswer((a) => ({ ...a, text: a.text + String(data.delta) }));
+          else if (event === "text") {
+            answered = true;
+            patchAnswer((a) => ({ ...a, text: a.text + String(data.delta) }));
+          }
           else if (event === "status") {
             const step = String(data.text);
             patchAnswer((a) => (a.steps[a.steps.length - 1] === step ? a : { ...a, steps: [...a.steps, step] }));
-          } else if (event === "action")
+          } else if (event === "action") {
+            answered = true;
             setItems((prev) => [
               ...prev,
               {
@@ -442,12 +463,16 @@ export function DispatchPanel() {
                 message: null,
               },
             ]);
+          }
           else if (event === "sources")
             setSources((prev) => {
               const seen = new Set(prev.map((s) => `${s.kind}:${s.id}`));
               return [...prev, ...(data as unknown as Source[]).filter((s) => !seen.has(`${s.kind}:${s.id}`))].slice(-12);
             });
-          else if (event === "notice") setItems((prev) => [...prev, { type: "notice", text: String(data.text), key: nextKey() }]);
+          else if (event === "notice") {
+            refused = true;
+            setItems((prev) => [...prev, { type: "notice", text: String(data.text), key: nextKey() }]);
+          }
           // Dispatch moved the chat to another of the person's clients (§164): the switcher follows.
           else if (event === "client" && typeof data.slug === "string") {
             setClientSlug(data.slug);
@@ -456,7 +481,9 @@ export function DispatchPanel() {
           }
         }
       }
+      if (refused && !answered && live()) giveBack();
     } catch (err) {
+      if (live() && !answered) giveBack();
       // An abort (the chat was switched) is not an error to show in whatever chat is open now.
       if (live()) setItems((prev) => [...prev, { type: "notice", text: err instanceof Error ? err.message : "Something went wrong.", key: nextKey() }]);
     } finally {
@@ -485,11 +512,14 @@ export function DispatchPanel() {
       setItems((prev) =>
         prev.map((it) => (it.type === "action" && it.id === actionId ? { ...it, status: res.status, message: res.message } : it)),
       );
+      // It may have changed anything on the page behind (tasks, a wiki, a document).
+      if (res.status === "done") void queryClient.invalidateQueries();
     } catch (err) {
       setItems((prev) =>
         prev.map((it) =>
           it.type === "action" && it.id === actionId
-            ? { ...it, status: "failed", message: err instanceof Error ? err.message : "That didn't work." }
+            ? // It may have gone through before the connection dropped. The server does it once only, so asking again is safe.
+              { ...it, status: "pending", message: `${err instanceof Error ? err.message : "That didn't get through."} Try again: it won't happen twice.` }
             : it,
         ),
       );
@@ -531,7 +561,7 @@ export function DispatchPanel() {
             </div>
             {available ? <MemoryMenu /> : null}
             {history.length > 0 ? (
-              <Listbox value="" onChange={(id: string) => id && void loadConversation(id)}>
+              <Listbox value="" onChange={(id: string) => id && void loadConversation(id).catch(() => toast.error("Couldn't open that chat", "Please try again."))}>
                 <ListboxButton aria-label="Earlier chats" title="Earlier chats" className={iconButton}>
                   <ClockIcon className="h-[18px] w-[18px]" aria-hidden />
                 </ListboxButton>
@@ -768,10 +798,12 @@ export function DispatchPanel() {
 function MemoryMenu() {
   const [notes, setNotes] = useState<{ id: string; text: string }[] | null>(null);
   const [removing, setRemoving] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
   const load = useCallback(() => {
+    setFailed(false);
     apiFetch<{ memories: { id: string; text: string }[] }>("/api/dispatch/memories")
       .then((r) => setNotes(r.memories ?? []))
-      .catch(() => setNotes([]));
+      .catch(() => setFailed(true));
   }, []);
   return (
     <Popover>
@@ -782,7 +814,9 @@ function MemoryMenu() {
         <p className="text-[10.5px] font-medium uppercase tracking-[0.8px] text-[var(--text-4)]" style={MONO}>
           What I remember about you
         </p>
-        {notes === null ? (
+        {failed && !notes ? (
+          <p className="mt-2 text-xs text-[var(--text-3)]">Couldn&apos;t load these just now. Close this and open it again.</p>
+        ) : notes === null ? (
           <Skeleton className="mt-2 h-8 w-full" />
         ) : notes.length === 0 ? (
           <p className="mt-2 text-xs text-[var(--text-3)]">
@@ -1519,7 +1553,7 @@ function ChatItem({
           ))}
         </ul>
       ) : null}
-      {item.message && !pending ? <p className="mt-1.5 text-xs text-[var(--text-3)]">{item.message}</p> : null}
+      {item.message ? <p className="mt-1.5 text-xs text-[var(--text-3)]">{item.message}</p> : null}
       {pending || working ? (
         <div className="mt-2.5 flex gap-2">
           <Button type="button" variant="primary" size="sm" loading={working} onClick={() => onDecide(item.id, "confirm")}>

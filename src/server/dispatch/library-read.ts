@@ -76,12 +76,46 @@ function cellRef(ref: string): number {
   return letters.split("").reduce((n, c) => n * 26 + (c.charCodeAt(0) - 64), 0) - 1;
 }
 
+/** Which cell styles show a date or time. Excel stores those as a plain number; only the style says. */
+function excelDateStyles(styles: string): Set<number> {
+  const custom = new Map<number, string>();
+  for (const m of styles.matchAll(/<numFmt\b([^>]*)>/g)) {
+    const id = m[1].match(/\bnumFmtId="(\d+)"/)?.[1];
+    const code = m[1].match(/\bformatCode="([^"]*)"/)?.[1];
+    if (id && code !== undefined) custom.set(Number(id), decodeXml(code));
+  }
+  const isDate = (id: number) => {
+    const code = custom.get(id);
+    if (code === undefined) return (id >= 14 && id <= 22) || (id >= 45 && id <= 47);
+    // Quoted words, escaped letters and [Red]/[$£-809] aren't part of the date.
+    return /[dmyhs]/i.test(code.replace(/"[^"]*"|\\.|\[[^\]]*\]/g, ""));
+  };
+  const xfs = styles.match(/<cellXfs\b[\s\S]*?<\/cellXfs>/)?.[0] ?? "";
+  const out = new Set<number>();
+  [...xfs.matchAll(/<xf\b([^>]*)>/g)].forEach((m, i) => {
+    if (isDate(Number(m[1].match(/\bnumFmtId="(\d+)"/)?.[1] ?? 0))) out.add(i);
+  });
+  return out;
+}
+
+/** 46387 → "31/12/2026", with the time when there is one; below 1 is a time on its own. */
+function excelDate(serial: number, from1904: boolean): string | null {
+  if (!Number.isFinite(serial) || serial < 0 || serial > 2_958_465) return null;
+  const at = new Date(Date.UTC(from1904 ? 1904 : 1899, from1904 ? 0 : 11, from1904 ? 1 : 30) + Math.round(serial * 86_400) * 1000).toISOString();
+  const time = at.slice(11, 16);
+  if (serial < 1) return time;
+  const date = `${at.slice(8, 10)}/${at.slice(5, 7)}/${at.slice(0, 4)}`;
+  return Number.isInteger(serial) ? date : `${date} ${time}`;
+}
+
 /** Excel: each sheet under its name, one row per line, cells separated by " | ". Formulas show their last value. */
 export function excelText(buf: Buffer, maxRows = 20_000): string {
-  const files = unzip(buf, (n) => n === "xl/workbook.xml" || n === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
+  const files = unzip(buf, (n) => n === "xl/workbook.xml" || n === "xl/styles.xml" || n === "xl/sharedStrings.xml" || /^xl\/worksheets\/sheet\d+\.xml$/.test(n));
   const shared = (files["xl/sharedStrings.xml"] ?? "").split(/<\/si>/).map((si) =>
     decodeXml((si.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => stripTags(t)).join("")),
   );
+  const dateStyles = excelDateStyles(files["xl/styles.xml"] ?? "");
+  const from1904 = /<workbookPr\b[^>]*\bdate1904="(?:1|true)"/.test(files["xl/workbook.xml"] ?? "");
   const names = [...(files["xl/workbook.xml"] ?? "").matchAll(/<sheet\b[^>]*\bname="([^"]*)"/g)].map((m) => decodeXml(m[1]));
   const sheets = Object.keys(files)
     .filter((n) => n.startsWith("xl/worksheets/"))
@@ -102,6 +136,8 @@ export function excelText(buf: Buffer, maxRows = 20_000): string {
         let value = "";
         if (type === "s" && v !== undefined) value = shared[Number(v)] ?? "";
         else if (type === "inlineStr") value = decodeXml((body.match(/<t[^>]*>[^<]*<\/t>/g) ?? []).map((t) => stripTags(t)).join(""));
+        else if (v !== undefined && (!type || type === "n") && dateStyles.has(Number(attrs.match(/\bs="(\d+)"/)?.[1] ?? -1)))
+          value = excelDate(Number(v), from1904) ?? decodeXml(v);
         else if (v !== undefined) value = decodeXml(v);
         if (ref) {
           const col = cellRef(ref);

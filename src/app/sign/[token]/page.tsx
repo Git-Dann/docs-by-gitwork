@@ -17,6 +17,7 @@
 import { notFound } from "next/navigation";
 import { findSignerByToken } from "@/server/signatures";
 import { ProposalPreview } from "@/components/proposals/proposal-preview";
+import { forPublicDocument } from "@/server/documents/public-view";
 import type { ProposalDocument } from "@/types/proposal";
 import { SignatureCapturePanel } from "./signature-capture-panel";
 import { SignerViewBeacon } from "./signer-view-beacon";
@@ -58,7 +59,9 @@ export default async function SignPage({ params }: PageProps) {
 
   const { signer, gate } = found;
   const request = signer.request;
-  const snapshot = request.documentSnapshot as unknown as ProposalDocument | null;
+  // Cut down on the way out, not only when it was frozen: requests already sent hold the full copy.
+  const stored = request.documentSnapshot as unknown as ProposalDocument | null;
+  const snapshot = stored ? forPublicDocument(stored) : null;
   // The requesting workspace's identity, for the logo, the copy and the document's letterhead.
   const { identity, documentBranding, docTheme } = await loadWorkspaceBrand(request.workspaceId);
   const company = identity.companyName;

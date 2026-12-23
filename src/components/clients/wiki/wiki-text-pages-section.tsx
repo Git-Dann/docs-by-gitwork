@@ -20,7 +20,7 @@
  * alike (src/lib/wiki-forward.ts). A link to a heading scrolls to it, opening a question it names.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { ArrowUturnLeftIcon, DocumentTextIcon, LockClosedIcon, PencilSquareIcon, PlusIcon, QuestionMarkCircleIcon, TrashIcon, ChevronDownIcon } from "@heroicons/react/24/outline";
 import { useQueryClient } from "@tanstack/react-query";
 import { cn, formatRelative } from "@/lib/format";
@@ -51,6 +51,10 @@ const send = (method: string, body?: unknown): RequestInit => ({
   ...(body === undefined ? {} : { body: JSON.stringify(body) }),
 });
 
+type PageDraft = { pageId: string; title: string; content: string; teamOnly: boolean; baseUpdatedAt: string };
+/** Writing not yet saved, by wiki, for as long as the tab is open. */
+const unsavedDrafts = new Map<string, PageDraft>();
+
 type Deleted = { id: string; title: string; deletedAt: string; deletedByName: string | null };
 
 export function WikiTextPagesSection({
@@ -60,6 +64,7 @@ export function WikiTextPagesSection({
   linkSlug,
   initialPageId = null,
   initialAnchor = null,
+  onPagesChange,
 }: {
   section: WikiTextPagesSection;
   target: TextPagesTarget;
@@ -69,14 +74,31 @@ export function WikiTextPagesSection({
   /** A shared link's page (`?page=`) and heading on it (`?at=`). */
   initialPageId?: string | null;
   initialAnchor?: string | null;
+  /** The client's page keeps the list, so an edit is still there on coming back to Pages. */
+  onPagesChange?: (pages: WikiTextPage[]) => void;
 }) {
   const toast = useToast();
   const queryClient = useQueryClient();
   const copyLink = useCopyWikiLink();
   const [pages, setPages] = useState<WikiTextPage[]>(section.pages);
   useEffect(() => setPages(section.pages), [section.pages]);
+  useEffect(() => onPagesChange?.(pages), [pages, onPagesChange]);
+  // Going to another section mid-edit doesn't lose the writing: it's kept until the page is saved
+  // or cancelled, and coming back to Pages opens on it.
+  const draftKey = `${target.mode}:${linkSlug}`;
+  const [resumed] = useState(() => {
+    const kept = unsavedDrafts.get(draftKey) ?? null;
+    return kept && section.pages.some((p) => p.id === kept.pageId) ? kept : null;
+  });
+  const keepDraft = useCallback(
+    (draft: PageDraft | null) => {
+      if (draft) unsavedDrafts.set(draftKey, draft);
+      else unsavedDrafts.delete(draftKey);
+    },
+    [draftKey],
+  );
   const [openId, setOpenId] = useState<string | null>(
-    initialPageId && section.pages.some((p) => p.id === initialPageId) ? initialPageId : section.pages[0]?.id ?? null,
+    resumed ? resumed.pageId : initialPageId && section.pages.some((p) => p.id === initialPageId) ? initialPageId : section.pages[0]?.id ?? null,
   );
   const open = pages.find((p) => p.id === openId) ?? pages[0] ?? null;
   // The heading a shared link named, until someone opens another page.
@@ -107,16 +129,31 @@ export function WikiTextPagesSection({
       : audience === "team"
         ? "It opens here for the Gitwork team and for the client's signed-in users."
         : "It opens here for anyone who can sign in to this wiki.";
-  const [editing, setEditing] = useState(false);
+  const [editing, setEditing] = useState(Boolean(resumed));
+  const stopEditing = () => {
+    keepDraft(null);
+    setEditing(false);
+  };
   const [busy, setBusy] = useState(false);
 
-  // The team's wiki is a cached query: mark it stale so the dashboard and sidebar catch up.
+  // The team's wiki is a cached query: mark it stale so the dashboard and sidebar catch up, and
+  // fetch it on leaving, or coming back here would show the page as it was before the edit.
+  const changed = useRef(false);
+  const internalSlug = target.mode === "internal" ? target.slug : null;
+  useEffect(
+    () => () => {
+      if (internalSlug && changed.current) void queryClient.invalidateQueries({ queryKey: ["client-wiki", internalSlug], exact: true });
+    },
+    [internalSlug, queryClient],
+  );
   const touched = () => {
+    changed.current = true;
     if (target.mode === "internal") void queryClient.invalidateQueries({ queryKey: ["client-wiki", target.slug], exact: true, refetchType: "none" });
   };
   const place = (page: WikiTextPage) => setPages((prev) => (prev.some((p) => p.id === page.id) ? prev.map((p) => (p.id === page.id ? page : p)) : [...prev, page]));
 
   async function addPage(start: { title: string; content: string } = { title: "Untitled page", content: "" }) {
+    if (editing && unsavedDrafts.has(draftKey) && !window.confirm("Leave without saving your changes?")) return;
     setBusy(true);
     try {
       const { page } = await apiFetch<{ page: WikiTextPage }>(baseUrl(target), send("POST", start));
@@ -138,7 +175,7 @@ export function WikiTextPagesSection({
       await apiFetch(`${baseUrl(target)}/${encodeURIComponent(page.id)}`, send("DELETE"));
       setPages((prev) => prev.filter((p) => p.id !== page.id));
       setOpenId(null);
-      setEditing(false);
+      stopEditing();
       touched();
       toast.success("Page deleted", audience === "client" ? "Gitwork has been told, and can put it back." : "It's in Deleted pages below.");
     } catch (err) {
@@ -202,7 +239,7 @@ export function WikiTextPagesSection({
                     onClick={() => {
                       if (editing && p.id !== open?.id && !window.confirm("Leave without saving your changes?")) return;
                       choosePage(p.id);
-                      setEditing(false);
+                      stopEditing();
                     }}
                     aria-current={p.id === open?.id ? "page" : undefined}
                     className={cn(
@@ -224,7 +261,7 @@ export function WikiTextPagesSection({
             onChange={(e) => {
               if (editing && !window.confirm("Leave without saving your changes?")) return;
               choosePage(e.target.value);
-              setEditing(false);
+              stopEditing();
             }}
           >
             {pages.map((p) => (
@@ -242,13 +279,15 @@ export function WikiTextPagesSection({
                 page={open}
                 target={target}
                 audience={audience}
+                resume={unsavedDrafts.get(draftKey)}
+                onDraft={keepDraft}
                 onSaved={(page) => {
                   place(page);
-                  setEditing(false);
+                  stopEditing();
                   touched();
                   toast.success("Page saved", page.title);
                 }}
-                onCancel={() => setEditing(false)}
+                onCancel={() => stopEditing()}
                 onDelete={() => void removePage(open)}
               />
             ) : (
@@ -305,6 +344,8 @@ function PageEditor({
   page,
   target,
   audience,
+  resume,
+  onDraft,
   onSaved,
   onCancel,
   onDelete,
@@ -312,16 +353,28 @@ function PageEditor({
   page: WikiTextPage;
   target: TextPagesTarget;
   audience: "client" | "team";
+  /** Unsaved writing from before they went to another section. */
+  resume: PageDraft | undefined;
+  /** The unsaved writing as it changes; null once there's none. */
+  onDraft: (draft: PageDraft | null) => void;
   onSaved: (page: WikiTextPage) => void;
   onCancel: () => void;
   onDelete: () => void;
 }) {
-  const [title, setTitle] = useState(page.title);
-  const [content, setContent] = useState(page.content);
-  const [teamOnly, setTeamOnly] = useState(page.teamOnly);
+  // Read once, on opening: after that the draft is this editor's own.
+  const [start] = useState(() => (resume?.pageId === page.id ? resume : null));
+  const [title, setTitle] = useState(start?.title ?? page.title);
+  const [content, setContent] = useState(start?.content ?? page.content);
+  const [teamOnly, setTeamOnly] = useState(start?.teamOnly ?? page.teamOnly);
+  // The version the writing started from, so a teammate's save in between is still noticed.
+  const [base] = useState(start?.baseUpdatedAt ?? page.updatedAt);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const dirty = title !== page.title || content !== page.content || teamOnly !== page.teamOnly;
+
+  useEffect(() => {
+    onDraft(dirty ? { pageId: page.id, title, content, teamOnly, baseUpdatedAt: base } : null);
+  }, [dirty, page.id, title, content, teamOnly, base, onDraft]);
 
   // Don't lose an unsaved page to a closed tab.
   useEffect(() => {
@@ -339,7 +392,7 @@ function PageEditor({
       const body = {
         title: title.trim(),
         content,
-        baseUpdatedAt: page.updatedAt,
+        baseUpdatedAt: base,
         ...(audience === "team" && teamOnly !== page.teamOnly ? { teamOnly } : {}),
       };
       const { page: saved } = await apiFetch<{ page: WikiTextPage }>(`${baseUrl(target)}/${encodeURIComponent(page.id)}`, send("PATCH", body));
@@ -372,7 +425,7 @@ function PageEditor({
         placeholder="Page title"
         onChange={(e) => setTitle(e.target.value)}
       />
-      <WikiTextPageEditor value={page.content} onChange={setContent} ariaLabel={`${title || "Page"} content`} />
+      <WikiTextPageEditor value={start?.content ?? page.content} onChange={setContent} ariaLabel={`${title || "Page"} content`} />
       {error ? <p className="text-[13px] text-red-700">{error}</p> : null}
       <div className="flex flex-wrap items-center gap-2">
         <button type="button" className="app-button app-button-tertiary app-button-sm inline-flex items-center gap-1.5 text-red-700" onClick={onDelete} disabled={saving}>

@@ -19,7 +19,7 @@ type RouteContext = {
  *
  * Diff semantics — the candidate ends up with exactly one open placement
  * per workspaceClientId in the list:
- *   - Any open placement whose clientId is NOT in the new list is closed
+ *   - Any current placement (open-ended, or ending later) whose clientId is NOT in the new list is closed
  *     (endDate = now).
  *   - For any clientId in the new list that doesn't already have an open
  *     placement, a new open placement is created.
@@ -53,12 +53,13 @@ export async function PATCH(request: NextRequest, context: RouteContext) {
     }
     const validById = new Map(validClients.map((c) => [c.id, c]));
 
+    const now = new Date();
+    // One with an end date still to come is current too, as every list shows it. Left out, it
+    // couldn't be unticked, and saving the picker opened a second placement on the same client.
     const openPlacements = await prisma.placement.findMany({
-      where: { candidateId: candidate.id, endDate: null },
+      where: { candidateId: candidate.id, OR: [{ endDate: null }, { endDate: { gte: now } }] },
       select: { id: true, clientId: true, clientName: true },
     });
-
-    const now = new Date();
 
     // Close any open placement whose clientId is not in the desired list.
     const toClose = openPlacements

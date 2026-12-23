@@ -62,6 +62,11 @@ function formatStart(date: string | null): string {
   return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { month: "short", year: "numeric", timeZone: "UTC" });
 }
 
+/** A date something falls due on, with its day: "Jan 2027" is no use in a list of the next 60 days. */
+function formatDue(date: string): string {
+  return new Date(`${date}T00:00:00Z`).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric", timeZone: "UTC" });
+}
+
 /**
  * A person's directory details. In a dialog from People ("Create profile"), or `inline`
  * inside the profile's Overview card, so the profile edits in place like its other cards.
@@ -602,6 +607,8 @@ function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => 
           <p className="widget-data-label text-[var(--text-4)]">Coming up</p>
           {overview.isPending ? (
             <p className="mt-2 text-[13px] text-[var(--text-3)]">Loading…</p>
+          ) : overview.isError ? (
+            <p role="alert" className="mt-2 text-[13px] text-[var(--danger-500)]">Couldn&apos;t load what&apos;s coming up.</p>
           ) : !data?.comingUp.length ? (
             <p className="mt-2 text-[13px] text-[var(--text-3)]">Nothing due.</p>
           ) : (
@@ -614,7 +621,7 @@ function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => 
                       {i.name} <span className="text-[var(--text-3)]">· {COMING_UP_LABEL[i.kind].toLowerCase()}</span>
                     </Link>
                     <span className={cn("shrink-0 font-mono text-[12px]", att === "passed" ? "text-[var(--danger-500)]" : "text-[var(--warning-500)]")}>
-                      {formatStart(i.date)}
+                      {formatDue(i.date)}
                     </span>
                   </li>
                 );
@@ -626,6 +633,8 @@ function HrOverviewCard({ basePath, onTour }: { basePath: string; onTour: () => 
           <p className="widget-data-label text-[var(--text-4)]">Missing details</p>
           {overview.isPending ? (
             <p className="mt-2 text-[13px] text-[var(--text-3)]">Loading…</p>
+          ) : overview.isError ? (
+            <p role="alert" className="mt-2 text-[13px] text-[var(--danger-500)]">Couldn&apos;t load missing details.</p>
           ) : !data?.missing.length ? (
             <p className="mt-2 text-[13px] text-[var(--text-3)]">Every record is complete.</p>
           ) : (

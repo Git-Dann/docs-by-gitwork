@@ -9,6 +9,7 @@
 import { NextRequest } from "next/server";
 import { z } from "zod";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
+import { restoredStatus } from "@/lib/document-restore";
 import { prisma } from "@/lib/prisma";
 import { assertCan, canManageDocs, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { DocumentDeleteRefused, deleteDocument } from "@/server/documents/delete";
@@ -49,10 +50,13 @@ export async function POST(request: NextRequest) {
             data: { archivedAt: new Date(), status: "ARCHIVED" },
           });
         } else if (body.action === "unarchive") {
-          await prisma.document.update({
+          const doc = await prisma.document.findUniqueOrThrow({
             where: { id },
-            data: { archivedAt: null, status: "DRAFT" },
+            select: { status: true, acceptedAt: true, declinedAt: true },
           });
+          if (doc.status === "ARCHIVED") {
+            await prisma.document.update({ where: { id }, data: { archivedAt: null, status: restoredStatus(doc) } });
+          }
         } else if (body.action === "revoke-share") {
           await prisma.document.update({
             where: { id },

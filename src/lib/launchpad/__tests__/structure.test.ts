@@ -1,6 +1,7 @@
 import { describe, it, expect } from "vitest";
 import {
   applyItemPatch,
+  changedItemValues,
   computeCompleteness,
   DEFAULT_ITEM_STATUS,
   enabledModulesOf,
@@ -414,5 +415,13 @@ describe("safeLaunchpadLink", () => {
     expect(validateLaunchpadAnswer(def, "https://x.com/a").value).toBe("https://x.com/a");
     // Blank is allowed through on both paths — it is how a field is cleared.
     expect(validateLaunchpadAnswer(def, "").ok).toBe(true);
+  });
+});
+
+describe("changedItemValues", () => {
+  it("names only what a patch changed, so two saves can't undo each other", () => {
+    const before = { status: "PROVIDED" as const, link: "https://a.test", note: null, ownedByClient: true };
+    expect(changedItemValues(before, applyItemPatch(before, { note: "Ask Jo" }))).toEqual({ note: "Ask Jo" });
+    expect(changedItemValues(before, applyItemPatch(before, { link: "" }))).toEqual({ link: null, status: "NEEDED" });
   });
 });

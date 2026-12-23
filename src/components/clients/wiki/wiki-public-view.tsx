@@ -136,6 +136,10 @@ export function WikiPublicView({
     if (url.href !== window.location.href) window.history.replaceState(window.history.state, "", url.href);
   }, [activeSection, onlySection]);
   const [changelog, setChangelog] = useState(wiki.changelog);
+  // What the client adds or edits here, kept for as long as the page is open: each section is
+  // drawn afresh when it's opened, and would otherwise go back to what the server first sent.
+  const [intakeItems, setIntakeItems] = useState(wiki.intakeItems);
+  const [textPages, setTextPages] = useState(wiki.freePages.pages);
   // What the folds (Timeline in Plan, Course requests in Requests, §205) may draw on: on a one-page
   // share, only that page, so a shared Timeline never opens onto a Board nobody shared.
   const foldScope: WikiSection[] = onlySection ? [onlySection as WikiSection] : availableSections;
@@ -244,7 +248,8 @@ export function WikiPublicView({
             <WikiIntakeSection
               slug={wiki.clientSlug}
               token={token}
-              items={wiki.intakeItems}
+              items={intakeItems}
+              onItemsChange={setIntakeItems}
               mode="public"
               categories={wiki.intakeCategories}
               firstNumber={wiki.blockers.length > 0 ? 2 : 1}
@@ -319,7 +324,8 @@ export function WikiPublicView({
     if (activeSection === "pages") {
       return (
         <WikiTextPagesSection
-          section={wiki.freePages}
+          section={{ ...wiki.freePages, pages: textPages }}
+          onPagesChange={setTextPages}
           target={{ mode: "public", token }}
           audience="client"
           linkSlug={wiki.clientSlug}

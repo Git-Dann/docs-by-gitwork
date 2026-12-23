@@ -910,7 +910,7 @@ function DayCell({
       className={cn(
         "flex min-h-[100px] w-full cursor-pointer flex-col items-start bg-white p-1.5 text-left align-top transition hover:bg-[var(--surface-1)]",
         !day.isCurrentMonth && "bg-[var(--surface-1)]",
-        day.isWeekend && day.isCurrentMonth && "bg-[#FAFAF9]",
+        day.isWeekend && day.isCurrentMonth && "bg-[var(--surface-canvas)]",
         isSelected && "ring-2 ring-inset ring-[var(--brand-500)]",
       )}
     >

@@ -17,6 +17,7 @@
 import { useEffect, useState } from "react";
 import { MONO, SERIF } from "@/components/analytics/analytics-widgets";
 import { Modal } from "@/components/ui/modal";
+import { useToast } from "@/components/ui/toast";
 import { useClientSummaryBoard, useUpdateClientSummary } from "@/hooks/use-client-summary";
 import { NOTE_STALE_DAYS, type SummaryCard } from "@/lib/client-summary";
 
@@ -99,6 +100,7 @@ function NoteAge({ card }: { card: SummaryCard }) {
 /** The two things you write about a client, edited together. */
 function NoteEditor({ card }: { card: SummaryCard }) {
   const update = useUpdateClientSummary();
+  const { error: toastError } = useToast();
   const [note, setNote] = useState(card.note ?? "");
   const [detail, setDetail] = useState(card.detail ?? "");
   const [editing, setEditing] = useState(false);
@@ -159,8 +161,13 @@ function NoteEditor({ card }: { card: SummaryCard }) {
             className="app-button app-button-primary app-button-xs"
             disabled={update.isPending}
             onClick={async () => {
-              await update.mutateAsync({ clientId: card.id, note, detail });
-              setEditing(false);
+              try {
+                await update.mutateAsync({ clientId: card.id, note, detail });
+                setEditing(false);
+              } catch (err) {
+                // Stays open with what they typed.
+                toastError("Couldn't save the summary", err instanceof Error ? err.message : undefined);
+              }
             }}
           >
             {update.isPending ? "Saving…" : "Save"}

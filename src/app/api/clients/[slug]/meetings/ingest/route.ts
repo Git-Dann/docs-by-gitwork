@@ -38,6 +38,16 @@ export async function POST(req: NextRequest, context: RouteContext) {
     });
     if (!client) return apiError("Client not found", 404);
 
+    // A call is filed under one client. Filed elsewhere, fetching it here changes nothing and used
+    // to look as if it had worked.
+    const filed = await prisma.meeting.findFirst({
+      where: { workspaceId, calendarEventId: body.calendarEventId, clientId: { not: null }, NOT: { clientId: client.id } },
+      select: { id: true },
+    });
+    if (filed) {
+      return apiError("This call is already filed under another client. Move it from that client's Call notes first.", 409);
+    }
+
     // Retry on a call whose notes were already read but whose AI summary failed: summarise the
     // saved notes again. No Drive read, so it works whoever presses it and whatever their Google.
     const resummarised = await resummariseStoredNotes(workspaceId, client.id, body.calendarEventId);

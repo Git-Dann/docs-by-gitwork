@@ -196,6 +196,7 @@ export function WikiIntakeSection({
   onOpenOnPlan,
   focusItemId,
   releases = [],
+  onItemsChange,
 }: {
   slug: string;
   token?: string;
@@ -216,13 +217,15 @@ export function WikiIntakeSection({
   focusItemId?: string | null;
   /** The plan's releases (§239): a request can be given one, and shows on the Timeline under it. */
   releases?: WikiBoardRelease[];
+  /** Client's page: the list as it stands, whenever it changes. */
+  onItemsChange?: (items: WikiIntakeItemRecord[]) => void;
 }) {
   const num = (i: number) => String(firstNumber + i).padStart(2, "0");
   const isInternal = mode === "internal";
   const createInternal = useCreateWikiIntakeItem(slug);
   const createPublic = useCreatePublicWikiIntakeItem(token ?? "");
   const updateItem = useUpdateWikiIntakeItem(slug);
-  const { undo: undoToast } = useToast();
+  const { undo: undoToast, error: errorToast } = useToast();
   const deleteItem = useDeleteWikiIntakeItem(slug);
   const promoteItem = usePromoteWikiIntakeItem(slug);
   const uploadImageInternal = useUploadWikiIntakeItemImage(slug);
@@ -237,6 +240,11 @@ export function WikiIntakeSection({
   const importItems = useImportWikiIntakeItems(slug);
 
   const [localItems, setLocalItems] = useState(items);
+  // The client's page holds the list, so a request they've just sent is still there when they
+  // come back to this section.
+  useEffect(() => {
+    if (!isInternal) onItemsChange?.(localItems);
+  }, [isInternal, localItems, onItemsChange]);
   /** Which rows are expanded. A grid row is a summary; everything the old card
    *  showed (description, screenshot, links, device/OS, replies) lives here. */
   const [expanded, setExpanded] = useState<Set<string>>(() => new Set(focusItemId ? [focusItemId] : []));
@@ -509,14 +517,22 @@ export function WikiIntakeSection({
       const created = isInternal
         ? await createInternal.mutateAsync(payload)
         : await createPublic.mutateAsync(payload);
+      // The request is in from here on, so a screenshot that won't upload must not read as "not
+      // sent": sending it again would be refused as a duplicate.
+      let saved = created;
       if (image) {
-        const withImage = isInternal
-          ? await uploadImageInternal.mutateAsync({ id: created.id, file: image })
-          : await uploadImagePublic.mutateAsync({ id: created.id, file: image });
-        if (!isInternal) setLocalItems((prev) => [withImage, ...prev]);
-      } else if (!isInternal) {
-        setLocalItems((prev) => [created, ...prev]);
+        try {
+          saved = isInternal
+            ? await uploadImageInternal.mutateAsync({ id: created.id, file: image })
+            : await uploadImagePublic.mutateAsync({ id: created.id, file: image });
+        } catch (err) {
+          errorToast(
+            "Your request is in, but the screenshot didn't upload",
+            `${err instanceof Error ? `${err.message} ` : ""}Open the request to add it in a reply.`,
+          );
+        }
       }
+      if (!isInternal) setLocalItems((prev) => [saved, ...prev]);
       setTitle("");
       setDescription("");
       setLogOpen(false);

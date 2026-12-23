@@ -10,7 +10,7 @@ import {
 import Image from "next/image";
 import { Button } from "@/components/ui/button";
 import { cn } from "@/lib/format";
-import { fieldIdSet, isFieldVisible } from "@/lib/onboarding/structure";
+import { fieldIdSet, isFieldVisible, withFieldDefaults } from "@/lib/onboarding/structure";
 import type {
   OnboardingAnswers,
   OnboardingAnswerValue,
@@ -71,7 +71,7 @@ export function OnboardingFlow({
   const [step, setStep] = useState(() =>
     Math.max(0, Math.min(initialSession.currentStep, lastIndex)),
   );
-  const [answers, setAnswers] = useState<OnboardingAnswers>(initialSession.answers);
+  const [given, setAnswers] = useState<OnboardingAnswers>(initialSession.answers);
   const [bankInput, setBankInput] = useState<BankInput>({
     accountHolder: "",
     bankName: "",
@@ -93,6 +93,11 @@ export function OnboardingFlow({
   const readOnly = status !== "IN_PROGRESS";
 
   const idSet = useMemo(() => fieldIdSet(structure), [structure]);
+  // What the client sees is what gets saved: a field showing its default counts as answered with it.
+  const answers = useMemo(
+    () => (readOnly ? given : withFieldDefaults(structure, given, idSet)),
+    [structure, given, idSet, readOnly],
+  );
 
   const setAnswer = (id: string, value: OnboardingAnswerValue) => {
     setAnswers((prev) => ({ ...prev, [id]: value }));
@@ -173,10 +178,11 @@ export function OnboardingFlow({
       swiftBic: bankInput.swiftBic.trim(),
       currency: bankInput.currency.trim().toUpperCase(),
     };
-    if (Object.values(trimmed).every((v) => !v)) {
-      // Nothing entered — skip the network round-trip.
-      return true;
-    }
+    // The currency is filled in for them, so on its own it isn't an answer: sending it alone is
+    // only for changing the currency of details already on file.
+    const { currency, ...account } = trimmed;
+    const currencyChanged = bankSummary.onFile && currency !== (bankSummary.currency ?? "GBP");
+    if (Object.values(account).every((v) => !v) && !currencyChanged) return true;
     const payload: Record<string, string | null> = {};
     if (trimmed.accountHolder) payload.accountHolder = trimmed.accountHolder;
     if (trimmed.bankName) payload.bankName = trimmed.bankName;
@@ -217,7 +223,7 @@ export function OnboardingFlow({
     } finally {
       setSaving(false);
     }
-  }, [bankInput, readOnly, token, flashSaved]);
+  }, [bankInput, bankSummary, readOnly, token, flashSaved]);
 
   const currentStepDef = step >= 1 && step <= steps.length ? steps[step - 1] : null;
   const currentHasBank = Boolean(currentStepDef?.fields.some((f) => f.type === "bank_details"));

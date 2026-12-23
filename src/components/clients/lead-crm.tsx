@@ -158,13 +158,18 @@ function PipelineCard({
   const lastMove = touchpoints.find((t) => t.type === "STAGE");
   const trigger = STAGE_TRIGGER[stage];
 
+  const onErr = { onError: (e: unknown) => toastError(errorText(e)) };
   const saveSource = () => {
     const next = source.trim();
-    if ((client.leadSource ?? "") !== next) update.mutate({ leadSource: next || null });
+    if ((client.leadSource ?? "") !== next) update.mutate({ leadSource: next || null }, onErr);
   };
   const saveValue = () => {
     const next = value.trim() ? Number(value) : null;
-    if ((client.leadValue ?? null) !== next) update.mutate({ leadValue: next });
+    if (next !== null && (!Number.isInteger(next) || next < 0)) {
+      toastError("Use a whole number for the value", "No pence, commas or currency sign.");
+      return;
+    }
+    if ((client.leadValue ?? null) !== next) update.mutate({ leadValue: next }, onErr);
   };
 
   return (
@@ -302,7 +307,7 @@ function PipelineCard({
             <select
               value={stage}
               disabled={!canManage}
-              onChange={(e) => update.mutate({ leadStage: e.target.value as LeadStage })}
+              onChange={(e) => update.mutate({ leadStage: e.target.value as LeadStage }, onErr)}
               className="app-select w-full"
               title={crm?.enabled ? "Setting the stage by hand pins it — automation stops moving it until you resume" : undefined}
             >
@@ -573,7 +578,7 @@ function ActionRow({ action, canManage, onDone, onDelete }: { action: LeadAction
           type="button"
           onClick={onDelete}
           aria-label={`Delete “${action.title}”`}
-          className="shrink-0 rounded-[4px] p-1 text-[var(--text-4)] opacity-0 transition hover:text-[var(--danger-500)] focus:opacity-100 group-hover:opacity-100"
+          className="shrink-0 rounded-[4px] p-1 text-[var(--text-4)] transition hover:text-[var(--danger-500)] focus:opacity-100 sm:opacity-0 sm:group-hover:opacity-100"
         >
           <TrashIcon className="h-3.5 w-3.5" />
         </button>
@@ -605,9 +610,11 @@ function AutomationCard({
   const [domains, setDomains] = useState("");
   const [domainError, setDomainError] = useState<string | null>(null);
 
+  // Only when the saved list changes: the panel refetches on focus, which wiped a half-typed one.
+  const savedDomains = crm?.emailDomains.join(", ");
   useEffect(() => {
-    if (crm) setDomains(crm.emailDomains.join(", "));
-  }, [crm]);
+    if (savedDomains !== undefined) setDomains(savedDomains);
+  }, [savedDomains]);
 
   if (!crm) {
     return (

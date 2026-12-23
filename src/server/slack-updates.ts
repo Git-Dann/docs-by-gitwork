@@ -142,7 +142,7 @@ export async function pushProjectUpdate(
         taskBoardColumns: true,
       },
     }),
-    listTasks(user, { clientId: input.clientId }),
+    listTasks(user, { clientId: input.clientId, withDescriptions: detail === "TITLES_AND_DESCRIPTIONS" }),
   ]);
   if (!client) return { ok: false, channel: null, taskCount: 0 };
   const boardColumns = parseBoardColumns(client.taskBoardColumns);
@@ -378,6 +378,8 @@ export async function broadcastUpdate(
   const botToken = getSlackBotToken(ws);
   const who = user.name?.trim() || user.email;
   const postedChannels: string[] = [];
+  // Client names whose channel refused the post, so the person hears about it.
+  const failed: string[] = [];
   const summaryLog = await prisma.slackUpdateLog.create({
     data: {
       workspaceId: user.workspaceId,
@@ -409,7 +411,7 @@ export async function broadcastUpdate(
             message,
           },
         });
-      }
+      } else failed.push(client.name);
 
       // Cross-post to the client's linked external (Slack Connect) channel at
       // the same time.
@@ -431,7 +433,7 @@ export async function broadcastUpdate(
               message,
             },
           });
-        }
+        } else failed.push(`${client.name} (shared channel)`);
       }
     }
 
@@ -441,6 +443,7 @@ export async function broadcastUpdate(
         const card = buildBroadcastCard({ who, message: input.message.trim() });
         const result = await postMessage(botToken, { channel: rollup, text: card.text, blocks: card.blocks });
         if (result.ok) postedChannels.push(rollup);
+        else failed.push("the roll-up channel");
       }
     }
   }
@@ -456,7 +459,7 @@ export async function broadcastUpdate(
   });
   if (postedChannels.length) await bumpLastPost(user.workspaceId);
 
-  return { ok: true, postedCount: postedChannels.length, channels: postedChannels };
+  return { ok: true, postedCount: postedChannels.length, channels: postedChannels, failed };
 }
 
 // ─── History ─────────────────────────────────────────────────────────────────

@@ -217,6 +217,22 @@ export const DIAL_BY_ISO: Record<string, string> = Object.fromEntries(
   COUNTRIES.map((c) => [c.code, c.dial]),
 );
 
+/**
+ * What was typed or pasted into the number box. A whole international number ("+353 1…", "0044…")
+ * picks its own country; anything else is a national number for the country already chosen.
+ */
+export function readPhoneInput(iso: string, raw: string): { iso: string; national: string } {
+  const intl = raw.trim().replace(/^00(?=[1-9])/, "+");
+  const parsed = intl.startsWith("+") ? parsePhone(intl) : null;
+  const known = parsed && !parsed.national.startsWith("+") ? parsed : null;
+  return {
+    // Canada stays Canada: +1 alone doesn't say which country.
+    iso: known && DIAL_BY_ISO[known.iso] !== DIAL_BY_ISO[iso] ? known.iso : iso,
+    // No trunk 0, written "07903…" or "(0)7903…": the saved number carries the dial code.
+    national: (known ? known.national : raw).replace(/^\s*(\(0\)\s*|0+)/, ""),
+  };
+}
+
 /** Emoji flag from an ISO-3166 alpha-2 code (regional-indicator letters). */
 export function flagEmoji(iso: string): string {
   if (!/^[A-Za-z]{2}$/.test(iso)) return "🏳️";
@@ -228,6 +244,9 @@ export function flagEmoji(iso: string): string {
 // Dial codes longest-first so parsing matches the most specific prefix (e.g. +1 vs +1...).
 const DIALS_DESC = [...new Set(COUNTRIES.map((c) => c.dial))].sort((a, b) => b.length - a.length);
 
+/** Countries that share a dial code: the one a bare number most likely means. */
+const DIAL_DEFAULT: Record<string, string> = { "+1": "US", "+7": "RU" };
+
 /**
  * Split a stored phone string into a country (iso) + national number. Falls back to GB.
  * Strips leading zeros from the national part so the field stays clean.
@@ -237,7 +256,7 @@ export function parsePhone(value: string): { iso: string; national: string } {
   if (v.startsWith("+")) {
     const dial = DIALS_DESC.find((d) => v.startsWith(d));
     if (dial) {
-      const iso = COUNTRIES.find((c) => c.dial === dial)?.code ?? "GB";
+      const iso = DIAL_DEFAULT[dial] ?? COUNTRIES.find((c) => c.dial === dial)?.code ?? "GB";
       return { iso, national: v.slice(dial.length).replace(/^[\s0]+/, "").trim() };
     }
   }

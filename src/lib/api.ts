@@ -718,7 +718,9 @@ export async function updateClient(
     clickupUrl?: string;
     slackChannelId?: string;
     slackInternalChannelId?: string;
+    slackInternalChannelName?: string;
     slackExternalChannelId?: string;
+    slackExternalChannelName?: string;
     retainerDays?: number | null;
     retainerDaysUsed?: number | null;
     engagementType?: ClientEngagementType | null;
@@ -3136,6 +3138,7 @@ export function listTasks(opts: {
   archived?: boolean;
   limit?: number;
   doneWithinDays?: number | "all";
+  descriptions?: boolean;
 } = {}): Promise<TaskDTO[]> {
   const q = new URLSearchParams();
   if (opts.clientId) q.set("clientId", opts.clientId);
@@ -3145,6 +3148,7 @@ export function listTasks(opts: {
   if (opts.archived) q.set("archived", "true");
   if (opts.limit) q.set("limit", String(opts.limit));
   if (opts.doneWithinDays !== undefined) q.set("doneWithinDays", String(opts.doneWithinDays));
+  if (opts.descriptions) q.set("descriptions", "true");
   const qs = q.toString();
   return apiFetch(`/api/tasks${qs ? `?${qs}` : ""}`);
 }
@@ -3395,7 +3399,7 @@ export function getRollupRoster(): Promise<RollupRosterDTO> {
 
 export function publishRollup(
   override = false,
-): Promise<{ ok: boolean; channel: string | null; clientCount: number; taskCount: number }> {
+): Promise<{ ok: boolean; posted: boolean; channel: string | null; clientCount: number; taskCount: number }> {
   return apiFetch(`/api/tasks/rollup${override ? "?override=true" : ""}`, { method: "POST" });
 }
 
@@ -3407,6 +3411,7 @@ export type DailyUpdatePhase = "AM" | "PM";
  *  set in Settings → Integrations. */
 export function pushPmUpdates(phase: DailyUpdatePhase = "PM"): Promise<{
   ok: boolean;
+  posted: boolean;
   phase: DailyUpdatePhase;
   channel: string | null;
   configured: boolean;

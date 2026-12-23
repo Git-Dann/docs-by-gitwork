@@ -136,7 +136,7 @@ type ProfileRecord = Prisma.CandidateGetPayload<{ select: typeof PROFILE_SELECT 
  * Settings → Team rule exactly (Admin and above, not yourself, not at or above your
  * rank) because the same routes do the work; a record-only person needs Staff manage.
  */
-export function lifecycleFor(user: EffectiveUser, record: ProfileRecord, relation: ProfileRelation): StaffLifecycle {
+export function lifecycleFor(user: EffectiveUser, record: ProfileRecord, relation: ProfileRelation, documents = 0): StaffLifecycle {
   const member = record.member;
   const hasLogin = Boolean(member);
   const archivedAt = member ? member.archivedAt : record.archivedAt;
@@ -148,6 +148,7 @@ export function lifecycleFor(user: EffectiveUser, record: ProfileRecord, relatio
     placements: record._count.placements,
     analysisRuns: record._count.githubAnalysisRuns,
     assessments: record._count.devSignalAssessments,
+    documents,
   });
   return {
     hasLogin,
@@ -166,7 +167,7 @@ export async function getStaffProfile(user: EffectiveUser, recordId: string): Pr
   // 404 rather than 403: someone without Staff access learns nothing about whether the id exists.
   if (!access.directory) throw notFound();
 
-  const [manager, supplier, sensitive, ledBy] = await Promise.all([
+  const [manager, supplier, sensitive, ledBy, documents] = await Promise.all([
     record.managerId
       ? prisma.candidate.findFirst({
           where: { id: record.managerId, workspaceId: user.workspaceId },
@@ -179,6 +180,7 @@ export async function getStaffProfile(user: EffectiveUser, recordId: string): Pr
     access.sensitive ? prisma.staffSensitive.findUnique({ where: { recordId }, select: { id: true } }) : null,
     // Leads are on a client through its product team, not a placement (staff-clients.ts).
     record.member ? productTeamClientsByUser(user.workspaceId, [record.member.user.id]) : null,
+    prisma.staffDocument.count({ where: { workspaceId: user.workspaceId, recordId } }),
   ]);
 
   const u = record.member?.user;
@@ -217,7 +219,7 @@ export async function getStaffProfile(user: EffectiveUser, recordId: string): Pr
         }
       : null,
     hasSensitive: Boolean(sensitive),
-    lifecycle: lifecycleFor(user, record, relation),
+    lifecycle: lifecycleFor(user, record, relation, documents),
   };
 }
 
@@ -240,7 +242,10 @@ export async function setRecordArchived(user: EffectiveUser, recordId: string, a
  */
 export async function deleteRecord(user: EffectiveUser, recordId: string): Promise<{ name: string }> {
   const { record, relation } = await loadRecord(user, recordId);
-  const lifecycle = lifecycleFor(user, record, relation);
+  // Their documents have no database link to the record, so deleting it would leave them stored
+  // with nobody able to see or remove them.
+  const documents = await prisma.staffDocument.count({ where: { workspaceId: user.workspaceId, recordId: record.id } });
+  const lifecycle = lifecycleFor(user, record, relation, documents);
   if (lifecycle.deleteBlockedReason) throw new StaffInputError(lifecycle.deleteBlockedReason);
   if (!lifecycle.canDelete) throw new ForbiddenError("You don't have permission to delete people");
   await prisma.$transaction([

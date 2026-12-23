@@ -35,6 +35,7 @@ import type { WikiSection } from "./wiki-sidebar";
 import { WikiIntakeCategoriesPanel } from "./wiki-intake-categories-panel";
 import { Modal } from "@/components/ui/modal";
 import { wikiInviteText } from "@/lib/wiki-invite";
+import { useToast } from "@/components/ui/toast";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
 
@@ -170,6 +171,10 @@ function WikiAccessCard({
   availableSections: WikiSection[];
   n: string;
 }) {
+  const toast = useToast();
+  const saveFailed = (err: unknown) => {
+    toast.error("That didn't save", err instanceof Error ? err.message : "Please try again.");
+  };
   const setShare = useSetWikiShare(slug);
   const sectionShare = useSetWikiSectionShare(slug);
   const createUser = useCreateWikiUser(slug);
@@ -219,7 +224,7 @@ function WikiAccessCard({
                 in&rdquo;; anyone signed in to Foundry can always open it.
               </p>
             </div>
-            <ShareToggle on={wikiOn} disabled={setShare.isPending} onClick={() => void setShare.mutateAsync(!wikiOn)} />
+            <ShareToggle on={wikiOn} disabled={setShare.isPending} onClick={() => void setShare.mutateAsync(!wikiOn).catch(saveFailed)} />
           </div>
 
           {wikiOn && wiki.shareToken ? (
@@ -263,7 +268,7 @@ function WikiAccessCard({
                           <ShareToggle
                             on={on}
                             disabled={sectionShare.isPending}
-                            onClick={() => void sectionShare.mutateAsync({ section, enabled: !on })}
+                            onClick={() => void sectionShare.mutateAsync({ section, enabled: !on }).catch(saveFailed)}
                           />
                         </div>
                         {on && token ? (
@@ -338,8 +343,7 @@ function WikiAccessCard({
                           type="button"
                           disabled={deleteUser.isPending}
                           onClick={async () => {
-                            await deleteUser.mutateAsync(u.id);
-                            setConfirmingDelete(null);
+                            await deleteUser.mutateAsync(u.id).then(() => setConfirmingDelete(null), saveFailed);
                           }}
                           className="rounded-[6px] bg-[var(--danger-500)] px-2.5 py-1 text-[12px] font-medium text-white disabled:opacity-50"
                         >
@@ -995,6 +999,10 @@ function IntakeWebhookField({ slug }: { slug: string }) {
  */
 function IntakeKeysField({ slug }: { slug: string }) {
   const { data, isPending } = useIntakeKeys(slug, true);
+  const toast = useToast();
+  const saveFailed = (err: unknown) => {
+    toast.error("That didn't save", err instanceof Error ? err.message : "Please try again.");
+  };
   const mint = useMintIntakeKey(slug);
   const revoke = useRevokeIntakeKey(slug);
   const [name, setName] = useState("");
@@ -1027,9 +1035,13 @@ function IntakeKeysField({ slug }: { slug: string }) {
           type="button"
           disabled={mint.isPending || !name.trim()}
           onClick={async () => {
-            const res = await mint.mutateAsync(name.trim());
-            setFresh({ name: name.trim(), key: res.key });
-            setName("");
+            try {
+              const res = await mint.mutateAsync(name.trim());
+              setFresh({ name: name.trim(), key: res.key });
+              setName("");
+            } catch (err) {
+              saveFailed(err);
+            }
           }}
           className="rounded-[7px] bg-[var(--brand-700)] px-3 py-2 text-[12px] font-semibold text-white transition hover:bg-[var(--brand-800)] disabled:opacity-50"
         >
@@ -1104,8 +1116,7 @@ function IntakeKeysField({ slug }: { slug: string }) {
                     type="button"
                     disabled={revoke.isPending}
                     onClick={async () => {
-                      await revoke.mutateAsync(k.id);
-                      setConfirmRevoke(null);
+                      await revoke.mutateAsync(k.id).then(() => setConfirmRevoke(null), saveFailed);
                     }}
                     className="rounded-[6px] bg-rose-600 px-2 py-1 text-[12px] font-semibold text-white disabled:opacity-60"
                   >

@@ -24,6 +24,7 @@ import { useClientList } from "@/hooks/use-proposals";
 import { usePermissions } from "@/hooks/use-permissions";
 import { formatMoney, useUsdToGbpRate } from "@/hooks/use-fx";
 import { cn, formatDate } from "@/lib/format";
+import { useToast } from "@/components/ui/toast";
 import { WidgetCard } from "@/components/codeclear/codeclear-shared";
 import { AvailabilityBadge, CandidateNotes, EditDevModal, ExternalLinks } from "@/components/codeclear/candidate-parts";
 import { Skeleton, SkeletonBlock } from "@/components/ui/motion/skeleton";
@@ -45,6 +46,7 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
   const candidateQuery = useCodeClearCandidate(candidateId);
   const clientsQuery = useClientList();
   const deleteCandidate = useDeleteCodeClearCandidate();
+  const toast = useToast();
   const bulkUpdate = useBulkUpdateCodeClearCandidates();
 
   const candidate = candidateQuery.data?.candidate ?? null;
@@ -88,7 +90,12 @@ export function CodeClearCandidateProfile({ candidateId }: { candidateId: string
   }
 
   async function confirmDelete() {
-    await deleteCandidate.mutateAsync(candidateId);
+    try {
+      await deleteCandidate.mutateAsync(candidateId);
+    } catch (err) {
+      toast.error("Couldn't delete them", err instanceof Error ? err.message : undefined);
+      return;
+    }
     router.push("/app/staff/hiring/pipeline");
   }
 
@@ -372,7 +379,8 @@ function DeleteCandidateConfirmModal({
             <p className="rounded-[10px] border border-rose-200 bg-[var(--danger-50)] px-4 py-3 text-sm leading-6 text-rose-700">
               <strong className="font-semibold">{candidateEmail}</strong> is a Gitwork
               email address. Deleting this developer will also remove their Foundry
-              workspace access — they&apos;ll be signed out and lose access immediately.
+              workspace access: they&apos;ll be signed out and lose access immediately. An
+              Admin can restore it on Staff within 30 days.
             </p>
           ) : null}
           <p className="text-sm leading-6 text-[var(--text-3)]">

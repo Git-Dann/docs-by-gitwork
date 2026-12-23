@@ -377,7 +377,7 @@ export function FieldRenderer({ field, answers, setAnswer, readOnly, bank }: Fie
           <TextInput
             type={inputType}
             inputMode={inputMode}
-            value={str(value) || field.config?.default || ""}
+            value={value == null ? (field.config?.default ?? "") : str(value)}
             onChange={(v) => set(transformInput(v, field))}
             readOnly={readOnly}
             placeholder={field.placeholder}

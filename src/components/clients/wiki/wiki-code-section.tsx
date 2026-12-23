@@ -55,6 +55,7 @@ import {
 import { COMPARE_PARAM, parseComparePair, withoutComparePair, type ComparePair } from "@/lib/code-compare-link";
 import { liveVersionOf, masterVersionOf, variantDrift } from "@/lib/wiki-code-rules";
 import { usePermissions } from "@/hooks/use-permissions";
+import { useToast } from "@/components/ui/toast";
 import { CodeHistoryDialog, LockButton, NewVariantDialog } from "./code-handover-controls";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
@@ -339,6 +340,10 @@ function VersionView({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const setCurrent = useUpdateCodeVersion(slug);
+  const toast = useToast();
+  const saveFailed = (err: unknown) => {
+    toast.error("That didn't save", err instanceof Error ? err.message : "Please try again.");
+  };
   const deleteVersion = useDeleteCodeVersion(slug);
 
   return (
@@ -404,7 +409,7 @@ function VersionView({
                       {
                         label: "Mark as Live",
                         icon: RocketLaunchIcon,
-                        onClick: () => void setCurrent.mutateAsync({ versionId: version.id, makeCurrent: true }),
+                        onClick: () => void setCurrent.mutateAsync({ versionId: version.id, makeCurrent: true }).catch(saveFailed),
                       },
                     ]),
                 ...(locked || version.isMaster || version.variantId
@@ -413,7 +418,7 @@ function VersionView({
                       {
                         label: "Mark as Master",
                         icon: StarIcon,
-                        onClick: () => void setCurrent.mutateAsync({ versionId: version.id, makeMaster: true }),
+                        onClick: () => void setCurrent.mutateAsync({ versionId: version.id, makeMaster: true }).catch(saveFailed),
                       },
                     ]),
                 ...(!locked && onNewVariant ? [{ label: "New variant from this", icon: ArrowPathRoundedSquareIcon, onClick: onNewVariant }] : []),
@@ -425,7 +430,7 @@ function VersionView({
                         icon: TrashIcon,
                         danger: true,
                         onClick: () => {
-                          if (window.confirm(`Delete version ${version.label}? A copy is kept on the history.`)) void deleteVersion.mutateAsync(version.id);
+                          if (window.confirm(`Delete version ${version.label}? A copy is kept on the history.`)) void deleteVersion.mutateAsync(version.id).catch(saveFailed);
                         },
                       },
                     ]),
@@ -851,6 +856,10 @@ function ModuleView({
   const [comparing, setComparing] = useState<{ toId: string | null; fromId?: string | null } | null>(
     linkedPair ? { toId: linkedPair.toId, fromId: linkedPair.fromId } : null,
   );
+  const toast = useToast();
+  const saveFailed = (err: unknown) => {
+    toast.error("That didn't save", err instanceof Error ? err.message : "Please try again.");
+  };
   const deleteModule = useDeleteCodeModule(slug);
   const deleteVariant = useDeleteCodeVariant(slug);
   const locked = Boolean(module.lockedAt);
@@ -921,7 +930,7 @@ function ModuleView({
                         danger: true,
                         onClick: () => {
                           if (window.confirm(`Delete the ${line.name} variant and its versions? The history keeps a record.`))
-                            void deleteVariant.mutateAsync({ moduleId: module.id, variantId: line.id }).then(() => setLineId(null));
+                            void deleteVariant.mutateAsync({ moduleId: module.id, variantId: line.id }).then(() => setLineId(null)).catch(saveFailed);
                         },
                       },
                     ]
@@ -931,7 +940,7 @@ function ModuleView({
                   icon: TrashIcon,
                   danger: true,
                   onClick: () => {
-                    if (window.confirm(`Delete module "${module.name}" and all its versions?`)) void deleteModule.mutateAsync(module.id);
+                    if (window.confirm(`Delete module "${module.name}" and all its versions?`)) void deleteModule.mutateAsync(module.id).catch(saveFailed);
                   },
                 },
               ]}

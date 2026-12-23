@@ -286,7 +286,8 @@ export const clientCreateSchema = z.object({
 export const clientUpdateSchema = z
   .object({
     name: requiredTrimmedString.optional(),
-    logoUrl: z.string().trim().url().optional(),
+    // "" takes the logo off.
+    logoUrl: z.string().trim().url().or(z.literal("")).optional(),
     ...clientContactFields,
   })
   .refine((value) => Object.keys(value).length > 0, {
@@ -1251,6 +1252,8 @@ export const taskListQuerySchema = z.object({
   // boards). "all" disables the cap so older done tasks load on demand. The route
   // applies a sensible default when absent.
   doneWithinDays: z.union([z.coerce.number().int().min(0).max(3650), z.literal("all")]).optional(),
+  // "true" → each task's description too (the CSV download). Boards leave them out.
+  descriptions: z.enum(["true", "false"]).optional(),
 });
 
 /** Bulk edit — apply one patch (any subset of fields) to many tasks at once. */

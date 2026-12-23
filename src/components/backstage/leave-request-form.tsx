@@ -76,7 +76,8 @@ export function LeaveRequestForm({
             endDate,
             halfDayStart,
             halfDayEnd,
-            reason: reason.trim() || undefined,
+            // "" clears it: leaving it out would keep the old reason.
+            reason: reason.trim(),
             countsToAllowance: counts,
           },
         });

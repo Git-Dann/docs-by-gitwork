@@ -196,7 +196,7 @@ export function DevOverview({
           ) : allTasks.length === 0 ? (
             <div className="widget-body">
               <p className="py-4 text-center text-xs text-[var(--text-4)]">
-                No open tasks assigned to you.
+                {tasksQuery.isError ? "Couldn't load your tasks just now." : "No open tasks assigned to you."}
               </p>
             </div>
           ) : (
@@ -260,7 +260,7 @@ export function DevOverview({
           ) : clients.length === 0 ? (
             <div className="widget-body">
               <p className="py-4 text-center text-xs text-[var(--text-4)]">
-                No clients assigned yet.
+                {clientsQuery.isError ? "Couldn't load your clients just now." : "No clients assigned yet."}
               </p>
             </div>
           ) : (

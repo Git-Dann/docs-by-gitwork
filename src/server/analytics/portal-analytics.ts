@@ -202,9 +202,9 @@ export async function getPortalAnalytics(
   const startOfToday = startOfUtcDay(new Date());
 
   // The working day the check-in board evaluates: today, or the most recent weekday if today
-  // is a weekend (no standups expected Sat/Sun).
+  // is a weekend or a bank holiday (no standups expected).
   let checkinDay = startOfToday;
-  while (checkinDay.getUTCDay() === 0 || checkinDay.getUTCDay() === 6) {
+  while (businessDaysBetween(checkinDay, checkinDay) === 0) {
     checkinDay = new Date(checkinDay.getTime() - MS_PER_DAY);
   }
 
@@ -457,6 +457,19 @@ export async function getPortalAnalytics(
   // (earliest team PM update → today), NOT the whole range — otherwise a 90-day range where
   // standups only started recently pins every dev to single digits. Null when there's no data.
   const standupWindowDays = earliestPmDay ? businessDaysBetween(earliestPmDay, to) : 0;
+  // Days booked off aren't days someone failed to check in.
+  const leaveDays = new Map<string, number>();
+  if (earliestPmDay && devIds.length) {
+    const since = earliestPmDay;
+    const booked = await prisma.leaveRequest.findMany({
+      where: { workspaceId, userId: { in: devIds }, status: "APPROVED", startDate: { lte: to }, endDate: { gte: since } },
+      select: { userId: true, startDate: true, endDate: true },
+    });
+    for (const l of booked) {
+      const days = businessDaysBetween(l.startDate > since ? l.startDate : since, l.endDate < to ? l.endDate : to);
+      leaveDays.set(l.userId, (leaveDays.get(l.userId) ?? 0) + days);
+    }
+  }
 
   // Only surface devs who are actually on project work: exclude off-bench (pro-bono) devs, and
   // drop anyone with no output AND no open assignments in range (unassigned / idle roster noise).
@@ -471,6 +484,7 @@ export async function getPortalAnalytics(
     .map((u) => {
       const out = devOutput.get(u.id);
       const pmDays = pmDaysByDev.get(u.id)?.size ?? 0;
+      const expectedDays = Math.max(0, standupWindowDays - (leaveDays.get(u.id) ?? 0));
       return {
         userId: u.id,
         name: u.name?.trim() || u.email,
@@ -478,7 +492,7 @@ export async function getPortalAnalytics(
         completed: out?.completed ?? 0,
         openAssigned: openByDev.get(u.id) ?? 0,
         avgLeadTimeMs: out && out.leadN ? Math.round(out.leadSum / out.leadN) : null,
-        standupCompliancePct: standupWindowDays ? Math.min(100, Math.round((pmDays / standupWindowDays) * 100)) : null,
+        standupCompliancePct: expectedDays ? Math.min(100, Math.round((pmDays / expectedDays) * 100)) : null,
       };
     })
     .filter((d) => d.completed > 0 || d.openAssigned > 0)
@@ -647,10 +661,13 @@ export async function getPortalAnalytics(
     .filter((e) => !e.am || !e.pm)
     // Real gaps first (not booked off), then excused; alphabetical within each.
     .sort((a, b) => Number(a.absent) - Number(b.absent) || a.name.localeCompare(b.name));
+  const hour = checkinDay < startOfToday ? 24 : new Date().getUTCHours();
   const checkins: PortalAnalytics["checkins"] = {
     workDate: checkinDay.toISOString(),
     entries: checkinEntries,
-    missedCount: checkinEntries.filter((e) => !e.absent).length,
+    // Missed, not merely not done yet: today's morning update counts from midday, the end-of-day
+    // one from six.
+    missedCount: checkinEntries.filter((e) => !e.absent && ((!e.am && hour >= 12) || (!e.pm && hour >= 18))).length,
     absentCount: eligibleDevUsers.filter((u) => absenceReasonByUser.has(u.id)).length,
   };
 

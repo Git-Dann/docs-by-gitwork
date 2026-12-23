@@ -770,8 +770,7 @@ function titleOnlyCard(c: WikiBoardCard): WikiBoardCard {
 /**
  * A link shared for ONE section carries the Board only when that section IS the Board. The
  * Board holds the client's whole plan, so a Changelog or Sheets link mustn't ship it in the page
- * data. ⚠️ Known gap (Nov 2026): other sections are not cut down this way; a per-section link
- * still sends the rest of the wiki DTO, behind the wiki login. Only the Board is scoped here.
+ * data. The rest of the wiki is cut down by `scopeWikiForClient` (src/lib/wiki-client-scope.ts).
  */
 export function scopeBoardToSection<T extends { board: WikiBoardSection }>(dto: T, onlySection: string | null): T {
   if (!onlySection || onlySection === "board") return dto;

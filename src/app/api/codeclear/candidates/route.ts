@@ -120,7 +120,8 @@ export async function GET(request: NextRequest) {
 
 export async function POST(request: NextRequest) {
   try {
-    assertCan(await getEffectiveUserOrNull(request), canManageCode, "manage candidates");
+    const viewer = await getEffectiveUserOrNull(request);
+    assertCan(viewer, canManageCode, "manage candidates");
     const { workspace, user } = await requestActor(request);
     const body = candidateCreateSchema.parse(await request.json());
 
@@ -165,7 +166,7 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return apiOk({ candidate: serializeCandidateListItem(candidate) }, { status: 201 });
+    return apiOk({ candidate: serializeCandidateListItem(candidate, { canViewRates: viewer ? canViewRates(viewer) : true }) }, { status: 201 });
   } catch (error) {
     return fromError(error);
   }
@@ -270,7 +271,7 @@ export async function PATCH(request: NextRequest) {
     });
 
     return apiOk({
-      candidates: refreshed.map((candidate) => serializeCandidateListItem(candidate)),
+      candidates: refreshed.map((candidate) => serializeCandidateListItem(candidate, { canViewRates: effectiveUser ? canViewRates(effectiveUser) : true })),
     });
   } catch (error) {
     return fromError(error);

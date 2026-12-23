@@ -31,6 +31,7 @@ interface NewTask {
   assigneeIds?: string[];
   dueDate?: string;
   status?: string;
+  estimateHours?: number;
 }
 
 export class ActionNotFoundError extends Error {
@@ -125,25 +126,41 @@ async function execute(
     status: (t.status as Parameters<typeof tasks.createTask>[1]["status"]) ?? "TODO",
     assigneeIds: safeAssignees(t.assigneeIds),
     dueDate: t.dueDate ?? null,
+    estimateHours: typeof t.estimateHours === "number" ? t.estimateHours : null,
     parentId: parentId ?? null,
     metadata: { createdByDispatch: true },
   });
 
+  /** Creates each in turn. One failing says which weren't made, rather than "failed" over the ones that were. */
+  const createEach = async (list: NewTask[], parentId?: string) => {
+    const ids: string[] = [];
+    const missed: string[] = [];
+    let first: unknown;
+    for (const t of list) {
+      try {
+        ids.push((await tasks.createTask(user, newTaskInput(t, parentId))).id);
+      } catch (err) {
+        first ??= err;
+        missed.push(String(t.title).slice(0, 80));
+      }
+    }
+    if (!ids.length && first) throw first;
+    return { ids, missed: missed.length ? ` Not created: ${missed.join("; ")}.` : "" };
+  };
+
   switch (kind) {
     case "create_tasks": {
       const list = (payload.tasks as NewTask[] | undefined) ?? [];
-      const ids: string[] = [];
-      for (const t of list) ids.push((await tasks.createTask(user, newTaskInput(t))).id);
-      return { status: "done", message: `Created ${ids.length} task${ids.length === 1 ? "" : "s"}.`, taskIds: ids };
+      const { ids, missed } = await createEach(list);
+      return { status: "done", message: `Created ${ids.length} task${ids.length === 1 ? "" : "s"}.${missed}`, taskIds: ids };
     }
     case "create_subtasks": {
       const parentId = String(payload.parentId ?? "");
       const f = await facts(parentId);
       const refusal = f ? mayChangeTask(f, user.id, scope.client.id) : "That task no longer exists.";
       if (refusal) return { status: "failed", message: refusal };
-      const ids: string[] = [];
-      for (const t of (payload.tasks as NewTask[] | undefined) ?? []) ids.push((await tasks.createTask(user, newTaskInput(t, parentId))).id);
-      return { status: "done", message: `Added ${ids.length} subtask${ids.length === 1 ? "" : "s"}.`, taskIds: [parentId, ...ids] };
+      const { ids, missed } = await createEach((payload.tasks as NewTask[] | undefined) ?? [], parentId);
+      return { status: "done", message: `Added ${ids.length} subtask${ids.length === 1 ? "" : "s"}.${missed}`, taskIds: [parentId, ...ids] };
     }
     case "update_task": {
       const taskId = String(payload.taskId ?? "");

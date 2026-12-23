@@ -24,7 +24,9 @@ vi.mock("@/server/blob-storage", () => ({
 vi.mock("@/server/hr/documents-drive", () => ({ copyDocumentToDrive: vi.fn(async () => undefined), trashDriveCopy: vi.fn(async () => undefined) }));
 
 const matches = (row: Record<string, unknown>, where: Record<string, unknown>) =>
-  Object.entries(where).every(([k, v]) => v === undefined || row[k] === v);
+  Object.entries(where).every(
+    ([k, v]) => v === undefined || (v && typeof v === "object" && "in" in v ? (v.in as unknown[]).includes(row[k]) : row[k] === v),
+  );
 
 vi.mock("@/lib/prisma", () => ({
   prisma: {
@@ -65,7 +67,7 @@ vi.mock("@/lib/prisma", () => ({
   },
 }));
 
-import { addDocumentFile, deleteDocument, listDocuments, openDocument, replaceDocumentFile } from "@/server/hr/documents";
+import { addDocumentFile, addDocumentLink, deleteDocument, listDocuments, openDocument, replaceDocumentFile } from "@/server/hr/documents";
 import { deleteStoredUpload } from "@/server/blob-storage";
 import type { EffectiveUser } from "@/server/auth/effective-user";
 
@@ -133,6 +135,31 @@ describe("addDocumentFile", () => {
     const doc = await addDocumentFile(self(), "r-dev", file(), { type: "NDA" });
     expect(doc.id).toBe("req");
     expect(db.docs).toHaveLength(1);
+  });
+
+  it("lets the person answer a document sent back, keeping the file HR refused", async () => {
+    db.docs.push({ id: "sent-back", workspaceId: "w1", recordId: "r-dev", type: "NDA", title: "NDA", status: "REJECTED", note: "Not signed", visibility: "PERSON_HR", createdAt: new Date(), filename: "unsigned.pdf", mime: "application/pdf", size: 1, bytes: PDF, storageKey: null, uploadedById: "u-dev", uploadedBySelf: true });
+    expect((await listDocuments(self(), "r-dev", "2026-10-30")).uploadTypes).toContain("NDA");
+    const doc = await addDocumentFile(self(), "r-dev", file(PDF, "signed.pdf"), { type: "NDA" });
+    expect(doc).toMatchObject({ id: "sent-back", status: "TO_CHECK", filename: "signed.pdf", note: null });
+    expect(db.docs).toHaveLength(1);
+    expect(db.versions).toEqual([expect.objectContaining({ documentId: "sent-back", filename: "unsigned.pdf" })]);
+  });
+
+  it("closes the request when HR adds the document themselves, as a file or a link", async () => {
+    const asked = { workspaceId: "w1", recordId: "r-dev", status: "REQUESTED", visibility: "PERSON_HR", createdAt: new Date(), uploadedBySelf: false };
+    db.docs.push({ ...asked, id: "a", type: "NDA", title: "NDA" }, { ...asked, id: "b", type: "CONTRACT", title: "Contract" });
+    expect(await addDocumentFile(hr(), "r-dev", file(), { type: "NDA" })).toMatchObject({ id: "a", status: "ON_FILE" });
+    expect(await addDocumentLink(hr(), "r-dev", { type: "CONTRACT", link: "https://drive.google.com/file/d/abc/view" })).toMatchObject({ id: "b", status: "ON_FILE" });
+    expect(db.docs).toHaveLength(2);
+    expect(db.versions).toHaveLength(0);
+  });
+
+  it("never lets HR's new file overwrite one sent back, or an Other they asked for", async () => {
+    const row = { workspaceId: "w1", recordId: "r-dev", visibility: "PERSON_HR", createdAt: new Date(), uploadedBySelf: false };
+    db.docs.push({ ...row, id: "r", type: "NDA", title: "NDA", status: "REJECTED", filename: "x.pdf" }, { ...row, id: "o", type: "OTHER", title: "Visa", status: "REQUESTED" });
+    expect((await addDocumentFile(hr(), "r-dev", file(), { type: "NDA" })).id).not.toBe("r");
+    expect((await addDocumentFile(hr(), "r-dev", file(), { type: "OTHER", title: "Bike scheme" })).id).not.toBe("o");
   });
 
   it("puts HR's upload on file at once", async () => {

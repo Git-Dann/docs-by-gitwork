@@ -7,7 +7,7 @@
 
 import { useState } from "react";
 import { cn } from "@/lib/format";
-import { COUNTRIES, DIAL_BY_ISO, flagEmoji, parsePhone } from "@/lib/countries";
+import { COUNTRIES, DIAL_BY_ISO, flagEmoji, parsePhone, readPhoneInput } from "@/lib/countries";
 
 export function CountrySelect({
   value,
@@ -53,11 +53,11 @@ export function PhoneInput({
   const [national, setNational] = useState(() => parsePhone(value).national);
 
   function emit(nextIso: string, rawNational: string) {
-    // Strip leading zeros so a stored "+44 7903…" never carries the trunk 0.
-    const cleaned = rawNational.replace(/^0+/, "");
-    setIso(nextIso);
+    const read = readPhoneInput(nextIso, rawNational);
+    const cleaned = read.national;
+    setIso(read.iso);
     setNational(cleaned);
-    const dial = DIAL_BY_ISO[nextIso] ?? "+44";
+    const dial = DIAL_BY_ISO[read.iso] ?? "+44";
     onChange(cleaned.trim() ? `${dial} ${cleaned.trim()}` : "");
   }
 

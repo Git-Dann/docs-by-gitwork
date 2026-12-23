@@ -2,7 +2,7 @@ import { Prisma } from "@prisma/client";
 import { withWorkspaceGithub } from "@/server/github-scope";
 import { NextRequest } from "next/server";
 import { apiError, apiOk, fromError } from "@/lib/api-response";
-import { assertCan, canManageCode, getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { assertCan, canManageCode, canViewRates, getEffectiveUserOrNull } from "@/server/auth/effective-user";
 import { prisma } from "@/lib/prisma";
 import {
   normalizeGitHubAnalysisRun,
@@ -64,7 +64,8 @@ export async function POST(_request: NextRequest, context: RouteContext) {
     const { workspace, user } = await requestActor(_request);
     // ⚠️ A run spends the SHARED GitHub token — one 5,000/hr budget for every repo scan in
     // the workspace (§62.7) — so it is a write, not a read, whatever it returns.
-    assertCan(await getEffectiveUserOrNull(_request), canManageCode, "run a GitHub analysis");
+    const viewer = await getEffectiveUserOrNull(_request);
+    assertCan(viewer, canManageCode, "run a GitHub analysis");
     const { id } = await context.params;
     const candidate = await prisma.candidate.findFirst({
       where: {
@@ -187,7 +188,7 @@ export async function POST(_request: NextRequest, context: RouteContext) {
       return apiOk(
         {
           run: normalizeGitHubAnalysisRun(completedRun),
-          candidate: refreshed ? serializeCandidateDetails(refreshed) : null,
+          candidate: refreshed ? serializeCandidateDetails(refreshed, { canViewRates: viewer ? canViewRates(viewer) : true }) : null,
         },
         { status: 201 },
       );

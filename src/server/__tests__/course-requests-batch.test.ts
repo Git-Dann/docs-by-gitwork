@@ -25,6 +25,8 @@ describe("batch course request writes", () => {
     expect(await setCourseRequestsStatus("c1", ["a", "b"], "SENT")).toBe(2);
     expect(calls.update).toMatchObject({ where: { id: { in: ["a", "b"] }, wiki: { clientId: "c1" } }, data: { status: "SENT" } });
     expect((calls.update as { data: { sentAt?: unknown } }).data.sentAt).toBeInstanceOf(Date);
+    // One already sent keeps the day it was sent.
+    expect((calls.update as { where: { status?: unknown } }).where.status).toEqual({ not: "SENT" });
   });
 
   it("doesn't stamp sentAt for other statuses", async () => {

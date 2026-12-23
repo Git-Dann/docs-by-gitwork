@@ -437,10 +437,12 @@ export function deleteBlockReason(input: {
   placements: number;
   analysisRuns: number;
   assessments: number;
+  documents: number;
 }): string | null {
   if (input.hasLogin) return "They sign in to Foundry, so archive them instead.";
   if (input.placements) return "They have client placements, so archive them instead.";
   if (input.analysisRuns || input.assessments) return "They have developer reviews on file, so archive them instead.";
+  if (input.documents) return "They have HR documents on file, so archive them instead.";
   return null;
 }
 

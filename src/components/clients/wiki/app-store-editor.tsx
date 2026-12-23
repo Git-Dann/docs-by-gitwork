@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CheckIcon } from "@heroicons/react/24/outline";
+import { useToast } from "@/components/ui/toast";
 
 // ─── Per-platform character limits ───────────────────────────────────────────
 
@@ -111,13 +112,19 @@ const PLATFORM_LABELS: Record<Platform, string> = {
 export function AppStoreEditor({ platform, content, onSave, isSaving, readOnly = false }: Props) {
   const [fields, setFields] = useState<Record<string, string>>(content ?? {});
   const [saved, setSaved] = useState(false);
+  const toast = useToast();
 
   function handleChange(key: string, val: string) {
     setFields((prev) => ({ ...prev, [key]: val }));
   }
 
   async function handleSave() {
-    await onSave(fields);
+    try {
+      await onSave(fields);
+    } catch (err) {
+      toast.error("Couldn't save the listing", err instanceof Error ? err.message : "Please try again.");
+      return;
+    }
     setSaved(true);
     setTimeout(() => setSaved(false), 2000);
   }

@@ -149,6 +149,14 @@ export default function PulseWidget({ size, index }: { size: WidgetSize; index: 
   if (loading) {
     return <SkeletonWidget />;
   }
+  const failed = isExternal ? mineQuery.isError && !mineQuery.data : statsQuery.isError && !statsQuery.data;
+  if (failed) {
+    return (
+      <WidgetFrame index={index}>
+        <p className="px-4 py-6 text-sm text-[var(--text-3)]">Couldn&apos;t load Pulse just now.</p>
+      </WidgetFrame>
+    );
+  }
 
   // ── A guest: their own scans, and nothing about anyone else's ──────────────
   if (isExternal) {

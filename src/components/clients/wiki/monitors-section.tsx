@@ -17,6 +17,7 @@ import { clientVisibleIncidents, clientVisibleMonitors } from "@/lib/monitor-env
 import { EnvironmentTag } from "./monitor-board";
 import { MonitorFormFields } from "./monitor-form-fields";
 import { cardGrid } from "@/lib/card-grid";
+import { useToast } from "@/components/ui/toast";
 
 const MONO = "var(--font-mono), 'JetBrains Mono', 'SF Mono', Menlo, Consolas, monospace";
 
@@ -530,6 +531,7 @@ function MonitorSuggestions({
   onAdd: (s: { name: string; target: string }) => Promise<void>;
 }) {
   const { data } = useWikiMonitorSuggestions(slug);
+  const toast = useToast();
   const [adding, setAdding] = useState<string | null>(null);
   const suggestions = data?.suggestions ?? [];
   if (suggestions.length === 0) return null;
@@ -548,6 +550,8 @@ function MonitorSuggestions({
                 setAdding(sug.target);
                 try {
                   await onAdd(sug);
+                } catch (err) {
+                  toast.error("Couldn't add that monitor", err instanceof Error ? err.message : "Please try again.");
                 } finally {
                   setAdding(null);
                 }

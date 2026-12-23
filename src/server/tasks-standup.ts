@@ -17,6 +17,7 @@ import {
   assertCanPublishTaskRollup,
 } from "@/server/auth/effective-user";
 import { assignedClientIds, listTasks } from "@/server/tasks";
+import { weekPlanForClient, weekPlanLine } from "@/lib/tasks/week-plan";
 import { rankPlanQueue } from "@/lib/tasks/plan-match";
 import { getSlackBotToken, postMessage, deleteMessage } from "@/server/slack/client";
 import {
@@ -119,7 +120,7 @@ function dueThisWeek(tasks: TaskDTO[], workDate: Date): TaskDTO[] {
 function suggestWeekPlan(tasks: TaskDTO[], workDate: Date): string {
   const due = dueThisWeek(tasks, workDate);
   if (due.length === 0) return "";
-  return due.map((t) => `• ${t.title} (${t.client.name})`).join("\n");
+  return due.map((t) => weekPlanLine(t.title, t.client.name)).join("\n");
 }
 
 // ─── DTO mapping ────────────────────────────────────────────────────────────
@@ -512,6 +513,9 @@ async function postStandupToSlack(
   );
   const externalChannelByClient = new Map(clients.map((c) => [c.id, c.slackExternalChannelId] as const));
 
+  // Every client this person has work for, not only those being posted to: the plan names them all.
+  const nameByClient = new Map(tasks.map((t) => [t.client.id, t.client.name] as const));
+
   const who = user.name?.trim() || user.email;
   const weekday = WEEKDAYS[workDate.getUTCDay()];
   const workdayLabel = `${weekday} ${ymd(workDate)}`;
@@ -557,7 +561,7 @@ async function postStandupToSlack(
       phase: input.phase,
       who,
       workdayLabel,
-      weekPlan: isMon ? input.weekPlan ?? null : null,
+      weekPlan: isMon ? weekPlanForClient(input.weekPlan, nameByClient.get(clientId) ?? "", [...nameByClient.values()]) : null,
       note: input.note ?? null,
       tasks: cardSections.flatMap((g) => g.tasks),
       sections: cardSections,
@@ -723,7 +727,7 @@ export async function getRollupRoster(user: EffectiveUser): Promise<RollupRoster
       select: { userId: true, amPushedAt: true, pmPushedAt: true },
     }),
     prisma.task.findMany({
-      where: { workspaceId: user.workspaceId, status: { in: ["DOING", "IN_REVIEW", "UI_DONE"] }, OR: assigneeFilter },
+      where: { workspaceId: user.workspaceId, archivedAt: null, status: { in: ["DOING", "IN_REVIEW", "UI_DONE"] }, OR: assigneeFilter },
       select: { assigneeId: true, assignees: { select: { id: true } } },
     }),
     prisma.task.findMany({
@@ -761,7 +765,7 @@ export async function getRollupRoster(user: EffectiveUser): Promise<RollupRoster
 export async function publishRollup(
   user: EffectiveUser,
   opts: { override?: boolean } = {},
-): Promise<{ ok: boolean; channel: string | null; clientCount: number; taskCount: number }> {
+): Promise<{ ok: boolean; posted: boolean; channel: string | null; clientCount: number; taskCount: number }> {
   assertCanPublishTaskRollup(user);
   const workDate = parseWorkDate();
 
@@ -829,20 +833,25 @@ export async function publishRollup(
     }
   }
 
+  let posted = false;
   if (botToken && channel) {
     const card = buildRollupCard({
       dateLabel: ymd(workDate),
       groups: Array.from(groups.values()),
     });
-    await postMessage(botToken, { channel, text: card.text, blocks: card.blocks });
-    await prisma.workspace.update({
-      where: { id: user.workspaceId },
-      data: { lastSlackPostAt: new Date() },
-    }).catch(() => undefined);
+    const result = await postMessage(botToken, { channel, text: card.text, blocks: card.blocks });
+    posted = result.ok;
+    if (posted) {
+      await prisma.workspace.update({
+        where: { id: user.workspaceId },
+        data: { lastSlackPostAt: new Date() },
+      }).catch(() => undefined);
+    }
   }
 
   return {
     ok: true,
+    posted,
     channel,
     clientCount: groups.size,
     taskCount: doneTasks.length,
@@ -853,6 +862,8 @@ export type DailyUpdatePhase = "AM" | "PM";
 
 export interface DailyUpdatesResult {
   ok: boolean;
+  /** Whether Slack took the message. */
+  posted: boolean;
   phase: DailyUpdatePhase;
   channel: string | null;
   configured: boolean;
@@ -862,7 +873,7 @@ export interface DailyUpdatesResult {
 
 /** Preview payload = the summary counts plus the project → developer breakdown
  *  the review modal renders before the admin confirms the send. */
-export interface DailyUpdatesPreview extends DailyUpdatesResult {
+export interface DailyUpdatesPreview extends Omit<DailyUpdatesResult, "posted"> {
   dateLabel: string;
   projects: DailyUpdateProject[];
   otherDevs: Array<{ name: string; note: string | null }>;
@@ -1087,6 +1098,7 @@ export async function publishDailyUpdates(
   const { projects, otherDevs, devCount, taskCount, channel, botToken, workDate } =
     await compileDailyUpdates(user, phase);
 
+  let posted = false;
   if (botToken && channel) {
     // Pre-mint the ref (placeholder ts) so the delete button can carry its id.
     const ref = await prisma.slackMessageRef.create({
@@ -1109,6 +1121,7 @@ export async function publishDailyUpdates(
     });
     const result = await postMessage(botToken, { channel, text: card.text, blocks: card.blocks });
 
+    posted = result.ok;
     if (result.ok && result.data.ts) {
       // Swap the placeholder for the real ts so chat.delete targets the message.
       await prisma.slackMessageRef
@@ -1119,13 +1132,16 @@ export async function publishDailyUpdates(
       await prisma.slackMessageRef.delete({ where: { id: ref.id } }).catch(() => undefined);
     }
 
-    await prisma.workspace
-      .update({ where: { id: user.workspaceId }, data: { lastSlackPostAt: new Date() } })
-      .catch(() => undefined);
+    if (posted) {
+      await prisma.workspace
+        .update({ where: { id: user.workspaceId }, data: { lastSlackPostAt: new Date() } })
+        .catch(() => undefined);
+    }
   }
 
   return {
     ok: true,
+    posted,
     phase,
     channel,
     configured: Boolean(channel),

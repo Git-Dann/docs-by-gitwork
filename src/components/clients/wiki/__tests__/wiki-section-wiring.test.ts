@@ -630,7 +630,7 @@ describe("board — the client moves, adds and signs off cards, and how", () => 
   it("a link shared for another section doesn't carry the board", () => {
     const wiki = read("server/wiki.ts");
     const fn = wiki.slice(wiki.indexOf("export async function resolvePublicWiki"));
-    expect(fn).toContain("scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts)), token), section)");
+    expect(fn).toContain("scopeBoardToSection(withPublicAvatars(forPublic(await buildDTO(bySection, dtoOpts), section), token), section)");
   });
 
   it("the client's copy is cut by forPublicBoard, and the section loads through settle()", () => {

@@ -245,6 +245,13 @@ export function applyItemPatch(
   return next;
 }
 
+/** The fields a patch actually changed, so a save writes those and no others. */
+export function changedItemValues(before: ItemStateValues, next: ItemStateValues): Partial<ItemStateValues> {
+  return Object.fromEntries(
+    (Object.keys(next) as (keyof ItemStateValues)[]).filter((k) => next[k] !== before[k]).map((k) => [k, next[k]]),
+  );
+}
+
 // ─── Completeness ─────────────────────────────────────────────────────────────
 
 /**

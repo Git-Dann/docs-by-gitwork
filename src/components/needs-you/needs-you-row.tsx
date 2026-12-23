@@ -137,10 +137,11 @@ export function PostUpdateDialog({
     }
     setError(null);
     setBusy(true);
-    await run(item, action, {
+    const posted = await run(item, action, {
       update: { status, message: message.trim(), isPublic },
     });
     setBusy(false);
+    if (!posted) return; // keep what was written
     setMessage("");
     onClose();
   }

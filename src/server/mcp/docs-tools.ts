@@ -7,6 +7,7 @@
  * permission for any change, and the client's own permission for its wiki.
  */
 
+import { restoredStatus } from "@/lib/document-restore";
 import { z } from "zod";
 import { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
@@ -103,7 +104,7 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
       name: "archive_document",
       description:
         "Archive a document, as Docs' Archive does (it leaves the library and keeps everything), or bring an " +
-        "archived one back as a DRAFT with `archived: false`. Prefer this to delete_document. Needs the 'Manage " +
+        "archived one back with `archived: false` (as a DRAFT, or as ACCEPTED/DECLINED if the client had answered). Prefer this to delete_document. Needs the 'Manage " +
         "documents' permission.",
       inputSchema: {
         type: "object",
@@ -121,14 +122,14 @@ export function buildDocsTools({ resolveClient, textResult }: DocsToolDeps): Too
         const archive = p.archived !== false;
         // Theirs, or they're an admin: the app's own Archive rule (§279).
         await requireDocumentManager(p.documentId, user, archive ? "archive it" : "restore it");
-        const current = await prisma.document.findUniqueOrThrow({ where: { id: p.documentId }, select: { status: true } });
+        const current = await prisma.document.findUniqueOrThrow({ where: { id: p.documentId }, select: { status: true, acceptedAt: true, declinedAt: true } });
         if (!archive && current.status !== "ARCHIVED") return textResult({ id: doc.id, status: current.status }, `${doc.title} isn't archived.`);
         const updated = await prisma.document.update({
           where: { id: p.documentId },
-          data: archive ? { status: "ARCHIVED", archivedAt: new Date() } : { status: "DRAFT", archivedAt: null },
+          data: archive ? { status: "ARCHIVED", archivedAt: new Date() } : { status: restoredStatus(current), archivedAt: null },
           select: { id: true, status: true, archivedAt: true },
         });
-        return textResult(updated, archive ? `Archived ${doc.title}.` : `Restored ${doc.title} as a draft.`);
+        return textResult(updated, archive ? `Archived ${doc.title}.` : `Restored ${doc.title} (${updated.status}).`);
       },
     },
     {

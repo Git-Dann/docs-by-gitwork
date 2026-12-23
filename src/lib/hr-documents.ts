@@ -105,6 +105,11 @@ export function canSeeDocument(input: {
   return false;
 }
 
+/** Asked for, or sent back: the next step is the person's, so they can add one. */
+export function isWaitingOnPerson(status: string): boolean {
+  return status === "REQUESTED" || status === "REJECTED";
+}
+
 /**
  * Whether the person may upload a document of this type themselves: HR has allowed the
  * type for everyone, or has asked them for one. HR can always upload.

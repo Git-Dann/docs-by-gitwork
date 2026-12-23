@@ -4,6 +4,7 @@ import { ArrowPathIcon, PencilSquareIcon } from "@heroicons/react/24/outline";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { useSetCandidateCurrentClients } from "@/hooks/use-codeclear";
+import { useToast } from "@/components/ui/toast";
 import { cn } from "@/lib/format";
 import type { CodeClearCandidateCurrentClient } from "@/types/codeclear";
 import type { ClientListItem } from "@/types/client";
@@ -34,6 +35,7 @@ export function CurrentClientPicker({
   size?: "sm" | "md";
 }) {
   const mutation = useSetCandidateCurrentClients(candidateId);
+  const toast = useToast();
   const [open, setOpen] = useState(false);
   const [search, setSearch] = useState("");
   // Pending selection — tracked locally while the panel is open. Initialised
@@ -103,7 +105,7 @@ export function CurrentClientPicker({
     const changed =
       sortedNext.length !== sortedSaved.length ||
       sortedNext.some((id, i) => id !== sortedSaved[i]);
-    if (changed) mutation.mutate(next);
+    if (changed) mutation.mutate(next, { onError: (e) => toast.error("Couldn't change their clients", e.message) });
     setOpen(false);
   }
 

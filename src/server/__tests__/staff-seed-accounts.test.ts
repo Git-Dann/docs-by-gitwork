@@ -69,6 +69,14 @@ describe("listStaff hides placeholder accounts", () => {
     expect(people.map((p) => p.name).sort()).toEqual(["Contractor Kim", "Dan Lindsay"]);
   });
 
+  it("counts a placement that ends later as a current client, and one that has ended as not", async () => {
+    const day = 86_400_000;
+    const on = (name: string, endDate: Date | null) => ({ endDate, clientName: name, client: { id: name, name, slug: name } });
+    db.records = [record({ id: "r1", name: "Kim", placements: [on("open", null), on("ending", new Date(Date.now() + day)), on("over", new Date(Date.now() - day))] })];
+    const { people } = await listStaff("ws");
+    expect(people.find((p) => p.name === "Kim")?.placedClientIds).toEqual(["open", "ending"]);
+  });
+
   it("filters seed accounts in the query too, not only afterwards", async () => {
     await listStaff("ws");
     expect(JSON.stringify(db.memberWhere)).toContain("example.com");
