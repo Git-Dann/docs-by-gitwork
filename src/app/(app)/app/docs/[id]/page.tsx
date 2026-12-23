@@ -1,9 +1,8 @@
-import { headers } from "next/headers";
 import { redirect } from "next/navigation";
 import { AppShell } from "@/components/app-shell";
 import { documentHref, isFileBacked } from "@/lib/document-href";
 import { ProposalEditorLayout } from "@/components/proposals/proposal-editor-layout";
-import { getEffectiveUserOrNull } from "@/server/auth/effective-user";
+import { pageUser } from "@/server/auth/page-user";
 import { loadDocumentForViewer } from "@/server/documents-load";
 
 interface ProposalEditorPageProps {
@@ -29,10 +28,8 @@ export const dynamic = "force-dynamic";
  */
 export default async function ProposalEditorPage({ params }: ProposalEditorPageProps) {
   const { id } = await params;
-  const user = await getEffectiveUserOrNull(
-    new Request("http://foundry.local", { headers: await headers() }),
-  );
-  const initialProposal = await loadDocumentForViewer(user, id).catch(() => null);
+  const user = await pageUser();
+  const initialProposal = user ? await loadDocumentForViewer(user, id).catch(() => null) : null;
 
   // A file-backed document has no sections, so Blocks would render a scaffold of empty blocks
   // over a .docx or a workbook it cannot see — and saving would write sections onto it. Send it
